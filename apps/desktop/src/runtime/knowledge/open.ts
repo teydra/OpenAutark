@@ -78,7 +78,11 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
   }
   if (prefix === 'chat') {
     const seq = Number(rest.at(-1));
-    return paged(chatLines(services, agentId, rest.slice(0, -1).join(':'), seq - AROUND, seq + AROUND) || gone(), page);
+    const lines = chatLines(services, agentId, rest.slice(0, -1).join(':'), seq - AROUND, seq + AROUND) || gone();
+    // Without a page: the one the found line starts on.
+    const start = `\n${lines}`.indexOf(`\n#${seq} `);
+    let end = 0;
+    return paged(lines, page ?? 1 + pagesOf(lines).findIndex((part) => (end += part.length) > start));
   }
   if (prefix === 'turn') {
     const run = services.db.get<{ agent_id: string; model: string | null; split_id: string | null; ended_at: number | null }>(

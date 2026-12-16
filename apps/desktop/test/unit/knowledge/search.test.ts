@@ -90,6 +90,17 @@ test('a chat hit opens on the line that matched: a person\'s answer, the end of 
   }
 });
 
+test('a chat hit opens on the page its line starts on, however long the lines before it', async (t) => {
+  const { h, knowledge } = world(t);
+  for (let i = 0; i < 8; i++) h.chats.send({ conversationId: h.chat.id, body: 'x'.repeat(1000), authorId: HUMAN_ID });
+  h.chats.send({ conversationId: h.chat.id, body: 'magenta', authorId: HUMAN_ID });
+  const [hit] = await knowledge.search('magenta', 5, by);
+  const opened = knowledge.open('ag_tom', hit.id);
+  assert.match(opened.text, /#\d+ Person: magenta/);
+  assert.equal(opened.page, 2);
+  assert.equal(knowledge.open('ag_tom', hit.id, 1).page, 1, 'an asked page is that page');
+});
+
 test('paging loses nothing: a long line goes on, blank lines and surrogate pairs stay whole', () => {
   assert.deepEqual(pagesOf(`${'X'.repeat(6000)}END`).map((page) => page.length), [6000, 3]);
   assert.deepEqual(pagesOf(`${'a'.repeat(80)}\n${'b'.repeat(80)}`, 100), [`${'a'.repeat(80)}\n`, 'b'.repeat(80)], 'cut at a line');
