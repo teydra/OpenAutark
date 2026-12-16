@@ -7,6 +7,7 @@
 // account learns what each attempt said about it (accounts/failure.ts); mergeAttempts books every attempt's tools, tokens and cost.
 // A turn that cannot start ends as a failed run (failBeforeEngine); an account outage is no failure – the run is cut, nothing
 // goes to the chat and the wake goes back (TurnOutcome.wait, dispatch-runs.ts).
+// Owns: the order of a turn's steps and the attempt loop.
 // Never: retries after a tool whose effect is unknown, keeps a session that cannot continue, or swallows a failure silently
 // (run error; a failed message where the turn streams one or fails before the engine).
 
