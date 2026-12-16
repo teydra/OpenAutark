@@ -219,3 +219,14 @@ test('chat lines and earlier answers: past a glue word, after a very long word, 
   assert.match(h.chats.search('Koehler')[0].snippet, /Frau Köhler/, 'right after a very long word');
   assert.match(h.chats.search('Tapezierung')[0].snippet, /tapezieren/, 'by the stem');
 });
+
+test('asking for fewer results never changes which one wins', async (t) => {
+  const { h, knowledge, now } = world(t);
+  for (const name of ['alpha', 'bravo', 'gamma', 'delta']) knowledge.memoryWrite({ folder: 'company', title: `Quay ${name}`, text: 'Dock at six.' });
+  const last = (await knowledge.search('quay', 4, by))[3];
+  h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at) VALUES ('run_o', 'ag_tom', 'chat', 'done', ?)`, [now]);
+  h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_o', 'run_o', 1, 'tool_call', 'knowledge.open', ?, ?)`,
+    [JSON.stringify({ callId: 'c1', args: JSON.stringify({ id: last.id }) }), now]);
+  assert.equal((await knowledge.search('quay', 4, by))[0].id, last.id, 'opened lately, it wins the tie');
+  assert.equal((await knowledge.search('quay', 1, by))[0].id, last.id, 'and it wins when only one is asked for');
+});
