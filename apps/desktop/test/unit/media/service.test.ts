@@ -125,6 +125,21 @@ test('list: chat and kind filters, folded search over name/description/tags, all
   } finally { temp.cleanup(); }
 });
 
+test('list: a symbol tag is found by its value; the punctuation of the stored tag list matches nothing', async () => {
+  const { temp, media, put } = mediaSetup();
+  try {
+    const star = await put(png(10, 10), 'still.png');
+    await put(str('a,b\n1,2\n'), 'numbers.csv'); // no tags
+    media.describe(star.id, { description: 'Favourite', tags: ['⭐', 'Brand'] }, 'human');
+    await media.idle();
+
+    const ids = (text: string, kind?: 'audio') => media.list({ text, kind }).map((info) => info.fileId);
+    assert.deepEqual(ids('⭐'), [star.id]);
+    assert.deepEqual(ids('⭐', 'audio'), []);
+    for (const punctuation of ['["', '","', '"]']) assert.deepEqual(ids(punctuation), [], punctuation);
+  } finally { temp.cleanup(); }
+});
+
 test('describe: trims, dedupes tags, ignores unchanged patches, clears the author with nothing left; unknown file is not_found', async () => {
   const { temp, media, put, upserts } = mediaSetup();
   try {

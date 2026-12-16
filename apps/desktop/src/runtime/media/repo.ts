@@ -182,7 +182,7 @@ export class MediaRepo {
     const text = filter.text?.trim();
     if (!text) return this.rows(where, params, 'm.created_at DESC, m.file_id', limit);
 
-    // All words first; when that finds nothing, any word (ranked), then a plain substring match.
+    // All words first; when that finds nothing, any word (ranked), then a plain substring match (tags by value: ⭐ has no word).
     for (const mode of ['all', 'any'] as const) {
       const match = matchQuery(text, mode);
       if (!match) break;
@@ -193,7 +193,7 @@ export class MediaRepo {
       if (found.length) return found.map(toInfo);
     }
     const like = `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-    return this.rows([...where, `(m.name LIKE ? ESCAPE '\\' OR m.description LIKE ? ESCAPE '\\')`], [...params, like, like], 'm.created_at DESC, m.file_id', limit);
+    return this.rows([...where, `(m.name LIKE ? ESCAPE '\\' OR m.description LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(m.tags) WHERE value LIKE ? ESCAPE '\\'))`], [...params, like, like, like], 'm.created_at DESC, m.file_id', limit);
   }
 
   /** MM6: deletes the row and its FTS mirror (before the `files` row goes). True when it existed. */

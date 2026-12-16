@@ -133,6 +133,6 @@ export function listenPlan(ctx: ToolContext, info: MediaInfo, args: { fileId: st
 
 /** What a listen says about the rest of a recording whose heard part ended at `endMs`: the next call, or that later parts cannot be decoded here. */
 export function moreAfter(info: Pick<MediaInfo, 'mime' | 'name'>, endMs: number): string {
-  if (hearFormat(info.mime, info.name) === 'host' && endMs >= DECODE_END_MS - 1_000) return `The recording goes on after ${timeText(endMs)}, but later parts of it cannot be decoded here; send them as a file of their own.`;
+  if (hearFormat(info.mime, info.name) === 'host' && endMs >= DECODE_END_MS) return `The recording goes on after ${timeText(endMs)}, but later parts of it cannot be decoded here; send them as a file of their own.`;
   return `The recording goes on after ${timeText(endMs)}: call media.listen again with start ${Math.floor(endMs / 1000)} for the next part.`;
 }
