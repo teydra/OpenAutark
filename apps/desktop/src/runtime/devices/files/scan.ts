@@ -1,7 +1,7 @@
 // The one scanner of the file engine (rebuild identity-sync P7, 30.11.2026): which files a root holds and what each one
 // is now. A root's path rules (roots.ts `carries`, `maxBytes`) say which paths travel; the walk lists them – at most
 // MAX_FILES, links never followed, a folder the root does not carry never entered –, a look says what one path is: the
-// file as it is (hashed only when its size or time moved since the manifest's entry), 'gone' (nothing is there, and no
+// file as it is (hashed only when its size or times moved since the manifest's entry), 'gone' (nothing is there, and no
 // link lies on the way to it) or 'skip' (a link, a folder, a file over the root's limit, or a path that leaves the root
 // through a link or junction: not carried, never a deletion); a file that cannot be read throws, and its caller leaves
 // it as it was. Guard is the one check that a path stays inside its root without following a link – asked before every
@@ -26,7 +26,7 @@ export interface Tree {
 }
 
 /** A file as this device last saw it: one manifest entry. */
-export interface Seen { sha: string; size: number; mtime: number }
+export interface Seen { sha: string; size: number; mtime: number; ctime?: number }
 /** A look: the file, 'gone', or 'skip' (not carried here – never a deletion). */
 export type Look = Seen | 'gone' | 'skip';
 
@@ -103,8 +103,8 @@ export async function walk(root: string, tree: Tree, max = MAX_FILES): Promise<s
 }
 
 /**
- * The file `rel` as it is now, hashed only when its size or mtime moved since `old`. 'gone': nothing is there; 'skip':
- * what is there is not carried. Throws when the file cannot be looked at or read (held open, no access).
+ * The file `rel` as it is now, hashed only when its size or mtime moved since `old` (or its ctime, where `old` has one).
+ * 'gone': nothing is there; 'skip': what is there is not carried. Throws when it cannot be looked at or read.
  */
 export async function look(root: string, rel: string, old: Seen | undefined, guard: Guard): Promise<Look> {
   const file = inside(root, rel, guard.tree);
@@ -119,6 +119,6 @@ export async function look(root: string, rel: string, old: Seen | undefined, gua
   }
   const max = guard.tree.maxBytes;
   if (!info.isFile() || (max !== undefined && info.size > max) || !await guard.ok(rel)) return 'skip';
-  if (old && old.size === info.size && old.mtime === info.mtimeMs) return old;
-  return { sha: await hashFile(file), size: info.size, mtime: info.mtimeMs };
+  if (old && old.size === info.size && old.mtime === info.mtimeMs && (old.ctime ?? info.ctimeMs) === info.ctimeMs) return old;
+  return { sha: await hashFile(file), size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
 }
