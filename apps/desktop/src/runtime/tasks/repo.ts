@@ -164,7 +164,7 @@ export class TaskRepo {
   dueTimes(now: number): Task[] {
     return this.db.all<Row>(
       `SELECT * FROM tasks WHERE assignee_kind IN ('human', 'agent') AND ${UNFINISHED_SQL} AND "at" <= ?
-         AND COALESCE(CASE WHEN json_valid(ledger) THEN json_extract(ledger, '$.ringedAt') END, 0) < "at" + 86400000 ORDER BY "at" DESC LIMIT 500`,
+         AND COALESCE(CASE WHEN json_valid(ledger) THEN json_extract(ledger, '$.ringedAt') END, 0) < "at" + 86400000 ORDER BY "at" DESC`,
       [now],
     ).map(toTask);
   }

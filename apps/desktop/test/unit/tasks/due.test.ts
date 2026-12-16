@@ -14,6 +14,7 @@ import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { nextRepeat, repeatWord } from '../../../src/shared/model/repeat.ts';
 import { watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
 import { agent, harness } from '../chat/harness.ts';
+import type { Task } from '../../../src/shared/model/tasks.ts';
 import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
 
 const M = 60_000;
@@ -249,4 +250,17 @@ test('an appointment of the person starting soon is noticed once; a moved one ag
   calendar.save({ ...calendar.get('Standup')!, startAt: now + 3 * H, endAt: now + 4 * H, rev: 1 }, 0);
   h.clock.advance(2 * H);
   assert.equal(watcher.ring(), 1, 'moved: noticed for its new start');
+});
+
+test('500 to-dos that already rang do not hide an older one that has not', () => {
+  const h = harness();
+  const watcher = watcherOf(h);
+  const now = h.clock.now();
+  const old = h.tasks.create({ title: 'Send the tax form', assigneeKind: 'human', createdBy: HUMAN_ID, at: now + M });
+  const repo = (h.tasks as unknown as { repo: { get(id: string): Task; insert(task: Task): void } }).repo;
+  const seed = repo.get(old.id);
+  for (let i = 0; i < 500; i++) repo.insert({ ...seed, id: `task_rung${i}`, at: now + 2 * M, ledger: { ...seed.ledger, ringedAt: now + 2 * M } });
+  h.clock.advance(3 * M);
+  watcher.ring();
+  assert.equal(h.tasks.get(old.id)!.ledger.ringedAt, old.at, 'the oldest due to-do rang');
 });
