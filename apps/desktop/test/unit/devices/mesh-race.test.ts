@@ -1,13 +1,16 @@
 // B-084 the link-up race (devices/mesh.ts + mesh-retry.ts): a PC dials one that has not stored it yet (the devices list
 // has not arrived there): a 4003 within 10 s of this PC's row gets exactly one more dial after RACE_RETRY_MS; a later
-// refusal still ends the retries; in a row's first minute both sides retry after a close, later only the smaller id.
+// refusal still ends the retries; both sides retry after a close (16.12.2026: in a row's first minute and later alike).
 // In-process socket pairs, manual clock and timers: nothing runs that a test does not fire.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { DeviceMesh, type Timers } from '../../../src/runtime/devices/mesh.ts';
-import { EARLY_REFUSAL_MS, FRESH_MS, MeshRetries, RACE_RETRY_MS, TRIGGER_MS } from '../../../src/runtime/devices/mesh-retry.ts';
+import { EARLY_REFUSAL_MS, MeshRetries, RACE_RETRY_MS } from '../../../src/runtime/devices/mesh-retry.ts';
+
+/** A row this old was linked a while ago (no link-up race any more). */
+const OLD_MS = 60_000;
 import { socketPair } from './socket-pair.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
@@ -122,7 +125,7 @@ test('one retry slot per PC: a race retry and a backoff step never pend together
   const smaller = { smaller: true, pairedAt: 1_000, now: 1_500 }; // linked half a second ago
   assert.equal(retries.after('pc', 'refused', smaller), `in ${RACE_RETRY_MS / 1000} s`, 'an early refusal: the race retry');
   assert.equal(retries.after('pc', 'failed', smaller), 'pending (refused)', 'a failed dial (e.g. a call\'s) meanwhile');
-  assert.equal(retries.after('pc', 'closed', { ...smaller, triggeredAt: 1_400 }), 'pending (refused)');
+  assert.equal(retries.after('pc', 'closed', smaller), 'pending (refused)');
   assert.equal(timers.count(), 1, 'one timer for the PC, not one per cause');
   assert.deepEqual(timers.delays, [RACE_RETRY_MS]);
   timers.fire();
@@ -142,18 +145,24 @@ test('one retry slot per PC: a race retry and a backoff step never pend together
   assert.equal(timers.count(), 0, 'after clear() nothing is armed');
 });
 
-test('the rule: the larger id leaves a close to the smaller one – except in a fresh row or right after a trigger', () => {
+test('the rule (16.12.2026): both sides retry a close or a failed dial, the larger id one step behind; a late refusal ends it', () => {
   const timers = handTimers();
   const retries = new MeshRetries(timers, () => undefined);
-  const now = 10 * TRIGGER_MS;
-  const old = { smaller: false, pairedAt: 0, now };
-  assert.equal(retries.after('pc', 'closed', old), 'none: the other PC (smaller id) redials');
-  assert.equal(retries.after('pc', 'failed', { ...old, triggeredAt: now - 1 }), 'none: the other PC (smaller id) redials', 'the grace is for a close only');
-  assert.equal(retries.after('pc', 'closed', { ...old, triggeredAt: now - TRIGGER_MS }), 'none: the other PC (smaller id) redials', 'a trigger TRIGGER_MS ago');
-  assert.equal(retries.after('pc', 'closed', { ...old, triggeredAt: now - 1 }), 'in 4 s', 'one retry after the smaller id\'s 1 s step');
-  assert.equal(retries.after('fresh', 'closed', { ...old, pairedAt: now - FRESH_MS + 1 }), 'in 1 s', 'a row in its first minute: both sides');
-  assert.equal(retries.after('late', 'refused', { ...old, smaller: true }), 'none: refused, the other PC does not accept this one');
-  assert.equal(timers.count(), 2);
+  const now = 10 * OLD_MS;
+  const larger = { smaller: false, pairedAt: 0, now };
+  const smaller = { ...larger, smaller: true };
+  assert.equal(retries.after('a', 'closed', smaller), 'in 1 s', 'the smaller id first');
+  assert.equal(retries.after('b', 'closed', larger), 'in 2 s', 'the larger id too, one step behind');
+  assert.equal(retries.after('c', 'failed', larger), 'in 2 s', 'a failed dial as well');
+  assert.equal(retries.after('d', 'linked', larger), 'in 2 s', 'the inviter waits a step for the joiner\'s dial');
+  assert.equal(retries.after('fresh', 'closed', { ...larger, pairedAt: now - 1 }), 'in 2 s', 'a fresh row the same');
+  assert.equal(retries.after('late', 'refused', smaller), 'none: refused, the other PC does not accept this one');
+  assert.equal(timers.count(), 5);
+  timers.fire(); // every step ran and failed: the larger id's backoff doubles up to 30 s like the smaller one's
+  const steps = [retries.after('a', 'failed', smaller), retries.after('b', 'failed', larger)];
+  assert.deepEqual(steps, ['in 2 s', 'in 4 s']);
+  for (let i = 0; i < 6; i++) { timers.fire(); retries.after('a', 'failed', smaller); retries.after('b', 'failed', larger); }
+  assert.deepEqual(timers.delays.slice(-2), [30_000, 30_000], 'both end at PACE.link max');
 });
 
 test('a refusal later than EARLY_REFUSAL_MS after linking ends the retries as before', async () => {
@@ -164,7 +173,7 @@ test('a refusal later than EARLY_REFUSAL_MS after linking ends the retries as be
   assert.equal(low.timers.count(), 0);
 });
 
-test('a row\'s first minute: both sides retry after a close; after FRESH_MS only the smaller id', async () => {
+test('both sides retry after a close: in a row\'s first minute and in an older row alike (16.12.2026)', async () => {
   const { low, high } = await two();
   low.mesh.add(high.mesh.selfInfo(), { side: 'inviter' });
   high.mesh.add(low.mesh.selfInfo(), { side: 'joiner' });
@@ -179,16 +188,16 @@ test('a row\'s first minute: both sides retry after a close; after FRESH_MS only
   assert.ok(linked(low, high));
   assert.equal(low.timers.count() + high.timers.count(), 0, 'the new link ended both pending retries');
 
-  for (const node of [low, high]) node.clock.advance(FRESH_MS);
+  for (const node of [low, high]) node.clock.advance(OLD_MS);
   (await low.mesh.connect(high.id)).channel.close();
   await settle();
   assert.equal(low.timers.count(), 1);
-  assert.equal(high.timers.count(), 0, 'an older row: the higher id waits again');
+  assert.equal(high.timers.count(), 1, 'an older row: the higher id retries too (before 16.12.2026 it waited for good)');
 });
 
 test('16.12.2026: every failed dial re-arms the backoff – an error that is not "unavailable" no longer ends the retries silently', async () => {
   const { low, high } = await two();
-  store(low, high, low.clock.now() - FRESH_MS); // an old row: only the smaller id (low) retries
+  store(low, high, low.clock.now() - OLD_MS); // an old row
   low.mesh.setMeeting({ addresses: () => { throw new Error('meeting state broke'); }, tunnel: () => undefined });
   await assert.rejects(low.mesh.connect(high.id));
   await settle();
@@ -198,8 +207,8 @@ test('16.12.2026: every failed dial re-arms the backoff – an error that is not
 
 test('16.12.2026: a dial that fails while the other PC\'s own dial linked meanwhile arms nothing and does not mark it offline', async () => {
   const { low, high } = await two();
-  store(low, high, low.clock.now() - FRESH_MS);
-  store(high, low, high.clock.now() - FRESH_MS);
+  store(low, high, low.clock.now() - OLD_MS);
+  store(high, low, high.clock.now() - OLD_MS);
   new DevicesRepo(low.db).patch(high.id, { addresses: [] }); // low's dial goes only by the meeting server…
   low.mesh.setMeeting({
     addresses: () => [],

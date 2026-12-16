@@ -4,8 +4,8 @@
 // pairing flow of remote/*), peer connections, their status, forwarding calls, addresses, the method registry, rename/revoke.
 // Dialing (reach.ts): stored and meeting-seen addresses at once (never this PC's own), WebRTC, then a tunnel through the
 // meeting server (`setMeeting`). `reconnect()` dials every linked PC without a live link (start, resume/unlock/online,
-// the peer listener opened). Retries: one rule and one timer slot per PC (mesh-retry.ts) – the smaller id retries, a
-// refusal ends it; the 'peer link closed' and 'device dial failed' lines say what comes next (`retry`). If both dial at
+// the peer listener opened). Retries: one rule and one timer slot per PC (mesh-retry.ts) – both sides retry, the larger
+// id a step behind; a refusal ends it; the 'peer link closed' and 'device dial failed' lines say what comes next (`retry`). If both dial at
 // once, the smaller id's link stays (once per race window). B-077/B-087: both ends ping every 15 s (keepalive.ts) and only
 // the keepalive judges a live link; a PC already offline stays 'offline' while redialed. 19.11.2026: `bye`
 // tells every live link why this PC goes, a received `device.bye` is Device.away until the link is back (away.ts; 'left'
@@ -63,10 +63,9 @@ const originOf = (address: string): string => new URL(address).origin;
 
 /**
  * `raced`: this link already closed one dial of the other PC in the race window (B-087: a second one replaces it).
- * `triggeredAt`: when a trigger (resume, unlock, online) last found it live – a close within TRIGGER_MS gets one retry on
- * the larger id too (B-087). `outdated`: the other PC is below the version floor – an update-only link (floor.ts).
+ * `outdated`: the other PC is below the version floor – an update-only link (floor.ts).
  */
-interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; triggeredAt?: number; outdated?: true }
+interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true }
 
 /** Nothing was sent: the device is unknown, revoked, or the mesh is closed. */
 const notLinked = (deviceId: string) => new WorkforceError('not_found', 'This device is not linked.', { details: { deviceId, reachable: false } });
@@ -222,17 +221,13 @@ export class DeviceMesh implements DeviceService {
   /** Called once at startup, after the peer listener is up: connects every linked PC. */
   start(): void { this.updateSelf({ caps: { wakeKey: wakeKey(this.deps.db, this.deps.clock.now()).pub } }); this.reconnect(); }
 
-  /**
-   * Dials every linked PC without a live link (event-driven, never a timer). A live link is the keepalive's to judge;
-   * if it closes within TRIGGER_MS, the larger id retries it once too (`triggeredAt`), after the smaller id's first step.
-   */
+  /** Dials every linked PC without a live link (event-driven, never a timer). A live link is the keepalive's to judge. */
   reconnect(): void {
     if (this.closed) return;
     for (const record of this.repo.list({ kinds: ['pc'] })) {
       if (!this.linkable(record)) continue;
       const link = this.links.get(record.id);
-      if (link && !link.peer.channel.closed) link.triggeredAt = this.deps.clock.now();
-      else this.redial(record.id);
+      if (!link || link.peer.channel.closed) this.redial(record.id);
     }
   }
 
@@ -375,7 +370,7 @@ export class DeviceMesh implements DeviceService {
       this.links.delete(deviceId);
       this.unreachable.add(deviceId);
       this.markSeen(deviceId, 'offline');
-      const retry = this.retry(deviceId, 'closed', link.triggeredAt); // B-087: the larger id too after a trigger (mesh-retry.ts)
+      const retry = this.retry(deviceId, 'closed'); // both sides redial (mesh-retry.ts)
       if (!this.closed) this.deps.log.info('peer link closed', { deviceId, code, retry, ...why }); // why: a socket error's cause (channel.ts)
     });
     void peer.call('device.caps', null, { timeoutMs: 10_000 }).then(
@@ -408,10 +403,10 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** The one way a retry is armed (mesh-retry.ts has the rule); returns what comes next, for the log line. */
-  private retry(deviceId: string, reason: RetryReason, triggeredAt?: number): string {
+  private retry(deviceId: string, reason: RetryReason): string {
     const record = this.closed ? undefined : this.repo.get(deviceId);
     if (!record || !this.linkable(record)) return 'none: not linked';
-    return this.retries.after(deviceId, reason, { smaller: this.deps.identity.deviceId < deviceId, pairedAt: record.pairedAt, triggeredAt, now: this.deps.clock.now() });
+    return this.retries.after(deviceId, reason, { smaller: this.deps.identity.deviceId < deviceId, pairedAt: record.pairedAt, now: this.deps.clock.now() });
   }
 
   private markSeen(deviceId: string, status: 'online' | 'offline'): void {
