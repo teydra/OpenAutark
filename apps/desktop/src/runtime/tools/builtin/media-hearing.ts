@@ -164,7 +164,7 @@ export async function localHearing(ctx: ToolContext, info: MediaInfo, plan: List
   const transcript = await waitTranscript(speechy ? startTranscript(ctx, info) : saved ? { text: saved } : { note: NO_SPEECH }, ctx.signal, LOCAL_TRANSCRIPT_WAIT_MS);
   if (transcript.text) {
     out.transcript = clip(transcript.text, LOCAL_TRANSCRIPT_CHARS);
-    const whole = pcm && (pcm.startMs > 0 || pcm.partial) ? ' It is the whole recording\'s, without times.' : '';
+    const whole = !pcm || pcm.startMs > 0 || pcm.partial ? ' It is the whole recording\'s, without times.' : '';
     if (transcript.text.length > LOCAL_TRANSCRIPT_CHARS) out.transcriptNote = `The first ${LOCAL_TRANSCRIPT_CHARS} of ${transcript.text.length} characters; media.transcribe returns all of it.${whole}`;
     else if (whole) out.transcriptNote = whole.trim();
   } else if (transcript.note) {
