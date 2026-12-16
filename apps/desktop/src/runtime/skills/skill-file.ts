@@ -5,7 +5,7 @@
 // Owns: reading those fields and building a SKILL.md text. Never: touches files (skills/service.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { stringList } from './frontmatter.ts';
+import { parseYamlSubset, stringList } from './frontmatter.ts';
 
 export const MODE_KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_MODES = 30;
@@ -51,11 +51,30 @@ export function mergeDerived(kept: readonly string[], added: readonly string[]):
   return [...kept.filter((item) => !keys.has(derivedKey(item))), ...added]; // no cap: a dropped source escapes the update and licence checks
 }
 
-/** SKILL.md text: front matter (name, quoted description, derived-from, metadata: modes, always) + body. */
-export function skillText(name: string, description: string, body: string, modes: readonly string[], always = false, derivedFrom: readonly string[] = []): string {
+/** One front matter level as its entries: a key line with everything indented or listed under it. */
+const entries = (yaml: string): string[] => yaml.split(/\n(?=[^\s#-])/).map(entry => entry.trimEnd()).filter(Boolean);
+const keyOf = (entry: string): string => /^["']?([^:\n]*?)["']?\s*:/.exec(entry)?.[1] ?? '';
+
+/** The fields of an earlier SKILL.md that skillText does not build itself (licence, version …), as their author wrote them. */
+function authorFields(before: string): { top: string[]; meta: string[] } {
+  const head = /^\uFEFF?---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(before.replace(/\r\n/g, '\n'))?.[1] ?? '';
+  const top = entries(head).filter(entry => !['name', 'description', 'derived-from', 'modes', 'always', 'metadata'].includes(keyOf(entry)));
+  const [first, ...rows] = entries(head).find(entry => keyOf(entry) === 'metadata')?.split('\n') ?? [''];
+  const pad = rows.find(row => row.trim())?.search(/\S/) ?? 0;
+  const children = first.includes('{') // one-line JSON
+    ? Object.entries(metadataOf(parseYamlSubset(first))).map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+    : entries(rows.map(row => row.slice(pad)).join('\n'));
+  const meta = children.filter(entry => !['modes', 'always'].includes(keyOf(entry))).flatMap(entry => entry.split('\n').map(row => `  ${row}`));
+  return { top, meta };
+}
+
+/** SKILL.md text: front matter (name, quoted description, derived-from, metadata: modes, always) + body. `before`: the file being edited. */
+export function skillText(name: string, description: string, body: string, modes: readonly string[], always = false, derivedFrom: readonly string[] = [], before = ''): string {
+  const author = authorFields(before);
   const head = [`name: ${name}`, `description: ${JSON.stringify(description)}`];
   if (derivedFrom.length) head.push(`derived-from: ${JSON.stringify(derivedFrom)}`);
-  if (modes.length || always) head.push('metadata:');
+  head.push(...author.top);
+  if (modes.length || always || author.meta.length) head.push('metadata:', ...author.meta);
   if (modes.length) head.push(`  modes: [${modes.join(', ')}]`);
   if (always) head.push('  always: true');
   return `---\n${head.join('\n')}\n---\n\n${body.trim()}\n`;

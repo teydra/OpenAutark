@@ -82,6 +82,8 @@ export interface SkillInfo {
   path: string; // absolute folder path
   modes: string[]; // modes that load it by default
   updatedAt: number;
+  /** Changes with every write of its SKILL.md, also one that keeps the timestamp: search indexes the copy again. */
+  rev?: string;
   /** Wave 3: one of its owner agent's Main Skills (<data>/agents/<id>/skills, shared/model/agent-core.ts). */
   main?: true;
   /** B-066: `metadata.always: true` – name and description stand in every prompt its route reaches. */
