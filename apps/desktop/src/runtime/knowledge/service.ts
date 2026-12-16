@@ -121,10 +121,10 @@ export class KnowledgeStore implements KnowledgeService {
     const kind = input.kind ?? old?.kind;
     const tags = input.tags ?? old?.tags;
     const source = input.source ?? old?.source;
-    const validTo = input.validTo ?? old?.validTo;
+    const validTo = input.validTo ?? (old?.validTo !== undefined && old.validTo > this.clock.now() ? old.validTo : undefined); // a rewrite revives an expired note
     const by = input.by ?? old?.by;
     const next: Omit<MemoryEntry, 'path'> = {
-      ...old, title, text, description,
+      ...old, validTo: undefined, title, text, description,
       ...(kind ? { kind } : {}),
       ...(tags ? { tags } : {}),
       ...(source ? { source: this.redact(source) } : {}),

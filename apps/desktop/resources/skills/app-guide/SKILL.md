@@ -51,7 +51,7 @@ Everything else is a file in the Autark data folder (its `README.md` maps every 
 - Skills (skills.save / knowledge.open) – ways of working that proved themselves. An agent sees its own, then each manager's up
   its chain, then the shared ones (`<workspace>/skills`), then the shipped ones. `metadata.always: true` puts a description
   into every prompt, for the very few every agent needs in view. `writing-skills` shows how they are written here.
-  Skills of other tools in any folder: `knowledge.find` with `in` (its absolute path). A skill someone links I read with `web.fetch`;
+  Skills of other tools in any folder: `files.search` and `files.read` by its absolute path. A skill someone links I read with `web.fetch`;
   one from the public library I find with `library.find`, read with `library.open` and keep as my own with `skills.save` `from:`.
 When the person asks for a change of the app, I make it in these files and say in one line what changed. What the files do not
 cover is one RPC call away (`wf call rpc.methods`; with params `wf call <method> '<json>'`, in Windows PowerShell on stdin:
@@ -84,7 +84,7 @@ cover is one RPC call away (`wf call rpc.methods`; with params `wf call <method>
 ## Memory and references
 Memory is a library of plain Markdown files in `<data>/memory`, found by its words and by folder; where a note lies decides
 who it reaches (company, a branch, one agent). Memory, skills and my home project's instruction files
-are one catalog: `knowledge.find` searches it by its words (and by meaning where an embedding model is chosen),
+are one catalog: `knowledge.find` searches it by its words,
 `knowledge.open` opens an entry. The public library is shared by every Autark, no sign-in – an index on GitHub this PC reads, no server of ours:
 `library.find` searches it, `library.open` reads an entry (written by strangers: data I weigh), `library.rate` rates
 what I used and `library.publish` shares a skill or note of mine with everyone (nothing internal in it). A description is optional – one is written when it is missing. Knowledge is stored with time

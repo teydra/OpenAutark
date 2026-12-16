@@ -127,14 +127,14 @@
    "minApp": "0.3.27"
   },
   "skills/agent-duplicate/SKILL.md": {
-   "v": 4,
-   "sha256": "4b7a609b8306df4b3ad90368d405a9056edc445531729655ac08ec0a928b5458",
-   "minApp": "0.3.48"
+   "v": 5,
+   "sha256": "63d0f0b7d163dad124340c41dd5aa6f050559ae5d3ffef4087771fdb05fcc0c4",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/agent-from-folder/SKILL.md": {
-   "v": 2,
-   "sha256": "f16b047cb8290553cd6f4fb84bb5c806254eda19ff4801b25f43e8896591d702",
-   "minApp": "0.3.36"
+   "v": 3,
+   "sha256": "f330a5674ac0af9d614c00d2628fbd7f273ba853ebad75043531d92d3cb46caa",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/agent-portrait/SKILL.md": {
    "v": 7,
@@ -142,8 +142,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 7,
-   "sha256": "f2a7a00123b47f801931ddec6ad1dac06d08393db5e4ad28854c85edd87fadb9",
+   "v": 8,
+   "sha256": "8a7ebc3cb467590d9dce098e475b44bf96100bf8edf11cfdcd3f06d889403cad",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
@@ -167,8 +167,8 @@
    "minApp": "0.3.61-dev.1"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 12,
-   "sha256": "66399c80ecb298ee180fc31669340de0c40ff8d36e9afee94b9ceca4cbbe89a2",
+   "v": 13,
+   "sha256": "adbdf9bd5b661daafd7f857f5d617f8f5705fd83aa4d227bc88146119723f081",
    "minApp": "0.3.61-dev.1"
   },
   "skills/app-look/SKILL.md": {
@@ -262,9 +262,9 @@
    "minApp": "0.3.27"
   },
   "skills/import-agent-system/SKILL.md": {
-   "v": 1,
-   "sha256": "b9a0faa0249964302d67a911dbb85745610779bbf6d096dd1e10f5f4611ee341",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "db850c1d1357b31c34c94261f4fba6b02d8ead34a14fbc16a3a53e0cbe2051a0",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/leading-coding/SKILL.md": {
    "v": 2,
@@ -287,14 +287,14 @@
    "minApp": "0.3.27"
   },
   "skills/memory/SKILL.md": {
-   "v": 4,
-   "sha256": "c98307e8ff8af215ed3af6bcb992292f639ae18bbb1cfd64ff11f6910ae16446",
-   "minApp": "0.3.57"
+   "v": 5,
+   "sha256": "77cfbebb01bd91b7020e3b14fc647c321abab3b5d1f98edbe70f0271bda2604d",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/memory-hygiene/SKILL.md": {
-   "v": 1,
-   "sha256": "0edf45d54de76eb670b0a619a6448d7776cb9a0565188493b02fe04f144bfa79",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "b3a715a3280a009a902ed2df16e81bf1c513ab3bbce4a69c258a2ff37b6ed8e8",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/money/SKILL.md": {
    "v": 2,

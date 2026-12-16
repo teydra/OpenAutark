@@ -13,7 +13,7 @@ metadata:
 
 # Memory
 
-Memory is plain files in `<data>/memory` (the data folder; `memory.browse` shows it). No list of it ever goes into
+Memory is plain files in `<data>/memory` (the data folder). No list of it ever goes into
 anybody's prompt, so it can grow without limit. I open what I need.
 
 ## The tree
@@ -39,7 +39,6 @@ One entry is one Markdown file:
 ---
 title: Rechnung Müller
 description: Beim Abrechnen mit Müller – zahlt per Lastschrift, keine Rechnung zum Überweisen schicken.
-kind: fact
 tags: [kunde]
 updated: 2026-11-01T09:30:00.000Z
 source: human
@@ -49,23 +48,22 @@ valid-to: 2026-12-31T00:00:00.000Z
 Zahlt per Lastschrift.
 ```
 
-`kind`: fact, preference, experience, procedure, plan, note. The `description:` is the line my later self gets as a hint
+The `description:` is the line my later self gets as a hint
 when a request touches the note: when it matters and what it changes. `memory.write` asks for it; a note without one
 hints with its first words.
 
 ## Tools
 
-- `memory.browse {folder}` - a folder: its description, subfolders, newest files.
-- `memory.read {path}` - one file.
-- `memory.write {folder or path, title, text, description, kind, tags, source, pinned, validFrom, validTo}` - creates or updates. The
-  same title (or clearly the same content) in a folder updates that file; the old state stays as a version for a while.
+- `knowledge.find {query, limit}` - one word search over what is mine to read: company, my branch, my own folder, my
+  chats, the references, skills and my home project's instructions. Whatever is written or edited is findable at once.
+  It matches words, not meaning: the names and words a note itself would carry find it best. `knowledge.open {id}` reads a hit.
+- `memory.write {folder or path, title, text, description, tags, source, pinned, validTo}` - creates or updates. The
+  same title in a folder, or `path`, updates that file and overwrites it: no old version is kept. `validTo` (a date) hides
+  the note from search and prompt from then on; a rewrite without it makes an expired note visible again. After a new
+  note it names similar existing ones – if one says the same or the opposite, I rewrite that one and forget the new.
   `pinned` moves it into or out of the folder's `pinned/`, which stands in its readers' prompt.
 - `memory.forget {path}` - deletes a file for good.
-- `knowledge.find {query, in: ["memory/company", "memory/agents/<me>"]}` - finds notes by their words: whatever is written or
-  edited here is findable at once. The names and words a note itself would carry find it best. I name the folders that
-  fit, or leave `in` out for what is mine to read – company, my branch, my own folder, my chats, the references – together
-  with the knowledge catalog: skills and my home project's instructions. Another agent's own folder I name when I want it.
-  Where a person chose an embedding model, it finds by meaning as well.
+- A folder itself I read with the file tools at `<data>/memory/<folder>`.
 
 Memory and skills are one knowledge system, the public library (`library.find`) its shared shelf: Markdown with a little front matter. What is small and
 factual goes to memory as a pointer; a way of working I read before a kind of work is a skill (skill writing-skills); what helps

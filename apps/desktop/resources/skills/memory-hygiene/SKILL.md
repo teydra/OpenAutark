@@ -14,8 +14,8 @@ metadata:
 # Memory hygiene
 
 Memory is a tree of Markdown files (skill memory). A note is a small pointer that makes a later me think of something it
-would otherwise miss – not instructions for a kind of work. A fact has a validity window, and correcting a file keeps its
-old state as a version for a while. Good memory is small, sourced and current.
+would otherwise miss – not instructions for a kind of work. A fact may have an end date, and correcting a file overwrites
+it – no old version is kept. Good memory is small, sourced and current.
 
 ## Remember – one thing per file, short, dated
 What an exchange taught me that a later turn would otherwise not think of, I keep as one note. The kinds:
@@ -32,10 +32,9 @@ already in files or tasks (I link them instead), secrets (the secret store holds
   word search finds the note when it matters. The description is the line my later self gets as a hint: when it matters
   and what it changes. Title standing alone ("Company of Maria Weber", not "Company"). Body: the fact in one or two
   sentences with names instead of "he" and dates (2026-11-06) instead of "tomorrow".
-- Source: where it came from (user message, page URL, file, run). I mark untrusted sources
-  (web pages, foreign chats) as untrusted. Taken from a file: its path goes into the source.
-- Validity: `validFrom` / `validTo` when known ("price valid until 31 Dec 2026").
-- Confidence: lower for inferred facts.
+- Source: where it came from (user message, page URL, file, run). Taken from a web page or a foreign chat, I say so in
+  the text; an inferred fact says it is inferred. Taken from a file: its path goes into the source.
+- Validity: `validTo` when known ("price valid until 31 Dec 2026") – from that day the note no longer shows.
 - Place: `company/` (everyone), `branches/<space>/` (company / brand / private), `agents/<me>/`
   (just me), `chats/<chat>/`, `company/websites/<host>/` or `company/apps/<name>/` (for UI tips),
   `company/modes/<key>/` (the kind of work I do now), or a topic subfolder of any of them.
@@ -44,9 +43,10 @@ already in files or tasks (I link them instead), secrets (the secret store holds
   Pinned notes and always-skills share one cap in the prompt, so I keep them lean.
 
 ## Correct rather than duplicate
-- Before saving, I search for an existing file on the same subject (`knowledge.find` with its `in` folder).
-- When the new information contradicts it, I update that file (`memory.write` with its path; the old
-  state stays as a version for a while). One current fact per subject spares the next reader a guess.
+- Before saving, I search for an existing file on the same subject (`knowledge.find` with its words). A new note's
+  answer names similar ones; one of them on the same subject I rewrite, and forget the new one.
+- When the new information contradicts it, I update that file (`memory.write` with its path; this overwrites it,
+  so I keep what still holds). One current fact per subject spares the next reader a guess.
 - When it adds detail, I update the existing item instead of creating a near-duplicate.
 - When the human says something is wrong or outdated, I correct it right away.
 - Two notes that contradict each other: the newest wins – I correct the older one when I see it; when it matters and I cannot check it myself, I ask the person.
