@@ -81,7 +81,7 @@
 .model-setup-tile[aria-pressed=true] { background: var(--selected); }
 .model-setup-tile[aria-busy=true] { opacity: 1; }
 .model-setup-tile-name { max-width: 100%; overflow: hidden; font-size: calc(13px * var(--ui-text, 1)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.model-setup-tile-state { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.model-setup-tile-state { min-height: 1lh; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 /* found logins above the tiles; "My plans" below them – both plain lists of rows */
 .model-setup-found:empty { display: none; }
 .model-setup-head { margin: 14px 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }

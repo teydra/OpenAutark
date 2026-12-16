@@ -30,6 +30,7 @@ import { callLogOf, talkerOf } from '../../calls/wiring.ts';
 import { callDevice, personCaller } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
+import { applyAsk } from '../../agents/model-ask.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
 const MAX_BODY = 100_000;
@@ -238,6 +239,9 @@ export function registerMessages(table: HandlerTable): void {
     if (!chats.members(message.conversationId).some((member) => member.memberId === agent.id)) {
       throw new WorkforceError('conflict', 'This agent is no longer in the chat.', { details: { agentId: agent.id } });
     }
+    // 16.12.2026: its model could not hold this turn (a "too small" card) – the bigger model the person just picked there is
+    // taken now, as when an engine does not come up (agents/model-ask.ts); the agent could not decide on the small one.
+    if (message.meta.modelContextRejected) applyAsk(ctx.services, agent, 'the model was too small for this turn');
     const why = message.state === 'failed' ? `failed${message.meta.error ? ` (${excerpt(String(message.meta.error), 160)})` : ''}` : 'was stopped';
     // A turn the human asked for ('manual'): on the stopped run's task it continues that task (a pause ends).
     const taskId = message.taskId ?? (message.runId ? ctx.services.runs.get(message.runId)?.taskId : undefined);
