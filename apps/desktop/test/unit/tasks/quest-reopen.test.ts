@@ -20,7 +20,7 @@ function scene() {
   const reopen = () => h.tasks.update(quest.id, { status: 'open' }, HUMAN_ID);
   const rename = (title: string) => h.tasks.update(todo.id, { title }, HUMAN_ID);
   const now = () => h.tasks.get(todo.id)!;
-  return { ...h, quest, todo, close, reopen, rename, now };
+  return { ...h, mine, quest, todo, close, reopen, rename, now };
 }
 
 test('a paused to-do edited the day after its quest closed is still paused when the quest reopens', () => {
@@ -52,3 +52,16 @@ test('closing and reopening a quest answer with its to-dos as they are then', ()
   assert.equal(s.close().steps[0]!.status, 'dropped');
   assert.equal(s.reopen().steps[0]!.status, 'waiting');
 });
+
+for (const gone of ['finished', 'removed'] as const) {
+  test(`a to-do whose predecessor was ${gone} while its quest was closed reopens free, not waiting on it`, () => {
+    const s = scene();
+    const build = s.tasks.create({ title: 'Build', ...s.mine });
+    const deploy = s.tasks.create({ title: 'Deploy', parentId: s.quest.id, dependsOn: [build.id], ...s.mine });
+    s.close();
+    if (gone === 'removed') s.tasks.remove(build.id, HUMAN_ID);
+    else s.tasks.finish(build.id, { status: 'done', summary: 'Built' }, HUMAN_ID);
+    s.reopen();
+    assert.equal(s.tasks.get(deploy.id)!.status, 'open');
+  });
+}

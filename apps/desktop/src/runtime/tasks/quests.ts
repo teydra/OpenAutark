@@ -12,6 +12,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { CLOSED, recordChange } from './changes.ts';
+import { applyDepends } from './depends.ts';
 
 /** The quest a new to-do placed under `given` goes into: it, its quest, or the top-level to-do that becomes one (makeQuest). */
 export function questFor(t: TaskServiceImpl, given: Task): Task {
@@ -96,5 +97,6 @@ export function reopenTodos(t: TaskServiceImpl, quest: Task, closedAt: number | 
       t.s.log?.warn('a to-do of a reopened quest stayed closed', { questId: quest.id, taskId: todo.id, error: String(error) });
     }
   }
-  return back;
+  // Only once all are open again (one may wait on its sibling): a wait on tasks that ended or went meanwhile is over.
+  return back.map((todo) => todo.waitingOn?.on === 'task' ? t.mutate(todo.id, (draft) => applyDepends(t.repo, draft, draft.dependsOn ?? [], now)) : todo);
 }
