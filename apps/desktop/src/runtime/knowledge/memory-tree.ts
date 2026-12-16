@@ -132,6 +132,10 @@ export function itemOfEntry(entry: MemoryEntry): KnowledgeItem {
   };
 }
 
+/** Does a note hold at `now`? From `validFrom` on, until `validTo`. */
+export const holdsAt = (note: { validFrom?: number; validTo?: number }, now: number): boolean =>
+  (note.validFrom === undefined || note.validFrom <= now) && (note.validTo === undefined || now < note.validTo);
+
 /** Would writing `next` change nothing an entry says? */
 export function sameEntry(old: MemoryEntry, next: Omit<MemoryEntry, 'path'>): boolean {
   return old.title === next.title && old.text === next.text.trim() && old.kind === next.kind && JSON.stringify(old.tags ?? []) === JSON.stringify(next.tags ?? [])

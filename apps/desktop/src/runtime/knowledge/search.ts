@@ -16,7 +16,7 @@ import { MessageRepo } from '../chat/message-repo.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
-import { itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { holdsAt, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
 export const MAX_LIMIT = 20;
@@ -31,7 +31,7 @@ const TEAMMATE = 0.8;
 const OPENED_BONUS = 0.05;
 const OPENED_SPAN = 7 * 24 * 3600_000;
 
-interface Note { mtime: number; text: WordText; description?: string; updated: number; validTo?: number }
+interface Note { mtime: number; text: WordText; description?: string; updated: number; validFrom?: number; validTo?: number }
 interface Doc extends WordDoc { kind: SearchHit['kind'] }
 
 /** A knowledge hit's line: the description, or the body when only it holds a query word. */
@@ -90,7 +90,7 @@ export class Searcher {
       if (!entry) continue;
       const item = itemOfEntry(entry);
       this.notes.set(rel, {
-        mtime, updated: item.recordedAt, validTo: item.validTo, description: item.description,
+        mtime, updated: item.recordedAt, validFrom: item.validFrom, validTo: item.validTo, description: item.description,
         text: { title: item.title, description: `${item.description ?? ''} ${item.tags.join(' ')}`, body: item.body },
       });
     }
@@ -112,7 +112,7 @@ export class Searcher {
       if (!id.startsWith('note:')) return false;
       const rel = id.slice(5);
       const note = this.notes.get(rel)!;
-      return reach(rel) && !(note.validTo !== undefined && note.validTo <= now);
+      return reach(rel) && holdsAt(note, now);
     };
     let opened = new Map<string, number>();
     try { opened = this.openedLately(by.agentId, now); } catch { /* no runs to read: plain word ranking */ }
