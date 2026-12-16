@@ -6,6 +6,8 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { externalMarker } from '../../shared/text/external.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
+import type { Row } from '../db/database.ts';
 import { SECRET_WHERE, catalogEntries, catalogLine } from '../secrets/metadata.ts';
 import { dayName, profileZone } from '../context/time.ts';
 import '../contracts/agent-core.ts';
@@ -22,15 +24,17 @@ export interface Opened { text: string; page: number; pages: number }
 
 const gone = (): never => { throw new WorkforceError('not_found', GONE); };
 
-/** Pages of at most `max` characters, cut at a line. */
+/** Pages of at most `max` characters that together are `text`: cut after a line's end, a long line inside it. */
 export function pagesOf(text: string, max = PAGE_CHARS): string[] {
   const pages: string[] = [];
-  let current = '';
-  for (const line of text.split('\n')) {
-    if (current && current.length + line.length + 1 > max) { pages.push(current); current = ''; }
-    current = current ? `${current}\n${line.slice(0, max)}` : line.slice(0, max);
+  let at = 0;
+  while (text.length - at > max) {
+    let end = text.lastIndexOf('\n', at + max - 1) + 1;
+    if (end <= at + max / 2) end = at + max - (text.codePointAt(at + max - 1)! > 0xffff ? 1 : 0); // never half a surrogate pair
+    pages.push(text.slice(at, end));
+    at = end;
   }
-  return [...pages, current];
+  return [...pages, text.slice(at)];
 }
 
 function paged(text: string, page = 1): Opened {
@@ -39,13 +43,17 @@ function paged(text: string, page = 1): Opened {
   return { text: pages[at - 1], page: at, pages: pages.length };
 }
 
-/** The chat lines `from`..`to` as "#12 Name: text"; the chat must be one the agent is in. */
+/** The chat lines `from`..`to` as "#12 Name: text" – every line the search indexes, with its files' names; the chat must be one the agent is in. */
 export function chatLines(services: RuntimeServices, agentId: string, conversationId: string, from: number, to: number): string {
   if (!services.db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NULL', [conversationId, agentId])) return gone();
-  return services.db.all<{ seq: number; body: string; name: string | null; author_kind: string }>(
-    `SELECT m.seq, m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
-     WHERE m.conversation_id = ? AND m.seq BETWEEN ? AND ? AND m.kind = 'text' ORDER BY m.seq`, [conversationId, from, to])
-    .map((row) => `#${row.seq} ${row.name ?? (row.author_kind === 'human' ? 'Person' : row.author_kind)}: ${row.body}`).join('\n');
+  return services.db.all<Row>(
+    `SELECT m.*, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
+     WHERE m.conversation_id = ? AND m.seq BETWEEN ? AND ? AND m.kind <> 'status' ORDER BY m.seq`, [conversationId, from, to])
+    .map((row) => {
+      const m = toMessage(row);
+      const files = m.attachments.length ? ` [files: ${m.attachments.map((file) => file.name).join(', ')}]` : '';
+      return `#${m.seq} ${row.name ?? (m.authorKind === 'human' ? 'Person' : m.authorKind)}: ${m.body}${files}`;
+    }).join('\n');
 }
 
 function noteText(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string): string {

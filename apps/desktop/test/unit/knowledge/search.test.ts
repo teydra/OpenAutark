@@ -11,6 +11,7 @@ import path from 'node:path';
 import { setup } from '../tools/helpers.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { Tagger } from '../../../src/runtime/knowledge/tagger.ts';
+import { pagesOf } from '../../../src/runtime/knowledge/open.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -72,6 +73,32 @@ test('history: a chat line and an earlier answer of a split part, both openable'
   assert.match(knowledge.open('ag_tom', hits.find((hit) => hit.kind === 'chat')!.id).text, /#\d+ Person: The Zugspitze hut/);
   assert.throws(() => knowledge.open('ag_far', turn.id), /does not exist/, 'another agent\'s turn stays its own');
   assert.throws(() => knowledge.open('ag_far', hits.find((hit) => hit.kind === 'chat')!.id), /does not exist/);
+});
+
+test('a chat hit opens on the line that matched: a person\'s answer, the end of a long line, a file\'s name', async (t) => {
+  const { h, knowledge } = world(t);
+  const say = (body: string, extra: object = {}) => h.chats.send({ conversationId: h.chat.id, body, authorId: HUMAN_ID, ...extra });
+  say('turquoise', { kind: 'answer' });
+  say('neighbor');
+  say(`${'x'.repeat(6500)} chartreuse`);
+  say('see the file', { attachments: [{ fileId: 'f1', name: 'marigold.pdf', mime: 'application/pdf', size: 1 }] });
+  for (const [word, shown] of [['turquoise', /#\d+ Person: turquoise/], ['chartreuse', /x chartreuse/], ['marigold', /#\d+ Person: see the file \[files: marigold\.pdf\]/]] as const) {
+    const [hit] = await knowledge.search(word, 5, by);
+    const first = knowledge.open('ag_tom', hit.id);
+    const rest = Array.from({ length: first.pages - 1 }, (_, i) => knowledge.open('ag_tom', hit.id, i + 2).text);
+    assert.match([first.text, ...rest].join(''), shown, word);
+  }
+});
+
+test('paging loses nothing: a long line goes on, blank lines and surrogate pairs stay whole', () => {
+  assert.deepEqual(pagesOf(`${'X'.repeat(6000)}END`).map((page) => page.length), [6000, 3]);
+  assert.deepEqual(pagesOf(`${'a'.repeat(80)}\n${'b'.repeat(80)}`, 100), [`${'a'.repeat(80)}\n`, 'b'.repeat(80)], 'cut at a line');
+  const text = ['', 'head', '', 'a'.repeat(95), '', 'b'.repeat(250), '🎈'.repeat(120), '', 'tail', ''].join('\n');
+  for (const max of [100, 101]) {
+    const pages = pagesOf(text, max);
+    assert.equal(pages.join(''), text);
+    assert.ok(pages.every((page) => page.length <= max && !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/.test(page)), `whole characters, at most ${max}`);
+  }
 });
 
 test('the tagger writes tagged ranges of a chat once; a hit on one opens the lines', async (t) => {
