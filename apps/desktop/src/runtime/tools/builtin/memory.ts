@@ -58,7 +58,7 @@ const write = defineTool<WriteArgs>({
     if (Number.isNaN(validTo)) return failure(`validTo "${clip(args.validTo ?? '', 40)}" is no date, e.g. 2026-12-31.`);
     try {
       const written = ctx.services.knowledge.memoryWrite({
-        ...(args.path ? { path: args.path } : { folder: placeOf(args.folder ?? `agents/${ctx.agent.id}`) }),
+        ...(args.path ? { path: args.path.replace(/^note:/, '') } : { folder: placeOf(args.folder ?? `agents/${ctx.agent.id}`) }),
         title: args.title, text: args.text, description: args.description, tags: args.tags, validTo, pinned: args.pinned,
         source: args.source ?? `run:${ctx.runId}`, by: ctx.agent.id,
       });
@@ -66,7 +66,8 @@ const write = defineTool<WriteArgs>({
       // The writer may never have read the note it replaced: show it, so nothing that still holds is lost unseen.
       if (written.replaced !== undefined) return json({ ok: true, ...written, path, replaced: clip(written.replaced, 1500), hint: 'If something in replaced still holds, write it again with it.' });
       if (written.outcome !== 'created') return json({ ok: true, ...written, path });
-      const similar = (await ctx.services.knowledge.search([args.title, ...(args.tags ?? [])].join(' '), 8, { agentId: ctx.agent.id }))
+      // The note is kept; looking for similar ones is a courtesy that may fail without failing the write.
+      const similar = (await Promise.resolve().then(() => ctx.services.knowledge.search([args.title, ...(args.tags ?? [])].join(' '), 8, { agentId: ctx.agent.id })).catch(() => []))
         .filter((hit) => hit.kind === 'note' && hit.id !== `note:${memoryId(path)}` && !hit.id.startsWith('note:chats:')).slice(0, 3)
         .map(({ id, title, line }) => ({ id, title, line }));
       return json(similar.length ? { ok: true, ...written, path, similar, hint: 'If one says the same or the opposite, rewrite that one and forget this one.' } : { ok: true, ...written, path });
