@@ -1,20 +1,15 @@
 // Wires UpdateService (src/main/updates) to the desktop: restart-gate facts, the drain before
 // quitAndInstall and its undo, the auto-download preference, the browser opener for the manual
-// download (macOS) and state publication. macOS wraps the updater with mac-self-update.ts where that can work; from
-// B-078 on, Windows and Linux install through their own relaunch helper (updates/install-helper.ts); a while after a
-// start settleAfterStart tidies up after a Mac self-update.
-// Drain order: renderer saves drafts (prepareRestart ack) → runtime pauses wakes and checkpoints
-// (system.prepareRestart, B-080: with the version it installs) → runtime exits ('update').
-// B-080: installFile – a build from a file (app.install / system.install through main's host op) installs the same way:
-// the same drain, then the relaunch helper with that installer, then quit.
-// F25 (16.11.2026): every company has its updater; the helper starts the company that installed again (its `args`, on a
-// Mac too), and
-// siblingVersion / installFailed pass a linked PC's version and a not-landed install on to the service.
-// 19.11.2026 (E4/E5): the Update pressed on another own PC (updateNow) answers what the updater said after its fresh check
-// and only then, ANSWER_FIRST_MS later, downloads and installs – the answer is out before the drain stops this app.
+// download (macOS) and state publication. macOS wraps the updater with mac-self-update.ts where that can work; Windows
+// and Linux install through their own relaunch helper (updates/install-helper.ts); settleAfterStart tidies up after a Mac self-update.
+// Drain order: renderer saves drafts (prepareRestart ack) → runtime pauses wakes and checkpoints (system.prepareRestart,
+// with the version it installs) → runtime exits ('update'). installFile (app.install / system.install) installs a build
+// from a file the same way. Every company has its updater; the helper starts the company that installed again (its `args`).
+// siblingVersion / installFailed pass a linked PC's version and a not-landed install on to the service. An Update pressed
+// on another own PC (updateNow) answers first, and only ANSWER_FIRST_MS later downloads and installs.
 // Owns: that order and the one update phase (active → paused → drained → committed; a rollback only before the commit), binding
-// electron to the updater wrapper. Never: talks to
-// electron-updater's download or install directly (the Updater is injected) or relaunches without the drain.
+// electron to the updater wrapper. Never: talks to electron-updater's download or install directly (the Updater is
+// injected) or relaunches without the drain.
 
 import { spawn } from '../host/child-process.ts';
 import { installedFromDeb } from '../host/package-format.ts';
