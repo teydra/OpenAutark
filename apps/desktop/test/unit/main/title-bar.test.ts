@@ -39,6 +39,8 @@ test('the overlay color is the header row color (--chrome) in light and dark', (
   assert.equal(titleBarColors(false).color, token(':root {', '--chrome'));
   assert.equal(titleBarColors(true).color, token(':root[data-theme=dark]', '--chrome'));
   assert.equal(titleBarColors(true).color, token(':root[data-theme=system]', '--chrome'));
+  assert.equal(titleBarColors(false, true).color, token(':root[data-theme=light]', '--chrome'), 'the chosen Light theme: warm chrome');
+  assert.notEqual(titleBarColors(false, true).color, titleBarColors(false).color, 'Light differs from System light');
   assert.notEqual(titleBarColors(false).symbolColor, titleBarColors(false).color);
   assert.notEqual(titleBarColors(true).symbolColor, titleBarColors(true).color);
 });
@@ -46,9 +48,9 @@ test('the overlay color is the header row color (--chrome) in light and dark', (
 test('the caption glyphs have the gray of the header icons (--text at 70 % over --chrome)', () => {
   const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.length === 4 ? hex[(i + 1) / 2].repeat(2) : hex.slice(i, i + 2), 16));
   const mix = (text: string, chrome: string) => rgb(text).map((value, i) => value * 0.7 + rgb(chrome)[i] * 0.3);
-  for (const [dark, marker] of [[false, ':root {'], [true, ':root[data-theme=dark]']] as const) {
+  for (const [dark, marker, warm] of [[false, ':root {', false], [true, ':root[data-theme=dark]', false], [false, ':root[data-theme=light]', true]] as const) {
     const expected = mix(token(marker, '--text'), token(marker, '--chrome'));
-    rgb(titleBarColors(dark).symbolColor).forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= 3, `${dark ? 'dark' : 'light'} glyph channel ${i}`));
+    rgb(titleBarColors(dark, warm).symbolColor).forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= 3, `${dark ? 'dark' : 'light'} glyph channel ${i}`));
   }
 });
 

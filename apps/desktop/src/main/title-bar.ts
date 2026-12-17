@@ -17,9 +17,11 @@ const TRAFFIC_LIGHT_X = 14;
 export interface TitleBarColors { color: string; symbolColor: string }
 
 /** Overlay color = the header row's color (--chrome per theme); glyphs in the header icons' gray
- *  (--text at the icons' 70 % opacity over --chrome). */
-export function titleBarColors(dark: boolean): TitleBarColors {
-  return dark ? { color: '#202020', symbolColor: '#afafaf' } : { color: '#f3f3f3', symbolColor: '#5b5c5f' };
+ *  (--text at the icons' 70 % opacity over --chrome). `warm`: the chosen Light theme's sand chrome
+ *  (:root[data-theme=light]); System in light mode keeps the neutral one. */
+export function titleBarColors(dark: boolean, warm = false): TitleBarColors {
+  if (dark) return { color: '#202020', symbolColor: '#afafaf' };
+  return warm ? { color: '#e8dfcf', symbolColor: '#635c53' } : { color: '#f3f3f3', symbolColor: '#5b5c5f' };
 }
 
 /** The overlay ends one pixel above its row's end: Windows rounds the overlay up at fractional
@@ -32,8 +34,8 @@ export function overlayHeight(_layout: TitleBarLayout): number {
 }
 
 /** BrowserWindow.titleBarOverlay / setTitleBarOverlay options for Windows and Linux. */
-export function titleBarOverlay(dark: boolean, layout: TitleBarLayout = 'columns'): TitleBarColors & { height: number } {
-  return { ...titleBarColors(dark), height: overlayHeight(layout) };
+export function titleBarOverlay(dark: boolean, layout: TitleBarLayout = 'columns', warm = false): TitleBarColors & { height: number } {
+  return { ...titleBarColors(dark, warm), height: overlayHeight(layout) };
 }
 
 /** macOS traffic lights, vertically centered in the shared header row. */

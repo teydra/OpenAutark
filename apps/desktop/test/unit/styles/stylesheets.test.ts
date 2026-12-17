@@ -87,6 +87,10 @@ test('dark tokens are the same set for the explicit and the system dark theme', 
   for (const name of ['--badge-bg', '--badge-fg', '--qr-bg', '--shadow-raised', '--shadow-sheet']) {
     assert.ok(light.has(name) && explicit.has(name), `${name} must exist in light and dark`);
   }
+  // the chosen Light theme (warm paper) only overrides tokens the base defines, and recolors the page itself
+  const warm = blockVars(tokens, ':root[data-theme=light]');
+  for (const name of warm) assert.ok(light.has(name), `${name} has a Light value but no base value`);
+  for (const name of ['--chrome', '--sidebar', '--surface', '--text', '--line', '--selected']) assert.ok(warm.has(name), `Light must set ${name}`);
 });
 
 test('the stylesheet index imports every other stylesheet once, tokens first', () => {
