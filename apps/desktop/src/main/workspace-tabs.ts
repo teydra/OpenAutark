@@ -57,7 +57,8 @@ export function readSpaces(text: string | undefined): SideSpaces | undefined {
   const seen = new Set<string>();
   const out: SideSpaces = {};
   for (const [key, space] of Object.entries(raw)) {
-    if (!isSpace(key) || !isObject(space) || !Array.isArray(space.tabs)) continue;
+    if (!isSpace(key)) continue;
+    if (!isObject(space) || !Array.isArray(space.tabs)) return undefined; // an unreadable space is no empty one: the whole file is unreadable (never a deletion)
     const tabs: SideEntry[] = [];
     for (const item of space.tabs) {
       const entry = readEntry(item);
@@ -122,11 +123,10 @@ export class PersonalTabs {
   constructor(options: { file?: string; oldFile?: string; files?: TabFiles } = {}) {
     this.file = options.file;
     this.files = options.files ?? NODE_FILES;
-    let text = this.file ? this.files.read(this.file) : undefined;
+    const text = this.file ?this.files.read(this.file) : undefined;
     this.seen = text;
-    const moving = !text && options.oldFile ? this.files.read(options.oldFile) : undefined;
-    if (moving) text = moving;
-    this.spaces = readSpaces(text) ?? {};
+    const moving = !text && options.oldFile ? readSpaces(this.files.read(options.oldFile)) : undefined; // an old list that does not read stays where it is
+    this.spaces = moving ?? readSpaces(text) ?? {};
     for (const tab of this.webs()) { this.restored.set(tab.id, tab.url!); this.known.set(tab.id, tab.url!); }
     this.lastSaved = this.serialize(this.spaces);
     if (moving && this.file) {
