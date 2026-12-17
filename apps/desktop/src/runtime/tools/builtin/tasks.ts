@@ -59,12 +59,14 @@ export const GIVE_NEEDS_DONE_WHEN = 'A task I give needs doneWhen: the outcome i
 /** A give to `to` needs doneWhen: it goes to another agent (a colleague, or "team" – Autark picks one) – a person's line needs none. */
 const givesToColleague = (ctx: ToolContext, to: string): boolean => to !== ctx.agent.id && !isPerson(to);
 
-/** My still open ask to the same person with the same title, ask type and quest (one is enough). */
+/** My still open to-do for the same person with the same title, ask type and quest (one is enough; a quest is never one). SQLite's lower() is ASCII-only, so the titles meet in JavaScript. */
 function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?: string; type?: string }) {
-  const row = ctx.services.db.get<{ id: string }>(
-    `SELECT id FROM tasks WHERE created_by = ? AND assignee_kind = 'human' AND status IN ('open', 'waiting') AND parent_id IS ?
-       AND COALESCE(assignee_id, 'human') = ? AND lower(trim(title)) = ? AND COALESCE(json_extract(widget, '$.type'), '') = ? LIMIT 1`,
-    [ctx.agent.id, at.parentId ?? null, at.owner, title.trim().toLowerCase(), at.type ?? '']);
+  const same = (text: string) => text.trim().toLowerCase();
+  const rows = ctx.services.db.all<{ id: string; title: string }>(
+    `SELECT id, title FROM tasks WHERE created_by = ? AND assignee_kind = 'human' AND kind = 'todo' AND status IN ('open', 'waiting') AND parent_id IS ?
+       AND COALESCE(assignee_id, 'human') = ? AND COALESCE(json_extract(widget, '$.type'), '') = ?`,
+    [ctx.agent.id, at.parentId ?? null, at.owner, at.type ?? '']);
+  const row = rows.find((candidate) => same(candidate.title) === same(title));
   return row ? ctx.services.tasks.get(row.id) : undefined;
 }
 
