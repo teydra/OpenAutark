@@ -37,12 +37,14 @@ interface Atom {
   open?: boolean; // an hour 1–11 without am/pm that "Abend" moves to the afternoon
   evening?: boolean; // "Abend", "tonight", "nachmittags": an open clock in the phrase is p.m.
   at?: number; // an exact moment ("in 20 min")
+  approx?: boolean; // a day rounded from a fraction ("in 1,5 Wochen"): no automatic time with a clock
 }
 
 interface Ctx { now: number; zone?: string; today: string; minutes: number; weekday: number; upper: (index: number) => boolean }
 type Groups = Record<string, string | undefined>;
 
 const MIN = 60_000;
+const DAY = 86_400_000;
 const B = '(?<![\\p{L}\\p{N}])'; // a word starts (JS \b knows ASCII only)
 const E = '(?![\\p{L}\\p{N}])'; // a word ends
 const alternation = (map: Readonly<Record<string, number>>) => Object.keys(map).sort((a, b) => b.length - a.length).join('|');
@@ -248,6 +250,7 @@ function resolve(group: Atom[], s: string, c: Ctx): { start: number; end: number
     }
   }
   if (day?.kind === 'short' && !clock) return undefined;
+  if (day?.approx && clock) return undefined; // "in 1,5 Wochen um 10": which day half a week means is not ours to pick
   let minutes = clock?.minutes ?? 0;
   if (clock?.open && minutes < 720 && (group.some((part) => part.evening) || clock.evening || EVENING_IN.test(s.slice(start, end)))) minutes += 720;
   if (!day) { // a clock alone: today, or tomorrow when that time has passed
@@ -288,9 +291,17 @@ function relative(amount: string | undefined, unit: string, c: Ctx): Partial<Ato
   const n = amount === undefined ? (half ? 1 : Number.NaN) : /^\d/.test(amount) ? Number(amount.replace(',', '.')) : AMOUNTS[amount];
   if (!(n > 0)) return undefined;
   if (half) return { kind: 'exact', at: c.now + n * 30 * MIN };
-  if (/^[tdw]/.test(unit)) return { kind: 'day', date: addDays(c.today, Math.round(n) * (unit.startsWith('w') ? 7 : 1)) };
-  return { kind: 'exact', at: c.now + Math.round(n * (/^[hs]/.test(unit) ? 60 : 1) * MIN) };
+  if (/^[tdw]/.test(unit)) {
+    const days = n * (unit.startsWith('w') ? 7 : 1); // days first, rounded once: 1,5 weeks is 10.5 days, not 2 weeks
+    if (!withinCalendar(Date.parse(c.today) + Math.round(days) * DAY)) return undefined;
+    return { kind: 'day', date: addDays(c.today, Math.round(days)), ...(Math.abs(days - Math.round(days)) > 1e-9 ? { approx: true } : {}) };
+  }
+  const at = c.now + Math.round(n * (/^[hs]/.test(unit) ? 60 : 1) * MIN);
+  return withinCalendar(at) ? { kind: 'exact', at } : undefined;
 }
+
+/** Whether a moment lies in the calendar the app can write (years up to 9999, ISO dates stay 10 characters). */
+export const withinCalendar = (ms: number): boolean => Math.abs(ms) <= Date.UTC(9999, 11, 31);
 
 /** heute/today/tonight, morgen/tomorrow, übermorgen – before DAY_BOUNDARY_HOUR "morgen" is the coming day (the person has not slept yet). */
 function dayWord(word: string, c: Ctx): Partial<Atom> {
