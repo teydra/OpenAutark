@@ -8,20 +8,31 @@ import { OFFICE_LIMITS, type Out, type Package } from './office-package.ts';
 
 interface Shape { ph?: string; paras: string[] }
 
-/** The text shapes of a slide or notes part (placeholder type, paragraphs) plus table/loose paragraphs. */
+const NAMESPACES: Record<string, string> = {
+  'http://schemas.openxmlformats.org/drawingml/2006/main': 'a',
+  'http://schemas.openxmlformats.org/presentationml/2006/main': 'p',
+  'http://schemas.openxmlformats.org/markup-compatibility/2006': 'mc',
+};
+
+/** The text shapes of a slide or notes part (placeholder type, paragraphs) plus table/loose paragraphs, in tree order. */
 function shapes(xml: string): Shape[] {
   const out: Shape[] = [];
   const stack: Shape[] = [];
-  const loose: Shape = { paras: [] };
+  // Element identity, not the author's prefix: 'draw:p' bound to the DrawingML namespace reads as 'a:p'.
+  const bound = new Map<string, string>();
+  for (const [, prefix, uri] of xml.matchAll(/\sxmlns(?::([^\s=]+))?\s*=\s*["']([^"']*)/g)) if (NAMESPACES[uri]) bound.set(prefix ?? '', NAMESPACES[uri]);
+  const identity = (name: string) => { const colon = name.indexOf(':'); const ns = bound.get(colon < 0 ? '' : name.slice(0, colon)); return ns ? `${ns}:${localName(name)}` : name; };
+  let loose: Shape = { paras: [] };
+  const flush = () => { if (loose.paras.length) out.push(loose); loose = { paras: [] }; };
   let para: string | undefined;
   let inText = false;
   let skip = 0;
   for (const token of xmlTokens(xml)) {
     if (token.kind === 'text') { if (inText && !skip && para !== undefined) para += token.text; continue; }
-    const name = token.name;
+    const name = identity(token.name);
     if (token.kind === 'open') {
       if (name === 'mc:Fallback') { if (!token.empty) skip++; }
-      else if (name === 'p:sp' && !token.empty) stack.push({ paras: [] });
+      else if (name === 'p:sp' && !token.empty) { flush(); stack.push({ paras: [] }); }
       else if (name === 'p:ph' && stack.length) stack[stack.length - 1].ph = attr(token.attrs, 'type') ?? 'body';
       else if (name === 'a:p' && !token.empty) para = '';
       else if (name === 'a:t') inText = !token.empty;
@@ -36,7 +47,7 @@ function shapes(xml: string): Shape[] {
       para = undefined;
     } else if (name === 'p:sp') { const shape = stack.pop(); if (shape?.paras.length) out.push(shape); }
   }
-  if (loose.paras.length) out.push(loose);
+  flush();
   return out;
 }
 
