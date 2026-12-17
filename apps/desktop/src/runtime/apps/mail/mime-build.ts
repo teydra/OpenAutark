@@ -29,7 +29,8 @@ const oneLine = (value: string): string => value.replace(/[\r\n]+/g, ' ').trim()
 /** RFC 2047 B words (UTF-8), each ≤ 75 characters, never splitting a character. */
 export function encodeWords(value: string): string {
   const text = oneLine(value);
-  if (/^[\x20-\x7e]*$/.test(text)) return text;
+  // Plain ASCII stays plain unless a word is too long to fold – then it becomes encoded words (spaces between them are dropped on decode).
+  if (/^[\x20-\x7e]*$/.test(text) && !/[\x21-\x7e]{71}/.test(text)) return text;
   const words: string[] = [];
   let chunk = '';
   for (const ch of text) {
@@ -145,6 +146,6 @@ export function replyThreading(original: ParsedMail): { inReplyTo?: string; refe
 /** The reply text with the original quoted below ("On <date>, <name> wrote:"), the quote at most 8,000 characters. */
 export function quoteOriginal(text: string, original: ParsedMail): string {
   const who = original.from[0]?.name ?? original.from[0]?.address ?? 'someone';
-  const quoted = original.text.slice(0, 8_000).split('\n').map((line) => `> ${line}`.trimEnd()).join('\n');
+  const quoted = original.text.slice(0, 8_000).replace(/[\ud800-\udbff]$/, '').split('\n').map((line) => `> ${line}`.trimEnd()).join('\n');
   return `${text.trimEnd()}\n\nOn ${original.date ?? 'an earlier date'}, ${who} wrote:\n${quoted}\n`;
 }
