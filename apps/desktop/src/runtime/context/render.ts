@@ -1,36 +1,14 @@
-// Chat lines as an agent sees them (13.11.2026, one context per agent: every line names its chat and author):
-// `[ch_… "Title" · Name · HH:MM #57] text` – the chat id, its title as this agent sees it (chat/titles.ts), the author
-// (the owner "Name (CEO)"), the time and the line's #seq; each message its own line. Status lines as
-// `[ch_… "Title" · HH:MM #58] · text` (with the author for an agent's own), the person's answer to an
-// ask block (kind 'answer', B-076: a click is just the click) as their own line – what they picked, with its reply
-// line, like a text –, task anchors as "[task <id>] title", attachments as file lines;
-// B-050 K5: the level (shared/model/chat.ts messageLevel) – an important line "(important) text", a quiet one
-// "… · Name (quiet) · …" (sent without a notification); a text
-// message about a task ends with " [task <id>]"; 15.12.2026: a chat carries no model pick, so no line names one;
-// recordings (audio/video) as "[Audio: name]" / "[Video: name]" with duration, the media
-// library's description and tags and the transcript, marked as data (addition MM1); B-058 G10: images as "[Image: name]"
-// with the library's description and tags, and – rendered without their image input (earlier lines, chat.read,
-// the ledger) – " – not attached here; media.view shows it"; a line said in a
-// live call carries its call note (speech-notes.ts); one typed into the phone's use bubble says so (via-note.ts); an
-// old 'ext:' member is "<label> (external contact)";
-// a line imported from a chat folder (B-050 K8, meta.imported) is "<name> (imported)", never "(me)".
-// C6: a reply says whom it answers – `(reply to Ava (me): "first line")` –; the person's edit/delete notices (chat/message-edits.ts)
-// read "· CEO edited #12; it now reads: "…"" (current text; none when it is among the lines or a later
-// notice follows) or "· CEO deleted their message from 11:05 (#12)" (none next to its tombstone).
-// D15: the agent's own call line its live voice said (liveVoiceLine: a realtime session's or the talker's)
-// reads `(my live voice said: "…")` – capped, so the agent knows what its voice told the person.
-// B-082: a person's body is plain; its hidden marks (meta.marks) are written in for the agent, with MARKS_LEGEND once.
-// c1 (benchmark 08.12.2026): a line the person dictated whole (composer dictation, a recording) carried no sign at all –
-// the send drops a dictated span that covers the whole text – so the agent took a misheard word literally; such a line
-// now reads ⟦Diktat⟧…⟦/Diktat⟧ around its whole body (one mark per message; a live call line has its call note instead).
-// Owns: the line label (lineLabel), author naming (the human = the profile name), per-message caps (a person's new line
-// in the turn's own lines comes whole up to WHOLE_CHARS, past it its head and tail), mini-app elision,
-// reply lines and neutralizing body lines that imitate chat lines ("[ch_x · Alex · 11:05 #3] …" inside
-// a colleague's or contact's text would otherwise read as a message of the CEO) or a full
-// projection's section headers (projection.ts: only delta.ts writes them). Used by delta(),
-// compact(), checkpoint(), the ledger and – reply lines and change notices – agents/dispatch-steer.ts.
-// Never: invents meta sentences per message (the notes above come from the message's own fields) or shows provider ids. Secret redaction of the
-// assembled text is done by the context service (service.ts), not here.
+// Chat lines as an agent sees them: `[ch_… "Title" · Name · HH:MM #57] text` – chat id, its title as this agent sees
+// it, author (the owner "Name (CEO)"), time and #seq; status lines `[ch_… "Title" · HH:MM #58] · text`. A person's
+// answer to an ask block reads as their own line; task anchors as "[task <id>] title"; attachments as file lines
+// (recordings with duration, description, tags and transcript as data; images with description and tags, and
+// "not attached here; media.view shows it" where no image input goes along). Marks: "(important)", "(quiet)", a reply's
+// `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
+// "(external contact)", edit/delete notices, `(my live voice said: "…")`, the person's hidden marks with
+// MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
+// Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
+// and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers.
+// Never: invents meta sentences or shows provider ids. Secret redaction is the context service's (service.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { messageLevel, type Attachment, type Message } from '../../shared/model/chat.ts';

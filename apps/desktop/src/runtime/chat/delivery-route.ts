@@ -1,29 +1,21 @@
-// Routing of a committed text message for chat/delivery.ts (the rules are in its header): which agents it wakes, steers or
-// reaches in their running turn, the loop guards and the hand-over of a paused chat to its lead. The same for every author
-// (person, colleague, agent); the author is never woken by its own line:
-//  0. CEO 14.12.2026: an AGENT's line wakes only the agents it names with @ – in a room of two the
-//     other member –, into their running turn too (a push: urgently); everyone else reads it at their next own turn.
-//     Rules 1–5 below are for people's lines.
+// Routing of a committed text message for chat/delivery.ts: which agents it wakes, steers or reaches in their running
+// turn, the loop guards and the hand-over of a paused chat to its lead. The author is never woken by its own line.
+//  0. an AGENT's line wakes only the agents it @names (in a room of two the other member), into a running turn too;
+//     everyone else reads it at their next own turn. Rules 1–5 are for people's lines:
 //  1. an @mention wakes exactly the mentioned agents;
-//  2. an important line (a person's /important) reaches EVERY agent of the chat – the running turn at its
-//     next step (dispatcher.urgent), else a wake;
-//  3. a normal line that @mentions nobody, in a chat with two or more agents, wakes the chat's top agents (chat/group-wake.ts:
-//     whose manager is not a member; none → the lead) with a note that it is for the one whose matter it is – no model
-//     call; 06.12.2026: it is none of theirs as their own (no addressed mark: only their <chat> blocks reach the chat),
-//     and a person's such line nudges the lead once after 5 minutes unless an agent wrote there first (nudgeLater);
+//  2. an important line reaches EVERY agent of the chat – a running turn at its next step, else a wake;
+//  3. a normal line without @mention in a chat with two or more agents wakes the top agents (group-wake.ts) with a
+//     note that it is for the one whose matter it is (no addressed mark); a person's such line nudges the lead once
+//     after 5 minutes unless an agent wrote there first (nudgeLater);
 //  4. in a chat with one agent that agent is woken; 5. a quiet line wakes only who it @mentions.
-// Running agents of a group also hear a person's un-quiet line at their next step (hearAll → dispatcher.hear); an agent
-// that answers only when @mentioned hears only its mentions. A discussion of agents without a person's line, task
-// progress or work between the lines ends in the loop guard (chat/loop-guard.ts: two alternating, or many changes of
-// speaker in a group); a line that @mentions a colleague or comes from a turn that did work (journalWorked) always wakes
-// and ends such a pause; the rate cap counts every line and lifts itself once the minute has room. A message's wake handed
-// over from another PC is delivered here like a local line (deliverHandedOver).
-// Owns: those routing steps and the guards' counters. Never: notifies the person, decides what counts as important
-// (delivery does), asks a model, or writes messages other than the guard's status lines. A line of the one a task waits on
-// wakes its owner with that task; nobody's line ends a wait – its owner reads it with the task and moves it. A task's thread
-// (tasks/thread.ts): every wake from it carries a task – the woken agent's own there (its part of the task, rebuild tasks
-// P4 – one log per task), else the room's –, and a person's line there that @mentions nobody is the task owner's to answer
-// (an agent owner, else the thread's lead).
+// Running agents of a group hear a person's un-quiet line at their next step (hearAll); 'mentions' agents only their
+// mentions. Agents talking without a person, task progress or work between lines end in the loop guard
+// (loop-guard.ts); an @mention of a colleague or a line from a turn that did work (journalWorked) always wakes and ends
+// the pause. A wake handed over from another PC is delivered like a local line (deliverHandedOver). In a task's room
+// every wake carries a task (the woken agent's own there, else the room's), and a person's line without @mention is the
+// task owner's (else the room's lead); a line of the one a task waits on wakes its owner with that task.
+// Owns: those routing steps and the guards' counters. Never: notifies the person, decides importance, asks a model, or
+// writes messages other than the guard's status lines.
 
 import type { WakeInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
