@@ -109,11 +109,12 @@ test('voice-over: video silent, lines follow its time, the take is a WAV from th
   const openOnTasks = async (task) => {
     await go('#/tasks');
     // 04.12.2026 (a task opens as the normal chat): a voice-over asked in a chat block is an ask – a card row in the list (a
-    // recording is not answered in the row, so "Open"), which opens its chat at the block's message (tasks/jump.ts openTask)
+    // recording is not answered in the row, so "Open"). 17.12.2026 (round 69): it opens the task's own room, never the chat it
+    // was asked in (tasks/jump.ts openTask); the recorder stands there as the room's start tool (chat/TaskStart.tsx).
     const row = tasksPage.locator(`.tasks-list li.ask-row[data-task-id="${task.id}"]`);
     await row.waitFor({ timeout: 20_000 });
     await row.getByRole('button', { name: 'Open', exact: true }).click();
-    const tool = page.locator(`.chat-view [data-message-id="${task.messageId}"]`);
+    const tool = page.locator('.chat-view .task-start-tool');
     await tool.waitFor({ timeout: 20_000 });
     return tool;
   };
