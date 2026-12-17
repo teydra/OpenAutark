@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { COMPANY_CALENDAR } from '../../../src/shared/model/calendar.ts';
+import { wallTime } from '../../../src/shared/text/when.ts';
 import { ANNA, at, MIN, TZ, world } from './fixture.ts';
 
 const code = (run: () => unknown) => { try { run(); return 'ok'; } catch (error) { return (error as { code?: string }).code ?? String(error); } };
@@ -89,6 +90,29 @@ test("a slot click with kind 'event': an event with its title; 'auto' is a to-do
   await assert.rejects(w.calendar.add({ text: '   ', startAt: at('18:00') }, HUMAN_ID), { code: 'bad_request' });
   const all = await w.calendar.add({ text: 'Messe', startAt: at('20:00'), company: true }, HUMAN_ID);
   assert.deepEqual([all.task, all.event.kind, all.event.ownerId], [undefined, 'event', 'company'], 'a company entry is an event, never one person\'s to-do');
+});
+
+test('a slot click keeps an appointment title up to the edit limit; a longer first line is cut and kept whole in the notes', async () => {
+  const w = world({ now: '08:00' });
+  const title = `${'X'.repeat(120)} FINAL`;
+  const kept = await w.calendar.add({ text: `${title}\nBring the file`, startAt: at('10:00'), kind: 'event' }, HUMAN_ID);
+  assert.deepEqual([kept.event.title, kept.event.notes], [title, 'Bring the file'], 'a title that fits the edit limit stays whole');
+  const long = `${'Y'.repeat(250)} END`;
+  const cut = await w.calendar.add({ text: long, startAt: at('11:00'), kind: 'event' }, HUMAN_ID);
+  assert.deepEqual([cut.event.title?.length, cut.event.notes], [200, long], 'the overflow is not lost: the whole line is in the notes');
+});
+
+test('a new all-day to-do comes back all day in the profile zone, even when the process zone differs', async () => {
+  const w = world({ now: '08:00' });
+  const zone = 'Pacific/Auckland'; // far from any machine's own zone
+  w.settings.profile.timezone = zone;
+  const midnight = wallTime('2026-10-27', 0, zone);
+  const { event, task } = await w.calendar.add({ text: 'All day', startAt: midnight, allDay: true }, HUMAN_ID);
+  assert.equal(event.allDay, true, 'the answer is all day like the listing');
+  assert.equal(event.endAt, wallTime('2026-10-28', 0, zone), 'it spans the profile-zone day');
+  assert.equal(w.calendar.list(HUMAN_ID, midnight, midnight + 3_600_000).events.find((row) => row.id === task?.id)?.allDay, true);
+  const timed = await w.calendar.add({ text: 'Midnight call', startAt: midnight, endAt: midnight + 30 * MIN }, HUMAN_ID);
+  assert.equal(timed.event.allDay, undefined, 'a timed midnight to-do stays timed');
 });
 
 test("an agent's event is refused over an appointment or a to-do the person placed; agents give to-dos through their task tools", async () => {
