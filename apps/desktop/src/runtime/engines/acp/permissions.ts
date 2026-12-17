@@ -16,8 +16,6 @@ import { effectOf, gateNative, nativeFingerprint, type NativeTurn, type WaitedSt
 import { isRecord, str } from '../shared.ts';
 import { pathsOf } from './updates.ts';
 
-const clip = (text: string) => (text.length > 200 ? `${text.slice(0, 199)}…` : text);
-
 /** What one own tool call's permission request is about: its switch, its files and one line (undefined: nothing to ask). */
 export function acpStep(call: Record<string, unknown>): { capability: SecuritySwitch; paths: string[]; summary: string; tool: string; args: unknown; site?: string; ask?: AskAbout } | undefined {
   const kind = str(call.kind) ?? 'other';
@@ -33,7 +31,7 @@ export function acpStep(call: Record<string, unknown>): { capability: SecuritySw
   const url = need.web === 'url' ? str(raw.url) : undefined;
   const site = url ? siteOfUrl(url) : ''; // 25.11.2026: web 'chosen' asks once per new site
   const ask: AskAbout = { ...(kind === 'delete' ? { verb: 'delete' as const } : {}), ...(command ? { detail: command } : {}), ...(title ? { why: title } : {}) }; // a title in the first person is the CLI's own purpose line
-  return { capability, paths, summary: clip(summary), tool: kind, args: effectOf({ ...raw, ...(paths.length ? { paths } : {}) }), ...(site ? { site } : {}), ...(Object.keys(ask).length ? { ask } : {}) };
+  return { capability, paths, summary, tool: kind, args: effectOf({ ...raw, ...(paths.length ? { paths } : {}) }), ...(site ? { site } : {}), ...(Object.keys(ask).length ? { ask } : {}) };
 }
 
 /** The gate's answer to an own tool call's permission request: true lets it run; a step the person held up is noted in `waited` (11.12.2026, task 24.4.44). */

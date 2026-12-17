@@ -78,8 +78,6 @@ export function secureArgs(scope: FileScope): string[] {
   return ['--permission-mode', 'default', '--permission-prompts', 'host', ...dirs.flatMap((dir) => ['--add-dir', dir])];
 }
 
-const clip = (text: string, max = 200) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-
 /** What a can_use_tool request is about – its switch from the shared native table (security/native-needs.ts), its files and one line for the person. */
 export function nativeStep(tool: string, input: Record<string, unknown>, blocked?: string): { capability: SecuritySwitch; paths: string[]; summary: string; site?: string; web?: 'search'; ask?: AskAbout } {
   const need = nativeNeed('claude', tool) ?? { capability: 'commands' as const };
@@ -87,21 +85,21 @@ export function nativeStep(tool: string, input: Record<string, unknown>, blocked
   const paths = need.files ? [file, blocked].filter((one, i, all): one is string => Boolean(one) && all.indexOf(one) === i) : [];
   const where = file ? ` in ${file}` : '';
   if (need.capability === 'read') {
-    if (tool === 'Read') return { capability: 'read', paths, summary: clip(`Read ${file ?? 'a file'}`) };
-    return { capability: 'read', paths, summary: clip(`Search ${str(input.pattern) ?? 'files'}${where}`), ask: { verb: 'search', ...(str(input.pattern) ? { text: str(input.pattern) } : {}) } };
+    if (tool === 'Read') return { capability: 'read', paths, summary: `Read ${file ?? 'a file'}` };
+    return { capability: 'read', paths, summary: `Search ${str(input.pattern) ?? 'files'}${where}`, ask: { verb: 'search', ...(str(input.pattern) ? { text: str(input.pattern) } : {}) } };
   }
-  if (need.capability === 'write') return { capability: 'write', paths, summary: clip(`${tool === 'Write' ? 'Write' : 'Edit'} ${file ?? 'a file'}`) };
-  if (need.web === 'search') return { capability: 'web', paths, summary: clip(`Search the web: ${str(input.query) ?? ''}`), web: 'search', ...(str(input.query) ? { ask: { text: str(input.query) } } : {}) };
+  if (need.capability === 'write') return { capability: 'write', paths, summary: `${tool === 'Write' ? 'Write' : 'Edit'} ${file ?? 'a file'}` };
+  if (need.web === 'search') return { capability: 'web', paths, summary: `Search the web: ${str(input.query) ?? ''}`, web: 'search', ...(str(input.query) ? { ask: { text: str(input.query) } } : {}) };
   if (need.web === 'url') {
     const url = str(input.url);
     const site = url ? siteOfUrl(url) : '';
-    return { capability: 'web', paths, summary: clip(`Open ${url ?? 'a page'}`), ...(site ? { site } : {}) };
+    return { capability: 'web', paths, summary: `Open ${url ?? 'a page'}`, ...(site ? { site } : {}) };
   }
   // a shell names no files (what a command touches is not checkable); a tool the table does not know names its files
   const command = need.files ? undefined : str(input.command);
   const why = need.files ? undefined : str(input.description); // Claude Code's own line for a command
   const ask = { ...(command ? { detail: command } : {}), ...(why ? { why } : {}) };
-  return { capability: need.capability, paths, summary: clip(need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`), ...(command || why ? { ask } : {}) };
+  return { capability: need.capability, paths, summary: need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`, ...(command || why ? { ask } : {}) };
 }
 
 /** Secure mode's part of an agent turn (its agent and run), from the service's current scope. `onWaited`: told the note of a step the person held up. */
