@@ -20,14 +20,14 @@ export default function downloadPage(rel) {
     mac: `The Mac DMG is notarized; the ZIP is not.`,
     linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
     android: `Allow installs from your browser once, then <em>Enter a code</em>: your My ID.`,
-    iphone: `Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, then <em>Enter a code</em>: your My ID. No App Store, no Apple account.`,
+    iphone: `Install the app from TestFlight, then <em>Enter a code</em>: your My ID. Not in the App Store yet.`,
   };
 
   return page({
     slug: 'download',
     rel,
     title: `Download ${site.name}`,
-    description: `Download ${site.name} for Windows, macOS or Linux (${releaseLineOr(rel)}) and the Android app, free and without an account; on iPhone it is a web app on the Home Screen, no App Store needed. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
+    description: `Download ${site.name} for Windows, macOS or Linux (${releaseLineOr(rel)}) and the Android app, free and without an account; the iPhone app comes through TestFlight. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
     ld: [{
       '@type': 'ItemList', name: `${site.name} downloads`, numberOfItems: platforms.length,
       itemListElement: platforms.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: `${site.name} for ${p.os}`, url: `${site.url}/download/${p.id}/` })),
@@ -36,7 +36,7 @@ export default function downloadPage(rel) {
 ${pageHero({
   root, crumb: 'Download',
   title: `Get <em>${site.name}.</em>`,
-  lead: `Free for Windows, macOS and Linux, with an Android app and an iPhone web app. No account, no subscription from us. In Trust AI mode agents get full access to the PC you install it on; in Secure mode the app asks first. Please read <a href="${root}access/">what that means</a>.`,
+  lead: `Free for Windows, macOS and Linux, with an Android app and an iPhone app. No account, no subscription from us. In Trust AI mode agents get full access to the PC you install it on; in Secure mode the app asks first. Please read <a href="${root}access/">what that means</a>.`,
   actions: `${downloadButton(root, { auto: true })}<a class="btn btn--ghost btn--lg" href="#platforms">Every device${icon('arrowDown', 'ic--move')}</a>`,
 })}
 <section class="section section--tight" id="platforms">

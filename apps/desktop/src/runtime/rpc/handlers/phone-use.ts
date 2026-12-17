@@ -3,8 +3,7 @@
 // employer's or an employee's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
 // phone on that same link (devices/phones), its answers their replies – no phoneUse.reply method. Only for the paired
 // phone app itself (secure transport, a phone row with its key); so is
-// phone.pcs – the same list for the iPhone web app, which claims no phone use; phone.forget – the phone app removes its
-// own row (its Forget).
+// phone.forget – the phone app removes its own row (its Forget).
 // (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
 // F29 stage 1: each PC comes with its peer listener addresses, so the Android app reaches it directly when one answers.
 // Owns: param checks. Never: drives the phone or decides what it does.
@@ -108,16 +107,6 @@ export function register(table: HandlerTable): void {
     if (!inputs) throw new WorkforceError('not_found', 'Phone use is not available on this PC.');
     await inputs.accept(deviceId, { job: text(o, 'job', { max: 128 }), id: text(o, 'id', { max: 128 }), text: text(o, 'text', { max: LINE_TEXT_MAX, multiline: true }) });
     return { ok: true as const };
-  });
-
-  table.add('phone.pcs', { agent: 'open', params: {
-    type: 'object',
-    description: 'The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to.',
-    properties: {},
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    deviceOf(ctx);
-    return { pcs: myPcs(ctx.services) };
   });
 
   // "Forget this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices

@@ -1,6 +1,6 @@
 // The 9-digit derivation of a key's fingerprint ("482 913 071"): eight digits from a hash, the ninth a Luhn check digit.
 // identity-sync P5 (30.11.2026): no device has a Remote ID of its own any more – the derivation names the Company ID (the
-// company key's, runtime/company/keys.ts) and the wake helper's key (devices/wake.ts); the iPhone web app and the meeting
+// company key's, runtime/company/keys.ts) and the wake helper's key (devices/wake.ts); the phone apps and the meeting
 // server derive the same digits (shared/company/codes.ts codeOf is the same rule on WebCrypto).
 // Owns: deriving and formatting these digits. Never: network, storage or trust decisions.
 

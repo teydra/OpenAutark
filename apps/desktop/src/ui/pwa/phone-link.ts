@@ -1,6 +1,5 @@
 // The page's RPC socket inside a phone app (identity-sync P8, 30.11.2026): the link's frames (shared/link/frames.ts), no
-// HTTP, no /ws Hello, no token. In the iPhone web app the shell holds the channel (ui/hosted/link.ts, window.autarkHosted);
-// in the Android app and the native iPhone app (apps/ios, 02.12.2026: "AutarkIOS/", native.ts inNativeApp) the app holds it and
+// HTTP, no /ws Hello, no token. In the Android app and the iPhone app (apps/ios, 02.12.2026: "AutarkIOS/", native.ts inNativeApp) the app holds it and
 // the page talks to the app over its port (native-port.ts): page → app
 // {t:'link', f: frame}, app → page {t:'link', f: frame} and the replayed state {t:'link.state', up, pc?} – up while the
 // app has a channel to a device of the company for the page. The socket opens once the state says up (at most
@@ -9,10 +8,21 @@
 // Owns: choosing the phone socket, the Android one and answering calls on the link. Never: holds keys, dials, or adds a token.
 
 import { OPEN_LIMIT_MS } from '../../shared/api/protocol.ts';
-import { hostedShell, type HostedSocket } from './hosted.ts';
 import { inNativeApp } from './native.ts';
 import { isCall, type CallFrame } from '../../shared/link/frames.ts';
 import { onNative, sendNative } from './native-port.ts';
+
+/** What lib/rpc.ts needs of a socket (the browser's WebSocket fits it too). */
+export interface PhoneSocket {
+  readonly readyState: number;
+  /** identity-sync P8: a phone link's frames – no Hello and no token go out, frames come in as objects. */
+  readonly frames?: true;
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: ((event: { code: number; reason: string }) => void) | null;
+  send(data: string | object): void;
+  close(code?: number, reason?: string): void;
+}
 
 /** The app's link state as its replayed 'link.state' says. */
 const up = (msg: Record<string, unknown> | undefined): boolean => msg?.up === true;
@@ -48,7 +58,7 @@ function answerWhileClosed(): void {
 }
 
 /** A WebSocket-like over the phone app's port (Android or the native iPhone app): objects in, objects out (`frames`). */
-export class NativeLinkSocket implements HostedSocket {
+export class NativeLinkSocket implements PhoneSocket {
   readonly frames = true as const;
   readyState = 0;
   onopen: ((event: unknown) => void) | null = null;
@@ -105,9 +115,7 @@ export class NativeLinkSocket implements HostedSocket {
 }
 
 /** The page's socket when it runs inside a phone app (the link's frames), else undefined (a browser: its own /ws). */
-export function phoneSocket(): HostedSocket | undefined {
-  const hosted = hostedShell();
-  if (hosted) return hosted.socket('/ws');
+export function phoneSocket(): PhoneSocket | undefined {
   return inNativeApp() ? new NativeLinkSocket() : undefined;
 }
 
@@ -130,7 +138,7 @@ export function serveCall(call: CallFrame, write: (frame: unknown) => void): voi
 
 /** True inside a phone app: the page reaches a device over the link (no HTTP route of its own – media-stream.ts, files.ts). */
 export function onPhoneLink(): boolean {
-  return hostedShell() !== undefined || inNativeApp();
+  return inNativeApp();
 }
 
 /** How long the phone app gets to keep an ```app frame before the page gives up on it. */
@@ -138,12 +146,9 @@ const FRAME_WAIT_MS = 3_000;
 
 /**
  * identity-sync P8: an ```app frame inside a phone app – the sandbox document came over the link (blocks.sandboxDoc) and the
- * phone's own shell serves it from this page's origin with its policy: the iPhone web app's worker (autarkHosted.frame),
- * the Android or native iPhone app's local entrance ({t:'frame'} → {t:'frame', key, ok}). Resolves with the frame's URL.
+ * phone's own shell serves it from this page's origin with its policy: the Android or iPhone app's local entrance ({t:'frame'} → {t:'frame', key, ok}). Resolves with the frame's URL.
  */
 export function phoneFrame(key: string, html: string, policy: string): Promise<string> {
-  const hosted = hostedShell();
-  if (hosted?.frame) return hosted.frame(key, html, policy);
   return new Promise((resolve, reject) => {
     let off: () => void = () => undefined;
     const timer = setTimeout(() => { off(); reject(new Error('The app did not take the frame.')); }, FRAME_WAIT_MS);

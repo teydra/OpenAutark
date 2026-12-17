@@ -7,7 +7,7 @@
 //   live    {event, data}           what happens now (runtime events for the topics a phone holds, live work) – never stored
 //   beat    {t: 'beat'}             a sign of life while nothing else went (a page cannot see pings)
 // The sync with a window is two calls (sync.have, sync.units – runtime/devices/sync), file bytes are pieces by call
-// (files.piece, phone.uiPiece: at most 1 MiB each, devices/files PIECE). A phone's page and the app it runs in share one
+// (files.piece: at most 1 MiB each, devices/files PIECE). A phone's page and the app it runs in share one
 // channel: the page's own calls take positive ids, the app's negative ones (the receiver answers each on the id it got).
 // Control frames of the phone link that are no RPC stay `t`-tagged: {t:'enrol'} / {t:'enrolled'} (P5) and {t:'rtc'} (the
 // WebRTC way's signalling). The bytes: test/link-vectors/frames-v1.json (desktop and Android check them).

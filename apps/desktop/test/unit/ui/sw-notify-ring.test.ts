@@ -23,7 +23,7 @@ function worker() {
     location: { origin: 'https://pc.local' },
     addEventListener: (type: string, fn: (event: PushEvent) => void) => { if (type === 'push') onPush = fn; },
   } as unknown as NotifyScope;
-  wireNotifications(scope, { home: '/', icon: '/icon.png', alwaysShow: false });
+  wireNotifications(scope, { home: '/', icon: '/icon.png' });
   const push = async (payload: unknown) => {
     let done: Promise<unknown> = Promise.resolve();
     onPush!({ data: { json: () => payload, text: () => '' }, waitUntil: (promise: Promise<unknown>) => { done = promise; } } as unknown as PushEvent);

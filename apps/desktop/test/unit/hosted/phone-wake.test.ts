@@ -1,25 +1,21 @@
-// W (19.11.2026): a phone wakes a PC whose app is closed by itself – no PC online – through the real meeting server
-// (services/remote-relay via rendezvous/rig.ts): the PC's wake file pins my own phones (wake.ts wakeFileFor), the real
-// wake helper (sleeper.ts on the `ws` socket) waits there, and the iPhone web app's code (ui/hosted relay.ts + wake.ts on
-// Node's WebSocket and WebCrypto) finds it and sends the wake signed with the phone's own key – checkWake takes it, the
-// app starts; a phone the PC does not pin is refused. The signed text is pinned by a vector the Android app's
-// relay/Wake.java checks too (apps/android/test/relay/WakeTest.java).
-// Owns: these assertions. Never: a real phone, Electron or the network beyond loopback.
-
+// W (19.11.2026): a phone wakes a PC whose app is closed by itself: the PC's wake file pins my own phones (wake.ts
+// wakeFileFor) and checkWake takes a wake signed with a pinned phone's key – once; a phone the PC does not pin is refused.
+// The signed text is pinned by a vector the Android app's relay/Wake.java and the iPhone app's WakeTests check too.
+// Owns: these assertions. Never: a real phone, Electron or the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, sign as nodeSign } from 'node:crypto';
-import WebSocket from 'ws';
 import { b64url, exportPrivate, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { Sleeper } from '../../../src/runtime/devices/sleeper.ts';
 import { checkWake, signWake, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { wakeFileFor } from '../../../src/runtime/devices/wake.ts';
 import { wakeText } from '../../../src/shared/model/wake.ts';
-import { fingerprint, newDeviceKey, type DeviceKey } from '../../../src/shared/link/index.ts';
-import { RelayLink, type WsFactory, type WsLike } from '../../../src/ui/hosted/relay.ts';
-import { signedWake, wakeIdOf, wakeThrough } from '../../../src/ui/hosted/wake.ts';
-import { startRelay, until } from '../rendezvous/rig.ts';
+import { fingerprint, newDeviceKey, sign, type DeviceKey } from '../../../src/shared/link/index.ts';
+
+/** What a phone sends to wake a PC: the wake text signed with its device key (the Android app's relay/Wake.java does the same). */
+async function signedWake(key: DeviceKey, wakeFp: string, box: string, at: number, nonce: string): Promise<{ op: 'wake'; at: number; nonce: string; sig: string }> {
+  return { op: 'wake', at, nonce, sig: b64url(await sign(key.privateKey, new TextEncoder().encode(wakeText(wakeFp, box, at, nonce)))) };
+}
 
 /** RFC 8032 7.1 TEST 1's seed, the box, time and nonce of the vector (relay/WakeTest.java uses the same). */
 const SEED = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
@@ -35,7 +31,7 @@ async function phoneRecord(key: DeviceKey, extra: Partial<DeviceRecord> = {}): P
   return record({ id: `dev_${(await fingerprint(key.pub)).slice(0, 8)}`, kind: 'phone', fingerprint: await fingerprint(key.pub), publicKey: b64url(key.pub), ...extra });
 }
 
-test('the wake text: the PC (node), the iPhone web app (WebCrypto) and the Android app sign the same bytes', async () => {
+test('the wake text: the PC (node), a phone (WebCrypto) and the Android app sign the same bytes', async () => {
   const { wakeFp, box, at, nonce } = VECTOR;
   assert.equal(wakeText(wakeFp, box, at, nonce), `wf-wake-v1|${'a'.repeat(64)}|AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE|1763500000000|wakewakewakewake0001`);
   const nodeKey = createPrivateKey({ key: PKCS8, format: 'der', type: 'pkcs8' });
@@ -78,41 +74,4 @@ test('checkWake takes a phone-signed wake from a pinned phone only', async () =>
   const body = await signedWake(phone, session.wakeFp, session.box, now, 'phonephonephone001');
   assert.equal(checkWake(body, pins[0]!.fp, pins, session, now, seen), true);
   assert.equal(checkWake(body, pins[0]!.fp, pins, session, now, seen), false, 'once');
-});
-
-test('no PC online: the phone wakes the closed PC itself through the real meeting server', async (t) => {
-  const relay = await startRelay();
-  t.after(() => relay.close());
-  const phone = await newDeviceKey();
-  const stranger = await newDeviceKey();
-  const helperKey = generateEd25519();
-  const wakePub = b64url(rawPublic(helperKey.publicKey));
-  const file = wakeFileFor({ relay: relay.url, key: { pub: wakePub, pkcs8: exportPrivate(helperKey.privateKey) }, devices: [await phoneRecord(phone)] })!;
-  const started: number[] = [];
-  let ended = 0;
-  const helper = new Sleeper({
-    file, socket: (url) => new WebSocket(url, { perMessageDeflate: false }), startApp: () => started.push(Date.now()), exit: () => { ended++; },
-  });
-  t.after(() => helper.end());
-  helper.start();
-  await until(() => relay.stats().devices, (count) => count === 1, 'the helper waits at the meeting server');
-  const sockets: WebSocket[] = [];
-  const socket: WsFactory = (url) => { const ws = new globalThis.WebSocket(url); sockets.push(ws as unknown as WebSocket); return ws as unknown as WsLike; };
-  t.after(() => { for (const ws of sockets) ws.close(); });
-  const link = (key: DeviceKey) => new RelayLink({ key, pins: new Map(), events: { presence: () => undefined, down: () => undefined }, socket });
-  const phoneLink = link(phone);
-  await phoneLink.connect(relay.url);
-  assert.equal((await phoneLink.find(await wakeIdOf(wakeFpOf(wakePub)))).length, 1, 'found under the Remote ID of its key');
-
-  const strangerLink = link(stranger);
-  await strangerLink.connect(relay.url);
-  await assert.rejects(wakeThrough(strangerLink, stranger, wakePub, 'Desk'), /Desk did not take the wake from this phone/);
-  assert.deepEqual(started, [], 'an unpinned phone starts nothing');
-  await assert.rejects(wakeThrough(phoneLink, phone, 'nokey', 'Desk'), /cannot be woken yet/);
-
-  await wakeThrough(phoneLink, phone, wakePub, 'Desk');
-  assert.equal(started.length, 1, 'the app starts');
-  await until(() => ended, (count) => count === 1, 'the helper ends after its answer');
-  phoneLink.close();
-  strangerLink.close();
 });

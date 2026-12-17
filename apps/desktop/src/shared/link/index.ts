@@ -1,5 +1,5 @@
 // The door of the link core (identity-sync P3, 30.11.2026): one TypeScript implementation of the link wire on WebCrypto
-// for the runtime (Node 22+, Electron's utility process, the wake helper) and the iPhone web app (Safari 17+) – the peer
+// for the runtime (Node 22+, Electron's utility process, the wake helper) – the peer
 // handshake and the encrypted channel over any Wire (dial/answer), the relay seal and its texts, the relay tunnel, the
 // connect request's SAS math, and the few key helpers the page needs for its own device key. Android (relay/Crypto,
 // PeerChannel, Tunnel, RemotePair) and the iOS app port the same bytes; test/link-vectors/link-v1.json holds them, and

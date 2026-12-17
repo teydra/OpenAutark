@@ -1,5 +1,5 @@
-// The math of a connect request (identity-sync P3, 30.11.2026: one implementation for the runtime and the iPhone web
-// app, was runtime/remote/sas.ts, devices/pair-proof.ts mac and ui/hosted/sas.ts), a numeric-comparison exchange in the
+// The math of a connect request (identity-sync P3, 30.11.2026: was
+// runtime/remote/sas.ts and devices/pair-proof.ts mac), a numeric-comparison exchange in the
 // style of Bluetooth Secure Simple Pairing / ZRTP (requester B asks target A):
 //   B → A  remote1 { device B, ephB }
 //   A → B          { device A, ephA, commit = H("commit" ‖ ephA ‖ ephB ‖ Na) }

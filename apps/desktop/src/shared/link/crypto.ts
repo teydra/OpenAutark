@@ -1,5 +1,5 @@
 // The link core's primitives on WebCrypto (identity-sync P3, 30.11.2026), the same in Node 22+ (the runtime, Electron's
-// utility process) and in the browser (the iPhone web app, Safari 17 / iOS 17): SHA-256, HMAC-SHA256, HKDF-SHA256,
+// utility process) and in a browser: SHA-256, HMAC-SHA256, HKDF-SHA256,
 // Ed25519 device keys, X25519, AES-256-GCM with counter nonces – byte for byte as Android's relay/Crypto.java. WebCrypto
 // answers asynchronously; callers that need an order keep it themselves (channel.ts, seal.ts, tunnel.ts). `Fresh` is where
 // the core draws its ephemeral keys and nonces: always the real one, except in the vector tests (fixed seeds).

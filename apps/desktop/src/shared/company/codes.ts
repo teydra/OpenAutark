@@ -4,7 +4,7 @@
 // digit, so a typo is caught before anything is sent (the derivation of the old Remote ID: a Company ID is the Remote ID
 // of the company key). A code is an address, not a proof: the device that answers proves it belongs with its certificate
 // (proofs.ts), and the 4-digit code both screens show guards against anyone in the middle (shared/link/sas.ts). The
-// meeting server (services/remote-relay/src/protocol.ts) derives the same digits; the runtime, the iPhone web app and the
+// meeting server (services/remote-relay/src/protocol.ts) derives the same digits; the runtime and the
 // Android app (relay/Crypto.java) share these bytes – test/unit/company/codes.test.ts holds the vectors.
 // Owns: the derivation, the check digit, reading a typed or scanned code. Never: network, storage or trust decisions.
 
@@ -40,7 +40,7 @@ export const roleText = (meaning: { kind: 'company' | 'personal'; user?: number 
 /** "482 913 071". */
 export const formatCode = (code: string): string => (code.length === CODE_LENGTH ? `${code.slice(0, 3)} ${code.slice(3, 6)} ${code.slice(6)}` : code);
 
-/** The QR's text for a code: the pair link the Android app opens (App Links) and the iPhone web app reads. */
+/** The QR's text for a code: the pair link the Android app opens (App Links) and the iPhone app reads. */
 export const codeLink = (code: string): string => `${PHONE_PAIR_LINK}${code.replace(/\D/g, '')}`;
 
 /**

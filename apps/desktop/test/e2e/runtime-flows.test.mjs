@@ -2,7 +2,7 @@
 //  1. Agents may do everything (Umbau Einfachheit): an agent's command runs at once – no approval to-do.
 //  2. One tier: the phone page's socket manages agents, chats and appearance and answers a secret form field (PM6: the
 //     PC stores the value, the agent gets a handle). identity-sync P5/P8: phones join with a code and talk over their link
-//     with the scope their row gives (pairing, the phone's UI and Forget: hosted-iphone.test.mjs; scope and removal:
+//     with the scope their row gives (scope and removal:
 //     test/unit/phones); the browser pairing link, its exchange and device tokens went – the socket here is the profile's
 //     token on loopback (lib/runtime-client.mjs phoneClient).
 //  3. Restart: chats, tasks and agents survive a runtime restart on the same data dir.

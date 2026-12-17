@@ -1,6 +1,6 @@
 ---
 name: phone-access
-description: I read this when the person wants Autark on their phone, wants me to use their phone (phone use), or wants to reach this app or another PC from outside the home network. The Android app and the iPhone web app join with a code (the Company ID or a person's My ID), phone use through the Android app, linking another PC with a code, and the meeting server that lets devices in different networks find each other.
+description: I read this when the person wants Autark on their phone, wants me to use their phone (phone use), or wants to reach this app or another PC from outside the home network. The Android app and the iPhone app join with a code (the Company ID or a person's My ID), phone use through the Android app, linking another PC with a code, and the meeting server that lets devices in different networks find each other.
 metadata:
   modes:
     - none
@@ -23,7 +23,7 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
 - The app reaches the PC straight to its peer port whenever one of the PC's addresses answers (the same Wi-Fi,
   Tailscale, the router's mapped port, IPv6), otherwise through the meeting server – end to end encrypted either way,
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
-  server today; the iPhone web app always goes through the server. Access exists exactly as long as the phone's row in
+  server today; the iPhone app goes through the server. Access exists exactly as long as the phone's row in
   Settings › Devices does; Remove (on a CEO's device) ends it on every device.
 - The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. A CLI sign-in
   (Codex, Claude Code) started on the phone opens its page as a tab in this PC's own browser pane, which the phone
@@ -110,18 +110,16 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
 - It works only through the Autark app (not ADB) and only on the phone it was recorded on. `phone.type` refuses the handle.
   Settings › Secrets shows each recording's log: who recorded or entered it, when, where, and how it went.
 
-## iPhone: the web app, joined with a code (the normal way)
-There is no App Store app, and iOS gives no third-party app a way to operate the phone – phone use exists only on
+## iPhone: the app from TestFlight, joined with a code
+The iPhone app is in TestFlight, not in the App Store yet, and iOS gives no third-party app a way to operate the phone – phone use exists only on
 Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
 same code as Android, through the meeting server, in any network:
-1. On the iPhone, the person opens **https://autark-theta.vercel.app/app/** in Safari (no Apple account), taps
-   Share › **Add to Home Screen** and opens Autark from the Home Screen – the pairing and notifications live there,
-   Safari's own tab keeps separate storage.
+1. On the iPhone, the person installs the app from TestFlight (openautark.com/download/iphone/ has the steps) and opens it.
 2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device
    of the company shows it; scanning its QR code with the Camera shows the code to copy).
 3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company. From then on the
    iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
-4. Notifications: Settings › Devices on the iPhone, Notifications on (iOS asks once).
+4. Notifications: they turn them on when iOS asks.
 "Forget this phone" in the app's profile menu removes it on every device too.
 
 There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
@@ -134,7 +132,7 @@ person's (Settings › Devices on any device of the company shows both); the per
 screens show the same code and a person accepts on a device of the company. On the same network the devices find each
 other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
 `wss://telecoding-relay.onrender.com/autark`) and then talk directly where they can; a sealed tunnel through it is the
-last way and cannot read anything. The Android app and the iPhone web app use the same server. `devices.list` shows `meetingServer`.
+last way and cannot read anything. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
 - Setting it: `"devices": { "relay": "wss://<host>" }` on every PC ("" = off; phones then have no way in).
 - Running one on a PC with a public address: the app carries it as `app/meet.mjs` (in an installed app under
   `resources/app.asar.unpacked/app/meet.mjs`). `ELECTRON_RUN_AS_NODE=1 <the Autark program> <meet.mjs>` runs it with
@@ -142,7 +140,7 @@ last way and cannot read anything. The Android app and the iPhone web app use th
   `wss://` address; `services/remote-relay/Dockerfile` for a container host.
 
 I say in one line what I changed and what is still the person's step (scan or enter the code, Accept on a device of the
-company, the Accessibility switch, Add to Home Screen on the iPhone).
+company, the Accessibility switch, TestFlight on the iPhone).
 
 ### Shared files on Android (website app only)
 

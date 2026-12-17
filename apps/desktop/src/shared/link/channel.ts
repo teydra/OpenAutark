@@ -1,5 +1,4 @@
-// The encrypted message channel after the handshake (identity-sync P3, 30.11.2026: one implementation for the runtime
-// and the iPhone web app, was runtime/devices/channel.ts and ui/hosted/channel.ts): JSON messages as binary frames
+// The encrypted message channel after the handshake (identity-sync P3, 30.11.2026: was runtime/devices/channel.ts): JSON messages as binary frames
 // [u64 counter][AES-256-GCM ciphertext ‖ tag], one key per direction, the counter as nonce, strictly increasing
 // (replay, reorder and a text frame after the handshake end the channel). WebCrypto is asynchronous: send() takes the
 // next counter at once and the frames leave in counter order; frames are opened in parallel and delivered in arrival

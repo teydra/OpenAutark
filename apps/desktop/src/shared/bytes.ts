@@ -1,5 +1,4 @@
-// Byte helpers for code that runs in Node and in the browser alike (identity-sync P3, 30.11.2026: moved from
-// ui/hosted/bytes.ts for the link core shared/link/): base64url without padding, standard base64, hex, UTF-8, latin1,
+// Byte helpers for code that runs in Node and in the browser alike (identity-sync P3, 30.11.2026: for the link core shared/link/): base64url without padding, standard base64, hex, UTF-8, latin1,
 // joining, fresh random bytes, a constant-time compare and big-endian integers – what Buffer does for the runtime, on
 // plain Uint8Arrays. TextEncoder/TextDecoder and crypto.getRandomValues come from globalThis (shared code has no DOM or
 // Node typings); base64 is written out here, so nothing depends on btoa/atob.

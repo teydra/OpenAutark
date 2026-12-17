@@ -26,7 +26,6 @@ import type { ConnectionStatus } from '../lib/rpc.ts';
 import type { Refusal } from '../lib/refusal.ts';
 import { logTime, time } from '../lib/format.ts';
 import { relayLimitText } from '../../shared/model/relay.ts';
-import { hostedLimit } from '../pwa/hosted.ts';
 import { platform } from '../lib/platform.ts';
 import { shownConversationId, cachedAt, loadError, loaded, systemInfo, updateState } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
@@ -70,7 +69,7 @@ export interface ConnectionFacts {
   now: number;
   /**
    * Konrad #1425: the meeting server's daily limit holds for this phone until then at the latest (ms, next 00:00 UTC; the
-   * Android app's status or the web app's shell, pwa/hosted.ts hostedLimit) – the away line names it instead of
+   * Android app's status) – the away line names it instead of
    * "reconnecting by itself". Absent or null: none.
    */
   limit?: number | null;
@@ -133,7 +132,7 @@ export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded'
   const update = updateState.value;
   return {
     installing: desktop && update?.status === 'installing' && !!update.needsPassword,
-    limit: desktop ? null : phoneStatus.value?.limit ?? hostedLimit(now),
+    limit: desktop ? null : phoneStatus.value?.limit ?? null,
     floor: desktop ? null : phoneStatus.value?.floor ?? null,
     ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: cachedAt.value,
     pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: shownConversationId.value !== null, lostText: LOST_TEXT, now,

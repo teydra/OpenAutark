@@ -5,7 +5,7 @@
 // stored name), which the browser or the app's DownloadListener saves. The desktop's "Save" is files.open with reveal
 // (MediaView), not here. identity-sync P8: a page inside a phone app has no file route – its bytes come over the link
 // (lib/files.ts piecesOverLink: piece by piece, a lost connection loses nothing) and go to the app's Downloads through the
-// port as they arrive, or, in the iPhone web app, through a blob: link. A file over what the app (pwa/phone-download.ts
+// port as they arrive, or, in a browser, through a blob: link. A file over what the app (pwa/phone-download.ts
 // appSaveMax) or the link (PHONE_FILE_MAX) takes is refused in plain words with the way to get it (cantSave).
 // Owns: that choice and the link. Never: builds a URL for anything but a stored blob (lib/media-stream.ts streamUrl).
 

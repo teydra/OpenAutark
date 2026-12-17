@@ -21,8 +21,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
-import { IOS_PHONE_USE } from '../pwa/hosted.ts';
-import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
+import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { ProfileForm } from '../shell/LocalProfile.tsx';
 import { companyList } from './settings-lists.ts';
 import { AddBody } from './AddPanel.tsx';
@@ -105,7 +104,7 @@ function BrowserRows() {
     if (!result.ok) throw new Error(result.message);
   });
   const current = status.data;
-  const iosTab = !nativeApp && (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
+  const iosTab = !nativeApp && /iPhone|iPad|iPod/.test(navigator.userAgent) && !isStandalone();
   const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp, nativeApp });
   return (
     <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
@@ -118,7 +117,6 @@ function BrowserRows() {
         {current === 'on' && <Toggle label="Notifications" checked disabled={inline.busy} onChange={() => change(false)} />}
         {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={inline.busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
-      {inHostedApp() && <Row label="Phone use" hint={IOS_PHONE_USE} />}
       {/\bAutarkSharedFiles\/1\b/.test(navigator.userAgent) && (
         <Row label="Shared files">
           <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:shared-files'; }}>Manage</button>

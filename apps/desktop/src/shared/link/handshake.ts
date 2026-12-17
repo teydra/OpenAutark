@@ -1,6 +1,6 @@
 // The peer handshake of every link – PC ↔ PC, phone ↔ PC, over a socket, a meeting-server tunnel or a data channel
-// (identity-sync P3, 30.11.2026: one implementation for the runtime and the iPhone web app, was runtime/devices/
-// handshake.ts and ui/hosted/channel.ts): ephemeral X25519 key agreement, authenticated by the long-term Ed25519 device
+// (identity-sync P3, 30.11.2026: was runtime/devices/
+// handshake.ts): ephemeral X25519 key agreement, authenticated by the long-term Ed25519 device
 // keys (both sides sign the transcript), then HKDF into one AES-256 key per direction – mutual authentication and forward
 // secrecy over any wire. Hello and welcome carry the link protocol `p` (LINK_PROTOCOL; none sent = 1) and the app
 // version `app` (identity-sync P2); a side from before ignores both. The bytes: test/link-vectors/link-v1.json.

@@ -5,7 +5,7 @@
 <!-- hero-loop: ≤10 s MP4/GIF from the promo film goes here -->
 ![OpenAutark demo: the manager turns a product launch request into a checklist and assigns the announcement to a specialist](docs/screenshots/main-window.png)
 
-**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone web app](https://openautark.com/download/iphone/)
+**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone setup](https://openautark.com/download/iphone/)
 
 - **Work in parallel.** Agents can research, draft and review different parts of a job at the same time, then combine the results.
 - **Hand off real work.** With your permission, agents can browse the web, open apps and work with files on your PC.
@@ -84,7 +84,7 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   start Autark.
 - **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** follow the [iPhone web app setup](https://openautark.com/download/iphone/) to add Autark to your Home Screen and connect it to your desktop app.
+- **iPhone:** follow the [iPhone setup](https://openautark.com/download/iphone/) to install the app through TestFlight and connect it to your desktop app.
 
 ## Updates
 
@@ -242,7 +242,6 @@ pages.
 |---|---|
 | AI providers and their command-line tools (Anthropic, OpenAI, Google, xAI, DeepSeek, Groq, Mistral, Moonshot, Alibaba DashScope, DeepInfra, OpenRouter, or your own address) | Every agent turn goes to the provider you connected, with the chat, files and tool results that turn needs. Claude Code and Codex are separate programs with their own connections |
 | Web search (DuckDuckGo and Bing pages without a key; Brave, Tavily, Keenable or SearXNG with yours; Keenable logs queries, see [its data and privacy page](https://docs.keenable.ai/data-privacy)) | When an agent searches the web |
-| iPhone web app (`autark-theta.vercel.app/app`, ours) | Safari on your iPhone loads the app's start page from there; the screens then come from your PC through the meeting server |
 | Speech, images, video, music (OpenAI, Google, ElevenLabs, fal, ChatGPT plan transcription) | Only with a key or plan you connected |
 | Mail (`autoconfig.thunderbird.net`, then your mail server) | Finds the server settings for your address, then IMAP and SMTP with your mailbox |
 | Calendar (Google, or any calendar address you add) | Reads and writes your calendar |

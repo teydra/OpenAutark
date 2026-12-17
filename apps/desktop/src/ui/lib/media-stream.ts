@@ -9,7 +9,6 @@
 // Owns: building the URL and the guard. Never: fetches anything, or builds a URL for something
 // other than a 64-hex blob id.
 
-import { hostedShell } from '../pwa/hosted.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { platform as currentPlatform } from './platform.ts';
 import type { PlatformKind } from './platform.ts';
@@ -30,11 +29,9 @@ function storedToken(): string {
   try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; }
 }
 
-/** This page's origin – inside the iPhone web app plus the shell's base, whose service worker relays /files to the PC. */
+/** This page's origin. */
 function pageOrigin(): string {
-  const origin = (globalThis as { location?: { origin?: string } }).location?.origin ?? '';
-  const hosted = hostedShell();
-  return hosted && origin ? `${origin}${hosted.base.replace(/\/$/, '')}` : origin;
+  return (globalThis as { location?: { origin?: string } }).location?.origin ?? '';
 }
 
 /** This page's platform, origin and device token (read when asked). */

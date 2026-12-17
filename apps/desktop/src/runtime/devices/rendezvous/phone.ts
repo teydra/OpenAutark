@@ -1,4 +1,4 @@
-// A phone app (apps/android, the iPhone web app) reaches this PC the way a linked PC does: through the meeting server, by
+// A phone app (apps/android, apps/ios) reaches this PC the way a linked PC does: through the meeting server, by
 // its key, with no VPN and no address of its own. It pairs with the one pairing flow (runtime/remote, a Company ID or My
 // ID, the same code on both screens, Accept on a device of the company). From then on every PC of the company pins its
 // key at the server, the phone opens a tunnel to one that is online and the usual pinned-key handshake runs over it.

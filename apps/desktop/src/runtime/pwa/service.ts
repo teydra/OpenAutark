@@ -9,7 +9,7 @@
 // same link as a PC's (devices/phones), its scope comes from its row. pairPhone stores a phone accepted through the pairing
 // flow (remote/accept.ts) – mine, or with a personId an employee's.
 // B-087: a phone's subscription made at another of my PCs and held here through the sync (pwa/held.ts)
-// counts as on here too – this PC pushes to it – so the iPhone web app, which reaches whichever of my PCs is online, shows
+// counts as on here too – this PC pushes to it – so a phone app, which reaches whichever of my PCs is online, shows
 // "on" at each of them and never re-subscribes under this PC's key (that would cut off the PC where it was made).
 // Never: starts the HTTP server itself or exposes owner scope (an employee's phone never gets a device token).
 

@@ -119,7 +119,7 @@ test('Download in a plain browser: the bytes go through a blob link, the token U
   assert.deepEqual(big.log, [`link https://pc.local/files/${id}?token=t0k&download=1 photo.jpg`], 'a big file streams to disk');
 });
 
-test('identity-sync P8: inside a phone app the bytes come over the link – to Downloads through the port, in the iPhone web app through a blob link', async () => {
+test('identity-sync P8: inside a phone app the bytes come over the link – to Downloads through the port, in a browser through a blob link', async () => {
   const android = saver({ link: true, port: true, url: null });
   assert.equal(await saveFile(ref('photo.jpg'), android.deps), 'phone');
   assert.deepEqual(android.log, ['link-stream photo.jpg'], 'handed on as it arrives, never held whole by the page');
@@ -129,7 +129,7 @@ test('identity-sync P8: inside a phone app the bytes come over the link – to D
   const old = saver({ link: true, port: true });
   await assert.rejects(saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), old.deps), /too large to save to the phone: 25\.0 MB, over the 25 MB limit\. .*on your PC/);
   assert.deepEqual(old.log, [], 'refused before a byte is asked for');
-  assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), saver({ link: true, browser: true }).deps), 'link', 'the iPhone web app saves what the link takes');
+  assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), saver({ link: true, browser: true }).deps), 'link', 'a browser saves what the link takes');
   await assert.rejects(saveFile(ref('photo.jpg', PHONE_FILE_MAX + 1), saver({ link: true, browser: true }).deps), /over the 100 MB limit\. Open it on your PC, or ask for a smaller copy\./);
 });
 

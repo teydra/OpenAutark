@@ -1,6 +1,6 @@
 // Keys and tokens typed or pasted into a chat go into the secrets catalog (owner 16.11.2026: "dass irgendwie sogar Token
 // erkennt … und dann die KI noch bessere Möglichkeit hat, das in Secrets einzubandeln … einfach markieren"). A person's
-// message – messages.send and messages.edit from the PC, the phone or the iPhone web app (addKeysSaved) – has every key
+// message – messages.send and messages.edit from the PC or the phone (addKeysSaved) – has every key
 // that shows itself by its shape (shared/secrets/token-patterns.ts findKeys) stored before the message is: a key the
 // vault already holds becomes its handle, a new one a new secret (directly, no ask – owner 29.10.2026), and the message
 // carries secret://<id> in its place, so no chat line, linked PC or agent holds the value. A message that still holds a

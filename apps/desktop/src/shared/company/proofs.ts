@@ -1,5 +1,5 @@
-// What proves membership in a company (identity-sync §3.2, P5 30.11.2026), checked the same by the runtime, the iPhone web
-// app and (its own copy) the meeting server:
+// What proves membership in a company (identity-sync §3.2, P5 30.11.2026), checked the same by the runtime
+// and (its own copy) the meeting server:
 // - the certificate: the company key's signature over {device n, user n, device key}. Every device holds the company key
 //   and signs its own; it proves membership to strangers – the meeting server groups presence by company with it, and a
 //   device that types a code checks that the device answering really belongs to that company;

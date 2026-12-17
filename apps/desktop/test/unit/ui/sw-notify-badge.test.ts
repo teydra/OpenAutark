@@ -34,13 +34,13 @@ function worker(options: NotifyOptions) {
 }
 
 test('a notice carries the worker\'s badge and keeps its icon; without a badge the icon is the badge', async () => {
-  const pc = worker({ home: '/', icon: '/icon.png', badge: '/badge.png', alwaysShow: false });
+  const pc = worker({ home: '/', icon: '/icon.png', badge: '/badge.png' });
   await pc.push({ title: 'Ava', body: 'Done', tag: 'chat:ch_a', id: 'n_1' });
   assert.equal(pc.shown[0].options.badge, '/badge.png');
   assert.equal(pc.shown[0].options.icon, '/icon.png');
-  const hosted = worker({ home: '/app/', icon: '/app/app-icon.png', alwaysShow: true });
-  await hosted.push({ title: 'Ava', body: 'Done', tag: 'chat:ch_a', id: 'n_1' });
-  assert.equal(hosted.shown[0].options.badge, '/app/app-icon.png');
+  const plain = worker({ home: '/', icon: '/icon.png' });
+  await plain.push({ title: 'Ava', body: 'Done', tag: 'chat:ch_a', id: 'n_1' });
+  assert.equal(plain.shown[0].options.badge, '/icon.png');
 });
 
 test('the PC worker names /badge.png, the build copies it, and it is a 96 px PNG', async () => {
