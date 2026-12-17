@@ -19,6 +19,7 @@ import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { fileUrlReady, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
+import { playerGuard } from '../lib/media-stream.ts';
 import { durationLabel } from '../workspace/media-facts.ts';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -99,7 +100,7 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
 
 function AudioPlayer(props: { attachment: Attachment }) {
   const url = useFileUrl(props.attachment.fileId);
-  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" /> : <FileChip attachment={props.attachment} />;
+  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} />;
 }
 
 function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; busy?: boolean }) {

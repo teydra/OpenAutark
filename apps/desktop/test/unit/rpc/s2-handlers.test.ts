@@ -59,6 +59,11 @@ function setup() {
       get: (id: string) => (id === 'claude:claude-opus-5-5' ? { id, efforts: ['low', 'high', 'max'] } : undefined),
     },
     org: { get: (id: string) => (id === agent.id ? agent : undefined) },
+    // one "too small" answer of the agent and one plain failure (models.setPolicy `failed`)
+    chats: { message: (id: string) => ({
+      msg_small: { id, authorId: agent.id, state: 'failed', meta: { modelContextRejected: 'ollama:gemma3:1b' } },
+      msg_plain: { id, authorId: agent.id, state: 'failed', meta: {} },
+    } as Record<string, unknown>)[id] },
     dispatcher: { activity: () => [] },
     wakes: { wake: record('wakes.wake') },
     log: { info: record('log.info') },
@@ -339,6 +344,20 @@ test('16.12.2026 models.setPolicy: a person\'s new model is asked of the agent, 
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Mallory', at: 1 } }, now: true });
   assert.deepEqual(stored()?.[1], {}, 'no start model before: none now; a sent pinBy and `now` are ignored');
   assert.match(asked()!.note, /^the person asks me/, 'no profile name');
+});
+
+test('16.12.2026 models.setPolicy on a "too small" card (`failed`): the pick is set at once in the person\'s name, no ask; another failure still asks', async () => {
+  const { call, named, agent, db } = setup();
+  const AGENT = 'ag_01jab3k9z7mx2c4q';
+  const stored = () => named('policies.set').at(-1)?.slice(1);
+  agent.modelPolicy = { pin: 'ollama:gemma3:1b' };
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_small' }, FULL_SECURE);
+  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }], 'set now');
+  assert.equal(named('wakes.wake').length, 0, 'nothing asked: the card\'s Retry runs on it');
+  assert.equal(pendingAsk({ db }, AGENT), undefined);
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_plain' }, FULL_SECURE);
+  assert.deepEqual(stored()?.[1], { pin: 'ollama:gemma3:1b' }, 'a failure that was no size limit: the agent is asked');
+  assert.equal(named('wakes.wake').length, 1);
 });
 
 test('every phone reads usage and models with a refresh and sets an agent\'s policy; phone access over a secure transport', async () => {
