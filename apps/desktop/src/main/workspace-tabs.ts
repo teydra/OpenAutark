@@ -112,6 +112,8 @@ export class PersonalTabs {
   private readonly restored = new Map<string, string>();
   /** The last address saved per tab: kept while a tab shows no web address yet (a page still starting to load). */
   private readonly known = new Map<string, string>();
+  /** The address an outside edit asked a live tab to load: saved in place of the page's old one until the page landed (landed()). */
+  private readonly asked = new Map<string, string>();
   /** Ids closed here, oldest first (web-<uuid> and remote:<pc>:web-<uuid> are never reused): no file or layout brings one back. */
   private readonly gone = new Set<string>();
   private lastSaved = '';
@@ -180,7 +182,7 @@ export class PersonalTabs {
   /** A tab was closed (live or not; this PC's website or another PC's): it leaves every space and never comes back. */
   closed(id: string): void {
     this.restored.delete(id);
-    this.known.delete(id);
+    this.known.delete(id); this.asked.delete(id);
     this.gone.delete(id);
     this.gone.add(id);
     if (this.gone.size > GONE_MAX) this.gone.delete(this.gone.values().next().value!);
@@ -220,6 +222,8 @@ export class PersonalTabs {
     for (const [key, space] of Object.entries(out)) if (!space.tabs.length) delete out[key];
     this.spaces = out;
   }
+
+  landed(id: string): void { this.asked.delete(id); } // the page committed, failed or stopped: what it shows is saved again
 
   /** The browser's live tabs (id → address) changed: saves the spaces when they differ from the file. */
   save(live: ReadonlyMap<string, string>): void {
@@ -261,8 +265,9 @@ export class PersonalTabs {
     this.spaces = withoutPages(next, (id) => this.gone.has(id)); // a stale copy still listing a tab closed here: it stays closed (the next save writes the file without it)
     for (const tab of this.webs()) {
       const url = tab.url!;
-      if (!before.has(tab.id) || this.restored.has(tab.id)) { this.restored.set(tab.id, url); this.known.set(tab.id, url); }
-      else if (url !== shared.get(tab.id) && this.known.get(tab.id) !== url) { navigate.push({ id: tab.id, url }); this.known.set(tab.id, url); } // an address the writer changed; one only moved here stays (the next save writes it)
+      const asleep = before.has(tab.id) && this.restored.has(tab.id);
+      if (!before.has(tab.id) || (asleep && url !== shared.get(tab.id))) { this.restored.set(tab.id, url); this.known.set(tab.id, url); } // a sleeping tab whose entry did not change keeps its whole address
+      else if (!asleep && url !== shared.get(tab.id) && this.known.get(tab.id) !== url) { navigate.push({ id: tab.id, url }); this.asked.set(tab.id, url); this.known.set(tab.id, url); } // an address the writer changed; one only moved here stays (the next save writes it)
       before.delete(tab.id);
     }
     for (const { key, tab } of mine) if (before.delete(tab.id)) ((this.spaces[key] ??= { tabs: [] }).tabs).push(tab);
@@ -279,7 +284,7 @@ export class PersonalTabs {
       const tabs: SideEntry[] = [];
       for (const tab of space.tabs) {
         if (!isWeb(tab)) { tabs.push(tab); continue; }
-        const url = savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
+        const url = this.asked.get(tab.id) ?? savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
         if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by } : {}) });
       }
       if (tabs.length) out[key] = { ...(space.shown ? { shown: space.shown } : {}), tabs };
