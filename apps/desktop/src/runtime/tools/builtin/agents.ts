@@ -50,7 +50,7 @@ import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
 import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
 import { pinFor } from './agent-pin.ts';
 import { clip, defineTool, internal } from './util.ts';
-import { checkModeSwitch } from '../../modes/strategy.ts';
+import { checkModeSwitch, knownMode } from '../../modes/strategy.ts';
 
 /** 06.12.2026 (R57): why an archived agent without runs, chats or tasks still has a folder in <data>/agents. */
 const UNTOUCHED = 'never worked here: a first-run Manager retired when its PC joined the company, or a hire undone at once; its folder stays for a restore';
@@ -160,6 +160,8 @@ const updateAgent = defineTool<UpdateArgs>({
     const targetId = args.agentId ?? ctx.agent.id;
     const target = ctx.services.org.get(targetId);
     if (!target) return failure('Agent not found.');
+    const mode = args.mode === undefined ? undefined : knownMode(ctx.services, args.mode); // refused before anything changes, a move included
+    if (mode && 'error' in mode) return failure(mode.error);
     const patch: AgentPatch = {};
     const ranOn = turnsRunOn(ctx, targetId); // Umzug 21.11.2026: undefined = its turns run here
     if (args.device !== undefined) {
@@ -187,8 +189,8 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.role !== undefined) patch.role = args.role;
     const notMine = args.instructions !== undefined && targetId !== ctx.agent.id ? notMineLine(target.name) : undefined;
     if (args.instructions !== undefined && !notMine) patch.instructions = args.instructions;
-    if (args.mode !== undefined) patch.mode = args.mode;
-    const advice = args.mode !== undefined && targetId === ctx.agent.id ? checkModeSwitch(ctx.services, { agentId: ctx.agent.id, mode: ctx.mode, to: args.mode }).advice : undefined;
+    if (mode) patch.mode = mode.mode.key;
+    const advice = mode && targetId === ctx.agent.id ? checkModeSwitch(ctx.services, { agentId: ctx.agent.id, mode: ctx.mode, to: mode.mode.key }).advice : undefined;
     if (args.skills !== undefined) patch.skills = args.skills;
     if (args.team !== undefined) patch.team = args.team;
     if (args.look !== undefined) patch.look = args.look;
