@@ -183,7 +183,7 @@ test('the helper refuses a stranger, a stale or replayed wake; 4009 ends it; ano
 
   const other = await playedHelper(file, () => now);
   other.close(1006);
-  const retry = other.timers.find((timer) => timer.ms === 1_000);
+  const retry = other.timers.find((timer) => timer.ms >= 800 && timer.ms <= 1_200); // 1 s spread ±20 % (17.12.2026)
   assert.ok(retry, 'a lost connection reconnects after its backoff');
   retry.fn(); // the new connection
   other.close(4009);

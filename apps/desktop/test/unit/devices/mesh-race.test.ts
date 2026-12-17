@@ -44,7 +44,7 @@ async function pc(name: string, address: string): Promise<Pc> {
   const timers = handTimers();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
   const mesh = new DeviceMesh({
-    db, identity, clock, log: silentLog, bus: recordingBus().bus, timers,
+    db, identity, clock, log: silentLog, bus: recordingBus().bus, timers, random: () => 0.5,
     dial: async (target) => {
       const [mine, theirs] = socketPair();
       handshakes++;
@@ -121,7 +121,7 @@ test('exactly one race retry: a second refusal ends it; close() clears a pending
 test('one retry slot per PC: a race retry and a backoff step never pend together, the first armed stands', () => {
   const timers = handTimers();
   const runs: string[] = [];
-  const retries = new MeshRetries(timers, (id) => runs.push(id));
+  const retries = new MeshRetries(timers, (id) => runs.push(id), () => 0.5); // 0.5: the jitter's middle, exact steps
   const smaller = { smaller: true, pairedAt: 1_000, now: 1_500 }; // linked half a second ago
   assert.equal(retries.after('pc', 'refused', smaller), `in ${RACE_RETRY_MS / 1000} s`, 'an early refusal: the race retry');
   assert.equal(retries.after('pc', 'failed', smaller), 'pending (refused)', 'a failed dial (e.g. a call\'s) meanwhile');
@@ -147,7 +147,7 @@ test('one retry slot per PC: a race retry and a backoff step never pend together
 
 test('the rule (16.12.2026): both sides retry a close or a failed dial, the larger id one step behind; a late refusal ends it', () => {
   const timers = handTimers();
-  const retries = new MeshRetries(timers, () => undefined);
+  const retries = new MeshRetries(timers, () => undefined, () => 0.5);
   const now = 10 * OLD_MS;
   const larger = { smaller: false, pairedAt: 0, now };
   const smaller = { ...larger, smaller: true };
@@ -163,6 +163,17 @@ test('the rule (16.12.2026): both sides retry a close or a failed dial, the larg
   assert.deepEqual(steps, ['in 2 s', 'in 4 s']);
   for (let i = 0; i < 6; i++) { timers.fire(); retries.after('a', 'failed', smaller); retries.after('b', 'failed', larger); }
   assert.deepEqual(timers.delays.slice(-2), [30_000, 30_000], 'both end at PACE.link max');
+});
+
+test('after a drop the retries spread ±20 % (17.12.2026): PCs do not all dial again on the same second', () => {
+  const timers = handTimers();
+  const facts = { smaller: true, pairedAt: 0, now: 10 * OLD_MS };
+  new MeshRetries(timers, () => undefined, () => 0).after('a', 'closed', facts);
+  new MeshRetries(timers, () => undefined, () => 1).after('a', 'closed', facts);
+  new MeshRetries(timers, () => undefined).after('a', 'closed', facts);
+  const [low, high, real] = timers.delays;
+  assert.deepEqual([low, high], [800, 1_200], 'the first step 1 s, spread 0.8–1.2 s');
+  assert.ok(real >= 800 && real <= 1_200, `Math.random stays in the band: ${real}`);
 });
 
 test('a refusal later than EARLY_REFUSAL_MS after linking ends the retries as before', async () => {

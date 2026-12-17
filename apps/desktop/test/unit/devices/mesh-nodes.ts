@@ -97,7 +97,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
   const timers = manualTimers();
   const identity = await DeviceIdentity.load({ db, host, clock, name });
   const mesh = new DeviceMesh({
-    db, identity, clock, log, bus, timers,
+    db, identity, clock, log, bus, timers, random: () => 0.5, // the retries' spread at its middle: exact steps
     dial: async (target) => {
       const self = nodes.get(address)!;
       await self.hold;

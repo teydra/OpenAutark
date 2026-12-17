@@ -21,7 +21,7 @@ import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../../flow/timers.ts';
 import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Box } from '../../../shared/link/index.ts';
-import { againIn, PACE } from '../../../shared/flow/again.ts';
+import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
 import { FINGERPRINT, SOURCE_TAG, addressesOf, socketError, today } from './relay-wire.ts';
@@ -409,8 +409,7 @@ export class RelayClient {
     if (!this.url || this.stopped) { this.setStatus('off'); return; }
     this.setStatus('error');
     if (this.retry !== undefined) return;
-    const base = againIn(this.attempt + 1, PACE.link);
-    const delay = Math.round(base * (0.8 + 0.4 * (this.deps.random ?? Math.random)()));
+    const delay = jittered(againIn(this.attempt + 1, PACE.link), this.deps.random);
     this.attempt++;
     this.retry = this.timers.set(() => { this.retry = undefined; this.connect(); }, delay);
   }

@@ -74,7 +74,7 @@ export class World {
     const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
     const timers = new HandTimers();
     const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], repo: new DevicesRepo(db) } as unknown as Dev;
-    dev.mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, dial: async (target) => this.dial(dev, target) });
+    dev.mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, random: () => 0.5, dial: async (target) => this.dial(dev, target) });
     dev.mesh.updateSelf({ addresses: [address] });
     const fake = this.realNumbers ? undefined : new FakeNumbers(db, `${name}'s owner`);
     dev.numbers = fake ?? createNumbers({ db, clock, ownerName: () => `${name}'s owner` });

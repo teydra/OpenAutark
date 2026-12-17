@@ -37,3 +37,13 @@ export function againIn(tries: number, pace: Pace, hintMs?: number): number {
   const wait = Math.min(pace.first * 2 ** Math.min(step - 1, 30), pace.max);
   return hintMs !== undefined && Number.isFinite(hintMs) && hintMs > wait ? hintMs : wait;
 }
+
+/**
+ * A wait spread by ±20 % (17.12.2026, "the app must not go crazy when the internet drops"): after a drop every link of
+ * every PC and phone would otherwise try again on the same second, again and again, and meet each other at the server.
+ * For links and sockets that dial out; a person's own retry stays exact. `random` only for tests.
+ */
+export function jittered(ms: number, random: () => number = Math.random): number {
+  const r = random();
+  return Math.round(ms * (0.8 + 0.4 * (Number.isFinite(r) ? Math.min(Math.max(r, 0), 1) : 0.5)));
+}
