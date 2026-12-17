@@ -8,21 +8,18 @@
 // - each is shown once (synced message IDs, with a local skip list for earlier offers), by the Manager in its first chat,
 //   on the Manager's home PC, and only after
 //   an agent has finished a first reply (onboarding/first-answer.ts).
-// Owns: which offers exist, when one may show, and its line. Never: acts on an answer (each offer's own reader does:
-// github/star.ts; the password import is the Manager's, skills/browser-accounts).
+// Owns: which offers exist, when one may show, and its line. Never: acts on an answer (the password import is the
+// Manager's, skills/browser-accounts). The GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { STAR_BLOCK_ID } from '../../shared/model/github.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { todos } from '../agents/chat-line.ts';
 import { messageIdFor } from '../chat/message-repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
-import { starConsent } from '../github/star.ts';
 import { cardsText } from '../onboarding/brief.ts';
 import { firstAnswer, type FirstAnswer } from '../onboarding/first-answer.ts';
 import { KvRepo } from '../store/kv.ts';
-import { FEED_NS } from '../texts/standard.ts';
 
 const NS = 'offers';
 const KEY = 'shown';
@@ -44,24 +41,13 @@ interface Offer {
   card(s: Services): string | undefined;
 }
 
-/** The ```ui blocks of the first-answer cards (onboarding.md {{#cards}}): the star block by its id, else the password block. */
+/** The ```ui blocks of the first-answer cards (onboarding.md {{#cards}}). */
 const cardBlocks = (s: Services): string[] => cardsText(s).match(/^```ui\n[\s\S]*?\n```$/gm) ?? [];
-const isStar = (block: string): boolean => block.includes(STAR_BLOCK_ID);
-
-/** Asked before this scheduler: in a greeting or by the Manager (its line is in a chat), answered, or by the task from Autark
- *  that versions 0.3.42 to 0.3.45 gave for it. */
-function starAsked(s: Services): boolean {
-  if (starConsent(s)) return true;
-  const given = new KvRepo(s.db).get<Record<string, number>>(FEED_NS, 'given');
-  if (given?.['tasks/2026-12-09-github-star.md'] !== undefined) return true;
-  return Boolean(s.db.get(`SELECT 1 AS x FROM messages WHERE author_kind = 'agent' AND body LIKE ? LIMIT 1`, [`%\`\`\`ui%${STAR_BLOCK_ID}%`]));
-}
 
 /** In the order they are offered. */
 const OFFERS: readonly Offer[] = [
   // A company that had replies before 0.3.43 was asked in its greeting (`live` is missing): never again.
-  { id: 'browser-passwords', due: (_s, first) => first.live === true, card: (s) => cardBlocks(s).find((block) => !isStar(block)) },
-  { id: 'github-star', due: (s) => !starAsked(s), card: (s) => cardBlocks(s).find(isStar) },
+  { id: 'browser-passwords', due: (_s, first) => first.live === true, card: (s) => cardBlocks(s)[0] },
 ];
 
 /** Whether a line has landed in any of the person's chats since `since` (quiet lines and status notes do not count). */

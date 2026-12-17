@@ -16,7 +16,6 @@ import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { STAR_BLOCK_ID } from '../../../src/shared/model/github.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -72,22 +71,15 @@ test('nothing before a first answer, and nothing while somebody works', (t) => {
   assert.equal(offerMoment(f.s), 'browser-passwords');
 });
 
-test('one a day, never under an unanswered card, each once; the star card becomes the person\'s to-do', (t) => {
+test('each once, and no star card – the star is a feed task (resources/tasks)', (t) => {
   const f = setup(t);
   f.answered();
   assert.equal(offerMoment(f.s), 'browser-passwords');
-  f.later();
-  assert.equal(offerMoment(f.s), undefined, 'the same day');
-  f.later(DAY);
-  assert.equal(offerMoment(f.s), undefined, 'the password card is still the newest line: no second card under it');
   f.say('No, skip passwords');
-  f.later();
-  assert.equal(offerMoment(f.s), 'github-star');
-  assert.equal(f.tasks.list().filter((task) => (task.widget as { id?: string } | undefined)?.id === STAR_BLOCK_ID).length, 1);
-  f.say('later');
   f.later(2 * DAY);
   assert.equal(offerMoment(f.s), undefined, 'nothing is asked twice');
-  assert.equal(f.cards().length, 2);
+  assert.equal(f.cards().length, 1);
+  assert.doesNotMatch(f.cards()[0].body, /autark-star/);
 });
 
 test('takeover on another PC reconstructs offer history from synced cards without its local KV', (t) => {
@@ -115,34 +107,18 @@ test('takeover on another PC reconstructs offer history from synced cards withou
   const successor = setup(t, { managerId: 'ag_successor' });
   receive(successor);
   successor.later(DAY + 1);
-  assert.equal(offerMoment(successor.s), undefined, 'even next day the card is still newest');
   dismiss(successor);
   successor.later();
-  assert.equal(offerMoment(successor.s), 'github-star', 'once a later line exists and a day has passed');
-  assert.equal(successor.cards().length, 1, 'only the star goes in the new chat');
-
-  const sameDay = setup(t, { managerId: 'ag_successor' });
-  receive(sameDay);
-  dismiss(sameDay);
-  sameDay.later();
-  assert.equal(offerMoment(sameDay.s), undefined, 'a later line does not bypass the one-a-day rule');
+  assert.equal(offerMoment(successor.s), undefined, 'the password card was shown on the other PC: never again');
+  assert.equal(successor.cards().length, 0);
 });
 
-test('a company with replies from before gets no password card again, and the star only where nobody asked yet', (t) => {
-  const asked: Array<[string, (f: ReturnType<typeof setup>) => void]> = [
-    ['nobody', () => undefined],
-    ['the task from Autark', (f) => new KvRepo(f.s.db).set('texts-feed', 'given', { 'tasks/2026-12-09-github-star.md': 1 }, 1)],
-    ['a block in a chat', (f) => { f.reply(`\`\`\`ui\n{"type":"choice","id":"${STAR_BLOCK_ID}","question":"?","options":["a","b"]}\n\`\`\``); }],
-    ['an answer on record', (f) => new KvRepo(f.s.db).set('github', 'star-consent', { answer: 'no', at: 1 }, 1)],
-  ];
-  for (const [by, mark] of asked) {
-    const f = setup(t, { listen: false });
-    f.answered();
-    mark(f);
-    f.later();
-    t.after(startFirstAnswer(f.s, () => undefined)); // this version's first start: it finds the reply in the past
-    assert.equal(offerMoment(f.s), by === 'nobody' ? 'github-star' : undefined, by);
-  }
+test('a company with replies from before gets no password card again', (t) => {
+  const f = setup(t, { listen: false });
+  f.answered();
+  f.later();
+  t.after(startFirstAnswer(f.s, () => undefined)); // this version's first start: it finds the reply in the past
+  assert.equal(offerMoment(f.s), undefined);
 });
 
 test('0.3.43–0.3.45 posted both cards at once: nothing more to offer', (t) => {

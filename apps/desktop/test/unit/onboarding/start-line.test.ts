@@ -130,8 +130,7 @@ test('every profile language gets the explicit question to import browser passwo
       assert.equal(parseMessage(setupLines(h.services).answer).some((part) => part.kind === 'ui'), false, language + ': the greeting asks nothing before the first useful answer');
       const answer = cardsText(h.services);
       const choices = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
-      const blocks = choices.filter((block) => (block as { id?: unknown }).id !== 'autark-star'); // the star question is its own block (task 3.1.152, test/unit/github/star.test.ts)
-      assert.equal(choices.length - blocks.length, 1, language + ': the star question is asked once, in the same greeting');
+      const blocks = choices; // the GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md)
       assert.equal(blocks.length, 1, language + ': a separate question, not assumed as part of setup');
       assert.match(String(blocks[0].question), question);
       assert.deepEqual(blocks[0].options, [yes, no].map((label) => ({ label, value: label })), 'both replies name what they authorize or decline');

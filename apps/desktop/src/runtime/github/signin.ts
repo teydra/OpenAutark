@@ -8,7 +8,7 @@
 // github.com/settings/applications).
 // State: kv 'github' / 'signin' – the login and when; the token only in the vault.
 // Owns: the device flow, the stored sign-in and its removal. Never: logs, returns or shows the token, or stars anything
-// (github/star.ts).
+// (the star is a feed task: resources/tasks/2026-12-17-github-star.md).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
