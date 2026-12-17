@@ -14,7 +14,7 @@ import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../sha
 import { rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
-import { act, Note, Row } from './controls.tsx';
+import { Note, Row, Segmented, useBusy } from './controls.tsx';
 import {
   confirmText, lockedState, LOCK_WORD, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
 } from './security-model.ts';
@@ -43,12 +43,10 @@ export const leftBox = (event: FocusEvent, box: HTMLElement | null): boolean => 
 /** The mode row: Trust AI | Secure, read-only until Edit and "Yes, change it"; the reserved two lines say what the mode means. */
 export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote: string }) {
   const lock = useDoubleConfirm(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const choose = (to: SecurityMode) => {
-    if (lock.state !== 'open' || busy || to === props.mode) return;
-    setBusy(true);
-    void act(() => setSecurityMode(to), 'Could not change the mode').finally(() => { setBusy(false); lock.lock(); });
+    if (lock.state === 'open' && !busy) void run(() => setSecurityMode(to), 'Could not change the mode').finally(lock.lock);
   };
   const hint = !props.editable ? props.lockNote : lock.state === 'confirm' ? confirmText(props.mode, 'mode') : MODE_TEXT[props.mode];
   return (
@@ -56,15 +54,8 @@ export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote
       <Row label="Mode" hint={hint} reserve={2} class={lock.state === 'confirm' ? 'sec-confirming' : undefined}>
         {props.editable
           ? <>
-            <div class="segmented" role="radiogroup" aria-label="Mode" aria-disabled={lock.state !== 'open'}>
-              {MODE_ROWS.map((row) => (
-                <button key={row.id} type="button" role="radio" aria-checked={row.id === props.mode} disabled={lock.state !== 'open' || busy}
-                  class={row.id === props.mode ? 'selected' : ''} onClick={() => choose(row.id)}>
-                  <span class="sec-mode-mark" aria-hidden="true">{row.id === props.mode && '✓'}</span>
-                  {row.title}
-                </button>
-              ))}
-            </div>
+            <Segmented label="Mode" value={props.mode} mark disabled={lock.state !== 'open' || busy} onChange={choose}
+              options={MODE_ROWS.map((row) => ({ value: row.id, label: row.title }))} />
             <LockButton state={lock.state} busy={busy} onStep={lock.step} onDone={lock.lock} />
           </>
           : <Note>{modeTitle(props.mode)}</Note>}
@@ -86,7 +77,7 @@ export function TopicField(props: {
   const critical = needsDoubleConfirm(mode, topic);
   const lock = useDoubleConfirm(critical);
   const [draft, setDraft] = useState(text?.text ?? '');
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const dropped = useRef(false); // Escape: leave without saving
@@ -94,12 +85,8 @@ export function TopicField(props: {
   useEffect(() => { if (!box.current?.contains(document.activeElement)) setDraft(text?.text ?? ''); }, [text?.text]);
   useEffect(() => { if (critical && lock.state === 'open') area.current?.focus(); }, [lock.state]);
 
-  const write = (value: string | null) => {
-    setBusy(true);
-    void act(() => rpc.call('security.saveTopic', { mode, topic, text: value }), 'Could not save the text')
-      .then((saved) => { if (saved) { props.onSaved(saved); setDraft(saved.text); } else setDraft(text?.text ?? ''); })
-      .finally(() => setBusy(false));
-  };
+  const write = (value: string | null) => void run(() => rpc.call('security.saveTopic', { mode, topic, text: value }), 'Could not save the text')
+    .then((saved) => { if (saved) { props.onSaved(saved); setDraft(saved.text); } else setDraft(text?.text ?? ''); });
   const leave = () => {
     if (text && props.editable && lock.state === 'open' && !dropped.current) {
       const value = topicWrite(text, draft, props.plain ?? false);

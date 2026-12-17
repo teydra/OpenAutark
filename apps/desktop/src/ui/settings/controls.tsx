@@ -249,12 +249,14 @@ export function PxField(props: { value: number; min: number; max: number; label:
   );
 }
 
-export function Segmented<T extends string>(props: { value: T; options: Array<Option<T>>; disabled?: boolean; onChange: (value: T) => void; label: string }) {
+/** `mark`: a ✓ slot before each label (Security's mode row). A click on the chosen option changes nothing. */
+export function Segmented<T extends string>(props: { value: T; options: ReadonlyArray<Option<T>>; disabled?: boolean; onChange: (value: T) => void; label: string; mark?: boolean }) {
   return (
-    <div class="segmented" role="radiogroup" aria-label={props.label}>
+    <div class="segmented" role="radiogroup" aria-label={props.label} aria-disabled={props.disabled}>
       {props.options.map((option) => (
         <button key={option.value} type="button" role="radio" disabled={props.disabled} aria-checked={option.value === props.value}
-          class={option.value === props.value ? 'selected' : ''} onClick={() => props.onChange(option.value)}>
+          class={option.value === props.value ? 'selected' : ''} onClick={() => { if (option.value !== props.value) props.onChange(option.value); }}>
+          {props.mark && <span class="sec-mode-mark" aria-hidden="true">{option.value === props.value && '✓'}</span>}
           {option.label}
         </button>
       ))}
@@ -318,12 +320,12 @@ export async function act<T>(run: () => Promise<T>, failTitle = 'Action failed')
   }
 }
 
-/** Busy flag around an async action (disables buttons while running). */
-export function useBusy(): [boolean, <T>(run: () => Promise<T>) => Promise<T | undefined>] {
+/** Busy flag around an async action (disables buttons while running); a failure is a toast titled `failTitle`. */
+export function useBusy(): [boolean, <T>(run: () => Promise<T>, failTitle?: string) => Promise<T | undefined>] {
   const [busy, setBusy] = useState(false);
-  const run = useCallback(async <T,>(fn: () => Promise<T>) => {
+  const run = useCallback(async <T,>(fn: () => Promise<T>, failTitle?: string) => {
     setBusy(true);
-    try { return await act(fn); } finally { setBusy(false); }
+    try { return await act(fn, failTitle); } finally { setBusy(false); }
   }, []);
   return [busy, run];
 }

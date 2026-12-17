@@ -31,7 +31,7 @@ import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { AgentsHere } from './agents-here.tsx';
-import { Group } from './controls.tsx';
+import { Group, useAsync } from './controls.tsx';
 import { ChangesGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
 import { plainNote } from './security-model.ts';
@@ -53,23 +53,12 @@ function useThisPc(): string | undefined {
 
 /** The shown mode's topic texts (null: this session may not read them); again after a settings change or a reconnect. */
 function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: TopicText) => void] {
-  const [loaded, setLoaded] = useState<{ mode: SecurityMode; topics: Topics | null } | undefined>(undefined);
   const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let live = true;
-    rpc.call('security.topics', { mode }).then(
-      (list) => { if (live) setLoaded({ mode, topics: Object.fromEntries(list.map((text) => [text.topic, text])) }); },
-      () => { if (live) setLoaded({ mode, topics: null }); },
-    );
-    return () => { live = false; };
-  }, [mode, tick]);
-  useEffect(() => {
-    const again = () => setTick((n) => n + 1);
-    const offs = [rpc.on('settings.updated', again), rpc.onOpen(again)];
-    return () => { for (const off of offs) off(); };
-  }, []);
-  const topics = loaded?.mode === mode ? loaded.topics : undefined; // another mode's texts never show under this one
-  return [topics, (text) => setLoaded((now) => (now?.mode === mode ? { mode, topics: { ...now.topics, [text.topic]: text } } : now))];
+  useEffect(() => rpc.on('settings.updated', () => setTick((n) => n + 1)), []); // a reconnect: useAsync reads again itself
+  const loaded = useAsync(() => rpc.call('security.topics', { mode })
+    .then((list) => ({ mode, topics: Object.fromEntries(list.map((text) => [text.topic, text])) as Topics })), [mode, tick]);
+  const now = loaded.data?.mode === mode ? loaded.data : undefined; // another mode's texts never show under this one
+  return [loaded.error ? null : now?.topics, (text) => { if (now) loaded.set({ mode, topics: { ...now.topics, [text.topic]: text } }); }];
 }
 
 interface Shown { mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; saved: (text: TopicText) => void }

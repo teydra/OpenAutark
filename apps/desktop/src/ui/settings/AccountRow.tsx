@@ -8,7 +8,6 @@
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { useState } from 'preact/hooks';
 import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
@@ -26,7 +25,7 @@ import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
-import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
+import { ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
@@ -56,19 +55,15 @@ function LimitBars(props: { account: Account }) {
 /** Codex: "Use reset (N)" while a reset is banked; the person confirms, the provider answers. */
 function ResetButton(props: { account: Account }) {
   const { account } = props;
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const resets = account.limits?.resets;
   const use = async () => {
     const credit = nextCredit(resets, Date.now());
     if (!(await confirm({ title: `Use a reset for ${account.label}?`, body: resetConfirmText(resets, Date.now()), confirmLabel: 'Use reset' }))) return;
-    setBusy(true);
-    try {
-      const result = await act(() => rpc.call('accounts.useReset', { id: account.id, ...(credit ? { creditId: credit.id } : {}) }), 'Could not use the reset');
-      if (result) {
-        const text = resetOutcomeText(result.outcome);
-        pushToast({ title: text.title, body: text.body, ...(text.ok ? {} : { tone: 'error' as const }) });
-      }
-    } finally { setBusy(false); }
+    const result = await run(() => rpc.call('accounts.useReset', { id: account.id, ...(credit ? { creditId: credit.id } : {}) }), 'Could not use the reset');
+    if (!result) return;
+    const text = resetOutcomeText(result.outcome);
+    pushToast({ title: text.title, body: text.body, ...(text.ok ? {} : { tone: 'error' as const }) });
   };
   return (
     <Button variant="secondary" class="small account-reset" busy={busy} disabled={!account.enabled}

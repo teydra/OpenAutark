@@ -34,6 +34,18 @@ const textOf = (event: Event) => (event.currentTarget as HTMLInputElement | HTML
 
 interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
 
+/** Sends each ready row in turn (both variants); a row that failed stays, with the first error. */
+async function sendRows(rows: KvRow[], ready: KvRow[], send: (row: KvRow) => Promise<unknown>) {
+  const left: KvRow[] = [];
+  let sent = 0;
+  let failure = '';
+  for (const row of rows) {
+    if (!ready.includes(row)) { left.push(row); continue; }
+    try { await send(row); sent++; } catch (error) { left.push(row); failure ||= errorText(error); }
+  }
+  return { left: withEmptyRow(left, fresh), sent, failure };
+}
+
 /**
  * The rows of both variants and of the own-server form's env/headers (apps-add.tsx); Enter in a field is `onEnter` (Shift+Enter:
  * a line break in a value). Every value is masked unless `masked` says a row's value is plain (the own-server form's NODE_ENV).
@@ -92,17 +104,8 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
   };
   const add = () => void run('add', async () => {
     if (blocked) return { text: blocked, tone: 'error' };
-    const left: KvRow[] = [];
-    let added = 0;
-    let failure = '';
-    for (const row of rows) {
-      if (!ready.includes(row)) { left.push(row); continue; }
-      try {
-        await rpc.call('secrets.save', { label: row.name.trim(), kind: kindForName(row.name), value: row.value, description: '' });
-        added++;
-      } catch (error) { left.push(row); failure ||= errorText(error); }
-    }
-    setRows(withEmptyRow(left, fresh));
+    const { left, sent: added, failure } = await sendRows(rows, ready, (row) => rpc.call('secrets.save', { label: row.name.trim(), kind: kindForName(row.name), value: row.value, description: '' }));
+    setRows(left);
     if (added) props.onSaved();
     if (failure) return { text: `${added} added · ${failure}`, tone: 'error' };
     return { text: `${added} ${added === 1 ? 'secret' : 'secrets'} added – agents use each by its handle`, tone: 'ok' };
@@ -204,20 +207,12 @@ export function ChatSecretBar(props: { conversationId: string; room: number; onA
     if (busy) return;
     if (blocked || ready.length > props.room) { setLine({ text: blocked || `A message carries at most 20 secrets – ${props.room} more fit.`, tone: 'error' }); return; }
     setBusy(true);
-    const left: KvRow[] = [];
-    let failure = '';
-    try {
-      for (const row of rows) {
-        if (!ready.includes(row)) { left.push(row); continue; }
-        try {
-          const info = await rpc.call('secrets.capture', { conversationId: props.conversationId, value: row.value, description: row.name.trim(), clientId: row.id });
-          props.onAttach(info.id);
-        } catch (error) { left.push(row); failure ||= errorText(error); }
-      }
-    } finally { setBusy(false); }
-    if (!failure) { props.onLeave(); return; }
-    setRows(withEmptyRow(left, fresh));
-    setLine({ text: failure, tone: 'error' });
+    const sent = await sendRows(rows, ready, async (row) => {
+      props.onAttach((await rpc.call('secrets.capture', { conversationId: props.conversationId, value: row.value, description: row.name.trim(), clientId: row.id })).id);
+    }).finally(() => setBusy(false));
+    if (!sent.failure) { props.onLeave(); return; }
+    setRows(sent.left);
+    setLine({ text: sent.failure, tone: 'error' });
   };
 
   return (

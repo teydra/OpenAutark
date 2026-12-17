@@ -16,7 +16,7 @@ import { people } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Button } from '../lib/ui.tsx';
-import { act, Row, useBusy } from './controls.tsx';
+import { Row, useBusy } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
 import { acceptDeviceLine, incomingWords, replaceable, replaceText } from './connect-text.ts';
 
@@ -43,7 +43,7 @@ export function IncomingRow(props: { request: RemoteIncoming }) {
 function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const { request } = props;
   const company = request.kind === 'company';
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   // A Company ID join: the name the joining device picked, else its device name (an older app sends none).
   const as = (request.proposedName ?? '').trim() || request.name.trim();
   const person = company ? people.value.find((entry) => entry.name.trim().toLowerCase() === as.toLowerCase()) : undefined;
@@ -52,10 +52,8 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const shown = request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : person ? replaceable(request.replaces, person.id === 'human' ? '' : person.id) : [];
   const accept = async (who: { folders?: string[] }) => {
     if (busy) return;
-    setBusy(true);
     const ends = replace && shown.length > 0;
-    const done = await act(() => rpc.call('remote.decide', { id: request.id, accept: true, ...who, ...(ends ? { replace: true } : {}) }), 'Could not accept');
-    setBusy(false);
+    const done = await run(() => rpc.call('remote.decide', { id: request.id, accept: true, ...who, ...(ends ? { replace: true } : {}) }), 'Could not accept');
     if (done) props.onClose();
   };
   return (
