@@ -71,8 +71,6 @@ export interface VoiceSettings {
   vocabulary: string[];
   /** 'auto': a chat's voice mode uses Realtime voice when an OpenAI or Google key offers it; 'off': this PC's speech. Default 'off' (it bills per minute). */
   realtime: 'auto' | 'off';
-  /** A call without a real-time model: the Decisions model answers at once while the agent works (runtime/calls/talker.ts). false: the agent answers every line. Default on. */
-  talker?: boolean;
   /** Calls rebuilt (DESIGN 07.12.2026 §5.2): the call's voice engine – 'auto' (default) picks the first that can run. */
   engine?: 'auto' | VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */

@@ -292,7 +292,7 @@ export class VoiceSessions {
     const ofMyCall = chat?.callId !== undefined && message.meta.call?.id === chat.callId;
     if (!chat || (chat.sentSeq === null && !ofMyCall) || !voice || (chat.sentSeq !== null && message.seq <= chat.sentSeq && !begun) || message.kind === 'status' || message.silent || otherReads(chat)) return;
     const older = chat.sentSeq !== null && message.seq <= chat.sentSeq; // the wait for the newer line's reply goes on
-    if (message.state === 'streaming') { this.piece(chat, message); if (!older) this.working(chat); return; }
+    if (message.state === 'streaming') { if (!older) this.working(chat); return; }
     if (chat.spoken.has(message.id)) return;
     chat.spoken.add(message.id);
     if (chat.spoken.size > 200) chat.spoken = new Set([...chat.spoken].slice(-100));
@@ -329,19 +329,6 @@ export class VoiceSessions {
   private awaitReply(chat: Chat): void {
     chat.awaiting = !otherReads(chat);
     if (chat.awaiting) this.armTimer(chat);
-  }
-
-  /**
-   * KI-Runde 17.11.2026 (decision 7.3): the call voice writes its line while it speaks, so each finished sentence of such
-   * a row goes to the reader at once; the rest follows when the row is final.
-   */
-  private piece(chat: Chat, message: Message): void {
-    if (message.meta.call?.voice !== 'talker' || chat.callId === undefined || message.meta.call.id !== chat.callId || (chat.pending && chat.said?.id !== message.id) || chat.spoken.has(message.id)) return; // talked over (bargeIn marks it spoken): never read again from its start
-    const done = sentencesDone(speakable(message.body));
-    const already = chat.said?.id === message.id ? chat.said.text : '';
-    if (!done || done.length <= already.length) return;
-    chat.said = { id: message.id, text: done };
-    this.read(chat, message, already && done.startsWith(already) ? done.slice(already.length).trim() : done);
   }
 
   /** One piece of an agent's answer into the reading queue, with the speaker's name when it changed. */

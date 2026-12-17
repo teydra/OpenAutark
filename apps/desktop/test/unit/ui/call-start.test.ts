@@ -81,13 +81,10 @@ test('join in a group: the runtime names ChatGPT Live and this device holds the 
   assert.deepEqual(live.done, ['output', 'calls.start', 'live call_x']);
 });
 
-test('join in a group: beside another device\'s voice, or with the free voice named, it stays in the voice conversation', async () => {
+test('join in a group: beside another device\'s voice it stays in the voice conversation', async () => {
   const beside = deps({}, { joined: true, voice: CODEX_LIVE });
   await joinCall('ch_group_of_five', 'call_x', beside.all);
   assert.deepEqual(beside.done, ['output', 'calls.start', 'voice']);
-  const free = deps({}, { voice: { engine: 'talker', transport: 'device-speech', offer: { id: 'talker' } } });
-  await joinCall('ch_group_of_five', 'call_x', free.all);
-  assert.deepEqual(free.done, ['output', 'calls.start', 'voice']);
 });
 
 test('join in a group: a live leg that cannot connect says why and falls to the voice conversation, never silently', async () => {

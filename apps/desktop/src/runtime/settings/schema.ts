@@ -158,7 +158,6 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
-    flag('talker', 'A call without a real-time model: the Decisions model answers each spoken line at once while the agent works (false: the agent itself answers every line)', true),
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
   ] },

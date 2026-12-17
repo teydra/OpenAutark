@@ -70,11 +70,11 @@ export function register(table: HandlerTable): void {
     if (rest.length || !events.length) voice(ctx).relayed(callId, callDevice(ctx).key, rest, optText(o, 'agentId', { max: 128 }));
     return { ok: true as const };
   });
-  // 3.1.100 (07.12.2026: the ChatGPT voice was switched on, the call ran on the free voice and nothing said why): the device
+  // 3.1.100 (07.12.2026: the ChatGPT voice was switched on, the call stayed silent and nothing said why): the device
   // whose live voice did not start says why; the call gets the one fallback line (VoiceCalls.note) and the log the reason.
   table.add('calls.voiceMiss', { agent: 'person', params: {
     type: 'object',
-    description: 'The live voice a call should run on did not start on this device (why: its reason, kept in the log and the call\'s record): one plain line in the call; the free voice speaks instead.',
+    description: 'The live voice a call should run on did not start on this device (why: its reason, kept in the log and the call\'s record): one plain line in the call.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 },
       engine: { type: ['string', 'null'], enum: [...ENGINES, null] }, why: { type: ['string', 'null'], maxLength: 300 } },
     additionalProperties: false,
@@ -89,7 +89,7 @@ export function register(table: HandlerTable): void {
     const seen = lastFailure(ctx.services, call, engine);
     let offer;
     try { offer = seen ? undefined : voice(ctx).engines().engines.find((one) => one.id === engine); } catch { /* no accounts to ask */ }
-    const line = fallbackLine(engine, 'talker', seen ? shownWhy(seen) : offer && !offer.available ? offer.why : undefined);
+    const line = fallbackLine(engine, undefined, seen ? shownWhy(seen) : offer && !offer.available ? offer.why : undefined);
     voiceFailed(ctx.services, 'call live voice missed', call, engine, why, { device: callDevice(ctx).name });
     // the connect's own fallback may have put this very line into the call already
     if (!recordNow(ctx.services, call)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);

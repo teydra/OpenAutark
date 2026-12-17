@@ -6,7 +6,6 @@
 
 import type { CallAgentState, CallLiveState, CallPersonState, RecentCall, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import type { CallMember, LiveCall } from '../../shared/model/call.ts';
-import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
 import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 
 /** The demo's chat: callers pass the open chat's id so the screens show in it. */
@@ -147,7 +146,6 @@ export function fakePictures(share: boolean): { pictures: Array<{ callId: string
 export const FAKE_ENGINES: VoiceEngineOffer[] = [
   { id: 'codex-live', model: 'gpt-live-1.1-codex', label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: true },
   { id: 'gpt-live', model: 'gpt-live-1.1', label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
-  { id: 'talker', model: 'gpt-6-luna', label: FREE_VOICE_LABEL, paid: 'free', available: true },
 ];
 
 /** An agent's ring as calls.live lists it. */

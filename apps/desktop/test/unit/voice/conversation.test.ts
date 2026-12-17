@@ -442,61 +442,6 @@ test('the program\'s line in my call (no model can answer) is read; a system lin
   assert.deepEqual(noCall.spoken, [], 'a system line without a call is not the program speaking in my call');
 });
 
-// KI-Runde 17.11.2026, decision 7.3: the live voice writes its line while it speaks, and nothing was read until it ended.
-test('the live voice\'s row: every finished sentence is read as it completes, the rest when the row is final', async () => {
-  const t = setup(['Wie weit ist der Build?']);
-  const view = await t.voice.start('ch_a');
-  await t.voice.utterance(view.id, 'file_1');
-  await tick();
-  const voiced = (seq: number, body: string, state: Message['state'], call = 'call_ch_a') => ({
-    id: 'm_voice', conversationId: 'ch_a', seq, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state, body, silent: false,
-    meta: { via: 'voice', call: { id: call, participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } },
-  }) as unknown as Message;
-  t.emit('message.created', voiced(90, 'Der Build läuft noch', 'streaming'));
-  assert.deepEqual(t.spoken, [], 'nothing is read while the first sentence is unfinished');
-  t.emit('message.updated', voiced(90, 'Der Build läuft noch durch. Danach', 'streaming'));
-  assert.deepEqual(t.spoken, ['Der Build läuft noch durch.'], 'the finished sentence goes at once');
-  t.voice.spokenDone(view.id);
-  t.emit('message.updated', voiced(90, 'Der Build läuft noch durch. Danach schicke ich die Zahlen.', 'final'));
-  assert.deepEqual(t.spoken, ['Der Build läuft noch durch.', 'Danach schicke ich die Zahlen.'], 'only what was not read yet');
-
-  const once = setup(['Und sonst?']);
-  const second = await once.voice.start('ch_a');
-  await once.voice.utterance(second.id, 'file_1');
-  await tick();
-  once.emit('message.created', voiced(90, 'Alles ruhig hier, nichts Neues.', 'final'));
-  assert.deepEqual(once.spoken, ['Alles ruhig hier, nichts Neues.'], 'a row that was final at once is read whole');
-});
-
-test('a voice row read to its end is reported once – the call floor waits for it, not for a guess', async () => {
-  const report = [{ callId: 'call_ch_a', events: [{ type: 'autark.read_out', messageId: 'm_voice' }] }];
-  const voiced = (body: string, state: Message['state']) => ({
-    id: 'm_voice', conversationId: 'ch_a', seq: 90, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state, body, silent: false,
-    meta: { via: 'voice', call: { id: 'call_ch_a', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } },
-  }) as unknown as Message;
-  const listening = async () => {
-    const t = setup(['Wie weit ist der Build?']);
-    const view = await t.voice.start('ch_a');
-    await t.voice.utterance(view.id, 'file_1');
-    await tick();
-    return { t, view };
-  };
-  const { t, view } = await listening();
-  t.emit('message.created', voiced('Der Build läuft noch durch. Danach', 'streaming'));
-  t.voice.spokenDone(view.id);
-  assert.deepEqual(t.readOut, [], 'the row is still being written');
-  t.emit('message.updated', voiced('Der Build läuft noch durch. Danach schicke ich die Zahlen.', 'final'));
-  assert.deepEqual(t.readOut, [], 'the rest is being read');
-  t.voice.spokenDone(view.id);
-  assert.deepEqual(t.readOut, report);
-
-  const early = await listening();
-  early.t.emit('message.created', voiced('Alles ruhig hier. ', 'streaming'));
-  early.t.voice.spokenDone(early.view.id);
-  early.t.emit('message.updated', voiced('Alles ruhig hier.', 'final'));
-  assert.deepEqual(early.t.readOut, report, 'every sentence was read while it was written');
-});
-
 // Owner 19.11.2026: what this device shows on the call (camera, screen, a cut-out) goes with the line; a picture that cannot be
 // made stays behind and the line still goes.
 test('a picture shown on the call goes with the spoken line; a failing one stays behind', async () => {
@@ -513,33 +458,6 @@ test('a picture shown on the call goes with the spoken line; a failing one stays
   await tick();
   assert.equal(t.sent[1]?.body, 'Und das?');
   assert.equal(t.sent[1]?.attachments, undefined);
-});
-
-// 23.1.102 (Sara, 11.12.2026): a call the person started here, before they said anything – the free voice took over from a
-// live voice and an agent told it something to say (call.say). Its row stood as a caption, and nothing was read: the page
-// waited for the person's first line before it read any agent line, so the PC's voice was never even asked.
-test('23.1.102: the call\'s own voice speaks before the person said anything; another agent line still waits for their first line', async () => {
-  const t = setup(['Danke.']);
-  const view = await t.voice.start('ch_a');
-  await tick();
-  const row = (seq: number, body: string, state: Message['state'], meta: Record<string, unknown>) => ({
-    id: `m_${seq}`, conversationId: 'ch_a', seq, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state, body, silent: false, meta,
-  }) as unknown as Message;
-  const talker = { via: 'voice', call: { id: 'call_ch_a', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } };
-  const first = 'Ich zähle jetzt langsam für dich.';
-  const rest = 'Eins, zwei, drei, vier und fünf.';
-  t.emit('message.created', row(90, `${first} Eins, zwei`, 'streaming', talker));
-  assert.deepEqual(t.spoken, [first], 'each finished sentence of the voice is read as it comes');
-  t.voice.spokenDone(view.id);
-  t.emit('message.updated', row(90, `${first} ${rest}`, 'final', talker));
-  assert.deepEqual(t.spoken, [first, rest]);
-  t.voice.spokenDone(view.id);
-  t.emit('message.created', row(91, 'Hallo aus einem ganz anderen Anruf.', 'final', { call: { id: 'call_other', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } }));
-  t.emit('message.created', row(92, 'Eine Zeile aus der laufenden Arbeit.', 'final', {}));
-  assert.deepEqual(t.spoken, [first, rest], 'another call\'s line and a plain agent line are not read before the person spoke');
-  await t.voice.utterance(view.id, 'f1');
-  t.reply('ch_a', 'Gern geschehen, bis gleich.');
-  assert.deepEqual(t.spoken, [first, rest, 'Gern geschehen, bis gleich.'], 'after the first line the replies are read as before');
 });
 
 // ------------------------------------------------------------------ owner 19.11.2026: several devices in one call
@@ -670,49 +588,6 @@ test('owner 19.11.2026 (review): a line whose chat ended while its picture was t
   await tick();
   assert.deepEqual(t.sent, []);
   assert.deepEqual(t.ended, ['call_ch_a']);
-});
-
-// Free voice (08.12.2026): "sag's kurz" said into a heard answer cut off everything after its first sentence.
-test('a follow-up while an answer is heard leaves its rest: queued sentences and what still streams are read, then the new reply', async () => {
-  const row = (body: string, state: Message['state']) => ({
-    id: 'm_voice', conversationId: 'ch_a', seq: 12, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state, body, silent: false,
-    meta: { via: 'voice', call: { id: 'call_ch_a', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } },
-  }) as unknown as Message;
-  const asking = async () => {
-    const t = setup(['Was brauche ich für den Strudel?', 'Sag es bitte kurz.']);
-    const view = await t.voice.start('ch_a');
-    await t.voice.utterance(view.id, 'f1');
-    await tick();
-    return { t, view };
-  };
-
-  const { t, view } = await asking();
-  const take = t.voice.utterance(view.id, 'f2'); // heard while the answer begins
-  t.emit('message.created', row('Du brauchst Mehl und Äpfel. Dazu', 'streaming'));
-  t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und', 'streaming'));
-  assert.deepEqual(t.spoken, ['Du brauchst Mehl und Äpfel.']);
-  await take;
-  await tick();
-  assert.equal(t.sent.length, 2);
-  t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und etwas Butter.', 'final'));
-  t.voice.spokenDone(view.id);
-  t.voice.spokenDone(view.id);
-  assert.deepEqual(t.spoken, ['Du brauchst Mehl und Äpfel.', 'Dazu kommt Zimt.', 'Und etwas Butter.']);
-  t.voice.spokenDone(view.id);
-  t.reply('ch_a', 'Kurz: Mehl, Äpfel, Zimt, Butter.');
-  assert.equal(t.spoken.at(-1), 'Kurz: Mehl, Äpfel, Zimt, Butter.', 'the wait for the new reply went on');
-
-  // said in the pause before the next sentence: what still streams is read all the same
-  const gap = await asking();
-  gap.t.emit('message.created', row('Du brauchst Mehl und Äpfel. Dazu', 'streaming'));
-  gap.t.voice.spokenDone(gap.view.id);
-  await gap.t.voice.utterance(gap.view.id, 'f2');
-  await tick();
-  assert.equal(gap.t.sent.length, 2);
-  gap.t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und', 'streaming'));
-  gap.t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und etwas Butter.', 'final'));
-  gap.t.voice.spokenDone(gap.view.id);
-  assert.deepEqual(gap.t.spoken, ['Du brauchst Mehl und Äpfel.', 'Dazu kommt Zimt.', 'Und etwas Butter.']);
 });
 
 test('Meetings v2: while the call\'s live voice is heard from another person\'s PC, agent lines are not read here and a take that repeats them goes nowhere', async () => {

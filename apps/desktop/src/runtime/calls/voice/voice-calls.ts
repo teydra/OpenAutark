@@ -5,25 +5,24 @@
 //   – WebRTC (codex-live, gpt-live): a media leg – a device's RTCPeerConnection (calls.voiceOffer) or the Audio Port's runtime
 //     leg – hands its SDP offer for a running call (connect); the engines are tried in Auto's order (engine-choice.ts), the
 //     provider call is created with the runtime's credential, the answer SDP goes back and the sideband is held until the
-//     call ends. A failed engine falls to the next with one note in the chat; none left → the free voice (deps.talker).
+//     call ends. A failed engine falls to the next with one note in the chat; none left → one line to connect an account.
 //   – socket (gpt-realtime, gemini-live): the device's realtime session (realtime/session.ts) opens its provider session here
 //     (openSocket); the device keeps the audio queue and the call's chat lines, the hub gets the session.
-//   – the free voice (talker): the talker holds the call (holdTalker, when it opens one) and its rows become the seam's events.
 // What the session hears, says and hands over goes to the hub (liveHubOf → attachVoice), which stores a WebRTC voice's lines
 // in the chat (live/voice-events.ts); without a hub nothing is stored and the agents' written answers are still told by the
 // voice. A stop's interrupt cuts the voice at the leg (the port's leg drops it, a device hears calls.voiceControl, a socket
-// call's device gets an 'interrupted' event, the talker's running answer is cut). ≤ PLAN_LIVE_PER_LOGIN live calls per
+// call's device gets an 'interrupted' event). ≤ PLAN_LIVE_PER_LOGIN live calls per
 // ChatGPT login; a paid engine ends when the cost lock closes; a forgotten WebRTC call ends by itself (call-limits.ts). One
 // place decides which voice a call runs on: candidates() (engine-choice.ts); a live voice that ends while its call goes on –
-// lost, or paid use switched off – hands a device to the free voice. A leg that is not the person's own audio gets the guarded voice of outside-leg.ts.
+// lost, or paid use switched off – ends with one line. A leg that is not the person's own audio gets the guarded voice of outside-leg.ts.
 // M-1 (REVIEW H1): a call holds several sessions – its shared voice (key SHARED_VOICE, today's only one) and an agent's own
 // mouth under its id (connect {agentId}). A new leg without agentId still replaces them all; a mouth replaces only itself;
-// a mouth that ends ends alone – only the shared voice's end hands the device to the free voice (VOICE_ENDED).
+// a mouth that ends ends alone – only the shared voice's end ends the device's leg (VOICE_ENDED).
 // F3: a mouth is a plan voice, at most MAX_MOUTHS beside the shared one, in a voice of its own; every end of one is told to
-// its device (MOUTH open: false) unless a new offer replaced it, and the free voice's take-over ends them all.
+// its device (MOUTH open: false) unless a new offer replaced it, and the shared voice's end ends them all.
 // Mute watchdog (voice-renew.ts): a WebRTC session that started no answer MUTE_MS after a tell is mute. The shared voice is
 // renewed – its leg offers again (VOICE_RENEW → calls.voiceOffer {renew}); hub, listeners and lines keep the same session
-// object. No new offer in RENEW_MS, or renewals used up: the free voice. A mute mouth is closed, never renewed (08.12.2026).
+// object. No new offer in RENEW_MS, or renewals used up: the voice ends with one line. A mute mouth is closed, never renewed (08.12.2026).
 // Owns: the voice sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
 // engine's open(), audio (it runs on the leg).
 
@@ -45,7 +44,6 @@ import { autoEngine, expectedLive, fallbackLine, firstThatOpens, mouthOrder, try
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
-import { noteOnCard } from '../no-lane.ts';
 import { voiceFailed } from './voice-failures.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
 import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
@@ -70,8 +68,6 @@ export class VoiceCalls {
     this.offs = [
       // hung up: the voice ends once the shared voice's last words' transcript went out (F2, last-words.ts); a call of mouths only ends at once
       deps.log.onEnd((_conversationId, callId) => { const held = this.voice(callId); afterLastWords(held?.closed ? undefined : held?.raw, () => { if (this.voice(callId) === held) this.end(callId); }); this.limits.forget(callId); }),
-      // the free voice opens with a call only when Auto picks it (a live voice's call has none until its leg fails)
-      deps.log.onStart((conversationId, callId) => { try { if (this.usesTalker(callId)) deps.talker?.(conversationId, callId); } catch { /* the voice is not available here: no talker either */ } }),
     ];
   }
 
@@ -95,17 +91,10 @@ export class VoiceCalls {
   }
 
   /** calls.engines: the offers and Auto's pick. */
-  engines(): { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId } {
+  engines(): { engines: VoiceEngineOffer[]; auto?: VoiceEngineId; expected?: VoiceEngineId } {
     const candidates = this.candidates();
     const expected = expectedLive(candidates, (() => { try { return this.s.settings.get().voice?.engine; } catch { return undefined; } })());
-    return { engines: candidates.map((candidate) => candidate.offer), auto: autoEngine(candidates), ...(expected ? { expected } : {}) };
-  }
-
-  /** Whether the talker is the call's voice: it holds the call, or – nothing holds it yet – Auto picks it. */
-  usesTalker(callId: string): boolean {
-    const held = this.voice(callId) ?? this.voices(callId)[0];
-    if (held) return held.engine === 'talker';
-    return autoEngine(this.candidates()) === 'talker';
+    return { engines: candidates.map((candidate) => candidate.offer), ...(autoEngine(candidates) ? { auto: autoEngine(candidates) } : {}), ...(expected ? { expected } : {}) };
   }
 
   /** The running session of a call's shared voice, or of `agentId`'s own mouth. */
@@ -146,8 +135,7 @@ export class VoiceCalls {
     if (opened) { if (failed) this.note(held, fallbackLine(failed, opened.engine, said?.why)); return opened; }
     // an agent's own mouth has no fallback here: the call goes on in its other voices
     if (mouth) throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this mouth now.');
-    if (failed) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, 'talker', said?.why));
-    if (this.talkerCan({ callId, leg: legKey })) this.toTalker({ callId, conversationId }); // the call opened without the talker (Auto picked a live engine)
+    if (failed) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, undefined, said?.why));
     throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this call now.');
   }
 
@@ -175,22 +163,6 @@ export class VoiceCalls {
     }
     const raw = held.raw!;
     return { session: raw, hub: held.viaHub === true, close: () => { if (this.voice(callId) === held) this.end(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } }, lose: (reason) => this.drop(held, reason, true) };
-  }
-
-  /**
-   * The talker holds this call (talker.ts opened its voice for it): its rows become the seam's events and the hub's session –
-   * so a spoken stop cuts its answer and the Digest's status and the Bridge's notes reach it. Nothing happens when another
-   * voice holds the call or the call is over.
-   */
-  holdTalker(conversationId: string, callId: string): void {
-    if (this.held.has(callId) || !this.deps.callTalker || !this.running(callId)) return;
-    const candidate = this.candidates().find((one) => one.offer.id === 'talker');
-    if (!candidate) return;
-    let agentId = '';
-    try { agentId = voiceAgentOf(this.s, conversationId, this.deps.log.record(conversationId, callId)?.ring?.by); } catch { /* a group: the talker names its speakers itself */ }
-    const held: Held = { callId, conversationId, key: SHARED_VOICE, leg: 'device', source: 'person-mic', agentId, engine: 'talker', model: 'talker', ...FRESH(), own: true };
-    const config: LiveVoiceConfig = { engine: 'talker', model: 'talker', instructions: '', context: '', history: [], tools: false };
-    void this.begin(held, candidate, config, {}, { callId, conversationId }).catch((error: unknown) => { try { this.s.log.warn('call talker voice not attached', { callId, error: String(error) }); } catch { /* no log */ } });
   }
 
   /** Another listener of a call's voice events (the Audio Port's transcripts); returns its removal. */
@@ -293,7 +265,7 @@ export class VoiceCalls {
   }
 
   private engineOf(candidate: EngineCandidate, legs: EngineLegs): LiveVoiceEngine {
-    return this.deps.engine?.(candidate) ?? engineFor(candidate, { services: this.deps.services, fetch: this.deps.fetch, connect: this.deps.connect, talker: this.deps.callTalker, socketEngine: this.deps.socketEngine }, legs);
+    return this.deps.engine?.(candidate) ?? engineFor(candidate, { services: this.deps.services, fetch: this.deps.fetch, connect: this.deps.connect, socketEngine: this.deps.socketEngine }, legs);
   }
 
   /** The watchdog fired: a mouth closes; for the shared voice its leg is asked to offer again (a runtime leg through onRenew, a device as calls.voiceControl). */
@@ -308,10 +280,10 @@ export class VoiceCalls {
     this.control(held, { type: VOICE_RENEW });
   }
 
-  /** No working shared voice to be had: the free voice takes over (drop). A runtime leg has none and keeps what it has. */
+  /** No working shared voice to be had: the call's voice ends with one line (drop). A runtime leg keeps what it has. */
   private giveUp(held: Held): void {
     held.muteTimer = undefined;
-    if (held.leg !== AUDIO_PORT_LEG && this.deps.talker) this.drop(held, 'it stayed mute');
+    if (held.leg !== AUDIO_PORT_LEG) this.drop(held, 'it stayed mute');
   }
 
   /**
@@ -384,28 +356,17 @@ export class VoiceCalls {
       try { this.s.log.info('call mouth ended', { callId: held.callId, agentId: held.key, reason }); } catch { /* no log */ }
       return;
     }
-    const live = held.engine !== 'talker';
-    const takeover = live && this.talkerCan(held);
-    if (live && reason) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
-    const line = fallbackLine('ended', takeover ? 'talker' : undefined, act ? reason : undefined);
-    const unsaid = held.pending.splice(0);
-    this.endVoice(held, held.own && live && reason ? line : reason, true);
-    if (takeover && (reason || !held.own)) {
-      // the device's leg closes every peer as it hands over, and the free voice speaks for everyone: no mouth stays
-      for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the free voice took over', false);
-      this.toTalker(held);
-      // all sync: talker() → CallTalker.started → open → holdTalker → begin() puts the voice (an await there loses these); again here for a talker that ran before
-      if (unsaid.length) { this.holdTalker(held.conversationId, held.callId); this.voice(held.callId)?.pending.push(...unsaid); }
-    }
+    if (reason) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
+    const line = fallbackLine('ended', undefined, act ? reason : undefined);
+    this.endVoice(held, held.own && reason ? line : reason, true);
     if (held.own) return;
-    if (takeover || reason) this.note(held, line);
-    if (takeover) { try { this.s.bus.emit('calls.voiceControl', { callId: held.callId, event: { type: VOICE_ENDED, reason: line } }); } catch { /* no bus */ } }
+    // the shared voice is gone: its mouths end with it and the device closes its leg with the line (F3)
+    for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the call voice ended', false);
+    if (reason) this.note(held, line);
+    this.control(held, { type: VOICE_ENDED, reason: line });
   }
 
   private running(callId: string): boolean { return this.deps.log.running().some((call) => call.callId === callId); }
-  /** P4b, the one fallback of a voice that did not open (connect) or ended (drop): a running call not on the Audio Port goes on in the free voice (talker.ts). */
-  private talkerCan(held: Pick<Held, 'callId' | 'leg'>): boolean { return held.leg !== AUDIO_PORT_LEG && this.deps.talker !== undefined && this.running(held.callId); }
-  private toTalker(held: Pick<Held, 'callId' | 'conversationId'>): void { try { this.deps.talker?.(held.conversationId, held.callId); } catch { /* its own */ } }
 
   /** The call itself ends (call-limits.ts): a line in the chat says why. */
   private hangUp(held: Held, why: string): void {
@@ -443,6 +404,6 @@ export class VoiceCalls {
   /** The one writer of a call's voice line (a fallback; calls.voiceMiss – 3.1.100): from the voice's agent, else the chat's. */
   note(held: Pick<Held, 'callId' | 'conversationId'> & { agentId?: string }, text: string): void {
     const agentId = held.agentId ?? (() => { try { return voiceAgentOf(this.s, held.conversationId); } catch { return undefined; } })(); // a group: the chat's line
-    noteOnCard(this.s, { conversationId: held.conversationId, callId: held.callId, agentId }, text);
+    try { this.s.chats.status(held.conversationId, { type: 'note', text, details: { callId: held.callId } }, agentId ? { authorId: agentId } : {}); } catch { /* the chat is gone */ }
   }
 }

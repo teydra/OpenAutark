@@ -99,12 +99,12 @@ test('title and the pill', () => {
 test('no voice named by the runtime: just "Voice" (the title says Connecting…), or the voice chat this device runs', () => {
   assert.equal(engineBadge(undefined), 'Voice');
   assert.equal(engineBadge(undefined, true), 'Voice chat');
-  assert.equal(engineBadge({ engine: 'talker', mode: 'live' }, true), 'Free voice', 'a named voice wins');
+  assert.equal(engineBadge({ engine: 'gpt-live', mode: 'live' }, true), 'GPT-Live', 'a named voice wins');
 });
 
 test('one name per voice: the badge and the fallback line say it alike', () => {
   assert.equal(engineBadge({ engine: 'gpt-realtime', mode: 'live' }), 'GPT Realtime');
-  assert.equal(fallbackLine('gpt-realtime', 'talker'), 'GPT Realtime didn\'t connect – using the free voice.');
+  assert.equal(fallbackLine('gpt-realtime'), 'GPT Realtime didn\'t connect – connect an account to call.');
 });
 
 // 3.4.69 (c): the card's note that paid use is off carries the Allow – until paid use is on, and only for its own call

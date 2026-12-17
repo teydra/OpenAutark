@@ -1,9 +1,9 @@
 // Calling "everyone" (Calls rebuilt, DESIGN 07.12.2026 §2.3, §5.6; src/runtime/rpc/handlers/calls.ts calls.start with
-// scope, runtime/calls/live/start-scope.ts, calls-chat.ts, gate-wiring.ts) through the real RPC, call rows, talker and
+// scope, runtime/calls/live/start-scope.ts, calls-chat.ts, gate-wiring.ts) through the real RPC, call rows and
 // Gate wiring, with a hub in memory:
 //   (a) a system call with 12 agents starts with only the lead in and 11 listening; a sentence brings in at most the two
 //       agents Luna picks, even when Luna names four – one Luna ask per sentence, one Luna conversation per call;
-//   (d) the 11 background agents cost nothing: no wake, no turn, no voice session – the call has one voice (the lead's).
+//   (d) the 11 background agents cost nothing: no wake, no turn, no voice session per agent.
 // Also: the call lives in the standing "Calls" chat, created once and reused; an agent becomes a member when it turns in;
 // a pick of agents outside the chat lives there too, with nobody listening (no Gate); an answered ring starts with the
 // ringing agent and the agents of its ring in.
@@ -39,8 +39,7 @@ function setup(t: { after(fn: () => void): void }, luna: (input: string, index: 
   const hub = new FakeHub(() => f.clock.now());
   for (const name of NAMES) hub.names.set(id(name), name);
   useCallHub(f.services, hub);
-  const voice = fakeVoice(() => '');
-  const parts = createCalls(f.services as RuntimeServices, { voice: voice.opener });
+  const parts = createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   // the hub opens a call's state with the row (P2: lead in, the chat's other agents listening)
   parts.log.onStart((conversationId, callId) => {
@@ -51,7 +50,7 @@ function setup(t: { after(fn: () => void): void }, luna: (input: string, index: 
   stopGate(f.services);
   wireGate(f.services, parts, { opener: lunaFake.opener });
   const owner = new TestClient(f.server, OWNER);
-  return { ...f, hub, voice, luna: lunaFake, parts, owner };
+  return { ...f, hub, luna: lunaFake, parts, owner };
 }
 
 const until = async (check: () => boolean) => { for (let i = 0; i < 50 && !check(); i += 1) await settle(); };
@@ -90,7 +89,6 @@ test('proof (a)+(d): "Call everyone" with 12 agents – the lead in, 11 listenin
   assert.deepEqual(woken.filter((agentId) => listening.includes(agentId)), [], 'no wake for a listening agent');
   assert.deepEqual(f.urgent.filter((one) => listening.includes(one.agentId)), [], 'no urgent turn for a listening agent');
   assert.deepEqual(f.hub.sessions, [], 'no voice session per agent');
-  assert.equal(f.voice.opens.length, 1, 'one voice for the call – the lead\'s');
   const members = f.chats.members(live.conversationId).filter((member) => member.kind === 'agent' && member.leftAt === undefined).map((member) => member.memberId).sort();
   assert.deepEqual(members, [id('Carla'), id('Markus'), id('Greta')].sort(), 'in agents became members of the Calls chat; listening ones did not');
 

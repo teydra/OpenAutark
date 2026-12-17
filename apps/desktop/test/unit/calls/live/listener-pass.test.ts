@@ -264,7 +264,7 @@ test('RPC calls.floorTap: Let speak brings a listening agent in next, Not now ta
     f.org.add(agent('ag_ben', 'Ben'));
     const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: 'human', lead: 'ag_ava' }).id;
     const log = new FakeCallLog();
-    const live = createLive(f.services, log, new ClockTimers(f.clock), () => false);
+    const live = createLive(f.services, log, new ClockTimers(f.clock));
     setLive(f.services, live);
     t.after(() => live.stop());
     log.records.set('call_r', { id: 'call_r', startedAt: 0, participant: 'device:pc', name: 'Laptop', ring: { by: 'ag_ava', answeredAt: 0, until: 45_000 } } as unknown as CallRecord);

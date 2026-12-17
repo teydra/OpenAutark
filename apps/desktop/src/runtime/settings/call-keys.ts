@@ -10,7 +10,7 @@ import { PHONE_KEY, validatePhone } from './phone-keys.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
 /** voice.engine's choices: auto = the first that can run; codex-live is unofficial (DESIGN §0.1). */
-export const VOICE_ENGINES: readonly ('auto' | VoiceEngineId)[] = ['auto', 'codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live', 'talker'];
+export const VOICE_ENGINES: readonly ('auto' | VoiceEngineId)[] = ['auto', 'codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live'];
 export const CALL_WORDS_MAX = 40;
 export const CALL_WORD_CHARS = 40;
 const PORT_MIN = 1024;

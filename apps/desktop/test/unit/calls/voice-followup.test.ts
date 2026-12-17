@@ -1,6 +1,6 @@
 // Review 07.12.2026, package P4 (voice & port): a forgotten live call ends by itself (P4-2); a leg that is not the person's
 // own audio gets a voice that knows nothing of them and hands over nothing as their word (P4-1, P4-3); a live voice that
-// ends while its call goes on hands the device to the free voice (P4-5). Fake engine, hub and clock – no network.
+// ends while its call goes on drops the leg (P4-5). Fake engine, hub and clock – no network.
 // Owns: these assertions only.
 
 import assert from 'node:assert/strict';
@@ -54,11 +54,9 @@ function setup(account: Account = plan) {
     delegated: (request, mode) => { handed.push(`${mode}: ${request}`); }, toolCall: async () => '', usage: () => undefined, error: () => undefined,
     closed: (reason) => { closed.push(reason); },
   };
-  const talked: string[] = [];
-  const voice = new VoiceCalls({
+    const voice = new VoiceCalls({
     services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine, timers,
     hub: () => ({ attachVoice: (_callId: string, session: LiveVoiceSession) => { attached = session; return sink; } }) as never,
-    talker: (_conversationId, callId) => { talked.push(callId); },
   });
   const call = async (device = DEVICE, source?: AudioSource) => {
     const callId = log.start(chat.id, device);
@@ -68,7 +66,7 @@ function setup(account: Account = plan) {
   const running = (callId: string) => log.running().some((one) => one.callId === callId);
   const notes = () => h.chats.messages(chat.id, { limit: 50 }).map((message) => message.body);
   const paidOff = () => { routing.allowPaidFallback = false; h.bus.emit('settings.updated' as never, {} as never); };
-  return { paidOff, h, chat, log, voice, timers, configs, sessions, handed, closed, talked, call, running, notes, events: () => events!, attached: () => attached! };
+  return { paidOff, h, chat, log, voice, timers, configs, sessions, handed, closed, call, running, notes, events: () => events!, attached: () => attached! };
 }
 
 test('P4-2: nobody heard for 5 minutes – the voice asks once, a minute later the call ends with a note', async () => {
@@ -151,82 +149,4 @@ test('P4-1: what a caller or an app asks is handed over as theirs and never "now
   assert.deepEqual(own.handed, ['now: Send me the files']);
   assert.equal(await own.events().toolCall('agent_status', {}), '');
   own.voice.stop();
-});
-
-test('P4-5: the live voice ends while the call runs – a device goes on with the free voice; the Audio Port only hears why', async () => {
-  const s = setup();
-  const controls: unknown[] = [];
-  s.h.bus.on('calls.voiceControl' as never, ((payload: unknown) => controls.push(payload)) as never);
-  const callId = await s.call();
-  s.events().closed('The call\'s control line was lost');
-  const line = 'The live voice ended – using the free voice.'; // the lost line's own words stay in the log and the record
-  assert.deepEqual(s.talked, [callId]);
-  assert.ok(s.notes().includes(line));
-  assert.deepEqual(controls, [{ callId, event: { type: VOICE_ENDED, reason: line } }]);
-  assert.equal(s.running(callId), true);
-  assert.equal(s.voice.sessionOf(callId), undefined);
-  assert.equal(s.timers.count(), 0, 'its limits went with it');
-  s.log.end(callId, DEVICE.key);
-
-  const port = await s.call(PORT, 'app:OBS');
-  s.events().closed('gone');
-  assert.deepEqual(s.talked, [callId]);
-  assert.equal(controls.length, 1);
-  assert.ok(s.notes().includes('The live voice ended.'));
-  s.log.end(port, PORT.key);
-  s.voice.stop();
-});
-
-test('P4-5: paid use switched off during a paid call – the same hand-over to the free voice, once; a plan voice goes on', async () => {
-  const s = setup(key);
-  const controls: unknown[] = [];
-  s.h.bus.on('calls.voiceControl' as never, ((payload: unknown) => controls.push(payload)) as never);
-  const callId = await s.call();
-  s.talked.length = 0;
-  s.paidOff();
-  const line = 'The live voice ended: Paid use was switched off – using the free voice.';
-  assert.deepEqual(s.talked, [callId]);
-  assert.ok(s.notes().includes(line));
-  assert.deepEqual(controls, [{ callId, event: { type: VOICE_ENDED, reason: line } }]);
-  assert.equal(s.running(callId), true, 'the call goes on');
-  assert.equal(s.sessions[0].said.at(-1), 'close', 'the paid voice is closed');
-  assert.equal(s.voice.sessionOf(callId), undefined);
-  s.paidOff();
-  assert.deepEqual(s.talked, [callId]);
-  s.voice.stop();
-
-  const free = setup(plan);
-  const planCall = await free.call();
-  free.paidOff();
-  assert.ok(free.voice.sessionOf(planCall), 'a voice on a plan costs nothing extra');
-  free.voice.stop();
-});
-
-test('socket voices: the Audio Port\'s is named as its door; a device\'s own session hands to the free voice only on a failure', async () => {
-  const s = setup(key);
-  const candidate = { offer: { id: 'gpt-realtime', available: true, paid: 'api' }, model: 'm', account: key } as unknown as EngineCandidate;
-  const heard: string[] = [];
-  const open = async (device: { key: string; name: string }) => {
-    const callId = s.log.start(s.chat.id, device);
-    const config: LiveVoiceConfig = { engine: 'gpt-realtime', model: 'm', instructions: '', context: '', history: [], tools: false };
-    await s.voice.openSocket({ callId, conversationId: s.chat.id, leg: device.key, agentId: 'ag_ava', candidate, config, onAudio: () => undefined, onInterrupt: () => undefined }, { heard: (_text, source) => { heard.push(source); } });
-    s.events().heard('hello', 'person-mic');
-    s.talked.length = 0; // what the call's start did is not this test's
-    return callId;
-  };
-  const port = await open(PORT);
-  s.events().closed('gone');
-  assert.deepEqual(s.talked, [], 'the Audio Port has no free voice');
-  s.log.end(port, PORT.key);
-  const quiet = await open(DEVICE);
-  s.events().closed();
-  assert.deepEqual(s.talked, [], 'an end without a reason is no failure');
-  s.log.end(quiet, DEVICE.key);
-  const failed = await open(DEVICE);
-  s.events().closed('gone');
-  assert.deepEqual(s.talked, [failed]);
-  assert.ok(!s.notes().some((note) => note.startsWith('The live voice ended')), 'its device session tells its own end');
-  assert.deepEqual(heard, ['person', 'person-mic', 'person-mic']);
-  s.log.end(failed, DEVICE.key);
-  s.voice.stop();
 });

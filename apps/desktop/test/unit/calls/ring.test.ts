@@ -212,7 +212,7 @@ test('answer: a device takes the ring – no wake, the opening line as the agent
   const record = h.record(callId);
   assert.deepEqual([record.participant, record.name, record.pc, record.ring?.answeredAt, record.endedAt], ['device:pc', 'Office PC', 'dev_book', h.clock.now(), undefined]);
   const opening = h.chats.messages(h.chat.id, { limit: 50 }).find((message) => message.body === 'Hallo Gerd!')!;
-  assert.deepEqual([opening.authorId, opening.silent, opening.meta.call?.voice, opening.meta.call?.participant], ['ag_ava', false, 'talker', 'agent:ag_ava']);
+  assert.deepEqual([opening.authorId, opening.silent, opening.meta.call?.voice, opening.meta.call?.participant], ['ag_ava', false, undefined, 'agent:ag_ava']);
   assert.deepEqual(record.lines.map((line) => [line.from, line.text]), [['agent:ag_ava', 'Hallo Gerd!']]);
   assert.equal(h.timers.pending.length, 0);
   assert.equal(h.wakeRows().length, 0);

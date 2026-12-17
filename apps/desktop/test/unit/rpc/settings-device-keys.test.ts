@@ -41,7 +41,7 @@ test('B-084: a secure device (my phone app) may write routing, voice, devices â€
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const before = f.services.settings.get();
-  const patch = { routing: { allowPaidFallback: !before.routing.allowPaidFallback }, voice: { talker: before.voice.talker === false }, devices: { findable: before.devices.findable === false } };
+  const patch = { routing: { allowPaidFallback: !before.routing.allowPaidFallback }, voice: { realtime: before.voice.realtime === 'auto' ? 'off' : 'auto' }, devices: { findable: before.devices.findable === false } };
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan', secure: false });
   for (const [section, value] of Object.entries(patch)) {
     const refused = await lan.request('settings.update', { [section]: value });
@@ -55,7 +55,7 @@ test('B-084: a secure device (my phone app) may write routing, voice, devices â€
   const phone = new TestClient(f.server, phoneScope);
   const changed = await phone.call<Settings>('settings.update', patch);
   assert.equal(changed.routing.allowPaidFallback, patch.routing.allowPaidFallback);
-  assert.equal(changed.voice.talker, patch.voice.talker);
+  assert.equal(changed.voice.realtime, patch.voice.realtime);
   assert.equal(changed.devices.findable, patch.devices.findable);
   assert.equal((await phone.call<Settings>('settings.update', { feedback: { includeDiagnostics: true } })).feedback.includeDiagnostics, true, 'every section from the secure phone (Einfach-Runde 2)');
   assert.equal((await phone.call<Settings>('settings.update', { preferences: { openAtLogin: true } })).preferences.openAtLogin, true, 'the secure phone sets the PC login item');
@@ -70,8 +70,8 @@ test('on a current PC the phone reads the picked call voice and its own pick sav
   f.services.settings.update({ voice: { engine: 'codex-live' } }); // ChatGPT chosen on the PC
   const phone = new TestClient(f.server, phoneScope);
   assert.equal((await phone.call<Settings>('settings.get', {})).voice.engine, 'codex-live', 'the phone shows the PC\'s pick, not Auto');
-  assert.equal((await phone.call<Settings>('settings.update', { voice: { engine: 'talker' } })).voice.engine, 'talker');
-  assert.equal(f.services.settings.get().voice.engine, 'talker', 'the phone\'s pick is the PC\'s');
+  assert.equal((await phone.call<Settings>('settings.update', { voice: { engine: 'gpt-live' } })).voice.engine, 'gpt-live');
+  assert.equal(f.services.settings.get().voice.engine, 'gpt-live', 'the phone\'s pick is the PC\'s');
   const calls = await phone.call<Settings>('settings.update', { calls: { stopWords: ['halt'] } });
   assert.deepEqual(calls.calls?.stopWords, ['halt']);
   assert.equal((await phone.call<Settings>('settings.update', { ai: { partsAtOnce: 3 } })).ai?.partsAtOnce, 3, 'and Settings â€º AI');

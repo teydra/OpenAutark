@@ -7,7 +7,6 @@
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
 import type { CallLiveState, CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
-import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
 
 /** One row of the sheet: an agent (with what it does now) or a person (with the devices that would ring). */
 export interface SheetMember {
@@ -132,10 +131,10 @@ export function chosenEngine(engines: readonly VoiceEngineOffer[], auto: VoiceEn
 
 /**
  * Only for a linked PC on an older Autark that has no calls.engines: the one voice its call takes – realtime voice with a key
- * when settings.voice.realtime is 'auto', else the free voice.
+ * when settings.voice.realtime is 'auto', else none.
  */
 export function todayEngines(realtime: 'auto' | 'off' | undefined): VoiceEngineOffer[] {
   return realtime === 'auto'
     ? [{ id: 'gpt-realtime', model: 'realtime', label: 'Realtime voice · API key', paid: 'api', available: true }]
-    : [{ id: 'talker', model: 'talker', label: FREE_VOICE_LABEL, paid: 'free', available: true }];
+    : [];
 }

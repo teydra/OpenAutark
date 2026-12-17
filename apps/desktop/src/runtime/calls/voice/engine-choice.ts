@@ -2,7 +2,7 @@
 // one Auto takes. Order: (1) codex-live on your ChatGPT account whose owner turned on planVoice, not at its limit, while fewer
 // than PLAN_LIVE_PER_LOGIN calls run on that login; (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or
 // gemini-live as the Voice use routes (realtime/setup.ts realtimeChoice) – only while settings.voice.realtime is 'auto'
-// and the cost lock (accounts/paid-lock.ts) lets that account bill; (3) the talker, free, always. A pick of the person's
+// and the cost lock (accounts/paid-lock.ts) lets that account bill; (3) none: no voice, one line to connect an account. A pick of the person's
 // (settings.voice.engine) goes first when it can run. A failing engine falls to the next one that can run – never to a
 // paid engine the cost lock refuses – with one caption line (fallbackLine).
 // Owns: that order and the offer labels. Never: opens a session, reads a key or a token.
@@ -12,13 +12,12 @@ import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live
 import type { Account } from '../../../shared/model/providers.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { PLAN_VOICE_LABEL, planVoiceOffLine } from '../../../shared/model/plan-voice.ts';
-import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 
-export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket', talker: 'device-speech' };
+export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket' };
 
 /** The caption line when a voice fails and another takes over – the one builder (a device's leg uses it too). */
 export { fallbackLine } from '../../../shared/model/voice-line.ts';
@@ -95,7 +94,6 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
 
-  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: FREE_VOICE_LABEL, paid: 'free', available: true } });
   const pick = input.pick && input.pick !== 'auto' ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
 }
@@ -109,8 +107,8 @@ export function socketCandidate(account: Account, model: string): EngineCandidat
   return { account, model, offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: id === 'gpt-realtime' ? 0.1 : 0.02, available: true } };
 }
 
-/** The engine Auto takes (the first available – the talker at the latest). */
-export const autoEngine = (candidates: EngineCandidate[]): VoiceEngineId => candidates.find((candidate) => candidate.offer.available)?.offer.id ?? 'talker';
+/** The engine Auto takes (the first available); none: no voice can run. */
+export const autoEngine = (candidates: EngineCandidate[]): VoiceEngineId | undefined => candidates.find((candidate) => candidate.offer.available)?.offer.id;
 
 /** The engines to try in order for a leg that can carry `transports`, the available ones only. */
 export function tryOrder(candidates: EngineCandidate[], transports: VoiceTransport[]): EngineCandidate[] {
@@ -120,7 +118,7 @@ export function tryOrder(candidates: EngineCandidate[], transports: VoiceTranspo
 /**
  * The engines for an agent's own mouth (F3) beside the call's other `voices`: the person's plan voice only – an API voice
  * bills its open time –, none beyond MAX_MOUTHS, and none without a live shared voice to stand beside (a late offer after
- * the free voice took over would open a mouth nobody plays).
+ * the voice ended would open a mouth nobody plays).
  */
 export function mouthOrder(candidates: EngineCandidate[], voices: ReadonlyArray<{ engine: VoiceEngineId; mouth?: unknown }>): EngineCandidate[] {
   const beside = voices.some((voice) => !voice.mouth && TRANSPORT[voice.engine] === 'webrtc');
@@ -154,5 +152,5 @@ export function expectedLive(candidates: EngineCandidate[], pick?: 'auto' | Voic
   const live = (id: VoiceEngineId) => TRANSPORT[id] === 'webrtc';
   if (pick && pick !== 'auto') return live(pick) ? pick : undefined;
   const auto = autoEngine(candidates);
-  return live(auto) ? auto : candidates.find((candidate) => live(candidate.offer.id) && !candidate.offer.off)?.offer.id;
+  return auto && live(auto) ? auto : candidates.find((candidate) => live(candidate.offer.id) && !candidate.offer.off)?.offer.id;
 }

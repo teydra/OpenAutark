@@ -306,7 +306,7 @@ export class MediaLeg {
       return;
     }
     // the runtime's voice ended while the call goes on: this leg is over, its owner goes on with the voice conversation
-    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : fallbackLine('ended', 'talker')); return; }
+    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : fallbackLine('ended')); return; }
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
@@ -316,7 +316,7 @@ export class MediaLeg {
     if (this.closed) return;
     // nobody hears the person before this: only now is the call "listening" (until then the screens say "Connecting…")
     if (state === 'connected') { if (!this.connected && !this.speaking) this.events.phase('listening'); this.connected = true; return; }
-    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended', 'talker'));
+    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended'));
   }
 
   /** The call left calls.live (ended) or another device holds it. */

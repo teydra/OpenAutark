@@ -24,7 +24,7 @@ const BASE: Readonly<Record<string, readonly string[]>> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
   preferences: ['theme', 'enterSends', 'openAtLogin'],
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
-  voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
+  voice: ['ttsVoice', 'vocabulary', 'realtime', 'localStt', 'localTts'],
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],

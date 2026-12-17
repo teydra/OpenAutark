@@ -20,7 +20,6 @@ import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { fakeVoice } from './voice-fake.ts';
-import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
@@ -263,7 +262,7 @@ test('rpc: calls.start and calls.end with the connection\'s device; its connecti
   const f = rpcFixture({ table });
   t.after(f.cleanup);
   f.org.add(agent('ag_jonas', 'Jonas'));
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const owner = new TestClient(f.server, OWNER);
@@ -296,7 +295,7 @@ test('B-081 rpc: calls.live lists a ring; calls.start with its id answers it wit
   t.after(f.cleanup);
   f.org.add(agent('ag_jonas', 'Jonas'));
   Object.assign(f.services, { secrets: { redact: (text: string) => text } });
-  const { rings } = createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  const { rings } = createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const owner = new TestClient(f.server, OWNER);
@@ -321,7 +320,7 @@ test('21.1.69 rpc: the phone answers a ring `there` – the PC that did not ring
   f.org.add(agent('ag_jonas', 'Jonas'));
   const lines: string[] = [];
   Object.assign(f.services, { secrets: { redact: (text: string) => text }, devices: { online: (id: string) => id === 'dev_server' }, log: { debug() {}, info: (text: string, fields?: object) => { lines.push(`${text} ${JSON.stringify(fields)}`); }, warn() {}, error() {} } });
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const phone = new TestClient(f.server, PHONE);
@@ -446,21 +445,6 @@ test('join notes on the PC that holds the call: a synced join or leave changes t
   assert.deepEqual([h.record(id).joined, h.record(id).endedAt !== undefined], [undefined, true], 'the ended call stays ended');
 });
 
-test('relay: a line said on a device joined from another PC is answered by the voice of the PC that holds the call; a voice of a PC that does not hold it does not serve', async () => {
-  const h = setup();
-  Object.assign(h.services, { secrets: { redact: (text: string) => text }, settings: { get: () => ({ profile: { name: 'Gerd' }, voice: {} }) } });
-  const id = h.log.start(h.chat.id, PC);
-  const fake = fakeVoice(() => '<as name="Jonas">Bin dran.');
-  const talker = new CallTalker({ services: () => h.services as RuntimeServices, voice: fake.opener, calls: h.log });
-  assert.equal(talker.serves(h.chat.id, id), true);
-  assert.equal(talker.serves(h.chat.id, 'call_elsewhere'), false, 'another PC holds that call');
-  h.say('Vom Laptop', { silent: true, speech: { source: 'endpoint', live: true }, meta: { call: { id, participant: 'device:pc', name: 'laptop', relay: true } } }); // as the sync brings it
-  for (let round = 0; round < 8; round++) await new Promise<void>((resolve) => setTimeout(resolve, 5));
-  const voice = h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => m.meta.call?.voice === 'talker');
-  assert.deepEqual(voice.map((m) => [m.authorId, m.body]), [['ag_jonas', 'Bin dran.']]);
-  talker.stop();
-});
-
 test('join: the holder leaving with only a device on another PC in hands the call to that PC when it is reachable, else ends it', () => {
   const h = setup();
   new DevicesRepo(h.db).upsert({ id: 'dev_book', name: 'laptop', kind: 'pc', role: 'home', fingerprint: 'fp_book', addresses: [], caps: {}, status: 'online', self: true });
@@ -489,7 +473,7 @@ test('rpc: the person\'s second device joins and gets the sound, the first stays
   t.after(f.cleanup);
   f.org.add(agent('ag_jonas', 'Jonas'));
   const timers = fakeTimers();
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener, timers });
+  createCalls(f.services as RuntimeServices, { timers });
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const owner = new TestClient(f.server, OWNER);
@@ -514,7 +498,7 @@ test('rpc: a group start without flags: the person\'s second device gets the sou
   const table = s1Table(); calls(table);
   const f = rpcFixture({ table }); t.after(f.cleanup);
   f.org.add(agent('ag_alex', 'Alex')); f.org.add(agent('ag_sam', 'Sam'));
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_alex', 'ag_sam'], createdBy: HUMAN_ID });
   const owner = new TestClient(f.server, OWNER); const phone = new TestClient(f.server, PHONE);
@@ -561,7 +545,7 @@ function silentPhoneCall(t: { after(fn: () => void): void }) {
   const f = rpcFixture({ table }); t.after(f.cleanup);
   f.org.add(agent('ag_jonas', 'Jonas'));
   const timers = fakeTimers();
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener, timers });
+  createCalls(f.services as RuntimeServices, { timers });
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const record = (id: string) => f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === id)!;

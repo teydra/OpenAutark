@@ -16,7 +16,7 @@ test('a person starts an empty group room through calls.start', async (t) => {
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
   f.org.add(agent('ag_ben', 'Ben'));
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const room = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   const owner = new TestClient(f.server, OWNER);

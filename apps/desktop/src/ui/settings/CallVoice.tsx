@@ -3,7 +3,6 @@ import { useEffect, useState } from 'preact/hooks';
 import { talksLive, useValue, voiceDefault } from '../../shared/model/models-uses.ts';
 import { servesModel } from '../../shared/model/providers.ts';
 import type { VoiceEngineId } from '../../shared/model/call-live.ts';
-import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
 import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -13,10 +12,9 @@ import { ActionButton, Group, Note, Row, Select, Toggle, act, type Option } from
 
 type Choice = Option<string> & { engine: 'auto' | VoiceEngineId };
 const ENGINES: Choice[] = [
-  { value: 'auto', engine: 'auto', label: 'Auto', hint: 'The first that can run: your ChatGPT plan (if switched on for calls), an API key engine, then the free voice' },
+  { value: 'auto', engine: 'auto', label: 'Auto', hint: 'The first that can run: your ChatGPT plan (if switched on for calls), then an API key engine' },
   { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Unofficial – may stop working; OpenAI does not offer this officially' },
   { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' },
-  { value: 'talker', engine: 'talker', label: FREE_VOICE_NAME, hint: 'Slower, costs nothing' },
 ];
 export function CallVoice() {
   const options = [...ENGINES];

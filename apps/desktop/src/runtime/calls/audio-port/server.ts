@@ -5,7 +5,7 @@
 // binary PCM16 LE mono 24 kHz (960-byte 20 ms frames; any whole samples are taken) and gets the call's audio back the
 // same way, with JSON frames for state (attached, speaking, transcript, error, ended). Engines: a WebRTC engine
 // (codex-live, gpt-live) through the runtime's own leg (rtc-leg.ts; NOTES-P4.md §3), else a socket engine through today's
-// realtime sessions (realtime/session.ts, device 'audio-port'); the talker has no port leg yet (the attach says so).
+// realtime sessions (realtime/session.ts, device 'audio-port'); 
 // `source`: only 'person', written out, counts as the person's own voice (unnamed: app:port); app:/caller: audio is data –
 // it reaches the hub as that AudioSource, and needs a WebRTC engine: the socket engines take every leg for the person.
 // Who attached beats what it writes: a client that is an agent (?agent=&proof=, the proof its `wf` shows on /ws too,
@@ -117,7 +117,7 @@ export function noPortVoice(candidates: EngineCandidate[]): string {
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
   const why = candidates.filter((candidate) => (candidate.offer.id === 'codex-live' || candidate.offer.id === 'gpt-live') && candidate.offer.why)
     .map((candidate) => `${candidate.offer.label} – ${candidate.offer.why}`);
-  return `The Audio Port needs a live voice: ${why.join('; ')}. The free voice has no port leg yet.`;
+  return `The Audio Port needs a live voice: ${why.join('; ')}.`;
 }
 class PortLink {
   private readonly ws: WebSocket;
@@ -196,8 +196,8 @@ class PortLink {
     if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.');
     const candidates = voice?.candidates() ?? [];
     const auto = autoEngine(candidates);
+    if (!auto) throw new WorkforceError('unavailable', noPortVoice(candidates));
     if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
-    if (auto === 'talker') throw new WorkforceError('unavailable', noPortVoice(candidates));
     if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
     await this.attachSocket(conversationId, take);
   }

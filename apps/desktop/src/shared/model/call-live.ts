@@ -52,7 +52,7 @@ export interface CallPersonState {
 
 // ------------------------------------------------------------------ the voice
 
-export type VoiceEngineId = 'codex-live' | 'gpt-live' | 'gpt-realtime' | 'gemini-live' | 'talker';
+export type VoiceEngineId = 'codex-live' | 'gpt-live' | 'gpt-realtime' | 'gemini-live';
 /** webrtc: device ↔ provider direct (runtime creates the call) · socket: device ↔ runtime chunks ↔ provider · device-speech: the talker. */
 export type VoiceTransport = 'webrtc' | 'socket' | 'device-speech';
 
@@ -421,7 +421,7 @@ declare module '../api/methods.ts' {
     /** P3. The Calls page. */
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
-    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId } };
+    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto?: VoiceEngineId; expected?: VoiceEngineId } };
     /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). agentId (F3): that agent's own mouth. */
     'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean; agentId?: string }; result: { sdp: string } };
     /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
