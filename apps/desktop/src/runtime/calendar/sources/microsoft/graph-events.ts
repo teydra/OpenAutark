@@ -131,7 +131,7 @@ export function eventBody(given: MeetingInput, zone: string, meetingProvider?: s
     isAllDay: Boolean(input.allDay),
     start: { dateTime: start, timeZone: 'UTC' },
     end: { dateTime: end, timeZone: 'UTC' },
-    location: { displayName: clip(input.location?.trim() ?? '', MEETING_LIMITS.location) },
+    ...(input.location === undefined ? {} : { location: { displayName: clip(input.location.trim(), MEETING_LIMITS.location) } }), // left out: the calendar keeps its own place
   };
   if (input.attendees) body.attendees = input.attendees.slice(0, MEETING_LIMITS.attendees).map((address) => ({ emailAddress: { address }, type: 'required' }));
   if (input.online && !isOnlineUrl(input.online) && !hasLink) {

@@ -130,7 +130,7 @@ test('calendar.meeting change: merges what is not given; only start moves it wit
   const moved = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', start: '2026-10-27T13:00' });
   assert.equal(moved.error, false, moved.text);
   assert.deepEqual(w.log.put[0], {
-    input: { title: 'Planning', startAt: at('13:00'), endAt: at('14:30'), location: 'Room 1', attendees: ['bob@example.com'] },
+    input: { title: 'Planning', startAt: at('13:00'), endAt: at('14:30') },
     options: { rowId: 'cev_1' },
   });
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Review', minutes: 20, where: 'Room 9', with: ['carol@example.org'], online: 'any' });
@@ -142,6 +142,21 @@ test('calendar.meeting change: merges what is not given; only start moves it wit
   assert.deepEqual([w.log.put[3].input.startAt, w.log.put[3].input.endAt], [at('10:00'), at('11:30')], 'nothing given changes nothing');
 });
 
+test('calendar.meeting change: a rename sends no guest list and no place (the row holds clipped copies); a real edit of either still goes, an empty place clears', async () => {
+  const guests = Array.from({ length: 50 }, (_, i) => `guest${i}@example.org`);
+  const place = 'Room 12, ' + 'West Wing, '.repeat(18) + 'door 7';
+  const w = setup({ rows: [copy('cev_1', at('10:00'), at('11:00'), { response: 'organizer', location: place.slice(0, 199) + '…', attendees: guests })] });
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Revised' });
+  assert.deepEqual(['attendees', 'location'].filter((key) => key in w.log.put[0].input), [], 'a title-only change leaves guests and place out');
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', where: '' });
+  assert.equal(w.log.put[1].input.location, '', 'an explicit empty place is sent: it clears');
+  const full = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', without: [guests[0]] });
+  assert.match(full.text, /cannot be edited safely/, 'a list that may be cut by the display cap is not edited');
+  assert.equal(w.log.put.length, 2, 'the refusal wrote nothing');
+  const few = setup({ rows: [copy('cev_2', at('10:00'), at('11:00'), { response: 'organizer', attendees: guests.slice(0, 3) })] });
+  await few.call('calendar.meeting', { action: 'change', id: 'cev_2', without: [guests[0]] });
+  assert.deepEqual(few.log.put[0].input.attendees, guests.slice(1, 3), 'a real removal sends the remaining list');
+});
 test('calendar.meeting change: the stored notes are never sent back (they are a reading copy); given ones are, and an empty text clears', async () => {
   const meeting: MeetingInfo = { location: 'Room 1', response: 'organizer' };
   const w = setup({ rows: [copy('cev_1', at('10:00'), at('11:00'), meeting, { notes: 'Room 1\n\nThe first 255 characters of a long body' })] });
@@ -149,7 +164,7 @@ test('calendar.meeting change: the stored notes are never sent back (they are a 
   assert.equal('notes' in w.log.put[0].input, false);
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', notes: ' New ', where: '' });
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', notes: '' });
-  assert.deepEqual(w.log.put.slice(1).map(({ input }) => [input.notes, input.location]), [['New', ''], ['', 'Room 1']]);
+  assert.deepEqual(w.log.put.slice(1).map(({ input }) => [input.notes, input.location]), [['New', ''], ['', undefined]]);
   const cleared = cleanMeeting({ title: 'x', startAt: at('10:00'), endAt: at('11:00'), notes: '', location: ' ' });
   assert.deepEqual([cleared.notes, cleared.location], ['', ''], 'the way to the calendar keeps the empty text');
 });
@@ -172,9 +187,9 @@ test('calendar.meeting change: merges the freshly read fields, not the pre-refre
     rows[0] = { ...rows[0], meeting: { ...rows[0].meeting, attendees: ['new@example.com'] } };
     return true;
   } });
-  const result = await w.call('calendar.meeting', { action: 'change', id: rows[0].id, title: 'Review' });
+  const result = await w.call('calendar.meeting', { action: 'change', id: rows[0].id, with: ['extra@example.com'] });
   assert.equal(result.error, false, result.text);
-  assert.deepEqual(w.log.put[0].input.attendees, ['new@example.com']);
+  assert.deepEqual(w.log.put[0].input.attendees, ['new@example.com', 'extra@example.com']);
 });
 
 const DAV: CalendarSource = { id: 'cal_dav', ownerId: HUMAN_ID, kind: 'caldav', label: 'iCloud', visible: true, writable: true, status: 'ok' };
@@ -289,7 +304,7 @@ test('calendar.meeting people: with invites (on change: more), without takes off
   assert.equal(w.log.put.length, 4, 'the refusals wrote nothing');
   const nothing = await w.call('calendar.meeting', { action: 'change', id: 'cev_1' });
   assert.equal(nothing.error, false);
-  assert.deepEqual(w.log.put[4].input.attendees, ['Bob@Example.com', 'carol@example.org'], 'nothing given: the list is kept as the calendar has it');
+  assert.equal(w.log.put[4].input.attendees, undefined, 'nothing given: no list is sent, the calendar keeps its own');
 });
 
 test('calendar.meeting cancel: the comment goes along as the reason; without one nothing does', async () => {

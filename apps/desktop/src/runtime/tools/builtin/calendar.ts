@@ -384,12 +384,13 @@ const meeting = defineTool<MeetingArgs>({
       const times = timesOf(args, now, tz, row);
       if (typeof times === 'string') return failure(times);
       const notes = args.notes?.trim(); // never the row's: that is a reading copy (Outlook's preview, place + description)
-      const location = args.where !== undefined ? args.where.trim() : row.meeting?.location;
+      const location = args.where !== undefined ? args.where.trim() : online ? row.meeting?.location : undefined; // the row's place is a clipped copy: it goes back only to carry a new link, else the calendar keeps its own
       const kept = args.where !== undefined ? firstMeetingUrl(row.meeting?.location) : undefined; // a new place keeps the join link the old one held
       const base = (row.meeting?.attendees ?? []).map((one) => one.toLowerCase());
       const drop = new Set(dropped);
-      const attendees = invited || dropped ? [...new Set([...base, ...(invited ?? [])])].filter((one) => !drop.has(one)) : row.meeting?.attendees;
-      const input: MeetingInput = { title, ...times, ...(notes !== undefined ? { notes } : {}), ...(location !== undefined ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
+      if ((invited || dropped) && base.length >= MEETING_LIMITS.attendees && own?.kind !== 'caldav') return failure(`This entry has ${MEETING_LIMITS.attendees} or more guests, more than the calendar shows here: the list cannot be edited safely (it would replace the full one). Nothing was changed.`); // CalDAV changes only the named guests
+      const attendees = invited || dropped ? [...new Set([...base, ...(invited ?? [])])].filter((one) => !drop.has(one)) : undefined; // only an edit of the guests sends a list (an empty one takes everyone off); a rename leaves the invitations alone
+      const input: MeetingInput = { title, ...times, ...(notes !== undefined ? { notes } : {}), ...(location !== undefined ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) };
       const changed = await sources.putMeeting(HUMAN_ID, input, { rowId: id });
       return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(ask && !changed.meeting?.joinUrl ? { note: NO_LINK } : {}) });
     } catch (error) { return refused(error); }
