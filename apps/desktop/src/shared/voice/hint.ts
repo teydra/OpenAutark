@@ -32,11 +32,16 @@ export function accountTerms(accounts: ReadonlyArray<{ label?: string; email?: s
 }
 
 const escape = (term: string): string => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A term as a whole word or phrase, any case: never inside a longer word. */
+const termPattern = (term: string, flags: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])`, flags);
 
-/** The text without e-mail addresses and without the given account terms (any case), spaces closed up. */
+/**
+ * The text without e-mail addresses and without the given account terms (any case), spaces closed up. The longest
+ * term goes first: "Nora Feld" leaves no "Feld" behind when the login's own name part "nora" is a term too.
+ */
 export function withoutAccounts(text: string, terms: readonly string[] = []): string {
   let out = text.replace(ADDRESS, ' ');
-  for (const term of terms) if (term.length >= MIN_TERM) out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])`, 'giu'), ' ');
+  for (const term of [...terms].sort((a, b) => b.length - a.length)) if (term.length >= MIN_TERM) out = out.replace(termPattern(term, 'giu'), ' ');
   return out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim();
 }
 
@@ -68,9 +73,9 @@ export function isOnlyAccountName(text: string, terms: readonly string[] = []): 
   return orders(words).some((order) => keys.includes(order.join('')));
 }
 
-/** True when a learned word is an address or an account term: it stays out of a hint. */
+/** True when a learned word is an address or holds an account term as a whole word ("Project Nora Feld"): it stays out of a hint. */
 export function isAccountWord(word: string, terms: readonly string[] = []): boolean {
   if (word.includes('@')) return true;
   const lower = word.trim().toLowerCase();
-  return terms.some((term) => term === lower);
+  return terms.some((term) => term === lower || (term.length >= MIN_TERM && termPattern(term, 'iu').test(lower)));
 }

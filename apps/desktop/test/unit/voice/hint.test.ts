@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountTerms, isOnlyAccountName } from '../../../src/shared/voice/hint.ts';
+import { accountTerms, isOnlyAccountName, withoutAccounts } from '../../../src/shared/voice/hint.ts';
+import { vocabularyPrompt } from '../../../src/shared/voice/vocabulary.ts';
 import { onlyAccountName } from '../../../src/runtime/calls/call-row.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -23,6 +24,18 @@ test('real speech, a part of the name or no terms is not', () => {
   }
   assert.equal(isOnlyAccountName('Muster Lernraum.'), false, 'no accounts, nothing to match');
   assert.equal(isOnlyAccountName('Muster Lernraum.', ['jo']), false, 'a term shorter than 4 letters never matches');
+});
+
+test('a hint never keeps part of an account label, and a learned phrase holding one stays out whole', () => {
+  const nora = accountTerms([{ email: 'nora@example.org', label: 'Nora Feld' }]);
+  for (const order of [nora, [...nora].reverse()]) {
+    assert.equal(withoutAccounts('Ask Nora Feld tomorrow.', order), 'Ask tomorrow.');
+    assert.equal(withoutAccounts('Ask Nora tomorrow.', order), 'Ask tomorrow.');
+  }
+  assert.equal(withoutAccounts('Ask Feld tomorrow.', nora), 'Ask Feld tomorrow.', 'Feld alone is no account term');
+  assert.equal(vocabularyPrompt(['Autark', 'Project Nora Feld'], 800, nora), 'Autark');
+  assert.equal(vocabularyPrompt(['Autark', 'Nora Feld'], 800, nora), 'Autark');
+  assert.equal(vocabularyPrompt(['Autark', 'Noranda', 'Feldspar'], 800, nora), 'Feldspar, Noranda, Autark');
 });
 
 test('the calls read the accounts here; a list that cannot be read drops nothing', () => {
