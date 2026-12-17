@@ -123,7 +123,7 @@ test('live test C4: the stop asks every engine to end its background commands at
 test("scopes: 'work.state' reaches every paired device (the brake's state on the phone), over plain LAN http too", () => {
   const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_pixel', secure });
   const state = { stopped: true, at: 1, stoppedRuns: 1 };
-  for (const scope of [device(false), device(true)]) assert.equal(mayReceive(scope, 'system', 'work.state', state), true);
-  assert.equal(mayReceive({ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't' }, 'system', 'work.state', state), false, 'a person hears through people/events.ts');
-  assert.equal(mayReceive({ kind: 'owner' }, 'system', 'work.state', state), true);
+  for (const scope of [device(false), device(true)]) assert.equal(mayReceive(scope, 'system', 'work.state'), true);
+  assert.equal(mayReceive({ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't' }, 'system', 'work.state'), false, 'a person hears through people/events.ts');
+  assert.equal(mayReceive({ kind: 'owner' }, 'system', 'work.state'), true);
 });

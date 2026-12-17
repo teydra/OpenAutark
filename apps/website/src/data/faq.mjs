@@ -33,7 +33,7 @@ export const faq = [
   { q: 'What happens on the first start?',
     a: `${release.renamed ? 'A short start:' : 'The new short start ships with the next release:'} a short tour, connect one AI, type your name and company, choose the mode (Trust AI or Secure), press Start. The manager’s first message then asks a few questions: which language to use, how independently to work, whether to set up this PC itself, what to call the team and how to build it. Answer what matters to you; the rest it decides. Afterwards it points you to the two models it still needs, one for decisions and one for search.` },
   { q: 'Can the AI change the app itself?',
-    a: 'Yes, because the app is a set of open files: settings.json, skills, memory, connectors, theme.css and its prompts. Your agent edits them or calls the running app. It can add an AI provider, restyle the window or connect WhatsApp with a small script, without a connector being built for it first.' },
+    a: 'Yes, because the app is a set of open files: settings.json, skills, memory, connectors, theme.css and its prompts. Your agent edits them or calls the running app. It can add an AI provider, restyle the window or add a small script, without a connector being built for it first.' },
   { q: 'Which platforms are supported?',
     a: `Windows, macOS and Linux get the same app; a new version can reach one system before the others. Windows is where it is developed and tested most. ${release.renamed ? '' : 'On macOS updates are a manual download for now. '}On Linux computer control needs X11 for input, and the AppImage needs libnss3, libasound2 and a system keyring (Ubuntu 24.04: sudo apt install libnss3 libasound2t64); libfuse2 is not needed.` },
   { q: 'Why does Windows warn me about the installer?',

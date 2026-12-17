@@ -28,12 +28,12 @@ const COOKING = { key: 'cooking', name: 'Cooking', description: 'Plan meals and 
 test('modes.changed travels on system: the owner and every phone receive it, a linked PC does not', () => {
   assert.equal(topicOf('modes.changed', { key: 'cooking' }), 'system');
   const data = { key: 'cooking' };
-  assert.ok(mayReceive(OWNER, 'system', 'modes.changed', data));
+  assert.ok(mayReceive(OWNER, 'system', 'modes.changed'));
   for (const scope of [device(), device(false)]) {
-    assert.ok(maySubscribe(scope, 'system') && mayReceive(scope, 'system', 'modes.changed', data), JSON.stringify(scope));
+    assert.ok(maySubscribe(scope, 'system') && mayReceive(scope, 'system', 'modes.changed'), JSON.stringify(scope));
   }
   for (const scope of [{ kind: 'peer', deviceId: 'pc_b' } as ClientScope]) {
-    assert.ok(!mayReceive(scope, 'system', 'modes.changed', data), JSON.stringify(scope));
+    assert.ok(!mayReceive(scope, 'system', 'modes.changed'), JSON.stringify(scope));
   }
 });
 

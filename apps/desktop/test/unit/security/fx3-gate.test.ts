@@ -2,7 +2,7 @@
 // mode and its file – the default one in Downloads too – needs `write`; devices.connect is closed in Secure mode; a file
 // method keeps its path with `device` and the linked PC gates its own files.path for the caller; a call for a linked PC is
 // gated there only (identity-sync P2); the links that mint a person session, computer.preview,
-// chats.export {dir}, spaces.save, bridges.connectTelegram and an approval request's to-do map as decided.
+// chats.export {dir}, spaces.save and an approval request's to-do map as decided.
 // Owns: these assertions only. Never: a real linked PC, a real vault on disk outside a temp home, or Electron.
 
 import { test } from 'node:test';

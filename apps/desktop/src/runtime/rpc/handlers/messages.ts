@@ -4,11 +4,11 @@
 // agent's own wf (owner scope with agentId) posts as that agent (sendAsAgent). 16.11.2026: the person's messages.send and
 // messages.edit store a pasted key in the secrets catalog first and carry its handle (secrets/text-capture.ts addKeysSaved).
 // One handler for every caller where the rules are the same through who calls (point 22, rpc/actor.ts): messages.list (a
-// person from their visible time on, ids in their view; a connector its own chat's settled lines, at most 100),
+// person from their visible time on, ids in their view),
 // messages.edit / messages.delete (a person only their own text messages in a chat they are still in; the owner's phones
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
-// reads). A person's and a connector's messages.send follow their own rules at nearly every step and stay variants
-// (people/rpc-chats.ts, bridges/external-rpc.ts).
+// reads). A person's messages.send follows its own rules at nearly every step and stays a variant
+// (people/rpc-chats.ts).
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
 // service, dispatcher and wake queue.
@@ -71,8 +71,8 @@ function mayChange(ctx: HandlerContext, who: Actor, messageId: string): void {
 }
 
 /**
- * Attachments must be stored files; size/mime come from the store, never from the client (also the task door and an
- * external agent's messages.send – point 22: one copy; `fromStore` there: the name and length too, `max` its own limit).
+ * Attachments must be stored files; size/mime come from the store, never from the client (also the task door – point 22:
+ * one copy; `fromStore`: the name and length too, `max` its own limit).
  */
 export function attachmentsOf(services: RuntimeServices, value: unknown, options: { max?: number; fromStore?: true } = {}): Attachment[] {
   const max = options.max ?? MAX_ATTACHMENTS;
@@ -141,7 +141,7 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
 }
 
 export function registerMessages(table: HandlerTable): void {
-  table.add('messages.list', { agent: 'open', person: 'member', external: true, params: {
+  table.add('messages.list', { agent: 'open', person: 'member', params: {
     type: 'object',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },

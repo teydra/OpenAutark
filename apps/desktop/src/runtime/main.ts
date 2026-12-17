@@ -1,6 +1,6 @@
 // The runtime composition root: builds all services (compose/services.ts) and the client-
 // facing network (compose/network.ts), runs crash/restart reconciliation, starts the event-
-// driven parts (scheduler timer, account monitor, peer listener, sync and mesh, catalog, chat bridges, the owner's default
+// driven parts (scheduler timer, account monitor, peer listener, sync and mesh, catalog, the owner's default
 // 1:1 with an archived agent kept in step – chat/direct.ts keepArchivedDirects – and, B-080, last of all the dispatcher, right before 'ready')
 // and shuts everything down in order. A staged restore is applied before the database opens. Used by the Electron utility process (entry-electron.ts) and the
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
@@ -180,7 +180,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // 04.12.2026: the public library's catalogue opens now and, when a day old, syncs in the background (library/catalog.ts) –
   // so an agent's first find already sees public skills; not in the offline demo
   if (!options.fakeEngine) warmCatalog(s);
-  network.bridges.start(); // chat bridges resume once the HTTP server listens
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.

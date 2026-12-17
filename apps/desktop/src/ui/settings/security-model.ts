@@ -28,8 +28,7 @@ import { isStamp } from '../../shared/stamp.ts';
  * decide() case 'web'), but inside browser.act and browser.batch the commit gate (browser/commit-gate.ts) looks at each
  * step that could send, post or pay (commit-classify.ts): a send or post it recognises asks as `message` or `publish`
  * says, a pay or order it recognises is refused, any other click runs. Money is closed for stored card data too
- * (policy.ts decide(), vaultRefusal), not for a payment the app cannot see. Messages that ask besides: chat bridges
- * (bridges/tools.ts), connected apps (apps/tools.ts app://).
+ * (policy.ts decide(), vaultRefusal), not for a payment the app cannot see. Messages that ask besides: connected apps (apps/tools.ts app://).
  */
 /** CEO 14.12.2026: Secure must say plainly that the AI does worse work there, not only that you approve steps. One sentence, shown wherever Secure is explained. */
 export const SECURE_WEAKER = 'The AI also works noticeably worse in Secure, because it often has to stop and wait for you.';
@@ -291,7 +290,7 @@ type ChangeOrigin =
 export function changeOrigin(by: SecurityActor): ChangeOrigin {
   if (by.kind !== 'other') {
     const origin: ChangeOrigin = { kind: 'actor', role: ACTOR_ROLES[by.kind], name: by.name };
-    // A team agent's id is an old ag_ id or a stamp (identity-sync P4); an external agent's is neither.
+    // A team agent's id is an old ag_ id or a stamp (identity-sync P4).
     if (by.kind === 'agent' && by.id && (by.id.startsWith('ag_') || isStamp(by.id))) origin.href = `#/team/${encodeURIComponent(by.id)}`;
     return origin;
   }

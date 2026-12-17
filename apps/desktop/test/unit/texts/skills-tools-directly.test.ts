@@ -9,7 +9,7 @@ import { RESOURCES } from '../store/helpers.ts';
 const NO_TOOL = new Set([
   'accounts.add', 'accounts.detect', 'accounts.test', 'accounts.try', 'models.uses', 'models.setUse',
   'models.list', // only for {"refresh":true}: the tool has no refresh
-  'agents.get', 'bridges.list', 'bridges.disconnect', 'chats.connectExternal', 'rpc.methods',
+  'agents.get', 'rpc.methods',
   'voice.localModels', 'voice.pullLocal',
   'agents.voices', // a tool now; stays only while agent-portrait still says `wf call` (#527 / #541 change that line)
 ]);

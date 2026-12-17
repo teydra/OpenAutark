@@ -4,7 +4,7 @@
 - `runtime/chat-files` - exports chats to a folder format (chat.json plus monthly jsonl plus attachments by sha256)
 - `runtime/abilities` - computes the Settings abilities overview (speech, vision, etc.) from local facts; removes downloaded speech models
 - `runtime/runs` - run journal (durable audit of agent runs, tool items, idempotency keys) and the agent activity-log page reader | worth a look: store/runs.ts also is a repository for runs/run_items – two layers for the same tables
-- `runtime/main.ts` - runtime composition root: builds services, network, starts timers, monitors, bridges and peer listener
+- `runtime/main.ts` - runtime composition root: builds services, network, starts timers, monitors and peer listener
 - `runtime/day` - person's day settings/timezone, personal-assistant lookup, helper model runner, one keep-awake hold | worth a look: keep-awake.ts:1 plus main/power-source.ts and host-*.ts all touch power holds
 - `runtime/flow` - runtime timers and ordered "ways" fallback chain with staggered starts | worth a look: ways.ts and stagger.ts both describe themselves as "the one chain"; shared/flow also has timers
 - `runtime/patterns` - read-only team pattern library (built-in md files and old saved rows) with patterns.find/load tools | worth a look: library.ts says the Team > Patterns page that wrote rows is gone; only readers remain – likely leftover

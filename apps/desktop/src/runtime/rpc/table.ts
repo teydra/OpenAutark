@@ -14,15 +14,12 @@
 // The owner's window and every paired phone or browser of theirs (a device token is the owner's, one tier) call every
 // method under that one rule. The server (server.ts), session.info (with the methods that would need a secure transport)
 // and rpc.methods read this statement; nothing else lists who may do what.
-// C8: an external agent (scope kind 'external', bridges/external-agents.ts) reaches only methods registered `external`
-// (one handler for every caller, point 22 – it works through who calls, rpc/actor.ts) or with an external variant
-// (`addExternal`: messages.send, files.upload), which the table then serves it.
 // F-52: a person of the organisation (scope kind 'person', runtime/people) reaches only methods registered `person` (the
 // same one handler) or with a person variant (`addPerson`: the tasks, the shared pane, speech and messages.send with rules
 // of their own; push and chats.direct with the owner's same body); everything else is closed to people. F13: `ceo` is open only to a person whose scope carries the role
 // 'ceo' (people/service.ts authenticate).
 // Owns: handler/registration types, the call rule and its check (scopeDenial). Never: business logic (handlers delegate to
-// RuntimeServices / RpcExtras), or runs a person's handler for an external agent.
+// RuntimeServices / RpcExtras).
 
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
@@ -40,11 +37,10 @@ export interface MethodSpec {
   secure?: true;
   params: JsonSchema;
   /**
-   * Point 22 (one handler per method): people of the organisation ('ceo': only a CEO) and external agents call this same
-   * handler – it works through who calls (rpc/actor.ts) instead of a second variant (`addPerson`, `addExternal`).
+   * Point 22 (one handler per method): people of the organisation ('ceo': only a CEO) call this same
+   * handler – it works through who calls (rpc/actor.ts) instead of a second variant (`addPerson`).
    */
   person?: 'member' | 'ceo';
-  external?: true;
 }
 
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
@@ -52,8 +48,6 @@ export interface CallRule {
   secure?: true;
   /** F-52: people of the organisation reach the person variant; F13 'ceo': only a CEO. */
   person?: 'member' | 'ceo';
-  /** C8: external agents reach the external variant (their own chat only). */
-  external?: true;
   /** A method that exists for people only: the owner's side has no handler for it. */
   personOnly?: true;
 }
@@ -84,8 +78,6 @@ export interface HandlerEntry {
 
 export class HandlerTable {
   private readonly entries = new Map<string, HandlerEntry>();
-  /** C8: what an external agent's call runs, per method (its own checks, never the person's handler). */
-  private readonly externals = new Map<string, Handler<MethodName>>();
   private readonly merged = new Map<string, HandlerEntry>();
   /** F-52: what a person's call runs, per method (its own checks, never the owner's handler). */
   private readonly persons = new Map<string, Handler<MethodName>>();
@@ -95,23 +87,15 @@ export class HandlerTable {
   /** Registers one method with its statement (see the header). A method may be registered only once (duplicates are a bug). */
   add<M extends MethodName>(method: M, spec: MethodSpec, handler: Handler<M>): void {
     if (this.entries.has(method)) throw new Error(`RPC method registered twice: ${method}`);
-    if ((spec.person && this.persons.has(method)) || (spec.external && this.externals.has(method))) throw new Error(`RPC method with a second handler for the same callers: ${method}`);
+    if (spec.person && this.persons.has(method)) throw new Error(`RPC method with a second handler for the same callers: ${method}`);
     this.needs.set(method, spec.agent);
     const run = guarded(method, spec.agent, handler as unknown as Handler<MethodName>);
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
-      ...(spec.secure ? { secure: true as const } : {}), ...(spec.external ? { external: true as const } : {}),
-      ...(spec.person ? { person: spec.person } : {}),
+      ...(spec.secure ? { secure: true as const } : {}), ...(spec.person ? { person: spec.person } : {}),
     };
     this.entries.set(method, { handler: checked, rule, params: spec.params });
     this.merged.delete(method); // a variant registered first may have been merged without it
-  }
-
-  /** C8: the external-agent variant of `method` (registered before or after the method itself). */
-  addExternal<M extends MethodName>(method: M, handler: Handler<M>): void {
-    if (this.externals.has(method) || this.entries.get(method)?.rule.external) throw new Error(`External RPC variant registered twice: ${method}`);
-    this.externals.set(method, handler as unknown as Handler<MethodName>);
-    this.merged.delete(method);
   }
 
   /**
@@ -126,15 +110,12 @@ export class HandlerTable {
 
   get(method: string): HandlerEntry | undefined {
     const entry = this.entries.get(method);
-    const external = entry ? this.externals.get(method) : undefined;
     const person = this.persons.get(method);
-    if (!person && !external) return entry;
+    if (!person) return entry;
     let both = this.merged.get(method);
     if (!both) {
       const refuse: Handler<MethodName> = () => { throw new Error(`No owner handler for ${method}`); };
-      const base: HandlerEntry = entry && external
-        ? { rule: { ...entry.rule, external: true }, params: entry.params, handler: (params, ctx) => (ctx.scope.kind === 'external' ? external(params, ctx) : entry.handler(params, ctx)) }
-        : entry ?? { rule: { personOnly: true }, handler: refuse };
+      const base: HandlerEntry = entry ?? { rule: { personOnly: true }, handler: refuse };
       both = person
         ? {
           rule: { ...base.rule, person: 'member' },
@@ -199,7 +180,6 @@ export function scopeDenial(rule: CallRule, scope: ClientScope): 'scope' | 'inse
     case 'person': // F-52; F13: a `ceo` method only for a CEO person
       if (!rule.person) return 'scope';
       return rule.person === 'ceo' && scope.role !== 'ceo' ? 'scope' : undefined;
-    case 'external': return rule.external ? undefined : 'scope'; // C8: only external variants
     default: return 'scope'; // peers/agents never use the client RPC surface
   }
 }

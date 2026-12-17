@@ -27,8 +27,6 @@
 import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message } from '../../shared/model/chat.ts';
-import { fromBridgeOwner } from '../../shared/model/bridges.ts';
-import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentMap, agentName, models } from '../lib/store.ts';
@@ -108,8 +106,6 @@ function Failure(props: { message: Message; superseded?: boolean }) {
   );
 }
 
-const bridgeKind = (message: Message): unknown => (message.meta.bridge as { kind?: unknown } | undefined)?.kind;
-
 function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
@@ -123,7 +119,6 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
       {message.meta.ultra === true && <Icon name="lightning" size={12} class="ultra-marker" title="Ultra suggested" />}
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
-      {fromBridgeOwner(message) && <Icon name="chat-text" size={12} title={bridgeKind(message) === 'telegram' ? 'Sent from Telegram' : 'Sent from a linked messenger'} />}
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
@@ -204,7 +199,6 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
           {open
             ? <button type="button" class="author-name" onClick={open}>{agentName(message.authorId)}</button>
             : <span class="author-name">{message.authorKind === 'external' ? message.authorId.split(':').pop() : agentName(message.authorId)}</span>}
-          {isExternalAgent(message.authorId) && <span class="author-tag">{isAutomaticSender(message.authorId) ? 'Automatic' : 'External agent'}</span>}
           {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
         </div>
       )}

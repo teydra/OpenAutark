@@ -8,7 +8,6 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { isExternalAgent } from '../bridges/external-agents.ts';
 import { KvRepo } from '../store/kv.ts';
 
 const NS = 'addressed';
@@ -17,9 +16,9 @@ export const MAX_MARKS = 64;
 
 const keyOf = (agentId: string, conversationId: string) => `${agentId}\u0000${conversationId}`;
 
-/** A line of a person (the owner, a colleague, a bridged contact) – no agent's, no external agent's. */
+/** A line of a person (the owner, a colleague; an older bridged contact's too) – no agent's. */
 export function personLine(message: Pick<Message, 'authorKind' | 'authorId'>): boolean {
-  return message.authorKind === 'human' || (message.authorKind === 'external' && !isExternalAgent(message.authorId));
+  return message.authorKind === 'human' || message.authorKind === 'external';
 }
 
 /** Marks a person's line as reaching these agents as their own; a missing database (tests without one) marks nothing. */

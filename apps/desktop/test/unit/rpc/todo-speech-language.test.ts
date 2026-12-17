@@ -31,5 +31,4 @@ test('the narrow endpoint keeps the To-do capability and is closed to other call
   assert.equal(scopeDenial(entry.rule, device), undefined);
   assert.equal(scopeDenial(entry.rule, { kind: 'owner', person: true }), undefined);
   assert.equal(scopeDenial(entry.rule, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo' }), 'scope');
-  assert.equal(scopeDenial(entry.rule, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), 'scope');
 });

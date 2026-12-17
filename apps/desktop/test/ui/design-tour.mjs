@@ -1,6 +1,6 @@
 // Window check of the 19.10.2026 design changes (not a unit test): the shared Select listbox
 // (open), distinguishable avatars for agents with the same initial, the teleprompter of a short
-// recording script, Chat details › Telegram (with the connect form, nothing entered), Settings ›
+// recording script, Chat details, Settings ›
 // About › Backup and the agent view's More menu – in light, dark, 640×480 and phone width.
 // Starts the real desktop app with the demo engine in an isolated profile; prints problems.
 // Run: npm run build && node test/ui/design-tour.mjs <dir>   (the profile stays in <dir>/profile)
@@ -55,7 +55,7 @@ const openDetails = async () => {
   await go(`#/chat/${group.id}`, 1200);
   // The title button toggles the panel: click only while it is closed.
   if (!await page.locator('.chat-details').first().isVisible().catch(() => false)) await page.locator('.chat-title-button').first().click();
-  await page.locator('section[aria-label="Telegram"]').waitFor({ timeout: 10_000 }).catch(async (error) => {
+  await page.locator('.chat-details').first().waitFor({ timeout: 10_000 }).catch(async (error) => {
     await page.screenshot({ path: path.join(out, 'failed-details.png') });
     throw error;
   });
@@ -70,12 +70,6 @@ const pass = async (suffix) => {
   await go(`#/team/${max.id}`);
   await page.getByRole('button', { name: 'More' }).first().click();
   await shot(`03-agent-more-${suffix}`, 300);
-  await escape();
-  await openDetails();
-  await page.locator('section[aria-label="Telegram"]').scrollIntoViewIfNeeded();
-  await shot(`04-details-telegram-${suffix}`);
-  await page.getByRole('button', { name: 'Connect Telegram' }).click();
-  await shot(`05-telegram-form-${suffix}`, 300);
   await escape();
   await openDetails();
   await page.getByRole('combobox', { name: 'Notifications' }).first().click();

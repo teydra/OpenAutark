@@ -1,7 +1,6 @@
 // R4 contracts on the RPC surface: media.*, system.backup/restore
-// and bridges.* are registered with the right scopes, check their params and hand clean input
-// to RpcExtras (media, portability, bridges); media.upserted / bridge.upserted travel on the
-// right topics.
+// are registered with the right scopes, check their params and hand clean input
+// to RpcExtras (media, portability); media.upserted travels on the right topics.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,15 +13,13 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { topicOf } from '../../../src/shared/api/events.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { Bridge } from '../../../src/shared/model/bridges.ts';
 import type { MediaInfo } from '../../../src/shared/model/media.ts';
 
 const FILE = 'a'.repeat(64);
-const R4_METHODS = ['bridges.disconnect', 'bridges.list',
+const R4_METHODS = [
   'media.describe', 'media.list', 'system.backup', 'system.restore'];
 
 const MEDIA: MediaInfo = { fileId: FILE, conversationId: 'ch_1', kind: 'image', mime: 'image/png', name: 'a.png', createdAt: 1, updatedAt: 1 };
-const BRIDGE: Bridge = { id: 'br_1', kind: 'telegram', conversationId: 'ch_1', externalChatId: '42', status: 'connecting', createdAt: 1, updatedAt: 1 };
 
 function fixture() {
   const calls: Array<{ fn: string; args: unknown[] }> = [];
@@ -33,7 +30,6 @@ function fixture() {
       backup: record('backup', Promise.resolve({ path: '/b', bytes: 1 })),
       restore: record('restore', Promise.resolve({ ok: true, restartRequired: true })),
     },
-    bridges: { list: record('bridges.list', [BRIDGE]), disconnect: record('disconnect', undefined) },
   } as unknown as RpcExtras;
   const table = createHandlerTable();
   const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
@@ -52,7 +48,7 @@ async function rejectsParam(promise: Promise<unknown>, param: string, secret?: s
   });
 }
 
-test('media for every phone; backups and bridges over a secure transport only (Einfach-Runde 2)', () => {
+test('media for every phone; backups over a secure transport only (Einfach-Runde 2)', () => {
   const { table } = fixture();
   const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
   for (const method of R4_METHODS) {
@@ -61,7 +57,7 @@ test('media for every phone; backups and bridges over a secure transport only (E
   }
   for (const method of ['media.list', 'media.describe']) assert.ok(allowedScope(table.get(method)!.rule, device(false)), `${method} for every phone`);
   assert.equal(table.get('agents.derive'), undefined, 'Duplicate is the skill agent-duplicate, not a method');
-  for (const method of ['bridges.disconnect', 'bridges.list', 'system.backup', 'system.restore']) {
+  for (const method of ['system.backup', 'system.restore']) {
     assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: a secure phone`);
     assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: never over plain LAN http`);
   }
@@ -115,23 +111,9 @@ test('backup and restore take absolute paths only', async () => {
   await rejectsParam(call('system.restore', {}), 'path');
 });
 
-test('bridges.list and bridges.disconnect delegate', async () => {
-  const { call, last } = fixture();
-  assert.deepEqual(await call('bridges.list'), [BRIDGE]);
-  assert.deepEqual(last()?.args, [undefined]);
-  await call('bridges.list', { conversationId: 'ch_1' });
-  assert.deepEqual(last()?.args, ['ch_1']);
-  assert.deepEqual(await call('bridges.disconnect', { id: 'br_1' }), { ok: true });
-  assert.deepEqual(last(), { fn: 'disconnect', args: ['br_1'] });
-  await rejectsParam(call('bridges.disconnect', {}), 'id');
-});
-
-test('media.upserted travels on its chat (or chats), bridge.upserted on chats', () => {
+test('media.upserted travels on its chat (or chats)', () => {
   assert.equal(topicOf('media.upserted', MEDIA), 'chat:ch_1');
   assert.equal(topicOf('media.upserted', { ...MEDIA, conversationId: undefined }), 'chats');
-  assert.equal(topicOf('bridge.upserted', BRIDGE), 'chats');
   const phone: ClientScope = { kind: 'device', deviceId: 'dev_p' };
   assert.ok(mayReceive(phone, 'chat:ch_1', 'media.upserted'));
-  assert.ok(mayReceive(phone, 'chats', 'bridge.upserted'));
-  assert.ok(!mayReceive({ kind: 'peer', deviceId: 'pc' }, 'chats', 'bridge.upserted'));
 });

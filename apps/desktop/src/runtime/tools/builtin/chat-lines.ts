@@ -1,6 +1,6 @@
 // Chat lines of the read tools (B-050 K5): chat.read and chat.search show a message exactly as the agent's context
-// does – context/render.ts renderMessages: its label (chat, author, time, #seq), level, task link, reply, the Telegram
-// note, files – each message on its own, plus the file ids a <chat files="…"> block can attach again. An edit or delete notice is left out where the context leaves
+// does – context/render.ts renderMessages: its label (chat, author, time, #seq), level, task link, reply,
+// files – each message on its own, plus the file ids a <chat files="…"> block can attach again. An edit or delete notice is left out where the context leaves
 // it out (render.ts changeNotice over the whole page). One message asked for by seq comes whole, once – its line with
 // the full body (render.ts cuts a long body elsewhere and points to chat.read for the rest).
 // Owns: that framing. Never: a line format of its own (render.ts owns it), or images.

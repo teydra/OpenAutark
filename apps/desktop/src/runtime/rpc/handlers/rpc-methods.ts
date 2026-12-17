@@ -13,10 +13,10 @@ import type { RpcNeed } from '../../security/rpc-needs.ts';
 const PERSON_ONLY = { type: 'object', description: 'For people of the organisation only (their own variant).' };
 
 /** The method's statement as a program reads it: the agent rule, the transport rule and the other kinds of caller it is open to. */
-function whoOf(rule: CallRule, need: RpcNeed | undefined): Pick<RpcMethodInfo, 'agent' | 'secure' | 'connector' | 'person'> {
+function whoOf(rule: CallRule, need: RpcNeed | undefined): Pick<RpcMethodInfo, 'agent' | 'secure' | 'person'> {
   return {
     agent: need === undefined ? 'none' : typeof need === 'function' ? 'depends' : need, ...(rule.secure ? { secure: true as const } : {}),
-    ...(rule.external ? { connector: true as const } : {}), ...(rule.person ? { person: rule.person } : {}),
+    ...(rule.person ? { person: rule.person } : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 // RPC handlers: chats (list/get/create/update/members/archive/unarchive/delete/read/search/thread). Messages live in
-// messages.ts, block answers/state/events in blocks.ts and the external agents' connect in bridges/external-rpc.ts – all
+// messages.ts, block answers/state/events in blocks.ts – all
 // registered from here.
 // Owns: param checks, scope rules and the human side of these flows (B-083: settings.temperatures is the person's
 // temperature suggestion per agent, 0..1). Phones with 'chat' may rename/pin/mute, change members and (un)archive; hiding a
@@ -10,7 +10,7 @@
 // One handler for every caller (point 22, rpc/actor.ts): a person of the organisation (F-52) lists, opens, reads and
 // searches only chats they read (people/access.ts chatAccess – F13 a CEO every company chat), from their visible time on,
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
-// when they read the task; a connector opens its own chat only (chats.get, projected – rpc/scopes.ts externalChat).
+// when they read the task.
 // Never: business logic – it delegates to the chat service.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -31,7 +31,6 @@ import { register as registerBlocks } from './blocks.ts';
 import { registerMessages } from './messages.ts';
 import { isPersonCall, rememberConversation } from './system.ts';
 import { offerMoment } from '../../offers/offers.ts';
-import { registerExternalAgents } from '../../bridges/external-rpc.ts'; // C8
 
 export { attachmentsOf } from './messages.ts'; // people/rpc-tasks.ts (the tasks rebuild's) still imports it from here
 
@@ -84,10 +83,9 @@ function searchCaller(ctx: HandlerContext): Actor | { kind: 'agent'; id: string 
 }
 
 /** A summary as this caller sees it, with the name the app shows them for that chat (`displayTitle`: the phone bubble reads
- *  it here and derives none of its own). Left out for a connector, which sees its one chat, and when nothing names it. */
+ *  it here and derives none of its own). Left out when nothing names it. */
 function named(services: HandlerContext['services'], who: Actor, summary: ConversationSummary): ConversationSummary {
   const seen = who.summary(summary);
-  if (who.kind === 'external') return seen;
   const active = summary.members.filter((member) => member.leftAt === undefined);
   const title = displayTitle(summary, active, who.id, (memberId) => memberName(services, memberId));
   return title ? { ...seen, displayTitle: title } : seen;
@@ -102,7 +100,7 @@ export function register(table: HandlerTable): void {
       : ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) });
     return chats.map((chat) => named(ctx.services, who, chat));
   });
-  table.add('chats.get', { ...PEOPLE, external: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
+  table.add('chats.get', { ...PEOPLE, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const who = actorOf(ctx);
     return named(ctx.services, who, ctx.services.chats.summary(who.reads(id(input(params))).chat.id));
   });
@@ -245,6 +243,5 @@ export function register(table: HandlerTable): void {
   });
 
   registerMessages(table); // messages.* (messages.ts)
-  registerExternalAgents(table); // C8: chats.connectExternal ('manage', secure) and the external agents' variants
   registerBlocks(table);
 }

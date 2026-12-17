@@ -1,7 +1,7 @@
 // W2-PH (owner 11.11.2026: "dass man manche Einstellungen nicht machen kann und die am PC machen muss, das geht überhaupt
 // nicht"; 16.11.2026 build; Einfach-Runde 2, 30.11.2026: "the rules simply apply to everyone"): the owner's paired phone on
 // a secure transport reaches every Settings page. Each method opened for it is `secure`, allowed for that phone, refused
-// over plain LAN http, for an employee's phone (person scope), an external agent, a linked PC and an agent. Every RPC
+// over plain LAN http, for an employee's phone (person scope), a linked PC and an agent. Every RPC
 // method the Settings pages name is allowed for the phone – what acts on the PC's own screen too. side.open puts a page
 // into the PC's pane (a sign-in that returns to the PC's own address); the phone gets an app's sign-in page, adds a
 // command server and removes a mailbox.
@@ -26,11 +26,10 @@ const table = createHandlerTable();
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
 const LAN: ClientScope = { ...PHONE, secure: false };
 const PERSON = { kind: 'person', personId: 'per_anna000000', deviceId: 'dev_anna00000001', tokenId: 'tok_1', secure: true } as unknown as ClientScope;
-const EXTERNAL = { kind: 'external', memberId: 'ext:api:key:x', conversationId: 'ch_x', tokenId: 'tok_x' } as unknown as ClientScope;
 const PEER: ClientScope = { kind: 'peer', deviceId: 'dev_pc2' };
 const AGENT = { kind: 'agent', agentId: 'ag_x', runId: 'run_x' } as unknown as ClientScope;
 /** Typed here, outside the loops: an array literal of these union consts inside a loop with assert calls is circular (TS7022). */
-const OTHERS: readonly ClientScope[] = [EXTERNAL, PEER, AGENT];
+const OTHERS: readonly ClientScope[] = [PEER, AGENT];
 const SETTINGS = true;
 const MANAGE = true;
 const PERMISSIONS = true;
@@ -111,9 +110,9 @@ test('every RPC method the Settings pages call is allowed for the owner\'s phone
 
 test('calendar source changes reach the secure phone (its Calendar page reloads), not LAN, not an employee', () => {
   const data = { ownerId: 'human' };
-  assert.ok(mayReceive(PHONE, 'system', 'calendar.sources', data));
-  assert.ok(!mayReceive(LAN, 'system', 'calendar.sources', data));
-  assert.ok(!mayReceive(PERSON, 'system', 'calendar.sources', data));
+  assert.ok(mayReceive(PHONE, 'system', 'calendar.sources'));
+  assert.ok(!mayReceive(LAN, 'system', 'calendar.sources'));
+  assert.ok(!mayReceive(PERSON, 'system', 'calendar.sources'));
 });
 
 function ctxFor(scope: ClientScope, services: Record<string, unknown>): HandlerContext {

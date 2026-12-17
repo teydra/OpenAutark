@@ -56,14 +56,14 @@ export const FEEDBACK_SECRET_IDS = ['feedback-service-account', 'sec_feedback-se
 type Held = Pick<RuntimeServices, 'db'> & { settings?: Pick<RuntimeServices['settings'], 'get'> };
 
 /**
- * The vault ids the app's own features hold – their working credentials: an account's API key, a chat bridge's token, a
+ * The vault ids the app's own features hold – their working credentials: an account's API key, a
  * calendar's sign-in (their secret_id columns), a connected app's sign-in and registration (kv 'apps', oauth:…),
  * Settings › Calendar's Google client secret and the feedback keys.
  */
 export function heldByApp(services: Held): Set<string> {
   const held = new Set<string>(FEEDBACK_SECRET_IDS);
   const add = (id: unknown) => { if (typeof id === 'string' && id) held.add(id); };
-  for (const table of ['accounts', 'bridges', 'calendar_sources']) {
+  for (const table of ['accounts', 'calendar_sources']) {
     for (const row of services.db.all<{ id: string | null }>(`SELECT secret_id AS id FROM ${table}`)) add(row.id);
   }
   for (const row of services.db.all<{ value: string }>("SELECT value FROM kv WHERE ns = 'apps' AND key LIKE 'oauth:%'")) {

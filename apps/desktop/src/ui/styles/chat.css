@@ -335,7 +335,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* ---------------------------------------------------------------- reply and edit
    the quote line above a reply and, with its cancel button, above the composer field (ReplyQuote.tsx);
    "edited" and the inline editor (MessageActions.tsx; Reply, Copy, Edit, Delete are the message's
-   right-click menu); the "External agent" tag (C8). */
+   right-click menu). */
 .composer-not-sent { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0 0 8px; padding: 2px 10px; border-left: 2px solid var(--danger, var(--field)); color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; }
 .composer-not-sent > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .reply-quote { display: flex; align-items: center; gap: 4px; min-width: 0; margin-bottom: 6px; }

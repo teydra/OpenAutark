@@ -75,7 +75,6 @@ test('skills.open over RPC: a secure Settings device reads; every other scope an
     { kind: 'device', deviceId: 'unknown' },
     { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true },
     { kind: 'peer', deviceId: 'd' },
-    { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' },
     { kind: 'agent', agentId: 'a', runId: 'r' },
   ];
   for (const scope of scopes) await assert.rejects(new TestClient(f.server, scope).call('skills.open', { id }), code('forbidden'), scope.kind);

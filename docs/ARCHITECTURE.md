@@ -90,11 +90,11 @@ tells the AI.
   (desktop window, local CLI, bearer token from `runtime.json`), `device` (a paired phone/browser of the owner),
   `person` (a device of an employee or a co-CEO – the scope carries the person's `role`, §8), `peer` (a linked PC
   runtime), `agent` (an MCP lease of a running turn),
-  `external` (an external agent docked into one chat). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
+  `person` (another person of the organisation). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
   events, the handler table (`rpc/handlers/*`) decides which scope may call what.
 * **HTTP server** (`runtime/http/server.ts`, port 47811 or the next free one): static UI and service worker for the
-  PWA, `/ws` RPC, `POST /rpc` (a bearer token for programs; the tokenless pairing exchange is gone, P5), `GET /events`
-  (Server-Sent Events, `docs/EXTERNAL_PROTOCOL.md`), `/mcp` (the MCP hub, loopback only), `/files/<sha256>`,
+  PWA, `/ws` RPC, `POST /rpc` (a bearer token for programs; the tokenless pairing exchange is gone, P5),
+  `/mcp` (the MCP hub, loopback only), `/files/<sha256>`,
   `/sandbox/app` (mini-tools for the PWA). `http/peer-server.ts` is the separate peer listener (47812) other PCs
   dial, and the Android app at `/peer/phone` (§8); it is open only while a PC or an Android phone is linked. It holds at
   most 4 unfinished handshakes per address (503 beyond, `MAX_HANDSHAKES_PER_ADDRESS`) and waits 2 s for a refused
@@ -220,7 +220,7 @@ members, messages (+FTS), tasks (+FTS; quests and to-dos, the person's included,
 (the journal), wakes, schedules, knowledge (+FTS; only the older versions of memory files – the memory itself is the
 files of §5.2), vector_files and
 vector_chunks (the vectors, §5.3), context_items (the transcript's items, §5.5), accounts, models, devices, tokens,
-people, media (+FTS), files, bridges, split_groups and splits, calendar_events and calendar_sources, spend, kv.
+people, media (+FTS), files, split_groups and splits, calendar_events and calendar_sources, spend, kv.
 A message's `meta` carries the values every device renders (B-075): `live` while a run's row streams, `ms` and `lines`
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
 Migrations (`db/migrate.ts`): a new database starts at the **baseline** `113-baseline.ts` – the
@@ -250,7 +250,7 @@ device row, push subscriptions (`forgetBound`) – and that start makes its own.
 ## 4. How work flows
 
 Event-driven everywhere: no polling loops. The exceptions are bounded and named (account limit reads §6, the
-Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
+watcher's ring and morning-pass timers §4.3).
 
 ### 4.1 Wakes, the scheduler and the dispatcher
 
@@ -1021,7 +1021,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. A manager-mode turn also carries "## Team and models
   (live)" (`context/setup-facts.ts`: agents per space, accounts, usable strong models, and one line naming the models
   that answer decisions and search by meaning now – `usesLine`, §6); the longer setup checklist
-  ("## Setup (live)": onboarding finished, spaces, paid fallback, phone, Telegram …) no longer rides in every manager turn
+  ("## Setup (live)": onboarding finished, spaces, paid fallback, phone …) no longer rides in every manager turn
   – the tool `app.status` (`tools/builtin/app-status.ts`, "## App status (live)"; named `setup.status` until G1, the name
   matched "einrichten") still returns all of it on demand. A resumed native session gets only the delta
   (`agents/volatile-delta.ts`), and chat lines the agent has not seen (`context/delta.ts`, `render.ts`).
@@ -1805,7 +1805,7 @@ that order, `tools/builtin/chat-update.ts`), `tasks.add`/`update`/`list`/`remind
 `knowledge.*`,
 `references.*`, `skills.*`, `modes.*`, `models.list`/`model.set`, `decide`, `files.*` and `shell.exec` (any absolute
 path on the PC), `web.search`/`web.fetch`, `secrets.*`, `media.*`, `people.list`, `spaces.*`, `app.status`,
-`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`, `telegram.connect`,
+`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`,
 `companies.list`, `app.<connector>.<tool>`, `tools.find`/`tools.call`.
 
 **Web search** has two paths. The engines' own search comes first: Codex agent threads run with `web_search = "live"`
@@ -1840,12 +1840,9 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
   chat-free retry, and since 16.11. no gate on a mail run's split bookkeeping in `agents/dispatch-runs.ts`). Kept: the
   wake note quotes the mail as untrusted data, app answers carry "[untrusted content from app …]", and sends from a
   mail-started run carry `Auto-Submitted` (B-059).
-* Skills: `connect-apps` (the files), `telegram-setup`, `whatsapp-bridge` (with a template script on Baileys that uses
-  the external protocol: `chats.connectExternal`, `messages.send`, `files.upload`, `GET /events` – never run against
-  WhatsApp), `phone-access`, `import-agent-system`.
-* **Chat bridges** (`runtime/bridges`): a chat mirrored to a Telegram bot (one long poll per bot); `telegram.connect`
-  lets an agent set it up; a private chat's user is the owner, groups link with a `/link` code. **External agents**
-  dock into one chat with a token (`bridges/external-agents.ts`; protocol: `docs/EXTERNAL_PROTOCOL.md`).
+* Skills: `connect-apps` (the files), `phone-access`, `import-agent-system`.
+* No Telegram bridge and no external agents (removed 17.12.2026): a chat's members are the person, people of the
+  organisation and agents; old outside-contact members (`ext:` ids) still show and read as contacts.
 
 ### 7.3 Skills are plain folders
 
@@ -1857,9 +1854,9 @@ every skill (`skills.load`, `skills.save`, `skills.find`). No versions, audience
 speak as the AI that reads them (B-075: descriptions "I read this when …", no permission wording;
 `test/unit/skills/skill-voice.test.ts`); a `skills.find` line cuts a description at 240 characters. A skill's front matter
 `metadata.modes` limits the modes whose index lists it (none = every mode); since G1 the app's own skills
-(`app-settings`, `app-look`, `app-guide`, `phone-access`, `whatsapp-bridge`) carry `modes: [none]`, a key no mode
+(`app-settings`, `app-look`, `app-guide`, `phone-access`) carry `modes: [none]`, a key no mode
 has – in no mode's index, still found by `skills.find` with a query and loaded by name – and the manager, general and
-secretary modes list none of them (`telegram-setup`: browser mode only). Shipped skills include
+secretary modes list none of them. Shipped skills include
 `app-settings`, `app-look`, `agent-duplicate`, `connect-apps`, `phone-access`, `phone-adb`, `app-guide` ("How this
 app works"), `org-setup-onboarding` (hiring and shaping a team, tool facts only), `task-ownership`, `human-minimal-handoff`, `representation`, `reference-curator`, `design-together` (B-081:
 shaping a look live with the person – their pins from the browser's Pin button, their pointer line, the page in this
@@ -3125,7 +3122,7 @@ area). On the phone, files open with the system app.
   640×480 and phone width, and that the block's boxes do not change when switching Once/Repeat); Send turns into a round
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
-  – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, bridges, notes,
+  – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, notes,
   schedules, message search. The live bar has one line per working agent with its own Stop in a fixed slot
   (`chat/LiveBar.tsx`; a split part's slot stays empty; a run on another own PC stops there, §8); the header has no Stop.
   The header's live line opens and closes every line of the live bar; the bar's ▾ box (`chat/LiveBarMore.tsx`) holds the
@@ -3401,7 +3398,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Engines | `runtime/engines/*`, `runtime/mcp/*` |
 | Accounts, models, routing, decisions, cost | `runtime/accounts/*` (shared plan logins: `cli-homes.ts`, `adoption.ts`, `dismissed.ts`, `login-file.ts`), `runtime/models/*`, `runtime/routing/*` (`uses-settings.ts`, `person-turn.ts`), `runtime/decision/*`, `runtime/spend/*`, `shared/model/{models-uses,providers-connect}.ts`, `resources/model-priors.json` |
 | Tools | `runtime/tools/*` (registry, placement incl. `placeCompany`, core sets), `runtime/tools/builtin/*` |
-| Connectors, bridges | `runtime/apps/*`, `runtime/bridges/*` |
+| Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |

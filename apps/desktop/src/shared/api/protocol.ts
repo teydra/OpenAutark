@@ -1,4 +1,4 @@
-// Wire protocol between clients (desktop UI, PWA, linked PCs, CLI, external agents) and
+// Wire protocol between clients (desktop UI, PWA, linked PCs, CLI) and
 // the runtime. JSON messages over a MessagePort (desktop) or WebSocket (everything else).
 // Owns: envelope shapes and topic names. Never: transport details (see runtime/rpc, ui/lib/rpc).
 
@@ -92,8 +92,6 @@ export type ClientScope =
   | { kind: 'device'; deviceId: string; secure?: boolean }
   | { kind: 'peer'; deviceId: string } // linked PC runtime
   | { kind: 'agent'; agentId: string; runId: string } // MCP lease of a running agent
-  /** C8: an external agent docked into one chat as member `memberId` (bridges/external-agents.ts). */
-  | { kind: 'external'; memberId: string; conversationId: string; tokenId: string }
   /**
    * F-52: a person of the organisation (not the owner) on one of their devices; `secure` as for devices (runtime/people).
    * F13: `role` – the person's role (shared/model/people.ts PersonRole) when the token was checked ('ceo' opens the CEO's
@@ -106,7 +104,7 @@ export type ClientScope =
 export interface Hello {
   protocol: number;
   token: string; // launch token, device token or peer session token
-  client: 'desktop' | 'pwa' | 'peer' | 'cli' | 'external'; // 'external': C8 external agent
+  client: 'desktop' | 'pwa' | 'peer' | 'cli';
   deviceName?: string;
   /** B-085: the agent an owner-token client runs for (its AGENT_ENV); http/ws.ts takes it only for a live agent. */
   agent?: string;

@@ -83,7 +83,6 @@ export function actorOf(scope: ClientScope, lookup: { person: () => string; agen
     case 'agent': return { kind: 'agent', id: scope.agentId, name: lookup.agent(scope.agentId) ?? 'An agent' };
     case 'device': return { kind: 'phone', id: scope.deviceId, name: `${lookup.person()}'s phone` };
     case 'person': return { kind: 'colleague', id: scope.personId, name: 'A colleague' };
-    case 'external': return { kind: 'agent', id: scope.memberId, name: 'An external agent' };
     default: return OTHER;
   }
 }

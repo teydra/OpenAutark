@@ -1,13 +1,10 @@
-// Client WebSockets on `/ws` (PWA, phone, local CLI, C8 external agents): the
-// first frame must be a Hello within 10 s; its token decides the scope (owner/device, else an
-// external agent's token through `external` – bridges/external-agents.ts, which also judges the
-// transport) or the socket closes with 4401 (4403 for a removed device or external agent; Sicher-Runde 19.11.2026: 4404 for
+// Client WebSockets on `/ws` (PWA, phone, local CLI): the
+// first frame must be a Hello within 10 s; its token decides the scope (owner/device/person)
+// or the socket closes with 4401 (4403 for a removed device; Sicher-Runde 19.11.2026: 4404 for
 // a browser token this PC does not know at all – `known` says no –, e.g. one another PC issued before identity-sync P5,
 // so the page tries its next PC and never shows the pairing screen for it; phones have no token since P8);
 // whether the socket's peer is on a secure transport is passed along for device scopes. The authenticated
-// socket is adapted to an RpcConnection (B-050 K8 d: `view` may wrap it) and attached to the RPC server. External
-// agents hold ≤ 2 sockets each, ≤ 8 together (more close with 1013); one closes with 4403 once its
-// access ends (`external.watch`, armed with the first external socket); a device's sockets close when its row is
+// socket is adapted to an RpcConnection and attached to the RPC server. A device's sockets close when its row is
 // revoked or removed (closeDevice – B-078 D5: no phone switch any more).
 // B-085: an owner Hello may name `agent` (an agent's own wf, wf-cli/discover.ts): the owner scope then carries agentId;
 // on any other scope (also the person token, FX1 19.11.2026) it closes with 4400, for an agent that is gone or archived
@@ -43,9 +40,6 @@ const LARGE_FRAME = 1024 * 1024;
 const MAX_CLIENTS = 64;
 /** Sockets still waiting for their Hello: each may buffer one max-size frame (RAM bound). */
 const MAX_PENDING = 16;
-/** C8: live sockets per external agent, and of all external agents together. */
-const MAX_EXTERNAL_PER_AGENT = 2;
-const MAX_EXTERNAL = 8;
 
 export const CLOSE = {
   badHello: 4400,
@@ -148,16 +142,6 @@ function withAgent(scope: ClientScope, agent: string | undefined, proof: unknown
   return { ...scope, agentId: agent };
 }
 
-/** C8: the second token kind on `/ws` – external agents docked into one chat (bridges/external-agents.ts). */
-export interface ExternalSocketAuth {
-  /** Hello token → external-agent scope; undefined when it is no live external-agent token or the transport does not admit it. */
-  authenticate(token: string, loopback: boolean, secure: boolean): ClientScope | undefined;
-  /** A refused token of a removed external agent (closed with 4403 instead of 4401). */
-  revoked?(token: string): boolean;
-  /** Calls `ended` when an external agent's access ends (a member, or every member of a chat); returns the unsubscribe. */
-  watch(ended: (end: { memberId?: string; conversationId: string }) => void): () => void;
-}
-
 export interface ClientSocketDeps {
   rpc: RpcAttach;
   /** Hello token → scope (owner only from loopback; `secure` for devices); undefined rejects the socket. */
@@ -169,9 +153,6 @@ export interface ClientSocketDeps {
    * never issued – a phone/browser Hello (`client: 'pwa'`) then closes with 4404. Absent: every refusal is 4401.
    */
   known?(token: string): boolean;
-  /** C8: external-agent tokens, tried after `authenticate` refused a token. */
-  external?: ExternalSocketAuth;
-  view?(connection: RpcConnection, scope: ClientScope, client: string | undefined): RpcConnection; // B-050 K8 (d): by scope and Hello `client` (other programs' message view)
   /** B-085: the agent exists and is not archived (an owner Hello's `agent`); absent: the handlers check it. */
   agentLive?(agentId: string): boolean;
   keepalive: Keepalive;
@@ -183,7 +164,6 @@ export interface ClientSocketDeps {
 export class ClientSockets {
   private readonly deps: ClientSocketDeps;
   private readonly live = new Map<WebSocket, ClientScope | undefined>();
-  private unwatch?: () => void;
 
   constructor(deps: ClientSocketDeps) {
     this.deps = deps;
@@ -232,14 +212,12 @@ export class ClientSockets {
       let scope: ClientScope | undefined;
       try {
         scope = this.deps.authenticate(hello.token, loopback, secure);
-        const external = scope ? undefined : this.deps.external?.authenticate(hello.token, loopback, secure);
-        if (external?.kind === 'external') scope = external; // never any other scope from this path
       } catch (error) {
         log().error('client authentication failed', { error: error instanceof Error ? error.message : String(error) });
       }
       if (!scope) {
         let removed = false;
-        try { removed = this.deps.revoked?.(hello.token) === true || this.deps.external?.revoked?.(hello.token) === true; } catch { removed = false; }
+        try { removed = this.deps.revoked?.(hello.token) === true; } catch { removed = false; }
         if (removed) { ws.close(CLOSE.revoked, 'revoked'); return; }
         let unknown = false;
         try { unknown = hello.client === 'pwa' && this.deps.known?.(hello.token) === false; } catch { unknown = false; }
@@ -252,14 +230,10 @@ export class ClientSockets {
       if (agentScope === 'gone') { ws.close(CLOSE.revoked, 'agent gone'); return; }
       if (agentScope === 'unproven') { ws.close(CLOSE.revoked, 'agent without its proof'); return; }
       scope = agentScope;
-      if (scope.kind === 'external') {
-        if (!this.externalRoom(scope.memberId)) { ws.close(CLOSE.busy, 'too many connections'); return; }
-        this.watchExternal();
-      }
       this.live.set(ws, scope);
       connection = adapt(ws, log);
       try {
-        detach = this.deps.rpc.attach(this.deps.view?.(connection, scope, hello.client) ?? connection, scope);
+        detach = this.deps.rpc.attach(connection, scope);
         stage = 'open';
         if (hello.client === 'pwa') this.deps.keepalive.page(ws, scope.kind === 'device' || scope.kind === 'person' ? scope.deviceId : undefined); // beat + round trips (http/keepalive.ts)
       } catch (error) {
@@ -287,41 +261,7 @@ export class ClientSockets {
     return closed;
   }
 
-  /** C8: drops the sockets of an external agent (or of every external agent of a chat) whose access ended. */
-  closeExternal(end: { memberId?: string; conversationId: string }): number {
-    let closed = 0;
-    for (const [ws, scope] of this.live) {
-      if (scope?.kind !== 'external' || scope.conversationId !== end.conversationId || (end.memberId && scope.memberId !== end.memberId)) continue;
-      ws.close(CLOSE.revoked, 'removed');
-      closed++;
-    }
-    return closed;
-  }
-
   closeAll(): void {
-    this.unwatch?.();
-    this.unwatch = undefined;
     for (const ws of this.live.keys()) ws.close(CLOSE.goingAway, 'server closing');
-  }
-
-  /** Room for one more socket of this external agent (MAX_EXTERNAL_PER_AGENT, MAX_EXTERNAL). */
-  private externalRoom(memberId: string): boolean {
-    let all = 0, own = 0;
-    for (const scope of this.live.values()) {
-      if (scope?.kind !== 'external') continue;
-      all++;
-      if (scope.memberId === memberId) own++;
-    }
-    return all < MAX_EXTERNAL && own < MAX_EXTERNAL_PER_AGENT;
-  }
-
-  /** Listens for ended external access once the first external agent is connected (event-driven, no timer). */
-  private watchExternal(): void {
-    if (this.unwatch || !this.deps.external) return;
-    try {
-      this.unwatch = this.deps.external.watch((end) => { this.closeExternal(end); });
-    } catch (error) {
-      this.deps.log().warn('external agent watch failed', { error: error instanceof Error ? error.message : String(error) });
-    }
   }
 }

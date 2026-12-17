@@ -20,7 +20,6 @@ import { register as system } from '../../../src/runtime/rpc/handlers/system.ts'
 import { nullLogger } from '../fakes.ts';
 import { OWNER, PHONE, TestClient, fakeExtras, settle } from './s1-helpers.ts';
 
-const EXTERNAL: ClientScope = { kind: 'external', memberId: 'ext:api:k1:Bot', conversationId: 'ch_a', tokenId: 'tok_1' };
 const CLI: ClientScope = { kind: 'owner' };
 
 function state(status: UpdateState['status'], availableVersion?: string): UpdateState {
@@ -79,8 +78,4 @@ test('the owner\'s clients (the window, a CLI\'s `wf events system`) and a conne
     await settle();
     assert.equal(owner.events('update.state').length, 0, `${JSON.stringify(scope)}: only news`);
   }
-  const external = new TestClient(server, EXTERNAL);
-  await external.request('events.subscribe', { topics: ['system'] }); // refused or allowed – either way no update state reaches it
-  await settle();
-  assert.equal(external.events('update.state').length, 0);
 });

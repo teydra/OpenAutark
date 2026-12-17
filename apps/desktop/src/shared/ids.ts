@@ -26,7 +26,6 @@ export type IdPrefix =
   | 'tok' // access token (PWA / peer)
   | 'up' // upload session
   | 'spd' // spend ledger entry
-  | 'br' // chat bridge (Telegram …)
   | 'src' // knowledge source (KS1: a folder, file or bundled corpus)
   | 'sdoc' // document of a knowledge source (KS1)
   | 'area' // knowledge area (KS1)
@@ -64,7 +63,7 @@ function randomPart(length: number): string {
 }
 
 /** Prefixes of what agents and people name – these ids are short. */
-const SHORT: ReadonlySet<IdPrefix> = new Set<IdPrefix>(['sp', 'ag', 'ch', 'task', 'sch', 'kn', 'acc', 'sec', 'br', 'src', 'area', 'per', 'cev', 'cal', 'call', 'sgr', 'spl', 'ep']);
+const SHORT: ReadonlySet<IdPrefix> = new Set<IdPrefix>(['sp', 'ag', 'ch', 'task', 'sch', 'kn', 'acc', 'sec', 'src', 'area', 'per', 'cev', 'cal', 'call', 'sgr', 'spl', 'ep']);
 
 /** Creates a new id: `ch_7f3kq9xm` for what agents name, else time-sortable `msg_01jab3k9z7mx2c4q`. */
 export function newId(prefix: IdPrefix, now: number = Date.now()): string {

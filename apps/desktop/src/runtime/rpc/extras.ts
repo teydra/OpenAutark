@@ -1,7 +1,7 @@
 // Dependencies of the RPC surface that are not part of RuntimeServices (they serve clients,
 // not agents): phone/browser access, the linked PCs, onboarding, system/restart, live
 // screen preview, transcription, model policies, legacy import, the media library, agent
-// portability/backup, chat bridges and connecting PCs.
+// portability/backup and connecting PCs.
 // The composition root (compose/network.ts) fills one RpcExtras object.
 // Owns: the interface shapes only. Never: implementations.
 
@@ -13,7 +13,6 @@ import type { ResourceState, Settings, SystemInfo } from '../../shared/model/sys
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
-import type { Bridge } from '../../shared/model/bridges.ts';
 
 export interface PwaApi {
   state(): Promise<PwaState>;
@@ -100,16 +99,9 @@ export interface PortabilityApi {
   restore(path: string): Promise<{ ok: true; restartRequired: true }>;
 }
 
-/** Chat bridges to external messengers (src/runtime/bridges/service.ts Bridges). */
-export interface BridgesApi {
-  list(conversationId?: string): Bridge[];
-  disconnect(id: string): void;
-}
-
 export interface RpcExtras {
   media: MediaApi;
   portability: PortabilityApi;
-  bridges: BridgesApi;
   pwa: PwaApi;
   mesh: MeshApi;
   onboarding: OnboardingApi;

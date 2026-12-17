@@ -165,7 +165,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `services/library/` | The public library's index scripts, run once a day by the GitHub Action `library.yml` onto the branch `library-index` and the release `library-catalog` ([its README](services/library/README.md)) |
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
-| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) and [EXTERNAL_PROTOCOL.md](docs/EXTERNAL_PROTOCOL.md) (the `wf` CLI and the interface for scripts and bridges) |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) |
 | `.github/workflows/` | The release workflows and the automatic merge of `library/` pull requests |
 
 ## Security: two modes
@@ -246,7 +246,6 @@ pages.
 | Mail (`autoconfig.thunderbird.net`, then your mail server) | Finds the server settings for your address, then IMAP and SMTP with your mailbox |
 | Calendar (Google, or any calendar address you add) | Reads and writes your calendar |
 | Connected apps (MCP servers such as Notion, Linear, Stripe) | Only the ones you connect |
-| Telegram (`api.telegram.org`) | A chat you mirror to a Telegram bot |
 | Phone notifications (push services of Google, Apple, Mozilla) | Short encrypted notifications to a phone or browser you linked |
 | Tailscale | Your own tailnet, when you choose it for linked PCs |
 

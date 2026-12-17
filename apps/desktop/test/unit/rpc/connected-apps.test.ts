@@ -1,7 +1,7 @@
 // Connected apps over RPC (rpc/handlers/connected-apps.ts; Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to
 // everyone"): every apps.* method is `secure` – the owner and their phone over a secure transport do everything the
 // owner's window does (an app's sign-in page, secret handles, a local command server, a mailbox's removal); plain LAN http,
-// a person, an external agent, a linked PC and an agent are refused before any side effect.
+// a person, a linked PC and an agent are refused before any side effect.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +44,6 @@ test('Apps RPC refuses unsafe roles before list, mutation, reconnect or secret s
     { label: 'plain LAN device', scope: { kind: 'device', deviceId: 'lan', secure: false } },
     { label: 'missing secure marker', scope: { kind: 'device', deviceId: 'unknown' } },
     { label: 'person', scope: { kind: 'person', personId: 'person', deviceId: 'person-device', tokenId: 'token', secure: true } },
-    { label: 'external', scope: { kind: 'external', memberId: 'member', conversationId: 'chat', tokenId: 'token' } },
     { label: 'peer', scope: { kind: 'peer', deviceId: 'linked' } },
     { label: 'agent', scope: { kind: 'agent', agentId: 'agent', runId: 'run' } },
   ];

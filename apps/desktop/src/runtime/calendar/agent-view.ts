@@ -97,8 +97,7 @@ export function turnPerson(db: Db | undefined, conversationId: string | undefine
   try {
     const outsider = db.get<{ one: number }>(
       "SELECT 1 AS one FROM members WHERE conversation_id = ? AND left_at IS NULL AND kind NOT IN ('human', 'agent') LIMIT 1", [conversationId]);
-    const bridged = db.get<{ one: number }>('SELECT 1 AS one FROM bridges WHERE conversation_id = ? LIMIT 1', [conversationId]);
-    return outsider || bridged ? undefined : readers[0];
+    return outsider ? undefined : readers[0];
   } catch {
     return undefined;
   }

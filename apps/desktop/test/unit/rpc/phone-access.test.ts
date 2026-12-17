@@ -156,11 +156,11 @@ test('identity-sync P8: no phoneUse.reply method – a step is a call on the pho
   const { call } = setup();
   await rejects(Promise.resolve().then(() => call('phoneUse.reply', { id: 'pu_1', result: { ok: 1 } }, PHONE)), 'not_found');
   const request = { deviceId: 'dev_phone0000001', id: 'pu_3', op: 'type', args: { text: 'secret value' } };
-  assert.equal(mayReceive(PHONE, 'system', 'phoneUse.request', request), false, 'not even the phone itself: its link calls it (devices/phones)');
-  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.request', request), false, 'not even the owner\'s window');
-  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply', {}), false, 'bus only');
-  assert.equal(mayReceive(PHONE, 'providers', 'account.upserted', {}), true, 'accounts on the secure phone');
-  assert.equal(mayReceive(LAN, 'providers', 'account.upserted', {}), false);
+  assert.equal(mayReceive(PHONE, 'system', 'phoneUse.request'), false, 'not even the phone itself: its link calls it (devices/phones)');
+  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.request'), false, 'not even the owner\'s window');
+  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply'), false, 'bus only');
+  assert.equal(mayReceive(PHONE, 'providers', 'account.upserted'), true, 'accounts on the secure phone');
+  assert.equal(mayReceive(LAN, 'providers', 'account.upserted'), false);
 });
 
 

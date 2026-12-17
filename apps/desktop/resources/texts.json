@@ -162,13 +162,13 @@
    "minApp": "0.3.48"
   },
   "skills/app-data-model/SKILL.md": {
-   "v": 3,
-   "sha256": "e11b9d9340fae4ae181ff7942f688b35984d69cebba52a50a910b774fec3ecbd",
+   "v": 4,
+   "sha256": "9f84858154b0d06f5c5922a7195cf5ef49c08b4f41a84b9268667134a1ac726c",
    "minApp": "0.3.61-dev.1"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 13,
-   "sha256": "adbdf9bd5b661daafd7f857f5d617f8f5705fd83aa4d227bc88146119723f081",
+   "v": 14,
+   "sha256": "dc43adc5335c57d871634f902211bfa6110643850eb047dd9740c8ad78d28088",
    "minApp": "0.3.61-dev.1"
   },
   "skills/app-look/SKILL.md": {
@@ -199,11 +199,6 @@
   "skills/ceo-assistant/SKILL.md": {
    "v": 1,
    "sha256": "bc2b9d6aa756de8f0bc21f43201f7a73b767138b8cfb834697295a1cafbd2c3d",
-   "minApp": "0.3.27"
-  },
-  "skills/chat-bridge/SKILL.md": {
-   "v": 1,
-   "sha256": "f5933d6fa787e986d113ddd30f0f78628954700932855ecc8cbc590a38ab740e",
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
@@ -317,9 +312,9 @@
    "minApp": "0.3.48"
   },
   "skills/proactive-follow-ups/SKILL.md": {
-   "v": 2,
-   "sha256": "7d80db24102d64f41995420a05474655d76221e7d7b848faaafb94f1d8c4d412",
-   "minApp": "0.3.57"
+   "v": 4,
+   "sha256": "ddbba2c2417b567215cc6ddba40c71cded0557f68c040347f32a164c66353232",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/publish/SKILL.md": {
    "v": 2,
@@ -381,11 +376,6 @@
    "sha256": "2b40958b54acc04f3ba0d57aeb8bb37f8ba521ad1a6696d492c3198808e0f3fe",
    "minApp": "0.3.54"
   },
-  "skills/telegram-setup/SKILL.md": {
-   "v": 1,
-   "sha256": "c668bae63e3412c4ee1c37916cb2198a5122b64d93e062b014f33a8d9f86a288",
-   "minApp": "0.3.27"
-  },
   "skills/thinking-in-pieces/SKILL.md": {
    "v": 3,
    "sha256": "f0d15c11ff01800052d6e0e5317d5c4a1aadc1f67161573392e5810be35657f4",
@@ -395,11 +385,6 @@
    "v": 4,
    "sha256": "07ba12d6eee05622c85c96ebfd220b8e67dee577762892a93c9bb8f1ce88c8ab",
    "minApp": "0.3.46"
-  },
-  "skills/whatsapp-bridge/SKILL.md": {
-   "v": 3,
-   "sha256": "19928a7a1d0def8ea7bef24bdabd329012e32ee27ee813d22e4b164b793f8e60",
-   "minApp": "0.3.53"
   },
   "skills/writing-skills/SKILL.md": {
    "v": 3,

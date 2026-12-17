@@ -18,8 +18,8 @@ test('the B-044 methods: accounts.useReset (B-078) and remote.qr (B-084, P5) for
 test('provider events: a phone hears usage and models; accounts only with settings on a secure transport (B-078)', () => {
   const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
   const lan: ClientScope = { ...phone, secure: false };
-  assert.equal(mayReceive(phone, 'providers', 'models.updated', []), true);
-  assert.equal(mayReceive(phone, 'providers', 'account.removed', { id: 'acc_1' }), true);
-  assert.equal(mayReceive(lan, 'providers', 'account.removed', { id: 'acc_1' }), false);
-  assert.equal(mayReceive({ kind: 'owner' }, 'providers', 'account.removed', { id: 'acc_1' }), true);
+  assert.equal(mayReceive(phone, 'providers', 'models.updated'), true);
+  assert.equal(mayReceive(phone, 'providers', 'account.removed'), true);
+  assert.equal(mayReceive(lan, 'providers', 'account.removed'), false);
+  assert.equal(mayReceive({ kind: 'owner' }, 'providers', 'account.removed'), true);
 });

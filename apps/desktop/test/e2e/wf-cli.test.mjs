@@ -4,8 +4,8 @@
 // XDG_CONFIG_HOME / HOME pointed at a temp dir), chats, send then read seeing the fake answer,
 // send --wait, call chats.list --json (parseable), call no.such (exit 2, short message), a missing
 // chat (4), todos/tasks/agents, watch and events streams ending by --count, an empty data dir
-// (exit 5) – and that the owner token never appears in stdout or stderr. wf sender (01.12.2026): a spawned wf (no terminal)
-// sends as the person only with --as-me; an automatic sender posts as its own member, only into its chat, until revoked.
+// (exit 5) – and that the owner token never appears in stdout or stderr. A spawned wf (no terminal)
+// sends as the person only with --as-me.
 // Run: npm run build && node --test test/e2e/wf-cli.test.mjs
 
 import { test } from 'node:test';
@@ -82,7 +82,7 @@ test('wf terminal client against the headless runtime (fake engine)', { timeout:
 
   await t.test('send, then read sees the fake answer', async () => {
     const reply = client.waitFor(MESSAGE_EVENTS, (message) => message.conversationId === managerChat.id && message.authorId === manager.id && message.state === 'final' && /From the terminal/.test(message.body), 90_000);
-    // wf sender (01.12.2026): a spawned wf has no terminal – like a scheduled script it posts as the person only with --as-me.
+    // A spawned wf has no terminal – like a scheduled script it posts as the person only with --as-me.
     const script = await wf(['send', managerChat.id, 'From a script'], { data: dataDir });
     assert.equal(script.code, 3, script.stderr);
     assert.match(script.stderr, /would post as the person/);
@@ -164,34 +164,6 @@ test('wf terminal client against the headless runtime (fake engine)', { timeout:
     const done = await events;
     assert.equal(done.code, 0, done.stderr);
     assert.match(done.stdout, /task\.upserted  Task from the e2e test · /);
-  });
-
-  await t.test('wf sender (01.12.2026): a script posts as its own automatic member, only into its chat, until revoked', async () => {
-    const file = path.join(base, 'senders', 'hostup.json');
-    const made = await wf(['sender', 'create', managerChat.id, '--name', 'HostUp alarm', '--out', file], { data: dataDir });
-    assert.equal(made.code, 0, made.stderr);
-    const { readFile } = await import('node:fs/promises');
-    const saved = JSON.parse(await readFile(file, 'utf8'));
-    assert.match(saved.memberId, /^ext:api:auto-[0-9a-f]{10}:HostUp-alarm$/);
-    assert.ok(!made.stdout.includes(saved.token) && !made.stderr.includes(saved.token), 'the sender token is never printed');
-    const sent = await wf(['send', managerChat.id, '--sender', file, '--silent', '-'], { data: dataDir, stdin: 'HostUp: 2 of 3 checks failed' });
-    assert.equal(sent.code, 0, sent.stderr);
-    assert.match(sent.stdout, /as HostUp-alarm \(automatic\)/);
-    const line = (await client.call('messages.list', { conversationId: managerChat.id, limit: 20 })).find((message) => message.body === 'HostUp: 2 of 3 checks failed');
-    assert.deepEqual([line?.authorId, line?.authorKind, line?.silent], [saved.memberId, 'external', true], 'never the person');
-    const other = await client.call('chats.create', { title: 'Elsewhere', agentIds: [] });
-    const elsewhere = await wf(['send', other.id, 'x', '--sender', file], { data: dataDir });
-    assert.equal(elsewhere.code, 3, 'another chat is refused');
-    const loud = await wf(['send', managerChat.id, 'x', '--sender', file, '--important'], { data: dataDir });
-    assert.equal(loud.code, 2, 'important only for a sender made with --important');
-    const reading = await wf(['read', managerChat.id, '--sender', file], { data: dataDir });
-    assert.equal(reading.code, 2, 'only send takes --sender');
-    const revoked = await wf(['sender', 'revoke', file], { data: dataDir });
-    assert.equal(revoked.code, 0, revoked.stderr);
-    const after = await wf(['send', managerChat.id, 'still there?', '--sender', file], { data: dataDir });
-    assert.equal(after.code, 3);
-    assert.match(after.stderr, /revoked or removed/);
-    for (const text of outputs) assert.ok(!text.includes(saved.token), 'sender token leaked into wf output');
   });
 
   await t.test('an empty data dir: no runtime, exit 5', async () => {
