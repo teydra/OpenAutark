@@ -80,7 +80,7 @@ export function isMeetingUrl(value: string): boolean {
 export function firstMeetingUrl(text: string | undefined): string | undefined {
   for (const match of text?.match(/https:\/\/[^\s<>"'\]]+/gi) ?? []) {
     let open = 0, end = 0;
-    for (const char of match) { if (char === '(') open++; else if (char === ')' && !open--) break; end++; }
+    for (const char of match) { if (char === '(') open++; else if (char === ')' && !open--) break; end += char.length; }
     const link = match.slice(0, end).replace(/[.,;:!?]+$/, '');
     if (isMeetingUrl(link)) return link;
   }
@@ -140,7 +140,8 @@ function occurrence(event: IcsEvent, start: IcsTime, externalId: string, meeting
 }
 
 /** The occurrences of one series (master and its overrides) overlapping [from, to). */
-function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly IcsEvent[], from: number, to: number, out: Map<string, IcsOccurrence>, me?: string): void {
+function seriesOccurrences(master: IcsEvent | undefined, allOverrides: readonly IcsEvent[], from: number, to: number, out: Map<string, IcsOccurrence>, me?: string): void {
+  const overrides = [...new Map(allOverrides.map((event) => [occurrenceKey(event.recurrenceId!), event])).values()]; // a repeated RECURRENCE-ID: the last one wins, as for a repeated master
   const uid = master?.uid ?? overrides[0].uid;
   if (master?.cancelled) return;
   const info = master ? meetingOf(master, me) : undefined;
