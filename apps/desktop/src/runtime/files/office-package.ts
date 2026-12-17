@@ -31,7 +31,13 @@ export class Out {
     while (end > 0 && (line.charCodeAt(end - 1) === 32 || line.charCodeAt(end - 1) === 9)) end--;
     const text = end === line.length ? line : line.slice(0, end);
     if (!text.trim() && (!this.lines.length || !this.lines[this.lines.length - 1])) return;
-    if (this.chars + text.length > OFFICE_LIMITS.chars) { this.truncated = true; throw new Full(); }
+    if (this.chars + text.length > OFFICE_LIMITS.chars) {
+      let room = OFFICE_LIMITS.chars - this.chars; // keep the part that still fits, never half a surrogate pair
+      if (room > 0 && (text.charCodeAt(room - 1) & 0xfc00) === 0xd800) room--;
+      if (room > 0) this.lines.push(text.slice(0, room));
+      this.truncated = true;
+      throw new Full();
+    }
     this.chars += text.length + 1;
     this.lines.push(text.trim() ? text : '');
   }
@@ -39,6 +45,13 @@ export class Out {
   text(): string {
     return `${this.lines.join('\n').trim()}${this.truncated ? '\n[truncated]' : ''}`;
   }
+}
+
+/** A part's text: UTF-16 when a byte order mark says so (either order), else UTF-8. */
+function decode(bytes: Buffer): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(0, bytes.length & ~1)).swap16().toString('utf16le');
+  return bytes.toString('utf8');
 }
 
 export class Package {
@@ -53,7 +66,7 @@ export class Package {
   async part(name: string): Promise<string | undefined> {
     const entry = this.entries.get(name);
     if (!entry) return undefined;
-    return (await readEntry(this.buf, entry, this.budget)).toString('utf8').replace(/^﻿/, '');
+    return decode(await readEntry(this.buf, entry, this.budget)).replace(/^﻿/, '');
   }
 
   /** Relationships of part `name` (its `_rels/<file>.rels`). */
