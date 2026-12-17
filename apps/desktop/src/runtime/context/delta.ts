@@ -1,17 +1,11 @@
-// delta(): the chat lines an agent has not seen yet, read straight from the canonical message
-// store (no intermediate buffer). Up to 60 new lines within CHAT_DAYS before the newest of them (owner 13.11.2026: "ein kleines
-// Limit von wie viel Kontext und ein Limit von wie alt … dahinter nicht mehr" – older ones are named with their range and
-// chat.read finds them by date), each under its label (render.ts lineLabel: chat, author, time, #seq); the agent's own
-// messages are skipped. Never a chat's history: what a turn without a session reads of the past is context/fresh-start.ts.
-// The agent's own streaming draft never shows, nor a colleague's silent live row (a background run: it holds no text).
-// D15: what the agent's live voice said in a call (its own call lines a realtime session or the talker wrote,
-// render.ts liveVoiceLine) always shows – "(my live voice said: …)", the newest MAX_VOICE_LINES – so the
-// agent knows what the person was told and promised.
-// B-058 G10: the new lines carry image inputs (at most 8, render.ts); an image seen earlier is never attached again
-// (media.view shows it; turn-prepare.ts normalizes those sent).
-// Owns: windowing, the total size budget and lastSeq (never past a colleague's message that is
-// still streaming – a silent live row of a background run aside, whose answer comes at the end – or one whose
-// attachment text is still being extracted).
+// delta(): the chat lines an agent has not seen yet, read straight from the message store. Up to 60 new lines within
+// CHAT_DAYS before the newest (older ones are named with their range; chat.read finds them), each under its label
+// (render.ts lineLabel); the agent's own messages, its streaming draft and a colleague's silent live row are skipped.
+// What its live voice said in a call always shows ("(my live voice said: …)", the newest MAX_VOICE_LINES). The new
+// lines carry image inputs (at most 8); an image seen earlier is never attached again. A chat's history for a turn
+// without a session is context/fresh-start.ts.
+// Owns: windowing, the total size budget and lastSeq (never past a colleague's still-streaming message – a background
+// run's silent row aside – or one whose attachment text is still being extracted).
 // Never: advances any cursor itself.
 
 import type { RuntimeServices } from '../contracts.ts';
