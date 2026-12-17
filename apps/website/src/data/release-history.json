@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.63",
-    "version": "0.3.63",
-    "date": "2026-12-16",
-    "title": "Version 0.3.63",
-    "summary": "<p>Autark 0.3.63 – phone notices you can answer, far cheaper long runs, appointment reminders on the phone, and one text per agent.</p><p>Fixed</p><ul><li>Phone notices clear when you read the chat or finish the to-do on another device, instead of staying on the phone.</li><li>A Claude session broken by a too-large image or a damaged thinking signature now heals itself instead of failing every retry.</li><li>Background commands survive a restart of Autark; an agent hears that one was interrupted and checks before running it again.</li><li>Agent shells never hang on a pager, an editor or a credential window.</li><li>A failed phone sync is tried again, and the phone starts faster: it reads its stored messages in one step instead of one by one.</li></ul><p>New</p><ul><li>Answer from the notice: a chat notice on Android has a Reply field, so you can write back without opening the app.</li><li>Appointment reminders: 10 minutes before one of your appointments, your phone shows \"Soon: &lt;appointment&gt; at &lt;time&gt;\".</li><li>Retries are visible: when a provider asks to retry, the run's status says so instead of looking stuck.</li><li>files.edit: agents change a file by replacing exact text in place, keeping line endings.</li><li>A sign-in code that arrives on your phone reaches the agent as a secret, never as plain text.</li></ul><p>Changed</p><ul><li>Far cheaper long runs: the part of the prompt that does not change now comes first, so providers can cache it (OpenAI as the first input item, Anthropic for an hour).</li><li>One text per agent: HUMAN.md is no longer part of the prompt. At the first start its text is folded into the agent's SYSTEM.md once.</li><li>Settings and onboarding hints are cut to one short sentence or none.</li><li>Notice code merged: one push payload and one list of the owner's phones, so pushes relayed through another PC carry their buttons too.</li><li>Agents keep finished work and decisions in view: a quest shows its ended to-dos with their results.</li><li>Quiet hours hold to-dos that can wait and release them as one notice when they end.</li><li>Long tool outputs keep their beginning and their end; a loop of failing tool calls is stopped by one limit for every engine.</li></ul>",
+    "tag": "v0.3.64",
+    "version": "0.3.64",
+    "date": "2026-12-17",
+    "title": "Version 0.3.64",
+    "summary": "<p>Autark 0.3.64 – a long defect hunt: hundreds of small faults fixed, so lines, files, tasks and memory behave as you expect.</p><p>Fixed</p><ul><li>A task opens its own room with its own messages, never the whole chat it was asked in.</li><li>Sending: a line that fails or is refused comes back exactly as you typed it, with its files, its time choice and its dictation marks; nothing you wrote is lost.</li><li>Dictation and recordings: a cancelled take stays cancelled, lost audio is never treated as silence, and lines go out in the order you pressed Send.</li><li>Tasks: a wait can no longer run in a circle, a task given to someone else drops the old owner's request, repeats keep their day and time, and closing and reopening a quest keeps its to-dos.</li><li>Memory and skills: one note per title, a file that cannot be read is never written over, pins and end dates hold; saving a skill keeps its author's fields.</li><li>Files: writes keep line endings and refuse bad input before the file is touched; Undo restores only what a task really changed; search takes your words literally.</li><li>Calendar, mail and Telegram: the right appointment, the right reply target and the right chat; no guest, message or word dropped or sent twice.</li><li>Watches on pages, folders and phone notifications wake the right task with the real change.</li><li>Web pages and searches are read with their real text, links and character set.</li><li>Charts, tables and Office documents (Word, Excel, PowerPoint) keep their values, order and empty cells.</li><li>Costs: each attempt is priced on its own account and model, and an unpriced turn is never shown as free.</li><li>Chat previews and search show the real words – code, operators, links by their label – and mark the word that matched; paths and file links in messages are clickable exactly where they are.</li><li>Phone: unread counts match the PC, a failed read or write never hides saved lines, and the resting bubble steps aside from another app's popup.</li></ul><p>Changed</p><ul><li>The AI checklist on tasks is gone: tasks keep their notes, results and facts, nothing else.</li><li>Agents see their context as it really went to the engine, and compaction keeps exactly what the agent chose to keep.</li><li>Mode files are simply read again after a few seconds; switching to an unknown mode names the ones that exist.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.63-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.64-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.64",
+      "link": "https://openautark.com/changelog/#v0.3.64",
+      "published": "2026-12-17T07:13:03Z",
+      "description": "Autark 0.3.64: a long defect hunt: hundreds of small faults fixed, so lines, files, tasks and memory behave as you expect. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-17",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.63",
+    "version": "0.3.63",
+    "date": "2026-12-16",
+    "title": "Version 0.3.63",
+    "summary": "<p>Autark 0.3.63 – phone notices you can answer, far cheaper long runs, appointment reminders on the phone, and one text per agent.</p><p>Fixed</p><ul><li>Phone notices clear when you read the chat or finish the to-do on another device, instead of staying on the phone.</li><li>A Claude session broken by a too-large image or a damaged thinking signature now heals itself instead of failing every retry.</li><li>Background commands survive a restart of Autark; an agent hears that one was interrupted and checks before running it again.</li><li>Agent shells never hang on a pager, an editor or a credential window.</li><li>A failed phone sync is tried again, and the phone starts faster: it reads its stored messages in one step instead of one by one.</li></ul><p>New</p><ul><li>Answer from the notice: a chat notice on Android has a Reply field, so you can write back without opening the app.</li><li>Appointment reminders: 10 minutes before one of your appointments, your phone shows \"Soon: &lt;appointment&gt; at &lt;time&gt;\".</li><li>Retries are visible: when a provider asks to retry, the run's status says so instead of looking stuck.</li><li>files.edit: agents change a file by replacing exact text in place, keeping line endings.</li><li>A sign-in code that arrives on your phone reaches the agent as a secret, never as plain text.</li></ul><p>Changed</p><ul><li>Far cheaper long runs: the part of the prompt that does not change now comes first, so providers can cache it (OpenAI as the first input item, Anthropic for an hour).</li><li>One text per agent: HUMAN.md is no longer part of the prompt. At the first start its text is folded into the agent's SYSTEM.md once.</li><li>Settings and onboarding hints are cut to one short sentence or none.</li><li>Notice code merged: one push payload and one list of the owner's phones, so pushes relayed through another PC carry their buttons too.</li><li>Agents keep finished work and decisions in view: a quest shows its ended to-dos with their results.</li><li>Quiet hours hold to-dos that can wait and release them as one notice when they end.</li><li>Long tool outputs keep their beginning and their end; a loop of failing tool calls is stopped by one limit for every engine.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.63-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {

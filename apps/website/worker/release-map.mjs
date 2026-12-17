@@ -1,47 +1,47 @@
-// Reviewed download mapping. Every platform serves 0.3.63; both macOS downloads contain the notarized 0.3.63 app.
+// Reviewed download mapping. Every platform serves 0.3.64; both macOS downloads contain the notarized 0.3.64 app.
 export default {
   "windows": {
-    "key": "v0.3.63/autark-windows-x64.exe",
+    "key": "v0.3.64/autark-windows-x64.exe",
     "name": "autark-windows-x64.exe",
-    "bytes": 137999992
+    "bytes": 138021264
   },
   "mac": {
-    "key": "v0.3.63/notarized-4600d82e577aa917.dmg",
-    "name": "Autark-0.3.63-mac-universal-notarized.dmg",
-    "bytes": 305823620
+    "key": "v0.3.64/notarized-d1e0010b3419be5a.dmg",
+    "name": "Autark-0.3.64-mac-universal-notarized.dmg",
+    "bytes": 305855582
   },
   "mac-zip": {
-    "key": "v0.3.63/autark-mac-universal-notarized.zip",
+    "key": "v0.3.64/autark-mac-universal-notarized.zip",
     "name": "autark-mac-universal-notarized.zip",
-    "bytes": 273329914
+    "bytes": 273352309
   },
   "linux": {
-    "key": "v0.3.63/autark-linux-x64.AppImage",
+    "key": "v0.3.64/autark-linux-x64.AppImage",
     "name": "autark-linux-x64.AppImage",
-    "bytes": 153708287
+    "bytes": 153737068
   },
   "linux-deb": {
-    "key": "v0.3.63/autark-linux-x64.deb",
+    "key": "v0.3.64/autark-linux-x64.deb",
     "name": "autark-linux-x64.deb",
-    "bytes": 129602604
+    "bytes": 129576896
   },
   "android": {
-    "key": "v0.3.63/autark-android-lite.apk",
+    "key": "v0.3.64/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
-    "bytes": 6477104
+    "bytes": 6481200
   },
   "android-lite": {
-    "key": "v0.3.63/autark-android-lite.apk",
+    "key": "v0.3.64/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
-    "bytes": 6477104
+    "bytes": 6481200
   },
   "android-full": {
-    "key": "v0.3.63/autark-android.apk",
+    "key": "v0.3.64/autark-android.apk",
     "name": "autark-android.apk",
-    "bytes": 6477104
+    "bytes": 6481200
   },
   "checksums": {
-    "key": "v0.3.63/SHA256SUMS-e865e57a9481b9ba-filename-v3.txt",
+    "key": "v0.3.64/SHA256SUMS-5e89cad346d1387f-filename-v3.txt",
     "name": "SHA256SUMS.txt",
     "bytes": 652
   }
@@ -49,7 +49,7 @@ export default {
 
 // The Mac DMG of this release in R2, or null. It has no /get/ id of its own: only "mac" above can serve it.
 export const MAC_DMG = {
-  "key": "v0.3.63/notarized-4600d82e577aa917.dmg",
-  "name": "Autark-0.3.63-mac-universal-notarized.dmg",
-  "bytes": 305823620
+  "key": "v0.3.64/notarized-d1e0010b3419be5a.dmg",
+  "name": "Autark-0.3.64-mac-universal-notarized.dmg",
+  "bytes": 305855582
 };
