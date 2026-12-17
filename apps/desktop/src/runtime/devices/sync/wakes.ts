@@ -14,7 +14,9 @@ import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
 import { isLeaving } from '../../agents/move.ts';
 import type { DeviceSync } from './pull.ts';
-import { CHANGED_METHOD } from './notices.ts';
+
+/** The wire name stays as in 0.3.65 (link protocol unchanged): wakes go on it; feed.changed with wakes is taken too. */
+export const WAKES_METHOD = 'sync.wakes';
 
 const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
 
@@ -66,8 +68,7 @@ export class WakeHandOver {
 
   private async send(peer: string, wakes: WakeRequest[]): Promise<boolean> {
     if (!this.s.devices.online(peer)) return false;
-    // Only a device that says it took them has them (one that does not know wakes on feed.changed only pulls): else they wait.
-    try { return ((await this.s.devices.call(peer, CHANGED_METHOD, { wakes })) as { wakes?: unknown } | undefined)?.wakes === true; } catch { return false; }
+    try { await this.s.devices.call(peer, WAKES_METHOD, { wakes }); return true; } catch { return false; }
   }
 
   /** Wakes on feed.changed from another device (see the header). */

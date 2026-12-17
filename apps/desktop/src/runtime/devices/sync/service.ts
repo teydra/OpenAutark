@@ -22,7 +22,7 @@ import { UPDATE_METHOD, serveUpdate } from './update.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, running } from './pull.ts';
 import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
-import { WakeHandOver } from './wakes.ts';
+import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { DevicesRepo } from '../repo.ts';
 import { settleAll } from '../../company/rows.ts';
@@ -54,6 +54,7 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   register(PULL_METHOD, (params, from) => core.serve(params, from), EVERY_LINK);
   register(CHANGED_METHOD, async (params, from) => core.notices.changed(params, from), EVERY_LINK);
   register(LISTS_METHOD, async (params, from) => receiveLists(core, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
+  register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => servePiece(s, params, from)); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => wakes.resume(peer))];
   running.set(s, core);
