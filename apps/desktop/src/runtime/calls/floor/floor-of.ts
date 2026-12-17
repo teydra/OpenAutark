@@ -70,14 +70,14 @@ export class CallFloor {
     if (state !== before || effects.length || input.t === 'tick') this.arm(entry);
     // a delta only keeps the holder alive: no screen needs it
     if (state !== before && !(input.t === 'answer' && input.phase === 'delta')) this.deps.hub.touch(entry);
-    // F3: words that waited for their turn may go now – not at the person's own start or final: the ear's answer comes first
+    // Words that waited for their turn may go now – not at the person's own start or final: the ear's answer comes first
     if (input.t !== 'person') this.deps.hub.mouths.free(entry);
   }
 
   /** The gate path: the agents the person's final named (names.ts namedAgents, computed there once). */
   named(callId: string, agentIds: string[]): void {
     this.feed(callId, (at) => ({ t: 'named', agentIds, at }));
-    // F3: a named agent that is next has no grant effect – it gets its own voice here
+    // A named agent that is next has no grant effect – it gets its own voice here
     const entry = this.deps.hub.entry(callId);
     const next = entry?.state.floor?.next?.agentId;
     if (entry && next && agentIds.includes(next) && !entry.state.stop) this.deps.hub.mouths.granted(entry, next);

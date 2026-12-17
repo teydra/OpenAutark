@@ -181,7 +181,7 @@ export class CallLive implements CallLiveHub {
   close(callId: string, handOver: boolean): void {
     const entry = this.entries.get(callId);
     if (!entry) return;
-    // F2 (hand check 07.12.2026): the person hung up right after speaking – the voice still gets the transcript of those last
+    // The person hung up right after speaking – the voice still gets the transcript of those last
     // words (LAST_WORDS_MS); until then the entry stays, so that line reaches the agents like any other before the end.
     const drain = handOver && !entry.closing ? entry.session?.drain?.(LAST_WORDS_MS) : undefined;
     if (drain) {

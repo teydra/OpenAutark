@@ -1,9 +1,9 @@
-// Calls rebuilt (DESIGN 07.12.2026 §2.3, §2.6): where a call the person starts lives and who is in it at the start.
+// Where a call the person starts lives and who is in it at the start.
 //   chat – this chat; the lead in, the chat's other agents listening (the hub's defaults).
 //   pick – the picked agents in (the first is the lead), nobody listening; in this chat when every pick is a member of it,
 //          else in the standing "Calls" chat. Picked people are rung into the call (ring-person.ts ringColleague).
 //   system – the "Calls" chat; the lead (the personal manager) in as switchboard, every other active agent listening.
-// A meeting (a room, 3.1.184) opens with every member agent listening; the gate or the floor brings one in.
+// A meeting (a room) opens with every member agent listening; the gate or the floor brings one in.
 // A ring the person answers starts with the ringing agent and the ones that joined its ring (or came `with` it) in.
 // calls.start (rpc/handlers/calls.ts) asks `startPlace` before it opens the row and `startRoles` after.
 // Owns: that mapping and who is seated when a call's live state opens. Never: the call row (call-log.ts) or the roles' state (the hub).

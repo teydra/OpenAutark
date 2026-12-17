@@ -1,11 +1,11 @@
-// Team-Call 21.11.2026: the browser side of people-audio.ts, run from the shell (watchPeopleAudio, once per app start) – for
+// The browser side of people-audio.ts, run from the shell (watchPeopleAudio, once per app start) – for
 // every running call this window talks in (calls.live + the window's voice/realtime sessions), whatever view is open, it asks the runtime whom it hears (calls.peers, again whenever the call's devices change), hands the
 // event calls.signal in and sends with calls.signal. The peer connection is Chromium's own, with the settings' STUN
 // servers (settings.devices.stun; none while the direct way is off – then only the same network or VPN works); the
 // microphone is lib/microphone.ts (echo cancellation, noise suppression, auto gain, the desktop's media gate armed), and
 // each peer plays in its own audio element. Mute follows mute.ts.
 // The first read of the peers is right at the start; refresh() follows every change of the call's devices.
-// Meetings v2 (10.12.2026): the same connections carry this window's camera or screen (call-view.ts's one share, only in a
+// The same connections carry this window's camera or screen (call-view.ts's one share, only in a
 // room or group chat) and the agents' live voice it plays (voice-out.ts); what comes back is for the meeting screen:
 // peopleVideo, peopleSpeaking, and tileKey that names a roster member the way both do.
 // Owns: that glue and its lifetime, and those two signals. Never: negotiation (people-audio.ts) or who is in the call (the

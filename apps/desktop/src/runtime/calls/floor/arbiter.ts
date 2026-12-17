@@ -1,6 +1,6 @@
-// Meetings with AIs, F1 (workspace dev/meetings/SIMPLICITY.md, 07.12.2026): the call floor's one pure step – who is
+// The call floor's one pure step – who is
 // next, who waits, and the moment a waiting agent is brought in. It opens no voice itself; it keeps the line, says when
-// to grant and – F3, an agent may speak in a voice of its own – when to cut. The rules:
+// to grant and – an agent may speak in a voice of its own – when to cut. The rules:
 //  0. The person wins: from their speech start (or first partial) nothing is granted and a `next` goes back to the head
 //     of the line; they hold the floor until their final, which also starts the AI chain anew. Who speaks then is cut,
 //     and a holder whose words are only still read aloud lets go.

@@ -67,7 +67,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   const live = () => hub.entry(entry.state.callId) === entry && (mine() || !entry.voices.has(key));
   const hears = () => live() && (entry.ear === key || (entry.ear === undefined && key === SHARED_VOICE));
   const speaker = () => (key === SHARED_VOICE ? hub.speaker(entry) : key);
-  // F3: the running answer ends as the agent it started as (a mouth that attaches meanwhile changes who speaker() is); one
+  // The running answer ends as the agent it started as (a mouth that attaches meanwhile changes who speaker() is); one
   // that started out of turn (hub.mouths.admit) is none – no line, no turn
   let startedAs: string | undefined;
   let refused = false;
@@ -164,7 +164,7 @@ function takeRow(hub: CallLive, message: Message): void {
   if (mine && call.voice === 'realtime' && entry.state.voice?.transport === 'webrtc') return; // voiceSink's own row
   if (message.authorKind === 'human') {
     if (mine) {
-      // Team-Call: another person's line is theirs by name, and no session of this device heard it.
+      // Another person's line is theirs by name, and no session of this device heard it.
       const other = message.authorId === HUMAN_ID ? undefined : quiet(() => hub.services().people?.get(message.authorId)?.name, undefined) ?? call.name;
       if (entry.session && !other) return; // the session's transcripts are the source
       entry.seen.add(message.id);

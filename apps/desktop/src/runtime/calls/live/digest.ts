@@ -1,4 +1,4 @@
-// The Digest (DESIGN calls §5.4): what the voice and the screens see of the work – one line per agent of a live call,
+// The Digest: what the voice and the screens see of the work – one line per agent of a live call,
 // built from code only: the run's age, its step count, the tool it runs now and the last one it finished, with targets
 // taken from the call's arguments by shared/text/step-label.ts (a file's name, a URL's host, a command's first two
 // words, a task's title) – never the model's own words (the voice would repeat guesses). The line goes into
@@ -7,7 +7,7 @@
 // error – at most every 10 s. recent() gives the last tool events for the voice's agent_status and "Show work".
 // A turn that waits at the memory gate (AgentActivity.queued, set once in agents/dispatch-runs.ts) has no steps to show: its
 // line says it waits, the voice hears that as its status, and – when the wait lasts QUEUED_SAY_MS – it is told once to say so
-// (11.12.2026: Live said "one moment", the turn sat in the memory queue and the call stayed silent for 2.5 min).
+// (else the voice says "one moment" and the call stays silent while the turn waits in the memory queue).
 // Owns: the line and when it is pushed. Never: run journals' storage, what the voice says (it only tells it the fact).
 
 import type { AgentActivity, RunItem } from '../../../shared/model/runs.ts';

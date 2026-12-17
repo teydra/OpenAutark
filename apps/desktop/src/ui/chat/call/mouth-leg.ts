@@ -1,4 +1,4 @@
-// F3 (meetings, 08.12.2026): one agent's own voice on this device – its "mouth", opened when the runtime asks (MOUTH,
+// One agent's own voice on this device – its "mouth", opened when the runtime asks (MOUTH,
 // call-voice-keys.ts) beside the leg's shared voice (media-leg.ts), which stays the call's one ear. A mouth is a second
 // peer connection that only speaks: it sends a disabled clone of the microphone track (silence – it hears nobody, and the
 // leg's Mute never touches it), plays on its own audio element on the same speaker and offers with calls.voiceOffer

@@ -1,4 +1,4 @@
-// B-085: Mute of this device's call (the floating call card, CallCard.tsx). One signal; a capture path that honours it
+// Mute of this device's call (the floating call card, CallCard.tsx). One signal; a capture path that honours it
 // sends the same length of silence while it is on, so the provider's stream and turn timing go on and the other side
 // hears nothing. Realtime voice sends silence of the same length (realtime-call.ts); the voice conversation drops muted
 // blocks and a take in progress (composer/conversation-audio.ts). A new call starts unmuted (startRealtime/stopRealtime,

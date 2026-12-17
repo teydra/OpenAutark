@@ -1,4 +1,4 @@
-// Owner 19.11.2026: the live preview of what this device shows on the call (call-view.ts) – a small tile under the red
+// The live preview of what this device shows on the call (call-view.ts) – a small tile under the red
 // strip of the in-call screen (calls/ShareStrip.tsx, call.css). A drag on it marks a cut-out (call-view-model.ts cutBetween),
 // drawn as a frame; a look (call.look) and the next spoken line take that cut-out instead of the whole picture. A tap on the
 // frame's × drops it.

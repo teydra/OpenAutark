@@ -1,4 +1,4 @@
-// Stop, hold and resume in a live call (DESIGN calls §5.5). The spoken stop word (stop-detector.ts), the Stop button
+// Stop, hold and resume in a live call. The spoken stop word (stop-detector.ts), the Stop button
 // (calls.stop) and the voice's pass_on stop are one trigger, in this order, in the same tick: the voice's audio is cut;
 // with nothing of an `in` agent running or about to start that is all; else each of them is held first (dispatcher.hold
 // 'call-stop:<callId>' – no turn of it starts, its wakes wait) and stopped exactly like the chat's Stop button
@@ -68,7 +68,7 @@ export class CallStops {
     const s = this.s;
     const callId = entry.state.callId;
     const callChat = entry.state.conversationId;
-    this.deps.hub.mouths.stop(entry); // 1. the voices' audio: every mouth closes, nothing that waited for its turn is said (F3)
+    this.deps.hub.mouths.stop(entry); // 1. the voices' audio: every mouth closes, nothing that waited for its turn is said
     quiet(() => entry.voices.get(SHARED_VOICE)?.interrupt(), undefined); // and the shared voice is cut
     const may = (conversationId: string) => who.may?.(conversationId) ?? true;
     const ins = new Set(entry.state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId));

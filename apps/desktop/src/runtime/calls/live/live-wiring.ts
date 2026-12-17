@@ -52,7 +52,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
       hub.setRole(callId, agentId, 'in', 'gate', about || 'given the floor');
       if (entry.state.stop) return;
       void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
-      hub.mouths.granted(entry, agentId); // F3: the device opens its own voice while its post is written
+      hub.mouths.granted(entry, agentId); // The device opens its own voice while its post is written
     },
   });
   hub.parts = {

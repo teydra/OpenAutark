@@ -81,7 +81,7 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
   const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId) && call.conversationId !== context.meeting).map((call): Notice => {
     const join: NoticeAction = { label: 'Join', run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId, true); } };
     const last = call.last ? ` · ${call.last.name}: ${clip(call.last.text, 90)}` : '';
-    // Team-Call: another person's call – this device joins them, it takes nobody's place
+    // Another person's call – this device joins them, it takes nobody's place
     const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Sound on ${call.soundOn ?? call.device ?? 'another device'}${last}`;
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
@@ -158,7 +158,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
   if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
-  watchPeopleAudio(liveCalls, header.talking); // Team-Call: people in a call hear each other in every view
+  watchPeopleAudio(liveCalls, header.talking); // People in a call hear each other in every view
   const actions: CallNoticeActions = {
     answer: header.answer,
     decline: declineRing,

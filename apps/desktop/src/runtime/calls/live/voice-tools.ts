@@ -1,4 +1,4 @@
-// The voice's own tools (DESIGN calls §3.2) – only engines with function tools offer them (gpt-realtime, Gemini; GPT-Live
+// The voice's own tools – only engines with function tools offer them (gpt-realtime, Gemini; GPT-Live
 // delegates instead): pass_on({mode: next | now | stop, note}) hands work to the agent it speaks for (stop = the Stop
 // button), resume({note}) lets stopped work go on, agent_status({agent?}) reads the Digest and the last tool events,
 // bring_in({agent, why}) puts an agent of the chat in. Each answer is the short text the voice reads as the result.

@@ -1,4 +1,4 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5.6, the Gate's hard rule): the person says an agent's name in a call – "Karla, schau
+// The person says an agent's name in a call – "Karla, schau
 // mal auf Instagram" – and that agent is in, before any model is asked. Speech recognition writes names the way they
 // sound ("Karla" for Carla, "Oscar" for Oskar), so a name matches case-insensitively, with one typo (Levenshtein ≤ 1 on
 // names of 5+ letters), by sound (a small German/English phonetic key) or, on names of 5+ letters, with one vowel heard

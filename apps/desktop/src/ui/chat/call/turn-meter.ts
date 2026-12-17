@@ -1,4 +1,4 @@
-// One log line per call turn (KI-Runde 17.11.2026, B14: no call turn was ever measured end to end). This page sees a
+// One log line per call turn, measured end to end. This page sees a
 // call turn from the end of the person's speech to the answer going to the reading voice: when the take ended (the
 // capture, conversation-audio.ts spoke), when it was heard and by which way (voice.transcribe's `by`), when the
 // answer's first row arrived – its first word: a row that streams, or a finished one – and who answered it (the talker

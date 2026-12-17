@@ -99,7 +99,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   };
   // when the media leg cannot connect, the voice conversation takes the call it opened 
   const live = await deps.engine(conversationId);
-  // 3.1.100: never in silence – the live voice's miss is said in the call first
+  // Never in silence – the live voice's miss is said in the call first
   let miss = live && 'miss' in live ? live.miss : undefined;
   const free = (id?: string) => { if (miss) deps.miss(conversationId, miss, id); return deps.voice(conversationId, id); };
   if (live && 'engine' in live) {
@@ -119,7 +119,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   if (!deps.realtimeOn()) { deps.discard(output); await askRing(); await free(callId); return; }
   try {
     await ring((here) => deps.realtime(conversationId, (reason) => {
-      if (reason === TAKEN_OVER) return; // B-081: the call goes on on another device
+      if (reason === TAKEN_OVER) return; // The call goes on on another device
       if (reason) deps.error(new Error(reason), 'Realtime voice ended');
       void deps.voice(conversationId); // the call goes on in the chat's voice conversation
     }, output, callId, here));

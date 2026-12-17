@@ -84,8 +84,8 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   const agentId = call?.ring?.by ?? call?.agents?.[0];
   const name = (agentId && knownAgentMap.value.get(agentId)?.name) || chatTitle(chat);
   const caption = captionOf(call?.lines[call.lines.length - 1]);
-  const people = call && new Set(devices.map((device) => device.person ?? '')).size > 1 ? callDeviceNames(call) : ''; // Team-Call: who is in
-  const muted = callMuted.value; // B-082 gates the voice conversation's capture too (composer/conversation-audio.ts)
+  const people = call && new Set(devices.map((device) => device.person ?? '')).size > 1 ? callDeviceNames(call) : ''; // Who is in
+  const muted = callMuted.value; // gates the voice conversation's capture too (composer/conversation-audio.ts)
 
   return createPortal(
     <section ref={card} class={`call-card phase-${phase}${realtime ? ' metered' : ''}`} aria-label={`Call with ${name}`}>
