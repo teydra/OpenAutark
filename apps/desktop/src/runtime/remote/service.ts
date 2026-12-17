@@ -29,7 +29,7 @@ import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
 import { ShownRequests, type Decision, type ShownMesh } from './shown.ts';
-import { TargetRequests, type Meaning, type Naming, type Timers } from './requests.ts';
+import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
 
 export interface RemoteDeps {
   db: Db;
@@ -106,12 +106,10 @@ export class RemoteService {
       company: () => deps.companyName(),
       person: (user) => numbers()?.user(user)?.name ?? '',
       mayAccept: (decider, forUser) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser) : 'This device has no numbers yet.'; },
-      link: (accepted) => acceptDevice({
-        db: deps.db, log: deps.log, company: deps.company, numbers,
-        addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
-        ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
-        companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}),
-      }, accepted),
+      link: async (accepted) => {
+        const grant = await this.link(accepted);
+        return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : grant;
+      },
       shown: (view) => deps.notify?.(view),
       changed: () => this.changed(),
     });
@@ -202,6 +200,7 @@ export class RemoteService {
   /** The requests waiting here; a phone's with this company's older rows of the same phone that Accept could end (main 9b75c069). */
   private incomingHere(): RemoteIncoming[] {
     return this.target.incoming().map((row) => {
+      if (row.accountPhone && row.user?.n !== this.deps.numbers()?.self()?.user) delete row.accountPhone;
       const twins = row.deviceKind === 'phone' ? this.deps.twins?.(row.name) ?? [] : [];
       // a My ID join names its person already: only that person's older rows (the owner's carry no person)
       const ref = row.user ? this.deps.numbers()?.user(row.user.n)?.ref : undefined;
@@ -210,7 +209,30 @@ export class RemoteService {
     });
   }
 
+  private link(accepted: Accepted) {
+    const deps = this.deps;
+    return acceptDevice({
+      db: deps.db, log: deps.log, company: deps.company, numbers: () => deps.numbers(),
+      addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
+      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
+      companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}),
+    }, accepted);
+  }
+
+  linkPhone(info: JoinerInfo) {
+    const numbers = this.deps.numbers();
+    const user = numbers?.self()?.user;
+    if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, this.deps.company.selfKey, user)) {
+      throw new WorkforceError('forbidden', 'This company cannot link the phone.');
+    }
+    return this.link({ kind: 'personal', user, info });
+  }
+
   decide(id: string, accept: boolean, naming: Naming & { personId?: string } = {}): void | Promise<void> {
+    if (naming.accountLink) {
+      const row = this.target.incoming().find((request) => request.id === id);
+      if (!row?.accountPhone || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
+    }
     const { personId, ...rest } = naming;
     const user = personId !== undefined ? this.deps.numbers()?.userOf(personId)?.n : rest.user;
     if (personId !== undefined && user === undefined) throw new WorkforceError('not_found', 'That person has no number here yet.');

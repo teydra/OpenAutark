@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { linkProfile, takePhone, approvedPhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { personalCalendar } from '../../../src/runtime/calendar/personal.ts';
@@ -129,4 +130,31 @@ test('Connect binds the chosen local profile before join starts, without a compa
   assert.equal(profileLogins(other(old.id)), profileLogins(app));
   assert.notEqual(profileLogins(other(fresh.id)), profileLogins(app));
   assert.equal(localProfile(app)!.id, profileId);
+});
+
+test('one accepted phone: explicit siblings only, one ticket each, scoped to this profile and never reusable', async () => {
+  const { app, other, entries } = fixture('phone');
+  const unrelated = createForProfile(app, entries(), { name: 'Someone else', company: 'Separate' });
+  assert.throws(() => linkProfile(app, [unrelated]), /Approve/);
+  const info = { id: 'dev_1234567890', pub: Buffer.alloc(32, 1).toString('base64url'), kind: 'phone' as const, addresses: [], name: 'Phone' };
+  const tickets: string[] = [];
+  const results = await linkProfile(app, ['company-2', 'company-3'], undefined, async (dir, method, params) => {
+    const { ticket, folder } = params as { ticket: string; folder: string };
+    tickets.push(ticket);
+    assert.equal(method, 'profiles.linkPhone');
+    if (dir === other('company-3').dataDir) throw new Error('offline');
+    assert.throws(() => takePhone(ticket, 'company-4'), /Approve/);
+    const approved = await approvedPhone(other('company-2'), ticket, folder, async (source, op, args) => {
+      assert.equal(source, app.dataDir);
+      assert.equal(op, 'profiles.takePhone');
+      assert.deepEqual(args, { ticket, folder: 'company-2' });
+      return { phone: takePhone(ticket, 'company-2') };
+    });
+    assert.throws(() => takePhone(ticket, 'company-2'), /Approve/);
+    return { grant: approved };
+  })(info);
+  assert.equal(new Set(tickets).size, 2);
+  assert.throws(() => takePhone(tickets[1], 'company-3'), /Approve/);
+  assert.notEqual((results[0] as typeof info).id, info.id);
+  assert.deepEqual(results, [{ ...info, id: (results[0] as typeof info).id }, null]);
 });

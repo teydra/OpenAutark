@@ -104,8 +104,22 @@ final class Companies {
         return out;
     }
 
+    /** Only the names already paired here, never a remote company's directory. */
+    List<String> users() {
+        List<String> names = new ArrayList<>();
+        for (Map<String, Object> row : list) {
+            PhoneConnection.Paired kept = paired(row);
+            Object user = kept == null || kept.company == null ? null : kept.company.row.get("user");
+            String name = user instanceof Map ? Json.str(cast(user), "name") : null;
+            if (name != null && !name.trim().isEmpty() && !names.contains(name)) names.add(name);
+        }
+        return names;
+    }
+
     /** A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, card), else a new one. Becomes current; returns its id. */
-    String add(PhoneConnection.Paired paired) {
+    String add(PhoneConnection.Paired paired) { return add(paired, false); }
+
+    String add(PhoneConnection.Paired paired, boolean extra) {
         Map<String, Object> same = null;
         for (Map<String, Object> row : list) for (PhoneConnection.Pc pc : pcs(row)) for (PhoneConnection.Pc fresh : paired.pcs)
             if (pc.fingerprint.equals(fresh.fingerprint)) same = row;
@@ -113,6 +127,8 @@ final class Companies {
             PhoneConnection.Paired kept = paired(row);
             if (kept != null && kept.company != null && kept.company.companyPub.equals(paired.company.companyPub)) same = row;
         }
+        // An extra grant must never take over an existing origin, even by listing one of its PCs.
+        if (extra && same != null) return null;
         if (same != null) {
             Map<String, Object> updated = record((String) same.get("id"), (int) num(same.get("port"), FIRST_PORT), paired);
             updated.put("name", same.get("name"));
@@ -125,7 +141,7 @@ final class Companies {
             current = "c" + n;
             list.add(record(current, FIRST_PORT + n - 1, paired));
         }
-        save();
+        if (!extra) save();
         return current;
     }
 

@@ -35,11 +35,12 @@ export const IDENTITY_FAILED = 'The other device could not prove its identity â€
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
 /** Accept's naming (remote.decide): the device's name; a Company ID join's person â€“ an existing user or a new person. */
-export interface Naming { name?: string; user?: number; newPerson?: NewPerson; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
+export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
+export interface Naming { accountLink?: AccountLink; name?: string; user?: number; newPerson?: NewPerson; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -49,6 +50,7 @@ interface Request {
   stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
   /** The sealed grant, repeated to a requester that asks again. */
   grant?: string;
+  accountPhone?: boolean;
   proposedName?: string;
   linking?: Promise<Reply | undefined>;
   waiters: Set<() => void>;
@@ -134,7 +136,8 @@ export class TargetRequests {
     const refusal = this.deps.mayAccept(decider, user ?? 'new');
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
-    request.accepted = { ...(user !== undefined ? { user } : {}), ...(newPerson ? { newPerson } : {}), ...(naming.replace ? { replace: true } : {}) };
+    if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : {}), ...(newPerson ? { newPerson } : {}), ...(naming.replace ? { replace: true } : {}) };
     const label = plainLabel(naming.name ?? '', 60);
     if (label) request.info = { ...request.info, name: label };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
@@ -174,6 +177,7 @@ export class TargetRequests {
     if (open.some((request) => request.info.id === info.id || request.info.pub === info.pub)) return fail('conflict', 'A request from this device already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
     const request: Request = {
+      ...(info.kind === 'phone' && body.accountPhone === true && meaning.kind === 'personal' ? { accountPhone: true } : {}),
       id: `rr_${randomBytes(8).toString('hex')}`, session: randomBytes(16).toString('base64url'), meaning, info,
       label: plainLabel(info.name) || (info.kind === 'pc' ? 'PC' : 'Phone'), mine: self,
       address: /^(127\.|::1$|$)/.test(address) ? '' : address, eph: eph.privateKey, ephA: eph.pub, ephB, na, commit,
@@ -321,6 +325,7 @@ export class TargetRequests {
     return {
       id: request.id, kind: request.meaning.kind, deviceKind: request.info.kind, deviceId: request.info.id, name: request.label,
       fingerprint: fingerprintOf(fromB64url(request.info.pub)), code: request.code ?? '', ...(request.address ? { address: request.address } : {}),
+      ...(request.accountPhone ? { accountPhone: true } : {}),
       expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}),
       ...(user !== undefined ? { user: { n: user, name: plainLabel(this.deps.person(user), 80) || `Person ${user}` } } : {}),
     };

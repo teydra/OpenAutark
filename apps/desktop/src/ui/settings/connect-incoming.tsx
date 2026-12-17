@@ -13,6 +13,8 @@
 import { useState } from 'preact/hooks';
 import type { Person } from '../../shared/model/people.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
+import { companyList } from './settings-lists.ts';
+import { platform } from '../lib/platform.ts';
 import { people } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { withSelf } from '../lib/self-identity.ts';
@@ -58,7 +60,7 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const [replace, setReplace] = useState(true);
   const older = (personId?: string) => (request.deviceKind !== 'phone' ? [] : company ? replaceable(request.replaces, personId ?? '') : request.replaces ?? []);
   const shown = request.deviceKind === 'phone' ? request.replaces ?? [] : [];
-  const accept = async (who: { personId?: string; newPerson?: typeof fresh }) => {
+  const accept = async (who: { folders?: string[]; personId?: string; newPerson?: typeof fresh }) => {
     if (busy) return;
     setBusy(true);
     const ends = replace && older(who.personId).length > 0;
@@ -92,8 +94,28 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
       )}
       <div class="remote-accept-actions">
         <Button type="button" variant="secondary" class="small" onClick={props.onClose}>Back</Button>
-        {!company && <Button type="button" variant="primary" class="small" busy={busy} onClick={() => void accept({})}>Accept</Button>}
+        {!company && request.accountPhone && !request.via && platform === 'desktop'
+          ? <ProfileAccept busy={busy} accept={accept} />
+          : !company && <Button type="button" variant="primary" class="small" busy={busy} onClick={() => void accept({})}>Accept</Button>}
       </div>
     </div>
   );
+}
+
+function ProfileAccept({ busy, accept }: { busy: boolean; accept: (who: { folders?: string[] }) => Promise<void> }) {
+  const entries = companyList.use();
+  const profile = entries.find((entry) => entry.current)?.profile;
+  const others = entries.filter((entry) => !entry.current && profile && entry.profile?.id === profile.id);
+  const opens = others.some((entry) => !entry.running);
+  if (!companyList.loaded.value && !companyList.error.value) return <span>Checking this profile…</span>;
+  return <div class="remote-accounts">
+    {others.length > 0 && <p>{opens ? 'Also open and link' : 'Also link'}: {others.map((entry) => entry.label).join(', ')}</p>}
+    {others.length > 0 && <Button type="button" variant="primary" busy={busy}
+      onClick={() => void accept({ folders: others.map((entry) => entry.folder) })}>
+      Link profile
+    </Button>}
+    <Button type="button" variant={others.length ? 'secondary' : 'primary'} busy={busy} onClick={() => void accept({})}>
+      {others.length ? 'This company only' : 'Accept'}
+    </Button>
+  </div>;
 }
