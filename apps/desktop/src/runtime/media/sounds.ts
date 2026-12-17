@@ -7,7 +7,7 @@
 // the event loop after every window and stops at a CPU budget (the report is then `partial`). One tagger
 // per data folder, one tagging at a time, loaded on use (the local engine's memory rule: small, so never refused) and dropped after
 // IDLE_MS; the model is downloaded once on demand (voice/local/download.ts: catalog URL, SHA-256; in the app
-// through voice/local/auto.ts ensureTagger, whose 'voice.pull' events show the progress in the notice band).
+// through voice/local/tagger.ts ensureTagger, whose 'voice.pull' events show the progress in the notice band).
 // Owns: the tagger's residency, the window plan, the label → span merge and their texts. Never: sends
 // audio anywhere, stores results, reads settings, or decodes files itself.
 
@@ -19,7 +19,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
 import { sherpa, threadsFor } from '../voice/local/addon.ts';
-import { ensureTagger } from '../voice/local/auto.ts';
+import { ensureTagger } from '../voice/local/tagger.ts';
 import { installModel, type DownloadFetch, type InstallDeps } from '../voice/local/download.ts';
 import { MIN_FREE_SHARE, SMALL_MODEL_MB } from '../voice/local/engine.ts';
 import { isInstalled, modelDir } from '../voice/local/store.ts';
@@ -250,7 +250,7 @@ export function soundTagger(s: SoundServices): SoundTagger | undefined {
   if (!dataDir) return undefined;
   let tagger = taggers.get(dataDir);
   if (!tagger) {
-    // With a bus the download is voice/local/auto.ts ensureTagger's: 'voice.pull' progress in the notice band (G1).
+    // With a bus the download is voice/local/tagger.ts ensureTagger's: 'voice.pull' progress in the notice band (G1).
     const install = paths && bus ? (_model: typeof AUDIO_TAGGER, deps: InstallDeps) => ensureTagger({ paths, bus }, { fetch: deps.fetch }).then(() => undefined) : undefined;
     tagger = new SoundTagger({ dataDir: () => dataDir, log: s.log ?? quiet, install });
     taggers.set(dataDir, tagger);

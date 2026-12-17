@@ -18,7 +18,7 @@ export async function startRuntime(options = {}) {
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-'));
   const args = [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
   if (options.fake !== false) args.push('--fake');
-  const child = spawn(process.execPath, args, { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'], env: testNetworkEnv(dataDir, options.env, { discovery: options.env?.WORKFORCE_DISCOVERY_TARGETS }) }); // an isolated test profile: no automatic speech-model download (voice/local/auto.ts)
+  const child = spawn(process.execPath, args, { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'], env: testNetworkEnv(dataDir, options.env, { discovery: options.env?.WORKFORCE_DISCOVERY_TARGETS }) }); // an isolated test profile
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk; if (stderr.length > 200_000) stderr = stderr.slice(-100_000); });
   const info = await new Promise((resolve, reject) => {

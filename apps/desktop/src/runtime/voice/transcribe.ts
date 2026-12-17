@@ -388,6 +388,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
    * it leaves memory after the engine's idle time, as after any use, and the memory gate (engine.ts) still decides the load.
    */
   warm(): void {
+    void this.deps.local?.ensureTurn(); // the call page's turn models (9 MB), once per PC data folder, when a call first starts
     try {
       if (!hearingWays(this.deps.services()).includes('local')) return;
       void this.deps.local?.warmHearing().catch(() => undefined); // a failure says nothing here – the first line's hearing does
