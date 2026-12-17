@@ -4,6 +4,9 @@
 // To add an icon: copy node_modules/@phosphor-icons/core/assets/regular/<name>.svg into
 // apps/desktop/assets/icons and add the name below.
 
+import type { ProviderId } from '../../shared/model/providers.ts';
+import { ENGINE_LOGOS } from './engine-logos.ts';
+
 export type IconName =
   | 'house' | 'chat-circle' | 'chat-circle-dots' | 'check-circle' | 'list-checks' | 'users-three' | 'users' | 'user' | 'user-plus'
   | 'sidebar-simple' | 'magnifying-glass' | 'plus' | 'x' | 'copy' | 'check' | 'caret-down' | 'caret-right' | 'caret-left' | 'caret-up'
@@ -25,6 +28,18 @@ export type IconName =
   | 'sign-out' // F-52: Leave chat (a person's app)
   | 'cursor-click' // B-081: the browser's Pin button
   | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up'; // 3.1.184: the meeting screen's controls
+
+/** An engine's brand mark (engine-logos.ts), inline so it keeps its own colour; the terminal icon for an engine without one. */
+export function EngineIcon(props: { provider: string; size?: number }) {
+  const logo = ENGINE_LOGOS[props.provider as ProviderId];
+  const size = props.size ?? 18;
+  if (!logo) return <Icon name="terminal-window" size={size} />;
+  return (
+    <svg class="engine-logo" viewBox="0 0 24 24" width={size} height={size} fill={logo.color ?? 'currentColor'} aria-hidden="true">
+      <path d={logo.path} />
+    </svg>
+  );
+}
 
 export function Icon(props: { name: IconName; size?: number; class?: string; title?: string }) {
   const size = props.size ?? 18;

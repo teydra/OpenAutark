@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
 import { envKeyProvider, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
-import { Icon, type IconName } from '../lib/icons.tsx';
+import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -188,14 +188,13 @@ export function ModelSetup(props: { connections?: boolean }) {
         {tiles.map((tile) => {
           const isForm = tile === 'api' || tile === 'local';
           const name = tile === 'api' ? 'API key' : tile === 'local' ? 'Local server' : tileName(tile);
-          const icon: IconName = tile === 'api' ? 'key' : tile === 'local' ? 'plugs' : 'terminal-window';
           const working = flow.running === tile || (busy && pending === tile);
           const pressed = isForm && editor?.kind === tile && !editor.plan;
           const connected = !isForm && all.some((account) => account.provider === tile && account.auth === 'cli');
           return (
             <button key={tile} type="button" class={`model-setup-tile tile-${tile}`} aria-busy={working} aria-pressed={isForm ? pressed : undefined}
               disabled={working} onClick={() => add(tile)}>
-              <Icon name={icon} size={20} />
+              {isForm ? <Icon name={tile === 'api' ? 'key' : 'plugs'} size={20} /> : <EngineIcon provider={tile} size={20} />}
               <span class="model-setup-tile-name">{name}</span>
               {/* always there, its line reserved: a tile that starts working or connects does not grow (nothing below moves) */}
               <span class="model-setup-tile-state">{working ? 'Working…' : connected ? 'Connected' : ''}</span>
