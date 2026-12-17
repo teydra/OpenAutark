@@ -96,7 +96,8 @@ function picked(widget: NonNullable<AnswerWidget>, a: Record<string, unknown>): 
     return value;
   };
   const values = Array.isArray(a.choices) ? strings(a.choices) : strings(a.choice ?? a.value);
-  return values.map(label).join(', ');
+  const typed = str(a.other); // the Other text rides last in alues and reads as typed, not as an option's value
+  return (typed ? [...values.slice(0, -1).map(label), typed] : values.map(label)).join(', ');
 }
 
 function timerText(event: unknown): string {
@@ -141,13 +142,13 @@ function checklistText(a: Record<string, unknown>): string {
   return lines.join('\n');
 }
 
-/** A value as plain text: yes/no, lists joined, a stored file by its name, a secret's handle as it is. */
-function plain(value: unknown, names?: FileNames): string {
+/** A value as plain text: yes/no, lists joined, a stored file by its name (ile: a 64-hex text may be one), a secret's handle as it is. */
+function plain(value: unknown, names?: FileNames, file = true): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value === 'number') return String(value);
-  if (typeof value === 'string') return FILE_ID.test(value.trim()) ? fileName(value.trim(), names) ?? 'a file' : value.trim();
-  if (Array.isArray(value)) return value.map((item) => plain(item, names)).filter(Boolean).join(', ');
+  if (typeof value === 'string') return file && FILE_ID.test(value.trim()) ? fileName(value.trim(), names) ?? 'a file' : value.trim();
+  if (Array.isArray(value)) return value.map((item) => plain(item, names, file)).filter(Boolean).join(', ');
   if (typeof value === 'object') {
     const o = value as Record<string, unknown>;
     const id = str(o.fileId);
@@ -167,13 +168,13 @@ function formText(widget: NonNullable<AnswerWidget>, a: Record<string, unknown>,
     const name = str(field.name);
     if (!name) continue;
     named.add(name);
-    const raw = plain(values[name], names);
+    const raw = plain(values[name], names, field.kind === 'file' || field.kind === 'upload'); // only a file field holds a stored file's id
     // A secret field shows only its secret:// handle; a typed value (the UI's optimistic receipt) reads "saved".
     const text = field.kind === 'secret' && raw && !raw.startsWith('secret://') ? 'saved' : raw;
     if (text) lines.push(`${str(field.label) || name}: ${cut(text, 4000)}`);
   }
   for (const [name, value] of Object.entries(values)) {
-    const text = named.has(name) ? '' : plain(value, names);
+    const text = named.has(name) ? '' : plain(value, names, false);
     if (text) lines.push(`${name}: ${cut(text, 4000)}`);
   }
   const note = str(a.note);
