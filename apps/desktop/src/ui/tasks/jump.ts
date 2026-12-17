@@ -2,8 +2,9 @@
 // the one door every surface uses – list rows, chips, status lines, the calendar, toasts, the side pane –
 // and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, from one task to
 // another a replace). Back (closeTask) returns to where the person came from whenever an entry of ours stands behind it;
-// only a cold start straight into a task falls back to the Tasks page. An open ask whose line stands in another chat opens that
-// chat at its line instead; an ask or a part opens with its line in view (focusMessage). `jumpToMessage` only names the
+// only a cold start straight into a task falls back to the Tasks page. A task – an ask asked in a chat too – always opens its own
+// room, never the chat it came from (17.12.2026: that showed the chat's whole history; "Open in chat" goes there); an ask or a
+// part opens with its line in view (focusMessage). `jumpToMessage` only names the
 // line and the chat: MessageList pages older lines in until it is there (bounded) – one copy of that, for every jump.
 // Owns: openTask, closeTask, jumpToMessage, "Open in chat", the way back after a permission answer and which chats may open. Never: loads lines, copies tasks, or
 // opens an anchor chat (the old To-do chat, the old Inbox) as a chat.
@@ -16,7 +17,6 @@ import { focusMessage } from '../lib/shell-state.ts';
 import { conversationMap, messagesFor, roomOf, shownConversationId } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { lineRoomOf } from './ask-strip-model.ts';
-import { declining } from './page-state.ts';
 
 /**
  * App-owned anchor chats that held task records before B-054 (the To-do chat, the task center's
@@ -82,12 +82,6 @@ function lineOf(task: TaskView): { conversationId: string; messageId: string } |
 /** Opens a task – the one door (see the header). */
 export function openTask(id: string): void {
   const task = taskViews.peek().get(id);
-  const elsewhere = task?.messageId && task.conversationId && task.conversationId !== roomOf(task) ? task.conversationId : undefined;
-  // An open ask in another chat: that chat at its line – unless "Can't do…" opened it for the reason line (its start).
-  if (task && elsewhere && isAskTask(task) && declining.peek() !== id && canOpenChat(elsewhere)) {
-    jumpToMessage(elsewhere, task.messageId!);
-    return;
-  }
   showTask(id);
   const line = task ? lineOf(task) : undefined;
   if (line) focusMessage.value = line;

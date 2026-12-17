@@ -12,17 +12,18 @@
 const DRIVE = /^[A-Za-z]:[\\/]/;
 /** A link target: any rooted posix path; '//host' or '/\host' (a web or network address) is none. */
 const POSIX = /^\/(?![\\/])/;
-/** A code span: two segments at least, so `/rpc` or a slash command stays text. */
-const POSIX_SPAN = /^\/(?![\\/])[^/\s]+\//;
+/** A code span: two segments at least, so `/rpc` or a slash command stays text; the first folder may hold inner spaces
+ *  (`/My Files/a.pdf`), but never end in one (`/compact /tmp/a.txt`). */
+const POSIX_SPAN = /^\/(?![\\/])[^/\s]+(?: [^/\s]+)*\//;
 /** Globs, placeholders such as C:\Users\<name>, brace sets, pipes and line breaks are no path. */
 const NOT_PATH = /[\r\n*?<>|"{}]/;
 /** `\\host\share…`: the host, then a share. */
 const UNC = /^\\\\([^\\/\s]+)\\[^\\/\s]/;
 /** Where a bare path may begin: a drive, a network path, a file URL, or a usual POSIX top folder. */
-const BARE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/\s]+\\|file:\/|\/(?:home|Users|tmp|var|etc|opt|mnt|srv|Volumes|usr|Applications|Library|private|root|media)\/)/;
+const BARE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/\s]+\\|[Ff][Ii][Ll][Ee]:\/|\/(?:home|Users|tmp|var|etc|opt|mnt|srv|Volumes|usr|Applications|Library|private|root|media)\/)/;
 /** What may stand right before a bare path (a space, a parenthesis, a quote) – never a letter, digit, slash or colon, and
  *  no `[`, which opens a link whose label is its own. */
-const BEFORE = /[\s(„“"'‚‘«»]/;
+const BEFORE = /[\s(;„“"'‚‘«»]/;
 /** A place where a bare path may begin: such a character right before a path's start. */
 const START = new RegExp(`${BEFORE.source}(?=${BARE.source.slice(1)})`, 'g');
 /** Characters that end a bare path. */
@@ -44,7 +45,7 @@ export function lanHost(host: string): boolean {
 
 /** The path a `file:` URL names (`file:///C:/a%20b.pdf` → `C:/a b.pdf`, `file://nas/s/x` → `\\nas\s\x`), else undefined. */
 function fromFileUrl(url: string): string | undefined {
-  const match = /^file:(?:\/\/([^/]*))?(\/.*)?$/i.exec(url);
+  const match = /^file:(?:\/\/([^/?#]*))?(\/[^?#]*)?(?:[?#].*)?$/i.exec(url); // a query or fragment (#page=5) is no file name
   if (!match) return undefined;
   let host = match[1] ?? '';
   let rest = match[2] ?? '';
@@ -92,7 +93,7 @@ export function pathAt(src: string): { raw: string; lead: string; written: strin
       end = on;
       continue;
     }
-    if (END.test(ch)) break;
+    if (END.test(ch) || ch === '[' && /^\[[^\]\n]*\]\(/.test(src.slice(end)) || ch === ';' && DRIVE.test(src.slice(end + 1))) break; // a link or a drive path right after it is its own
     end++;
   }
   if (/[<>?|]/.test(src[end] ?? '') || src[end] === '*' && (/[\\/]/.test(src[end - 1]!) || /[\p{L}\p{N}_.]/u.test(src[end + 1] ?? ''))) {
@@ -101,12 +102,12 @@ export function pathAt(src: string): { raw: string; lead: string; written: strin
   let written = src.slice(from, end);
   while (TRAILING.test(written)) {
     const last = written.at(-1)!;
-    if (last === ')' && written.split('(').length > written.split(')').length) break; // C:\Program Files (x86)
+    if (last === ')' && written.split('(').length >= written.split(')').length) break; // C:\Program Files (x86), /tmp/Output(3)
     if (/^[A-Za-z]:[\\/]$/.test(written)) break; // C:\ itself
     written = written.slice(0, -1);
   }
   const path = pathIn(written, false);
-  if (!path || written.length <= start[0].length && !DRIVE.test(written)) return undefined;
+  if (!path || written.length <= start[0].length && !/^(?:[A-Za-z]:|\/)/.test(written)) return undefined; // a drive root or /tmp/ is a folder; `file:/` is a half URL
   return { raw: src.slice(0, from + written.length), lead, written, path };
 }
 

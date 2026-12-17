@@ -21,6 +21,7 @@ interface Entry { id: string; source: PatternSource; text?: string; parsed: Pars
 interface Meta { id: string; updated_at: number }
 
 const MAX_ROWS = 200;
+export const LOAD_MAX_CHARS = 20_000;
 
 export interface PatternLibraryDeps {
   services: () => RuntimeServices;
@@ -41,10 +42,10 @@ export class PatternLibrary {
   }
 
   /** The pattern's text for an agent (patterns.load), bounded. */
-  text(id: string): { entry: PatternSummary; text: string } {
+  text(id: string): { entry: PatternSummary; text: string; truncated: boolean } {
     const entry = this.entry(id);
     const body = entry.text ?? this.deps.services().db.get<{ body: string }>('SELECT body FROM team_patterns WHERE id = ?', [id])?.body ?? '';
-    return { entry: summary(entry), text: body.slice(0, 20_000) };
+    return { entry: summary(entry), text: body.slice(0, LOAD_MAX_CHARS), truncated: body.length > LOAD_MAX_CHARS };
   }
 
   /** One pattern: a built-in, or only the requested row (parsed once per version). */

@@ -65,7 +65,7 @@ export function AskCard(props: AskCardProps) {
         {props.meta}
       </div>
       {props.onOpen
-        ? <button type="button" class="ask-card-q" title="Open the task" onClick={props.onOpen}>{view.question}</button>
+        ? <button type="button" class="ask-card-q" title="Open the task" onClick={props.onOpen}>{view.question}<Icon name="caret-right" size={14} /></button>
         : <p class="ask-card-q">{view.question}</p>}
       {view.context && <Context text={view.context} />}
       {body}
