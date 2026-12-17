@@ -1,4 +1,4 @@
-// A question only the person answers, read by code (old-data/consent.ts, github/star.ts): a choice to-do whose options carry
+// A question only the person answers, read by code (old-data/consent.ts): a choice to-do whose options carry
 // a value ("yes" / "no") that does not change with the language, and the events that tell its reader an answer came. One
 // helper so each consent reads answers the same way (Vera 09.12.2026: "copy no consent code").
 // Owns: what counts as a yes, and following to-do changes after the change that emitted them. Never: decides what a yes

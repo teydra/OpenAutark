@@ -1,6 +1,6 @@
 // One GitHub sign-in for the whole app (task 3.1.152, owner 09.12.2026: "einmal in GitHub anmelden … dann kann das ganze
 // Tool das nutzen"): the names every layer shares – the OAuth App's public client id (device flow, no secret), the one
-// secrets-catalog entry the token lives in, the star question's block id and the repository it is about.
+// secrets-catalog entry the token lives in.
 // Owns: these constants and the view shape. Never: behaviour (runtime/github/*).
 
 /** The OAuth App "Autark" (owner: teydra) – public: the device flow needs no client secret. */
@@ -16,13 +16,6 @@ export const ORG_APPROVAL_HINT = 'When an organisation\'s repositories answer 40
 /** The one home of the token: every part of the app and every agent reads this handle (secret://sec_github-signin). */
 export const GITHUB_SECRET_ID = 'sec_github-signin';
 export const GITHUB_HANDLE = `secret://${GITHUB_SECRET_ID}`;
-/** The repository the star question is about. */
-export const STAR_REPO = 'teydra/OpenAutark';
-export const STAR_REPO_URL = `https://github.com/${STAR_REPO}`;
-/** The ```ui choice block id of the star question (the greeting's and the update to-do's). */
-export const STAR_BLOCK_ID = 'autark-star';
-export const STAR_YES = 'yes';
-export const STAR_NO = 'no';
 
 /** The sign-in as Settings › Apps shows it. */
 export type GitHubSignIn =
