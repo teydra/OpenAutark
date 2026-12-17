@@ -1,34 +1,13 @@
-// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
-// over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls); a chat, an agent or a person
-// is pushed on top (Back, no tab bar) – and a to-do's or quest's detail on the Tasks page, which takes the
-// list's place (its Close leads back), and Settings (the list and a section,
-// Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
-// row (lib/header.tsx, zone 'phone', class mobile-top) is drawn by the frame unless the body draws
-// its own with Back as its lead (a chat, an agent or a person – views.ts ownHeader):
-// Back where the settings list goes to Tasks and a settings section to all settings, the title, and
-// fixed cells – on tab roots the compact update item (UpdateButton; only with the desktop bridge), search
-// and the profile, which ends the row at the caption controls as the desktop header's last cell does. Search
-// is the body's own in-place search where the body is a nav that has one (Chats, Tasks, the settings list),
-// else the command palette. Every cell keeps its box while its control shows nothing, so nothing moves –
-// but the update item's, which takes no room while empty: it is the first cell, so when an update comes
-// only the title track gets shorter (search and the profile stay where they are).
-// The global space's tabs (the desktop's pane; none fits beside a phone screen) are one pushed full-screen sheet over
-// the stack (PhonePane, workspace/phone-pane.ts): its own row with Back, the tabs, no tab bar. A way in that lands in
-// global opens it (Watch on a to-do, say); so does the row's Browser cell – in the desktop app's narrow window, where
-// websites live, and on the phone, whose pane is its PC's (B-076, workspace/phone-tabs.ts) – the frame's cell of the
-// wide window (its dot: an agent's new tab waits there). Back or any navigation closes it. Its row ends with the
-// feedback cell like every other phone row (R40: there was no feedback while the browser sheet was open).
-// The status line (StatusLine.tsx) takes its own place between the top row and the body (it pushes the body down, covers nothing). The destination tabs are always there
-// (19.11.2026, D2: a failed reconnect filtered them down to Team and every tab moved); a tab whose list this connection
-// may not read shows its empty body.
-// B-055 Q4: the feedback cell (feedback/cell.tsx: tap opens the feedback sheet, hold talks where this page can dictate)
-// sits before the profile on every top row – a placeholder of the same box where this connection may not file feedback,
-// so the profile never moves; the bodies that draw their own row end it with the same cell (feedback 16.11.2026).
-// B-078: in a chat a sideways swipe switches between its messages and its area (workspace/phone-swipe.ts, on the main
-// element) – F30: towards the right on a message, with the area closed, it replies to that message (R10: the message
-// follows the finger with a reply arrow while it goes, replyPullCheck); Back goes layer by
-// layer (pwa/back.ts). B-084: on a phone a pull down on a tab root refreshes (pwa/pull-refresh.ts).
+// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line, the body, the bottom tabs
+// in the rail's order (rail-order.ts navOrder) – all from shell/views.ts phoneView. Pushed screens (a chat, agent,
+// person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
+// the frame unless the body draws its own (views.ts ownHeader): Back, the title, and fixed cells – the update item (no room
+// while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,
+// a same-size placeholder where not allowed) and the profile. Every other cell keeps its box, so nothing moves.
+// The global space's tabs are one pushed full-screen sheet (PhonePane, workspace/phone-pane.ts) with its own row; Back or
+// any navigation closes it. Destination tabs are always there; one this connection may not read shows its empty body.
+// In a chat a sideways swipe switches messages and area or replies to a message (workspace/phone-swipe.ts); Back goes
+// layer by layer (pwa/back.ts); a pull down on a tab root refreshes (pwa/pull-refresh.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
 import { useEffect, useRef } from 'preact/hooks';

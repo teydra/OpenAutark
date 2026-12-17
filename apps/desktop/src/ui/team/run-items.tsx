@@ -1,23 +1,14 @@
-// Run items as the person sees them – shared by Team › agent (its activity log, AgentLog.tsx) and split rows
-// (splits/SplitRows.tsx), on the desktop and the phone. D5, like Codex: every step is one
-// compact 24 px line – icon, verb, target (step-view.ts), a spinner while a call runs, red when it
-// failed, a click opens its input and output; provider-visible reasoning summaries are muted
-// "Thought · <headline>" lines (shimmering while written) – never invented thoughts; plans, errors
-// and the final answer's branch ("Kept internal", "Posted quietly",
-// "Posted") are one line each (run-steps.tsx); agent updates stay text. The chat's live block shows
-// the newest few with "+N earlier steps" above them (`window`; B-075: `earlier` – the steps its row only counts, a
-// button that asks for the run's journal where this connection may read it, `onEarlier`).
-// Loading (useRunItems): runs.items once the view needs it, then live while the run runs – over
-// `runs:<agentId>` where this connection may hold that stream ('manage'), otherwise by reading the
-// items again when the run's live note or step changes (at most every 2 s: splits, Team on a chat-only phone).
-// Live work is announced before its run is journaled, so a live run not found yet is an empty list.
-// A finished run's items are kept until the next (re)connect (a chat opened again shows them
-// without a call), and the latest list of a live view (a split, a live block opened to its journal) seeds the
-// answer's disclosure (no jump from live to final); the subscription to `runs:<agentId>` is counted, so two views
-// never cancel each other's.
+// Run items as the person sees them – shared by Team › agent (AgentLog.tsx) and split rows (splits/SplitRows.tsx), on
+// desktop and phone. Every step is one compact line – icon, verb, target (step-view.ts), a spinner while it runs, red when
+// it failed, a click opens its input and output; reasoning summaries are muted "Thought · <headline>" lines; plans, errors
+// and the answer's branch are one line each (run-steps.tsx). The chat's live block shows the newest few with
+// "+N earlier steps" (`window`, `earlier`, `onEarlier`).
+// Loading (useRunItems): runs.items once needed, then live over `runs:<agentId>` where this connection may ('manage'),
+// otherwise read again when the run's note or step changes (at most every 2 s). A live run not journaled yet is an empty
+// list. A finished run's items are kept until the next (re)connect; a live view's latest list seeds the answer's
+// disclosure; the runs subscription is counted, so two views never cancel each other's.
 // Owns: the list, the item loader and the counted runs subscription.
-// Never: polls, or shows more than the runtime journaled (outputs are already truncated and
-// secret-redacted there).
+// Never: polls, or shows more than the runtime journaled (outputs are already truncated and secret-redacted there).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RunItem } from '../../shared/model/runs.ts';
