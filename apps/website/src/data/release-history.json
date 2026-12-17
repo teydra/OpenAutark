@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.64",
-    "version": "0.3.64",
+    "tag": "v0.3.65",
+    "version": "0.3.65",
     "date": "2026-12-17",
-    "title": "Version 0.3.64",
-    "summary": "<p>Autark 0.3.64 – a long defect hunt: hundreds of small faults fixed, so lines, files, tasks and memory behave as you expect.</p><p>Fixed</p><ul><li>A task opens its own room with its own messages, never the whole chat it was asked in.</li><li>Sending: a line that fails or is refused comes back exactly as you typed it, with its files, its time choice and its dictation marks; nothing you wrote is lost.</li><li>Dictation and recordings: a cancelled take stays cancelled, lost audio is never treated as silence, and lines go out in the order you pressed Send.</li><li>Tasks: a wait can no longer run in a circle, a task given to someone else drops the old owner's request, repeats keep their day and time, and closing and reopening a quest keeps its to-dos.</li><li>Memory and skills: one note per title, a file that cannot be read is never written over, pins and end dates hold; saving a skill keeps its author's fields.</li><li>Files: writes keep line endings and refuse bad input before the file is touched; Undo restores only what a task really changed; search takes your words literally.</li><li>Calendar, mail and Telegram: the right appointment, the right reply target and the right chat; no guest, message or word dropped or sent twice.</li><li>Watches on pages, folders and phone notifications wake the right task with the real change.</li><li>Web pages and searches are read with their real text, links and character set.</li><li>Charts, tables and Office documents (Word, Excel, PowerPoint) keep their values, order and empty cells.</li><li>Costs: each attempt is priced on its own account and model, and an unpriced turn is never shown as free.</li><li>Chat previews and search show the real words – code, operators, links by their label – and mark the word that matched; paths and file links in messages are clickable exactly where they are.</li><li>Phone: unread counts match the PC, a failed read or write never hides saved lines, and the resting bubble steps aside from another app's popup.</li></ul><p>Changed</p><ul><li>The AI checklist on tasks is gone: tasks keep their notes, results and facts, nothing else.</li><li>Agents see their context as it really went to the engine, and compaction keeps exactly what the agent chose to keep.</li><li>Mode files are simply read again after a few seconds; switching to an unknown mode names the ones that exist.</li></ul>",
+    "title": "Version 0.3.65",
+    "summary": "<p>Autark 0.3.65 – open by design and simpler: one plain local API for your own scripts and apps, the agent's context beside its chat on every device, guest links for meetings, and fewer parts.</p><p>New</p><ul><li>Open by design: the app on your PC answers one plain local API (the token in runtime.json, POST /rpc, rpc.methods, /ws events) – the same door its own window uses. Scripts and other apps read, control and extend Autark through it, no connector needed. docs/OPEN_API.md shows it in five minutes.</li><li>An agent's context opens in the chat's side panel on PC and phone: one synced snapshot, read as sections, with a token estimate.</li><li>Users: existing users show as rows with a New user field, no dropdown; a phone pairs with a local profile in one approval.</li><li>A profile without a picture and a company without a logo get one hidden line for the agent to find, crop and set one.</li><li>Meetings: revocable guest links at openautark.com/meet/ with encrypted chat.</li><li>Members' personal calendars and Only me tasks travel through separate per-user areas.</li><li>Android bubble: Camera and Screenshot in reach; Auto call lets the spoken words pick the chat.</li></ul><p>Removed, so the rest is simpler</p><ul><li>The hosted iPhone web app (the native iPhone app stays), the Telegram bridge and external agents, the free talker voice and the local reading voice (speech recognition stays). A company that used a Telegram bridge loses that bridge and its stored token on the update.</li></ul><p>Fixed</p><ul><li>Chat list, search, tasks, calendars (Google, Microsoft, ICS), mail, Office files, voice conversations, phone and PC control, the agent's own browser, cards and tables, tool results, memory and skills, mentions and hiring each got their own fixes in defect rounds 71–85. The full list is in the app under Updates.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.64-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.65-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.65",
+      "link": "https://openautark.com/changelog/#v0.3.65",
+      "published": "2026-12-17T14:48:20Z",
+      "description": "Autark 0.3.65: open by design and simpler: one plain local API for your own scripts and apps, the agent's context beside its chat on every device, guest links for meetings, and fewer parts. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-17",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.64",
+    "version": "0.3.64",
+    "date": "2026-12-17",
+    "title": "Version 0.3.64",
+    "summary": "<p>Autark 0.3.64 – a long defect hunt: hundreds of small faults fixed, so lines, files, tasks and memory behave as you expect.</p><p>Fixed</p><ul><li>A task opens its own room with its own messages, never the whole chat it was asked in.</li><li>Sending: a line that fails or is refused comes back exactly as you typed it, with its files, its time choice and its dictation marks; nothing you wrote is lost.</li><li>Dictation and recordings: a cancelled take stays cancelled, lost audio is never treated as silence, and lines go out in the order you pressed Send.</li><li>Tasks: a wait can no longer run in a circle, a task given to someone else drops the old owner's request, repeats keep their day and time, and closing and reopening a quest keeps its to-dos.</li><li>Memory and skills: one note per title, a file that cannot be read is never written over, pins and end dates hold; saving a skill keeps its author's fields.</li><li>Files: writes keep line endings and refuse bad input before the file is touched; Undo restores only what a task really changed; search takes your words literally.</li><li>Calendar, mail and Telegram: the right appointment, the right reply target and the right chat; no guest, message or word dropped or sent twice.</li><li>Watches on pages, folders and phone notifications wake the right task with the real change.</li><li>Web pages and searches are read with their real text, links and character set.</li><li>Charts, tables and Office documents (Word, Excel, PowerPoint) keep their values, order and empty cells.</li><li>Costs: each attempt is priced on its own account and model, and an unpriced turn is never shown as free.</li><li>Chat previews and search show the real words – code, operators, links by their label – and mark the word that matched; paths and file links in messages are clickable exactly where they are.</li><li>Phone: unread counts match the PC, a failed read or write never hides saved lines, and the resting bubble steps aside from another app's popup.</li></ul><p>Changed</p><ul><li>The AI checklist on tasks is gone: tasks keep their notes, results and facts, nothing else.</li><li>Agents see their context as it really went to the engine, and compaction keeps exactly what the agent chose to keep.</li><li>Mode files are simply read again after a few seconds; switching to an unknown mode names the ones that exist.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.64-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
