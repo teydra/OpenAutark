@@ -23,7 +23,7 @@ const WINDOWS_ZONES: Readonly<Record<string, string>> = {
   'romance standard time': 'Europe/Paris', 'gmt standard time': 'Europe/London', 'greenwich standard time': 'Atlantic/Reykjavik',
   'e. europe standard time': 'Europe/Chisinau', 'fle standard time': 'Europe/Kiev', 'gtb standard time': 'Europe/Bucharest',
   'russian standard time': 'Europe/Moscow', 'turkey standard time': 'Europe/Istanbul', 'eastern standard time': 'America/New_York',
-  'central standard time': 'America/Chicago', 'mountain standard time': 'America/Denver', 'pacific standard time': 'America/Los_Angeles',
+  'central standard time': 'America/Chicago', 'mountain standard time': 'America/Denver', 'us mountain standard time': 'America/Phoenix','pacific standard time': 'America/Los_Angeles',
   'india standard time': 'Asia/Kolkata', 'china standard time': 'Asia/Shanghai', 'tokyo standard time': 'Asia/Tokyo',
   'aus eastern standard time': 'Australia/Sydney', 'utc': 'UTC', 'coordinated universal time': 'UTC',
 };
@@ -101,6 +101,7 @@ export function parseIcsTime(value: string, params: Readonly<Record<string, stri
   const date = dateOf(Number(ys), Number(ms), Number(ds));
   if (date !== `${ys}-${ms}-${ds}`) return undefined; // 2026-02-30 and the like
   if (hh === undefined || params.VALUE === 'DATE') return { allDay: true, date, seconds: 0, tz: dateZone, at: wallTime(date, 0, dateZone) };
+  if (Number(hh) > 23 || Number(mm) > 59 || Number(ss ?? 0) > 60) return undefined; // 09:75 must not carry into 10:15 (60 = leap second)
   const seconds = Number(hh) * 3600 + Number(mm) * 60 + Number(ss ?? 0);
   if (seconds >= 86_400) return undefined;
   const tz = z ? 'UTC' : zoneOf(params.TZID, zone);
