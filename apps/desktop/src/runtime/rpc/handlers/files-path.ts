@@ -15,6 +15,7 @@
 // Owns: these methods (and files.allowHost), their operations and the stamp. Never: confines paths, keeps history or
 // knows what a file means.
 
+import { createHash } from 'node:crypto';
 import type { Dirent, Stats } from 'node:fs';
 import { chmod, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -40,7 +41,14 @@ export const LIST_MAX_ENTRIES = 5000;
 
 type Obj = Record<string, unknown>;
 
-const stampOf = (info: Stats): string => `${Math.round(info.mtimeMs)}:${info.size}`;
+/** Modification time and size – and, for a file the editor can load, a digest of its bytes: a replacement can keep both. */
+async function stamped(target: string, info: Stats): Promise<{ stamp: string; bytes?: Uint8Array }> {
+  const stamp = `${Math.round(info.mtimeMs)}:${info.size}`;
+  if (!info.isFile() || info.size > TEXT_MAX_BYTES) return { stamp };
+  let bytes: Uint8Array;
+  try { bytes = await readFile(target); } catch (error) { throw failure(error, 'reading', target); }
+  return { stamp: `${stamp}:${createHash('sha1').update(bytes).digest('base64url').slice(0, 16)}`, bytes };
+}
 const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? '';
 const isGone = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes(codeOf(error));
 
@@ -73,13 +81,11 @@ async function readAt(target: string, since: string | undefined): Promise<PathRe
     return { path: target, state: 'missing', size: 0, stamp: '', near: await nearPaths(target) };
   }
   if (info.isDirectory()) return { path: target, state: 'folder', size: 0, stamp: '' };
-  const stamp = stampOf(info);
+  const { stamp, bytes } = await stamped(target, info);
   const facts = { path: target, size: info.size, stamp };
   if (since === stamp) return { ...facts, state: 'same' };
   if (!info.isFile()) return { ...facts, state: 'binary' };
-  if (info.size > TEXT_MAX_BYTES) return { ...facts, state: 'large' };
-  let bytes: Uint8Array;
-  try { bytes = await readFile(target); } catch (error) { throw failure(error, 'reading', target); }
+  if (!bytes) return { ...facts, state: 'large' };
   const content = textOf(bytes);
   return content === undefined ? { ...facts, state: 'binary' } : { ...facts, state: 'text', text: content };
 }
@@ -105,13 +111,13 @@ async function writeNow(o: Obj, target: string): Promise<PathWritten> {
   const base = optText(o, 'base', { max: 64, allowEmpty: true });
   const before = await stat(target).catch(() => undefined);
   if (before?.isDirectory()) throw new WorkforceError('conflict', 'This path is a folder.');
-  if (base !== undefined && (before ? stampOf(before) : '') !== base) throw new WorkforceError('conflict', 'This file changed on disk.');
+  if (base !== undefined && (before ? (await stamped(target, before)).stamp : '') !== base) throw new WorkforceError('conflict', 'This file changed on disk.');
   try {
     const real = before ? await realpath(target) : target; // a link stays a link: its target gets the text
     writeAtomic(real, content);
     if (before && process.platform !== 'win32') await chmod(real, before.mode & 0o7777);
     const after = await stat(real);
-    return { path: target, size: after.size, stamp: stampOf(after) };
+    return { path: target, size: after.size, stamp: (await stamped(real, after)).stamp };
   } catch (error) { throw failure(error, 'writing', target); }
 }
 

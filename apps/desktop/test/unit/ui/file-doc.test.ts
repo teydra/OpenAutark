@@ -52,6 +52,37 @@ test('a save writes what was typed on the stamp it was made on, and the dirty ma
   assert.equal(f.text, 'two');
 });
 
+test('undoing the whole edit after a notice follows the disk again (round 63 G)', async () => {
+  for (const outside of ['outside', null]) { // a change, and a deletion
+    const f = disk('base');
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit('mine');
+    f.change(outside ?? '');
+    if (outside === null) f.text = null;
+    await doc.poll();
+    assert.equal(doc.state.value.changed, true);
+    doc.edit('base'); // back to the saved text: nothing of mine is left
+    assert.equal(doc.state.value.dirty, false);
+    await doc.poll();
+    assert.equal(doc.state.value.changed, false, 'no notice without a draft');
+    if (outside === null) assert.equal(doc.state.value.phase, 'missing');
+    else assert.equal(doc.text, 'outside', 'the field follows the disk');
+  }
+  const f = disk('base'); // typing again before the look comes back keeps the new text
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  doc.edit('mine');
+  f.change('outside');
+  await doc.poll();
+  doc.edit('base');
+  const look = doc.poll();
+  doc.edit('newer');
+  await look;
+  assert.equal(doc.text, 'newer');
+  assert.equal(doc.state.value.dirty, true);
+});
+
 test('CR LF line ends are shown as LF and written back', async () => {
   const f = disk('a\r\nb\r\n');
   const doc = new FileDoc('p', f);

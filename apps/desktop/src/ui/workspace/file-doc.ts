@@ -116,7 +116,9 @@ export class FileDoc {
     this.text = text;
     const dirty = text !== this.saved;
     const now = this.state.peek();
-    if (dirty !== now.dirty || now.followed || now.error) this.set({ dirty, followed: false, error: undefined });
+    const dropped = !dirty && now.changed; // no draft left: the next look follows the disk again
+    if (dropped) this.seen = this.base;
+    if (dirty !== now.dirty || now.followed || now.error || dropped) this.set({ dirty, followed: false, error: undefined, ...(dropped ? { changed: false } : {}) });
   }
 
   /** Writes what was typed; a file changed meanwhile becomes the notice, and saving with the notice up overwrites. */
