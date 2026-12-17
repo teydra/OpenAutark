@@ -194,14 +194,14 @@ export function becomesTodo(block: { type?: unknown; todo?: unknown; important?:
 }
 
 /**
- * The answer a choice's deadline gives (16.12.2026): its recommended option(s), only for a choice with a deadline that is not
- * irreversible – else undefined, and such a block never answers by itself (shape.ts refuses the deadline, tasks/due.ts asks this).
+ * The answer a choice's deadline gives (16.12.2026): its recommended option(s) – exactly one for a single choice –, only for a
+ * choice with a deadline that is not irreversible – else undefined, and such a block never answers by itself (shape.ts refuses the deadline, tasks/due.ts asks this).
  */
 export function deadlineAnswer(block: { type?: unknown; deadline?: unknown; irreversible?: unknown; multi?: unknown; options?: unknown } | undefined): { choice: string } | { choices: string[] } | undefined {
   if (block?.type !== 'choice' || !block.deadline || block.irreversible === true || !Array.isArray(block.options)) return undefined;
   const picks = (block.options as Array<{ value?: unknown; recommended?: unknown }>).filter((o) => o?.recommended === true && typeof o.value === 'string').map((o) => o.value as string);
-  if (!picks.length) return undefined;
-  return block.multi === true ? { choices: picks } : { choice: picks[0] };
+  if (block.multi === true) return picks.length ? { choices: picks } : undefined;
+  return picks.length === 1 ? { choice: picks[0] } : undefined; // two recommendations on one pick: no order may decide
 }
 
 /** What an ask must carry, in the agent's words (A3 rule 3, 04.12.2026) – the tool's refusal and the chat block's repair note. */

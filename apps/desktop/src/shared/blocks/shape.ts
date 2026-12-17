@@ -199,7 +199,8 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
     const kept = list.slice(0, LIMITS.choiceOptions);
     block.options = kept;
     if (new Set(kept.map(opt => opt.value)).size < kept.length) return 'two options have the same "value" (an option without one uses its label)';
-    if (block.deadline && !deadlineAnswer(block)) return 'a "deadline" needs a recommended option and a question that is not irreversible';
+    if (block.deadline && source.irreversible != null && block.irreversible === undefined) return 'a "deadline" needs "irreversible" to be true or false';
+    if (block.deadline && !deadlineAnswer(block)) return 'a "deadline" needs one recommended option (several only with "multi") and a question that is not irreversible';
   },
   form(block, source) {
     const fields = itemsOf(block.fields ?? source.inputs, 'label').map(field => {

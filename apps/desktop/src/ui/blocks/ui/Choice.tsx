@@ -3,7 +3,7 @@
 // 11.12.2026 (task 24.1.16, a tester's older-person run saw five choices on a permission ask): options marked `more`
 // stand behind one "More" button at the end of the row (its words: the block's moreLabel, else "More"); it opens them in
 // a second row under the first, with the shell's own control for there (props.more – "Switch to Trust AI").
-// Answer: {choice} or {choices} (+ other text as the value).
+// Answer: {choice} or {choices}; an Other text is also its last entry and other – as typed, never read as an option's value.
 // Owns: choice interaction. Never: more than LIMITS.choiceOptions options (parse.ts caps it).
 
 import { useState } from 'preact/hooks';
@@ -27,7 +27,7 @@ export function Choice(props: AskWidgetProps) {
   const sendOther = () => {
     const text = other.trim();
     if (!text) return;
-    void props.submit(multi ? { choices: [...picked, text] } : { choice: text });
+    void props.submit(multi ? { choices: [...picked, text], other: text } : { choice: text, other: text });
   };
   const button = (option: (typeof all)[number], i: number) => {
     const value = s(option.value) || s(option.label);
@@ -75,7 +75,7 @@ export function Choice(props: AskWidgetProps) {
       {multi && (
         <div class="w-actions">
           <Button variant="primary" busy={props.busy} disabled={picked.length === 0 && !other.trim()}
-            onClick={() => void props.submit({ choices: other.trim() ? [...picked, other.trim()] : picked })}>
+            onClick={() => (other.trim() ? sendOther() : void props.submit({ choices: picked }))}>
             Send
           </Button>
         </div>

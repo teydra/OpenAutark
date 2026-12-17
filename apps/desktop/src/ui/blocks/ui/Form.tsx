@@ -54,14 +54,29 @@ function initialValue(field: Field): string | boolean {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const URL_RE = /^https?:\/\/\S+$/i;
 
+/** A number as typed: plain decimal digits with `.` or `,` (no 0x, 1e3, separators); an integer must be exact as a JS number. */
+function decimalOf(text: string): number | undefined {
+  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(text)) return undefined;
+  const n = Number(text.replace(',', '.'));
+  return /^[+-]?\d+$/.test(text) && !Number.isSafeInteger(n) ? undefined : n;
+}
+
+/** A calendar day as typed (YYYY-MM-DD) that exists: no 29 February in a year without one. */
+function realDay(text: string): boolean {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : NaN;
+  return Number.isFinite(at) && new Date(at).toISOString().startsWith(text); // an overflowing day rolls into the next month and differs
+}
+
 /** First problem of a field, or undefined. */
 function problemOf(field: Field, value: string | boolean): string | undefined {
   if (typeof value === 'boolean') return undefined;
   const text = value.trim();
   if (!text) return field.required ? 'Required' : undefined;
-  if (field.kind === 'email' && !EMAIL.test(text)) return 'Not an email address';
+  if (field.kind === 'select' && !field.options.includes(text)) return 'Choose an option'; // a default or a restored draft that is no option
+  if (field.kind === 'email' &&!EMAIL.test(text)) return 'Not an email address';
   if (field.kind === 'url' && !URL_RE.test(text)) return 'Not a link (http/https)';
-  if (field.kind === 'number' && !Number.isFinite(Number(text.replace(',', '.')))) return 'Not a number';
+  if (field.kind === 'number' && decimalOf(text) === undefined) return 'Not a number';
+  if (field.kind === 'date' && !realDay(text)) return 'Not a date';
   return undefined;
 }
 
@@ -94,7 +109,7 @@ export function Form(props: AskWidgetProps) {
         // Sent as typed: the runtime stores it and the agent gets the handle (never the value).
         if (String(value) && !secretNote) out[field.name] = String(value);
       } else if (field.kind === 'toggle') out[field.name] = value === true;
-      else if (field.kind === 'number') out[field.name] = String(value).trim() === '' ? null : Number(String(value).replace(',', '.'));
+      else if (field.kind === 'number') out[field.name] = decimalOf(String(value).trim()) ?? null;
       else out[field.name] = String(value).trim();
     }
     // Kept in component memory only until it was sent (a failed send can be retried).
@@ -152,7 +167,7 @@ function FieldInput(props: { id: string; field: Field; value: string; disabled: 
     case 'select':
       return (
         <select {...common} class="input w-select" onChange={(event) => props.onInput((event.currentTarget as HTMLSelectElement).value)}>
-          {!field.required || !props.value ? <option value="">–</option> : null}
+          {!field.required || !field.options.includes(props.value) ? <option value="">–</option> : null}
           {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
       );
