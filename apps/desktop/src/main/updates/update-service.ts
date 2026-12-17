@@ -1,20 +1,15 @@
-// Update state machine around electron-updater (port of legacy updates.cjs, same states and
-// restart rules) – event/timer driven: one re-armed check timer and one restart timer while a
-// downloaded update waits for a safe point (timers.ts). No 1 s ticks. Where the app cannot
-// install by itself (macOS without mac-self-update.ts, a Linux .deb) apply() opens the download in the browser
-// instead (manual-download.ts); apply() also retries an 'error' state. A .deb that can install itself
-// (deb-self-update.ts) asks for the password before the drain and installs only on a click. A failure's text names the
-// operation that failed (check, download, restart; a failed open says so itself), and a failed
-// background check while a found update is offered keeps the offer (the next check retries).
-// The failed step is explicit: a background check alone never requests a global retry action.
-// B-080: the drain names the version it installs (prepareInstall(to)), so the next start says whether it landed.
-// F25 (16.11.2026): a linked own PC on a newer version asks for one throttled check (siblingVersion); a version whose
-// install did not land here (installFailed) is neither downloaded nor restarted for by itself again – a click still does.
-// Einfach-Runde 2 (30.11.2026, owner: "checking when the window comes to the foreground is enough"): before, every company
-// checked every minute while its window was open – 98 % of main.log. Now a check runs at start, when the window gains
-// focus (at most once per FOCUS_GAP_MS), WAKE_DELAY_MS after a wake, when a linked device runs a newer version, and once
-// every CHECK_INTERVAL_MS in the background – a PC whose window nobody opens must still update (below the identity
-// rebuild's version floor it stops syncing). Failed checks widen the gap on the work pace (againIn, 15 → 30 min) for the
+// Update state machine around electron-updater – event/timer driven: one re-armed check timer and one restart timer
+// while a downloaded update waits for a safe point (timers.ts). Where the app cannot install by itself (macOS without
+// mac-self-update.ts, a Linux .deb) apply() opens the download in the browser instead (manual-download.ts); apply() also
+// retries an 'error' state. A .deb that can install itself (deb-self-update.ts) asks for the password before the drain
+// and installs only on a click. A failure's text names the operation that failed (check, download, restart), and a
+// failed background check while an update is offered keeps the offer; it never requests a global retry action.
+// The drain names the version it installs (prepareInstall(to)), so the next start says whether it landed. A linked own
+// PC on a newer version asks for one throttled check (siblingVersion); a version whose install did not land here
+// (installFailed) is neither downloaded nor restarted for by itself again – a click still does.
+// A check runs at start, when the window gains focus (at most once per FOCUS_GAP_MS), WAKE_DELAY_MS after a wake, when
+// a linked device runs a newer version, and once every CHECK_INTERVAL_MS in the background – a PC whose window nobody
+// opens must still update (below the identity rebuild's version floor it stops syncing). Failed checks widen the gap on the work pace (againIn, 15 → 30 min) for the
 // focus and the background retry. A failure has one path (the rejected call; the updater's 'error' event only while no
 // call runs), and the log keeps only news: an update found, the first failed check of a streak and its recovery, a
 // download/restart failure, the install steps, and checks a person asked for.

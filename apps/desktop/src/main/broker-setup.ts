@@ -1,21 +1,15 @@
 // Owns: the desktop broker's setup on Windows in the installed app – the read-only `install.ps1 -Check`, the person's
 // consent in Autark's own dialog, the one run of install.ps1 that has Windows ask, how it ended (logged, reported to the
 // runtime as 'broker.setup', shown in Settings) and the answer kept per broker build.
-// 01.12.2026: a start used to run install.ps1 hidden, which asked Windows at once from a process without a window: the
-// prompt named Windows PowerShell, nothing said what it was for, and it waited minimized in the taskbar. Now a start
-// with a window only checks; with the broker missing or outdated Autark explains it and asks first, hands the script the
-// window the person just clicked (-OwnerWindow) and Autark.exe as the program to elevate (-PromptApp). After Later, a
-// No, a timeout or a failure no start asks again for that broker build; Settings › General offers it. A prompt still
-// unanswered after PROMPT_LIMIT_MS ends with the script: one left in the taskbar waited 03:22–07:59 on teydra-server.
-// 0.3.19 (23.11.2026): Windows PowerShell 5.1 started without a console (spawn's detached: true, DETACHED_PROCESS) exits 0
-// at once without running the script, so 0.3.9–0.3.18 reported "installed" while the old broker kept running. The script
-// starts hidden but attached (windowsHide alone gives it a console without a window), and an exit 0 only counts once a
-// read-only `install.ps1 -Check` confirms the broker afterwards. PowerShell 5.1 gets no inherited PSModulePath: one from a
-// PowerShell 7 parent can hide its own Microsoft.PowerShell.Utility (Get-FileHash), and without it 5.1 takes its default.
-// 02.12.2026 (0.3.28, task_ny1zxv2y): merged with task_gvdwtm49 (#99), which had every start – also --background – run the
-// setup and so ask Windows without Autark's dialog. Kept from it: one setup at a time for all companies of this PC (the
-// lock, taken before the dialog, so two companies never show two dialogs or two prompts) and 'unanswered' for a prompt
-// nobody answered. A background start still asks nothing: the first start with a window, or Settings, offers it.
+// A start with a window only checks; with the broker missing or outdated Autark explains it and asks first, hands the
+// script the window the person just clicked (-OwnerWindow) and Autark.exe as the program to elevate (-PromptApp), so
+// the Windows prompt names Autark. After Later, a No, a timeout or a failure no start asks again for that broker build;
+// Settings › General offers it. A prompt still unanswered after PROMPT_LIMIT_MS ends with the script ('unanswered').
+// PowerShell 5.1 started without a console (DETACHED_PROCESS) exits 0 without running the script, so the script starts
+// hidden but attached (windowsHide), and an exit 0 only counts once a read-only `install.ps1 -Check` confirms the
+// broker. PowerShell 5.1 gets no inherited PSModulePath (a PowerShell 7 one can hide its Get-FileHash).
+// One setup at a time for all companies of this PC (the lock, taken before the dialog: never two dialogs or prompts).
+// A background start asks nothing: the first start with a window, or Settings, offers it.
 // `install.ps1 -Check` exit 3: an older broker is installed and running – Settings says "Broker update available".
 // Never: has Windows ask without "Set up now", leaves its script waiting at an unanswered prompt, asks again by itself
 // after an answer, treats key existence or an unconfirmed exit 0 as proof of installation, changes the service itself,
