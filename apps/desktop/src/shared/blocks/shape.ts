@@ -51,8 +51,8 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
     block.items = itemsOf(block.items ?? itemsFallback(source), 'title').map(item => {
       const status = STEP_STATUS[(str(item.status) ?? '').toLowerCase().replace(/[\s-]+/g, '_')];
       const out: Obj = { title: pick(item, ['title', 'label', 'name', 'text']) ?? '' };
-      const text = item.title !== undefined ? pick(item, ['text', 'detail', 'description']) : undefined;
-      if (text) out.text = text;
+      const text = pick(item, ['text', 'detail', 'description']);
+      if (text && text !== out.title) out.text = text; // a text-only item is its own title, not repeated as detail
       if (status) out.status = status;
       else if (item.done === true) out.status = 'done';
       return out;
@@ -163,7 +163,8 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
     if (!block.label) block.label = pick(source, ['text', 'title', 'name']);
     if (typeof block.value === 'number') {
       let value = block.value;
-      if (value > 1 && value <= 100) value /= 100; // "45" or "45%" means percent
+      // "45" means percent; so does "1%" - coercion has dropped its sign, so the original says (a plain 1 is complete).
+      if ((value > 1 && value <= 100) || (typeof source.value === 'string' && source.value.includes('%'))) value /= 100;
       block.value = Math.min(1, Math.max(0, value));
     }
   },
