@@ -127,8 +127,9 @@ export class SettingsStore implements SettingsService {
     const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
     validateSettings(next);
     settled(next, this.pc);
-    for (const section of Object.keys(patch)) delete this.rejected[section]; // the change replaces what was not applied
-    if (this.doc) this.write(next, true);
+    const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
+    if (this.doc) this.write(next, true, rejected);
+    this.rejected = rejected; // only once the file says so: a failed save keeps what is held
     this.cache = next;
     this.applied(next);
     this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
@@ -155,7 +156,7 @@ export class SettingsStore implements SettingsService {
   }
 
   private load(): Settings {
-    const base = this.cache ?? this.defaults;
+    const base = this.cache ?? this.withKept(structuredClone(this.defaults)); // after a start: what was applied last stands in for a section not applied
     if (!this.doc) return settingsFrom({}, base, this.defaults).settings;
     const read = this.doc.safeCheck();
     this.seen = readKey(read);
@@ -174,7 +175,7 @@ export class SettingsStore implements SettingsService {
       this.rejected = {};
       this.problems = [];
       this.setNotice(parsed.whole);
-      return this.cache ? structuredClone(base) : this.withKept(structuredClone(base));
+      return structuredClone(base);
     }
     const { settings, problems, rejected, dropped } = settingsFrom(parsed.data, base, this.defaults);
     this.keepSecurity(settings, rejected, problems); // Sicher-Runde: the security section changes only through update()
@@ -205,38 +206,38 @@ export class SettingsStore implements SettingsService {
   }
 
   /** The security section last applied (kv; undefined: no record – the first start of this version or a new company). */
-  private lastApplied(): { security: Settings['security'] } | undefined {
+  private lastApplied(): { security: Settings['security']; ai: Settings['ai'] } | undefined {
     if (!this.deps.db) return undefined;
     try {
-      const kept = new KvRepo(this.deps.db).get<{ security: Settings['security'] | null }>(SECURITY_NS, SECURITY_KEY);
-      return kept ? { security: kept.security ?? undefined } : undefined;
+      const kept = new KvRepo(this.deps.db).get<{ security: Settings['security'] | null; ai?: Settings['ai'] | null }>(SECURITY_NS, SECURITY_KEY);
+      return kept ? { security: kept.security ?? undefined, ai: kept.ai ?? undefined } : undefined;
     } catch { return undefined; }
   }
 
-  /** `settings` with the security section last applied, when there is a record (a first read without a usable file). */
+  /** `settings` with the security and AI sections last applied, when there is a record (the first read after a start). */
   private withKept(settings: Settings): Settings {
     const kept = this.lastApplied();
     if (!kept) return settings;
-    if (kept.security === undefined) delete settings.security; else settings.security = structuredClone(kept.security);
+    for (const key of ['security', 'ai'] as const) if (kept[key] === undefined) delete settings[key]; else settings[key] = structuredClone(kept[key]) as never;
     return settings;
   }
 
-  /** Keeps the security section now in force (written only when it changed). */
+  /** Keeps the security and AI sections now in force (written only when one changed). The AI one only stands in for an AI section the file cannot apply (the task limit must not fall to 0 on a restart). */
   private applied(settings: Settings): void {
     if (!this.deps.db) return;
     const kept = this.lastApplied();
-    if (kept && sameSettings(kept.security, settings.security)) return;
-    try { new KvRepo(this.deps.db).set(SECURITY_NS, SECURITY_KEY, { security: settings.security ?? null }, this.deps.clock.now()); } catch (error) {
+    if (kept && sameSettings(kept.security, settings.security) && sameSettings(kept.ai, settings.ai)) return;
+    try { new KvRepo(this.deps.db).set(SECURITY_NS, SECURITY_KEY, { security: settings.security ?? null, ai: settings.ai ?? null }, this.deps.clock.now()); } catch (error) {
       this.deps.log?.warn('security section not kept', { error: String(error) });
     }
   }
 
   /** Writes `settings` (sections not applied stay as written); `strict` throws when it fails, else it is logged. */
-  private write(settings: Settings, strict: boolean): void {
+  private write(settings: Settings, strict: boolean, rejected = this.rejected): void {
     const doc = this.doc!;
     this.writeSchema();
     const why = Object.fromEntries([...this.problems].reverse().map((problem) => [problem.section, problem.detail]));
-    const text = settingsText(settings, this.pc, this.rejected, why);
+    const text = settingsText(settings, this.pc, rejected, why);
     const read = doc.safeCheck();
     if (read.kind === 'ok' && read.text === canonical(text)) { this.seen = readKey(read); return; } // it already says this
     const refusal = this.refusal(text, read);
