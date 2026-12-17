@@ -133,6 +133,8 @@ let take: 'take' | 'recording' | null = null;
  */
 const targets = new Map<string, { before: string; at: DictationTarget | null }>();
 let carets = 0;
+/** The start that is opening the microphone now (null: none); a Cancel clears it, so that start no longer counts. */
+let startTicket: symbol | null = null;
 
 /**
  * Starts dictation into `conversationId`'s draft. `at`: the field's caret/selection now (read in
@@ -142,6 +144,8 @@ let carets = 0;
 export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
   // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
   if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
+  const mine = Symbol(conversationId); // this start: a cancelled one's late end touches neither the spinner nor the next start's target
+  startTicket = mine;
   dictationStarting.value = conversationId;
   try {
     page?.stopAll(); // one microphone at a time
@@ -164,10 +168,10 @@ export async function startDictation(conversationId: string, at?: DictationTarge
     take = kind;
     dictating.value = conversationId;
   } catch (error) {
-    if (dictating.peek() !== conversationId) targets.delete(conversationId);
-    if (!(error instanceof DictationCancelled)) toastError(error, 'Microphone unavailable');
+    if (startTicket === mine && dictating.peek() !== conversationId) targets.delete(conversationId);
+    if (startTicket === mine && !(error instanceof DictationCancelled)) toastError(error, 'Microphone unavailable');
   } finally {
-    if (dictationStarting.peek() === conversationId) dictationStarting.value = null;
+    if (startTicket === mine) { startTicket = null; dictationStarting.value = null; }
   }
 }
 
@@ -198,6 +202,8 @@ export function cancelTranscribing(conversationId: string): void {
   if (!awaited.delete(conversationId)) return;
   targets.delete(conversationId);
   setTranscribing(conversationId, false);
+  takes.get(conversationId)?.cut(); // a Send waiting for this take is over now (false: it sends nothing); the next one asks again
+  takes.delete(conversationId);
 }
 
 function setTranscribing(conversationId: string, on: boolean): void {
@@ -225,15 +231,15 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   setTranscribing(conversationId, true);
   const cancelled = () => awaited.get(conversationId) !== ticket; // cancelTranscribing: failed, so Send leaves the draft alone
   try {
-    if (kind === 'recording') return attach ? await recordingOnly() : dropRecording();
+    if (kind === 'recording') return attach ? await recordingOnly(cancelled) : dropRecording();
     const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId }); // the language: a hint
     if (cancelled()) return { failed: true };
-    if (!heard.text.trim() && !heard.kept?.length) sayNothingHeard(); // no speech, too short, only the login's name
-    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}) } : {}, heard.kept ?? [], attach);
+    if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
+    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}) } : {}, heard.kept ?? [], attach, heard.lost);
   } catch (error) {
     if (cancelled()) return { failed: true };
     // Pieces worth keeping come back as recordings when their transcription failed.
-    if (error instanceof TakeNotTranscribed && error.kept.length) return keptOutcome({}, error.kept, attach);
+    if (error instanceof TakeNotTranscribed && error.kept.length) return keptOutcome({}, error.kept, attach, error.lost);
     toastError(error, 'Dictation failed');
     return { failed: true };
   } finally {
@@ -255,23 +261,28 @@ export function dictateIntoDraft(): Promise<boolean> {
 }
 
 async function takeIntoDraft(conversationId: string): Promise<boolean> {
+  const own = targets.get(conversationId); // this take's place: a cancelled one's late end must not delete the next take's
   const result = await stopDictation();
   if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) });
-  else targets.delete(conversationId);
+  else if (targets.get(conversationId) === own) targets.delete(conversationId);
   const list = draftFor(conversationId).peek().attachments;
   const chips = (result.kept ?? []).map(uploadedChip).filter((chip) => !list.some((entry) => entry.fileId === chip.fileId));
   if (chips.length) updateDraft(conversationId, { attachments: [...list, ...chips] });
-  return !result.kept?.length && !result.failed;
+  return !result.kept?.length && !result.failed && !result.lost; // a lost piece holds this Send, too
 }
 
 /** Feedback FCMWNZ0H/FCMWNSOZ (20.11.2026): per chat, the take on its way into the draft (true: its words are in). */
-const takes = new Map<string, Promise<boolean>>();
+const takes = new Map<string, { done: Promise<boolean>; cut: () => void }>();
 
+/** The take as a Send waits for it: `cut` (the cancel) ends the waiting as false, whenever the recognizer answers. */
 function track(conversationId: string, take: Promise<boolean>): Promise<boolean> {
-  takes.set(conversationId, take);
-  const forget = () => { if (takes.get(conversationId) === take) takes.delete(conversationId); };
-  take.then(forget, forget);
-  return take;
+  let cut = () => undefined as void;
+  const done = new Promise<boolean>((resolve, reject) => { cut = () => resolve(false); take.then(resolve, reject); });
+  const entry = { done, cut };
+  takes.set(conversationId, entry);
+  const forget = () => { if (takes.get(conversationId) === entry) takes.delete(conversationId); };
+  done.then(forget, forget);
+  return done;
 }
 
 /**
@@ -281,8 +292,9 @@ function track(conversationId: string, take: Promise<boolean>): Promise<boolean>
  * draft then stays for the person to see.
  */
 export function settleTake(conversationId: string): Promise<boolean> {
+  if (dictationStarting.peek() === conversationId) return Promise.resolve(false); // the microphone is still opening: the old draft does not go; the person sends again
   if (dictating.peek() === conversationId) return dictateIntoDraft();
-  return takes.get(conversationId) ?? Promise.resolve(!transcribing.peek().has(conversationId));
+  return takes.get(conversationId)?.done ?? Promise.resolve(!transcribing.peek().has(conversationId));
 }
 
 /** What the + turned × does now (composer/PlusCancel.tsx): its label and the cancel. */
@@ -302,6 +314,8 @@ export async function cancelDictation(): Promise<void> {
   if (conversationId) targets.delete(conversationId);
   dictating.value = null;
   take = null;
+  startTicket = null;
+  dictationStarting.value = null; // freed at once: the next start may open its own microphone
   dictation.cancel(); // a start still opening the microphone gives up, too
 }
 
@@ -313,20 +327,32 @@ export async function cancelDictation(): Promise<void> {
  */
 export async function retryTake(conversationId: string, attachment: Attachment, at?: DictationTarget): Promise<void> {
   if (heldKey(attachment.fileId)) { flushHeld(); pushToast({ title: 'Not uploaded yet', body: 'The recording uploads once the connection is back.' }); return; }
-  if (dictating.peek() === conversationId || transcribing.peek().has(conversationId)) return;
+  if (dictating.peek() === conversationId || dictationStarting.peek() === conversationId || transcribing.peek().has(conversationId)) return; // a starting microphone keeps its target; the chip stays for later
   await track(conversationId, hearAgain(conversationId, attachment, at));
+}
+
+/** The chat's running retry (chat → the chip being heard again). */
+const retrying = new Map<string, string>();
+
+/** The chip `fileId` was removed: its retry is retired at once (spinner gone, late words dropped, a waiting Send not sent). */
+export function dropRetry(conversationId: string, fileId: string): void {
+  if (retrying.get(conversationId) !== fileId) return;
+  retrying.delete(conversationId);
+  cancelTranscribing(conversationId);
 }
 
 /** retryTake's hearing; true when the words replaced the chip (a Send waiting for it sends them). */
 async function hearAgain(conversationId: string, attachment: Attachment, at?: DictationTarget): Promise<boolean> {
   const ticket = Symbol(conversationId);
   awaited.set(conversationId, ticket);
+  retrying.set(conversationId, attachment.fileId);
   setTranscribing(conversationId, true);
   targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
   const cancelled = () => awaited.get(conversationId) !== ticket; // the × (cancelTranscribing): the late words go nowhere
   try {
     const heard = await dictation.hear(attachment.fileId, { language: settings.peek()?.profile.language, chatId: conversationId });
     if (cancelled()) return false;
+    if (!draftFor(conversationId).peek().attachments.some((entry) => entry.fileId === attachment.fileId)) { targets.delete(conversationId); return false; } // its chip was removed: nobody wants the words
     if (!heard.text.trim()) { targets.delete(conversationId); pushToast({ title: 'Nothing heard in the recording' }); return false; }
     insertTake(conversationId, heard);
     updateDraft(conversationId, { attachments: draftFor(conversationId).peek().attachments.filter((entry) => entry.fileId !== attachment.fileId) });
@@ -337,7 +363,7 @@ async function hearAgain(conversationId: string, attachment: Attachment, at?: Di
     toastError(error, 'Dictation not transcribed');
     return false;
   } finally {
-    if (!cancelled()) { awaited.delete(conversationId); setTranscribing(conversationId, false); }
+    if (!cancelled()) { awaited.delete(conversationId); retrying.delete(conversationId); setTranscribing(conversationId, false); }
   }
 }
 
