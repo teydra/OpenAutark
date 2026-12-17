@@ -46,7 +46,7 @@ function noteLine(item: KnowledgeItem, now: number, zone: string | undefined): A
   const saved = `saved ${dayName(item.recordedAt, zone, now)}`; // the day only: an age in days would change the live part daily
   const where = `knowledge.open ${item.id.replace(/:/g, '/')}`;
   const pointer = `- ${item.title} (${where}; ${saved})`;
-  if (item.body.length <= WHOLE_CHARS) return { full: `- ${item.title}: ${item.body.replace(/\s*\n\s*/g, ' ')} (${saved})`, pointer };
+  if (item.body.length <= WHOLE_CHARS) return { full: `- ${item.title}: ${item.body.trim()} (${saved})`, pointer }; // line breaks and indentation stay: code means nothing without them
   return { full: `- ${item.title} – ${excerpt(item.description || item.body, DESCRIPTION_CHARS)} (${where}; ${saved})`, pointer };
 }
 
