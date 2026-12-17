@@ -34,11 +34,12 @@ export class FileRepo {
     return row ? toFile(row) : undefined;
   }
 
-  /** Inserts metadata once; an existing row (same content) is kept as is. */
+  /** Inserts metadata once; an existing row (same content) is kept – only a plain ZIP takes the name and type of a later Office upload. */
   insert(file: FileRef): FileRef {
     this.db.run(
       `INSERT INTO files (id, name, mime, size, created_at, text_preview, width, height, duration_ms)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, mime = excluded.mime
+       WHERE files.mime = 'application/zip' AND excluded.mime LIKE 'application/vnd.openxmlformats-officedocument.%'`,
       [file.id, file.name, file.mime, file.size, file.createdAt, nul(file.width), nul(file.height), nul(file.durationMs)],
     );
     return this.get(file.id)!;
