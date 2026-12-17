@@ -5,6 +5,7 @@
 // Owns: these rules. Never: the DOM or RPC (tested in test/unit/ui/workspace-tabs.test.ts).
 
 import type { MediaInfo } from '../../shared/model/media.ts';
+import { megabytes } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 
 export interface VideoRender { key: string; title: string; versions: MediaInfo[] }
@@ -23,14 +24,17 @@ export function playbackId(info: Pick<MediaInfo, 'fileId' | 'previewFileId'>): s
 }
 
 /**
- * 11.12.2026: the one quiet line under a player that plays a light copy off the desktop: that it is a light version (every
- * video of some size gets one, also one that would play whole – so it never says "too big"), and how to get the full file:
- * the Save button by its own words (`saveLabel`), or, when this page cannot save a file that big, media-save.ts cantSave's own
- * sentence with its way out (`cantSaveText`, '' when it can) – one home for the limit and its words.
+ * 11.12.2026: the one quiet line under a player that plays a light copy off the desktop: that it is a light copy (every
+ * video of some size gets one, also one that would play whole – so the copy is never blamed on its size), and how to get the
+ * full video: the Save button by its own words (`saveLabel`), or, when this page cannot save a file that big (`over`,
+ * media-save.ts saveLimit – one home for the limit), the PC. Then two short sentences that name "the full video" (12.12.2026).
  */
-export function lightCopyLine(size: number, cantSaveText: string, saveLabel: string): string {
-  const why = `This is a light version of the ${fileSize(size)} video, so it plays smoothly here.`;
-  return cantSaveText ? `${why} ${cantSaveText}` : `${why} For the full file, tap ${saveLabel}.`;
+export function lightCopyLine(size: number, over: { max: number; update: boolean } | null, saveLabel: string): string {
+  if (!over) return `This is a light copy of the ${fileSize(size)} video, so it plays smoothly here. For the full video, tap ${saveLabel}.`;
+  const limit = `over ${megabytes(over.max)} MB`;
+  return over.update
+    ? `This is a light copy. The full video is too big for this app (${limit}), so update the Autark app or open it on your PC.`
+    : `This is a light copy. The full video is too big for the phone (${limit}), so open it on your PC.`;
 }
 
 /** The versions of one render share this key: the file name without its folder, extension and version marks. */
