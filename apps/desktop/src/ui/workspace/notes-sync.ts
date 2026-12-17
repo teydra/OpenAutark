@@ -93,21 +93,25 @@ export class NotesSync {
   }
 
   private async send(): Promise<void> {
-    for (let attempt = 0; attempt < 3; attempt++) { // typed on while saving: the newer text goes too
+    // One write at a time. Text typed meanwhile goes next once its typing pause is over or a flush asked
+    // for it (no pending timer); with the pause still running the timer saves it. Every round sends a
+    // text different from the one before, so a failing text is never tried twice by one run.
+    for (;;) {
       const now = this.state.peek();
       if (!now.dirty || !now.loaded) return;
       this.state.value = { ...now, saving: true };
+      let saved: ChatNotes | undefined, failure = '';
       try {
-        const saved = await this.calls.save(now.text);
+        saved = await this.calls.save(now.text);
         this.writes++;
-        const after = this.state.peek();
-        const dirty = after.text !== now.text;
-        this.state.value = { ...after, version: saved.version, updatedBy: saved.updatedBy, updatedAt: saved.updatedAt, saving: false, dirty, error: undefined };
-        if (!dirty) return;
       } catch (error) {
-        this.state.value = { ...this.state.peek(), saving: false, error: this.calls.errorText(error) };
-        return;
+        failure = this.calls.errorText(error);
       }
+      const after = this.state.peek(), newer = after.text !== now.text;
+      this.state.value = saved
+        ? { ...after, version: saved.version, updatedBy: saved.updatedBy, updatedAt: saved.updatedAt, saving: false, dirty: newer, error: undefined }
+        : { ...after, saving: false, error: newer ? after.error : failure }; // a newer text is not the one that failed
+      if (!newer || this.timer) return;
     }
   }
 }
