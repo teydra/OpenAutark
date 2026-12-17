@@ -15,6 +15,9 @@ export function validatePhoneWait(wait: PhoneWait): void {
   if (wait.for !== 'unlocked' && !wait.value?.trim()) throw new WorkforceError('bad_request', 'Give a value for app, text or gone.');
 }
 
+/** Case-insensitive, NFC, whitespace folded like the screen renderer – so what the person reads is what matches. */
+const fold = (value: string): string => value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+
 export function lockLine(state: PhoneState): string | undefined {
   if (state.locked) return 'The phone is locked. The person unlocks it on the phone.';
   if (!state.interactive) return 'The phone screen is off. The person turns it on.';
@@ -24,7 +27,7 @@ export function lockLine(state: PhoneState): string | undefined {
 /** The condition as the wait engine reads it; `saw` gets each state read. A locked or dark phone meets nothing.
  *  A phone.wait (`step.waiting`): a line the person typed in the phone bubble ends the wait (steering holds their line until it returns). */
 export function phoneProbe(driver: Reader, serial: string | undefined, wait: PhoneWait, step: PhoneStepOptions = {}, saw: (state: PhoneState) => void = () => {}): Probe {
-  const needle = wait.value?.trim().toLowerCase() ?? '';
+  const needle = fold(wait.value ?? '');
   return {
     everyMs: wait.for === 'text' || wait.for === 'gone' ? 1000 : 700,
     async check(signal) {
@@ -35,12 +38,12 @@ export function phoneProbe(driver: Reader, serial: string | undefined, wait: Pho
       if (step.waiting && sample.wrote) return '';
       if (lockLine(sample)) return undefined;
       if (wait.for === 'unlocked') return '';
-      if (wait.for === 'app') return sample.front?.pkg.toLowerCase() === needle || sample.front?.title?.toLowerCase() === needle ? '' : undefined;
+      if (wait.for === 'app') return sample.front?.pkg.toLowerCase() === needle || fold(sample.front?.title ?? '') === needle ? '' : undefined;
       if (!sample.front) return undefined;
       const tree = await driver.uiTree(serial, { ...step, signal, passive: true });
       // A failed, empty, changed or truncated read is not proof that something disappeared.
       if (tree.nodes[0]?.pkg !== sample.front.pkg) return undefined;
-      const found = tree.nodes.some((node) => !node.password && [node.text, node.desc].some((value) => value?.toLowerCase().includes(needle)));
+      const found = tree.nodes.some((node) => !node.password && [node.text, node.desc].some((value) => value !== undefined && fold(value).includes(needle)));
       return (wait.for === 'text' ? found : !found && !tree.truncated) ? '' : undefined;
     },
   };
