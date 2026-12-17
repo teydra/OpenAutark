@@ -33,7 +33,7 @@ export function lineWindow(text: string, args: WindowArgs, file: WindowFile): st
   const from = Math.max(1, Math.floor(args.fromLine ?? 1));
   const beyond = `the first ${mb(file.readBytes)} of this ${mb(file.size)} file hold ${total} lines, and files.read reads no further`;
   // 16.12.2026: no line break reached – only the start of line 1 came, so the way on is line 1 again, never line 2
-  if (!complete && from === 1 && all.length === 1) {
+  if (!complete && from === 1 && !text.includes('\n')) { // asked of the text: the pop above also leaves one line
     const way = text.length < WINDOW_CHARS ? `read it again with files.read maxBytes: ${Math.min(file.size, WINDOW_CHARS * 4)}` : `files.read shows no more of line 1 (at most ${WINDOW_CHARS} characters of one line): a shell command reads the rest, fromLine: 2 starts after it`;
     return `${text.slice(0, WINDOW_CHARS)}\n[Line 1 is only partly shown, the first ${file.readBytes} of ${file.size} bytes hold no line break – ${way}.]`;
   }

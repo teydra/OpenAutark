@@ -124,7 +124,8 @@ async function defaultRoots(ctx: ToolContext, resolve: (ctx: ToolContext, given:
   return roots;
 }
 
-export interface Found { hits: string[]; entries: number; stopped?: string; unread: number }
+/** `deeper`: the folders at the depth bound that were not opened; `unread`: files that are not UTF-8 text. */
+export interface Found { hits: string[]; entries: number; stopped?: string; unread: number; deeper?: string[] }
 
 /** B-080: how a walk tests and shows names – a matcher of its own (name, is it a folder, its full path), its own time bound, absolute paths. */
 export interface WalkHow { matches?: (name: string, directory: boolean, full: string) => boolean; ms?: number; absolute?: boolean }
@@ -167,7 +168,7 @@ export async function walk(ctx: ToolContext, roots: readonly Root[], query: stri
         if (entry.isDirectory()) {
           if (root.home && depth === 0 && homeSkipped(entry.name, content)) continue;
           if (roots.some((other) => other !== root && path.relative(other.dir, full) === '')) continue; // searched as its own root
-          if (depth < MAX_DEPTH) queue.push({ dir: full, depth: depth + 1 });
+          if (depth < MAX_DEPTH) queue.push({ dir: full, depth: depth + 1 }); else (found.deeper ??= []).push(show(full));
           if (!content && matches(entry.name, true, full)) found.hits.push(`${show(full)}/`);
           continue;
         }
@@ -206,10 +207,11 @@ function render(ctx: ToolContext, roots: readonly Root[], found: Found, args: Se
   const where = roots.map((root) => shown(workspace, root.dir)).map((name) => (name === '.' ? 'the workspace' : name)).join(' and ');
   const head = found.hits.length
     ? `${found.hits.length} hit${found.hits.length === 1 ? '' : 's'} shown for "${args.query}" ${args.content ? 'inside files' : 'in names'} below ${where}:`
-    : `No ${args.content ? 'file contains' : 'name matches'} "${args.query}" below ${where}.`;
+    : `No ${args.content ? 'file contains' : 'name matches'} "${args.query}" ${found.stopped || found.deeper ? 'in the searched part ' : ''}below ${where}.`;
   const tail = (found.stopped ? `Stopped after ${found.stopped} – name a narrower path or query for more.` : `Looked at ${found.entries} entries.`)
     + (args.content ? ' Only text files up to 1 MB are searched inside.' : '') // B-049 F8: the bound the description no longer names
-    + (found.unread ? ` ${found.unread} file${found.unread === 1 ? ' is' : 's are'} not UTF-8 text and ${found.unread === 1 ? 'was' : 'were'} not searched.` : '');
+    + (found.unread ? ` ${found.unread} file${found.unread === 1 ? ' is' : 's are'} not UTF-8 text and ${found.unread === 1 ? 'was' : 'were'} not searched.` : '')
+    + (found.deeper ? ` Partial result: ${found.deeper.length} folder${found.deeper.length === 1 ? '' : 's'} deeper than ${MAX_DEPTH} levels not searched – narrow the search with path, e.g. "${found.deeper[0]}".` : '');
   return [head, ...found.hits, tail, ...wider(ctx, roots, found, home)].join('\n');
 }
 
