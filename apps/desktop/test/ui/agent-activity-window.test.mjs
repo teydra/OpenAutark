@@ -76,11 +76,12 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   // The dispatch to the engine: the latest turn, not the append log or a previous session.
   await view.getByRole('tab', { name: 'Context' }).click();
   await view.locator('.profile-raw').first().waitFor({ timeout: 15_000 });
-  const sent = await view.locator('.profile-raw').first().textContent();
-  const request = JSON.parse(sent);
-  assert.ok(request.system.stable && Array.isArray(request.tools));
-  assert.match(JSON.stringify(request.input), /Ship it/);
-  assert.match(await view.locator('.activity-context').textContent(), /Engine input/);
+  // Read as sections (shared/text/context-text.ts): settings first, then each long field and each item under its own title.
+  const titles = await view.locator('.context-section summary').allTextContents();
+  assert.ok(titles.some((t) => t.startsWith('system.stable')) && titles.some((t) => t.startsWith('tools')), titles.join(' | '));
+  const context = await view.locator('.activity-context').textContent();
+  assert.match(context, /Ship it/);
+  assert.match(context, /about [\d,]+ tokens/);
   await view.locator('.profile-text').first().getByRole('button', { name: 'Copy' }).click();
   await shot('activity-02-context');
 

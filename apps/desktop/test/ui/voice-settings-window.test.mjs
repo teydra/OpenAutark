@@ -82,13 +82,13 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   assert.equal(await page.locator('#settings-speech-models').count(), 0, 'no speech model on this PC: no group');
   await shot('voice-settings-01-light');
 
-  // A line said live in a chat with one agent, in the real composition: stored quiet as a call line; the fake model's answer to
-  // the talker is no {say, relay}, so the agent itself answers, with a line the device reads (the talker's own line: talker.test.ts).
+  // A line said live in a chat with one agent, in the real composition: a call line the agent itself answers (the free talker
+  // voice is gone, 8b5e9ae64, so nothing holds the line back quiet), with a line the device reads.
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const call = await rpc.call('chats.create', { title: 'Call', agentIds: [manager.id] });
   person = await connect(info.port, PERSON_TOKEN, 'cli'); // calls v3: a call line is the person's own; runtime.json's launch token is no person
   const line = await person.call('messages.send', { conversationId: call.id, body: 'Hello in the call', speech: { source: 'endpoint', live: true } });
-  assert.equal(line.silent, true, 'a live line is stored quiet');
+  assert.ok(!line.silent, 'a live line reaches the agent as it is');
   assert.ok(line.meta.call, 'as a call line');
   await until(async () => (await rpc.call('messages.list', { conversationId: call.id })).some((message) => message.authorId === manager.id && message.state === 'final' && !message.silent && message.meta.call), 'the agent answers the live line');
   // 3.1.91 / 1.4.7679: the talk is ONE call item in the chat; its lines are no rows and no transcript opens in the chat –
