@@ -135,7 +135,7 @@ class Reader {
       this.skip();
       const ch = this.peek();
       if (ch === ']') { this.pos++; return out; }
-      if (ch === ',') { this.pos++; continue; }
+      if (ch === ',') { this.pos++; out.push(null); continue; } // a comma where a value was expected: an empty slot
       if (ch === '') this.fail('missing "]"');
       out.push(this.value(depth + 1));
       this.skip();
@@ -192,12 +192,14 @@ class Reader {
     }
   }
 
-  number(): number {
+  number(): number | string {
     const match = /^[+-]?(?:0[xX][0-9a-fA-F]+|(?:\d[\d_]*\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/.exec(this.text.slice(this.pos));
     if (!match) this.fail('bad number');
     this.pos += match[0].length;
     const raw = match[0].replace(/_/g, '');
     const value = /^[+-]?0[xX]/.test(raw) ? parseInt(raw, 16) : Number(raw);
+    // A plain integer beyond 2^53 would round to a neighbour: keep its exact digits as text.
+    if (/^[+-]?\d+$/.test(raw) && !Number.isSafeInteger(value)) return BigInt(raw).toString();
     if (!Number.isFinite(value)) this.fail('bad number');
     return value;
   }
