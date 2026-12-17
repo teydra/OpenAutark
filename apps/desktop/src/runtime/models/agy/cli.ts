@@ -70,7 +70,7 @@ export interface AgyDeps {
   finder: Pick<ExecutableFinder, 'find'>;
   temp: string;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
-  /** The vault's redactor: the prompt goes to a model like every engine's input (engines/redacted.ts). */
+  /** The vault's redactor: the prompt goes to a model like every engine's input (engines/registry.ts). */
   redact?: (text: string) => string;
   /** The CLI's own folder (default ~/.gemini/antigravity-cli; tests). */
   home?: string;

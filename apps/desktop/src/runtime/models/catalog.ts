@@ -3,7 +3,7 @@
 // Owns: per-account engine listings (kv ns 'catalog', so rebuilds need no network), the refresh cycle (coalesced,
 // unforced at most every 10 min, account events -> debounced partial refresh of just that account; CLI engines list
 // one account at a time) and the status (sizes, last refresh). B-058: media-only accounts
-// (ElevenLabs, fal.ai) list their curated models (catalog-media.ts). B-066: a connection of settings.json's providers names
+// (ElevenLabs, fal.ai) list their curated models (catalog.ts rebuildListings). B-066: a connection of settings.json's providers names
 // its models "<id>:<model>" and what the file says joins its listing (catalog-named.ts); an older "<provider>:<model>" still finds them.
 // B-078 (D16): a started catalog's full refresh also asks for the daily keyless price list (price-feed.ts) – it prices only
 // models the curated priors leave unpriced – and, since 14.11., for the daily global model rating (priors-feed.ts).
@@ -12,21 +12,18 @@
 // Never: proves entitlement (only a completed turn does) or throws from refresh (per-account errors are logged).
 
 import type { ModelCatalog, RuntimeServices } from '../contracts.ts';
-import type { Account, EngineId, ModelInfo } from '../../shared/model/providers.ts';
+import { type Account, type EngineId, type ModelInfo, DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type ProviderId } from '../../shared/model/providers.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { KvRepo } from '../store/kv.ts';
-import { engineFor } from '../accounts/candidates.ts';
+import { engineFor, MEDIA_ENGINE } from '../accounts/candidates.ts';
 import type { Priors } from './priors.ts';
-import { mediaEngineOf, rebuildListings } from './catalog-media.ts'; // B-058: media-only accounts list their curated models
-import { withNamedModels } from './catalog-named.ts'; // B-066: what settings.json names joins the listings
+import { withNamedModels } from './catalog-named.ts';
 import { modelOwner } from '../../shared/model/provider-entries.ts';
-import { refreshFeed, storedFeed, type FeedDeps, type FeedPrices } from './price-feed.ts'; // B-078: prices the priors do not have
-import { refreshPriorsFeed } from './priors-feed.ts'; // 14.11.: the daily global model rating
-import {
-  buildModel, fingerprint, fromRow, isConnected, isListable, listingsFromRows, sanitizeListing, toRowParams,
-  type Listing, type ModelRow,
-} from './catalog-merge.ts';
-import { catalogOrder } from './order.ts'; // B-083: newest version of each family on top, older versions below
+import { refreshFeed, storedFeed, type FeedDeps, type FeedPrices } from './price-feed.ts';
+import { refreshPriorsFeed } from './priors-feed.ts';
+import { buildModel, fingerprint, fromRow, isConnected, isListable, listingsFromRows, sanitizeListing, toRowParams, type Listing, type ModelRow } from './catalog-merge.ts';
+import { catalogOrder } from './order.ts';
+import { STATIC_MEDIA_MODELS } from '../media/providers/models.ts';
 
 export interface CatalogDeps {
   services: () => RuntimeServices;
@@ -396,4 +393,30 @@ export class Catalog implements ModelCatalog {
     for (const id of accounts) this.pendingAccounts.add(id);
     if (rebuild) this.pendingRebuild = true;
   }
+}
+
+// B-058 G13: the catalog's listings of media-only accounts (ElevenLabs, fal.ai – MEDIA_ONLY_PROVIDERS). They
+// have no chat engine and no model listing, so the curated table (media/providers/models.ts) stands in for
+// one on every rebuild – always the current table, never a stored or recovered row. In the catalog their
+// models carry the placeholder engine MEDIA_ENGINE (accounts/candidates.ts): the function resolver
+// (models/functions.ts) finds their accounts there, while the router never runs a turn on them (they are
+// function specialists, −1 for every chat category, catalog-merge.ts).
+// Owns: which listings a rebuild reads for media-only accounts and the engine id their models carry.
+// Never: I/O, network, or an engine call.
+const mediaOnly = (provider: ProviderId) => MEDIA_ONLY_PROVIDERS.includes(provider);
+
+/** The engine id a media-only account's models carry in the catalog (undefined for every other provider). */
+export function mediaEngineOf(provider: ProviderId): EngineId | undefined {
+  return mediaOnly(provider) || provider === DECISION_PROVIDER ? MEDIA_ENGINE : undefined; // a decision connection has no engine either, runtime/decision/systemone.ts answers
+}
+
+/** The listings a rebuild reads: the engine listings, with every media-only account's replaced by its curated table. */
+export function* rebuildListings(listings: ReadonlyMap<string, Listing>, accounts: Iterable<Account>, at: number): Generator<[string, Listing]> {
+  const media = new Map<string, Listing>();
+  for (const account of accounts) {
+    const models = mediaOnly(account.provider) ? STATIC_MEDIA_MODELS[account.provider] : undefined;
+    if (models) media.set(account.id, { models: models.map((entry) => ({ model: entry.model, name: entry.name, efforts: [] })), at });
+  }
+  for (const entry of listings) if (!media.has(entry[0])) yield entry;
+  yield* media;
 }

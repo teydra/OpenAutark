@@ -13,27 +13,25 @@
 // turn or fork marks a thread; rollout.ts finds its file). Never: reads token files, migrates a running turn between
 // accounts, keeps session state a restart would lose, writes helper turns into the account's Codex history, or decides approvals.
 
-import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts'; // 0.3.19: which threads resume natively (managed-path.ts marks)
+import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts';
 import { codexRollout } from './rollout.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink } from '../types.ts';
-import { forkParams, forkThread } from './fork.ts'; // B-057
+import { forkParams, forkThread } from './fork.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { CodexServer, pickAgain } from './server.ts';
-import { RPC_TIMEOUT, RpcError, threadGone } from './rpc.ts';
+import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
-import { dropThread } from './terminals.ts'; // L3 / C4: a thread nobody resumes leaves with its background commands
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
 import { securityMode, type SecurityLookup } from './native-gate.ts';
 import { secureShellEnv } from '../temp-env.ts';
 import { imageThread, openAgentThread, startHelperThread, untilStopped } from './helper-thread.ts';
-import { ERR, ToolNames, nearestEffort, sameFolder, str } from '../shared.ts';
+import { ERR, ToolNames, nearestEffort, sameFolder, str, isRecord } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { consumeResetCredit } from './reset-credit.ts';
 import { checkCodexAccount, listCodexModels } from './reads.ts';
 
 export { threadGone } from './rpc.ts'; // Wave 2 (it lives with RpcError's codes)
@@ -360,5 +358,43 @@ export class CodexEngine implements Engine {
     await Promise.all([this.trust.settled(), ...[...this.servers.values()].map((server) => server.dispose())]);
     this.servers.clear();
     this.loaded.clear();
+  }
+}
+
+// A Codex thread nobody resumes leaves the app-server with its background commands (live tests L3 and C4).
+// Codex keeps a command the model sent to the background (exec_command with a yield) running past its turn, an
+// interrupt and an unsubscribe – until the app-server ends. A thread nobody continues (a released split, a thread renewed
+// for B-047 D1, a helper thread) therefore cleans its background terminals first (`thread/backgroundTerminals/clean`,
+// Codex app-server v2, experimental API), then leaves (`thread/unsubscribe`); refusals are ignored.
+// Everything else stays the agents' own: the emergency stop ends all of them (engine.ts stopBackground).
+// Owns: dropping a thread with its background commands. Never: ends a command of a thread that is still in use.
+const RPC_MS = 5_000;
+
+/** A thread nobody resumes leaves the server: its background commands end first, then `thread/unsubscribe`. */
+export async function dropThread(rpc: RpcClient, threadId: string): Promise<void> {
+  await rpc.request('thread/backgroundTerminals/clean', { threadId }, RPC_MS).catch(() => undefined);
+  await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined);
+}
+
+// B-044 Codex banked resets on the app server (split from engine.ts): one call of
+// `account/rateLimitResetCredit/consume` {idempotencyKey, creditId?} → {outcome} (generated schema of
+// codex-cli 0.162; no creditId = the provider picks the next available credit). The key names one
+// attempt – accounts/resets.ts keeps and reuses it on a retry. A Codex without the method refuses
+// plainly ('unavailable': nothing was redeemed); any other failure (a timeout, an error answer)
+// throws as it came, because the effect is then unknown.
+// Owns: this request and its refusal. Never: makes up a key, retries, or reads the limits itself.
+/** JSON-RPC "method not found". */
+const NO_METHOD = -32601;
+
+/** The provider's outcome as sent (accounts/resets.ts checks it). */
+export async function consumeResetCredit(rpc: Pick<RpcClient, 'request'>, idempotencyKey: string, creditId?: string): Promise<unknown> {
+  try {
+    const answer = await rpc.request('account/rateLimitResetCredit/consume', { idempotencyKey, ...(creditId ? { creditId } : {}) }, 60_000);
+    return isRecord(answer) ? answer.outcome : undefined;
+  } catch (error) {
+    if (error instanceof RpcError && (error.rpcCode === NO_METHOD || /method not found|unknown variant/i.test(error.message))) {
+      throw new WorkforceError('unavailable', 'This Codex version cannot use resets. Update Codex, then try again.');
+    }
+    throw error;
   }
 }

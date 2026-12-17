@@ -1,6 +1,6 @@
 // B-058 G13: the curated media models of the providers that have no model listing of their own –
 // ElevenLabs and fal.ai have no OpenAI-style /models (MEDIA_ONLY_PROVIDERS). This is the one table the
-// catalog lists for their accounts (models/catalog-media.ts, catalog-merge.ts) and their adapters' kinds()
+// catalog lists for their accounts (models/catalog.ts, catalog-merge.ts) and their adapters' kinds()
 // read. One model per function and provider, chosen 29.10.2026 from the official model pages: current,
 // good and cheap (prices: each adapter's own list). `relCost` (0..1, the catalog's relative price) orders
 // the automatic pick across providers (models/functions.ts: cheapest first). B-058 review: three Gemini API

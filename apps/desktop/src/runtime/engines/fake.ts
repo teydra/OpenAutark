@@ -39,11 +39,10 @@
 // Never: used for real work (registry exposes it only when enabled).
 
 import type { Account, EngineId } from '../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from './types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult, EngineForkInput, EngineForkResult } from './types.ts';
 import { outputText } from './shared.ts';
 import { HELD, OWN_LABEL, withoutHistory } from '../context/projection.ts';
 import { ASKED } from '../../shared/model/splits.ts';
-import { fakeFork } from './fake-fork.ts'; // B-057: fork() records its inputs (fork.calls) and answers fake-fork-<n>
 
 export type FakeScript = (input: EngineTurnInput) => Promise<EngineTurnResult> | EngineTurnResult;
 
@@ -312,4 +311,20 @@ async function readings(text: string, input: EngineTurnInput, emit: (event: Engi
 /** The text without `[[size:…]]` and `[[prompt:…]]` (for the echo). */
 function withoutReadings(text: string): string {
   return text.replace(SIZE, '').replace(PROMPT, '');
+}
+
+// The fake engine's native fork (B-057, tests and demos – fake.ts, caps.fork): each fork() is recorded in `fork.calls` and
+// answers the ref `fake-fork-<n>` (generation 1). A forked session's turns are ordinary fake turns: the fake keeps no
+// history, so a fork carries nothing over – a worker's turn answers "Echo: <its new input>" like every turn (fake.ts rules).
+// Owns: that recording and the ref numbering. Never: used for real work (the registry exposes the fake engine only when enabled).
+/** Engine.fork of the fake engine, with the inputs it got (oldest first). */
+export type FakeFork = ((input: EngineForkInput) => Promise<EngineForkResult>) & { readonly calls: EngineForkInput[] };
+
+export function fakeFork(): FakeFork {
+  const calls: EngineForkInput[] = [];
+  const fork = async (input: EngineForkInput): Promise<EngineForkResult> => {
+    calls.push(input);
+    return { ref: `fake-fork-${calls.length}`, generation: 1 };
+  };
+  return Object.assign(fork, { calls });
 }

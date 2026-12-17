@@ -13,7 +13,7 @@
 // step stands as a quiet "Blocked: …" line in the chat it was asked from, whatever the engine tells its model.
 // Owns: SecurityService, the requests' life (approvals.ts), the wake after a late answer, the refusal texts, the
 // "Blocked" line, the apps a "once" opened for the computer helper a moment and the text a model may see (redact: the
-// vault's known values, for the engines' one choke point, engines/redacted.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
+// vault's known values, for the engines' one choke point, engines/registry.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
 // 08.12.2026 (Stanislaus, task 3.4.14: "wenn sie nicht wirklich autark arbeitet, dass es eben daran liegt"): a step held
 // because of Secure mode – Trust AI would let it through, or only ask where Secure refuses – says so: the "Blocked" line
 // names Secure mode, and the agent's refusal carries the reason with where to switch, in full the first time that kind of
