@@ -34,10 +34,11 @@ function directory(ctx: ToolContext): Array<{ id: string; name: string }> {
   return [...owner, ...people, ...ctx.services.org.list().map((agent) => ({ id: agent.id, name: agent.name }))];
 }
 
-/** Who a name may stand for whose name is `wanted` (lowercase): the full name, else the first name. */
+/** Who a name may stand for whose name is `wanted` (lowercase): the full name, else the first name – each person once (the owner has several spellings). */
 function fitting(entries: Array<{ id: string; name: string }>, wanted: string): Array<{ id: string; name: string }> {
   const exact = entries.filter((entry) => entry.name.trim().toLowerCase() === wanted);
-  return exact.length ? exact : entries.filter((entry) => entry.name.trim().toLowerCase().split(/\s+/)[0] === wanted);
+  const found = exact.length ? exact : entries.filter((entry) => entry.name.trim().toLowerCase().split(/\s+/)[0] === wanted);
+  return found.filter((entry, i) => found.findIndex((other) => other.id === entry.id) === i);
 }
 
 /**
@@ -48,8 +49,9 @@ export function namedOne(ctx: ToolContext, raw: string): string | { refused: str
   const value = raw.trim();
   if (isHumanActor(value) || ctx.services.org.get(value)) return value;
   const all = directory(ctx);
-  // B-080 (live: a guessed "ag_nora" for Nora): an id-like value that is no known id is an agent's name after its prefix.
-  const fits = ID_LIKE.test(value)
+  // B-080 (live: a guessed "ag_nora" for Nora): an id-like value that is no known id is an agent's name after its prefix –
+  // unless it is somebody's full name (R85 C: "qa_lena").
+  const fits = ID_LIKE.test(value) && !all.some((entry) => entry.name.trim().toLowerCase() === value.toLowerCase())
     ? fitting(ctx.services.org.list().map((agent) => ({ id: agent.id, name: agent.name })), value.replace(/^[a-z]{2,4}_/, '').replace(/[_-]+/g, ' ').toLowerCase())
     : fitting(all, value.toLowerCase());
   if (fits.length === 1) return fits[0].id;
