@@ -22,15 +22,9 @@ export interface MenuCompany {
   current: boolean;
 }
 
-/** The list's entries: each company's menu name (shared names get " 2", " 3" in list order, as the profile menu). */
+/** The list's entries: each company's menu name as it is (CEO 17.12.2026: no numbers – each entry opens by its id). */
 export function menuCompanies(list: readonly CompanyEntry[]): MenuCompany[] {
-  const names = list.map((entry) => companyMenuName(entry.label, entry.folder));
-  return list.map((entry, index) => {
-    const name = names[index]!;
-    const same = names.filter((other) => other === name).length;
-    const ordinal = names.slice(0, index + 1).filter((other) => other === name).length;
-    return { id: entry.id, title: (same > 1 ? `${name} ${ordinal}` : name).slice(0, 120), current: entry.current };
-  });
+  return list.map((entry) => ({ id: entry.id, title: companyMenuName(entry.label, entry.folder).slice(0, 120), current: entry.current }));
 }
 
 /** What starts a company: [program, args] (companies.ts appCommand). */

@@ -18,7 +18,7 @@ import '../../../shared/model/companies.ts'; // the method shapes (module augmen
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
-import { callCompany, companyFolder, listCompanies, withOtherFacts } from '../../root/companies.ts';
+import { callCompany, companyFolder, listCompanies, withLogos, withOtherFacts } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -69,7 +69,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const { app } = ctx.services.host;
     const entries = withOwnFacts(ctx.services, listCompanies(app));
-    const companies = desktop(ctx) ? profileEntries(app, entries) : entries;
+    const companies = desktop(ctx) ? withLogos(app, profileEntries(app, entries)) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {
