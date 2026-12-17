@@ -109,7 +109,7 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
       const text = para.text.split('\n').map((part) => part.trim()).filter(Boolean).join('\n'); // = /\s*\n\s*/ → '\n', then trim – linear
       emit(!text ? '' : para.level ? `${'#'.repeat(para.level)} ${text.replace(/\n/g, ' ')}` : para.list ? `- ${text}` : text);
     } else if (name === 'w:tc') {
-      const text = (cellStack.pop() ?? []).filter(Boolean).join(' ').replace(/\|/g, '/');
+      const text = (cellStack.pop() ?? []).filter(Boolean).join(' '); // a literal | is escaped in cells()
       const span = spans.pop() ?? 1;
       const row = rowStack[rowStack.length - 1];
       // A merged cell keeps its columns; a span past the padded width is named instead.
