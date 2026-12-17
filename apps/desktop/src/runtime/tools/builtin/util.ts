@@ -12,7 +12,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { Conversation, Member } from '../../../shared/model/chat.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
-import { findTimes, stripTime, wallTime } from '../../../shared/text/when.ts';
+import { findTimes, stripTime, wallTime, withinCalendar } from '../../../shared/text/when.ts';
 import { externalMemberLabel } from '../../../shared/model/external-agents.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { activePerson } from '../../people/repo.ts';
@@ -48,6 +48,11 @@ const ZONED = /\d{4}.*(?:\dz|\bgmt|\butc|\d[+-]\d{2}:?\d{2})$/i;
  * "tomorrow 9:00", "Fr 15 Uhr", "am 24.12."). Anything else – two phrases, words left over – is undefined.
  */
 export function parseWhen(value: unknown, now: number, zone?: string): number | undefined {
+  const at = readWhen(value, now, zone);
+  return at !== undefined && withinCalendar(at) ? at : undefined; // a time beyond the calendar is no time
+}
+
+function readWhen(value: unknown, now: number, zone?: string): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value !== 'string' || !value.trim()) return undefined;
   const text = value.trim();
