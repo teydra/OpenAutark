@@ -185,7 +185,7 @@ export function CallSheet(props: CallSheetProps) {
       )}
       <div class="call-sheet-lines">
         <AudioPicker />
-        <EngineLine engines={offers} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick} />
+        <EngineLine engines={offers} chosen={engine} onPick={pickEngine} />
         {engines.note && <p class="call-sheet-note muted" role="status">{engines.note}</p>}
       </div>
       <button type="button" class="button primary call-main" disabled={busy || (!whole && !members.length && !picked.length)} aria-busy={busy} data-scope={picked.length ? 'pick' : whole ? 'system' : 'chat'} onClick={start}>

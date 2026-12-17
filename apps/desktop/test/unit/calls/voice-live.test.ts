@@ -130,7 +130,7 @@ test('redactSecrets removes the secrets, any bearer and any JWT', () => {
 // ------------------------------------------------------------------ the engine order and the cost lock
 
 const account = (id: string, extra: Partial<Account>): Account => ({ id, provider: 'codex', label: id, auth: 'cli', state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0, ...extra }) as Account;
-const plan = account('acc_plan', { provider: 'codex', home: 'h', planVoice: true });
+const plan = account('acc_plan', { provider: 'codex', home: 'h' });
 const key = account('acc_key', { provider: 'openai', auth: 'api_key' });
 const choice = (extra: Partial<ChoiceInput>): EngineCandidate[] => engineCandidates({ accounts: [plan, key], realtime: 'auto', mayBill: () => true, liveOn: () => 0, ...extra });
 const ids = (candidates: EngineCandidate[]) => candidates.filter((candidate) => candidate.offer.available).map((candidate) => candidate.offer.id);
@@ -138,9 +138,9 @@ const ids = (candidates: EngineCandidate[]) => candidates.filter((candidate) => 
 test('Auto: codex-live on a plan account first, then the paid engines while the cost lock lets them bill, none after', () => {
   assert.deepEqual(ids(choice({})), ['codex-live', 'gpt-live']);
   assert.equal(autoEngine(choice({})), 'codex-live');
-  const off = choice({ accounts: [{ ...plan, planVoice: undefined }, key] });
+  const off = choice({ accounts: [key] });
   assert.equal(off[0].offer.available, false);
-  assert.match(off[0].offer.why!, /Live voice with my ChatGPT plan/);
+  assert.equal(off[0].offer.why, 'needs a ChatGPT plan login in Settings › Models');
   assert.equal(off[0].offer.unofficial, true);
   const locked = choice({ mayBill: () => false });
   assert.deepEqual(ids(locked), ['codex-live'], 'the cost lock keeps gpt-live out');
@@ -166,7 +166,7 @@ test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan t
   assert.equal(limited[0].offer.why, 'limit until 10 Dec 08:38');
   assert.equal(autoEngine(limited), 'gpt-live');
   assert.equal(choice({ held, pick: 'codex-live' })[0].offer.id, 'codex-live', 'a pick that can\'t run is no pick – Auto\'s order stays');
-  const second = account('acc_plan2', { provider: 'codex', home: 'h2', planVoice: true, priority: 2 });
+  const second = account('acc_plan2', { provider: 'codex', home: 'h2', priority: 2 });
   const both = choice({ accounts: [plan, second, key], held });
   assert.equal(both[0].offer.available, true);
   assert.equal(both[0].account?.id, 'acc_plan2');

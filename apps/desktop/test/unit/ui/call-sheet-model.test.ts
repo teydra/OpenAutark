@@ -76,12 +76,12 @@ test('a linked PC on an older Autark: today\'s one voice', () => {
   assert.deepEqual(todayEngines(undefined), []);
 });
 
-test('the sheet leaves ChatGPT Live out until a Codex account has the switch on (review U-3)', () => {
-  const off = FAKE_ENGINES.map((offer) => (offer.id === 'codex-live' ? { ...offer, available: false, why: 'turn on the switch' } : offer));
-  const ids = (accounts: { provider: string; planVoice?: boolean }[], list = off) => sheetEngines(list, accounts).map((offer) => offer.id);
+test('the sheet leaves ChatGPT Live out until there is a ChatGPT plan login (review U-3)', () => {
+  const off = FAKE_ENGINES.map((offer) => (offer.id === 'codex-live' ? { ...offer, available: false, why: 'signed out' } : offer));
+  const ids = (accounts: { provider: string }[], list = off) => sheetEngines(list, accounts).map((offer) => offer.id);
   assert.ok(!ids([]).includes('codex-live'));
-  assert.ok(!ids([{ provider: 'codex' }, { provider: 'openai', planVoice: true }]).includes('codex-live'));
-  assert.ok(ids([{ provider: 'codex', planVoice: true }]).includes('codex-live'), 'switched on but not able to run now: listed with why');
+  assert.ok(!ids([{ provider: 'openai' }]).includes('codex-live'));
+  assert.ok(ids([{ provider: 'codex' }]).includes('codex-live'), 'a plan login that cannot run now: listed with why');
   assert.ok(ids([], [...FAKE_ENGINES]).includes('codex-live'), 'the runtime says it can run: listed');
   assert.equal(ids([]).length, off.length - 1, 'every other voice stays');
 });

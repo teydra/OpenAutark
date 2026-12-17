@@ -10,24 +10,39 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { liveHubOf } from '../live/live-wiring.ts';
 import type { CallParts } from '../wiring.ts';
 import { wsConnect } from '../wiring.ts';
+import { stickyVoiceEngine } from '../../../shared/model/voice-choice.ts';
 import { TRANSPORT } from './engine-choice.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import { VoiceCalls } from './voice-calls.ts';
 
 const voices = new WeakMap<object, VoiceCalls>();
+const unwatch = new WeakMap<object, () => void>();
 
 const realFetch: LiveFetch = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<LiveFetch>;
+
+/** The voice choice's default (voice-choice.ts): now and on every account change, written only when it differs. */
+export function keepVoiceChoice(s: Pick<RuntimeServices, 'settings' | 'accounts'>): void {
+  try {
+    const engine = s.settings.get().voice?.engine;
+    const next = stickyVoiceEngine(engine, s.accounts.list());
+    if (next && next !== engine) s.settings.update({ voice: { engine: next } });
+  } catch { /* settings or accounts not ready – the next account change tries again */ }
+}
 
 /** Starts the voice engines for this runtime. */
 export function wireVoice(services: object, calls: CallParts, options: { fetch?: LiveFetch } = {}): void {
   const s = services as RuntimeServices;
   voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch: options.fetch ?? realFetch, connect: wsConnect, hub: () => liveHubOf(services) }));
+  keepVoiceChoice(s);
+  unwatch.set(services, s.bus.on('account.upserted', () => keepVoiceChoice(s)));
 }
 
 /** Shutdown of the voice sessions. */
 export function stopVoice(services: object): void {
   voices.get(services)?.stop();
   voices.delete(services);
+  unwatch.get(services)?.();
+  unwatch.delete(services);
 }
 
 /** The runtime's voice calls, or undefined (tests, headless setups). */
