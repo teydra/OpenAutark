@@ -16,7 +16,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
-import { mayHave, reached, shapeOut, withdrawn, type Self } from './access.ts';
+import { mayHave, reached, shapeOut, outgoing, type Self } from './access.ts';
 import { applyLines, errorText, hashState } from './apply.ts';
 import { Feed, hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
@@ -229,6 +229,7 @@ export class DeviceSync {
     let chars = 0;
     const add = async (kind: string, key: string, line = this.feed.get(kind, key)): Promise<void> => {
       if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
+      if (kind === 'area' && !mayHave(this.s, { k: kind, id: key, s: null }, self, peer)) return;
       added.add(`${kind}/${key}`);
       let wire: Wire | undefined;
       try {
@@ -239,7 +240,7 @@ export class DeviceSync {
         return;
       }
       if (!wire) return;
-      wire = withdrawn(wire, self, peer);
+      wire = outgoing(this.s, wire, self, peer);
       if (!mayHave(this.s, wire, self, peer)) return;
       for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey);
       const shaped = shapeOut(this.s, wire, self, peer);
@@ -266,6 +267,7 @@ export class DeviceSync {
 
   /** This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined). */
   private epochFor(self: Self, peer: Peer): string {
+    if (self.user.role === 'member' && peer.user.role === 'ceo') return this.feed.epoch() + '.areas';
     if (peer.user.role === 'ceo' || peer.user.n === self.user.n) return this.feed.epoch();
     const chats = this.s.db.all<{ id: string }>('SELECT conversation_id AS id FROM members WHERE member_id = ? AND left_at IS NULL ORDER BY 1', [peer.user.ref]);
     return `${this.feed.epoch()}.${hashOf(chats.map((chat) => chat.id)).slice(0, 12)}`;

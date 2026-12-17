@@ -8,6 +8,7 @@
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Numbers } from '../../../numbers/types.ts';
 import { modelRequestKind } from '../../../context/model-request.ts';
+import { areaKind } from './area.ts';
 import { browserKind } from './browser.ts';
 import { calendarWriterKind } from './calendar-writer.ts';
 import { filesKind, type FileOptions } from './files.ts';
@@ -29,7 +30,7 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
   const sealing = typeof s.host?.decrypt === 'function';
   return [
     ...numberKinds(s, numbers),
-    ...rowKinds(s),
+    ...rowKinds(s), areaKind(s),
     ...(has('secrets') ? [secretKind(s)] : []),
     ...(has('settings') ? [settingsKind(s)] : []),
     ...(has('paths') ? [tabsKind(s)] : []),

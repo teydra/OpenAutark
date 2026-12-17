@@ -19,6 +19,7 @@ import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirM
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
+import { areaIn, areaKey, areaOut, personal } from './kinds/area.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -58,19 +59,21 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
   return undefined;
 }
 
-/** A plan its user does not share with others (`this_pc_only`): for a member's device it is a removal, so a copy shared before goes. */
-export function withdrawn(wire: Wire, self: Self, to: Peer): Wire {
-  return wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to) && !ceo(to.user) ? { ...wire, s: null } : wire;
+/** Before access and dependencies: withdraw a formerly shared plan, or wrap private work for relay. */
+export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire {
+  return wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to) && !ceo(to.user) ? { ...wire, s: null } : areaOut(s, wire, self, to);
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
+  if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
   if (!table) return false;
   if (same(self, to)) return true; // a person's own devices hold the same
+  if (ceo(self.user) && wire.s && personal(wire.k, wire.s)) return false;
   if (ceo(to.user)) return ceo(self.user) || (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
   return wire.s === null || table.employee(wire.s, to.user.ref, s.db);
@@ -111,6 +114,10 @@ export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; perso
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
+  if (wire.k === 'area') {
+    const row = areaIn(s, wire, self, from);
+    return row && { wire: row, moves, scoped: false };
+  }
   const other = beside(s, wire, self, from);
   if (other !== undefined) return other ? { wire, moves, scoped: false } : undefined;
   const table = TABLE.get(wire.k);
