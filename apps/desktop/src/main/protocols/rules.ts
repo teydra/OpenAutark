@@ -5,6 +5,7 @@
 
 import path from 'node:path';
 import { blobParts } from '../../shared/files/serving.ts';
+import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { TURN_ROUTE, turnFile } from '../../shared/model/local-speech-models.ts';
 
 /** CSP of the app shell (desktop window). Generative UI never relaxes it; it lives in wf-sandbox frames. */
@@ -17,7 +18,7 @@ export const APP_CSP = [
   // The window sends its own feedback straight to the team's mailbox (ui/feedback/direct.ts) – the phone page's CSP
   // (runtime/http/static.ts) allowed it since 18.11., this one did not: from 0.3.20 to 0.3.57 no window report ever left
   // the window (14.12.2026, held in its IndexedDB with "Failed to fetch").
-  "connect-src 'self' https://firestore.googleapis.com",
+  `connect-src 'self' https://firestore.googleapis.com ${DEFAULT_RELAY}`,
   'frame-src wf-sandbox: wf-file:', // issue #1: a stored PDF shows in the Media tab in Chromium's own viewer (its FILE_CSP sandbox keeps any other blob inert)
   "object-src 'none'",
   "base-uri 'none'",

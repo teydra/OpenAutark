@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src wss://telecoding-relay.onrender.com/autark; media-src blob:; base-uri 'none'; form-action 'none'">
+  <title>Guest meeting · Autark</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;display:grid;min-height:100dvh;place-items:center;background:#101215;color:#f5f6fa;font:16px/1.5 system-ui,sans-serif}
+    main{width:min(94vw,36rem);background:#1f2329;border-radius:22px;padding:clamp(16px,5vw,36px)}h1{font-size:1.55rem;margin:.5rem 0}
+    p,small{color:#c4cbd3}form,.row{display:flex;gap:8px;flex-wrap:wrap}input,button{padding:12px;border-radius:12px;border:0;font:inherit}
+    input{flex:1;min-width:0;background:#101215;color:inherit}button{background:#96ecc1;color:#101215;cursor:pointer;font-weight:600}
+    button:disabled{opacity:.6}#leave{margin-left:auto;background:#ffe0de}#log{max-height:42dvh;overflow:auto;overflow-wrap:anywhere}
+    #log p{margin:8px 0;color:inherit}#message{margin:16px 0}strong{color:#96ecc1}[hidden]{display:none}
+  </style>
+</head>
+<body>
+  <main>
+    <strong>Autark</strong> · Encrypted meeting
+    <h1>Guest chat</h1>
+    <p id="status" role="status">Join the host and other guests. No company account needed.</p>
+    <form id="join">
+      <input id="name" aria-label="Your name" placeholder="Your name" autocomplete="given-name" required maxlength="40">
+      <button>Join</button>
+    </form>
+    <section hidden id="room">
+      <div id="log" role="log"></div>
+      <form id="message">
+        <input id="text" aria-label="Message" placeholder="Message everyone…" required maxlength="1000" autocomplete="off">
+        <button>Send</button>
+      </form>
+      <div class="row"><button id="voice">Talk to host</button><button id="leave">Leave</button></div>
+      <p><small>Audio works when you and the host both turn it on. This direct connection shares your IP addresses with each other.</small></p>
+    </section>
+  </main>
+  <script type="module" src="./guest.js"></script>
+</body>
+</html>

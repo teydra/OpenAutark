@@ -44,6 +44,7 @@ import { meetingScene, roomLine, shareKey, trackShares, type Picture } from './m
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
+import { GuestLink } from './GuestLink.tsx';
 import { Grid, ScreenTile, TileView } from './MeetingTiles.tsx';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
@@ -121,6 +122,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       />
       <div class="meeting-body">
         <section class="meeting-stage" aria-label={`Meeting in ${name}`}>
+          {chat?.settings.room && <GuestLink key={conversationId} joined={joined} />}
           {(agents || miss || (joined && state)) && (
             <div class="meeting-top">
               <p class="meeting-notice" role={miss ? 'status' : undefined}>
