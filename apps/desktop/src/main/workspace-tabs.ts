@@ -28,11 +28,14 @@ const isWeb = (entry: SideEntry) => entry.panel === undefined;
 /** A website of this PC or of another (a 'remote' panel): the window only orders it; a close or the file takes it away. */
 const isPage = (entry: SideEntry) => entry.panel === undefined || entry.panel === 'remote';
 
+/** A space's selection: only an entry of its list is shown – a closed or removed one leaves no selection behind. */
+const shownIn = (space: { shown?: unknown; tabs: SideEntry[] }) => (typeof space.shown === 'string' && space.tabs.some((tab) => tab.id === space.shown) ? { shown: space.shown } : {});
+
 /** `spaces` without the websites (this PC's or another's) `out` names; a space left empty goes. */
 function withoutPages(spaces: SideSpaces, out: (id: string) => boolean): SideSpaces {
   for (const [key, space] of Object.entries(spaces)) {
     space.tabs = space.tabs.filter((tab) => !isPage(tab) || !out(tab.id));
-    if (!space.tabs.length) delete spaces[key];
+    if (!space.tabs.length) delete spaces[key]; else spaces[key] = { ...shownIn(space), tabs: space.tabs };
   }
   return spaces;
 }
@@ -66,7 +69,7 @@ export function readSpaces(text: string | undefined): SideSpaces | undefined {
       if (isWeb(entry)) { if (tabs.filter(isWeb).length >= MAX_TABS) break; seen.add(entry.id); }
       tabs.push(entry);
     }
-    if (tabs.length) out[key] = { ...(typeof space.shown === 'string' ? { shown: space.shown } : {}), tabs };
+    if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
   }
   return out;
 }
@@ -116,6 +119,7 @@ export class PersonalTabs {
   private readonly asked = new Map<string, string>();
   /** Ids closed here, oldest first (web-<uuid> and remote:<pc>:web-<uuid> are never reused): no file or layout brings one back. */
   private readonly gone = new Set<string>();
+  private left = new Map<string, string>(); // the tabs the last reload took away: id → the space they left
   private lastSaved = '';
   /** The file's text as last read or written here: anything else on disk is an outside edit. */
   private seen: string | undefined;
@@ -131,14 +135,10 @@ export class PersonalTabs {
     this.spaces = moving ?? readSpaces(text) ?? {};
     for (const tab of this.webs()) { this.restored.set(tab.id, tab.url!); this.known.set(tab.id, tab.url!); }
     this.lastSaved = this.serialize(this.spaces);
-    if (moving && this.file) {
-      try { this.files.write(this.file, this.lastSaved); this.seen = this.lastSaved; this.files.remove?.(options.oldFile!); } catch { /* read-only: the old file is read again next time */ }
-    }
+    if (moving && this.file) try { this.files.write(this.file, this.lastSaved); this.seen = this.lastSaved; this.files.remove?.(options.oldFile!); } catch { /* read-only: the old file is read again next time */ }
   }
 
-  private webs(): SideEntry[] {
-    return Object.values(this.spaces).flatMap((space) => space.tabs.filter(isWeb));
-  }
+  private webs(): SideEntry[] { return Object.values(this.spaces).flatMap((space) => space.tabs.filter(isWeb)); }
 
   /** The address of a tab that was saved but is not loaded yet. */
   restoredUrl(id: string): string | undefined {
@@ -150,10 +150,10 @@ export class PersonalTabs {
     return this.webs().map((tab) => tab.id);
   }
 
-  /** The space a website tab lives in. */
+  /** The space a website tab lives in; one the file took away answers with the space it left until closed() (its close is filed there). */
   spaceOf(id: string): string {
     for (const [key, space] of Object.entries(this.spaces)) if (space.tabs.some((tab) => tab.id === id && isWeb(tab))) return key;
-    return GLOBAL_SPACE;
+    return this.left.get(id) ?? GLOBAL_SPACE;
   }
 
   /** The agent that opened a website tab. */
@@ -182,9 +182,8 @@ export class PersonalTabs {
   /** A tab was closed (live or not; this PC's website or another PC's): it leaves every space and never comes back. */
   closed(id: string): void {
     this.restored.delete(id);
-    this.known.delete(id); this.asked.delete(id);
-    this.gone.delete(id);
-    this.gone.add(id);
+    this.known.delete(id); this.asked.delete(id); this.left.delete(id);
+    this.gone.delete(id); this.gone.add(id);
     if (this.gone.size > GONE_MAX) this.gone.delete(this.gone.values().next().value!);
     withoutPages(this.spaces, (tab) => tab === id);
   }
@@ -216,10 +215,10 @@ export class PersonalTabs {
         const panel = typeof item?.panel === 'string' ? readEntry(item) : undefined;
         if (panel && !tabs.some((tab) => tab.id === panel.id)) tabs.push(panel);
       }
-      out[key] = { ...(typeof space.shown === 'string' ? { shown: space.shown } : {}), tabs };
+      out[key] = { shown: space.shown, tabs };
     }
     for (const [id, { key, tab }] of pages) if (!placed.has(id)) (out[key] ??= { tabs: [] }).tabs.push(tab);
-    for (const [key, space] of Object.entries(out)) if (!space.tabs.length) delete out[key];
+    for (const [key, space] of Object.entries(out)) if (!space.tabs.length) delete out[key]; else out[key] = { ...shownIn(space), tabs: space.tabs };
     this.spaces = out;
   }
 
@@ -262,6 +261,7 @@ export class PersonalTabs {
     const shared = new Map(Object.values(readSpaces(this.lastSaved) ?? {}).flatMap((space) => space.tabs.filter(isWeb).map((tab) => [tab.id, tab.url] as const))); // the last version both sides saw
     const mine = Object.entries(this.spaces).flatMap(([key, space]) => space.tabs.filter((tab) => isWeb(tab) && !shared.has(tab.id)).map((tab) => ({ key, tab }))); // opened here since: the writer never saw them
     const navigate: TabsReload['navigate'] = [];
+    const was = new Map([...before].map((id) => [id, this.spaceOf(id)] as const)); // where each tab is now, before the file's layout replaces the spaces
     this.spaces = withoutPages(next, (id) => this.gone.has(id)); // a stale copy still listing a tab closed here: it stays closed (the next save writes the file without it)
     for (const tab of this.webs()) {
       const url = tab.url!;
@@ -272,6 +272,7 @@ export class PersonalTabs {
     }
     for (const { key, tab } of mine) if (before.delete(tab.id)) ((this.spaces[key] ??= { tabs: [] }).tabs).push(tab);
     const closed = [...before];
+    this.left = new Map(closed.map((id) => [id, was.get(id)!] as const));
     for (const id of closed) { this.restored.delete(id); this.known.delete(id); }
     this.lastSaved = text;
     this.seen = text;
@@ -287,7 +288,7 @@ export class PersonalTabs {
         const url = this.asked.get(tab.id) ?? savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
         if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by } : {}) });
       }
-      if (tabs.length) out[key] = { ...(space.shown ? { shown: space.shown } : {}), tabs };
+      if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
     }
     return out;
   }
