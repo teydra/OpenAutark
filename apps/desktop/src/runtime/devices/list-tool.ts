@@ -1,27 +1,10 @@
-// The devices.list tool for agents: this PC and the linked PCs their computer, browser and phone
-// tools can run on – name, id, online state, capabilities (adbPhones as that PC announced them)
-// and, for an employee's PC, the person it belongs to – plus the agent's home device and, where
-// connecting is wired, the company's ID and my own ID (Eine-ID 22.11.2026) and the meeting server's state. KI-Runde 17.11.2026 (an agent read the list
-// without phones as "no phone"): the linked phones too (phone/linked.ts) – each with the PC it hangs off, an app phone
-// attached here with its phone use; phone.* works on them.
-// B-080 (live 06./08.11.2026: "online" a minute before every call failed, "connecting" while calls worked): before it
-// answers, every linked PC gets one ping, all at once, so `online` means that PC answered just now. A PC without a live
-// link is dialed first, as any call does: directly (about 10 s at most), then through the meeting server (about 10 s
-// more). The ping itself waits at most the mesh's own probe time (PROBE_MS, 5 s) – a link that still looks open but
-// is dead counts as offline then, instead of holding the answer until the keepalive cuts it.
-// Chat sweep 16.11.2026 (owner 06.11.: put the work on the idle notebook): each online PC of mine says its load – free
-// memory and turns at work, this PC's own and the one its ping answered (load.ts) – so an idle one shows.
-// Umzug 21.11.2026 (PCSEC): each PC keeps its own security; per PC its mode (`security`) – this PC's from its settings,
-// an online PC's from its ping (none from older PCs).
-// Fest round 22.11.2026 (G): each PC and phone with how good its connection is now (`link`: round trip, `slow`, a PC's
-// clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink). identity-sync P2 (30.11.2026): a PC
-// below the version floor is not pinged and says so with its version (`outdated`, devices/floor.ts) – it links only for its update.
-// identity-sync P4 (30.11.2026): each device by its number (`n`, the one the legend and the tools' `device` take), never by its
-// link id; an app phone by its number too, an ADB phone by its serial; each linked device with its user's number.
-// identity-sync P9 (30.11.2026): a device whose switch "Agents may work on this device" is off says so (`agentsOff`), and
-// each PC names its agents as the legend does ("2 Lukas"): `agents` run there now (it holds their lease – the device an
-// agent's row names, agent-homes.ts), `homeFor` are at home there (their files and sign-ins are kept there; an agent moves
-// only when moved).
+// The devices.list tool for agents: this PC and the linked PCs and phones their computer, browser and phone tools can run
+// on – each by its number (`n`, as the legend and the tools' `device` take it; an ADB phone by its serial), name, online
+// state, capabilities, connection quality (`link`, link-quality.ts), load (load.ts), security mode, the person it belongs
+// to, `agentsOff` when agents may not work there, and its agents (`agents` run there now, `homeFor` are at home there).
+// Plus the agent's home device, the company's ID, my own ID and the meeting server's state.
+// Before it answers, every linked PC gets one ping at once (dialed first when it has no live link; the ping waits at most
+// PROBE_MS), so `online` means it answered just now. A PC below the version floor is not pinged and says `outdated`.
 // Owns: devices.list. Never: stores anything.
 
 import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';

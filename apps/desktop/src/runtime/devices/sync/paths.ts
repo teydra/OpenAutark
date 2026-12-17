@@ -1,27 +1,17 @@
-// A file, folder or media tab that came from another of the CEO's PCs reads and writes there (B-076, mesh method
-// 'files.path', the way computer.preview asks a linked PC): files.readPath / writePath / listPath and the media tab's
-// files.uploadPath name that PC in `device`, and this PC asks it – when its link is down at once "<name> is offline",
-// so the tab says so calmly and its next look tries again. The other PC answers with its own file-tab rules
-// (rpc/handlers/files-path.ts PATH_OPS – a stamp conflict stays a conflict). A media file it stores ('store') comes back
-// with its `files` row, which this PC takes like a synced unit (apply.ts); the bytes follow when first shown (blobs.ts
-// needBlob pulls them from there). One mesh frame holds at most 8 MiB (channel.ts) and a larger one closes the whole
-// link, so a save that cannot fit stays here with a clear answer, and a read whose text would not fit answers 'large'.
-// B-081: a missing path's `near` (its similar paths, found there) comes back as it is; 'root' answers that PC's <data>,
-// workspace and map – system.root with `device`, the new-tab page's Files cell of that PC.
-// Sicher-Runde 19.11.2026 (REVIEW-2 3): the request names who asks (`by`: the person, an agent with its id and name, or
-// neither – a script); this PC gates it with its own settings like a forwarded tool call (security/tool-gate.ts
-// gateForwarded): an agent's read/list/store passes `read`, its write `write`, for that path – it may wait for the person's
-// answer –, a call naming neither passes only what is open, the person's passes as it is.
-// 20.11.2026: a network path (`\\host\share\…`) asked by an agent or a script is refused here until the person confirmed
-// that host on this PC (files/net-hosts.ts); the person's own request was asked on the PC it came from.
-// 17.12.2026: before that, every request but the person's is refused while agents are off on this PC (comm-only.ts
-// refuseAgentsOff – with tools.call and files.put the ways an agent on another PC reaches this PC).
-// 21.11.2026 (pane between people, shared/model/pane.ts): an employee's PC or the company's PC (for its CEO, or `for` the
-// colleague whose call it passes on, pane/relay.ts) gets a path only when it lies in a path shared with that person
-// (pane/shares.ts reach, key 'path:<abs>'; resolved here first, never 'root'); the CEO's own PCs as before. A PC that is
-// no link here is asked through the company's PC (callPc). Such a caller's claim to speak for the person (`by.person`)
-// counts only from the CEO's own PCs, a link inside a shared folder is checked where it really leads, and a missing
-// path's `near` (names around it, outside the share) stays here.
+// A file, folder or media tab from another of the CEO's PCs reads and writes there (mesh method 'files.path'):
+// files.readPath / writePath / listPath / uploadPath name that PC in `device`, and this PC asks it – a PC whose link is
+// down answers "<name> is offline" at once. The other PC answers with its own file-tab rules (rpc/handlers/files-path.ts
+// PATH_OPS). A stored media file comes back with its `files` row, taken like a synced unit (apply.ts); its bytes follow
+// when first shown (blobs.ts needBlob). One mesh frame holds at most 8 MiB (channel.ts), so a save that cannot fit stays
+// here with a clear answer and a read that would not fit answers 'large'. 'root' answers that PC's <data>, workspace
+// and map; a missing path's `near` comes back as it is.
+// The request names who asks (`by`); this PC gates it like a forwarded tool call (security/tool-gate.ts gateForwarded):
+// an agent's read/list/store passes `read`, its write `write`; a call naming neither passes only what is open; the
+// person's passes as it is. Every request but the person's is refused while agents are off here (comm-only.ts), and a
+// network path (`\\host\share\…`) from an agent or a script until the person confirmed that host here (files/net-hosts.ts).
+// An employee's PC or the company's PC (pane/relay.ts) gets a path only inside a path shared with that person
+// (pane/shares.ts, key 'path:<abs>'; never 'root'); a link inside a share is checked where it leads, `near` stays here,
+// and `by.person` counts only from the CEO's own PCs. A PC that is no link here is asked through the company's PC (callPc).
 // Owns: this forwarding and the peer method. Never: answers an unshared path to a PC that is no 'ceo' link, passes a
 // request on to a third PC, or logs a path or a file's content.
 

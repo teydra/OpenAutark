@@ -1,27 +1,14 @@
-// A phone app (apps/android, apps/ios) reaches this PC the way a linked PC does: through the meeting server, by
-// its key, with no VPN and no address of its own. It pairs with the one pairing flow (runtime/remote, a Company ID or My
-// ID, the same code on both screens, Accept on a device of the company). From then on every PC of the company pins its
-// key at the server, the phone opens a tunnel to one that is online and the usual pinned-key handshake runs over it.
-// identity-sync P8 (30.11.2026): the channel then carries the one frame set of every link (shared/link/frames.ts) – the
-// phone's calls, their answers, the live frames of the topics it holds, this PC's calls to it (phone use, the sync) and
-// the beat – through the phones island (devices/phones: one RPC connection per phone with the scope its row gives, no
-// token). No HTTP over streams any more, no stream windows, no second socket for phone use.
-// F29 stage 1: the Android app reaches this PC directly whenever one of its addresses answers – its own socket to the
-// peer listener's /peer/phone (http/peer.ts) – with the same handshake and frames; the tunnel stays the fallback. Only
-// the key of an accepted phone (relayPhone, P5: or one its signed row admits) whose row gives it a scope here (phones
-// `may` – 02.12.2026: a phone of a revoked person too) gets a channel; any other key is refused in the handshake (4003),
-// never closed after it. A removed phone's channels end after the drain (prune); the key is checked again
-// when the auth arrives, so a phone removed between its hello and its auth gets no channel. A phone app below
-// FRAMES_PROTOCOL hears why first ({t:'floor', need, app} – an app from 0.3.29 on says "This app is older than <PC> –
-// update it"), then its channel ends. 15.12.2026: the stream protocol of Android 0.3.27 and older is gone (its update-hint
-// server legacy-phone.ts with it): such an app hears the same floor frame and shows "not reachable" until it is updated.
-// The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and – a phone over
-// its daily share of the meeting server's tunnel budget – one STATUS.md line.
-// 02.12.2026 (identity-sync §6 answer 4): a phone has two ways only – direct or the tunnel; the WebRTC way on phones is
-// gone (WebRTC stays PC ↔ PC, pc-rtc.ts). A phone app from before that may still say an rtc hello: nothing answers it, and
-// its tunnel serves as before.
-// identity-sync P5: {t:'enrol'} – a phone paired before asks for its company certificate and rows; the answer is
-// {t:'enrolled', …} or {t:'enrolled', error}.
+// A phone app (apps/android, apps/ios) reaches this PC like a linked PC: by its key, with no VPN – directly on the peer
+// listener's /peer/phone (http/peer.ts) whenever one of this PC's addresses answers, else through a tunnel at the
+// meeting server. It pairs with the one pairing flow (runtime/remote). Over either way the usual pinned-key handshake
+// runs, then the channel carries the one frame set of every link (shared/link/frames.ts) through the phones island
+// (devices/phones: one RPC connection per phone with the scope its row gives, no token). Phones have no WebRTC.
+// Only the key of an accepted phone (or one its signed row admits) whose row gives it a scope here gets a channel; any
+// other key is refused in the handshake (4003). The key is checked again at auth; a removed phone's channels end after
+// the drain (prune). A phone app below FRAMES_PROTOCOL hears {t:'floor', need, app} first, then its channel ends.
+// {t:'enrol'}: a phone paired before asks for its company certificate and rows ({t:'enrolled', …} or with error).
+// The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and one
+// STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
 // token, a PC's sync, or serves anything but frames.
 

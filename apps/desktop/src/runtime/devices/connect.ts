@@ -1,27 +1,13 @@
 // The devices part of the composition (called once by compose/network.ts): phone access and web push (pwa/*), the
-// company island (runtime/company: the company key, certificates, trust by the devices list, removals – company/compose.ts),
-// pairing devices to the company (remote/*: one field "Enter a code" – a Company ID or My ID –, this network first, then
-// the meeting server; the same 4-digit code on both screens; Accept names the device and its person), the meeting server
-// (rendezvous/service.ts, protocol 2: presence by company), the peer listener other PCs dial (http/peer-server.ts, with
-// the router's port mapping – http/portmap.ts), the read-clear of phone notices (pwa/read-clear.ts), and the device tools
-// with their peer handlers (computer, browser, phone, devices.connect).
-// B-080: the agent's own browser also reads one page for web.fetch when a site turns the direct fetch away as a bot
-// (services.browserRead, browser/read-page.ts).
-// Phones pair like PCs (the one flow, device kind 'phone'); phone.* tools drive ADB phones and the Android app's phone use
-// (phone/drivers.ts, phone/app-driver.ts) alike; services.phones tells the rest of the runtime whether an app phone is
-// attached and its phone use on (contracts/phones.ts). A phone unknown here that shows its signed row is taken (P5), and a
-// phone paired before re-enrols at its first link ({t:'enrol'} on its channel: remote/accept.ts grantFor).
-// B-084: host 'online' nudges the meeting server too; a request's notice opens Settings › Devices (connect-signals.ts).
-// identity-sync P1 (30.11.2026): a change of this PC's addresses does more (net-change.ts) – sockets on a vanished address end.
-// F29 stage 1: the phone bridge also takes the phone app's direct socket on the peer listener (/peer/phone), which stays
-// open while a phone app is linked; a phone has no other way than that socket or its tunnel (02.12.2026: no WebRTC on phones).
-// identity-sync P8: every phone channel serves the one frame set through the phones island (devices/phones: one RPC
-// connection per phone with the scope its row gives, no token; devices.call reaches a linked phone, mesh.setPhones).
-// Owner's addendum 22.11.2026: a company exists once its first run is done (settings.onboarding.step 'done') – before,
-// this PC is not findable and shows no codes; its own request still runs, and once that is accepted the first run is done
-// (finishFirstRun). Review 22.11.2026 (L6): once done, a kv mark keeps it a company.
-// Settings read here (all in settings.json, changed by the AI – skill app-settings): devices.peer,
-// devices.peerPort, devices.findable, devices.relay (the meeting server), devices.rtc and devices.stun, pwa.bind.
+// company island (runtime/company: key, certificates, trust by the devices list, removals), pairing devices and phones
+// to the company (remote/*: one "Enter a code" field, this network first, then the meeting server; the same 4-digit
+// code on both screens), the meeting server (rendezvous/service.ts), the peer listener other PCs and phone apps dial
+// (http/peer-server.ts with portmap.ts; /peer/phone), the phones island (devices/phones: one RPC connection per phone
+// with the scope its row gives), the device tools with their peer handlers, and the browser's page read for web.fetch.
+// A company exists once its first run is done (settings.onboarding.step 'done', then kept by a kv mark); before, this
+// PC is not findable and shows no codes, and its own accepted request finishes the first run.
+// Settings read here (settings.json): devices.peer, devices.peerPort, devices.findable, devices.relay, devices.rtc,
+// devices.stun, pwa.bind.
 // Owns: this wiring. Never: business logic.
 import type { RuntimeServices } from '../contracts.ts';
 import { explicitCompanyName } from '../../shared/model/companies.ts';
