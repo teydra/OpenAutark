@@ -1,0 +1,89 @@
+// The bubble's Auto call (CEO 15.12.2026, chat #83; runtime/calls/auto-target.ts): the spoken words pick the chat – an
+// agent's 1:1 by name, a group by what it does, a running meeting – and are posted there as the person's quiet line.
+// Owns: these assertions only. Never: a real model (the decision hub is a fake), a call or a phone.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { autoCall, callTargets, namedTarget } from '../../../src/runtime/calls/auto-target.ts';
+
+const chat = (id: string, title: string, agents: string[], extra: Partial<ConversationSummary> = {}) => ({
+  id, title, displayTitle: title, unread: 0, openTasks: 0,
+  members: [{ memberId: 'human', kind: 'human' }, ...agents.map((memberId) => ({ memberId, kind: 'agent' }))],
+  ...extra,
+}) as unknown as ConversationSummary;
+
+const chats = [
+  chat('c-paula', 'Paula', ['paula']),
+  chat('c-dev', 'Programmers', ['otto', 'mia', 'lena']),
+  chat('c-standup', 'Daily standup', ['paula', 'otto']),
+  chat('c-old', 'Old', ['mia'], { archivedAt: 1 } as Partial<ConversationSummary>),
+  chat('c-task', 'Task room', ['mia'], { task: true }),
+  chat('c-empty', 'Just me', []),
+];
+
+function services(choose?: (options: string[], context: string) => string | undefined) {
+  const sent: { conversationId: string; body: string; silent?: boolean; authorKind?: string }[] = [];
+  const asked: string[][] = [];
+  const s = {
+    chats: { send: (input: { conversationId: string; body: string; silent?: boolean; authorKind?: string }) => { sent.push(input); return {}; } },
+    decisions: {
+      available: () => choose !== undefined,
+      decide: async (request: { options: string[]; context: string }) => {
+        asked.push(request.options);
+        const choice = choose!(request.options, request.context);
+        return { choice, reason: choice ? 'the matter fits' : undefined, none: !choice };
+      },
+    },
+  };
+  return { s: s as never, sent, asked };
+}
+
+test('the candidates are the callable chats: no archive, no task room, no chat without an agent; a running call is a meeting', () => {
+  const targets = callTargets(services().s, chats, new Set(['c-standup']));
+  assert.deepEqual(targets.map((target) => target.id), ['c-paula', 'c-dev', 'c-standup']);
+  assert.match(targets[0].label, /^1\. Paula \(1:1: /);
+  assert.match(targets[1].label, /^2\. Programmers \(group: /);
+  assert.match(targets[2].label, /^3\. Daily standup \(meeting running now: /);
+});
+
+test('agent words: "Call Paula" picks Paula\'s 1:1 by name, without asking a model, and the words go there quietly', async () => {
+  const { s, sent, asked } = services(() => { throw new Error('no model needed'); });
+  const pick = await autoCall(s, 'Call Paula, how far is the release?', chats, new Set());
+  assert.deepEqual(pick, { conversationId: 'c-paula', name: 'Paula', why: '"Paula" was said.' });
+  assert.equal(asked.length, 0);
+  assert.deepEqual(sent, [{ conversationId: 'c-paula', body: 'Call Paula, how far is the release?', authorId: 'human', authorKind: 'human', silent: true, meta: { via: 'phone' } }]);
+});
+
+test('group words: "I want to talk to the programmers" – in another wording or language the router picks the group', async () => {
+  const { s, sent, asked } = services((options) => options.find((option) => option.includes('Programmers')));
+  const pick = await autoCall(s, 'Ich möchte mit den Entwicklern reden', chats, new Set());
+  assert.equal(pick?.conversationId, 'c-dev');
+  assert.equal(pick?.why, 'the matter fits');
+  assert.equal(asked.length, 1);
+  assert.equal(sent[0].conversationId, 'c-dev');
+  assert.equal(sent[0].body, 'Ich möchte mit den Entwicklern reden');
+  assert.equal(sent[0].silent, true);
+});
+
+test('meeting words: "into this meeting" goes to the chat with the running call', async () => {
+  const { s, sent } = services((options, context) => context.includes('meeting') ? options.find((option) => option.includes('meeting running now')) : undefined);
+  const pick = await autoCall(s, 'Put me into this meeting', chats, new Set(['c-standup']));
+  assert.equal(pick?.conversationId, 'c-standup');
+  assert.equal(sent[0].conversationId, 'c-standup');
+});
+
+test('no pick – the router answers none, or no model is there – posts nothing and leaves the head chat to the phone', async () => {
+  const none = services(() => undefined);
+  assert.equal(await autoCall(none.s, 'hmm, where was I', chats, new Set()), undefined);
+  assert.equal(none.sent.length, 0);
+  const off = services();
+  assert.equal(await autoCall(off.s, 'talk to someone', chats, new Set()), undefined);
+  assert.equal(off.sent.length, 0);
+});
+
+test('a name two chats share is no sure pick', () => {
+  const targets = callTargets(services().s, [chat('a', 'Paula', ['paula']), chat('b', 'Paula', ['paula2'])], new Set());
+  assert.equal(namedTarget('call Paula', targets), undefined);
+  assert.equal(namedTarget('call Paulaner', callTargets(services().s, chats, new Set())), undefined, 'whole words only');
+});

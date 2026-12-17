@@ -418,6 +418,8 @@ declare module '../api/methods.ts' {
     'calls.floorTap': { params: { callId: string; op: 'grant' | 'dismiss'; agentId: string }; result: CallLiveState };
     /** P3. The person's "+ Add": agents in, people rung. */
     'calls.invite': { params: { callId: string; agents?: string[]; people?: string[]; devices?: 'auto' | string[]; alert?: RingAlert }; result: CallInviteResult };
+    /** CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there; null: none picked. */
+    'calls.auto': { params: { words: string }; result: { conversationId: string; name: string; why: string } | null };
     /** P3. The Calls page. */
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */

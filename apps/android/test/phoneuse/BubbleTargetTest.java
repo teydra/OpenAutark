@@ -163,6 +163,20 @@ public final class BubbleTargetTest {
         check(button.contains("if (next == Look.PANEL) refreshHead();"), "every way into the panel shows the recipient");
         check(button.contains("key.startsWith(\"target.\")) main.post(this::refreshHead)"), "a chat opened in the app updates the head at once");
 
+        // Auto call (CEO 15.12.2026, chat #83): the words already spoken pick whom Call rings (the PC's calls.auto) and go there.
+        check("call_auto.dev1".equals(BubbleTarget.autoKey("dev1")) && BubbleTarget.autoKey("") == null, "Auto is kept per paired company");
+        check(BubbleTarget.forgetKeys(java.util.List.of("target.dev1", "call_auto.dev1", "call_auto.dev2"), "dev1", null).equals(java.util.List.of("target.dev1", "call_auto.dev1")), "a Forget drops that company's Auto choice only");
+        check(BubbleTarget.asksAuto(true, " Call Paula ") && !BubbleTarget.asksAuto(true, "  ") && !BubbleTarget.asksAuto(true, null) && !BubbleTarget.asksAuto(false, "Call Paula"), "only Auto with words asks the PC whom");
+        String[] picked = BubbleTarget.autoPick(Map.of("conversationId", "c1", "name", " Programmers ", "why", "x"));
+        check(picked != null && "c1".equals(picked[0]) && "Programmers".equals(picked[1]), "the PC's pick is taken with its name");
+        check(BubbleTarget.autoPick(null) == null && BubbleTarget.autoPick(Map.of("name", "x")) == null && BubbleTarget.autoPick(Map.of("conversationId", "c1"))[1] == null, "no pick: the head's chat rings");
+        check("Call: say whom, or Paula".equals(BubbleTarget.callLine(true, "c1", false, "Paula")) && "Call: say whom".equals(BubbleTarget.callLine(true, null, false, null)) && "Call Paula".equals(BubbleTarget.callLine(false, "c1", false, "Paula")), "the line says Auto");
+        String auto = method(button, "private void callAuto(UseLink link, String words)");
+        check(call.contains("BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())") && call.indexOf("asksAuto") < call.indexOf("seekFirst"), "Call in Auto with words asks first");
+        check(auto.contains("link.request(\"calls.auto\", Json.map(\"words\", words)") && auto.contains("autoOnce = true;") && auto.contains("call();") && auto.contains("headId = chat[0]"), "the pick becomes the call's chat, once, and no pick still calls the head's");
+        check(method(button, "private void renderPick(List<String[]> rows, String problem)").contains("BubbleTarget.AUTO_ROW, this::chooseAuto"), "the chooser offers Auto");
+        check(method(button, "private void choose(String id, String title)").contains("putBoolean(BubbleTarget.autoKey(device), false)"), "a chosen chat turns Auto off");
+
         // The use bubble's line (owner 08.12.2026, exact holder 10.12.2026): with an agent on the phone, Send goes to the exact run
         // the bubble showed (its job), as one phoneUse.line – never a task, never a chat line, no dependency on the step's `chat`.
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");

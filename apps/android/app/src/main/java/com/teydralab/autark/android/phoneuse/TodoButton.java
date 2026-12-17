@@ -1773,7 +1773,9 @@ final class TodoButton {
         if (problem != null) pick.addView(quickRow(problem, null, false));
         else if (rows == null) pick.addView(quickRow("Loading …", null, false));
         else if (rows.isEmpty()) pick.addView(quickRow("No chat with an agent.", null, false));
-        else for (String[] row : rows) {
+        UseLink link = UseLink.linked();
+        if (link != null) pick.addView(quickRow((autoOn(link.deviceId()) ? "✓ " : "") + BubbleTarget.AUTO_ROW, this::chooseAuto, true));
+        if (rows != null && problem == null) for (String[] row : rows) {
             String id = row[0], title = row[1]; // title null: not known yet – never the id
             pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + (title == null ? "Chat" : title), () -> choose(id, title), true));
         }
@@ -1790,10 +1792,19 @@ final class TodoButton {
         headGone = false;
         keepDraft(); // the draft keeps this recipient after a restart too
         String idKey = BubbleTarget.idKey(device);
-        if (idKey != null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).apply();
+        if (idKey != null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).putBoolean(BubbleTarget.autoKey(device), false).apply(); // a chosen chat: Call always rings it
         grow(pick, false);
         renderHead();
         say(null);
+    }
+
+    /** The chooser's Auto row: Call goes where the spoken words say (BubbleTarget, Auto call). */
+    private void chooseAuto() {
+        UseLink link = UseLink.linked();
+        String key = link == null ? null : BubbleTarget.autoKey(link.deviceId());
+        if (key != null) place.edit().putBoolean(key, true).apply();
+        grow(pick, false);
+        say("Call goes where your words say.");
     }
 
     /**
@@ -2890,6 +2901,8 @@ final class TodoButton {
     /** Open the same page and outgoing-call path as the in-app call; the app steps back once it is connected (DotCall).
      *  The draft stays in the bubble. */
     private void call() {
+        boolean skipAuto = autoOnce;
+        autoOnce = false;
         if (busy) return;
         if (DotCall.PHONE.active()) { say("A call is already running."); return; }
         if (!BubbleLock.calls(lockChoiceNow(), locked())) {
@@ -2903,6 +2916,7 @@ final class TodoButton {
             if (link != null) callFailure(link.origin(), headId, "device unreachable");
             return;
         }
+        if (!skipAuto && BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())) { callAuto(link, currentText().trim()); return; } // Auto: the words say whom
         if (BubbleTarget.seekFirst(headId, headGone)) { callWhenChat(link); return; } // no chat yet: the PC's last chat is asked for and the call goes on with it
         String problem = headProblem();
         if (problem != null) { say(problem); if (pick.getVisibility() != View.VISIBLE) togglePick(); return; }
@@ -2926,6 +2940,50 @@ final class TodoButton {
     }
 
     private boolean seeking;
+    private boolean autoOnce; // the call() right after the Auto pick goes on without asking again
+
+    /** Whether Call is in Auto for the company paired as `device` (BubbleTarget.autoKey; on unless turned off). */
+    private boolean autoOn(String device) {
+        String key = BubbleTarget.autoKey(device);
+        return key == null || place.getBoolean(key, true);
+    }
+
+    /**
+     * Auto (CEO 15.12.2026, chat #83): the PC picks the chat from the words in the draft (calls.auto) and posts them there;
+     * the call then opens in that chat and the words leave the draft. No pick or no answer: the head's chat, as before.
+     */
+    private void callAuto(UseLink link, String words) {
+        if (seeking) return;
+        seeking = true;
+        say("Finding whom to call …");
+        try {
+            quickWork.execute(() -> {
+                String[] picked = null;
+                try {
+                    picked = BubbleTarget.autoPick(link.request("calls.auto", Json.map("words", words), QUICK_MS));
+                } catch (UseLink.Refused refused) {
+                    picked = null;
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException error) {
+                    android.util.Log.w("autark", "bubble auto call failed: " + error.getClass().getName());
+                }
+                String[] chat = picked;
+                main.post(() -> {
+                    seeking = false;
+                    if (closed) return;
+                    if (chat != null) {
+                        headId = chat[0];
+                        if (chat[1] != null) headTitle = chat[1];
+                        headGone = false;
+                        if (field != null && words.equals(field.getText().toString().trim())) field.setText(""); // they are in that chat now
+                    }
+                    autoOnce = true;
+                    call();
+                });
+            });
+        } catch (RuntimeException shutDown) { seeking = false; }
+    }
 
     /**
      * The first tap on Call while the head has no chat yet (the PC's last chat has not come as the seed): it asks for that chat

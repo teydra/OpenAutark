@@ -30,6 +30,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callSignal, type CallDevice } from '../../../shared/model/call.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { autoCall } from '../../calls/auto-target.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
@@ -170,6 +171,19 @@ export function register(table: HandlerTable): void {
     const ringed = taken.answered ? ringRoles(taken.record) : undefined;
     const live = ringed ? configureCall(hub, taken.callId, { scope: 'chat', ...ringed }, ctx.services.log) : undefined;
     return answer(taken.callId, opening?.say, live);
+  });
+  // CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there (calls/auto-target.ts).
+  table.add('calls.auto', { agent: 'person', params: {
+    type: 'object',
+    description: 'The bubble\'s Auto call: the chat the spoken words pick (an agent, a group, a running meeting), the words posted there as the person\'s quiet line; null when nothing is picked (the device calls the chat it shows).',
+    properties: { words: { type: ['string', 'null'], maxLength: 4000 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    callDevice(ctx); // the person's own window or device only
+    const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
+    if (!words) bad('words', 'the spoken words');
+    const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
+    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running)) ?? null;
   });
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
