@@ -234,6 +234,10 @@ export class Org implements OrgService {
     const space = agent.spaceId ? this.spaceBook.get(agent.spaceId) : undefined;
     const name = this.nameTaken(agent.name, id) ? this.uniqueName(agent.name) : agent.name;
     const next = restoredAgent(agent, { manager, space, name, now: this.deps.clock.now() });
+    // A person of the organisation may manage an agent too: kept while they are active and no cycle arises (the rules of an edit).
+    if (agent.managerId && isPersonId(agent.managerId)) {
+      try { this.checkManager(id, agent.managerId); next.managerId = agent.managerId; } catch (error) { if (!(error instanceof WorkforceError)) throw error; }
+    }
     this.agents.save(next);
     const saved = this.require(id);
     this.deps.bus.emit('agent.upserted', saved);
@@ -298,20 +302,7 @@ export class Org implements OrgService {
     const next = patchedAgent(agent, fields, {
       nameTaken: (name) => this.nameTaken(name, id),
       spaceExists: (spaceId) => this.spaceBook.get(spaceId) !== undefined,
-      checkManager: (managerId) => {
-        // F-52: a person of the organisation may manage an agent (one org chart; runtime/people) – any person form
-        // (isHumanActor): the owner and, on an employee's PC, their CEO ('owner') are always there.
-        if (isPersonId(managerId)) {
-          if (!activePerson(this.deps.db, managerId)) throw new WorkforceError('not_found', 'This person is no longer in the organisation.');
-        } else if (!isHumanActor(managerId)) {
-          this.requireActive(managerId);
-        }
-        // No cycles: the new manager must not be the agent itself or one of its reports – across people and agents.
-        const managerOf = (node: string) => (isHumanActor(node) ? personManagerId(this.deps.db, node) : this.agents.get(node)?.managerId);
-        if (managerId === id || this.managers(managerId).some((boss) => boss.id === id) || reportsUpTo(managerOf, managerId, id)) {
-          throw new WorkforceError('bad_request', 'An agent cannot report to itself or to one of its reports.');
-        }
-      },
+      checkManager: (managerId) => this.checkManager(id, managerId),
     });
     // 3.4.24: updated_at means "the profile last changed". A lease-only patch (takeover, quit, move, homes) is no profile change and keeps it,
     // so the sync never lets such a write win a profile (devices/sync/tables.ts). Monotonic per row, like sync/local.ts: a slow clock cannot go back.
@@ -339,6 +330,22 @@ export class Org implements OrgService {
     return saved;
   }
 
+  /** Throws unless `managerId` may manage agent `id` (an edit and a restore). */
+  private checkManager(id: string, managerId: string): void {
+    // F-52: a person of the organisation may manage an agent (one org chart; runtime/people) – any person form
+    // (isHumanActor): the owner and, on an employee's PC, their CEO ('owner') are always there.
+    if (isPersonId(managerId)) {
+      if (!activePerson(this.deps.db, managerId)) throw new WorkforceError('not_found', 'This person is no longer in the organisation.');
+    } else if (!isHumanActor(managerId)) {
+      this.requireActive(managerId);
+    }
+    // No cycles: the new manager must not be the agent itself or one of its reports – across people and agents.
+    const managerOf = (node: string) => (isHumanActor(node) ? personManagerId(this.deps.db, node) : this.agents.get(node)?.managerId);
+    if (managerId === id || this.managers(managerId).some((boss) => boss.id === id) || reportsUpTo(managerOf, managerId, id)) {
+      throw new WorkforceError('bad_request', 'An agent cannot report to itself or to one of its reports.');
+    }
+  }
+
   private checkRoom(): void {
     if (this.agents.list().length >= MAX_AGENTS) throw new WorkforceError('conflict', `An organization can have at most ${MAX_AGENTS} active agents.`);
   }
@@ -356,7 +363,10 @@ export class Org implements OrgService {
 
   private uniqueName(base: string): string {
     for (let index = 2; index < 1000; index++) {
-      const candidate = `${base} ${index}`;
+      const suffix = ` ${index}`;
+      let head = base.slice(0, Math.max(1, 80 - suffix.length)); // room for the suffix inside cleanName's 80 (UTF-16 units)
+      if (/[\ud800-\udbff]$/.test(head)) head = head.slice(0, -1); // never half a surrogate pair
+      const candidate = `${head.trimEnd()}${suffix}`;
       if (!this.nameTaken(candidate)) return candidate;
     }
     throw new WorkforceError('conflict', 'Choose a different agent name.');
