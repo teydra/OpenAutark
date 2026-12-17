@@ -11,6 +11,8 @@ export const CALENDAR_MODES: readonly CalendarMode[] = ['day', 'week', 'month'];
 export const DAY_MINUTES = 24 * 60;
 /** What a drop or a click snaps to. */
 export const SNAP_MINUTES = 15;
+/** The shortest an entry is drawn: 18 px of the 40 px hour, rounded up (Calendar.tsx draws it at least this tall). */
+export const MIN_ENTRY_MINUTES = 27;
 
 const asUtc = (date: string) => new Date(`${date}T00:00:00Z`);
 const words = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(asUtc(date));
@@ -72,8 +74,10 @@ export function dayEntries(rows: readonly CalendarEvent[], date: string, tz: str
   const timed: Placed[] = inDay.filter((row) => !whole(row)).map((row) => {
     const from = row.startAt <= start ? 0 : wallOf(row.startAt, tz).minutes;
     const to = row.endAt >= end ? DAY_MINUTES : wallOf(row.endAt, tz).minutes;
-    return { row, from, to: Math.max(to, from + SNAP_MINUTES), lane: 0, lanes: 1 };
+    return { row, from, to, lane: 0, lanes: 1 };
   });
+  // A short entry is drawn at least MIN_ENTRY_MINUTES tall, so that is the room it takes in a lane; its `to` stays its real end.
+  const drawnEnd = (item: Placed) => Math.max(item.to, item.from + MIN_ENTRY_MINUTES);
   let group: Placed[] = [];
   let ends: number[] = [];
   const close = () => { for (const item of group) item.lanes = ends.length; group = []; ends = []; };
@@ -81,15 +85,20 @@ export function dayEntries(rows: readonly CalendarEvent[], date: string, tz: str
     if (ends.length && item.from >= Math.max(...ends)) close();
     const free = ends.findIndex((until) => until <= item.from);
     item.lane = free < 0 ? ends.length : free;
-    ends[item.lane] = item.to;
+    ends[item.lane] = drawnEnd(item);
     group.push(item);
   }
   close();
   return { allDay: inDay.filter(whole), timed };
 }
 
-/** An entry dropped on `date` at `minute` (none: at the time of day it had): its new start and end, the length kept. */
-export function movedTo(row: Pick<CalendarEvent, 'startAt' | 'endAt'>, date: string, minute: number | undefined, tz: string): { startAt: number; endAt: number } {
+/** An entry dropped on `date` at `minute` (none: at the time of day it had): its new start and end, the length kept –
+ *  a whole-day entry the same number of local days, however long a clock change makes them. */
+export function movedTo(row: Pick<CalendarEvent, 'startAt' | 'endAt' | 'allDay'>, date: string, minute: number | undefined, tz: string): { startAt: number; endAt: number } {
+  if (row.allDay) {
+    const days = Math.round((asUtc(wallOf(row.endAt - 1, tz).date).getTime() - asUtc(wallOf(row.startAt, tz).date).getTime()) / 864e5) + 1;
+    return { startAt: wallTime(date, 0, tz), endAt: wallTime(addDays(date, days), 0, tz) };
+  }
   const startAt = wallTime(date, minute ?? wallOf(row.startAt, tz).minutes, tz);
   return { startAt, endAt: startAt + (row.endAt - row.startAt) };
 }
