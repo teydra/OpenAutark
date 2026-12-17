@@ -307,7 +307,8 @@ test('3.1.96 (Sara): "äh, hallo?", a pause, then a 6 s question while the hello
   await sessions.start('ch_a');
   const run = (level: number, ms: number) => { for (let t = 0; t < ms; t += BLOCK_MS) { now += BLOCK_MS; feed!(block(level, sample), RATE); sample += BLOCK; } };
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
-  const talker = (body: string): Message => ({ id: 'r1', conversationId: 'ch_a', seq: 100, authorId: 'ag_ava', authorKind: 'agent', kind: 'text', body, state: 'streaming', silent: false, meta: { call: { id: 'call_1', voice: 'talker' } } }) as unknown as Message;
+  // The free talker voice is gone (8b5e9ae64): an answer is read when its row is final.
+  const talker = (body: string): Message => ({ id: 'r1', conversationId: 'ch_a', seq: 100, authorId: 'ag_ava', authorKind: 'agent', kind: 'text', body, state: 'final', silent: false, meta: { call: { id: 'call_1' } } }) as unknown as Message;
 
   run(0, 600);
   run(0.1, 700); // "äh, hallo?"
@@ -320,7 +321,7 @@ test('3.1.96 (Sara): "äh, hallo?", a pause, then a 6 s question while the hello
   run(0.1, 2500); // talking over the answer (no echo cancellation here: the running take is the person's)
   assert.equal(silenced, 1, 'the answer stops for the person');
   assert.equal(sessions.view()?.status, 'listening');
-  onMessage!(talker('Hallo! Wie kann ich dir helfen? Ich bin für dich da.')); // the row streams on
+  onMessage!(talker('Hallo! Wie kann ich dir helfen? Ich bin für dich da.')); // the row is updated again
   assert.equal(spoken.length, 1, 'the row talked over is not read again from its start');
   run(0.1, 2500); // … the rest of the 6 s question
   run(0, 1400);
