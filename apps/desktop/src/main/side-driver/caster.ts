@@ -13,11 +13,10 @@
 // B-081: the watcher names its picture box (`view`); while the cast runs, a page on the off-screen host has that box as
 // its size (`size`, workspace-host.ts – a DevTools viewport override was measured to leave the screencast at the view's
 // own box), so frames fill the watcher's box; a page the person here shows in their pane keeps the pane's size. A
-// changed box applies at once and the end of the cast clears it. If the person here uses the page too: a press here (SideTab.localPress – not within tab.ts WATCHER_ECHO_MS of the
-// watcher's own input, SideTab.watcherAt) gives the page back its pane's size GIVE_BACK_MS later (after its up), the
-// end of the watcher's next press takes it again; a renewal that names no box (no watcher has one) gives it back too.
-// B-081 T9: a watcher's press that ends asks the page if its focus takes text (page-script.ts): each yes a new stamp.
-// B-081: a watcher's input goes past this PC's Pin picker (SideTab.holdPicking), as an agent's act batch does.
+// changed box applies at once and the end of the cast clears it. A press of the person here (SideTab.localPress, not
+// the watcher's echo) gives the page back its pane's size GIVE_BACK_MS later; the watcher's next press takes it again;
+// a renewal that names no box gives it back too. A watcher's press that ends asks the page if its focus takes text
+// (page-script.ts). A watcher's input goes past this PC's Pin picker (SideTab.holdPicking), as an agent's act batch does.
 // Owns: the casts, their viewport, throttle and end. Never: imports electron, runs any DevTools command a watcher names
 // other than the three Input ones and the dialog's answer, or keeps a frame or what is typed.
 

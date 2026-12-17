@@ -1,19 +1,9 @@
-// Composition root of the Electron main process (started by index.ts once the app is ready):
-// runtime utility process + main's RpcClient, protocols, session guards, IPC, window, tray,
-// updates, power events, "Keep agents running" (launcher-tasks.ts registers it; after a
-// deliberate quit launcher-windows.ts writes the next due work's start; quit marks in run-state.json,
-// the system's session end via session-end.ts), close-to-tray (closing the window keeps agents running; the tray's Quit
-// ends them), the emergency stop of all agent work (tray entry, shortcut while agents work, notice afterwards;
-// work-stop.ts), the hidden video-keyframe windows (hidden-windows.ts) and graceful quit. Speech runs in the
-// page and the runtime: main only opens the microphone (security.ts MediaArm). B-072: another company (companies.ts)
-// keeps its workspace and downloads in its own folder, has its own launcher task, names itself in the window title
-// and tray tooltip ("Autark – <label>"), and – F25, 16.11.2026 – updates itself like the first (the relaunch helper starts it
-// again; a linked own PC on a newer version asks for a check, a start whose install did not land keeps that version from
-// installing by itself again: siblingUpdates); the emergency stop reaches them all; a company taken off this PC goes to
-// the recycle bin once it has ended (company-remove.ts, 16.11.2026).
-// B-080: the host op app.install reaches the updater wiring (installFile). A start with a window offers the desktop broker
-// where it is missing or older – Autark asks before Windows does, one company at a time; a --background start asks nothing (broker-setup.ts, 0.3.28). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
-// 18.11.2026: the floating to-do button (float-bar*.ts; 19.11.: tray Show/Hide, its call in the hidden page; 26.11.: the company holding bubble-owner.ts's lock).
+// Composition root of the Electron main process (started by index.ts once the app is ready): the runtime utility process
+// and main's RpcClient, protocols, session guards, IPC, window, tray, updates, power events, "Keep agents running"
+// (launcher-*.ts), close-to-tray, the emergency stop of all agent work (work-stop.ts), the hidden media and print windows,
+// the side browser's driver, the AI cursor, the floating bubble (float-bar*.ts, bubble-owner.ts), the desktop broker offer
+// (broker-*.ts), the wake helper (sleeper.ts) and graceful quit (shutdown.ts). Another company (companies.ts) keeps its own
+// folders, launcher task and title ("Autark – <label>") and updates itself like the first; main only opens the microphone.
 // Owns: constructing and connecting the main-side modules. Never: business logic (runtime), UI decisions (renderer), long work on the main thread.
 
 import { randomBytes } from 'node:crypto';
@@ -31,8 +21,13 @@ import { Capture, windowLayers } from './capture.ts';
 import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
 import { electronCompanyMenus } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
-import { desktopIpcDeps } from './desktop-ipc.ts';
-import { hiddenWindows } from './hidden-windows.ts';
+import { pickAndUpload, pickFolder } from './files-pick.ts';
+import type { FileRef } from '../shared/model/system.ts';
+import { MediaAnalyzer } from './media-analyzer.ts';
+import { electronAnalyzerWindows } from './media-analyzer-window.ts';
+import { MediaPreview } from './media-preview.ts';
+import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
+import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
 import { registerIpc } from './ipc.ts';
@@ -54,8 +49,7 @@ import { MediaArm } from './security.ts';
 import { watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
-import { desktopStop } from './shutdown.ts'; import { startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
-import { applyWaker } from './waker.ts'; // 0.3.19: the broker's waker registration
+import { desktopStop } from './shutdown.ts'; import { applyWaker, startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
 import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
 import { MainWindow } from './window.ts';
@@ -122,8 +116,12 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   // ---------------------------------------------------------------- capture
   let appWindow: MainWindow | null = null;
-  // MM4 video keyframes run in a hidden window – never the person's window.
-  const hidden = hiddenWindows({ blobsDir: paths.blobs, previewDir: paths.previews, previewScript: () => readFileSync(paths.previewPage, 'utf8') });
+  // Hidden windows, each in a private session – never the person's window: MM4 video keyframes, sound and images
+  // (media-analyzer.ts), light video preview copies (media-preview.ts) and the script-less PDF printer (print-pdf.ts).
+  const hiddenElectron = { BrowserWindow, fromPartition: (partition: string, partitionOptions: { cache: boolean }) => session.fromPartition(partition, partitionOptions) };
+  const mediaAnalyzer = new MediaAnalyzer({ open: electronAnalyzerWindows(hiddenElectron), blobsDir: paths.blobs });
+  const mediaPreview = new MediaPreview({ open: electronAnalyzerWindows(hiddenElectron, { partition: 'wf-media-preview', origin: PREVIEW_ORIGIN }), blobsDir: paths.blobs, dir: paths.previews, script: () => readFileSync(paths.previewPage, 'utf8') });
+  const pdfPrinter = new PdfPrinter({ open: electronAnalyzerWindows(hiddenElectron, { partition: 'wf-print', origin: PRINT_ORIGIN, javascript: false }) });
   const capture = new Capture({
     screen, platform: process.platform,
     getSources: sourceOptions => desktopCapturer.getSources(sourceOptions),
@@ -152,7 +150,15 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   };
   const companyMenus = companies ? electronCompanyMenus({ app, Menu }, { platform, current: company, list: async () => (await link.rpc.call('companies.list')).companies, command: selfCommand, spawn: spawnApp,
     show: () => appWindow?.show(), setTray: items => tray.setCompanies(items), onSeveral: next => { if (next !== several) { several = next; retitle(); } }, log: line => log.line(line) }) : null;
-  const workNotices: object[] = []; // the last stop notice (host-services.ts keeps its own the same way)
+  const icon = platform === 'darwin' ? {} : { icon: paths.icon };
+  const notices: Record<string, object> = {}; // each kind's last notice is kept until the next: a collected Notification loses its click handler
+  const notify = (kind: string, onClick?: () => void) => (title: string, body: string) => {
+    if (!Notification.isSupported()) return;
+    const notice = new Notification({ title, body, ...icon });
+    if (onClick) notice.on('click', onClick);
+    notices[kind] = notice;
+    notice.show();
+  };
   // B-072: "Stop all agent work" stops every company on this PC – one of them holds the global shortcut (companies.ts)
   const workRpc: WorkStopRpc = {
     call: (method, params, timeoutMs) => {
@@ -166,27 +172,15 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     rpc: workRpc,
     shortcut: globalShortcut,
     tray,
-    notify: (title, body) => {
-      if (!Notification.isSupported()) return;
-      const notice = new Notification({ title, body, ...(platform === 'darwin' ? {} : { icon: paths.icon }) });
-      notice.on('click', () => appWindow?.show());
-      workNotices.splice(0, workNotices.length, notice); // kept until the next one: a collected Notification loses its click handler
-      notice.show();
-    },
+    notify: notify('work', () => appWindow?.show()),
     log: line => log.line(line),
   });
   // 16.11.2026: a removed company's folder goes to the recycle bin once it has ended (company-remove.ts) – at this start,
   // after a removal asked here, and at a second start (a removed company's window handed over to this one)
-  const companyNotices: object[] = [];
   const sweepCompanies = () => (companies ? sweepRemoved({
     companies, now: Date.now, trash: folder => shell.trashItem(folder), log: line => log.line(line),
     unregister: (id, dir) => applyLauncher(false, launcherDeps(app, { platform, testMode, name: productName, company: id, dataDir: dir, log: line => log.line(line) })),
-    notify: (title, body) => {
-      if (!Notification.isSupported()) return;
-      const notice = new Notification({ title, body, ...(platform === 'darwin' ? {} : { icon: paths.icon }) });
-      companyNotices.splice(0, companyNotices.length, notice); // kept until the next one, like the stop notice
-      notice.show();
-    },
+    notify: notify('company'),
   }) : Promise.resolve([]));
   if (companies) app.on('second-instance', () => { void sweepCompanies(); void companyMenus?.refresh(); });
   // B-081: the AI cursor over this PC's screen while an agent moves the real pointer (computer use; Windows)
@@ -209,13 +203,13 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     shell,
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     powerSaveBlocker,
-    createNotification: notification => (Notification.isSupported() ? new Notification({ ...notification, ...(platform === 'darwin' ? {} : { icon: paths.icon }) }) : null),
+    createNotification: notification => (Notification.isSupported() ? new Notification({ ...notification, ...icon }) : null),
     setBadgeCount: count => app.setBadgeCount(count),
     capture,
     media: {
-      analyze: (request) => hidden.mediaAnalyzer.analyze(request), audio: (request) => hidden.mediaAnalyzer.audio(request),
-      image: (request) => hidden.mediaAnalyzer.image(request), preview: (request) => hidden.mediaPreview.preview(request), // 17.11.2026
-    }, pdf: (html) => hidden.pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
+      analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
+      image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
+    }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
@@ -322,7 +316,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake
-    const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (waker.ts)
+    const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (sleeper.ts)
     if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);
   });
 
@@ -380,23 +374,27 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     platform,
     log: line => log.line(line),
   });
-  registerIpc(ipcMain, desktopIpcDeps({
+  const showOpenDialog = (dialogOptions: Electron.OpenDialogOptions) => (mainWindow.browserWindow ? dialog.showOpenDialog(mainWindow.browserWindow, dialogOptions) : dialog.showOpenDialog(dialogOptions));
+  registerIpc(ipcMain, {
     windowContentsId: () => mainWindow.contentsId,
-    link,
-    updates: desktopUpdates,
-    renderer,
-    media,
-    capture,
-    showOpenDialog: dialogOptions => {
-      const parent = mainWindow.browserWindow;
-      return parent ? dialog.showOpenDialog(parent, dialogOptions) : dialog.showOpenDialog(dialogOptions);
+    runtime: { desktopPort: () => link.desktopPort(), status: () => link.status },
+    updates: { state: () => desktopUpdates.state(), apply: () => desktopUpdates.apply(), check: () => desktopUpdates.check(), defer: () => desktopUpdates.defer(), setRendererReady: ready => renderer.setReady(ready) },
+    restartAck: (id, ok) => renderer.ack(id, ok),
+    armMedia: kinds => media.arm(kinds),
+    capture: { window: () => capture.windowDataUrl(), screen: () => capture.screenDataUrl() },
+    files: {
+      // large recordings are streamed into the blob store: 10 min
+      pick: kind => pickAndUpload(kind, { showOpenDialog, upload: (file): Promise<FileRef> => link.rpc.call('files.uploadPath', { path: file }, 10 * 60_000) }),
+      pickFolder: purpose => pickFolder(purpose, { showOpenDialog }),
+      open: async (id, reveal) => { await link.rpc.call('files.open', { id, reveal }); },
     },
-    clipboardWrite: text => clipboard.writeText(text),
+    online: () => link.power('online'), // B-044: the window's network came back (chat re-delivery in the runtime)
+    clipboardWrite: async text => clipboard.writeText(text),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
     voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState, // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
-  }));
+  });
 
   // ---------------------------------------------------------------- power events
   powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
@@ -405,7 +403,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()],
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),

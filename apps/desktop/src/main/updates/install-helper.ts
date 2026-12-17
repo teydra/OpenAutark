@@ -1,37 +1,31 @@
 // Windows and Linux reopen after an update by their own small helper, the way a Mac does (mac-self-update.ts): the app
 // writes or names a detached script, starts it, and quits normally once it runs. The helper waits for this process to
-// end, installs, and starts the new version with --updated. Before B-078 NSIS relaunched through Explorer
-// (StdUtils.ExecShellAsUser) at the moment Explorer rebuilt its icons, and the Linux AppImage started its successor while
-// this process still held the single-instance lock; both could leave the app closed.
+// end, installs, and starts the new version with --updated (a relaunch by NSIS or the AppImage itself could leave the
+// app closed).
 //   Windows: a cmd script beside the downloaded installer (electron-updater's pending folder) runs
 //     `<installer> --updated /S` with start /wait (no --force-run: the helper starts the app itself) and then
 //     `<install dir>\Autark.exe --updated`; one line per step in <userData>/logs/update-helper.log.
 //   Linux: /bin/sh moves the downloaded AppImage over $APPIMAGE (mv -f, chmod +x) and execs it with --updated.
 // Values reach the cmd script through environment variables, so the script is plain ASCII and a path with spaces,
 // umlauts or % needs no quoting. When the helper cannot start, the library's own quitAndInstall runs as before.
-//   Windows start, a hand-over (08.11.2026): a detached cmd (DETACHED_PROCESS) has no console, so every console tool it
-//     runs gets a console of its own instead of the script's redirections; the old `find` then read
-//     that console's keyboard forever, the installer never ran and the app stayed closed. A non-detached child dies
-//     with the app (libuv kills its children through a job object when the process ends). So the app starts a hidden
+//   Windows start, a hand-over: a detached cmd (DETACHED_PROCESS) has no console, so its console tools get consoles of
+//     their own and can wait on a keyboard forever; a non-detached child dies with the app (libuv's job object). So the
+//     app starts a hidden
 //     cmd (windowsHide: a console without a window) whose only step is `start "" /b cmd /d /c .\update-helper.cmd`:
 //     that grandchild shares the hidden console, is outside the job (silent breakaway) and outlives the app. The
 //     first cmd's exit code 0 means the helper runs; the helper's own end cannot be watched, so `ended` follows after
 //     HANDOFF_LIFETIME_MS, when a helper that found the app still running has given up.
 // Windows only: after a confirmed, drained update quit, the helper can end a hung process before installing.
 // Without that proof it gives up as before. The Linux AppImage script still only waits; it has a separate wait path.
-// B-080: a build from a file (app.install / system.install) runs through the same helpers (updates-wiring.ts installFile).
-// F25 (16.11.2026): every company updates itself, so the helper starts the company that pressed Update again – its
-// `--company=<id>` after --updated (Windows: AUTARK_UPDATE_ARGS, empty for the first company; Linux: the 5th argument);
-// that start wakes the companies the install ended (main/index.ts, companies.ts wakeCompanies).
-// One install at a time (review 16.11.2026): with an updater in every company two can install at once, and NSIS runs one
-// installer – a second one quits at once, and its helper would start the app in the middle of the first install.
-// spawnHelper takes the lock folder in the temp folder (mkdir is atomic) when the app asks to install; the helper frees
-// it once its installer ended. A company that asks while the folder is there installs nothing: its helper waits until
-// the folder is gone (at most LOCK_STALE_MS) and then starts its company. The installer ends every company that still
-// runs, so none asks after an install. Linux needs no lock: a second helper's mv finds nothing to move and starts the
-// AppImage the first one replaced.
-// 02.12.2026 (task_gvdwtm49): on 01.12.2026 the setup ended with exit code 2 twice (files held) while this helper wrote
-// "new version started". Now, Windows, before the installer: (1) every process from the install folder that is not an app
+// A build from a file (app.install / system.install) runs through the same helpers (updates-wiring.ts installFile).
+// The helper starts the company that pressed Update again – `--company=<id>` after --updated (Windows:
+// AUTARK_UPDATE_ARGS, empty for the first company; Linux: the 5th argument); that start wakes the companies the install
+// ended (main/index.ts, companies.ts wakeCompanies).
+// One install at a time (NSIS runs one installer; a second helper would start the app mid-install): spawnHelper takes
+// the lock folder in the temp folder (mkdir is atomic); the helper frees it once its installer ended. A company that
+// asks while it is there installs nothing: its helper waits until it is gone (at most LOCK_STALE_MS), then starts its
+// company. Linux needs no lock: a second helper's mv finds nothing and starts the AppImage the first one replaced.
+// Windows, before the installer (held files made the setup end with exit code 2): (1) every process from the install folder that is not an app
 // (the wake helper, the broker's shell jobs, a sleeper Autark.exe on sleeper.mjs) is stopped and named in the log, chosen
 // by full path only (install-stop.ts) – the companies' own Autark.exe the installer closes itself; (2) the installer runs
 // through a hard link named autark-update-setup.exe beside it: the desktop broker's waker starts no wake helper while a process named *setup* runs
@@ -40,7 +34,7 @@
 // installed (old) version starts again and the helper ends with 2 – never "new version started". Whether the new version
 // runs is checked at its start (runtime/system/install-record.ts: the install record's `to` against the running version).
 // A missing installer (pending folder cleaned, quarantined) never reaches `start`: its "cannot find" dialog kept the helper
-// alive; the installed version starts again instead (teydra/OpenAutark#27, from desquerteur/Autark-Plus 3c0c762).
+// alive; the installed version starts again instead.
 // Owns: the two scripts, their launch values, the install lock, the detached spawn, the quitAndInstall override. Never: imports electron
 // (updates-wiring.ts injects quit), drains the app or decides when to restart (update-service.ts), downloads or verifies
 // the update (electron-updater did both before 'update-downloaded').

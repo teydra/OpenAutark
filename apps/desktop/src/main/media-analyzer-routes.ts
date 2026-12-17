@@ -8,7 +8,6 @@
 // Never: serves a file other than the running job's blob, answers a job that is not running,
 // trusts the page's numbers or bytes unchecked.
 
-import type { ReadStream } from 'node:fs';
 import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS } from '../shared/api/host-bridge.ts';
 import type { DecodedAudio, Keyframe, Keyframes, NormalizedImage } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
@@ -20,7 +19,7 @@ import { encodedImage, imageSpec } from './media-image.ts';
 import type { ImageRequest, ImageSpec } from './media-image.ts';
 import { checkFacts, jpegSize, pickKeyframes, sampleCount } from './media-keyframes.ts';
 import type { KeyframeRequest, VideoFacts } from './media-keyframes.ts';
-import { body, parseJson, readBody, status, streamBlob } from './hidden-jobs.ts';
+import { body, hiddenJob, jobRoute, parseJson, readBody, status, streamBlob, type HiddenJob } from './hidden-jobs.ts';
 
 const HOST = 'media-analyzer';
 export const ANALYZER_ORIGIN = `wf-file://${HOST}`;
@@ -65,12 +64,8 @@ const FAILURES: Record<JobTask['kind'], Record<string, string>> = {
 };
 
 /** One analyzer job: its task, its blob and what the page sent so far. */
-export interface Job {
-  id: number;
+export type Job = HiddenJob<JobResult> & {
   task: JobTask;
-  file: string;
-  size: number;
-  mime: string;
   facts?: VideoFacts;
   /** Set when samples arrive, before their body is read: concurrent posts cannot both pass. */
   sampling: boolean;
@@ -85,27 +80,11 @@ export interface Job {
   /** An image job's one result, reserved before its body is read. */
   imageTaken: boolean;
   image?: NormalizedImage;
-  streams: Set<ReadStream>;
-  settled: boolean;
-  done: Promise<JobResult>;
-  finish(result: JobResult | WorkforceError): void;
-}
+};
 
 export function newJob(id: number, task: JobTask, file: string, size: number, mime: string): Job {
-  let settle: (result: JobResult | WorkforceError) => void = () => {};
-  const done = new Promise<JobResult>((resolve, reject) => {
-    settle = (result) => (result instanceof WorkforceError ? reject(result) : resolve(result));
-  });
-  const job: Job = {
-    id, task, file, size, mime, sampling: false, taken: new Set(), frames: [], pcm: [], pcmBytes: 0, pcmBusy: false, imageTaken: false,
-    streams: new Set(), settled: false, done,
-    finish: (result) => {
-      if (job.settled) return;
-      job.settled = true;
-      settle(result);
-    },
-  };
-  return job;
+  return hiddenJob<JobResult, Omit<Job, keyof HiddenJob<JobResult>>>({ id, file, size, mime },
+    { task, sampling: false, taken: new Set(), frames: [], pcm: [], pcmBytes: 0, pcmBusy: false, imageTaken: false });
 }
 
 const json = (value: unknown) => body(JSON.stringify(value), 'application/json');
@@ -114,19 +93,10 @@ const failure = (job: Job, stage: string) =>
   new WorkforceError(job.task.kind === 'keyframes' ? 'unavailable' : 'bad_request', FAILURES[job.task.kind][stage] ?? FAILURES[job.task.kind].decode);
 
 /** One request of the private session, answered for `job` (the running one, or null). */
-export async function serveJob(request: Request, job: Job | null): Promise<Response> {
-  let url: URL;
-  try { url = new URL(request.url); } catch { return status(400); }
-  if (url.protocol !== 'wf-file:' || url.host !== HOST) return status(404);
-  const verb = request.method;
-  if (url.pathname === '/analyze.js') return verb === 'GET' ? body(ANALYZER_SCRIPT, 'text/javascript; charset=utf-8') : status(405);
-  const match = JOB_ROUTE.exec(url.pathname);
-  if (!match) return status(404);
-  if (!job || job.settled || job.id !== Number(match[1])) return status(410);
-  const part = match[2] ?? '';
-  const verbs = part === 'video' ? ['GET', 'HEAD'] : part === '' || part === 'spec' ? ['GET'] : ['POST'];
-  if (!verbs.includes(verb)) return status(405);
-  const task = job.task;
+export async function serveJob(request: Request, running: Job | null): Promise<Response> {
+  const route = jobRoute(request, HOST, JOB_ROUTE, running, ['/analyze.js', () => ANALYZER_SCRIPT]);
+  if (route instanceof Response) return route;
+  const { url, part, job } = route, task = job.task;
   switch (part) {
     case '': return body(ANALYZER_HTML, 'text/html; charset=utf-8', { 'Content-Security-Policy': ANALYZER_CSP });
     case 'spec': return json(specOf(job));

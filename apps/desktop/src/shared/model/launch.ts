@@ -53,7 +53,7 @@ export interface SleeperMark {
 
 /**
  * The waker registration (Windows): <the person's Local AppData>\AutarkDesktopBroker\wakers\<key>.json, one per data
- * folder, written by main while "Wake helper while closed" is on (main/waker.ts) and deleted when it is off. The broker
+ * folder, written by main while "Wake helper while closed" is on (main/sleeper.ts) and deleted when it is off. The broker
  * service starts the helper from it – as the person, in their session – whenever neither the app nor a helper runs.
  */
 export const WAKER_DIR = ['AutarkDesktopBroker', 'wakers'] as const;

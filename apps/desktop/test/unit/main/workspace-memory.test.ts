@@ -1,13 +1,12 @@
 // The person's browser – main's small rules: the memory saver's timer (a tab hidden 20 min gives its page up – one
-// timer, kept tabs looked at again later), its cap and relief (workspace-saver.ts), the shortcuts a page passes on, the IPC checks of the commands, a discarded
+// timer, kept tabs looked at again later), its cap and relief (workspace-discard.ts), the shortcuts a page passes on, the IPC checks of the commands, a discarded
 // tab as an entry again (its whole address in memory, the kept one on disk), up to 30 tabs, and the address field's
 // address-or-search rule.
 // Owns: these assertions. Never: Electron or real timers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DISCARD_AFTER_MS, DiscardTimer } from '../../../src/main/workspace-discard.ts';
-import { LiveTabs, MAX_LIVE } from '../../../src/main/workspace-saver.ts';
+import { DISCARD_AFTER_MS, DiscardTimer, LiveTabs, MAX_LIVE } from '../../../src/main/workspace-discard.ts';
 import { browserCommand } from '../../../src/main/workspace-commands.ts';
 import { MAX_TABS, PersonalTabs, type TabFiles } from '../../../src/main/workspace-tabs.ts';
 import { pageKey, type KeyInput } from '../../../src/shared/api/workspace-browser-keys.ts';

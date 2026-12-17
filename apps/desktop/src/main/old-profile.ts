@@ -1,6 +1,5 @@
-// An old profile this version cannot open goes aside by itself (04.12.2026, Konrad/owner: a customer and a Linux
-// laptop stood at the repair screen "This data is from an older Autark (schema 91)…"). At the top of main/index.ts –
-// after the company's folder is known, before the keyring name, the single-instance lock, the run state, the logs or
+// An old profile this version cannot open goes aside by itself instead of stopping at the repair screen. At the top of
+// main/index.ts – after the company's folder is known, before the keyring name, the single-instance lock, the run state, the logs or
 // Chromium open any file in it – the data folder is renamed as a whole to "<name>-old-<UTC time>" beside it when its
 // database is older than this version updates (0 < schema < MIN_UPGRADE_SCHEMA), unreadable, or this version's migration
 // of it failed at the start before (the start guard pinned migration_failed/data_unreadable for this version in
@@ -12,8 +11,8 @@
 // `lockfile` open in it – so this runs before, and a running instance on Linux/macOS (its SingletonLock names a live
 // process) is left alone; on Windows its open lockfile makes the rename fail. A rename that still fails (an open handle,
 // a scanner) is tried RETRIES times, then the start goes on as before and the runtime shows the repair screen.
-// 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): "Bring back all my old data" in the old-data to-do stages the
-// same one-use token as Start fresh; the next start swaps the folder the note names back in (bringBackOld).
+// "Bring back all my old data" in the old-data to-do stages the same one-use token as Start fresh; the next start swaps
+// the folder the note names back in (bringBackOld).
 // Owns: the decision to set a profile aside, the rename, the note and its one log line (the folder's name only).
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.

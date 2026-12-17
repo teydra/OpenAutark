@@ -18,19 +18,13 @@
 //     app, or (Windows) a task start 30 minutes after the cap: a later sign-in or due work;
 //   * an update install → not while its installer may run (10 minutes); the session ended (shutdown,
 //     restart, log-off, Fast Startup: session-end.ts) or a 'running' state from before this boot → start;
-//   * quit by the person → it stays quit (14.11.2026, owner: closing has to close; before, due work started it
-//     again a minute later): only a Windows task start from 5 minutes after the quit on, or when the quit was
-//     before this boot (a sign-in – a crash while the app was still closing fires its event earlier, in the same
-//     boot, and stays quit), starts it; a macOS/Linux unit start never does (its sign-in item is 'person').
-// A Windows task start that goes on writes nothing and hands over (`handoff`): index.ts starts the app
-// again detached as an ordinary background start, which decides as 'person' (same result), so the app
-// never runs as the task's instance – re-registering or deleting the task cannot end it, and the task's
-// IgnoreNew policy never swallows the crash event of a running app.
-// The boot journal (runtime/repair/journal.ts) is not touched: a launcher start that quits never starts
-// the runtime, one that goes on is an ordinary start – no double count.
-// 02.12.2026 (task_gvdwtm49): while an update installs (the install helper's lock folder, younger than 10 minutes) a
-// launcher start ends before anything else – no handoff, no sibling company, no wake helper (installHoldOff, index.ts):
-// on 01.12.2026 restarts from the install folder held its files and the setup ended with exit code 2.
+//   * quit by the person → it stays quit (closing has to close): only a Windows task start from 5 minutes after the
+//     quit on, or when the quit was before this boot (a sign-in), starts it; a macOS/Linux unit start never does.
+// A Windows task start that goes on writes nothing and hands over (`handoff`): index.ts starts the app again detached
+// as an ordinary 'person' start, so the app never runs as the task's instance (re-registering the task cannot end it,
+// IgnoreNew never swallows a crash event). The boot journal (runtime/repair/journal.ts) is not touched.
+// While an update installs (the install helper's lock folder, younger than 10 minutes) a launcher start ends before
+// anything else – no handoff, no sibling company, no wake helper (installHoldOff, index.ts): it would hold the files.
 // Owns: the run-state file, the launch decision and the quit marks. Never: imports electron (index.ts
 // and desktop.ts pass values in) or registers anything with the OS (launcher-tasks.ts, launcher-windows.ts).
 

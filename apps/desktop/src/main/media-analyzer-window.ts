@@ -5,7 +5,7 @@
 // node, no devtools, no popups, never navigates by itself and plays no sound.
 // 17.11.2026: the video preview window (media-preview.ts) is the same window with a session and origin of its own (`config`).
 // 08.12.2026: the print window (print-pdf.ts) is that window again, with script off.
-// Owns: the window and session options. Never: imports electron values (hidden-windows.ts injects
+// Owns: the window and session options. Never: imports electron values (desktop.ts injects
 // BrowserWindow and session.fromPartition), touches the default session or the app window.
 
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron';

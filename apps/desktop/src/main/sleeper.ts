@@ -1,22 +1,27 @@
-// Sicher-Runde 19.11.2026: main's side of the wake helper (runtime/devices/sleeper.ts) – when it starts and how. It starts
-// after the person's own quit when the runtime said a wake is possible (devices.bye answered `sleeper: true`: the meeting
-// server is set and an own PC is linked, <data>/wake.json written), and at a launcher start that stays quit (the
-// person had quit) while that file is there. It is this same Autark.exe as Node (ELECTRON_RUN_AS_NODE) with
-// app/sleeper.mjs (app.asar.unpacked when packaged) – Smart App Control blocks new unsigned executables, so it is no new
-// program – detached, hidden, no window; it gets the app's own start arguments (another company's --company=<id>).
-// 0.3.22: on Windows the slim native AutarkWakeHelper.exe (resources/broker/WakeHelper.cs, under 20 MB) is started instead when it is
-// there; the Node helper above is the fallback (missing file, no start). Mac and Linux keep the Node helper (launchd / systemd --user).
-// Owns: that decision and the spawn. Never: imports electron, starts the helper while the app runs, or reads the key file.
+// Main's side of the wake helper (runtime/devices/sleeper.ts) – what waits at the meeting server while the app is closed, so
+// my own PCs and phones can start it again. Two ways it starts:
+// 1. Main starts it after the person's own quit when the runtime said a wake is possible (devices.bye answered
+//    `sleeper: true`: <data>/wake.json written), and at a launcher start that stays quit while that file is there.
+// 2. Windows: while "Wake while closed" (devices.wakeHelper, absent = on) is on, the installed app keeps a registration file at
+//    <Local AppData>\AutarkDesktopBroker\wakers\<key>.json (shared/model/launch.ts WakerRegistration); the desktop broker
+//    service (resources/broker/Waker.cs) reads it and starts the helper whenever neither the app nor a helper runs.
+// The helper is this same Autark.exe as Node (ELECTRON_RUN_AS_NODE) with app/sleeper.mjs (unpacked) – Smart App Control blocks
+// new unsigned executables. On Windows the slim native AutarkWakeHelper.exe (resources/broker/WakeHelper.cs) goes first when
+// it is there; the Node helper is the fallback.
+// Owns: those decisions, the spawn and the registration file. Never: imports electron, starts the helper while the app runs,
+// reads the key file, or writes outside the wakers folder.
 
 import { spawn as spawnChild } from '../host/child-process.ts';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { QuitBy } from '../shared/model/launch.ts';
+import { WAKER_DIR, type QuitBy, type WakerRegistration } from '../shared/model/launch.ts';
 import type { LaunchDecision, LaunchSource } from './launcher.ts';
 
-export const SLEEPER_SCRIPT = 'sleeper.mjs';
 /** The file the runtime writes for the helper (runtime/devices/wake-sign.ts WAKE_FILE). */
 export const WAKE_FILE = 'wake.json';
+const unpacked = (file: string) => file.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
 
 /** After the quit: only the person's own quit, and only when the runtime wrote the helper's file. */
 export function sleeperAtQuit(by: QuitBy | undefined, bye: { sleeper?: boolean } | undefined): boolean {
@@ -28,33 +33,25 @@ export function sleeperAtLaunch(decision: Pick<LaunchDecision, 'start' | 'reason
   return source !== 'person' && !decision.start && decision.reason === 'quit' && wakeFile;
 }
 
-/** app/sleeper.mjs beside main.cjs (`appDir`: main's own folder), unpacked from the asar archive; undefined in a build without it. */
+/** app/sleeper.mjs beside main.cjs (`appDir`: main's own folder), unpacked; undefined in a build without it. */
 export function sleeperScript(appDir: string, exists: (file: string) => boolean = existsSync): string | undefined {
-  const file = path.join(appDir, SLEEPER_SCRIPT).replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
+  const file = unpacked(path.join(appDir, 'sleeper.mjs'));
   return exists(file) ? file : undefined;
 }
 
-export const WAKE_HELPER = 'AutarkWakeHelper.exe';
-
-/**
- * 0.3.22 (Windows only): the slim native wake helper (resources/broker/WakeHelper.cs, ~15 MB idle instead of the Node helper's 113 MB),
- * unpacked beside the broker; undefined on Mac and Linux (they keep the Node helper: launchd / systemd --user) and in a build without it.
- * `root`: the app's root (app.asar), the same as broker-setup.ts.
- */
+/** Windows only: the native helper unpacked beside the broker (`root`: the app's root, app.asar); undefined elsewhere or without it. */
 export function wakeHelperExe(root: string, platform: string = process.platform, exists: (file: string) => boolean = existsSync): string | undefined {
   if (platform !== 'win32') return undefined;
-  const file = path.win32.join(root, 'resources', 'broker', WAKE_HELPER).replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
+  const file = unpacked(path.win32.join(root, 'resources', 'broker', 'AutarkWakeHelper.exe'));
   return exists(file) ? file : undefined;
 }
 
 export interface SleeperStart {
   exe: string; // process.execPath
   script: string | undefined;
-  /** The native helper (wakeHelperExe), Windows only: tried first; the Node helper (exe + script) when it is absent or does not start. */
-  helper?: string | undefined;
+  helper?: string | undefined; // wakeHelperExe
   dataDir: string;
-  /** The app's own start arguments (another company's --company=<id>). */
-  args: readonly string[];
+  args: readonly string[]; // the app's own start arguments (another company's --company=<id>)
   spawn?: typeof spawnChild;
   exists?(file: string): boolean;
   log?(line: string): void;
@@ -64,43 +61,58 @@ export interface SleeperStart {
 export function startSleeper(input: SleeperStart): boolean {
   const wakeFile = path.join(input.dataDir, WAKE_FILE);
   if ((!input.script && !input.helper) || !(input.exists ?? existsSync)(wakeFile)) return false;
-  if (input.helper && startNative(input, input.helper, wakeFile)) return true;
-  return input.script ? startNode(input, input.script, wakeFile) : false;
-}
-
-/** The native helper: `<helper> <wake.json> --app <Autark.exe> -- <the app's arguments>`, no ELECTRON_RUN_AS_NODE; it starts the app itself on a wake. */
-function startNative(input: SleeperStart, helper: string, wakeFile: string): boolean {
-  try {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    // memory: a plain GC and a 1 MB youngest generation (hex) – about 4 MB less private memory (the helper removes both again from the app it starts; the broker sets the same pair)
-    env.COMPlus_gcConcurrent = '0';
-    env.COMPlus_GCgen0size = '100000';
-    const child = (input.spawn ?? spawnChild)(helper, [wakeFile, '--app', input.exe, '--', ...input.args], { detached: true, stdio: 'ignore', windowsHide: true, env });
-    child.on('error', (error) => {
-      input.log?.(`native wake helper did not start: ${error.message}`);
-      if (input.script) startNode(input, input.script, wakeFile); // refused or damaged: the Node helper takes over
-    });
-    child.unref();
-    input.log?.('native wake helper started');
-    return true;
-  } catch (error) {
-    input.log?.(`native wake helper did not start: ${(error as Error)?.message ?? 'error'}`);
-    return false;
+  const node = () => (input.script ? run('wake helper', input.exe, [input.script, wakeFile, '--', ...input.args], { ...process.env, ELECTRON_RUN_AS_NODE: '1' }) : false);
+  const run = (name: string, exe: string, args: string[], env: NodeJS.ProcessEnv, onError?: () => void): boolean => {
+    try {
+      const child = (input.spawn ?? spawnChild)(exe, args, { detached: true, stdio: 'ignore', windowsHide: true, env });
+      child.on('error', (error) => { input.log?.(`${name} did not start: ${error.message}`); onError?.(); });
+      child.unref();
+      input.log?.(`${name} started`);
+      return true;
+    } catch (error) {
+      input.log?.(`${name} did not start: ${(error as Error)?.message ?? 'error'}`);
+      return false;
+    }
+  };
+  if (input.helper) {
+    // `<helper> <wake.json> --app <Autark.exe> -- <args>`: no Node mode; a plain GC and a 1 MB youngest generation (hex), about
+    // 4 MB less private memory (the helper removes both again from the app it starts). Refused or damaged: the Node helper.
+    const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env;
+    if (run('native wake helper', input.helper, [wakeFile, '--app', input.exe, '--', ...input.args], { ...env, COMPlus_gcConcurrent: '0', COMPlus_GCgen0size: '100000' }, node)) return true;
   }
+  return node();
 }
 
-function startNode(input: SleeperStart, script: string, wakeFile: string): boolean {
+export interface WakerDeps extends Omit<SleeperStart, 'spawn' | 'exists'> {
+  platform: string;
+  packaged: boolean;
+  testMode: boolean;
+  localAppData: string | undefined; // process.env.LOCALAPPDATA
+}
+
+/** The registration's file: one per data folder (its path, case-insensitive on Windows). */
+export function wakerFile(localAppData: string, dataDir: string): string {
+  const key = createHash('sha256').update(path.win32.resolve(dataDir).toLowerCase()).digest('hex').slice(0, 16);
+  return path.win32.join(localAppData, ...WAKER_DIR, `${key}.json`);
+}
+
+/** Writes (on) or removes (off) the broker's registration; nothing outside the installed Windows app. Never throws. */
+export async function applyWaker(enabled: boolean, deps: WakerDeps): Promise<'written' | 'removed' | 'skipped'> {
+  if (deps.platform !== 'win32' || !deps.packaged || deps.testMode || !deps.localAppData) return 'skipped';
+  const file = wakerFile(deps.localAppData, deps.dataDir);
   try {
-    const child = (input.spawn ?? spawnChild)(input.exe, [script, wakeFile, '--', ...input.args], {
-      detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    });
-    child.on('error', (error) => input.log?.(`wake helper did not start: ${error.message}`));
-    child.unref();
-    input.log?.('wake helper started');
-    return true;
+    if (!enabled || !deps.script) {
+      await rm(file, { force: true });
+      return 'removed';
+    }
+    const registration: WakerRegistration = { v: 1, exe: deps.exe, script: deps.script, data: deps.dataDir, args: [...deps.args], ...(deps.helper ? { helper: deps.helper } : {}) };
+    await mkdir(path.win32.dirname(file), { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    await writeFile(temp, `${JSON.stringify(registration)}\n`, 'utf8');
+    await rename(temp, file);
+    return 'written';
   } catch (error) {
-    input.log?.(`wake helper did not start: ${(error as Error)?.message ?? 'error'}`);
-    return false;
+    deps.log?.(`waker registration not ${enabled ? 'written' : 'removed'}: ${(error as Error)?.message ?? 'error'}`);
+    return 'skipped';
   }
 }

@@ -89,6 +89,19 @@ export class HiddenJobs {
     return window;
   }
 
+  /** Runs `job` in the window at `url` until it settles; after a timeout, a crash or a failure the next job starts in a fresh window. */
+  async run<T>(job: HiddenJob<T>, url: string, startFailed: string): Promise<T> {
+    try {
+      this.window().load(url).catch(() => job.finish(new WorkforceError('unavailable', startFailed)));
+      return await job.done;
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      for (const stream of job.streams) stream.destroy();
+    }
+  }
+
   close(): void {
     const window = this.current;
     this.current = null;
@@ -132,7 +145,54 @@ export async function fileSize(file: string): Promise<number | null> {
   }
 }
 
-// ------------------------------------------------------------------ the routes' helpers
+// ------------------------------------------------------------------ the jobs' and routes' helpers
+
+/** What every analyzer and preview job has: its blob, its open streams and its one result. */
+export interface HiddenJob<T> {
+  id: number;
+  file: string;
+  size: number;
+  mime: string;
+  streams: Set<ReadStream>;
+  settled: boolean;
+  done: Promise<T>;
+  finish(result: T | WorkforceError): void;
+}
+
+/** A job record with its own fields (`own`); the first finish settles it, later ones do nothing. */
+export function hiddenJob<T, Own extends object>(base: Pick<HiddenJob<T>, 'id' | 'file' | 'size' | 'mime'>, own: Own): HiddenJob<T> & Own {
+  let settle: (result: T | WorkforceError) => void = () => {};
+  const done = new Promise<T>((resolve, reject) => {
+    settle = (result) => (result instanceof WorkforceError ? reject(result) : resolve(result as T));
+  });
+  const job: HiddenJob<T> & Own = Object.assign(own, {
+    ...base, streams: new Set<ReadStream>(), settled: false, done,
+    finish: (result: T | WorkforceError) => {
+      if (job.settled) return;
+      job.settled = true;
+      settle(result);
+    },
+  });
+  return job;
+}
+
+/**
+ * One request of a private session: the page script at `script[0]`, else /job/<n>/<part> of the running job with its verbs
+ * (video GET/HEAD, the page and spec GET, the rest POST). Answers itself what is no route, another job's or a wrong verb.
+ */
+export function jobRoute<J extends { id: number; settled: boolean }>(request: Request, host: string, route: RegExp, job: J | null, script: [string, () => string]): Response | { url: URL; part: string; job: J } {
+  let url: URL;
+  try { url = new URL(request.url); } catch { return status(400); }
+  if (url.protocol !== 'wf-file:' || url.host !== host) return status(404);
+  const verb = request.method;
+  if (url.pathname === script[0]) return verb === 'GET' ? body(script[1](), 'text/javascript; charset=utf-8') : status(405);
+  const match = route.exec(url.pathname);
+  if (!match) return status(404);
+  if (!job || job.settled || job.id !== Number(match[1])) return status(410);
+  const part = match[2] ?? '';
+  const verbs = part === 'video' ? ['GET', 'HEAD'] : part === '' || part === 'spec' ? ['GET'] : ['POST'];
+  return verbs.includes(verb) ? { url, part, job } : status(405);
+}
 
 export const HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
 export const status = (code: number, extra: Record<string, string> = {}) => new Response(null, { status: code, headers: { ...HEADERS, ...extra } });
