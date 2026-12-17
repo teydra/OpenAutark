@@ -9,7 +9,8 @@ import type { ActionDescription, ToolContext } from '../tools/types.ts';
 import type { WindowInfo } from './service.ts';
 
 /** One tree line: `- button "Bestellen" [ref=e12] #placeOrder …` (see tree.ts nodeLine). */
-const REF_LINE = /^\s*-\s+(\S+)(?:\s+"((?:[^"\\]|\\.)*)")?\s+\[ref=([a-z0-9]{1,20})\](?:\s+#(\S+))?/i;
+// The name ends at the quote right before ` [ref=` (a name may end in a backslash, "C:\"); the id runs to the next marker.
+const REF_LINE = /^\s*-\s+(\S+)(?:\s+"(.*?)")?\s+\[ref=([a-z0-9]{1,20})\](?:\s+#(.+?)(?=\s+(?:=|\[|\(|@)|\s*$))?/i;
 
 /** "placeOrderButton" / "btn_pay-now" → "place Order Button" / "btn pay now", so ids can be judged by words. */
 export function idWords(id: string | undefined): string {
