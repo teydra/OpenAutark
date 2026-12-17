@@ -16,7 +16,7 @@ const jsx = src.slice(src.indexOf('  return (\n    <form'), src.indexOf('/** The
 const body = src.slice(src.indexOf('const DAY_MS'), src.indexOf('  return (\n    <form')).replace(/^export /gm, '');
 const factory = new Function('useState', 'wallOf', 'wallTime', 'addDays', 'COMPANY_CALENDAR', 'DEFAULT_MINUTES', 'LOCAL_SOURCE_ID', 'hhmm', 'minuteOf',
   'sources', 'addEntry', 'moveRow', 'removeRow', 'editing',
-  `${stripTypeScriptTypes(`${body}return {span,save,busy,readOnly}\n}`)}\nreturn Form`);
+  `${stripTypeScriptTypes(`${body}return {span,save,busy,readOnly,close}\n}`)}\nreturn Form`);
 
 const zone = 'Europe/Vienna';
 const at = (date: string, minutes: number) => wallTime(date, minutes, zone);
@@ -85,4 +85,31 @@ test('C: while a Save is out every field is locked, and a failed Save gives the 
   await page.finish(false);
   assert.equal(page.show().busy, false);
   assert.ok(page.editing.value, 'a failed Save keeps the form open');
+});
+
+test('B: a Save that answers after another entry was opened closes nothing, and neither does a stale Delete/close', async () => {
+  const page = open(entry(at('2026-03-26', 540), at('2026-03-26', 600)));
+  const first = page.show();
+  page.set(0, 'edited');
+  void page.show().save({ preventDefault() {} });
+  const next = { row: entry(at('2026-03-26', 600), at('2026-03-26', 660), { id: 'next' }) };
+  page.editing.value = next;
+  await page.finish(true);
+  assert.equal(page.editing.value, next, 'the next entry stays open with its draft');
+  first.close();
+  assert.equal(page.editing.value, next, 'a stale close leaves it too');
+});
+
+test('B: the form that is still the open one closes on success; the same row opened anew is a new draft', async () => {
+  const row = entry(at('2026-03-26', 540), at('2026-03-26', 600));
+  const page = open(row);
+  void page.show().save({ preventDefault() {} });
+  await page.finish(true);
+  assert.equal(page.editing.value, null);
+  const again = open(row);
+  void again.show().save({ preventDefault() {} });
+  const reopened = { row };
+  again.editing.value = reopened;
+  await again.finish(true);
+  assert.equal(again.editing.value, reopened);
 });

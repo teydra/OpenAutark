@@ -200,13 +200,19 @@ export async function loadDay(range?: DayRange, options: LoadDayOptions = {}): P
   const request = view ? 0 : ++calendarRequest;
   if (!can('calendar.list')) { calendarWindow.value = null; return; }
   const finish = view?.begin();
+  const read = view ? undefined : { upserts: new Map<string, CalendarEvent>(), removed: new Set<string>() };
+  if (read) sharedReads.add(read);
   try {
     const list = readList(await call('calendar.list', { from: shown.from, to: shown.to }), zone.peek());
     const answer = list ? { ...shown, list } : null;
     if (finish) finish(answer);
-    else if (request === calendarRequest) calendarWindow.value = answer;
+    else if (request === calendarRequest) calendarWindow.value = answer && withChanges(answer, read!.upserts, read!.removed);
   } catch { finish?.(undefined); } // keep what is shown on a failed refresh
+  finally { if (read) sharedReads.delete(read); }
 }
+
+/** Changes that arrived while a shared-window read was out; each read replays them over its answer (desktop views: begin()). */
+const sharedReads = new Set<{ upserts: Map<string, CalendarEvent>; removed: Set<string> }>();
 
 // ------------------------------------------------------------------ events and the clock
 
@@ -300,11 +306,22 @@ export interface WireDayOptions {
 export function wireDay(source: DayEvents = rpc, options: WireDayOptions = {}): () => void {
   const now = options.now ?? Date.now;
   if (views) flushFrame = options.flush ?? NEXT_FRAME;
-  const calendar = views ? {
-    upsert(event: CalendarEvent) { for (const view of views.peek()) view.upsert(event); },
-    remove(id: string) { for (const view of views.peek()) view.remove(id); },
+  const shared = views ? undefined : calendarBuffer(() => calendarWindow.peek(), (window) => { calendarWindow.value = window; }, options.flush ?? NEXT_FRAME);
+  const calendar = shared ? {
+    upsert(event: CalendarEvent) {
+      for (const read of sharedReads) { read.removed.delete(event.id); read.upserts.set(event.id, event); }
+      shared.upsert(event);
+    },
+    remove(id: string) {
+      for (const read of sharedReads) { read.upserts.delete(id); read.removed.add(id); }
+      shared.remove(id);
+    },
+    dispose: shared.dispose,
+  } : {
+    upsert(event: CalendarEvent) { for (const view of views!.peek()) view.upsert(event); },
+    remove(id: string) { for (const view of views!.peek()) view.remove(id); },
     dispose() { setDaySession(null); },
-  } : calendarBuffer(() => calendarWindow.peek(), (window) => { calendarWindow.value = window; }, options.flush ?? NEXT_FRAME);
+  };
   const offs = [
     source.on('calendar.upserted', (event) => calendar.upsert(event)),
     source.on('calendar.removed', ({ id }) => calendar.remove(id)),

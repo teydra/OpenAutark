@@ -33,7 +33,8 @@ function Form(props: { draft: Draft; zone: string }) {
   const [busy, setBusy] = useState(false);
 
   const readOnly = !!row && (row.readOnly === true || row.sourceId !== LOCAL_SOURCE_ID);
-  const close = () => { editing.value = null; };
+  // only this form's own draft is closed: a Save or Delete answering late must not close the entry opened since
+  const close = () => { if (editing.value === draft) editing.value = null; };
 
   /** start and end as instants; undefined while a field is not filled in. */
   const span = (): { startAt: number; endAt: number } | undefined => {
