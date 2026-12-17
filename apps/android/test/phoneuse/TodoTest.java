@@ -4,7 +4,7 @@
 // BubbleChat: tasks.addLine's frame and result, the call's chat and shots line – Einfach-Runde 29.11.2026: a send is a task)
 // and the overlay's wiring read from its source (the AI's screenshot leaves
 // the button out, the head never takes key focus, the panel uses BubbleTyping, dictation is heard by the PC),
-// and the plus menu (task_r0y9wcex: the input line [+] [text] [mic] [send], photo, audio sent as audio – never heard by a
+// and the plus menu (task_r0y9wcex: the input line [+] [camera] [text] [mic] [send], photo, audio sent as audio – never heard by a
 // recognizer –, files from the phone within their limits, uploaded in pieces into the same task).
 // Never: claims the overlay shows or a task arrives – that
 // needs a phone and a PC.
@@ -556,13 +556,15 @@ public final class TodoTest {
     /** The plus menu's wiring, read from the sources: the input line, audio never heard by a recognizer, Send while dictating or recording. */
     private static void plusWiring(String button, String note, String pick, String manifest) throws Exception {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private ImageView icon("));
-        // the input line as in a chat: [+] [text] [mic] [send], send on the right; call and collapse above it
+        // the input line as in a chat: [+] [camera] [text] [mic] [send], send on the right; call and collapse above it
         int plusAt = panel.indexOf("R.drawable.ic_todo_plus"), fieldAt = panel.indexOf("input.addView(editorSlot"), micAt = panel.indexOf("R.drawable.ic_todo_mic"), sendAt = panel.indexOf("R.drawable.ic_todo_send");
         check(plusAt > 0 && plusAt < fieldAt && fieldAt < micAt && micAt < sendAt && panel.indexOf("menu = makeMenu()") < plusAt);
-        check(panel.indexOf("R.drawable.ic_todo_call") < plusAt && !panel.contains("R.drawable.ic_todo_camera")); // the screenshot moved into the menu
+        check(panel.indexOf("R.drawable.ic_todo_call") < plusAt && panel.contains("R.drawable.ic_todo_camera") && panel.contains("takePhoto()"));
+        check(panel.contains("Build.VERSION.SDK_INT >= 30") && panel.contains("R.drawable.ic_todo_screen") && panel.contains("shoot()"));
+        check(panel.contains("R.drawable.ic_todo_settings") && panel.contains("toggleQuick(true)"));
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
-        check(menu.contains("R.drawable.ic_todo_camera, \"Screenshot\"") && menu.contains("this::shoot") && menu.contains("this::takePhoto")
-                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture") && menu.contains("Build.VERSION.SDK_INT >= 30"));
+        check(!menu.contains("this::shoot") && !menu.contains("this::takePhoto")
+                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
         check(pasted.contains("BubblePick.clipboard(") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
@@ -702,6 +704,7 @@ public final class TodoTest {
         check(load.contains("quickWork.execute(") && load.contains("\"chats.list\"") && load.contains("\"messages.list\"") && load.contains("if (readable)")
                 && load.contains("BubbleLock.readable(locked())") && load.contains("round != quickRound") && !load.contains("messages.send") && !load.contains("work.execute"));
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
+        check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::lockSettings"));
         check(render.contains("PhoneRoutes.chat(row[0])") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
         // S9 check 27.11.2026: Tasks and the lock-screen row keep their › – it is its own view, only the words are cut
         check(render.contains("quickLink(\"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
