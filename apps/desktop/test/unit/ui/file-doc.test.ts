@@ -83,6 +83,90 @@ test('undoing the whole edit after a notice follows the disk again (round 63 G)'
   assert.equal(doc.state.value.dirty, true);
 });
 
+// Round 63 C: Reload discards the draft present at the click, not what is typed while the read is on its way.
+test('typing while a Reload is on its way is kept; a Reload with no typing in between still takes the disk', async () => {
+  for (const typed of ['new typing', 'mine', null]) { // new text, back to the draft's own text (still typing), nothing
+    const f = disk('base');
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit('mine');
+    f.change('outside');
+    await doc.poll(); // the notice is up
+    const first = f.read;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    f.read = async (path, since) => { const read = await first(path, since); await gate; return read; };
+    const reload = doc.load();
+    if (typed !== null) doc.edit(typed);
+    answer();
+    await reload;
+    if (typed === null) {
+      assert.equal(doc.text, 'outside');
+      assert.equal(doc.state.value.dirty, false);
+    } else {
+      assert.equal(doc.text, typed, 'the newer typing stays');
+      assert.equal(doc.state.value.dirty, true);
+      assert.equal(doc.state.value.changed, true, 'the notice stays: Reload can be pressed again');
+    }
+  }
+  const f = disk('base'); // a cleared field is typing too
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  f.change('outside');
+  const reload = doc.load();
+  doc.edit('');
+  await reload;
+  assert.equal(doc.text, '');
+});
+
+// Round 63 F: a Ctrl+S while a save is outstanding is one more save on the stamp it returns, not nothing.
+test('a second save during a save writes the newer text on the returned stamp, once, and never after a failure', async () => {
+  const f = disk('base');
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  const write = f.write;
+  let answer!: () => void;
+  const gate = new Promise<void>((resolve) => { answer = resolve; });
+  f.write = async (path, text, base) => { const written = await write(path, text, base); if (text === 'first') await gate; return written; };
+  doc.edit('first');
+  const one = doc.save();
+  doc.edit('second');
+  const two = doc.save();
+  const three = doc.save(); // repeats coalesce
+  answer();
+  await Promise.all([one, two, three]);
+  assert.deepEqual(f.writes, [{ text: 'first', base: '1' }, { text: 'second', base: '2' }]);
+  assert.equal(f.text, 'second');
+  assert.equal(doc.state.value.dirty, false);
+
+  const g = disk('base'); // typing alone asks for nothing; same text again is no second write
+  const other = new FileDoc('p', g);
+  await other.load();
+  const gwrite = g.write;
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  g.write = async (path, text, base) => { const written = await gwrite(path, text, base); await hold; return written; };
+  other.edit('first');
+  const a = other.save();
+  other.edit('second');
+  const b = other.save();
+  other.edit('first'); // back to the text being saved
+  release();
+  await Promise.all([a, b]);
+  assert.equal(g.writes.length, 1, 'nothing left to write');
+  const h = disk('base'); // a conflict on the first attempt is no automatic overwrite
+  const third = new FileDoc('p', h);
+  await third.load();
+  third.edit('first');
+  h.change('theirs');
+  const c = third.save();
+  third.edit('second');
+  const d = third.save();
+  await Promise.all([c, d]);
+  assert.equal(h.text, 'theirs');
+  assert.equal(third.state.value.changed, true);
+});
+
 test('CR LF line ends are shown as LF and written back', async () => {
   const f = disk('a\r\nb\r\n');
   const doc = new FileDoc('p', f);

@@ -62,6 +62,10 @@ export class FileDoc {
   /** The stamp last seen on disk. */
   private seen: string | undefined;
   private looking = false;
+  /** Counts the edits: a Reload whose read crossed one keeps the newer text. */
+  private typed = 0;
+  /** A save was asked while one was outstanding: it follows on the stamp that one returns. */
+  private again = false;
   /** Counts the saves and loads that settled: a look that started before one of them is out of date. */
   private epoch = 0;
   /** create() was asked: a missing file is an empty text, not the not-found page. */
@@ -101,9 +105,10 @@ export class FileDoc {
     if (now.phase === 'missing') this.set({ phase: 'text', near: undefined, revision: now.revision + 1 });
   }
 
-  /** Reads the file; typed text is thrown away (Reload). */
+  /** Reads the file; the draft present now is thrown away (Reload), text typed while the read is on its way is not. */
   async load(): Promise<void> {
-    try { this.take(await this.calls.read(this.path), false); }
+    const typed = this.typed;
+    try { const read = await this.calls.read(this.path); if (typed === this.typed) this.take(read, false); }
     catch (error) { this.set({ ...(this.state.peek().phase === 'text' ? {} : { phase: 'failed' as const }), error: this.calls.errorText(error) }); } // a Reload that fails leaves the field as it is
   }
 
@@ -114,6 +119,7 @@ export class FileDoc {
 
   edit(text: string): void {
     this.text = text;
+    this.typed++;
     const dirty = text !== this.saved;
     const now = this.state.peek();
     const dropped = !dirty && now.changed; // no draft left: the next look follows the disk again
@@ -124,7 +130,9 @@ export class FileDoc {
   /** Writes what was typed; a file changed meanwhile becomes the notice, and saving with the notice up overwrites. */
   async save(): Promise<void> {
     const now = this.state.peek();
-    if (now.phase !== 'text' || now.saving || (!now.dirty && !now.fresh)) return;
+    if (now.saving) { this.again = true; return; }
+    if (now.phase !== 'text' || (!now.dirty && !now.fresh)) return;
+    this.again = false;
     const text = this.text;
     const disk = this.crlf ? text.replace(/\n/g, '\r\n') : text;
     this.set({ saving: true, error: undefined, followed: false });
@@ -134,7 +142,9 @@ export class FileDoc {
       this.saved = text;
       this.base = this.seen = written.stamp;
       this.set({ saving: false, size: written.size, dirty: this.text !== text, fresh: false, changed: false });
+      if (this.again) return this.save(); // an explicit Ctrl+S meanwhile: once more on the new stamp (nothing dirty: no write)
     } catch (error) {
+      this.again = false;
       if (this.calls.conflict(error)) this.set({ saving: false, changed: true });
       else this.set({ saving: false, error: this.calls.errorText(error) });
     }
