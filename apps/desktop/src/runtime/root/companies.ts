@@ -18,6 +18,7 @@ import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError, isErrorCode } from '../../shared/errors.ts';
 import { companyLabel, folderOf, isCompanyId, LOGINS_FOLDER, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
+import { blobParts } from '../../shared/files/serving.ts';
 import { parseText } from '../settings/schema.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 
@@ -58,6 +59,29 @@ export function listCompanies(app: CompanyApp): CompanyEntry[] {
   ids.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const all: Array<[string | null, string]> = [[null, info.first], ...ids.map((id): [string, string] => [id, path.join(info.dir, id)])];
   return all.filter(([, dir]) => !existsSync(path.join(dir, REMOVED_FILE))).map(([id, dir]) => entry(id, dir));
+}
+
+/** A logo bigger than this stays out of the list (it travels on every opening of the profile menu). */
+const LOGO_MAX = 256 * 1024;
+
+/**
+ * CEO 17.12.2026 ("überall dasselbe Logo"): each company's own logo (profile.logoFileId in its settings.json) as a data
+ * URL from its own blobs, for the profile menu's company list; an entry keeps its letter while it has none or it is too big.
+ */
+export function withLogos(app: CompanyApp, entries: CompanyEntry[]): CompanyEntry[] {
+  return entries.map((entry) => {
+    const dir = companyFolder(app, entry.id);
+    const id = dir ? profileOf(dir)?.logoFileId : undefined;
+    if (!dir || typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) return entry;
+    try {
+      const bytes = readFileSync(path.join(dir, 'blobs', ...blobParts(id)));
+      if (bytes.length > LOGO_MAX) return entry;
+      const type = bytes.subarray(0, 256).toString('utf8').includes('<svg') ? 'image/svg+xml' : bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x47 ? 'image/gif' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
+      return { ...entry, logo: `data:${type};base64,${bytes.toString('base64')}` };
+    } catch {
+      return entry; // its bytes are on another PC still
+    }
+  });
 }
 
 const ROLES = new Set(['owner', 'employee']);

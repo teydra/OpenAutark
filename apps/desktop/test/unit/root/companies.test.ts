@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts } from '../../../src/runtime/root/companies.ts';
+import { companyWorkspace, listCompanies, loginsFolder, withLogos, withOtherFacts } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { companyLabel, isCompanyId, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
@@ -154,4 +154,20 @@ test('20.11.2026 companies.remove of the company open here: it says the goodbye 
     await call({ id: 'company-7' }, { ...host, app: { dataDir: other, companies: { first, dir } } });
     assert.deepEqual(steps, ['bye left', 'remove company-7'], 'the marked company itself says the goodbye before it quits');
   } finally { rmSync(other, { recursive: true, force: true }); }
+});
+
+test('CEO 17.12.2026: each company with its own logo (profile.logoFileId, its own blobs) as a data URL; none while missing or unreadable', () => {
+  const root = path.join(tmp, 'logos');
+  const firstDir = path.join(root, 'Autark');
+  const others = path.join(root, 'Autark Companies');
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const id = 'ab'.repeat(32);
+  settingsIn(firstDir, `{ "profile": { "company": "Has Logo", "logoFileId": "${id}" } }`);
+  mkdirSync(path.join(firstDir, 'blobs', 'ab', 'ab'), { recursive: true });
+  writeFileSync(path.join(firstDir, 'blobs', 'ab', 'ab', id), png);
+  settingsIn(path.join(others, 'company-2'), `{ "profile": { "company": "Bytes Elsewhere", "logoFileId": "${'cd'.repeat(32)}" } }`);
+  settingsIn(path.join(others, 'company-3'), '{ "profile": { "company": "No Logo" } }');
+  const app = { dataDir: firstDir, companies: { first: firstDir, dir: others } };
+  const logos = withLogos(app, listCompanies(app)).map((entry) => entry.logo);
+  assert.deepEqual(logos, [`data:image/png;base64,${png.toString('base64')}`, undefined, undefined]);
 });
