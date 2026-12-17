@@ -15,6 +15,7 @@ export interface PhoneNode {
   pkg?: string;
   bounds?: [number, number, number, number]; // left, top, right, bottom (screen pixels)
   clickable?: boolean;
+  longClickable?: boolean; // press-and-hold only; a plain tap does nothing
   scrollable?: boolean;
   checkable?: boolean;
   checked?: boolean;
@@ -70,7 +71,8 @@ export function parseDump(xml: string): PhoneNode[] {
       cls,
       pkg: attrs.package || undefined,
       bounds: parseBounds(attrs.bounds),
-      clickable: flag('clickable') || flag('long-clickable') || undefined,
+      clickable: flag('clickable') || undefined,
+      longClickable: flag('long-clickable') || undefined,
       scrollable: flag('scrollable') || undefined,
       checkable: flag('checkable') || undefined,
       checked: flag('checked') || undefined,
@@ -87,12 +89,12 @@ export function parseDump(xml: string): PhoneNode[] {
 }
 
 function keep(node: PhoneNode): boolean {
-  return Boolean(node.text || node.desc || node.clickable || node.scrollable || node.checkable || node.focused || (node.id && !node.id.endsWith(':id/content')));
+  return Boolean(node.text || node.desc || node.clickable || node.longClickable || node.scrollable || node.checkable || node.focused || (node.id && !node.id.endsWith(':id/content')));
 }
 
-/** Centre of a node's bounds (where a tap lands). */
+/** Centre of a node's bounds (where a tap lands); right/bottom are exclusive, so a 1px strip stays on its own pixel. */
 export function centreOf(bounds: [number, number, number, number]): { x: number; y: number } {
-  return { x: Math.round((bounds[0] + bounds[2]) / 2), y: Math.round((bounds[1] + bounds[3]) / 2) };
+  return { x: Math.min(Math.round((bounds[0] + bounds[2]) / 2), bounds[2] - 1), y: Math.min(Math.round((bounds[1] + bounds[3]) / 2), bounds[3] - 1) };
 }
 
 /** Indented outline: `- Button "Send" #send_button (tap) @540,1980 [disabled]`. Wrappers collapse. */
@@ -112,7 +114,7 @@ export function renderDump(nodes: PhoneNode[], maxLines = 400): { text: string; 
     if (node.text) parts.push(`"${node.text.replace(/\s+/g, ' ').slice(0, 200)}"`);
     if (node.desc && node.desc !== node.text) parts.push(`(${node.desc.replace(/\s+/g, ' ').slice(0, 200)})`);
     if (node.id) parts.push(`#${node.id.replace(/^[\w.]+:id\//, '')}`);
-    const actions = [node.clickable ? 'tap' : '', node.scrollable ? 'scroll' : '', node.checkable ? (node.checked ? 'checked' : 'unchecked') : ''].filter(Boolean);
+    const actions = [node.clickable ? 'tap' : node.longClickable ? 'hold' : '', node.scrollable ? 'scroll' : '', node.checkable ? (node.checked ? 'checked' : 'unchecked') : ''].filter(Boolean);
     if (actions.length) parts.push(`(${actions.join(',')})`);
     if (node.bounds) { const c = centreOf(node.bounds); parts.push(`@${c.x},${c.y}`); }
     if (node.enabled === false) parts.push('[disabled]');
