@@ -1,7 +1,7 @@
 // Settings › Models (15.12.2026, spec A): the use rows – one select per model use, straight from models.uses (what it
 // resolves to now, its choices) and written by models.setUse (which answers the whole list again) – and the ability
 // lines from abilities.status for what has no choice of its own (hearing sounds, seeing, the web, the PC).
-// Owns: how a use and an ability look here. Never: which models serve a use (runtime/models/use-choices.ts) or a route.
+// Owns: how a use and an ability look here. Never: which models serve a use (runtime/models/uses.ts) or a route.
 
 import type { Ability, AbilityId } from '../../shared/model/abilities.ts';
 import { USE_ABOUT, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';

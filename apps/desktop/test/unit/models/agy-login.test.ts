@@ -17,7 +17,7 @@ import { Transcriber, type FetchFn } from '../../../src/runtime/voice/transcribe
 import { hearingLogin, hearingOrder } from '../../../src/runtime/voice/hear-file.ts';
 import { runCli } from '../../../src/runtime/accounts/cli.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
-import { useChoices } from '../../../src/runtime/models/use-choices.ts';
+import { useChoices } from '../../../src/runtime/models/uses.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';

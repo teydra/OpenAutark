@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { removeAgyFile } from '../../../src/runtime/models/agy/cleanup.ts';
+import { removeAgyFile } from '../../../src/runtime/models/agy/cli.ts';
 
 test('busy cleanup retries in background and only warns on final failure', async () => {
   for (const failAgain of [false, true]) {

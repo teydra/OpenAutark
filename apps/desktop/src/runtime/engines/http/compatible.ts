@@ -12,7 +12,7 @@
 // another format or above the limit (a note says why instead).
 // Untested live against each server: field support varies (tool-call quality, usage, reasoning).
 
-import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
+import type { Account, Effort, EngineId, ProviderId } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineModel, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
@@ -21,8 +21,8 @@ import { contextError, localServer } from './context-error.ts';
 import { HttpEngineError, endpointFor, postJson, readSse } from './common.ts';
 import { anthropicTemperature } from './anthropic.ts';
 import { openAiTemperature } from './openai.ts';
-import { compatibleEffort, compatibleReasoning, type CompatibleEffort } from './compatible-effort.ts';
 import { OllamaContext, isContextModel } from './ollama-context.ts';
+import { clampEffort, EFFORT_ORDER } from '../../models/efforts.ts';
 
 const MAX_REQUEST_USD = 10_000; // a larger "cost" of one request is no price
 
@@ -239,4 +239,50 @@ export class CompatibleEngine extends HttpEngine {
     const addUserText = (text: string) => { messages.push({ role: 'user', content: text }); }; // steering (base.ts)
     return { step, addResults, addUserText };
   }
+}
+
+// Owns: documented per-model Compatible effort metadata and its exact request encoding.
+// Never: infers effort support from a provider or model name alone. Unknown means omission, not thinking disabled.
+// Sources (checked 2026-11-10): openrouter.ai/docs/guides/best-practices/reasoning-tokens;
+// api-docs.deepseek.com/api/list-models/ and guides/thinking_mode/.
+// Wire allowlists are exact, not the UI's aliases (minimal is not low on every server).
+const levelsOf = (values: unknown[]) => EFFORT_ORDER.filter((e) => values.includes(e));
+const exactEffort = (value: unknown) => EFFORT_ORDER.find((e) => e === value);
+
+export interface CompatibleEffort {
+  efforts: Effort[];
+  defaultEffort?: Effort;
+  wire?: 'openrouter' | 'deepseek';
+}
+
+/** Only explicit, protocol-specific model metadata grants control. A generic supported_parameters flag is insufficient. */
+export function compatibleEffort(provider: ProviderId, raw: Record<string, unknown>): CompatibleEffort {
+  if (provider === 'openrouter' && isRecord(raw.reasoning)) {
+    const r = raw.reasoning;
+    const levels = r.supported_efforts === null ? ['none', 'low', 'medium', 'high', 'xhigh', 'max'] : r.supported_efforts;
+    if (Array.isArray(levels)) {
+      const efforts = levelsOf(levels).filter((e) => e !== 'none' || r.mandatory !== true);
+      if (efforts.length) {
+        const value = r.default_enabled === false && efforts.includes('none') ? 'none' : exactEffort(r.default_effort);
+        return { efforts, ...(value && efforts.includes(value) ? { defaultEffort: value } : {}), wire: 'openrouter' };
+      }
+    }
+  }
+  if (provider === 'deepseek' && isRecord(raw.effort) && Array.isArray(raw.effort.supported_levels)) {
+    const levels = levelsOf(raw.effort.supported_levels).filter((e) => e === 'low' || e === 'high' || e === 'max');
+    if (levels.length) {
+      const value = exactEffort(raw.effort.default_level);
+      const canDisable = raw.id === 'deepseek-flash' || raw.id === 'deepseek-v4-pro';
+      return { efforts: [...(canDisable ? ['none' as const] : []), ...levels], ...(value && levels.some((level) => level === value) ? { defaultEffort: value } : {}), wire: 'deepseek' };
+    }
+  }
+  return { efforts: ['none'] };
+}
+
+/** `none` is explicit disable only for supported profiles. With no profile it means no control / provider default. */
+export function compatibleReasoning(profile: CompatibleEffort, wanted: Effort): Record<string, unknown> {
+  if (!profile.wire) return {};
+  const effort = clampEffort(wanted, profile.efforts);
+  if (profile.wire === 'openrouter') return { reasoning: { effort } };
+  return effort === 'none' ? { thinking: { type: 'disabled' } } : { reasoning_effort: effort };
 }

@@ -20,7 +20,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -33,7 +33,6 @@ import type { ExecutableFinder } from '../../accounts/executables.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import { childEnv } from '../../engines/codex/server.ts';
 import { ACP_PROVIDERS } from '../../engines/acp/providers.ts';
-import { removeAgyFile } from './cleanup.ts';
 
 export interface AgyCall {
   /** The run's own agent: `tools` is every tool its model has. */
@@ -70,7 +69,7 @@ export interface AgyDeps {
   finder: Pick<ExecutableFinder, 'find'>;
   temp: string;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
-  /** The vault's redactor: the prompt goes to a model like every engine's input (engines/redacted.ts). */
+  /** The vault's redactor: the prompt goes to a model like every engine's input (engines/registry.ts). */
   redact?: (text: string) => string;
   /** The CLI's own folder (default ~/.gemini/antigravity-cli; tests). */
   home?: string;
@@ -205,4 +204,16 @@ export function agyCli(deps: AgyDeps): AgyCli {
     }
   };
   return Object.assign(run, { here: () => { look(); return here; } });
+}
+
+// Owns: bounded cleanup of Antigravity run files. Never: scans or removes paths other than the supplied target.
+// Windows can keep a run's cwd busy after its CLI exits. Do not hold up the caller:
+// give EBUSY one more bounded chance in the background after Node's own retries.
+export async function removeAgyFile(target: string, warn: (error: unknown) => void,
+  remove: typeof rm = rm, later: (fn: () => void) => void = (fn) => { setTimeout(fn, 5000).unref(); }): Promise<void> {
+  const attempt = () => remove(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try { await attempt(); } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'EBUSY') { warn(error); return; }
+    later(() => { void attempt().catch(warn); });
+  }
 }

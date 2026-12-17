@@ -1,4 +1,4 @@
-// B-057 C – the fake engine's native fork (engines/fake-fork.ts): caps.fork, fork() answers fake-fork-<n> (generation 1)
+// B-057 C – the fake engine's native fork (engines/fake.ts): caps.fork, fork() answers fake-fork-<n> (generation 1)
 // and records its inputs; a forked session's turn is an ordinary fake turn – the fake keeps no history, so a split's
 // worker turn without a directive answers "Echo: <its new input>" (its part note first: "Your part #k of N – title …"),
 // and its directives run like any turn's. The split e2e test relies on that answer.

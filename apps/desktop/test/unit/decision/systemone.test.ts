@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { decisionConnection, fromResponse, SystemOneBackend, toRequest, tryDecisionConnection } from '../../../src/runtime/decision/systemone.ts';
 import { PACE } from '../../../src/shared/flow/again.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
-import { optionLabels, unitScore } from '../../../src/runtime/decision/wire.ts';
+import { optionLabels, unitScore } from '../../../src/runtime/decision/systemone.ts';
 import type { DecisionRequest } from '../../../src/runtime/contracts.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 

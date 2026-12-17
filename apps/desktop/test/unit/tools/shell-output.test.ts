@@ -1,11 +1,11 @@
-// 0.3.19, the masked engine shell (tools/builtin/shell-output.ts): a command's output is kept whole per pipe up to its
+// 0.3.19, the masked engine shell (tools/builtin/command.ts ShellOutput): a command's output is kept whole per pipe up to its
 // budget and masked only as a whole – beyond it its start and its end, each masked whole and cut by a margin at the inner
 // edge, so no part of a value the cut split in two shows. Ported from the
 // reviewed draft's fixture tests (managed-shell-private-integration/fixture-tests/shell-output.test.mjs), unchanged in substance.
 // Owns: these assertions only. Never: a real key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EDGE, MARGIN, ShellOutput, WITHHELD } from '../../../src/runtime/tools/builtin/shell-output.ts';
+import { EDGE, MARGIN, ShellOutput, WITHHELD } from '../../../src/runtime/tools/builtin/command.ts';
 
 const value = 'synthetic-catalog-test-value-not-a-key';
 const marked = (text: string) => text.replaceAll(value, 'secret://fixture');

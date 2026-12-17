@@ -1549,7 +1549,7 @@ permission requests answered allow. **In Secure mode** (§7.6) the native tools 
 `can_use_tool` request → `services.security.gate`, `engines/claude/permissions.ts`); Codex `workspaceWrite` with
 `writableRoots` = the open write folders (`untrusted` when commands ask), each approval request through the gate for that
 one step (`codex/native-gate.ts`), a thread loaded under the other mode is reloaded once; ACP permission requests through
-the gate (`acp/permissions.ts`). Flags apply from the next turn.
+the gate (`acp/turn.ts`). Flags apply from the next turn.
 
 | Engine | How it runs (`runtime/engines`) |
 |---|---|

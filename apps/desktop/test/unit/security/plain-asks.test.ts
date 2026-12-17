@@ -15,7 +15,7 @@ import { securityDefaults } from '../../../src/shared/model/security-settings.ts
 import { agentPurpose, answerWords, askStep, DETAILS_WORD, plainSentence, SECURE_NOTICE } from '../../../src/shared/text/permission-words.ts';
 import { commandPrograms } from '../../../src/runtime/security/command-programs.ts';
 import { nativeStep } from '../../../src/runtime/engines/claude/permissions.ts';
-import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
+import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
 import { answerOptions } from '../../../src/ui/settings/security-model.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';

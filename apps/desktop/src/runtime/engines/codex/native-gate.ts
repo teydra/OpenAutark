@@ -120,7 +120,7 @@ export async function gateNative(security: SecurityService, step: NativeStep): P
       path = named.file;
     }
     return await security.gate({
-      agentId: step.agentId, capability: step.capability, summary: step.summary.slice(0, 300), fingerprint: step.fingerprint,
+      agentId: step.agentId, capability: step.capability, summary: step.summary.length > 200 ? `${step.summary.slice(0, 199)}…` : step.summary, fingerprint: step.fingerprint,
       ...(path ? { path } : {}), ...(step.site ? { site: step.site } : {}), ...(step.web ? { web: step.web } : {}), ...(step.ask ? { ask: step.ask } : {}),
       ...(step.runId ? { runId: step.runId } : {}), ...(step.signal ? { signal: step.signal } : {}),
     });

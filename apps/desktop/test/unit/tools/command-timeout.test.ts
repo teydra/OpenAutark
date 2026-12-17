@@ -1,5 +1,5 @@
 // shell.exec's runner: its time limit, the run's abort, process-tree termination and UTF-8 decoded across reads.
-// 0.3.19 (the masked engine shell, tools/builtin/shell-output.ts): output that may end mid-value never leaves the process –
+// 0.3.19 (the masked engine shell, tools/builtin/command.ts ShellOutput): output that may end mid-value never leaves the process –
 // an aborted command returns "[command output withheld]" instead of its partial output, a timed-out one its masked output
 // without its end (16.12.2026); the masking of
 // complete output: shell-output.test.ts.

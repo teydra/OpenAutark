@@ -73,8 +73,6 @@ function writePaths(profile: unknown): string[] {
   return [...list(fs.write), ...fromEntries].filter(Boolean);
 }
 
-const clip = (text: string) => (text.length > 200 ? `${text.slice(0, 199)}…` : text);
-
 /** The ask's words (3.4.26): Codex's own `reason` for the request as the agent's purpose line, the whole command behind "Details". */
 function askOf(params: Record<string, unknown>, command?: string): { ask?: AskAbout } {
   const why = str(params.reason) ?? str(params.justification);
@@ -136,20 +134,20 @@ export class CodexGate {
       const network = isRecord(params.networkApprovalContext) ? str(params.networkApprovalContext.host) : undefined;
       const fingerprint = nativeFingerprint('codex', 'command', { command, cwd: params.cwd, kind: params.kind, more: params.additionalPermissions ?? null, network: network ?? null });
       const ask = askOf(params, command);
-      if (network) return as('network', { site: network, summary: clip(`Reach ${network}${command ? ` for: ${command}` : ''}`), fingerprint, ...ask }); // per site
-      if (this.commands === 'ask' || params.kind === 'humanCommand' || params.kind === 'writeStdin') return as('command', { summary: clip(`Run: ${command || 'a command'}`), fingerprint, ...ask });
-      return as('outside', { paths: writePaths(params.additionalPermissions), summary: clip(`Run outside the sandbox: ${command || 'a command'}`), fingerprint, ...ask });
+      if (network) return as('network', { site: network, summary: `Reach ${network}${command ? ` for: ${command}` : ''}`, fingerprint, ...ask }); // per site
+      if (this.commands === 'ask' || params.kind === 'humanCommand' || params.kind === 'writeStdin') return as('command', { summary: `Run: ${command || 'a command'}`, fingerprint, ...ask });
+      return as('outside', { paths: writePaths(params.additionalPermissions), summary: `Run outside the sandbox: ${command || 'a command'}`, fingerprint, ...ask });
     }
     if (method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval') {
       const known = method === 'applyPatchApproval' && isRecord(params.fileChanges) ? Object.keys(params.fileChanges) : this.files.get(str(params.itemId) ?? '') ?? [];
       const paths = known.length ? known : list([params.grantRoot]);
-      return as('fileChange', { paths, summary: clip(`Edit ${paths.join(', ') || 'files'}`), fingerprint: nativeFingerprint('codex', 'fileChange', { paths, grantRoot: params.grantRoot ?? null }), ...askOf(params) });
+      return as('fileChange', { paths, summary: `Edit ${paths.join(', ') || 'files'}`, fingerprint: nativeFingerprint('codex', 'fileChange', { paths, grantRoot: params.grantRoot ?? null }), ...askOf(params) });
     }
     if (method === 'item/permissions/requestApproval') {
       const paths = writePaths(params.permissions);
       const fingerprint = nativeFingerprint('codex', 'permissions', params.permissions ?? null);
       if (!paths.length && isRecord(params.permissions) && isRecord(params.permissions.network)) return as('permissionsNetwork', { summary: 'Reach the network', fingerprint, ...askOf(params) });
-      return as('permissions', { paths, summary: clip(`Write in ${paths.join(', ') || 'more folders'}`), fingerprint, ...askOf(params) });
+      return as('permissions', { paths, summary: `Write in ${paths.join(', ') || 'more folders'}`, fingerprint, ...askOf(params) });
     }
     return undefined;
   }
