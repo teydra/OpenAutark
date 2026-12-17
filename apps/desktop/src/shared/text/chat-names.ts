@@ -162,16 +162,14 @@ export function displayTitle(
 export function findMentions(body: string, candidates: Array<{ id: string; name: string }>): string[] {
   if (!body.includes('@')) return [];
   const folded = foldText(body);
-  const sorted = [...candidates].filter(c => c.name.trim()).sort((a, b) => b.name.length - a.name.length);
+  const sorted = candidates.filter(c => c.name.trim()).map(c => ({ id: c.id, name: foldText(c.name.trim()) })).sort((a, b) => b.name.length - a.name.length);
   const found = new Set<string>();
   let index = folded.indexOf('@');
   while (index >= 0) {
     if (index > 0 && /[\p{L}\p{N}._%+-]/u.test(folded.charAt(index - 1))) { index = folded.indexOf('@', index + 1); continue; }
     const rest = folded.slice(index + 1);
     for (const candidate of sorted) {
-      const name = foldText(candidate.name.trim());
-      const next = rest.charAt(name.length);
-      if (rest.startsWith(name) && (next === '' || !/[\p{L}\p{N}_]/u.test(next))) {
+      if (rest.startsWith(candidate.name) && !/^[\p{L}\p{N}_]/u.test(rest.slice(candidate.name.length))) {
         found.add(candidate.id);
         break;
       }
