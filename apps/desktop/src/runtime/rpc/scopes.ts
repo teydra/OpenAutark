@@ -10,7 +10,7 @@
 //             ('browser:<agentId>') must not be read on the way.
 //   person  – an employee's device: runtime/people/events.ts decides (rpc/server.ts), not this file.
 //   peer / agent – nothing (they never use the client RPC surface).
-// The same rules serve every transport: /ws, POST /rpc and GET /events (http/rpc.ts, http/sse.ts).
+// The same rules serve every transport: /ws and POST /rpc (http/ws.ts, http/rpc.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
 // changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
 // 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached'. identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
