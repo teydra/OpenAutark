@@ -219,7 +219,18 @@ function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetr
   );
 }
 
-/** Composer chips: uploaded attachments (a recording plays inline and can be heard again) + uploads in progress. */
+/** 17.12.2026 (the CEO): a draft's picture is a tiny thumbnail in the field, with an x to remove it. */
+function ComposerThumb(props: { attachment: Attachment; onRemove: () => void }) {
+  const url = useFileUrl(props.attachment.fileId);
+  return (
+    <span class="composer-thumb" title={props.attachment.name}>
+      {url ? <img src={url} alt={props.attachment.name} /> : <Spinner size={14} />}
+      <IconButton icon="x" label={`Remove ${props.attachment.name}`} size="small" iconSize={12} onClick={props.onRemove} />
+    </span>
+  );
+}
+
+/** Composer chips: picture thumbnails, uploaded files (a recording plays inline and can be heard again) + uploads in progress. */
 export function ComposerAttachments(props: { attachments: Attachment[]; uploading: string[]; conversationId?: string; onRemove: (fileId: string) => void; onRetry?: (attachment: Attachment) => void | Promise<void> }) {
   useEffect(() => { learnKinds(props.conversationId); }, [props.conversationId]);
   const kinds = mediaKinds.value;
@@ -228,6 +239,7 @@ export function ComposerAttachments(props: { attachments: Attachment[]; uploadin
     <div class="composer-attachments">
       {props.attachments.map((attachment) => (isRecording(attachment, kinds)
         ? <AudioChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
+        : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />
         : <FileChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />))}
       {props.uploading.map((name) => <FileChip key={`up-${name}`} attachment={{ fileId: '', name, mime: '', size: 0 }} busy />)}
     </div>
