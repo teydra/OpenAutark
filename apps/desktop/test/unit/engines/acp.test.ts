@@ -25,7 +25,9 @@ test('acp: initialize, session/new with the HTTP MCP hub behind the proxy, instr
       t.end('end_turn', { usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } });
     },
   });
-  const { input, events } = turnInput({ mcp: { url: 'http://127.0.0.1:1/mcp/leasetoken_leasetoken_1', token: 'leasetoken_leasetoken_1' } });
+  const snapshots: unknown[] = [];
+  const onRequest = (boundary: string, body: unknown) => snapshots.push([boundary, body]);
+  const { input, events } = turnInput({ onRequest, mcp: { url: 'http://127.0.0.1:1/mcp/leasetoken_leasetoken_1', token: 'leasetoken_leasetoken_1' } });
   const result = await engine.run(input);
   assert.equal(result.stop, 'done');
   assert.equal(result.text, 'Hello');
@@ -48,6 +50,7 @@ test('acp: initialize, session/new with the HTTP MCP hub behind the proxy, instr
   assert.equal(hub.name, 'workforce');
   assert.match(hub.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/[A-Za-z0-9_-]{32,}$/);
   const prompt = requests('session/prompt')[0].params.prompt;
+  assert.deepEqual(snapshots, [['engine', { method: 'session/prompt', params: requests('session/prompt')[0].params }]], 'no MCP setup or token');
   assert.equal(prompt[0].type, 'text');
   assert.match(prompt[0].text, /^<my-instructions>\nSTABLE\n<\/my-instructions>\n\n<live>\nVOLATILE\n<\/live>$/);
   assert.deepEqual(prompt[1], { type: 'text', text: 'hello' });

@@ -103,7 +103,9 @@ export class AnthropicEngine extends HttpEngine {
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
       input.beforeDispatch?.();
       const url = `${base}/messages`;
-      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal, undefined, input.explain && { key });
+      const request = { ...body, messages };
+      input.onRequest?.('http', request);
+      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, undefined, input.explain && { key });
       const current = round++;
       const thought = (index: number) => `r${current}:${index}`;
       const blocks: Array<Record<string, unknown>> = [];
