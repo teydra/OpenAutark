@@ -16,6 +16,12 @@ test('any other address opens the Tasks page; an older agent Work link opens its
   assert.equal(formatRoute({ view: 'team', agentId: 'ag_1', activity: true }), '#/team/ag_1/activity');
 });
 
+test('the profile can open Context directly, including on the phone and after reload', () => {
+  const route = parseRoute('#/team/1.1.1/context');
+  assert.deepEqual(route, { view: 'team', agentId: '1.1.1', activity: 'context' });
+  assert.equal(formatRoute(route), '#/team/1.1.1/context');
+});
+
 test('Settings › AI is gone', () => {
   assert.ok(!(SETTINGS_PAGES as readonly string[]).includes('ai'), 'the AI page is gone: its texts are files the AI edits');
 });

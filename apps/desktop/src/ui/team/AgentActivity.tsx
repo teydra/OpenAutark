@@ -14,7 +14,8 @@ import { RUN_STATUS_LABELS, durationText, tokenLine, triggerLabel } from '../../
 import { Button, EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { rpc, errorText } from '../lib/rpc.ts';
-import { back, go } from '../lib/router.ts';
+import { CopyButton } from '../blocks/CodeBlock.tsx';
+import { back, go, navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, isMobile } from '../lib/store.ts';
 import { ownRun } from '../lib/working.ts';
@@ -143,7 +144,7 @@ function Context({ agentId }: { agentId: string }) {
     <section class="activity-context profile-text">
       <h3>
         <span>{part.modelName || part.model} · {part.engine} · {fullDate(part.at)}</span>
-        <button type="button" class="text-button" onClick={() => { void navigator.clipboard.writeText(part.text); }}>Copy</button>
+        <CopyButton key={part.at} text={part.text} />
       </h3>
       <small>{part.boundary === 'http' ? 'Provider request' : 'Engine input, not the provider’s private request'} · redacted{part.cut && ' · end only'}</small>
       <pre class="profile-raw">{part.text}</pre>
@@ -162,10 +163,11 @@ function Now({ agentId }: { agentId: string }) {
   );
 }
 
-export function AgentActivity(props: { agentId: string }) {
+export function AgentActivity(props: { agentId: string; context: boolean }) {
   const { agent, missing } = useAgent(props.agentId);
   const showContext = can('agents.context');
-  const [tab, setTab] = useState<'steps' | 'context'>('steps');
+  const tab = props.context && showContext ? 'context' : 'steps';
+  const setTab = (next: 'steps' | 'context') => navigate({ view: 'team', agentId: props.agentId, activity: next === 'context' ? next : true }, { replace: true });
   const lead = isMobile.value ? backCell(back) : backCell(() => go.agent(props.agentId));
   return (
     <div class="agent-view agent-activity">
@@ -178,7 +180,7 @@ export function AgentActivity(props: { agentId: string }) {
               <button type="button" role="tab" aria-selected={tab === 'steps'} class="activity-tab" onClick={() => setTab('steps')}>Steps</button>
               <button type="button" role="tab" aria-selected={tab === 'context'} class="activity-tab" onClick={() => setTab('context')}>Context</button>
             </div>}
-            {tab === 'context' && showContext ? <Context agentId={agent.id} /> : <Steps agentId={agent.id} />}
+            {tab === 'context' ? <Context agentId={agent.id} /> : <Steps agentId={agent.id} />}
           </>}
         </div>
       </div>

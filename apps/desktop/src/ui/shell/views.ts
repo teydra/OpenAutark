@@ -99,7 +99,7 @@ function sideView(current: Route): DesktopViews['side'] {
 function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; body: ComponentChildren } {
   if (current.personId) return { key: `person:${current.personId}`, body: h(PersonView, { key: current.personId, personId: current.personId }) };
   if (current.agentId && current.splitId) return { key: `split:${current.splitId}`, body: h(SplitView, { key: current.splitId, agentId: current.agentId, splitId: current.splitId }) };
-  if (current.agentId && current.activity) return { key: `activity:${current.agentId}`, body: h(AgentActivity, { key: current.agentId, agentId: current.agentId }) };
+  if (current.agentId && current.activity) return { key: `activity:${current.agentId}`, body: h(AgentActivity, { key: current.agentId, agentId: current.agentId, context: current.activity === 'context' }) };
   if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId }) };
   return { key: 'team', body: h(TeamNav, null) };
 }
