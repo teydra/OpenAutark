@@ -49,6 +49,8 @@ export interface MeshDeps {
   /** Opens a WebSocket to a peer runtime at its base URL (compose/peer-dial.ts: ws(s)://…/peer?to=<fingerprint of the PC meant>). */
   dial(address: string, to?: string): Promise<SocketLike>;
   timers?: Timers;
+  /** The retries' ±20 % spread (Math.random; tests pass 0.5 for exact steps). */
+  random?: () => number;
   load?(): DeviceLoad; // this PC's load, answered with every ping (load.ts; devices.list shows it)
   userName?(n: number): string | undefined; // P4: user n as the numbers island names them (the legend's) – whose a device is (Device.userName)
 }
@@ -95,7 +97,7 @@ export class DeviceMesh implements DeviceService {
     this.deps = deps;
     this.repo = new DevicesRepo(deps.db);
     this.timers = deps.timers ?? realTimers;
-    this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); });
+    this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); }, deps.random);
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
     this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
     this.register('device.caps', async () => this.self().caps, EVERY_LINK, floor);
