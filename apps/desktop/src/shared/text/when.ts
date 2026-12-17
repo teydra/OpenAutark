@@ -293,7 +293,7 @@ function clockOf(m: RegExpExecArray, s: string): Partial<Atom> | undefined {
 /** An ISO timestamp with its own zone as written: that instant; undefined for an impossible one, or for "09:00-10:00" read as an offset. */
 function zonedOf(m: RegExpExecArray): Partial<Atom> | undefined {
   const [, y, mo, d, sep, h, mi, sec = '0', frac = '', zone] = m;
-  if (!calendarDate(Number(y), Number(mo) - 1, Number(d)) || Number(h) > 23 || Number(mi) > 59 || Number(sec) > 59) return undefined;
+  if (!isRealIso(y, mo, d, h, mi, sec)) return undefined;
   const digits = zone.replace(':', '');
   const offset = zone === 'z' ? 0 : (digits[0] === '-' ? -1 : 1) * (Number(digits.slice(1, 3)) * 60 + Number(digits.slice(3)));
   if (Number(digits.slice(3)) > 59 || (sep === ' ' && zone !== 'z' && m[7] === undefined)) return undefined; // a spaced "09:00-10:00" is a range
