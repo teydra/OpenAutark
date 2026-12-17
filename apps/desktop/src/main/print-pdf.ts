@@ -4,7 +4,7 @@
 // A fresh window per job. A page of any author makes it ask for no host (measured with netLog; held by
 // test/ui/file-tab-window.test.mjs): the CSP and the session refuse loads, print() removes <iframe> and makes <link> inert, and an
 // <a href> is not looked up – so the PDF keeps its links clickable.
-// Owns: the print job, its route and its limits. Never: imports electron values (hidden-windows.ts injects the window),
+// Owns: the print job, its route and its limits. Never: imports electron values (desktop.ts injects the window),
 // serves anything but the running job's HTML, or writes a file (the runtime does).
 
 import { PDF_LIMITS } from '../shared/api/host-bridge.ts';

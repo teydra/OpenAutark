@@ -1,4 +1,4 @@
-// 0.3.19 (23.11.2026): main's waker registration (src/main/waker.ts) – the file the desktop broker service reads to keep a
+// 0.3.19 (23.11.2026): main's waker registration (src/main/sleeper.ts) – the file the desktop broker service reads to keep a
 // wake helper alive while the app is closed: one per data folder, written while "Wake while closed" is on, removed when it
 // is off, nothing outside the installed Windows app. Owns: these assertions. Never: the broker or a real helper.
 
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyWaker, wakerFile, type WakerDeps } from '../../../src/main/waker.ts';
+import { applyWaker, wakerFile, type WakerDeps } from '../../../src/main/sleeper.ts';
 
 const deps = (root: string, over: Partial<WakerDeps> = {}): WakerDeps => ({
   platform: 'win32', packaged: true, testMode: false, localAppData: root, exe: 'C:\\Program Files\\Autark\\Autark.exe',
