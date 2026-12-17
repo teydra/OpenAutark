@@ -26,7 +26,7 @@ test('profile/day UI follows owner, secure paired device and colleague boundarie
 });
 
 test('both settings views use the gate; host-window controls keep their desktop bridge', () => {
-  for (const name of ['GeneralPage.tsx', 'calendar-day.tsx']) {
+  for (const name of ['ProfilePage.tsx', 'calendar-day.tsx']) {
     const source = readFileSync(new URL(`../../../src/ui/settings/${name}`, import.meta.url), 'utf8');
     assert.ok(source.includes('const locked = !canEditOwnerSettings()'), name);
     assert.ok(source.includes('settingsLockNote()'), name);
@@ -57,7 +57,7 @@ test('photo change needs profile authority plus small and chunked upload methods
     ]) { session.value = sessionInfo(table, scope); assert.equal(canUploadOwnerPhoto(), false); }
     session.value = sessionInfo(table, { kind: 'owner' });
     assert.equal(canUploadOwnerPhoto(), true);
-    const source = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../../../src/ui/settings/ProfilePage.tsx', import.meta.url), 'utf8');
     assert.ok(source.includes('{photoUpload && <button'));
     assert.ok(source.includes('if (!canUploadOwnerPhoto()) return;'));
     assert.ok(source.includes('{!locked && <button type="button" class="button ghost small"'), 'remove only needs profile authority');

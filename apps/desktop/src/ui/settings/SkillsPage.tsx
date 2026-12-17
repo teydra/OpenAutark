@@ -1,19 +1,21 @@
 // Settings skills and memory. A skill row opens its SKILL.md in the file tab where the session reads files (the PC), else
 // that copy's text read-only (SkillView, skills.open by id – the phone); memory folders and deletion stay on the PC's
-// capabilities. What it reads comes again after every reconnect (useAsync, lib/use-load.ts).
+// capabilities. What it reads comes again after every reconnect (useAsync, lib/use-load.ts). Last, the company's
+// "Share in the public library" switch (17.12.2026, moved from Security: the library is per company).
 // Owns: rows and the viewed copy. Never: resolves a skill by name for viewing.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
-import { agentName, agents } from '../lib/store.ts';
+import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
+import { agentName, agents, settings } from '../lib/store.ts';
 import { skillTitle } from '../team/agent-core-model.ts';
 import { openFileTab, openWithSystem, pathMenu } from '../workspace/file-tabs.ts';
 import { useLoad } from '../lib/use-load.ts';
 import { Group, InlineForm, Note, Row, useAsync, useInline } from './controls.tsx';
 import { MemoryTree } from './MemoryTree.tsx';
 import { joined, openInTab } from './open-file.ts';
+import { LibraryGroup } from './security-changes.tsx';
 import { skillRoute, skillRows } from './skill-route.ts';
 import { ModesGroup, NewSkillForm } from './skills-extra.tsx';
 import { SkillView } from './SkillView.tsx';
@@ -65,6 +67,7 @@ export function SkillsPage() {
         {skills.map((skill) => <SkillRow key={skill.path} skill={skill} open={open} onView={viewer && skill.id ? () => setSelected(skill) : undefined} deletable={deletable(skill)} onDeleted={() => void list.reload()} />)}
       </Group>
       {can('modes.list') && <ModesGroup />}
+      <LibraryGroup share={settings.value?.library?.publish !== false} locked={!canEditOwnerSettings()} lockNote={settingsLockNote()} />
     </>
   );
 }

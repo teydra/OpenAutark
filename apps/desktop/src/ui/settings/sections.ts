@@ -3,18 +3,25 @@
 // (a phone lists only the pages it may use; rows inside gate themselves) and the file behind the page (its header's one
 // way to open it: settings.json, a folder of the data folder, connectors/mcp.json – "nicht irgendwo versteckt im PC").
 // F20 (16.11.2026): the search also matches what a page holds right now (settings-words.ts), so a secret's or an app's name
-// finds its page.
-// Owns: page order, searchable vocabulary, the gates and the file names. Never: renders or holds values, or loads a list.
+// finds its page. CEO 17.12.2026: three groups – this device, this user, this company (SCOPES); the nav shows them in order.
+// Owns: page order, groups, searchable vocabulary, the gates and the file names. Never: renders or holds values, or loads a list.
 
 import type { MethodName } from '../../shared/api/methods.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 
+/** Whose settings a page holds: this device's (security mode, calls from other PCs, who uses it), the person's, or the company's (agents, AI, library). */
+export type SettingsScope = 'device' | 'user' | 'company';
+export const SCOPES: ReadonlyArray<{ id: SettingsScope; title: string }> = [
+  { id: 'device', title: 'This device' }, { id: 'user', title: 'This user' }, { id: 'company', title: 'This company' },
+];
+
 export interface SectionInfo {
   id: SettingsPage;
   title: string;
   icon: IconName;
+  scope: SettingsScope;
   keywords: string[];
   /** Listed only where the session may call every one of these ([] = everywhere). */
   requires: readonly MethodName[];
@@ -25,15 +32,43 @@ export interface SectionInfo {
 const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' };
 
 export const SECTIONS: readonly SectionInfo[] = [
-  { id: 'general', title: 'General', icon: 'gear-six', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
-    'profile', 'name', 'company', 'photo', 'appearance', 'theme', 'dark', 'light',
+  // This device
+  { id: 'general', title: 'General', icon: 'gear-six', scope: 'device', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
+    'appearance', 'theme', 'dark', 'light', 'text size', 'labels',
     'enter sends', 'send', 'tray', 'close', 'login', 'startup', 'start with windows', 'notifications', 'sound', 'phone audio', 'hey autark', 'wake word',
-    'pointer', 'mouse', 'pointer speed', 'cursor speed', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen',
-    'companies', 'delete company', 'leave company', 'export company', 'import company', 'recycle bin', // 16.11.2026: CompaniesGroup.tsx
+    'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen', 'memory', 'wait',
+    'audio port', 'connect other apps',
   ] },
-  { id: 'team', title: 'Team', icon: 'users-three', file: SETTINGS_FILE, requires: [], keywords: ['team', 'people', 'agents'] },
+  // Owner 19.11.2026: the security mode – Trust AI or Secure – its switches and agreements, calls from other PCs, who uses this PC.
+  { id: 'security', title: 'Security', icon: 'shield', scope: 'device', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
+    'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
+    'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
+    'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'calls', 'other pcs',
+    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', // 02.12.2026: pcUse row, Changes group
+  ] },
+  { id: 'devices', title: 'Devices', icon: 'monitor', scope: 'device', file: SETTINGS_FILE, requires: [], keywords: [
+    'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
+    'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'communication only', 'wake',
+    'device name', 'add a colleague',
+  ] },
+  { id: 'about', title: 'About', icon: 'info', scope: 'device', file: SETTINGS_FILE, requires: [], keywords: [
+    'version', 'update', 'download', 'restart', 'auto-download', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
+  ] },
+  // This user
+  { id: 'profile', title: 'Profile', icon: 'user', scope: 'user', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
+    'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'count my use', 'usage', 'anonymous',
+  ] },
+  { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', scope: 'user', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [
+    'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
+    'work start', 'work end', 'client id', 'client secret', 'own google app',
+  ] },
+  { id: 'feedback', title: 'Feedback', icon: 'megaphone', scope: 'user', file: SETTINGS_FILE, requires: [], keywords: [
+    'feedback', 'report', 'bug', 'idea',
+  ] },
+  // This company
+  { id: 'team', title: 'Team', icon: 'users-three', scope: 'company', file: SETTINGS_FILE, requires: [], keywords: ['team', 'people', 'agents'] },
   // Listed everywhere (B-078: it holds the former Voice page); its providers show where accounts.detect is allowed.
-  { id: 'models', title: 'Models', icon: 'plugs', file: SETTINGS_FILE, requires: [], keywords: [
+  { id: 'models', title: 'Models', icon: 'plugs', scope: 'company', file: SETTINGS_FILE, requires: [], keywords: [
     'codex', 'claude', 'plan', 'account', 'provider', 'login', 'sign in', 'api key', 'openai', 'anthropic', 'openrouter', 'gemini', 'google plan', 'antigravity', 'google account', 'deepinfra', 'mistral',
     'ollama', 'lm studio', 'llama.cpp', 'local server', 'install', 'limits', 'usage', 'quota', 'cost', 'kimi', 'grok', 'xai', 'supergrok', 'copilot', 'reset', 'base url', 'endpoint', 'compatible',
     'this pc', 'groq', 'elevenlabs', 'fal', 'key variable',
@@ -44,36 +79,14 @@ export const SECTIONS: readonly SectionInfo[] = [
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary', 'speech models', 'remove model',
   ] },
-  { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [
-    'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
-    'work start', 'work end', 'client id', 'client secret', 'own google app',
+  { id: 'skills', title: 'Skills & memory', icon: 'folder', scope: 'company', file: { path: 'skills', label: 'Open the skills folder', base: 'workspace' }, requires: ['skills.list'], keywords: [
+    'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',
   ] },
-  { id: 'secrets', title: 'Secrets', icon: 'key', file: { path: 'secrets', label: 'Open the secrets folder' }, requires: ['secrets.list'], keywords: [
+  { id: 'secrets', title: 'Secrets', icon: 'key', scope: 'company', file: { path: 'secrets', label: 'Open the secrets folder' }, requires: ['secrets.list'], keywords: [
     'secrets', 'password', 'passwords', 'api keys', 'tokens', 'cards', 'payment card', 'vault', 'catalog', 'logins', '2fa', 'import passwords', 'handle', '.env', 'env file', 'import keys',
   ] },
-  // Owner 19.11.2026: the company's security mode – Trust AI or Secure – its switches and agreements (SecurityPage.tsx).
-  { id: 'security', title: 'Security', icon: 'shield', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
-    'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
-    'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
-    'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'library',
-    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', // 02.12.2026: pcUse row, Changes group (the usage count has no switch any more)
-  ] },
-  { id: 'apps', title: 'Apps', icon: 'squares-four', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
-    'apps', 'audio port', 'connect other apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
-  ] },
-  { id: 'skills', title: 'Skills & memory', icon: 'folder', file: { path: 'skills', label: 'Open the skills folder', base: 'workspace' }, requires: ['skills.list'], keywords: [
-    'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'open folder', 'modes', 'mode',
-  ] },
-  { id: 'devices', title: 'Devices', icon: 'monitor', file: SETTINGS_FILE, requires: [], keywords: [
-    'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
-    'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'communication only', 'wake',
-    'device name', 'add a colleague',
-  ] },
-  { id: 'feedback', title: 'Feedback', icon: 'megaphone', file: SETTINGS_FILE, requires: [], keywords: [
-    'feedback', 'report', 'bug', 'idea',
-  ] },
-  { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: [
-    'version', 'update', 'download', 'restart', 'auto-download', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
+  { id: 'apps', title: 'Apps', icon: 'squares-four', scope: 'company', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
+    'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
 ];
 

@@ -1,4 +1,4 @@
-// Owns: the call voice in Models and Audio Port in Apps. Never: when a call may ring.
+// Owns: the call voice in Models and Audio Port in General. Never: when a call may ring.
 import { useEffect, useState } from 'preact/hooks';
 import { talksLive, useValue, voiceDefault } from '../../shared/model/models-uses.ts';
 import { servesModel } from '../../shared/model/providers.ts';

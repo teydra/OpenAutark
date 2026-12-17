@@ -26,16 +26,15 @@ const STUBS: Record<string, string> = {
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined;`,
   'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
-  'lib/toasts.ts': 'export const toastError = () => {};',
+  'lib/toasts.ts': 'export const toastError = () => {}; export const pushToast = () => {};',
   'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const session = signal(null);`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
-  'settings/CompaniesGroup.tsx': `export const DeleteDialog = () => null; export const exportCompany = () => {}; export const importCompany = () => {};
-    export const leaveCompany = () => {};`,
-  'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => [];`,
+  'settings/controls.tsx': 'export const act = async () => undefined;',
+  'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';`,
   'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);

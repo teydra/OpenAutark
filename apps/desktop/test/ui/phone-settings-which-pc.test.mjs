@@ -1,5 +1,6 @@
-// Phone Settings: the list names no PC (order 14.12.2026), and General says in one line that companies are managed on the
-// PC (no buttons there). A real renderer as the phone (no desktop bridge).
+// Phone Settings: the list names no PC (order 14.12.2026); CEO 17.12.2026: the company's logo and name head the list, and
+// the pages stand in three groups – this device, this user, this company. Companies are managed in the profile menu, not
+// in Settings. A real renderer as the phone (no desktop bridge).
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,16 +9,16 @@ import { chromium } from 'playwright';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
-test('phone Settings: the list names no PC; the companies are one line without buttons', { timeout: 60_000 }, async (t) => {
+test('phone Settings: the company on top, three groups, no PC named', { timeout: 60_000 }, async (t) => {
   const { outputFiles } = await build({
     absWorkingDir: root,
     stdin: { contents: `
       import { h, render } from 'preact';
-      import { systemInfo } from './src/ui/lib/store.ts';
-      import { CompaniesGroup } from './src/ui/settings/CompaniesGroup.tsx';
+      import { settings, systemInfo } from './src/ui/lib/store.ts';
       import { SettingsNav } from './src/ui/settings/SettingsNav.tsx';
+      settings.value = { profile: { company: 'Side Shop' } };
       window.pcIs = (deviceName) => { systemInfo.value = { deviceName }; };
-      render(h('main', {}, h(SettingsNav, {}), h(CompaniesGroup, {})), document.body);
+      render(h('main', {}, h(SettingsNav, {})), document.body);
     `, resolveDir: root },
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact',
     loader: { '.svg': 'text' },
@@ -32,13 +33,12 @@ test('phone Settings: the list names no PC; the companies are one line without b
   await page.goto('http://127.0.0.1/');
   await page.addScriptTag({ content: outputFiles[0].text });
 
-  const companies = page.locator('#settings-companies');
-  await companies.getByText('Companies are managed on the PC', { exact: true }).waitFor({ timeout: 5000 });
-  assert.equal(await companies.getByRole('button').count(), 0, 'no dead buttons');
-
   await page.evaluate(() => window.pcIs('Office-PC'));
   const nav = page.getByRole('navigation', { name: 'Settings pages' });
   await nav.waitFor({ timeout: 5000 });
+  await page.locator('.settings-company-name').getByText('Side Shop', { exact: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual(await page.locator('.settings-nav-group').allInnerTexts(), ['This device', 'This user', 'This company']);
   assert.doesNotMatch(await nav.innerText(), /Office-PC|Settings on PC/);
+  assert.equal(await page.locator('#settings-companies').count(), 0, 'companies live in the profile menu');
   assert.deepEqual(errors, [], 'no page errors');
 });

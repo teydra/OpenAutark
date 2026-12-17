@@ -12,8 +12,8 @@
 // holds, under the mode in both modes, what calls from agents on the person's other PCs get here (otherPcs) and, right
 // under it, who uses this PC (pcUse: "You too" | "Only the team" – it chooses the standard texts of two topics, the texts
 // reload after a change, a text the person wrote stays; 02.12.2026).
-// (4) Public library and (5) Changes, collapsed until "Show history" (security-changes.tsx). The anonymous usage count has
-// no switch any more (02.12.2026: always on; README › What Autark counts). A session that may not change the company's settings sees
+// (4) Changes, collapsed until "Show history" (security-changes.tsx). The public library switch is the company's: Skills &
+// memory (17.12.2026); the anonymous usage count is Profile's. A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
 // Owns: the page's order and the topic texts it shows. Never: holds a switch's value of its own, edits an agent's text,
 // or decides what a switch does at run time.
@@ -31,7 +31,7 @@ import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { Group } from './controls.tsx';
-import { ChangesGroup, LibraryGroup } from './security-changes.tsx';
+import { ChangesGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
 import { plainNote } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
@@ -136,7 +136,6 @@ function SecurityBody(props: { settings: Settings }) {
         {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
       </Group>
       {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
-      <LibraryGroup share={share} locked={!editable} lockNote={note} />
       <ChangesGroup token={`${JSON.stringify(security)}|${share}`} topics={topics} />
       <RequestsGroup /> {/* last: answering one changes only the page's end, nothing above it moves (review M5) */}
     </>

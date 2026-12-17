@@ -13,7 +13,7 @@
 // What is kept: one line, the last UTC hour counted and the earlier days of the last 7 that had a count
 // ('2026-12-08T11 2026-12-07 2026-12-05'), in one small file beside the companies of this PC (so two companies on one PC
 // are still one device). The days never leave the PC, and a day on which no count got through is not among them. One switch for
-// all of the person's devices since 10.12.2026: settings.usage.count (Settings › General "Count my use anonymously", default on, false =
+// all of the person's devices since 10.12.2026: settings.usage.count (Settings › Profile "Count my use anonymously", default on, false =
 // off), which travels with the settings and which the Android app follows (ui/pwa/usage-sync.ts). A build that is not packaged
 // (a developer's, a test, headless) never reaches Google: only a loopback receiver of a test is answered.
 // AUTARK_NO_COUNT (any non-empty value, 10.12.2026) is a test override: it forces the count off whatever the setting says – nothing

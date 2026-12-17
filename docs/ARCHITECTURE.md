@@ -121,8 +121,8 @@ logins that all its companies share (§6). Every `CompanyEntry` carries its `fol
 lists the companies (the label from the profile's company or name, the folder under a name another company shares),
 "New company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
-first window runs the normal first run. **Leave, delete, export, import** (16.11.2026; Settings › General › Companies,
-`ui/settings/CompaniesGroup.tsx`, desktop window only, facts from `companies.list {facts: true}`): `companies.remove
+first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
+`ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
 {id|null}` → host op `company.remove` → `main/company-remove.ts` writes the mark `company-removed.json` first (from then
 the company is never listed, opened, woken or started; `--company=` of a removed or missing folder quits), a running
 company quits on a loopback request, and the sweep – after its runtime ended – takes its start at sign-in off and moves

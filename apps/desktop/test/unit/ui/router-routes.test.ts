@@ -68,7 +68,7 @@ test('every page opens itself, an older name the page that holds its rows, an un
   assert.deepEqual(parseRoute('#/settings/abilities'), { view: 'settings', section: 'models' });
   assert.deepEqual(parseRoute('#/settings/advanced'), { view: 'settings', section: 'about' });
   assert.deepEqual(parseRoute('#/settings/usage'), { view: 'settings', section: 'models' });
-  assert.deepEqual(parseRoute('#/settings/profile'), { view: 'settings', section: 'general' });
+  assert.deepEqual(parseRoute('#/settings/profile'), { view: 'settings', section: 'profile' });
   assert.deepEqual(parseRoute('#/settings/memory'), { view: 'settings', section: 'skills' });
   assert.deepEqual(parseRoute('#/settings/nothing-like-it'), { view: 'settings' });
   assert.equal(settingsPage('Models'), 'models', 'the name is not case sensitive');

@@ -4,7 +4,7 @@
 // companies.tool runs one agent tool here for an agent of another company on this PC (tools/builtin/companies.ts) – only
 // for that runtime over loopback with this company's owner token, never a phone or browser. The others are about this PC
 // and the owner's phones reach them over a secure transport (Einfach-Runde 2: the rules apply to everyone).
-// 16.11.2026: companies.list with facts (each other company's own, for Settings › General › Companies), companies.remove
+// 16.11.2026: companies.list with facts (each other company's own, for the profile menu), companies.remove
 // (main takes it off this PC: main/company-remove.ts), companies.export (this one here, another one by itself over
 // loopback) and companies.import (portability/company.ts). 20.11.2026 (owner: "austreten"): the company taken off is this
 // one (its folder is this runtime's data folder – from its window, or main asking it over loopback after writing the
