@@ -132,6 +132,16 @@ test('a main work\'s answer with Markdown is read as speech: no markup, the link
   assert.equal(speakable('- [ ] 1 Zwiebel\n- [x] 1 Karotte'), '1 Zwiebel. 1 Karotte', 'a task list\'s boxes are not read');
 });
 
+// Round 73 (G+H): the voice skips a fence as the chat reads it, and a comparison inside a line is still spoken.
+test('speech skips ~~~ and longer fences like ```, and keeps a > that is not a quote marker', () => {
+  assert.equal(speakable('Before.\n~~~js\nconsole.log(42)\n~~~\nAfter.'), 'Before. After.', 'a tilde fence is code');
+  assert.equal(speakable('Before.\n~~~js\nconsole.log(42)'), 'Before.', 'a fence still streaming is not read');
+  assert.equal(speakable('Before.\n````md\n```js\nx()\n```\n````\nAfter.'), 'Before. After.', 'a shorter fence inside a longer one does not end it');
+  assert.equal(speakable('Before.\n~~~\n```\nx()\n~~~\nAfter.'), 'Before. After.', 'the other mark inside does not end it');
+  assert.equal(speakable('Choose a file > 5 MB.'), 'Choose a file > 5 MB.');
+  assert.equal(speakable('> Quoted line\n> - and a list'), 'Quoted line. and a list', 'a quote marker still goes');
+});
+
 // KI-Runde 17.11.2026, fix after the review: a take that arrived while the reply was read was dropped without a trace.
 test('no words heard asks to say it again; an utterance while a reply is read waits and goes out when the reading ends', async () => {
   const t = setup(['', 'hello', 'said over the reply']);

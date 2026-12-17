@@ -232,17 +232,20 @@ export function echoOf(take: string, said: Iterable<string>): boolean {
   return heard.filter((unit) => known.has(unit)).length / heard.length >= ECHO_SHARE;
 }
 
+const FENCE = /^[ \t]*((`|~)\2{2,})[^\n`]*(?:\n[\s\S]*?^[ \t]*\1\2*[ \t]*$|[\s\S]*)/gm;
+
 /**
  * Turns a Markdown answer into speakable text: no code/ui/app fences, no markup or list bullets, a link as its words, and a
  * line that ends without a stop (a heading, a list item) ends as a sentence; bounded.
  */
 export function speakable(markdown: string, max = 4000): string {
   return linkWords(markdown
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(FENCE, ' ') // as the chat reads a fence (shared/blocks/parse.ts): ``` or ~~~ alone on a line, closed by a line of the same mark at least as long, or open to the end
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' '))
+    .replace(/^[ \t]*(?:>[ \t]*)+/gm, '') // a quote's marker; a > inside a line is the person's comparison
     .replace(/^[ \t]*[-+•*][ \t]+/gm, '')
     .replace(/^[ \t]*\[[ xX]\][ \t]+/gm, '') // a task list's box
-    .replace(/[`*_#>|~]+/g, ' ')
+    .replace(/[`*_#|~]+/g, ' ')
     .replace(/([^\s.!?:;,])[ \t]*\n\s*(?=\S)/g, '$1. ')
     .replace(/\s+/g, ' ')
     .trim()
