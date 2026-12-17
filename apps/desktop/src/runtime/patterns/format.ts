@@ -38,13 +38,27 @@ function cut(value: string, max: number): string {
   return value.slice(0, end);
 }
 
+/** Counts "## <name>" headings (up to three leading spaces, name on the same line) outside code fences. */
+function countRoles(body: string): number {
+  let fence = '';
+  let count = 0;
+  for (const line of body.split('\n')) {
+    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (open && open[1][0] === fence[0] && open[1].length >= fence.length && !open[2].trim()) fence = '';
+    } else if (open && !(open[1][0] === '`' && open[2].includes('`'))) fence = open[1];
+    else if (/^ {0,3}##[ \t]+\S/.test(line)) count++;
+  }
+  return Math.min(count, MAX_ROLES);
+}
+
 /** Parses a pattern file's summary; throws a user-safe error when it is not one. */
 export function parsePattern(source: string): ParsedPattern {
   if (source.length > PATTERN_MAX_CHARS) throw new WorkforceError('bad_request', 'This pattern is too large.');
   const parsed = frontMatter(source);
   const name = asText(parsed?.data.name);
   if (!parsed || !name) throw new WorkforceError('bad_request', 'A pattern starts with front matter that has a name.');
-  const roles = Math.min(parsed.body.match(/^##\s+.+$/gm)?.length ?? 0, MAX_ROLES);
+  const roles = countRoles(parsed.body);
   if (!roles) throw new WorkforceError('bad_request', 'A pattern has at least one "## <agent>" section.');
   return {
     name: cut(name, 80),
