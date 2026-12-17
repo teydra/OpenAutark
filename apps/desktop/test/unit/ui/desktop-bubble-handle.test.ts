@@ -1,15 +1,15 @@
-// The PC sidebar's top row with the floating bubble (owner 01.12.2026): the bubble icon top left, left of the title, the
-// sidebar toggle right beside it – no longer at the row's end. And the icon's drag (owner 26.11.2026): lifted on the
-// icon's own place the bubble parks, anywhere else it stays where it was let go; a plain click brings it back.
-// The real Sidebar.tsx, lib/header.tsx and DesktopBubbleHandle.tsx run here (bundled with esbuild, in node:vm over a
-// small DOM stand-in); store, the bridge to main and the frame's buttons are stubbed. Main's side: float-bar.test.ts.
-// Owns: these assertions. Never: lays anything out (the widths are read from header.css as text).
+// The PC window's top left corner with the floating bubble (CEO 17.12.2026, "ganz in der Ecke"): the bubble's Autark icon
+// in the rail's corner, the sidebar toggle leads the sidebar's row left of the title. And the icon's drag (owner
+// 26.11.2026): lifted on the icon's own place the bubble parks, anywhere else it stays where it was let go; a plain click
+// brings it back. The real Rail.tsx, Sidebar.tsx, lib/header.tsx and DesktopBubbleHandle.tsx run here (bundled with
+// esbuild, in node:vm over a small DOM stand-in); store, the bridge to main, the rail's other items and the frame's
+// buttons are stubbed. Main's side: float-bar.test.ts.
+// Owns: these assertions. Never: lays anything out.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -17,8 +17,18 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
-  'lib/store.ts': 'export const updatePreferences = async () => {}; export const preferences = { value: { sidebarOpen: true } };',
+  'lib/store.ts': `export const updatePreferences = async () => {}; export const preferences = { value: { sidebarOpen: true } };
+    export const forYouCount = { value: 0 }; export const route = { value: { view: 'chats' } };`,
   'shell/ColumnResize.tsx': 'export const ColumnResize = () => null;',
+  'lib/router.ts': 'export const navigate = () => {};',
+  'lib/vocab.ts': 'export const DESTINATIONS = {};',
+  'shell/navigation.ts': 'export const openChats = () => {};',
+  'shell/rail-order.ts': `export const navOrder = { value: [], peek: () => [] }; export const dropSide = () => null; export const isDragged = () => false;
+    export const navDrag = () => ({}); export const navMenu = () => []; export const onNavKey = () => {};`,
+  'shell/UpdateButton.tsx': 'export const UpdateButton = () => null;',
+  'shell/QuotaRail.tsx': 'export const QuotaRail = () => null;',
+  'shell/ProfileMenu.tsx': 'export const ProfileButton = () => null;',
+  'calls/calls-list-store.ts': 'export const missedBadge = { value: 0 }; export const watchCalls = () => {};',
   'shell/WindowBar.tsx': `import { h } from 'preact'; export const SidebarToggle = () => h('button', { class: 'icon-button sidebar-toggle' });`,
   'lib/context-menu.tsx': 'export const useContextMenu = () => ({});',
   'pwa/bubble-handle.tsx': 'export const bubbleLead = () => undefined;',
@@ -33,7 +43,8 @@ const bundle = await build({
   stdin: {
     resolveDir: UI, loader: 'ts',
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
-      export { Sidebar } from './shell/Sidebar.tsx'; export { desktopBubble } from './shell/DesktopBubbleHandle.tsx';
+      export { Sidebar } from './shell/Sidebar.tsx'; export { Rail } from './shell/Rail.tsx';
+      export { desktopBubble } from './shell/DesktopBubbleHandle.tsx'; export { preferences } from './lib/store.ts';
       export { sent, homes } from './lib/platform.ts';`,
   },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
@@ -94,7 +105,7 @@ for (const type of ['click', 'pointerdown', 'pointermove', 'pointerup', 'pointer
   Object.defineProperty(Node.prototype, `on${type}`, { value: null, writable: true });
 }
 
-function open(available: boolean) {
+function open(available: boolean, sidebarOpen = true) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), {
     body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data),
@@ -111,9 +122,10 @@ function open(available: boolean) {
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const page = context.page;
   page.desktopBubble.value = { available, out: false };
+  page.preferences.value = { sidebarOpen };
   const root = body.appendChild(new Node('div'));
   const view = { key: 'chats', body: null, header: () => ({ title: 'Chats', cells: [{ id: 'add', icon: 'plus', label: 'New chat' }] }) };
-  page.act(() => page.render(page.h(page.Sidebar, { view, width: 288, onLiveWidth: () => {} }), root));
+  page.act(() => page.render([page.h(page.Rail, {}), sidebarOpen && page.h(page.Sidebar, { view, width: 288, onLiveWidth: () => {} })], root));
   const fire = (target: Node, type: string, at: { x: number; y: number }, detail = 1, pointerId = 1) => {
     const event: Fired = { type, target, button: 0, isPrimary: true, pointerId, clientX: at.x, clientY: at.y, detail };
     page.act(() => { for (const handler of target.handlers.filter((h) => h.type === type)) { event.currentTarget = target; handler.run.call(target, event); } });
@@ -138,36 +150,33 @@ test('the icon tells main where its middle is, again when the window changes, an
   assert.equal(page.homes.at(-1), null, 'gone with the icon');
 });
 
-test('PC with the bubble: the sidebar toggle sits right beside the bubble icon, left of the title, not at the row\'s end', () => {
+test('PC with the bubble: the Autark icon sits in the window\'s top left corner, the sidebar toggle leads the sidebar row', () => {
   const { body } = open(true);
+  const corner = body.byClass('rail-header')[0]!;
+  assert.equal(corner.childNodes.length, 1);
+  assert.ok(corner.childNodes[0]!.attributes.class!.includes('desktop-bubble-handle'), 'the icon alone in the corner');
   const header = body.byClass('frame-header')[0]!;
-  assert.ok(header.attributes.class!.split(' ').includes('has-lead-pair'));
   const [lead, title] = header.childNodes;
-  assert.equal(lead!.attributes['data-cell'], 'bubble');
-  assert.ok(title!.attributes.class!.includes('frame-header-title'), 'the title comes after the lead');
-  const inLead = [...lead!.byClass('desktop-bubble-handle'), ...lead!.byClass('sidebar-toggle')];
-  assert.equal(inLead.length, 2, 'the icon and the toggle are both in the lead');
-  const pair = lead!.byClass('sidebar-lead-pair')[0]!;
-  assert.ok(pair.childNodes[0]!.attributes.class!.includes('desktop-bubble-handle'), 'the icon first');
-  assert.equal(pair.childNodes[1]!.attributes['data-cell'], 'sidebar-toggle', 'the toggle right after it');
+  assert.equal(lead!.attributes['data-cell'], 'sidebar-toggle');
+  assert.equal(lead!.byClass('sidebar-toggle').length, 1);
+  assert.ok(title!.attributes.class!.includes('frame-header-title'), 'the title comes after the toggle');
+  assert.equal(body.byClass('sidebar-toggle').length, 1, 'one toggle');
   const end = header.byClass('frame-header-end')[0]!;
-  assert.equal(end.byClass('sidebar-toggle').length, 0, 'no toggle at the end');
   assert.deepEqual(end.childNodes.map((cell) => cell.attributes['data-cell']), ['add'], 'the view\'s own cells stay');
 });
 
-test('PC without the bubble: the sidebar row is as before (no lead pair, the rail keeps the toggle)', () => {
-  const { body } = open(false);
-  const header = body.byClass('frame-header')[0]!;
-  assert.ok(!header.attributes.class!.split(' ').includes('has-lead-pair'));
-  assert.equal(body.byClass('desktop-bubble-handle').length + body.byClass('sidebar-toggle').length, 0);
+test('PC with the bubble, sidebar closed: the icon keeps the corner, the toggle heads the rail\'s items', () => {
+  const { body } = open(true, false);
+  assert.ok(body.byClass('rail-header')[0]!.childNodes[0]!.attributes.class!.includes('desktop-bubble-handle'));
+  assert.equal(body.byClass('rail-top')[0]!.byClass('sidebar-toggle').length, 1);
+  assert.equal(body.byClass('sidebar-toggle').length, 1);
 });
 
-test('the lead track holds the 44 px icon, a 4 px gap and the 32 px toggle; other rows keep their 36 px lead', () => {
-  const css = readFileSync(path.join(UI, 'styles/header.css'), 'utf8');
-  const lead = Number(/\.frame-header\.has-lead-pair \{ --lead-w: (\d+)px; \}/.exec(css)?.[1]);
-  assert.ok(lead >= 44 + 4 + 32, `lead track ${lead}px`);
-  assert.match(css, /\.frame-header\.has-lead \{ grid-template-columns: var\(--lead-w, 36px\)/);
-  assert.match(css, /\.sidebar-lead-pair \{[^}]*grid-template-columns: 44px 32px; column-gap: 4px;/);
+test('PC without the bubble: the rail\'s corner keeps the toggle, the sidebar row has none', () => {
+  const { body } = open(false);
+  assert.equal(body.byClass('desktop-bubble-handle').length, 0);
+  assert.equal(body.byClass('rail-header')[0]!.byClass('sidebar-toggle').length, 1);
+  assert.equal(body.byClass('frame-header')[0]!.byClass('sidebar-toggle').length, 0);
 });
 
 test('the icon: a drag lifted on its own place parks the bubble, lifted elsewhere drops it; a plain click brings it back', () => {
