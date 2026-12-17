@@ -144,7 +144,12 @@ export class Searcher {
       let id = '';
       try { id = String((JSON.parse(row.args) as { id?: unknown }).id ?? '').trim(); } catch { continue; } // a cut preview: no id
       if (!id) continue;
-      const key = id.includes(':') ? id : `skill:${id}`;
+      // The spellings knowledge.open reads as a note (note:…, a path or colon path ending .md) get their hit's id.
+      const [prefix, ...rest] = id.split(':');
+      let key = id.includes(':') ? id : `skill:${id}`;
+      if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) {
+        try { key = `note:${memoryId(this.tree.fileRel(prefix === 'note' ? rest.join(':') : id))}`; } catch { continue; } // outside the memory folder
+      }
       opened.set(key, Math.max(row.at, opened.get(key) ?? 0));
     }
     return opened;
@@ -192,10 +197,15 @@ export class Searcher {
 
   /** Lines of the chats the agent is in, the ones that hold the most query words first. */
   private chatHits(query: string, limit: number, by: SearchBy): SearchHit[] {
-    return new MessageRepo(this.db).search(query, { memberId: by.agentId, limit }, true).map((message, index) => ({
-      id: `chat:${message.conversationId}:${message.seq}`, kind: 'chat' as const, title: `chat line #${message.seq}`,
-      line: excerpt(message.body, LINE_CHARS, query), when: message.createdAt, score: 1 - index / (limit + 1),
-    }));
+    return new MessageRepo(this.db).search(query, { memberId: by.agentId, limit }, true).map((message, index) => {
+      // A file's name is indexed with the body; when only the name matches, the line shows it as opening the hit does.
+      const files = message.attachments.map((file) => file.name).join(', ');
+      const text = files && matchAt(message.body, query) < 0 ? `${message.body} [files: ${files}]` : message.body;
+      return {
+        id: `chat:${message.conversationId}:${message.seq}`, kind: 'chat' as const, title: `chat line #${message.seq}`,
+        line: excerpt(text, LINE_CHARS, query), when: message.createdAt, score: 1 - index / (limit + 1),
+      };
+    });
   }
 
   /** The agent's own earlier answers, split parts among them. */
