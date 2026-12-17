@@ -113,6 +113,15 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
       if (block.kind === 'scatter') { const n = toNumber(d[block.x as string]); if (n !== undefined) out[block.x as string] = n; }
       return out;
     });
+    // A donut shows shares of one series; anything else would draw a wrong share, so it becomes bars.
+    if (block.kind === 'donut') {
+      const rows = block.data as Obj[];
+      const series = Array.isArray(block.y) ? block.y as string[] : [block.y as string];
+      const why = series.length > 1 ? `a donut shows one series, got ${series.length} (${series.join(', ')})`
+        : rows.some(d => Number(d[series[0]]) < 0) ? 'a donut cannot show negative values'
+          : '';
+      if (why) { warnings.push(`${why} – drawn as bars; use a bar chart for before/after or adjustments`); block.kind = 'bar'; }
+    }
   },
   timeline(block, source) {
     block.items = itemsOf(block.items ?? itemsFallback(source), 'title').map(item => {
