@@ -39,6 +39,17 @@ test('an ask that is broken or half written still shows its question, else "A qu
   assert.ok(previewText(block(`{"type":"choice","question":"${'long '.repeat(80)}","options":["a"]}`)).length <= 120);
 });
 
+test('only real markup goes: an operator, a filename, a tilde price and a backslash escape stay', () => {
+  assert.equal(previewText('Total: 5 * 3 = 15'), 'Total: 5 * 3 = 15');
+  assert.equal(previewText('2 * 3 * 4'), '2 * 3 * 4');
+  assert.equal(previewText('see my_file_name.txt'), 'see my_file_name.txt');
+  assert.equal(previewText('about ~$5 and ~~old~~ new'), 'about ~$5 and old new');
+  assert.equal(previewText('real **bold**, *it*, _em_ and `code`'), 'real bold, it, em and code');
+  assert.equal(previewText('- **Read** it'), 'Read it');
+  assert.equal(previewText('Use \\* for all files'), 'Use \\* for all files');
+  assert.equal(previewText('\\*not bold\\* and \\\\ and \\_x\\_'), '\\*not bold\\* and \\\\ and \\_x\\_');
+});
+
 test('a mini app the person has to use reads as its title; other blocks stay bracketed labels', () => {
   assert.equal(previewText('```app title="Pick a seat" todo=true\n<p></p>\n```'), 'Pick a seat');
   assert.equal(previewText('```app title="Calculator"\n<p></p>\n```'), '[Calculator]');
