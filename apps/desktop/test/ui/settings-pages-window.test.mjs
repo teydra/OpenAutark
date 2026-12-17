@@ -134,7 +134,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await band.locator('.secret-band-line.ok', { hasText: 'Copied chrome://password-manager/settings' }).waitFor({ timeout: 5_000 });
   assert.deepEqual(await page.evaluate(() => window.copied), ['chrome://password-manager/settings']);
   // A pasted .env splits into rows; Add stores each with the kind its name suggests.
-  await expectStable(page, steady, () => pasteInto(band.getByRole('textbox', { name: 'Name 1', exact: true }), 'SHOP_API_KEY=key-never-shown\nSHOP_TOKEN="token-never-shown"\n# a note\nSHOP_PASS=pass-never-shown'));
+  await expectStable(page, ['.settings-top'], () => pasteInto(band.getByRole('textbox', { name: 'Name 1', exact: true }), 'SHOP_API_KEY=key-never-shown\nSHOP_TOKEN="token-never-shown"\n# a note\nSHOP_PASS=pass-never-shown'));
   await until(async () => (await band.locator('.secret-kv-row').count()) === 4, 'three rows and the empty one');
   assert.deepEqual(await band.locator('.secret-kv-row input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['SHOP_API_KEY', 'SHOP_TOKEN', 'SHOP_PASS', '']);
   await shot('settings-secrets-rows');
@@ -145,7 +145,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await band.locator('.secret-band-line.ok').waitFor({ timeout: 10_000 });
   assert.equal(await band.locator('.secret-kv-row').count(), 1, 'the band is empty again');
   // A login, then its edit (an empty input keeps the password, a username is changed), then a card – all in the band.
-  await expectStable(page, steady, () => band.getByRole('button', { name: 'Login, card or fields…', exact: true }).click());
+  await expectStable(page, ['.settings-top'], () => band.getByRole('button', { name: 'Login, card or fields…', exact: true }).click()); // the band grows with its rows; the page top stays
   await band.locator('#secret-name').fill('Shop login');
   await band.locator('#secret-purpose').fill('The shop, for orders');
   await pick(band, 'Type', 'Login');
