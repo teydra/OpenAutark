@@ -12,7 +12,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { Conversation, Member } from '../../../shared/model/chat.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
-import { findTimes, stripTime, wallTime } from '../../../shared/text/when.ts';
+import { findTimes, isRealIso, stripTime, wallTime } from '../../../shared/text/when.ts';
 import { externalMemberLabel } from '../../../shared/model/external-agents.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { activePerson } from '../../people/repo.ts';
@@ -40,6 +40,8 @@ const RELATIVE = /^(?:in\s+)?\+?(\d+(?:\.\d+)?)\s*(m|min|minutes?|h|hours?|d|day
 const ISO_WALL = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/i;
 /** A written time with its own zone (ISO "…Z" / "…+02:00", "… GMT"): read as written. */
 const ZONED = /\d{4}.*(?:\dz|\bgmt|\butc|\d[+-]\d{2}:?\d{2})$/i;
+/** The date and clock an ISO stamp starts with. */
+const ISO_PARTS = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/i;
 
 /**
  * A point in time as WHEN_PROPERTY says: epoch ms; an ISO time (with a zone as written; without one a wall time in `zone`,
@@ -67,11 +69,12 @@ export function parseWhen(value: unknown, now: number, zone?: string): number | 
   const wall = ISO_WALL.exec(text);
   if (wall) {
     const [, y, mo, d, h = '0', mi = '0', s = '0', ms = '0'] = wall;
-    const day = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
-    if (day.getUTCMonth() !== Number(mo) - 1 || day.getUTCDate() !== Number(d) || Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return undefined;
+    if (!isRealIso(y, mo, d, h, mi, s)) return undefined;
     return wallTime(`${y}-${mo}-${d}`, Number(h) * 60 + Number(mi), zone) + Number(s) * 1000 + Number(ms.padEnd(3, '0'));
   }
   if (ZONED.test(text)) {
+    const iso = ISO_PARTS.exec(text); // an ISO stamp's date and clock are checked before its zone is read (Date.parse rolls 02-29 over to 03-01)
+    if (iso && !isRealIso(iso[1], iso[2], iso[3], iso[4], iso[5], iso[6])) return undefined;
     const parsed = Date.parse(text);
     return Number.isFinite(parsed) ? parsed : undefined;
   }

@@ -25,7 +25,7 @@ export interface TimePhrase {
 }
 
 interface Atom {
-  kind: 'day' | 'short' | 'clock' | 'exact';
+  kind: 'day' | 'short' | 'clock' | 'exact' | 'void'; // void: written text that names no time (an impossible date) but keeps its clock from standing alone
   start: number; // in the folded text
   end: number;
   date?: string; // a day's calendar date (YYYY-MM-DD)
@@ -94,6 +94,8 @@ const RULES: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray, c: Ctx, s: str
   [pattern(`${B}(${alternation(SHORT)})\\.?(?=,?\\s*\\d)`), (m, c) => (COMMON_WORDS.has(m[1]) && !c.upper(m.index) ? undefined : { kind: 'short', weekday: SHORT[m[1]] })],
   [pattern('(?<![\\p{L}\\p{N}.]|version\\s)(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4}|\\d{2})?(?!\\.?\\d)'), (m, c) => dateOf(m[3], Number(m[2]) - 1, Number(m[1]), c)],
   [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})(?!\\d)'), (m, c) => dateOf(m[1], Number(m[2]) - 1, Number(m[3]), c)],
+  // An impossible ISO date with its attached clock ("2027-02-29T10:00") is one token that means no time – not a stray clock.
+  [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})[t ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(?![\\d:])'), (m) => (isRealIso(m[1], m[2], m[3], m[4], m[5], m[6]) ? undefined : { kind: 'void' })],
   [pattern(`${B}(\\d{1,2})(?:\\.|st|nd|rd|th)?\\s+(?:of\\s+)?(${alternation(MONTHS)})${E}\\.?(?:\\s+(\\d{4})(?!\\d))?`), (m, c) => dateOf(m[3], MONTHS[m[2]], Number(m[1]), c)],
   [pattern(`${B}(${alternation(MONTHS)})${E}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`), (m, c) => dateOf(m[3], MONTHS[m[1]], Number(m[2]), c)],
   [pattern(`${B}(?:um|at|gegen|ab)\\s+${HOUR}${TAIL}`), (m, _c, s) => clockOf(m, s)],
@@ -227,7 +229,7 @@ function join(atoms: Atom[], s: string): Atom[][] {
 }
 
 function fits(group: Atom[], atom: Atom): boolean {
-  if (atom.kind === 'exact' || group[0].kind === 'exact') return false;
+  if (atom.kind === 'exact' || group[0].kind === 'exact' || atom.kind === 'void' || group[0].kind === 'void') return false;
   if (atom.kind === 'clock') return !group.some((part) => part.kind === 'clock');
   const days = group.filter((part) => part.kind !== 'clock');
   return !days.length || (atom.dated === true && days.every((part) => part.weekday !== undefined));
@@ -237,6 +239,7 @@ function fits(group: Atom[], atom: Atom): boolean {
 function resolve(group: Atom[], s: string, c: Ctx): { start: number; end: number; at: number; allDay: boolean; fromNow?: boolean } | undefined {
   const start = group[0].start;
   let end = group[group.length - 1].end;
+  if (group[0].kind === 'void') return undefined;
   if (group[0].kind === 'exact') return { start, end, at: group[0].at!, allDay: false, fromNow: true };
   const day = group.find((part) => part.dated) ?? group.find((part) => part.kind !== 'clock');
   let clock: Partial<Atom> | undefined = group.find((part) => part.kind === 'clock');
@@ -310,4 +313,9 @@ function dateOf(year: string | undefined, month: number, day: number, c: Ctx): P
 function calendarDate(year: number, month: number, day: number): string | undefined {
   const date = new Date(Date.UTC(year, month, day));
   return month >= 0 && month <= 11 && date.getUTCMonth() === month && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : undefined;
+}
+
+/** The one check of written ISO parts (month 1–12): a real calendar day (2028-02-29 yes, 2027-02-29 no) and a real clock. */
+export function isRealIso(year: number | string, month: number | string, day: number | string, hour: number | string = 0, minute: number | string = 0, second: number | string = 0): boolean {
+  return calendarDate(Number(year), Number(month) - 1, Number(day)) !== undefined && Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59;
 }
