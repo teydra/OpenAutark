@@ -107,14 +107,13 @@ test('modes: loads files, falls back to general', () => {
 
     mkdirSync(path.join(root, 'modes'));
     writeFileSync(path.join(root, 'modes', 'video.md'),
-      '---\nname: Video\ndescription: Edit and animate videos\nskills: [remotion]\ntools: [files.*, video.*]\ncategory: video-animation\nworkspace: video\nminTier: strong\nverifier: Render plays\n---\nYou edit videos.');
+      '---\nname: Video\ndescription: Edit and animate videos\nskills: [remotion]\ntools: [files.*, video.*]\ncategory: video-animation\nworkspace: video\nverifier: Render plays\n---\nYou edit videos.');
     writeFileSync(path.join(root, 'modes', 'broken.md'), '---\nkey: "Bad Key!"\n---\nx');
     const modes = new ModeLibrary({ resources: root, clock });
     const video = modes.get('video');
     assert.equal(video.category, 'video-animation');
     assert.deepEqual(video.tools, ['files.*', 'video.*']);
     assert.equal(video.workspace, 'video');
-    assert.equal(video.minTier, 'strong');
     assert.equal(video.instructions, 'You edit videos.');
     assert.deepEqual(modes.list().map(mode => mode.key), ['general', 'video']);
     assert.equal(modes.get('nope').key, 'general');

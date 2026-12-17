@@ -18,7 +18,6 @@ tools:
 category: business-workflows
 workspace: docs
 verifier: Every entry has a date, amount, currency, counterparty, category and a linked receipt; totals reconcile with bank or statement balances.
-minTier: strong
 ---
 
 # Finance mode

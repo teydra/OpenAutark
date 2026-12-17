@@ -19,7 +19,6 @@ tools:
 category: computer-use
 workspace: browser
 verifier: The target page state proves the goal (confirmation page, saved setting, visible post, downloaded file); external effects carry a confirmation id or screenshot; no credentials appear in chat or logs.
-minTier: any
 ---
 
 # Browser mode
