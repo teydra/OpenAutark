@@ -237,3 +237,15 @@ test('stripTime: the phrase and a preposition before it go, the rest is tidied',
   assert.equal(strip('Freitag 10.'), '');
   assert.equal(stripTime('ohne Zeit', { start: 4, end: 4 }), 'ohne Zeit');
 });
+
+test('stripTime: only the cut is tidied, punctuation of the words around it stays', () => {
+  const strip = (text: string) => stripTime(text, findTimes(text, NOW, TZ)[0]);
+  assert.equal(strip('.gitignore prüfen um 15 Uhr'), '.gitignore prüfen'); // a leading dot at the far edge
+  assert.equal(strip('um 15 Uhr .gitignore prüfen'), '.gitignore prüfen');
+  assert.equal(strip('--fix typos at 15:00'), '--fix typos'); // a command flag
+  assert.equal(strip('at 15:00 -v run'), '-v run');
+  assert.equal(strip('Check CSV a,,b at 15:00'), 'Check CSV a,,b'); // an empty field far from the cut
+  assert.equal(strip('Check CSV a,,b at 15:00, then lunch'), 'Check CSV a,,b, then lunch');
+  assert.equal(strip('9 Uhr: .env prüfen'), '.env prüfen'); // a colon right after the time
+  assert.equal(strip('Call Bob 15:00: bring a,,b'), 'Call Bob: bring a,,b');
+});
