@@ -40,10 +40,10 @@ function withoutPages(spaces: SideSpaces, out: (id: string) => boolean): SideSpa
   return spaces;
 }
 
-/** One entry as the file may hold it (anything else is left out). */
+/** One entry as the file may hold it (anything else is left out). A panel is bounded as a whole (PANEL_MAX, its id – a path's – included). */
 function readEntry(item: unknown): SideEntry | undefined {
   if (!isObject(item) || typeof item.id !== 'string') return undefined;
-  if (typeof item.panel === 'string') return item.panel !== 'new' && item.id.length <= 600 && JSON.stringify(item).length <= PANEL_MAX ? item as SideEntry : undefined;
+  if (typeof item.panel === 'string') return item.panel !== 'new' && JSON.stringify(item).length <= PANEL_MAX ? item as SideEntry : undefined;
   const url = typeof item.url === 'string' ? savedUrl(item.url) : undefined;
   if (!ID.test(item.id) || !url) return undefined;
   return { id: item.id, url, ...(typeof item.by === 'string' && item.by.length <= 120 ? { by: item.by } : {}) };
@@ -66,7 +66,7 @@ export function readSpaces(text: string | undefined): SideSpaces | undefined {
     for (const item of space.tabs) {
       const entry = readEntry(item);
       if (!entry || tabs.some((tab) => tab.id === entry.id) || (isWeb(entry) && seen.has(entry.id))) continue;
-      if (isWeb(entry)) { if (tabs.filter(isWeb).length >= MAX_TABS) break; seen.add(entry.id); }
+      if (isWeb(entry)) { if (tabs.filter(isWeb).length >= MAX_TABS) continue; seen.add(entry.id); } // only the excess websites go: later panels stay
       tabs.push(entry);
     }
     if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
