@@ -61,12 +61,12 @@ const addItems = (create: () => void): MenuItem[] => [
   { label: 'Import a company', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 
-/** The companies (the current one ticked; shared names get an ordinal – companyDetail), each with its ⋯; none where there is no list (a test profile, the PWA). */
+/** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */
 function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => void): MenuSection[] {
   if (!list.length) return [];
   return [{ items: list.map((company) => {
     const account = company.profile;
-    const line = account?.name ? profileLine(account) : companyDetail(company, list);
+    const line = account?.name ? profileLine(account) : companyDetail(company);
     return {
       label: companyMenuName(company.label, company.folder),
       ...(line ? { description: line } : {}),
@@ -125,11 +125,9 @@ const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', descriptio
 function phoneSections(list: PhoneCompany[]): MenuSection[] {
   const rows: MenuItem[] = list.map((company) => {
     const label = companyMenuName(company.name);
-    const same = list.filter((other) => companyMenuName(other.name) === label && other.person === company.person);
-    const ordinal = same.length > 1 ? String(same.indexOf(company) + 1) : undefined;
     return {
       label,
-      description: [company.person, ordinal].filter(Boolean).join(' · ') || undefined,
+      description: company.person || undefined,
       lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },

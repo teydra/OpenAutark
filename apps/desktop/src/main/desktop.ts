@@ -109,7 +109,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
   let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
-  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile, company)}` : productName);
+  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile)}` : productName);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
     onReadyChange: () => updates?.reevaluate(),

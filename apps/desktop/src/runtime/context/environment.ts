@@ -236,7 +236,7 @@ const named = (names: string[]): string => `${names.slice(0, MAX_PLACES).join(',
 
 /**
  * B-075 (owner 04.11.2026: an agent knew neither the person's other company nor the linked PC it was asked about):
- * "Companies on this PC: Teydra lab (this one), company-2 · Linked PCs: laptop (online)" – only where there is
+ * "Companies on this PC: Teydra lab (first, this one), Unnamed company (company-2) · Linked PCs: laptop (online)" – only where there is
  * more than one company or a linked PC; with several companies, where tools.call is offered, how to act in another one.
  */
 export function companiesLine(services: RuntimeServices, offered: ReadonlySet<string>, agent?: Pick<Agent, 'id' | 'homes' | 'deviceId'>): string {
@@ -245,8 +245,9 @@ export function companiesLine(services: RuntimeServices, offered: ReadonlySet<st
   if (companies.length < 2 && !pcs.length) return '';
   const parts: string[] = [];
   if (companies.length) {
-    const how = companies.length > 1 && offered.has(CALL_TOOL) ? ' – tools.call with company: "<name>" runs a tool in another one' : '';
-    parts.push(`Companies on this PC: ${named(companies.map((company) => `${cleanLabel(company.label)}${company.current ? ' (this one)' : ''}`))}${how}`);
+    // CEO 17.12.2026: a company is named by its folder (its id here) – two may share a name.
+    const how = companies.length > 1 && offered.has(CALL_TOOL) ? ' – tools.call with company: "<folder>" runs a tool in another one' : '';
+    parts.push(`Companies on this PC: ${named(companies.map((company) => `${cleanLabel(company.label)} (${company.folder}${company.current ? ', this one' : ''})`))}${how}`);
   }
   // Umzug 21.11.2026: one clause on where I run – I move with my chats, tasks and memory, and what happens while my PC is off:
   // another of my homes goes on with me (devices/sync/home.ts homesOf), or I wait when that PC is my only one.

@@ -1,6 +1,6 @@
 // B-072 several companies on one PC, the runtime's side: companies.list reads the data folders (the first one and every
-// "<first> Companies/<id>") and names each from its settings.json profile (JSONC; company, else the person's name, else
-// the folder), the current one is ticked, folders that are no company id are skipped; without AppInfo.companies (a test
+// "<first> Companies/<id>") and names each from its settings.json profile (JSONC; company, else "Unnamed company" – never
+// the person's name or the folder), the current one is ticked, folders that are no company id are skipped; without AppInfo.companies (a test
 // profile, headless) the list is empty. Another company's workspace is its own <data>/workspace. The RPC methods are
 // owner scope; companies.open checks the id and hands over to the host (unavailable without one).
 // Owns: these assertions only. Never: starts a company or reads the real data folders.
@@ -35,10 +35,10 @@ test('the list: the first company first, the others by id, each named from its p
   const companies = { first, dir };
   assert.deepEqual(listCompanies({ dataDir: first, companies }), [
     { id: null, label: 'Teydra Lab', folder: 'first', current: true },
-    { id: 'broken', label: 'broken', folder: 'broken', current: false },
+    { id: 'broken', label: 'Unnamed company', folder: 'broken', current: false },
     { id: 'company-2', label: 'Side Shop', folder: 'company-2', current: false },
-    { id: 'company-3', label: 'Company 3', folder: 'company-3', current: false },
-    { id: 'company-10', label: 'Company 10', folder: 'company-10', current: false }, // 03.12.2026: the person's name is not the company's
+    { id: 'company-3', label: 'Unnamed company', folder: 'company-3', current: false }, // CEO 17.12.2026: no "Company 3"
+    { id: 'company-10', label: 'Unnamed company', folder: 'company-10', current: false }, // 03.12.2026: the person's name is not the company's
   ]);
   const fromThird = listCompanies({ dataDir: path.join(dir, 'company-3'), companies });
   assert.deepEqual(fromThird.filter((entry) => entry.current).map((entry) => entry.id), ['company-3']);
@@ -46,16 +46,40 @@ test('the list: the first company first, the others by id, each named from its p
   assert.deepEqual(listCompanies({ dataDir: first }), [], 'a test profile or headless: no companies');
 });
 
-test('labels and ids: the company name, else a neutral line of the folder; ids are short lower-case folder names', () => {
-  assert.equal(companyLabel({ company: 'X' }, 'c'), 'X');
-  assert.equal(companyLabel({ company: ' ' }, 'c'), 'c');
-  assert.equal(companyLabel(undefined, 'company-2'), 'Company 2');
-  assert.equal(companyLabel(null, null), 'First company');
-  assert.equal(companyLabel({ company: 'x'.repeat(200) }, null).length, 80);
+test('labels and ids: the company name, else "Unnamed company" without a number; ids are short lower-case folder names', () => {
+  assert.equal(companyLabel({ company: 'X' }), 'X');
+  assert.equal(companyLabel({ company: ' ' }), 'Unnamed company');
+  assert.equal(companyLabel(undefined), 'Unnamed company');
+  assert.equal(companyLabel(null), 'Unnamed company');
+  assert.equal(companyLabel({ company: 'x'.repeat(200) }).length, 80);
   for (const id of ['company-2', 'teydra', 'a', '9x']) assert.ok(isCompanyId(id), id);
   for (const id of ['', '-a', 'A', 'a b', '../a', 'a/b', 'a\\b', 'a.b', 'a'.repeat(41), 7, null, 'con', 'nul', 'com1', 'lpt9', 'logins']) assert.ok(!isCompanyId(id), String(id));
   assert.equal(loginsFolder({ companies: { first: path.join(tmp, 'Autark'), dir } }), path.join(dir, 'logins'), 'the logins folder beside the companies');
   assert.equal(loginsFolder({}), undefined, 'a test profile or headless: <data>/accounts');
+});
+
+test('CEO 17.12.2026: two companies of the same name stay two, by id, each with its own logo from its own blob store', () => {
+  const pcFirst = path.join(tmp, 'pc3', 'Autark');
+  const pcDir = path.join(tmp, 'pc3', 'Autark Companies');
+  const png = (tag: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, tag]);
+  const withLogo = (folder: string, id: string, bytes: Buffer) => {
+    settingsIn(folder, `{ "profile": { "company": "Dojo", "logoFileId": "${id}" } }`);
+    mkdirSync(path.join(folder, 'blobs', id.slice(0, 2), id.slice(2, 4)), { recursive: true });
+    writeFileSync(path.join(folder, 'blobs', id.slice(0, 2), id.slice(2, 4), id), bytes);
+  };
+  withLogo(pcFirst, 'a'.repeat(64), png(1));
+  withLogo(path.join(pcDir, 'company-2'), 'b'.repeat(64), png(2));
+  settingsIn(path.join(pcDir, 'company-3'), `{ "profile": { "company": "Dojo", "logoFileId": "${'c'.repeat(64)}" } }`); // its file is missing
+  withLogo(path.join(pcDir, 'company-4'), 'd'.repeat(64), Buffer.from('not an image'));
+  const app = { dataDir: pcFirst, companies: { first: pcFirst, dir: pcDir } };
+  const list = withLogos(app, listCompanies(app));
+  assert.deepEqual(list.map((entry) => [entry.id, entry.label]), [[null, 'Dojo'], ['company-2', 'Dojo'], ['company-3', 'Dojo'], ['company-4', 'Dojo']], 'one name four times, no number, each its own id');
+  assert.equal(list[0]!.logo, `data:image/png;base64,${png(1).toString('base64')}`);
+  assert.equal(list[1]!.logo, `data:image/png;base64,${png(2).toString('base64')}`);
+  assert.notEqual(list[0]!.logo, list[1]!.logo, 'the logos tell them apart');
+  assert.equal(list[2]!.logo, undefined, 'a missing file: no logo, the first letter shows');
+  assert.equal(list[3]!.logo, undefined, 'not an image: no logo');
+  assert.equal(listCompanies(app)[0]!.logo, undefined, 'the plain list (agents, tools) carries no pictures');
 });
 
 test('16.11.2026 a company being removed is no longer listed – the first one too; with facts, the others say whether they run', async () => {

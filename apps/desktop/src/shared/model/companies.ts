@@ -91,6 +91,8 @@ export interface CompanyEntry {
   logo?: string;
   /** B-078: only on the current entry – how this start was asked for (`--start=`; its first run opens that way). */
   start?: CompanyStart;
+  /** CEO 17.12.2026: its logo (profile.logoFileId) as a small image data URL, for the PC's own menus – tells two companies of the same name apart. */
+  logo?: string;
 }
 
 /** The small line under a company in the profile menu: "CEO" where it is the person's own, else how that company names them. */
@@ -114,30 +116,26 @@ export function explicitCompanyName(value: unknown): string {
   return PLACEHOLDER_NAME.test(name) ? '' : name;
 }
 
-/** The neutral line for a company without a name: "First company", "Company 3" for folder company-3, else the folder. */
-function neutralName(id: string | null): string {
-  if (id === null) return 'First company';
-  const numbered = /^company-(\d+)$/.exec(id);
-  return numbered ? `Company ${numbered[1]}` : id;
+/**
+ * CEO 17.12.2026: what a company without a name of its own is called – one neutral line, never numbered. The folder
+ * (company-3) is this PC's detail and differs per device, so it never becomes a name; companies are told apart by their
+ * id (the folder on this PC, the company key across devices) and, for the eye, by their logo.
+ */
+export const UNNAMED_COMPANY = 'Unnamed company';
+
+/** A company's name as lists and the head show it: its own name (explicitCompanyName), else UNNAMED_COMPANY – never the person's name or the folder. */
+export function companyLabel(profile: { company?: unknown } | null | undefined): string {
+  return explicitCompanyName(profile?.company) || UNNAMED_COMPANY;
 }
 
-/** A company's name as lists and the head show it: its own name (explicitCompanyName), else the neutral line of its folder – never the person's name. */
-export function companyLabel(profile: { company?: unknown } | null | undefined, id: string | null): string {
-  return explicitCompanyName(profile?.company) || neutralName(id);
-}
-
-/** A display-only label. Keep a folder usable in tools without showing it in the profile menu. */
+/** A display-only label: the name, or UNNAMED_COMPANY for none, a folder or an old placeholder. */
 export function companyMenuName(label: string | null | undefined, folder?: string): string {
-  return label !== folder && explicitCompanyName(label) || 'Unnamed company';
+  return label !== folder && explicitCompanyName(label) || UNNAMED_COMPANY;
 }
 
-/** Equal display names get an ordinal in menu order, not an internal folder name or number. */
-export function companyDetail(entry: Pick<CompanyEntry, 'role' | 'title' | 'label' | 'folder'>, list: ReadonlyArray<Pick<CompanyEntry, 'label' | 'folder'>>): string {
-  const name = companyMenuName(entry.label, entry.folder);
-  const same = list.filter((other) => companyMenuName(other.label, other.folder) === name);
-  const index = same.findIndex((other) => other.folder === entry.folder);
-  const role = roleLine(entry);
-  return [role, same.length > 1 && index >= 0 ? `${index + 1}` : ''].filter(Boolean).join(' · ');
+/** The line under a company in the menu: the person's role there. Two companies of the same name get no number – their logos tell them apart. */
+export function companyDetail(entry: Pick<CompanyEntry, 'role' | 'title'>): string {
+  return roleLine(entry);
 }
 
 /** The file a company's runtime writes once it listens: {port, token, pid} (runtime/main.ts). */

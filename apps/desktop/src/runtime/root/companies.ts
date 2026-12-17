@@ -17,8 +17,8 @@ import { request } from 'node:http';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError, isErrorCode } from '../../shared/errors.ts';
-import { companyLabel, folderOf, isCompanyId, LOGINS_FOLDER, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
 import { blobParts } from '../../shared/files/serving.ts';
+import { companyLabel, folderOf, isCompanyId, LOGINS_FOLDER, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
 import { parseText } from '../settings/schema.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 
@@ -51,7 +51,7 @@ export function listCompanies(app: CompanyApp): CompanyEntry[] {
   const info = app.companies;
   if (!info) return [];
   const here = path.resolve(app.dataDir);
-  const entry = (id: string | null, dir: string): CompanyEntry => ({ id, label: companyLabel(profileOf(dir), id), folder: folderOf({ id }), current: path.resolve(dir) === here });
+  const entry = (id: string | null, dir: string): CompanyEntry => ({ id, label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here });
   let ids: string[] = [];
   try {
     ids = readdirSync(info.dir, { withFileTypes: true }).filter((item) => item.isDirectory() && isCompanyId(item.name)).map((item) => item.name);
@@ -61,26 +61,29 @@ export function listCompanies(app: CompanyApp): CompanyEntry[] {
   return all.filter(([, dir]) => !existsSync(path.join(dir, REMOVED_FILE))).map(([id, dir]) => entry(id, dir));
 }
 
-/** A logo bigger than this stays out of the list (it travels on every opening of the profile menu). */
+/** A logo bigger than this stays out of the list (the menu shows the first letter then). */
 const LOGO_MAX = 256 * 1024;
+const IMAGE_TYPES: Array<[string, number[]]> = [['image/png', [0x89, 0x50, 0x4e, 0x47]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46]], ['image/webp', [0x52, 0x49, 0x46, 0x46]]];
 
-/**
- * CEO 17.12.2026 ("überall dasselbe Logo"): each company's own logo (profile.logoFileId in its settings.json) as a data
- * URL from its own blobs, for the profile menu's company list; an entry keeps its letter while it has none or it is too big.
- */
+/** The logo (profile.logoFileId) of the company in `dir` as a data URL, read from its own blob store; undefined without one. */
+export function logoOf(dir: string): string | undefined {
+  const id = profileOf(dir)?.logoFileId;
+  if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) return undefined;
+  try {
+    const bytes = readFileSync(path.join(dir, 'blobs', ...blobParts(id)));
+    const type = bytes.length <= LOGO_MAX ? (IMAGE_TYPES.find(([, magic]) => magic.every((byte, i) => bytes[i] === byte))?.[0] ?? (bytes.subarray(0, 256).toString('utf8').includes('<svg') ? 'image/svg+xml' : undefined)) : undefined;
+    return type ? `data:${type};base64,${bytes.toString('base64')}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** CEO 17.12.2026: the list with each company's logo, for the PC's own menus – two companies of the same name look apart. */
 export function withLogos(app: CompanyApp, entries: CompanyEntry[]): CompanyEntry[] {
   return entries.map((entry) => {
     const dir = companyFolder(app, entry.id);
-    const id = dir ? profileOf(dir)?.logoFileId : undefined;
-    if (!dir || typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) return entry;
-    try {
-      const bytes = readFileSync(path.join(dir, 'blobs', ...blobParts(id)));
-      if (bytes.length > LOGO_MAX) return entry;
-      const type = bytes.subarray(0, 256).toString('utf8').includes('<svg') ? 'image/svg+xml' : bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x47 ? 'image/gif' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      return { ...entry, logo: `data:${type};base64,${bytes.toString('base64')}` };
-    } catch {
-      return entry; // its bytes are on another PC still
-    }
+    const logo = dir ? logoOf(dir) : undefined;
+    return logo ? { ...entry, logo } : entry;
   });
 }
 
