@@ -53,7 +53,7 @@ export function headOf(value: string, max = HEAD_CHARS): { head: string; nextLin
     const head = value.slice(0, end);
     return { head, nextLine: head.split('\n').length + 1 };
   }
-  const head = value.slice(0, max);
+  const head = value.slice(0, max).replace(/[\ud800-\udbff]$/, ''); // never half an emoji
   return { head, nextLine: head.split('\n').length };
 }
 
@@ -67,11 +67,13 @@ export function deviceOf(numbers?: Pick<Numbers, 'self'>): string {
  *  tail from a whole line on; between them the note of how much was left out and, with a stored copy, the call that reads on. */
 export function cutText(value: string, stored?: string, here = '', max = HEAD_CHARS): string {
   const { head, nextLine } = headOf(value, Math.round(max * 2 / 3));
-  let tail = value.slice(-Math.round(max / 3));
+  let tail = value.slice(-Math.round(max / 3)).replace(/^[\udc00-\udfff]/, '');
   const start = tail.indexOf('\n');
   if (start >= 0 && start < tail.length / 2) tail = tail.slice(start + 1);
   const shown = `output truncated: ${value.length} chars, ${value.length - head.length - tail.length} left out here between the first ${head.length} and the last ${tail.length}`;
-  const way = stored ? `all ${value.split('\n').length} lines are stored – files.read path: ${JSON.stringify(stored)}${here}, fromLine: ${nextLine}, or context.restore of this call` : 'no stored copy of the rest';
+  // A cut inside a huge line: files.read shows only the start of a line and restore cuts the middle again – read by offset.
+  const inLine = value.length > head.length && value[head.length] !== '\n' ? `; the cut is inside line ${nextLine}, so use the shell to read the stored path from character offset ${head.length}` : '';
+  const way = stored ? `all ${value.split('\n').length} lines are stored – files.read path: ${JSON.stringify(stored)}${here}, fromLine: ${nextLine}, or context.restore of this call${inLine}` : 'no stored copy of the rest';
   return `${head}\n… [${shown}; ${way}] …\n${tail}`;
 }
 /** Journal entries keep only short previews (big data lives in blobs). */
