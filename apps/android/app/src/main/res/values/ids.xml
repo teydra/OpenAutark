@@ -5,6 +5,7 @@
     <item type="id" name="autark_ai_bar" />
     <item type="id" name="autark_todo" />
     <!-- Static action names for the explicit bubble tree. No editor or recipient labels. -->
+    <item type="id" name="autark_action_bubble_settings" />
     <item type="id" name="autark_action_show_details" />
     <item type="id" name="autark_action_call" />
     <item type="id" name="autark_action_collapse" />
