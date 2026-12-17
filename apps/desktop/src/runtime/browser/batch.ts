@@ -17,16 +17,18 @@ export interface BatchStep { action: BrowserAction; target?: BrowserTarget; valu
  *  CAPTCHA's tile inside its iframe, a canvas. Playwright's own `position` option, so its waiting and checks stay. */
 const AT_POINT: ReadonlySet<BrowserAction> = new Set(['click', 'double_click', 'right_click', 'hover']);
 type PointOptions = { timeout?: number; button?: 'left' | 'right'; position: { x: number; y: number } };
-async function atPoint(page: PageLike, step: BatchStep, timeout: number): Promise<void> {
+async function atPoint(page: PageLike, step: BatchStep, timeout: number, stop: () => string | undefined): Promise<void> {
   if (!step.target) throw new WorkforceError('bad_request', 'In my own browser a point (x, y) is inside an element: name it (ref, role, label, text or css).');
   const element = locate(page, step.target) as unknown as {
     click(options: PointOptions): Promise<void>; dblclick(options: PointOptions): Promise<void>; hover(options: PointOptions): Promise<void>;
     boundingBox?(options?: { timeout?: number }): Promise<{ width: number; height: number } | null>;
   };
   const box = await element.boundingBox?.({ timeout }).catch(() => null);
-  if (box && (step.offset!.x > box.width || step.offset!.y > box.height)) {
+  if (box && (step.offset!.x >= box.width || step.offset!.y >= box.height)) {
     throw new WorkforceError('bad_request', `The point ${Math.round(step.offset!.x)},${Math.round(step.offset!.y)} is outside the element (${Math.round(box.width)}×${Math.round(box.height)}).`);
   }
+  const reason = stop(); // the person may have taken over while the box was measured
+  if (reason) throw new WorkforceError('conflict', reason);
   const options: PointOptions = { timeout, position: step.offset! };
   if (step.action === 'double_click') return element.dblclick(options);
   if (step.action === 'hover') return element.hover(options);
@@ -76,7 +78,7 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
         value = await options.secret(step.secretId, hostOf(page.url()));
       }
       if (step.offset && AT_POINT.has(step.action)) {
-        await atPoint(page, step, options.timeoutMs);
+        await atPoint(page, step, options.timeoutMs, options.stop);
         done++;
         await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
         continue;
