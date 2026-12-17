@@ -1,6 +1,5 @@
-// 3.1.161: the fixed TwiML answers of a Twilio phone call – the AI disclosure is spoken before any media streams, the
-// unavailable answer is one fixed sentence whatever the reason (the reason stays on the PC). Nothing a caller or the
-// provider sent is put into these texts; the stream URL is built from this PC's settings and is XML-escaped.
+// The fixed TwiML answers of a phone call: the AI disclosure before any media streams, and one fixed unavailable sentence
+// whatever the reason. Nothing a caller sent goes into these texts; the stream URL comes from settings and is XML-escaped.
 // Owns: these texts and their XML. Never: decides which one (twilio-route.ts).
 
 import type { PhoneLanguage } from '../../../shared/model/phone-answer.ts';

@@ -1,9 +1,7 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4): wires the Audio Port – other apps on this PC send and
-// hear a call's audio over ws://127.0.0.1 (PCM16 24 kHz, server.ts) – into today's calls (runtime/calls/wiring.ts
-// createCalls calls wireAudioPort last; stopCalls calls stopAudioPort). It listens while settings.calls.audioPort is on
-// (off by default), on calls.audioPortNumber or a free port, and follows the switch at once. Its token lives in the
-// secrets catalog (AUDIO_PORT_SECRET), made on first use; calls.audioPort {rotate} makes a new one.
-// Owns: that wiring, the port's lifetime and its token. Never: the port's protocol (server.ts), another package's wiring.
+// Wires the Audio Port into the calls runtime (createCalls calls wireAudioPort last; stopCalls stopAudioPort). It listens while
+// settings.calls.audioPort is on (off by default), on calls.audioPortNumber or a free port, and follows the switch at once.
+// Its token lives in the secrets catalog (AUDIO_PORT_SECRET), made on first use; calls.audioPort {rotate} makes a new one.
+// Owns: that wiring, the port's lifetime and its token. Never: the port's protocol (server.ts).
 
 import { randomBytes } from 'node:crypto';
 import type { RuntimeServices } from '../../contracts.ts';

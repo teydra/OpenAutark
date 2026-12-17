@@ -1,4 +1,4 @@
-// The end of a call, once for every voice (decision 8.4; split out of talker.ts for the live voices, 07.12.2026): the
+// The end of a call, once for every voice: the
 // closing verdict per agent of the chat ("<name>: yes – <what>"), the wake it gives each agent that has to act, the call's
 // block it keeps for each agent and the verdicts on the call row (the Calls page).
 //   – the talker asks its own session, which holds the whole call (talker.ts handOver);
@@ -54,7 +54,7 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
     s.log.info('call voice gave no end verdict', { conversationId, error: String(error) });
     return undefined;
   });
-  // FIXES-3b F2: the form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
+  // The form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
   // nobody): the agents who took part in the call look for themselves.
   const read = verdict ? actsOn(verdict.text, agents) : undefined;
   const silent = !read && verdict !== undefined && readVoice(verdict.text).silent === true;
@@ -76,7 +76,7 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
   writeCallRow(s, rowId, (record) => ({ ...record, summary: { in: [], listened: [], stops: [], ...record.summary, ...verdicts, ...(text ? { text } : {}) } }));
 }
 
-/** 1.4.7679: the verdict's "Summary: …" line – the call item's lines (11.12.2026: up to 600 characters, the result itself; undefined without one). */
+/** The verdict's "Summary: …" line – the call item's lines (up to 600 characters; undefined without one). */
 export function summaryText(verdict: string): string | undefined {
   const line = untagged(/^[\s*_-]*summary[*_]*\s*:\s*(.+)$/im.exec(verdict)?.[1]?.replace(/[*_`]/g, '') ?? '');
   return line ? flat(line, SUMMARY_CHARS) : undefined;

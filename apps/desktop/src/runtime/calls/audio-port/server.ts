@@ -1,15 +1,10 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4): the Audio Port – ws://127.0.0.1:<port>/calls/audio,
-// for other apps on this PC (a softphone, OBS, a script, `wf call pipe`) to speak into a call and hear it. Only loopback
-// connections, only with the port's token (Authorization: Bearer, or ?token=). The client attaches with a chat (a new
-// call there, the port as its media leg) or a running call (the port takes its audio leg, as attach says), then sends
-// binary PCM16 LE mono 24 kHz (960-byte 20 ms frames; any whole samples are taken) and gets the call's audio back the
-// same way, with JSON frames for state (attached, speaking, transcript, error, ended). Engines: a WebRTC engine
-// (codex-live, gpt-live) through the runtime's own leg (rtc-leg.ts; NOTES-P4.md §3), else a socket engine through today's
-// realtime sessions (realtime/session.ts, device 'audio-port'); 
-// `source`: only 'person', written out, counts as the person's own voice (unnamed: app:port); app:/caller: audio is data –
-// it reaches the hub as that AudioSource, and needs a WebRTC engine: the socket engines take every leg for the person.
-// Who attached beats what it writes: a client that is an agent (?agent=&proof=, the proof its `wf` shows on /ws too,
-// security/agent-proof.ts) is never the person – its 'person' or unnamed audio is app:<its name>; a false proof: 403.
+// The Audio Port – ws://127.0.0.1:<port>/calls/audio, for other apps on this PC to speak into a call and hear it. Loopback
+// only, with the port's token (Authorization: Bearer, or ?token=). A client attaches with a chat (a new call, the port as its
+// media leg) or a running call, sends binary PCM16 LE mono 24 kHz and gets the call's audio back, plus JSON state frames.
+// WebRTC engines go through rtc-leg.ts, else a socket engine through realtime sessions (device 'audio-port').
+// `source`: only a written-out 'person' counts as the person's voice (unnamed: app:port); app:/caller: audio is data and needs
+// a WebRTC engine, since socket engines take every leg for the person. A client that is an agent (?agent=&proof=) is never
+// the person; a false proof: 403.
 // Owns: the port's socket, its checks and one link per client. Never: a token in a log or a frame, a non-loopback client.
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';

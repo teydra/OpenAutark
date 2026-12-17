@@ -1,9 +1,7 @@
-// The bubble's Auto call (CEO 15.12.2026, chat #83): the person says whom – "Call Paula", "the programmers", "into the
-// standup", any language – or just starts talking, and the call goes where it belongs. The candidates are the person's
-// callable chats: an agent's 1:1, a group, a chat with a running call (a meeting). A name that matches exactly one of them
-// is the pick at once; otherwise one decision of the task router's hub (purpose 'route', explain) picks among them. The
-// words already spoken go into the picked chat as the person's quiet line (no wake: the call there goes on with them).
-// No pick (no model, unsure, no answer, nothing callable) → undefined: the phone calls the chat its head shows.
+// The bubble's Auto call: picks the chat a spoken request ("Call Paula", or just talking) goes to among the person's
+// callable chats. A name matching exactly one is the pick; otherwise one router decision (purpose 'route') picks.
+// The words already spoken go into the picked chat as a quiet line (no wake).
+// No pick → undefined: the phone calls the chat its head shows.
 // Owns: the candidates, the pick and that one line. Never: starts the call (the phone's page does, in the picked chat).
 
 import { HUMAN_ID } from '../../shared/ids.ts';

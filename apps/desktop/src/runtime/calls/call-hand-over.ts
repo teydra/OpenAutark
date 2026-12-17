@@ -1,5 +1,4 @@
-// What the call voice's hand-over says (split out of talker.ts, 07.12.2026, to keep talker.ts under the file limit; talker.ts
-// names the three exports too, where the tests and the wake read them):
+// What the call voice's hand-over says (talker.ts names the exports too, where the tests and the wake read them):
 //   handOver – the hand-over as the agent's own history reads it: my call voice passed this on, with the words on both sides;
 //   callWake – the note of the wake the end of a call gives (CALL_WAKE with what the agent acts on, flat and cut).
 // Owns: these texts. Never: sends, wakes or steers anything.

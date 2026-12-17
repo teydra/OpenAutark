@@ -1,5 +1,4 @@
-// The call voice's last act after a call (talker.ts handOver at the end): reading its verdict – which agents of the chat the
-// call holds something for ("<name>: yes – <what>") – tolerantly, as models write such lines.
+// Reads the call voice's closing verdict – which agents the call holds something for ("<name>: yes – <what>") – tolerantly.
 // Owns: reading that verdict. Never: asks the voice or wakes anyone (talker.ts).
 
 import { untagged } from './voice-text.ts';

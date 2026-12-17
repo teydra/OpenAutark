@@ -13,12 +13,11 @@
 //           speechStarted), turnComplete; toolCall (hand_over → events.handOver).
 // Gemini has no client cancel or truncate: interrupt() drops the rest of the current answer's audio (the server's own
 // voice detection cuts an answer when the person talks). The provider ends a session after about 15 minutes of audio;
-// the call then goes on in the chat's voice conversation (ui/chat/call/CallHeader.tsx). Checked against a fake socket only.
-// Calls rebuilt (DESIGN 07.12.2026 §5.2): inform = clientContent with turnComplete false (a quiet fact, held while an answer runs;
-// Gemini cannot delete a turn, so a key only drops an older still-held one and an unchanged text is not sent twice); redirect and
-// setQuiet cannot change the setup's system instruction mid-session – they send the new instructions / "Speak only when addressed"
-// as a clientContent note instead; partial transcripts from inputTranscription (the text so far); more function tools
-// (config.tools → functionDeclarations, their calls answered through events.toolCall).
+// the call then goes on in the chat's voice conversation.
+// inform = clientContent with turnComplete false (held while an answer runs; Gemini cannot delete a turn, so a key only drops
+// an older still-held one and unchanged text is not sent twice); redirect and setQuiet cannot change the setup's system
+// instruction mid-session, so they go as a clientContent note; partial transcripts come from inputTranscription;
+// config.tools → functionDeclarations, answered through events.toolCall.
 // Owns: this protocol mapping and safe error texts (open-socket.ts owns the open lifecycle and timeout). Never: logs or returns the key, a close reason or
 // a provider body, keeps audio, or retries a failed session by itself.
 

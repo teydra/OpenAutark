@@ -1,8 +1,6 @@
-// 3.1.161 (PHONE-ANSWER-DESIGN.md "Settings and readiness"): whether a phone call may be answered now. Off by default;
-// one chosen agent, never a substitute; allowed hours on this PC's wall clock (start inclusive, end exclusive, overnight
-// wraps; a half-set, invalid or empty window fails closed); a ready voice and provider. Every failed gate gives the same
-// fixed unavailable answer – the reason stays on this PC (the tool's status shows it), never reaches the caller.
-// Read on admission and again just before the voice opens. Caller data never chooses the agent.
+// Whether a phone call may be answered now: off by default; one chosen agent; allowed hours on this PC's clock (start inclusive,
+// end exclusive, overnight wraps; a half-set or invalid window fails closed); a ready voice and provider. Every failed gate gives
+// the same fixed answer – the reason stays on this PC. Caller data never chooses the agent.
 // Owns: these gates. Never: reads settings, a clock or a device itself (all injected).
 
 export interface AdmitInput {

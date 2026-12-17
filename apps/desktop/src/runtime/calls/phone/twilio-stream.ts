@@ -1,8 +1,6 @@
-// 3.1.161: Twilio's bidirectional Media Stream of one admitted call, made into the provider seam (provider.ts). The
-// socket arrived through TwilioRoute.upgrade; nothing flows until START matches the slot (twilio-route.ts start). Then:
-// inbound media (base64 μ-law, ≤ MAX_FRAME bytes) → onAudio; send → 'media' frames in 20 ms pieces; clear → 'clear';
-// stop, close, an oversized or malformed frame, a flood, silence past IDLE_MS or MAX_CALL_MS → one end, both sides closed
-// and only this call's slot freed. Twilio's call id never leaves this file; the core gets an opaque key.
+// Twilio's Media Stream of one admitted call as the provider seam: nothing flows until START matches the slot. Inbound media
+// (base64 μ-law, ≤ MAX_FRAME) → onAudio; send → 20 ms 'media' frames; clear → 'clear'. Stop, close, a bad or oversized frame,
+// a flood, silence past IDLE_MS or MAX_CALL_MS → one end, both sides closed, only this call's slot freed.
 // Owns: that framing and its bounds. Never: the signature (twilio-route.ts), the voice, the note.
 
 import { randomBytes } from 'node:crypto';

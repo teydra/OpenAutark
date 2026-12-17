@@ -1,11 +1,8 @@
-// 3.1.161 (PHONE-ANSWER-DESIGN.md "Ingress – fail closed"): one Twilio route on the answering PC – the voice webhook and
-// the stream upgrade, each checked with Twilio's signature against this PC's configured public URL (never a Host header),
-// then AccountSid and the receiving number. Only a valid webhook reserves the one call slot of the route, deduplicates
-// Twilio's retries by CallSid and issues a fresh single-use stream path; the upgrade needs that exact path, a valid
-// signature and a pending slot; the stream's START (twilio-stream.ts) must match the call, the account and the format
-// before media flows. Every refusal is the same fixed TwiML; a bad signature or a wrong route gets no TwiML at all.
-// States of the slot: pending (path issued) → upgraded → active → free; a finished CallSid is kept briefly so a late
-// retry cannot open a second call. Nothing about the caller is kept beyond the call.
+// One Twilio route on the answering PC: the voice webhook and the stream upgrade, each checked with Twilio's signature against
+// the configured public URL (never a Host header), then AccountSid and the receiving number. Only a valid webhook reserves the
+// one call slot, deduplicates retries by CallSid and issues a single-use stream path; the stream's START must match call,
+// account and format before media flows. Every refusal is the same fixed TwiML; a bad signature or wrong route gets none.
+// Slot states: pending → upgraded → active → free; a finished CallSid is kept briefly so a late retry cannot open a second call.
 // Owns: those checks and the slot. Never: the voice, the note, settings or secrets (injected), an HTTP or WS server.
 
 import { randomBytes } from 'node:crypto';

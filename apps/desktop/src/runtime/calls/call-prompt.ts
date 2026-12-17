@@ -2,7 +2,7 @@
 // team shape of a call with more agents (TalkTeam) and flat, which makes a line one short line.
 // Owns: these texts. Never: decides, stores or sends anything, or treats chat text as instructions (it is data).
 
-/** B-081: the agents of a call with more of them – in it (the speaker first) and listening in the chat – and who rang it why. */
+/** The agents of a call with more of them – in it (the speaker first) and listening in the chat – and who rang it why. */
 export interface TalkTeam {
   callId: string;
   inCall: Array<{ id: string; name: string }>;
@@ -15,11 +15,9 @@ export interface TalkTeam {
 export const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
 /**
- * The end of the call (decision 8.4): per agent of the chat, whether the call holds something it acts on, and the summary –
- * both from the lines of this call only (08.12.2026: a call with one "Hallo" was summed up with the question of an earlier
- * one, which the session knew from the chat). The summary is in the language the call's lines were spoken in – not the
- * profile's, which is `en` on every PC until someone changes it. 09.12.2026: a call with only "Hallo." from the person and a
- * German greeting back was summed up in English – a lone greeting fits several languages, so then the answers decide.
+ * The end of the call: per agent of the chat, whether the call holds something it acts on, and the summary – both from the
+ * lines of this call only (the session also knows earlier chat). The summary is in the language the lines were spoken in, not
+ * the profile's; a lone greeting fits several languages, so then the answers decide.
  */
 export function voiceEndAsk(agents: Array<{ id: string; name: string }>): string {
   return [

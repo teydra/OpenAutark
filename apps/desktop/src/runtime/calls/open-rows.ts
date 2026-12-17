@@ -1,6 +1,6 @@
 // The rows of the calls this PC has open, kept in kv 'calls'/'open' for the next start: a call row joins the list on start
 // (or a ring) and leaves it when it ends; after a stop or a crash, endLeftOpen ends what was left at its last line, and
-// this PC's devices leave the calls another PC holds by then (B-081: that PC took it). Split from call-log.ts (calls v3).
+// this PC's devices leave the calls another PC holds by then.
 // Owns: that list. Never: the call rows' writing (call-log.ts) or the devices in a call.
 
 import { callRecord, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
