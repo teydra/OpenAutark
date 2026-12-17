@@ -8,7 +8,7 @@
 // Paths.accounts – accounts/cli-homes.ts), so every company here uses one login and deleting a company takes none with it.
 // 16.11.2026: each entry names its folder ("first", "company-2"); a company with the removal mark (main/company-remove.ts)
 // is no longer listed; withOtherFacts asks each other running company for its own role and linked PCs (Settings ›
-// General › Companies, the agents' companies.list).
+// the profile menu, the agents' companies.list).
 // Owns: the list, a company's folder, the logins folder's place, another company's workspace folder and that loopback
 // call. Never: writes into a company's folder, starts a company (main does: main/companies.ts), logs, returns or keeps a token.
 

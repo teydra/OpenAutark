@@ -1,4 +1,4 @@
-// 10.12.2026: the anonymous usage count has one switch for all devices: settings.usage.count (Settings › General, "Count my use
+// 10.12.2026: the anonymous usage count has one switch for all devices: settings.usage.count (Settings › Profile, "Count my use
 // anonymously"). The Android app's copy follows it (ui/pwa/usage-sync.ts usageMoves). The first run's line says what goes out.
 // Owns: these assertions. Never: renders.
 
@@ -20,7 +20,7 @@ test('the switch is worded the same everywhere: label and one short hint', () =>
 });
 
 test('the first run\'s line says what goes out and where the switch is', () => {
-  for (const word of ['hourly', 'platform', 'of the last 7 days', '1–7', 'no ID', 'no version', 'no content', 'IP address', 'Settings › General']) assert.ok(USAGE_LINE.includes(word), word);
+  for (const word of ['hourly', 'platform', 'of the last 7 days', '1–7', 'no ID', 'no version', 'no content', 'IP address', 'Settings › Profile']) assert.ok(USAGE_LINE.includes(word), word);
 });
 
 test('the app follows the PC\'s value; a value the person set on the phone is written to the PC once', () => {

@@ -26,6 +26,7 @@ import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
+import { ProfilePage } from './ProfilePage.tsx';
 import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
 import { clearSearchMarks, markSearch } from './search-marks.ts';
@@ -71,18 +72,20 @@ function CalendarPage() {
 
 function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} showAdd />; }
 
+// CEO 17.12.2026: this device, this user, this company (sections.ts SCOPES); the Audio Port is this PC's, so it sits in General.
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
-  general: GeneralPage,
+  general: () => <><GeneralPage />{can('calls.audioPort') && <AudioPortGroup />}</>,
+  security: SecurityPage,
+  devices: DevicesGroup,
+  about: AboutPage,
+  profile: ProfilePage,
+  calendar: CalendarPage,
+  feedback: FeedbackPage,
   team: TeamSettingsPage,
   models: ModelsPage,
-  calendar: CalendarPage,
-  secrets: SecretsPage,
-  security: SecurityPage,
-  apps: () => <><AppsPage />{can('calls.audioPort') && <AudioPortGroup />}</>,
   skills: SkillsPage,
-  devices: DevicesGroup,
-  feedback: FeedbackPage,
-  about: AboutPage,
+  secrets: SecretsPage,
+  apps: AppsPage,
 };
 
 /** The name of the page #/settings/<section> shows on this connection (the phone's top row). */

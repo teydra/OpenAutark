@@ -6,7 +6,7 @@
 // phone's 'off' is written to the PC once and carried back; a pending 'on' never overrides a shared 'off' (privacy first:
 // a stale first-screen tick must not switch every device back on). Every other time the PC's value wins. An older app sends
 // `usage` without `pending`; this page ignores it, so it never tells that app to switch a phone's 'off' back on (Felix #590).
-// Owns: the rule (usageMoves) and its wiring to the settings signal and the native port. Never: counts, or shows a switch (Settings › General does).
+// Owns: the rule (usageMoves) and its wiring to the settings signal and the native port. Never: counts, or shows a switch (Settings › Profile does).
 
 import { effect } from '@preact/signals';
 import { settings, updateSettings } from '../lib/store.ts';

@@ -6,7 +6,7 @@
 //     a value; with a list taller than the view a lower row's Edit brings the form into view; a .env through Choose file… (its
 //     plain setting skipped) and a dropped file go in (the drop tints, nothing moves); no value is ever on the page; every
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
-//   * Security: the library switch, and its change in the history behind "Show history";
+//   * Skills & memory: the library switch, and its change in the Security history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
 //   * Feedback: the page without a report list; Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
@@ -28,7 +28,8 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
+// CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
+const PAGES = ['General', 'Security', 'Devices', 'About', 'Profile', 'Calendar', 'Feedback', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -283,14 +284,15 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await appRow.waitFor({ state: 'detached', timeout: 20_000 });
 
   // Feedback: its own page – no list of reports (every device sends its own; Einfach-Runde 29.11.2026).
-  // 17.11.2026 Security: sharing in the public library has its switch (on by default); off lands in settings.json and
-  // in the Changes group, with the person named.
-  await open('security');
+  // 17.11.2026: sharing in the public library has its switch (on by default; since 17.12.2026 on Skills & memory, the
+  // company's); off lands in settings.json and in Security's Changes group, with the person named.
+  await open('skills');
   const librarySwitch = page.getByRole('switch', { name: 'Share in the public library' });
   assert.equal(await librarySwitch.getAttribute('aria-checked'), 'true', 'sharing is on by default');
   const librarySetting = async () => (await rpc.call('settings.get')).library?.publish;
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === false, 'library.publish false');
+  await open('security');
   // 02.12.2026: Changes rests collapsed; the history shows once asked for.
   assert.equal(await page.locator('.sec-change').count(), 0, 'the history rests collapsed');
   await page.getByRole('button', { name: 'Show history', exact: true }).click();
@@ -300,6 +302,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await libraryChange.waitFor({ timeout: 15_000 });
   assert.match(await libraryChange.textContent(), /Changed by: Person · /);
   await shot('settings-security-library-off');
+  await open('skills');
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === true, 'library.publish true again');
 

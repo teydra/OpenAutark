@@ -18,6 +18,12 @@
 .settings-nav-item.selected { background: var(--selected); color: var(--text); }
 .settings-nav-item.selected .icon { opacity: 1; }
 .settings-nav-empty { padding: 10px 20px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
+/* CEO 17.12.2026: the company on top (CompanyHead.tsx) and the three group headings */
+.settings-nav-group { padding: 14px 20px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.settings-company { display: flex; align-items: center; gap: 10px; padding: 4px 12px 6px 16px; }
+.settings-company-logo { display: flex; padding: 2px; border-radius: 8px; }
+.settings-company-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.settings-company-large { display: flex; justify-content: center; padding: 24px 0; }
 .set-search-hit { background: var(--selected); } /* the fallback where CSS Custom Highlights are missing */
 /* F20: the settings search's words in blue on the open page (settings/search-marks.ts) – colour only, nothing moves */
 ::highlight(settings-search) { background-color: color-mix(in srgb, var(--update) 22%, transparent); }

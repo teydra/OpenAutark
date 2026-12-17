@@ -23,9 +23,10 @@ function files(dir: string): string[] {
   });
 }
 
-test('the Security page: after Secrets, a shield, settings.json behind it, the same place in the router', () => {
+test('the Security page: the device group, after General, a shield, settings.json behind it, the same place in the router', () => {
   const ids = SECTIONS.map((section) => section.id);
-  assert.equal(ids.indexOf('security'), ids.indexOf('secrets') + 1);
+  assert.equal(ids.indexOf('security'), ids.indexOf('general') + 1);
+  assert.equal(SECTIONS.find((section) => section.id === 'security')?.scope, 'device', 'CEO 17.12.2026: calls and who uses this PC are per device');
   assert.deepEqual([...SETTINGS_PAGES], ids, 'the router holds the same list in the same order');
   const page = SECTIONS.find((section) => section.id === 'security')!;
   assert.equal(page.title, 'Security');
