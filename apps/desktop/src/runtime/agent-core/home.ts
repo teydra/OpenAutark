@@ -5,7 +5,7 @@
 // without native file tools: home-read.ts (knowledge.open home:<name>; files.read and files.list by absolute path).
 // The agent sets it itself (agents.update home), the person with agents.setHome or in the file. A folder that is not
 // there (also after a restore on another PC) is 'missing', a file or a network path 'refused'; then turns start in the
-// workspace. An edit of agent.json on disk reaches the agent view at once (watch.ts -> reread -> 'agentCore.changed').
+// workspace. An edit of agent.json on disk reaches the agent view at once (service.ts watchCoreFolders -> reread -> 'agentCore.changed').
 // Also here: the home's skills (skills/discover.ts, authority 'external': untrusted, bounded HOME_DISCOVERY,
 // cached TTL_MS per folder, no timer) and, B-078, its instruction files in every vendor convention (skills/project-files.ts,
 // cached the same way).
@@ -174,7 +174,7 @@ export class AgentHomes {
     return files;
   }
 
-  /** agent.json changed on disk (watch.ts): read again; true when the home it names is another one now. */
+  /** agent.json changed on disk (service.ts watchCoreFolders): read again; true when the home it names is another one now. */
   reread(agentId: string): boolean {
     const before = this.reads.get(agentId)?.home;
     this.forget(agentId);

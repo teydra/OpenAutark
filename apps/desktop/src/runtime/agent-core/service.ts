@@ -7,7 +7,7 @@
 //     reaches the file); a failed write rolls the edit back (an editor's stale draft is
 //     refused before that: agents.update `base`, root/text-doc.ts staleBase); the same text writes nothing;
 //   - an edit on disk (an editor, a script, a linked PC's file through devices/sync/kinds/files.ts) is simply the new text;
-//     the data folder watcher (watch.ts → runtime/root/watcher.ts, the owner of <data>/agents) tells
+//     the data folder watcher (watchCoreFolders below → runtime/root/watcher.ts, the owner of <data>/agents) tells
 //     'agentCore.changed', so the agent page follows;
 //   - a too large, non-UTF-8, unreadable or linked SYSTEM.md leaves the text read last while the app runs in use with a
 //     quiet notice (store.ts); one that was removed is written again from that text when the watcher hands the removal
@@ -30,16 +30,16 @@ import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, OrgService } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { AGENT_CORE_DIR, MAX_SYSTEM_MD, type AgentCoreInfo, type AgentHome } from '../../shared/model/agent-core.ts';
+import { AGENT_CORE_DIR, MAX_SYSTEM_MD, type AgentCoreInfo, type AgentHome, CORE_MANIFEST, MAIN_SKILLS_DIR, SYSTEM_FILE } from '../../shared/model/agent-core.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { agentFolder, coreRoot, isCoreFolderName, mainSkillsDir, mainSkillsSignature, systemText } from './layout.ts';
 import { canonical } from '../root/text-doc.ts';
 import type { RootWatcher } from '../root/watcher.ts';
-import { watchCoreFolders, type CoreChange } from './watch.ts';
 import { mainSkillProblems } from './info.ts';
 import { FolderStore } from './store.ts';
 import { AgentHomes, type HomePaths } from './home.ts';
+import { ROOT_AGENTS } from '../root/layout.ts';
 
 export { REJECTED_FILE } from './store.ts';
 
@@ -260,4 +260,38 @@ export class AgentCore {
       this.deps.bus.emit('agentCore.changed', { agentId: id });
     }
   }
+}
+
+// Live pick-up of edits in <data>/agents (wave 3; B-044: moved onto the data folder watcher). The agent core
+// is the owner of the 'agents' entry of the RootWatcher (runtime/root/watcher.ts: one fs.watch on
+// <data>, debounced per path, the app's own writes and temporary files dropped, armed again after an error).
+// This file only turns what the watcher hands over into the agent and the part of its folder that changed:
+// SYSTEM.md, its Main Skills, agent.json (B-044: its `home` – agent-core/home.ts), or the folder itself; an
+// unknown change (no file name, armed again, agents/ itself created or removed) hands over every agent ('*').
+// Owns: the path split and the registration. Never: reads files (service.ts does), timers or a watch of its own.
+/** What changed in one agent folder. `all`: the folder itself (created, removed, renamed); `manifest`: agent.json. */
+export interface CoreChange { system: boolean; skills: boolean; all: boolean; manifest?: true }
+
+const ALL: CoreChange = { system: true, skills: true, all: true };
+
+/** The agent and the part of its folder an event names (path relative to agents/, either separator). */
+export function classify(rel: string): { agentId: string; change: CoreChange } | undefined {
+  const parts = rel.split(/[\\/]/).filter(Boolean);
+  const [agentId, second] = parts;
+  if (!agentId || !isCoreFolderName(agentId)) return undefined;
+  if (parts[parts.length - 1]?.endsWith('.tmp')) return undefined; // an atomic write in progress
+  if (parts.length === 1) return { agentId, change: ALL };
+  if (second === SYSTEM_FILE) return { agentId, change: { system: true, skills: false, all: false } };
+  if (second === MAIN_SKILLS_DIR) return { agentId, change: { system: false, skills: true, all: false } };
+  if (second === CORE_MANIFEST && parts.length === 2) return { agentId, change: { system: false, skills: false, all: false, manifest: true } }; // its home (the label is the app's)
+  return undefined; // SYSTEM.rejected.md or other files
+}
+
+/** Registers the agent core as the owner of <data>/agents; returns the unregister function. */
+export function watchCoreFolders(root: Pick<RootWatcher, 'register'>, onChange: (agentId: string, change: CoreChange) => void): () => void {
+  return root.register(ROOT_AGENTS, (event) => {
+    if (!event.parts?.length) { onChange('*', ALL); return; }
+    const hit = classify(event.parts.join('/'));
+    if (hit) onChange(hit.agentId, hit.change);
+  });
 }

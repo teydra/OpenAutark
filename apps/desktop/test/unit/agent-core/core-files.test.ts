@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { REJECTED_FILE } from '../../../src/runtime/agent-core/service.ts';
-import { classify } from '../../../src/runtime/agent-core/watch.ts';
+import { classify } from '../../../src/runtime/agent-core/service.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { coreFixture, fakeWatch, skillMd } from './fixture.ts';
 
