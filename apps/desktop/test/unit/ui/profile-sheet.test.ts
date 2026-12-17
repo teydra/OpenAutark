@@ -20,13 +20,14 @@ const STUBS: Record<string, string> = {
     export const HumanAvatar = () => null; export const IconButton = () => null; export const paletteIndex = () => 0;`,
   'lib/icons.tsx': 'export const Icon = () => null;',
   'lib/store.ts': `import { signal } from '@preact/signals';
-    export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);`,
+    export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
+    export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined;`,
-  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error);',
+  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
   'lib/toasts.ts': 'export const toastError = () => {};',
-  'lib/session.ts': 'export const can = () => false;',
+  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const session = signal(null);`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
