@@ -148,7 +148,8 @@ export function validateSettings(s: Settings): void {
   boolean(n.computerUse, 'notifications.computerUse');
   subset(n.pushFor, 'notifications.pushFor');
   if (n.quietHours !== undefined) {
-    if (!isPlain(n.quietHours) || !HHMM.test(String(n.quietHours.from)) || !HHMM.test(String(n.quietHours.to)) || Object.keys(n.quietHours).length !== 2) {
+    const { from, to } = isPlain(n.quietHours) ? n.quietHours : {};
+    if (!isPlain(n.quietHours) || typeof from !== 'string' || typeof to !== 'string' || !HHMM.test(from) || !HHMM.test(to) || Object.keys(n.quietHours).length !== 2) {
       bad('notifications.quietHours', '{ from: "HH:MM", to: "HH:MM" }');
     }
   }
