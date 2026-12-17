@@ -228,12 +228,12 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
     if (kind === 'recording') return attach ? await recordingOnly() : dropRecording();
     const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId }); // the language: a hint
     if (cancelled()) return { failed: true };
-    if (!heard.text.trim() && !heard.kept?.length) sayNothingHeard(); // no speech, too short, only the login's name
-    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}) } : {}, heard.kept ?? [], attach);
+    if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
+    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}) } : {}, heard.kept ?? [], attach, heard.lost);
   } catch (error) {
     if (cancelled()) return { failed: true };
     // Pieces worth keeping come back as recordings when their transcription failed.
-    if (error instanceof TakeNotTranscribed && error.kept.length) return keptOutcome({}, error.kept, attach);
+    if (error instanceof TakeNotTranscribed && error.kept.length) return keptOutcome({}, error.kept, attach, error.lost);
     toastError(error, 'Dictation failed');
     return { failed: true };
   } finally {
@@ -261,7 +261,7 @@ async function takeIntoDraft(conversationId: string): Promise<boolean> {
   const list = draftFor(conversationId).peek().attachments;
   const chips = (result.kept ?? []).map(uploadedChip).filter((chip) => !list.some((entry) => entry.fileId === chip.fileId));
   if (chips.length) updateDraft(conversationId, { attachments: [...list, ...chips] });
-  return !result.kept?.length && !result.failed;
+  return !result.kept?.length && !result.failed && !result.lost; // a lost piece holds this Send, too
 }
 
 /** Feedback FCMWNZ0H/FCMWNSOZ (20.11.2026): per chat, the take on its way into the draft (true: its words are in). */

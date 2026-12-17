@@ -130,7 +130,7 @@ test('without the app (desktop, iPhone) a piece uploads at once and the PC hears
   const kept = rig({ ready: () => true, hear: async () => 'unused' });
   await kept.dictation.start();
   kept.speak(2);
-  const pieces = await kept.dictation.keep();
+  const { kept: pieces } = await kept.dictation.keep();
   assert.equal(pieces.length, 1);
   assert.ok(pieces[0].ref, 'a kept take is stored on the PC (an attachment)');
 });
@@ -167,6 +167,6 @@ test('24.11.2026: the pause before Stop holds no voice – it goes to neither th
   const kept = rig(undefined, spokenThenPause()); // an audio attachment keeps all of it
   await kept.dictation.start(undefined, { hear: false });
   kept.speak(1);
-  assert.equal((await kept.dictation.keep()).length, 2);
+  assert.equal((await kept.dictation.keep()).kept.length, 2);
   assert.deepEqual(kept.uploads, ['audio/wav', 'audio/wav']);
 });

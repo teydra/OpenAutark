@@ -16,17 +16,24 @@ import { pushToast } from '../../lib/toasts.ts';
  * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
  * `failed` (a toast said why).
  */
-export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean }
+export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number }
 
 /** The take ended without words and without a recording to keep. */
 export function sayNothingHeard(): void {
   pushToast({ title: 'Nothing heard' }, 4000);
 }
 
+/** Voiced audio could be neither uploaded nor held on this device (`DictationOutcome.lost`): not silence – Send waits for the person. */
+function sayLost(): void {
+  pushToast({ title: 'Part of the recording was lost', body: 'It could be neither uploaded nor stored on this device. Check the draft before sending.', tone: 'error' }, 10_000);
+}
+
 const keptAttachment = (piece: KeptPiece): Attachment => (piece.ref ? toAttachment(piece.ref) : heldAttachment(piece.held as HeldTake));
 
-/** The unheard pieces as chips (a toast says why); a field without chips gets them back to offer "Transcribe again". */
-export function keptOutcome(outcome: DictationOutcome, pieces: KeptPiece[], attach: boolean): DictationOutcome {
+/** The unheard pieces as chips (a toast says why); a field without chips gets them back to offer "Transcribe again". `lost`: pieces nothing could keep. */
+export function keptOutcome(base: DictationOutcome, pieces: KeptPiece[], attach: boolean, lost = 0): DictationOutcome {
+  if (lost) sayLost();
+  const outcome = lost ? { ...base, lost } : base;
   if (!pieces.length) return outcome;
   const error = pieces.find((piece) => piece.error)?.error;
   const title = outcome.text ? 'Part of the dictation was not transcribed' : 'Dictation not transcribed';
@@ -37,10 +44,12 @@ export function keptOutcome(outcome: DictationOutcome, pieces: KeptPiece[], atta
 /** Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. */
 export async function recordingOnly(): Promise<DictationOutcome> {
   const hint = dictationNote();
-  const kept = (await dictation.keep()).map(keptAttachment);
-  if (!kept.length) { sayNothingHeard(); return {}; }
+  const { kept: pieces, lost } = await dictation.keep();
+  const kept = pieces.map(keptAttachment);
+  if (lost) sayLost(); else if (!kept.length) sayNothingHeard();
+  if (!kept.length) return lost ? { lost } : {};
   pushToast({ title: 'Dictation attached as a recording', ...(hint ? { body: hint } : {}) }, 10_000);
-  return { kept };
+  return { kept, ...(lost ? { lost } : {}) };
 }
 
 /** Nothing can transcribe here and the field cannot attach: the take is dropped, with the reason as a hint. */
