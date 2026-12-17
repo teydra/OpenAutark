@@ -167,11 +167,11 @@ export function htmlToText(html: string): string {
   let s = html
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|head|title|template|svg)\b[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<a\b[^>]*?\bhref\s*=\s*["']?(https?:[^"'\s>]+)["']?[^>]*>([\s\S]*?)<\/a\s*>/gi, (_all, url: string, inner: string) => {
+    .replace(/<a\b(?:[^>]*?\s)?href\s*=\s*["']?(https?:[^"'\s>]+)["']?[^>]*>([\s\S]*?)<\/a\s*>/gi, (_all, url: string, inner: string) => {
       const text = inner.replace(/<[^>]*>/g, '').trim();
       return text && !url.includes(text) ? `${text} (${url})` : url;
     })
-    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<br(?:\s[^>]*)?\/?>/gi, '\n')
     .replace(/<li\b[^>]*>/gi, '\n- ')
     .replace(/<\/(p|div|tr|h[1-6]|ul|ol|table|blockquote|section|article|header|footer)\s*>/gi, '\n')
     .replace(/<(p|div|tr|h[1-6]|table|blockquote|hr)\b[^>]*>/gi, '\n')
