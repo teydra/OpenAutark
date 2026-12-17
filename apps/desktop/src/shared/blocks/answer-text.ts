@@ -97,7 +97,9 @@ function picked(widget: NonNullable<AnswerWidget>, a: Record<string, unknown>): 
   };
   const values = Array.isArray(a.choices) ? strings(a.choices) : strings(a.choice ?? a.value);
   const typed = str(a.other); // the Other text rides last in alues and reads as typed, not as an option's value
-  return (typed ? [...values.slice(0, -1).map(label), typed] : values.map(label)).join(', ');
+  const shown = typed ? [...values.slice(0, -1).map(label), typed] : values.map(label);
+  // Several picks whose own text holds the separator are quoted, so "Red, Blue" (one option) differs from Red, Blue (two).
+  return (Array.isArray(a.choices) && shown.some((text) => text.includes(', ')) ? shown.map((text) => JSON.stringify(text)) : shown).join(', ');
 }
 
 function timerText(event: unknown): string {

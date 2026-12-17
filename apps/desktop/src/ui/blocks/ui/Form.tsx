@@ -61,6 +61,12 @@ function decimalOf(text: string): number | undefined {
   return /^[+-]?\d+$/.test(text) && !Number.isSafeInteger(n) ? undefined : n;
 }
 
+/** A calendar day as typed (YYYY-MM-DD) that exists: no 29 February in a year without one. */
+function realDay(text: string): boolean {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : NaN;
+  return Number.isFinite(at) && new Date(at).toISOString().startsWith(text); // an overflowing day rolls into the next month and differs
+}
+
 /** First problem of a field, or undefined. */
 function problemOf(field: Field, value: string | boolean): string | undefined {
   if (typeof value === 'boolean') return undefined;
@@ -70,6 +76,7 @@ function problemOf(field: Field, value: string | boolean): string | undefined {
   if (field.kind === 'email' &&!EMAIL.test(text)) return 'Not an email address';
   if (field.kind === 'url' && !URL_RE.test(text)) return 'Not a link (http/https)';
   if (field.kind === 'number' && decimalOf(text) === undefined) return 'Not a number';
+  if (field.kind === 'date' && !realDay(text)) return 'Not a date';
   return undefined;
 }
 
