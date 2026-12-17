@@ -8,6 +8,7 @@
 // Never: runs adb through a shell, puts the pairing code into an error, a log or a result, or
 // pairs/connects to anything but a validated host:port.
 
+import { isIPv6 } from 'node:net';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { NearbyPhone } from '../../shared/model/phone.ts';
 import type { ExecResult } from './adb-exec.ts';
@@ -30,7 +31,7 @@ export function parseAddress(value: string): { host: string; port: number; addre
   const plain = bracketed ? null : /^([^:\s]+):(\d{1,5})$/.exec(raw);
   const host = bracketed?.[1] ?? plain?.[1];
   const port = Number(bracketed?.[2] ?? plain?.[2]);
-  const hostOk = host !== undefined && (bracketed ? IPV6.test(host) && host.split(':').length >= 3 : IPV4.test(host) || (HOSTNAME.test(host) && !/^\d+(\.\d+)*$/.test(host)));
+  const hostOk = host !== undefined && (bracketed ? IPV6.test(host) && isIPv6(host) : IPV4.test(host) || (HOSTNAME.test(host) && !/^\d+(\.\d+)*$/.test(host)));
   if (!hostOk || !Number.isInteger(port) || port < 1 || port > 65_535) throw new WorkforceError('bad_request', ADDRESS_HINT);
   return { host: host!, port, address: bracketed ? `[${host}]:${port}` : `${host}:${port}` };
 }
@@ -125,10 +126,19 @@ export async function discoverPhones(run: AdbRun): Promise<NearbyPhone[]> {
 }
 
 
+/** An endpoint as one comparable string: an IPv6 host in its shortest spelling, a terminal dot dropped. */
+function endpointKey(value: string): string {
+  const text = value.replace(/\.$/, '');
+  try {
+    const { host, port, address } = parseAddress(text);
+    return address.startsWith('[') ? `${new URL(`http://[${host}]`).hostname}:${port}` : address;
+  } catch { return text; }
+}
+
 /** Nearby services that are not connected already (by address or adb's mDNS serial). */
 export function notConnected(nearby: NearbyPhone[], phones: Array<{ serial: string }>): NearbyPhone[] {
-  const serials = new Set(phones.map((phone) => phone.serial.replace(/\.$/, '')));
-  return nearby.filter((item) => item.service === 'pairing' || !(serials.has(item.address) || serials.has(`${item.name}._adb-tls-connect._tcp`)));
+  const serials = new Set(phones.map((phone) => endpointKey(phone.serial)));
+  return nearby.filter((item) => item.service === 'pairing' || !(serials.has(endpointKey(item.address)) || serials.has(`${item.name}._adb-tls-connect._tcp`)));
 }
 
 interface Wireless {
