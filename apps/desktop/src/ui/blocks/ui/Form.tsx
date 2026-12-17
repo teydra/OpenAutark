@@ -54,6 +54,13 @@ function initialValue(field: Field): string | boolean {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const URL_RE = /^https?:\/\/\S+$/i;
 
+/** A number as typed: plain decimal digits with `.` or `,` (no 0x, 1e3, separators); an integer must be exact as a JS number. */
+function decimalOf(text: string): number | undefined {
+  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(text)) return undefined;
+  const n = Number(text.replace(',', '.'));
+  return /^[+-]?\d+$/.test(text) && !Number.isSafeInteger(n) ? undefined : n;
+}
+
 /** First problem of a field, or undefined. */
 function problemOf(field: Field, value: string | boolean): string | undefined {
   if (typeof value === 'boolean') return undefined;
@@ -62,7 +69,7 @@ function problemOf(field: Field, value: string | boolean): string | undefined {
   if (field.kind === 'select' && !field.options.includes(text)) return 'Choose an option'; // a default or a restored draft that is no option
   if (field.kind === 'email' &&!EMAIL.test(text)) return 'Not an email address';
   if (field.kind === 'url' && !URL_RE.test(text)) return 'Not a link (http/https)';
-  if (field.kind === 'number' && !Number.isFinite(Number(text.replace(',', '.')))) return 'Not a number';
+  if (field.kind === 'number' && decimalOf(text) === undefined) return 'Not a number';
   return undefined;
 }
 
@@ -95,7 +102,7 @@ export function Form(props: AskWidgetProps) {
         // Sent as typed: the runtime stores it and the agent gets the handle (never the value).
         if (String(value) && !secretNote) out[field.name] = String(value);
       } else if (field.kind === 'toggle') out[field.name] = value === true;
-      else if (field.kind === 'number') out[field.name] = String(value).trim() === '' ? null : Number(String(value).replace(',', '.'));
+      else if (field.kind === 'number') out[field.name] = decimalOf(String(value).trim()) ?? null;
       else out[field.name] = String(value).trim();
     }
     // Kept in component memory only until it was sent (a failed send can be retried).
