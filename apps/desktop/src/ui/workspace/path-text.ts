@@ -12,14 +12,15 @@
 const DRIVE = /^[A-Za-z]:[\\/]/;
 /** A link target: any rooted posix path; '//host' or '/\host' (a web or network address) is none. */
 const POSIX = /^\/(?![\\/])/;
-/** A code span: two segments at least, so `/rpc` or a slash command stays text. */
-const POSIX_SPAN = /^\/(?![\\/])[^/\s]+\//;
+/** A code span: two segments at least, so `/rpc` or a slash command stays text; the first folder may hold inner spaces
+ *  (`/My Files/a.pdf`), but never end in one (`/compact /tmp/a.txt`). */
+const POSIX_SPAN = /^\/(?![\\/])[^/\s]+(?: [^/\s]+)*\//;
 /** Globs, placeholders such as C:\Users\<name>, brace sets, pipes and line breaks are no path. */
 const NOT_PATH = /[\r\n*?<>|"{}]/;
 /** `\\host\share…`: the host, then a share. */
 const UNC = /^\\\\([^\\/\s]+)\\[^\\/\s]/;
 /** Where a bare path may begin: a drive, a network path, a file URL, or a usual POSIX top folder. */
-const BARE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/\s]+\\|file:\/|\/(?:home|Users|tmp|var|etc|opt|mnt|srv|Volumes|usr|Applications|Library|private|root|media)\/)/;
+const BARE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/\s]+\\|[Ff][Ii][Ll][Ee]:\/|\/(?:home|Users|tmp|var|etc|opt|mnt|srv|Volumes|usr|Applications|Library|private|root|media)\/)/;
 /** What may stand right before a bare path (a space, a parenthesis, a quote) – never a letter, digit, slash or colon, and
  *  no `[`, which opens a link whose label is its own. */
 const BEFORE = /[\s(;„“"'‚‘«»]/;
