@@ -167,6 +167,63 @@ test('a second save during a save writes the newer text on the returned stamp, o
   assert.equal(third.state.value.changed, true);
 });
 
+test('round 63 E: a save keeps the line ends of the lines it did not change', async () => {
+  const save = async (start: string, edit: (text: string) => string) => {
+    const f = disk(start);
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit(edit(doc.text));
+    await doc.save();
+    return f.text;
+  };
+  assert.equal(await save('one\ntwo\nthree\r\nfour\r', (t) => 'ONE' + t.slice(3)), 'ONE\ntwo\nthree\r\nfour\r', 'mixed, a word edit');
+  assert.equal(await save('a\rb\rc', (t) => t.replace('b', 'B')), 'a\rB\rc', 'CR only, no last line end');
+  assert.equal(await save('a\nb\n', (t) => t + 'c\n'), 'a\nb\nc\n', 'LF');
+  assert.equal(await save('a\r\nb\r\n', (t) => t.replace('a\n', 'a\nnew\n')), 'a\r\nnew\r\nb\r\n', 'an inserted line takes the ends around it');
+  assert.equal(await save('a\r\nb', (t) => t + '\nc'), 'a\r\nb\r\nc', 'no last line end, then more lines');
+  assert.equal(await save('a\nb\r\n', (t) => t + 'c'), 'a\nb\r\nc', 'a line added after the end');
+  assert.equal(await save('single', (t) => t + '\nmore'), 'single\nmore', 'no line end anywhere: LF');
+  const f = disk('x\ny\r\n');
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  doc.edit('X\ny\n');
+  await doc.save();
+  doc.edit('X\nY\n');
+  await doc.save();
+  assert.equal(f.text, 'X\nY\r\n', 'a second save');
+});
+
+test('round 63 H: a folder where a path was missing is followed; a draft in Create mode stays', async () => {
+  const f = disk(null);
+  let folder = false;
+  const calls = { ...f, read: async (at: string, since?: string): Promise<PathRead> => (folder ? { path: at, state: 'folder', size: 0, stamp: '' } : f.read(at, since)) };
+  const doc = new FileDoc('p', calls);
+  await doc.load();
+  assert.equal(doc.state.value.phase, 'missing');
+  folder = true;
+  assert.equal(await doc.poll(), true);
+  assert.equal(doc.state.value.phase, 'folder');
+  const revision = doc.state.value.revision;
+  assert.equal(await doc.poll(), false, 'a folder that stays a folder is not news');
+  assert.equal(doc.state.value.revision, revision);
+  folder = false;
+  const made = new FileDoc('p', calls);
+  await made.load();
+  made.create();
+  made.edit('typed');
+  folder = true;
+  await made.poll();
+  assert.equal(made.state.value.phase, 'text');
+  assert.equal(made.text, 'typed');
+  const empty = new FileDoc('p', calls);
+  folder = false;
+  await empty.load();
+  empty.create();
+  folder = true;
+  await empty.poll();
+  assert.equal(empty.state.value.phase, 'text', 'Create mode stays');
+});
+
 test('CR LF line ends are shown as LF and written back', async () => {
   const f = disk('a\r\nb\r\n');
   const doc = new FileDoc('p', f);

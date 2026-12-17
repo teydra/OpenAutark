@@ -47,6 +47,21 @@ export interface FileCalls {
 /** What a text field holds for `text`. */
 const fieldText = (text: string): string => text.replace(/\r\n?/g, '\n');
 
+/** The line ends `text` is written with: lines still as saved keep theirs (the same lines at the start and at the end; a changed line keeps its own when the count is the same), a new
+ *  line takes the end of the line before it, a file with none uses LF. `ends`: the ends of `saved`, one after each line but the last. */
+function lineEnds(saved: string, text: string, ends: readonly string[]): string[] {
+  const old = saved.split('\n'), now = text.split('\n'), room = Math.min(old.length, now.length);
+  let head = 0, tail = 0;
+  while (head < room && old[head] === now[head]) head++;
+  while (tail < room - head && old[old.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+  const out: string[] = [];
+  for (let at = 0; at < now.length - 1; at++) {
+    const back = now.length - 1 - at;
+    out.push((at < head || old.length === now.length ? ends[at] : back < tail ? ends[old.length - 1 - back] : undefined) ?? out[at - 1] ?? ends[0] ?? '\n');
+  }
+  return out;
+}
+
 export class FileDoc {
   readonly state = signal<FileState>({ phase: 'loading', size: 0, dirty: false, saving: false, fresh: false, changed: false, followed: false, revision: 0 });
   /** The text as the field holds it. Not in the signal: a keystroke redraws nothing but a changed dirty dot. */
@@ -56,7 +71,8 @@ export class FileDoc {
   readonly device: string | undefined;
   private readonly calls: FileCalls;
   private saved = '';
-  private crlf = false;
+  /** The line ends of `saved`, as the file has them. */
+  private ends: string[] = [];
   /** The stamp the text was made on. */
   private base = '';
   /** The stamp last seen on disk. */
@@ -88,7 +104,7 @@ export class FileDoc {
     const facts = { size: read.size, dirty: false, changed: false, followed, error: undefined, revision };
     if (read.state === 'text' || read.state === 'missing') {
       const raw = read.text ?? '';
-      this.crlf = raw.includes('\r\n');
+      this.ends = raw.match(/\r\n|\r|\n/g) ?? [];
       this.text = this.saved = fieldText(raw);
       this.base = read.stamp;
       const missing = read.state === 'missing' && !this.making;
@@ -134,12 +150,14 @@ export class FileDoc {
     if (now.phase !== 'text' || (!now.dirty && !now.fresh)) return;
     this.again = false;
     const text = this.text;
-    const disk = this.crlf ? text.replace(/\n/g, '\r\n') : text;
+    const ends = lineEnds(this.saved, text, this.ends);
+    const disk = text.split('\n').map((line, at) => line + (ends[at] ?? '')).join('');
     this.set({ saving: true, error: undefined, followed: false });
     try {
       const written = await this.calls.write(this.path, disk, now.changed ? undefined : this.base);
       this.epoch++;
       this.saved = text;
+      this.ends = ends;
       this.base = this.seen = written.stamp;
       this.set({ saving: false, size: written.size, dirty: this.text !== text, fresh: false, changed: false });
       if (this.again) return this.save(); // an explicit Ctrl+S meanwhile: once more on the new stamp (nothing dirty: no write)
@@ -158,7 +176,9 @@ export class FileDoc {
     try {
       const read = await this.calls.read(this.path, this.seen);
       const now = this.state.peek();
-      if (read.state === 'same' || read.stamp === this.seen || now.saving || epoch !== this.epoch) return false; // this look crossed a save or a newer load
+      // 'same'; or the stamp seen already and nothing else to tell (a missing path and a folder share the empty stamp; a draft and Create mode stay as they are)
+      const quiet = read.stamp === this.seen && (read.state === now.phase || now.dirty || (now.fresh && now.phase === 'text'));
+      if (read.state === 'same' || quiet || now.saving || epoch !== this.epoch) return false; // this look crossed a save or a newer load
       if (now.dirty) { this.seen = read.stamp; this.set({ changed: true }); }
       else this.take(read, true);
       return true;
