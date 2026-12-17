@@ -251,12 +251,12 @@ export class TaskServiceImpl implements TaskService {
     const human = isHumanActor(by);
     const kept = human || by === SYSTEM_ID ? undefined : before.private ? before : this.repo.children(id).find((todo) => todo.private && !isFinished(todo.status));
     if (kept) throw new WorkforceError('conflict', onlyMeLine(kept === before ? undefined : kept.title), { details: { taskId: kept.id } });
-    if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') return this.nextRound(before);
+    if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') return this.nextRound(before, input, by);
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
     const checks = (input.evidence ?? []).filter((item) => item.passed !== undefined);
-    const verified = input.status === 'done' && checks.some((item) => item.kind === 'check' && item.ref) && checks.every((item) => item.passed);
+    const verified = input.status === 'done' && checks.some((item) => item.kind === 'check' && item.ref?.trim()) && checks.every((item) => item.passed);
     const task = this.mutate(id, draft => {
       draft.status = input.status;
       draft.result = {
@@ -275,10 +275,13 @@ export class TaskServiceImpl implements TaskService {
 
   /**
    * "Done" on a repeating task ends this round, not the task: a person's to-do moves to its next time (an agent's task
-   * moved when it woke its owner, tasks/due.ts). Dropping it, or repeat "", ends it.
+   * moved when it woke its owner, tasks/due.ts). Dropping it, or repeat "", ends it. The round's summary and checks stay
+   * as one quiet line in the thread – the row itself keeps no result.
    */
-  private nextRound(before: Task): TaskView {
+  private nextRound(before: Task, input: FinishInput, by: string): TaskView {
     const now = this.s.clock.now();
+    const checks = (input.evidence ?? []).filter((item) => item.kind === 'check').map((item) => ` · ${item.label}: ${item.passed === undefined ? 'noted' : item.passed ? 'passed' : 'failed'}${item.ref?.trim() ? ` (${item.ref.trim()})` : ''}`);
+    this.line(before, { type: 'note', text: `Round done: ${input.summary!.trim()}${checks.join('')}`, details: { taskId: before.id, round: (before.ledger.doneCount ?? 0) + 1 } }, by);
     return this.emit(this.mutate(before.id, (draft) => {
       if (draft.assigneeKind === 'human') {
         const from = draft.ledger.repeatFrom ?? draft.at!;
