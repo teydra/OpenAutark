@@ -13,6 +13,7 @@ const UMLAUTS: Record<string, string> = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', '�
 /** Lowercase, German umlaut folding, diacritics removed, whitespace collapsed. */
 export function foldText(text: string): string {
   return text
+    .normalize('NFC') // u + U+0308 is the same ü: compose first so the umlaut rule below sees it
     .toLowerCase()
     .replace(/[äöüßẞ]/g, char => UMLAUTS[char] ?? char)
     .normalize('NFKD')
