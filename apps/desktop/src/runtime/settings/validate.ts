@@ -53,7 +53,7 @@ export function deepMerge<T>(base: T, patch: unknown, defaults?: unknown): T {
       if (fallback === undefined) delete out[key];
       else out[key] = structuredClone(fallback);
     } else if (value === undefined) continue;
-    else if (isPlain(value) && isPlain(out[key])) out[key] = deepMerge(out[key], value, own(key));
+    else if (isPlain(value) && (isPlain(out[key]) || out[key] === undefined)) out[key] = deepMerge(out[key] ?? {}, value, own(key)); // an absent optional section merges like a present one: a nested null resets
     else out[key] = structuredClone(value);
   }
   return out as T;
@@ -123,7 +123,8 @@ export function validateSettings(s: Settings): void {
   optStr(p.avatarFileId, 'profile.avatarFileId', 80);
   if (typeof p.language !== 'string' || !LANGUAGE.test(p.language)) bad('profile.language', 'a language code like "en" or "de"');
   if (!validTimezone(p.timezone)) bad('profile.timezone', 'an IANA time zone');
-  // B-078: the AI's note (line breaks and tabs are fine, other control characters are not)
+  // B-078: the AI's note (line breaks and tabs are fine, other control characters are not; a Windows pair counts as one break)
+  if (typeof p.notes === 'string') p.notes = p.notes.replaceAll('\r\n', '\n');
   if (p.notes !== undefined && (typeof p.notes !== 'string' || p.notes.length > NOTES_MAX || /[\u0000-\u0008\u000b-\u001f]/.test(p.notes))) bad('profile.notes', `text up to ${NOTES_MAX} characters`);
 
   const ui = s.preferences;
