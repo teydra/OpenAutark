@@ -112,7 +112,7 @@ function walk(entity: Entity, attachments: MailAttachment[], depth: number): Bod
   const type = headerParams(first(entity.headers, 'content-type') ?? 'text/plain');
   const disposition = headerParams(first(entity.headers, 'content-disposition') ?? '');
   const mime = type.value || 'text/plain';
-  if (mime.startsWith('multipart/') && type.params.boundary && depth < MAX_DEPTH) {
+  if (mime.startsWith('multipart/') && type.params.boundary && depth < MAX_DEPTH && disposition.value !== 'attachment') {
     const bodies = splitMultipart(entity.body, type.params.boundary).flatMap((part) => walk(splitEntity(part), attachments, depth + 1) ?? []);
     return readable(bodies, mime === 'multipart/alternative');
   }
@@ -128,7 +128,19 @@ function walk(entity: Entity, attachments: MailAttachment[], depth: number): Bod
   return mime === 'text/html' ? { text: htmlToText(text), html: true } : { text, html: false };
 }
 
-const ids = (value: string | undefined): string[] => value?.match(/<[^<>\s]+>/g) ?? [];
+/** Message identifiers of an ID header; RFC 5322 comments (nested, with quoted pairs) hold no identifiers. */
+function ids(value: string | undefined): string[] {
+  let depth = 0;
+  let plain = '';
+  for (let i = 0; i < (value?.length ?? 0); i++) {
+    const c = value![i]!;
+    if (depth > 0 && c === '\\') i++;
+    else if (c === '(') depth++;
+    else if (c === ')' && depth > 0) depth--;
+    else if (depth === 0) plain += c;
+  }
+  return plain.match(/<[^<>\s]+>/g) ?? [];
+}
 
 export function parseMessage(raw: Buffer): ParsedMail {
   const root = splitEntity(raw);
