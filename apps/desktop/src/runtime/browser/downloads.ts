@@ -3,6 +3,7 @@
 // Owns: the workspace path check and the download file name. Never: keeps sessions (service.ts)
 // or reads files outside the workspace.
 
+import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
@@ -17,13 +18,21 @@ export function workspaceFile(workspace: string, file: string): string {
   return target;
 }
 
+/** Cuts a name to 120 characters from the end of the stem, so an ordinary extension (up to 16) stays. */
+function shorten(name: string): string {
+  if (name.length <= 120) return name;
+  const ext = path.extname(name);
+  return ext.length > 1 && ext.length <= 16 ? name.slice(0, 120 - ext.length) + ext : name.slice(0, 120);
+}
+
 /** Saves a download; returns its workspace-relative path, or undefined when it failed (logged). */
 export async function saveDownload(workspace: string, agentId: string, download: DownloadLike, log: Logger): Promise<string | undefined> {
   try {
     const dir = path.join(workspace, 'downloads', agentId);
     mkdirSync(dir, { recursive: true });
-    const name = (download.suggestedFilename() || 'download').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120);
-    const target = path.join(dir, `${Date.now().toString(36)}-${name}`);
+    const name = shorten((download.suggestedFilename() || 'download').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_'));
+    // The random part keeps two downloads of one name in one millisecond apart (no check-then-write race).
+    const target = path.join(dir, `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}-${name}`);
     await download.saveAs(target);
     return path.relative(workspace, target);
   } catch (error) {
