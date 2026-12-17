@@ -22,6 +22,7 @@ type Args = Record<string, unknown>;
 
 const READ_LIMIT = 50 * 1024;
 const FETCH_LIMIT = 2 * 1024 * 1024;
+const FETCH_ROUNDS = 5;
 const SUMMARY_ITEMS = 'FLAGS ENVELOPE INTERNALDATE RFC822.SIZE BODY.PEEK[]<0.8192>';
 
 const EMAIL = /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/;
@@ -101,9 +102,14 @@ async function search(ctx: MailContext, args: Args): Promise<McpCallResult> {
   }
   const limit = Math.min(50, Math.max(1, Number.isInteger(args.limit) ? Number(args.limit) : 20));
   const uids = (await mb.searchUids(c)).sort((a, b) => b - a);
-  const newest = uids.slice(0, limit);
-  const rows = await mb.fetch(newest, SUMMARY_ITEMS);
-  const messages = newest.filter((uid) => rows.has(uid)).map((uid) => summaryOf(folder.name, validity, uid, rows.get(uid)!));
+  const messages: Summary[] = [];
+  // Messages that vanished since the search are replaced by the next older ones – a few rounds at most on a stale list.
+  for (let next = 0, round = 0; messages.length < limit && next < uids.length && round < FETCH_ROUNDS; round++) {
+    const batch = uids.slice(next, next + limit - messages.length);
+    next += batch.length;
+    const rows = await mb.fetch(batch, SUMMARY_ITEMS);
+    for (const uid of batch) if (rows.has(uid)) messages.push(summaryOf(folder.name, validity, uid, rows.get(uid)!));
+  }
   const head = uids.length ? `${uids.length} message${uids.length === 1 ? '' : 's'} in ${folder.name}${uids.length > messages.length ? `, the newest ${messages.length}` : ''}:` : `No messages in ${folder.name} match.`;
   return ok([head, ...messages.map(line)].join('\n'), { folder: folder.name, total: uids.length, messages });
 }
@@ -220,7 +226,7 @@ async function compose(ctx: MailContext, args: Args, mode: 'draft' | 'send' | 'r
     to = addressArg(args, 'to', true);
     cc = addressArg(args, 'cc');
     if (mode === 'send') bcc = addressArg(args, 'bcc');
-    subject = text(args, 'subject', false, 1_000) ?? '';
+    subject = (text(args, 'subject', false, 1_000) ?? '').replace(/[\r\n]+/g, ' ').trim(); // as the builder writes it
     if (args.replyTo !== undefined) {
       const orig = await original(ctx, args.replyTo);
       thread = replyThreading(orig.parsed);
