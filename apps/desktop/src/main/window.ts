@@ -141,6 +141,7 @@ export class MainWindow {
     this.captionLayout = 'columns';
     const bounds = clampBounds(this.state.bounds, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
     const dark = nativeTheme.shouldUseDarkColors;
+    const warm = this.state.theme === 'light';
     const mac = deps.platform === 'darwin';
     const window = new BrowserWindow({
       ...bounds,
@@ -148,11 +149,11 @@ export class MainWindow {
       minHeight: MIN_HEIGHT,
       show: false,
       title: deps.title,
-      backgroundColor: titleBarColors(dark).color,
+      backgroundColor: titleBarColors(dark, warm).color,
       ...(mac ? {} : { icon: deps.paths.icon }),
       titleBarStyle: 'hidden',
       // Expose the same caption geometry on every OS, including the left-hand macOS controls.
-      titleBarOverlay: titleBarOverlay(dark, this.captionLayout),
+      titleBarOverlay: titleBarOverlay(dark, this.captionLayout, warm),
       ...(mac ? { trafficLightPosition: trafficLightPosition() } : {}),
       webPreferences: {
         preload: deps.paths.preload,
@@ -242,9 +243,10 @@ export class MainWindow {
     const window = this.browserWindow;
     if (!window) return;
     const dark = nativeTheme.shouldUseDarkColors;
-    window.setBackgroundColor(titleBarColors(dark).color);
+    const warm = this.state.theme === 'light';
+    window.setBackgroundColor(titleBarColors(dark, warm).color);
     if (this.deps.platform !== 'darwin') {
-      try { window.setTitleBarOverlay(titleBarOverlay(dark, this.captionLayout)); } catch { /* no overlay on this platform */ }
+      try { window.setTitleBarOverlay(titleBarOverlay(dark, this.captionLayout, warm)); } catch { /* no overlay on this platform */ }
     }
   }
 

@@ -151,6 +151,23 @@
   --call-unheard: color-mix(in srgb, var(--text) 25%, transparent); --call-stop-bg: #cf3f371f; --call-stop-bg-hover: #cf3f3733; --call-stop-fg: var(--danger); --call-stop-ink: #7a1d18; --call-accept: #1f8a4c; --call-main-ink: #fff;
 }
 
+/* Light (chosen in Settings, 17.12.2026: "Light looks no different from the default"): a warm paper palette – sand
+   chrome, cream page, warm ink – so it reads clearly apart from System's neutral white without glaring. Text and
+   status colors hold ≥ 4.5:1 (WCAG AA) on the page, sidebar and chrome. main/title-bar.ts keeps --chrome and the
+   caption glyphs in step (unit test). */
+:root[data-theme=light] {
+  --chrome: #e8dfcf; --sidebar: #efe7da; --surface: #faf6ef;
+  --elevated: #fffcf7; --elevated-hover: #f1e9dc; --elevated-selected: #e7ddcd; --elevated-line: #d8ccb8;
+  --text: #2a241e; --secondary: #574c41; --muted: #6a5e52;
+  --line: #ddd2c0; --hover: #ece3d4; --selected: #e2d7c5; --field: #cfc2ad; --field-disabled: #d8cdbb;
+  --switch-knob: #fffcf7; --focus: #8a7c6c;
+  --danger: #a3403c; --danger-fill: #a3403c; --warn: #9a470b; --success: #2c6a45; --connecting: #2f6290; --remote: #155fb5;
+  --tooltip-bg: #2a241e; --tooltip-fg: #faf6ef; --backdrop: #2a1d1055;
+  --shadow-composer: 0 2px 10px #5a3c1408; --shadow-popover: 0 6px 24px #5a3c1424; --shadow-panel: -6px 0 20px #5a3c141a;
+  --shadow-raised: 0 1px 2px #5a3c141f; --shadow-sheet: 0 -6px 28px #5a3c1429;
+  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%232a241e' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+}
+
 /* dark values, shared by explicit dark and system-dark */
 /* Window Controls Overlay exposes the usable rectangle, regardless of which edge holds buttons.
    Only the unavailable-geometry defaults differ by host. Fullscreen's full-width rect reserves zero. */
