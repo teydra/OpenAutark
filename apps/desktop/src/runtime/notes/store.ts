@@ -32,15 +32,21 @@ export function notesMeta(s: Pick<Services, 'db'>, conversationId: string): Note
   return { ...rest, size: text.length };
 }
 
-/** Replaces the text (last write wins). */
+/**
+ * Replaces the text (last write wins) – the one validation point of every write (owner, person, agent, append):
+ * text with an incomplete UTF-16 pair is refused before anything is written (SQLite would store U+FFFD instead).
+ * The version is counted by the statement itself from the stored row, never from the optional lookup above.
+ */
 export function saveNotes(s: Services, conversationId: string, text: string, by: string): ChatNotes {
+  if (!text.isWellFormed()) throw new WorkforceError('bad_request', 'The notes text is not well-formed: it ends or contains half of an emoji or other character.', { details: { param: 'text' } });
   const now = s.clock.now();
-  const version = notesVersion(s.db, conversationId) + 1;
-  s.db.run(
-    `INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, version = excluded.version, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-    [conversationId, text, version, now, by],
+  const row = s.db.get<{ version: number }>(
+    `INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?)
+     ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, version = chat_notes.version + 1, updated_at = excluded.updated_at, updated_by = excluded.updated_by
+     RETURNING version`,
+    [conversationId, text, now, by],
   );
+  const version = Number(row?.version);
   s.bus.emit('notes.updated', { conversationId, version, updatedAt: now });
   return { conversationId, text, version, updatedAt: now, updatedBy: by };
 }
