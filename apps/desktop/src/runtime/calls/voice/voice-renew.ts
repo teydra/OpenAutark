@@ -14,9 +14,9 @@ import type { Held } from './voice-held.ts';
 
 /** A tell with no answer started this long after it: the session is mute (PROBE-A1: the slowest real answer took 2.4 s). */
 export const MUTE_MS = 3_000;
-/** Renewals of one voice for muteness; then the free voice takes over and the log says so (0.2³ – a third mute session is rare). */
+/** Renewals of one voice for muteness; then the voice ends and the log says so (0.2³ – a third mute session is rare). */
 export const MUTE_RENEWS = 2;
-/** A renewal not done this long after the ask: the leg cannot offer – the free voice takes over (voice-calls.ts). */
+/** A renewal not done this long after the ask: the leg cannot offer – the voice ends (voice-calls.ts). */
 export const RENEW_MS = 10_000;
 /** Unanswered tells kept for the renewed session. */
 const PENDING_TELLS = 5;

@@ -34,7 +34,7 @@ import { durationClock } from '../../../shared/text/media-ref.ts';
 export const UTTERANCE_QUIET_MS = 700;
 /** A section rendered again within this (the prompt is built more than once per turn start) shows the same lines. */
 const SECTION_SAME_MS = 30_000;
-/** How long an ended call's end blocks wait for the talker's hand-over. */
+/** How long an ended call's end blocks are kept. */
 const END_KEPT_MS = 120_000;
 /** The coalesce key of a call's hand-over wake. */
 export const handOverKey = (callId: string): string => `call:${callId}`;
@@ -46,7 +46,7 @@ interface Section { from: number; at: number; runId?: string; read?: true; relay
 
 const ENGINE_LABEL: Record<string, string> = {
   'codex-live': `${VOICE_NAME['codex-live']} on the plan, unofficial`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
-  'gemini-live': `${VOICE_NAME['gemini-live']} · API key`, talker: VOICE_NAME.talker,
+  'gemini-live': `${VOICE_NAME['gemini-live']} · API key`,
 };
 
 export interface BridgeDeps {
@@ -55,8 +55,6 @@ export interface BridgeDeps {
   timers: Timers;
   /** Who shows a screen or camera in the call now (call-log.ts shares) – the section says so. */
   shares(callId: string): CallShare[];
-  /** Whether the talker writes the call's end blocks (calls/voice/wiring.ts voiceUsesTalker). */
-  talkerEnds(callId: string): boolean;
   /** The small model that gives a live voice's closing verdict. */
   chats: ChatOpener;
 }
@@ -197,7 +195,7 @@ export class Bridge {
     return this.ended.get(callId)?.decided.has(agentId) === true;
   }
 
-  /** The call ended: every agent of its chat gets the lines after its cursor (the talker's hand-over, else here). */
+  /** The call ended: every agent of its chat gets the lines after its cursor (the hand-over). */
   end(entry: LiveEntry, handOver: boolean, decided: readonly string[] = []): void {
     const callId = entry.state.callId;
     this.deps.timers.clear(this.quietTimers.get(callId));
@@ -211,12 +209,12 @@ export class Bridge {
     const now = this.s.clock.now();
     for (const [id, item] of this.ended) if (now - item.at > END_KEPT_MS) this.ended.delete(id);
     this.ended.set(callId, { at: now, blocks, decided: new Set(decided) });
-    if (!handOver || this.deps.talkerEnds(callId)) return;
+    if (!handOver) return;
     for (const [agentId, block] of blocks) {
       if (block) { try { saveRepairNotes(this.s, agentId, MAIN_THREAD, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
     }
     const voice = entry.state.voice;
-    if (voice && voice.engine !== 'talker') void this.verdict(entry, blocks).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
+    if (voice) void this.verdict(entry, blocks).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
   }
 
   /** A live voice has no session of ours to ask: the lines go to a small model, with who has them all already. */

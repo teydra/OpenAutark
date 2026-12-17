@@ -27,7 +27,7 @@ test('the offers say which voices the person never switched on; one fallback lin
   assert.equal(offerOf(noPlan, 'codex-live').off, true, 'no plan turned on for calls');
   const held = engineCandidates(input({ held: () => 'limit until 10 Dec 08:38' })).map((candidate) => candidate.offer);
   assert.equal(offerOf(held, 'codex-live').off, undefined, 'a plan at its limit is switched on – it only cannot run now');
-  assert.equal(fallbackLine('codex-live', 'talker', 'limit until 10 Dec 08:38.'), 'ChatGPT Live didn\'t connect: limit until 10 Dec 08:38 – using the free voice.');
+  assert.equal(fallbackLine('codex-live', undefined, 'limit until 10 Dec 08:38.'), 'ChatGPT Live didn\'t connect: limit until 10 Dec 08:38 – connect an account to call.');
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
 });
 
@@ -37,14 +37,13 @@ test('expectedLive: the live voice the person expects – picked, Auto\'s live p
   const held = engineCandidates(input({ held: () => 'limit until 10 Dec 08:38' }));
   assert.equal(expectedLive(held, 'auto'), 'codex-live', 'switched on but at its limit: still expected (its why is said)');
   const never = engineCandidates(input({ accounts: [] }));
-  assert.equal(expectedLive(never, 'auto'), undefined, 'nothing switched on: the free voice is the voice, no line');
+  assert.equal(expectedLive(never, 'auto'), undefined, 'nothing switched on: no live voice is expected');
   assert.equal(expectedLive(never, 'codex-live'), 'codex-live', 'picked by name while its switch is off: its why says which switch');
-  assert.equal(expectedLive(on, 'talker'), undefined, 'the person picked the free voice');
   assert.equal(expectedLive(on, 'gpt-realtime'), undefined, 'a socket voice is not this device\'s media leg');
 });
 
-function engines(offers: VoiceEngineOffer[], expected?: VoiceEngineId, auto: VoiceEngineId = 'talker') {
-  return (async () => ({ engines: offers, auto, ...(expected ? { expected } : {}) })) as never;
+function engines(offers: VoiceEngineOffer[], expected?: VoiceEngineId, auto?: VoiceEngineId) {
+  return (async () => ({ engines: offers, ...(auto ? { auto } : {}), ...(expected ? { expected } : {}) })) as never;
 }
 
 function withMedia(on: boolean, t: { after(fn: () => void): void }): void {
@@ -90,7 +89,7 @@ test('calls.voiceMiss: the one fallback line in the chat (with its callId) and t
   const owner = new TestClient(f.server, OWNER);
   const answer = await owner.call('calls.voiceMiss', { conversationId: 'c1', callId: 'call_1', engine: 'codex-live', why: 'The live voice did not connect.' });
   // no plan is on in this runtime: the runtime's own reason is said; the device's words go to the log, not the line
-  const line = 'ChatGPT Live didn\'t connect: needs a ChatGPT plan login in Settings › Models – using the free voice.';
+  const line = 'ChatGPT Live didn\'t connect: needs a ChatGPT plan login in Settings › Models – connect an account to call.';
   assert.deepEqual(answer, { line });
   assert.deepEqual(lines, [{ conversationId: 'c1', status: { type: 'note', text: line, details: { callId: 'call_1' } } }]);
   const entry = logged.find((one) => one.msg === 'call live voice missed');

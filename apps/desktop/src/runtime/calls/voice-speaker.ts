@@ -5,7 +5,7 @@ import { quiet } from './call-row.ts';
 import type { CallRecord } from '../../shared/model/call.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAgents, voiceLead } from './live/calls-chat.ts';
-import type { TalkTeam } from './talker-prompt.ts';
+import type { TalkTeam } from './call-prompt.ts';
 import { readVoice, sayableSoFar } from './voice-text.ts';
 
 /** The chat's agents that are in it now, the ones at work first. */

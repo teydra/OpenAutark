@@ -5,7 +5,7 @@
 // or provider address ever reaches this page. The runtime holds the sideband (what is heard and said, hand-overs), so the
 // 'oai-events' data channel is opened only because Live expects it; events the runtime sends as calls.voiceControl are
 // written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and 'autark.voice_ended', which
-// ends the leg (the call goes on in the free voice), and 'autark.voice_renew' – a mute voice – which offers again on a fresh
+// ends the leg, and 'autark.voice_renew' – a mute voice – which offers again on a fresh
 // peer connection over the same microphone (renew); none of them reaches the provider.
 // F3 mouths: 'autark.mouth' opens or closes an agent's own voice beside this one (mouth-leg.ts); a stop never mutes a mouth,
 // the runtime closes it. This connection stays the call's one ear.
@@ -306,7 +306,7 @@ export class MediaLeg {
       return;
     }
     // the runtime's voice ended while the call goes on: this leg is over, its owner goes on with the voice conversation
-    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : fallbackLine('ended', 'talker')); return; }
+    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : fallbackLine('ended')); return; }
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
@@ -316,7 +316,7 @@ export class MediaLeg {
     if (this.closed) return;
     // nobody hears the person before this: only now is the call "listening" (until then the screens say "Connecting…")
     if (state === 'connected') { if (!this.connected && !this.speaking) this.events.phase('listening'); this.connected = true; return; }
-    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended', 'talker'));
+    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended'));
   }
 
   /** The call left calls.live (ended) or another device holds it. */

@@ -60,12 +60,11 @@ test('calls.start: this chat\'s call carries no scope, a pick its members in tap
 test('the engine line says the price of an API engine and "unofficial" where it is', () => {
   assert.equal(engineLabel(FAKE_ENGINES[0]), 'ChatGPT Live · your plan · unofficial');
   assert.equal(engineLabel(FAKE_ENGINES[1]), 'GPT-Live · API key · ~$0.05/min');
-  assert.equal(engineLabel(FAKE_ENGINES[2]), 'Free voice (slower)');
   assert.equal(engineLabel({ label: 'Realtime', paid: 'api', perMinuteUsd: 0.3 }), 'Realtime · ~$0.3/min');
 });
 
 test('the chosen engine: the person\'s pick when it can run, else Auto, else the first that can run – never one that cannot', () => {
-  assert.equal(chosenEngine(FAKE_ENGINES, 'codex-live', 'talker')?.id, 'talker');
+  assert.equal(chosenEngine(FAKE_ENGINES, 'gpt-live', 'codex-live')?.id, 'codex-live');
   assert.equal(chosenEngine(FAKE_ENGINES, 'codex-live', 'gpt-live')?.id, 'codex-live', 'a pick that cannot run now falls back to Auto');
   assert.equal(chosenEngine(FAKE_ENGINES, undefined, null)?.id, 'codex-live');
   assert.equal(chosenEngine([FAKE_ENGINES[1]], undefined, null), undefined);
@@ -73,8 +72,8 @@ test('the chosen engine: the person\'s pick when it can run, else Auto, else the
 
 test('a linked PC on an older Autark: today\'s one voice', () => {
   assert.equal(todayEngines('auto')[0].id, 'gpt-realtime');
-  assert.equal(todayEngines('off')[0].id, 'talker');
-  assert.equal(todayEngines(undefined)[0].label, 'Free voice (slower)');
+  assert.deepEqual(todayEngines('off'), []);
+  assert.deepEqual(todayEngines(undefined), []);
 });
 
 test('the sheet leaves ChatGPT Live out until a Codex account has the switch on (review U-3)', () => {

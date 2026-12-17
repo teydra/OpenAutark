@@ -110,7 +110,7 @@ export function liveSetup(opener?: ChatOpener) {
   const log = new FakeCallLog();
   // Without an opener of the test's own, the end's closing model answers nothing.
   const chats: ChatOpener = opener ?? (() => ({ open: () => {}, say: async () => ({ text: '' }), close: () => {} }) as unknown as ReturnType<ChatOpener>);
-  const live: Live = createLive(h.services, log, timers, () => false, chats);
+  const live: Live = createLive(h.services, log, timers, chats);
   setLive(h.services, live);
   h.dispatcher.start();
   /** Starts a call in `call` with this id; Ava is its lead unless `lead` says otherwise. */

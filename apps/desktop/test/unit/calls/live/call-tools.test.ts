@@ -45,7 +45,7 @@ function setup(t: { after(fn: () => void): void }) {
   const hub = new FakeHub(() => f.clock.now());
   for (const one of team) hub.names.set(one.id, one.name);
   useCallHub(f.services, hub);
-  const parts = createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  const parts = createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben', 'ag_mia'], createdBy: HUMAN_ID, lead: 'ag_ava' }); // Theo is not in it
   parts.log.onStart((conversationId, callId) => hub.open({ callId, conversationId, lead: 'ag_ava', agents: [{ id: 'ag_ava', name: 'Ava' }, { id: 'ag_ben', name: 'Ben' }] }));

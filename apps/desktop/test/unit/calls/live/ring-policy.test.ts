@@ -131,7 +131,7 @@ function ringSetup() {
     h.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, ?, ?, ?, 1)', [`ps_${deviceId}`, deviceId, endpoint, JSON.stringify(subscription)]);
   }
   const services = h.services as RuntimeServices;
-  createCalls(services, { voice: fakeVoice(() => '').opener, timers: { set: () => 0, clear: () => undefined }, fetch });
+  createCalls(services, { timers: { set: () => 0, clear: () => undefined }, fetch });
   // calls v3: without to, chat.call rings in a 1:1 and joins in a group – these rings go through the person's 1:1
   const chat = h.chats.get(findOrCreateDirect(services, HUMAN_ID, 'ag_ava'))!;
   const tool = callTools.find((one) => one.name === 'chat.call')!;

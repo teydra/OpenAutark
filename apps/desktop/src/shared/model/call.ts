@@ -41,8 +41,8 @@ export interface CallLineMeta {
   name: string;
   /** An agent line the realtime voice already spoke: no voice loop reads it aloud again. */
   spoken?: true;
-  /** The agent's live voice said it, a realtime session or the talker (runtime/calls/talker.ts), not the agent's full turn. */
-  voice?: 'realtime' | 'talker';
+  /** The agent's live voice said it (a realtime session), not the agent's full turn. */
+  voice?: 'realtime';
   /** Owner 19.11.2026: the person said it on a device joined from another PC – stored quiet; the call voice of the PC that holds the call answers it. */
   relay?: true;
 }
@@ -344,9 +344,9 @@ declare module '../api/methods.ts' {
     /**
      * One call turn as the device measured it (ui/chat/call/turn-meter.ts), in ms after the end of the person's speech:
      * heard, the answer's first word, the answer handed to the reading voice; who heard it (voice.transcribe's `by`) and who
-     * answered (the talker, the agent's turn or the program's own line, with the model). Written as one log line.
+     * answered (the agent's turn or the program's own line, with the model). Written as one log line.
      */
-    'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }; result: { ok: true } };
+    'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
     'calls.realtimeOpen': { params: { conversationId: string; callId?: string; /** 21.1.69: as calls.start `there` – a ring is answered only on the PC that rang. */ there?: boolean }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */

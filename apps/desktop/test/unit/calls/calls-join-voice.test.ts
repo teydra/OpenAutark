@@ -38,7 +38,7 @@ function setup(t: { after: (fn: () => void) => void }) {
     catalog: { list: () => [{ provider: 'openai', model: 'gpt-realtime-mini', accounts: [] }] },
     settings: { ...f.services.settings, get: () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } }) },
   });
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const sessions: Array<{ closed: boolean }> = [];
   const voices = voiceCallsOf(f.services)!;

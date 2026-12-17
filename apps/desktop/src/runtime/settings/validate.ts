@@ -154,7 +154,6 @@ export function validateSettings(s: Settings): void {
 
   const v = s.voice;
   oneOf(v.realtime, 'voice.realtime');
-  if (v.talker !== undefined) boolean(v.talker, 'voice.talker');
   if (v.engine !== undefined) oneOf(v.engine, 'voice.engine'); // Calls rebuilt 07.12.2026
   const stt = v.localStt; // B-047 D14: '' = none
   if (stt !== undefined && stt !== '' && (typeof stt !== 'string' || !localSpeechModel(stt, 'stt'))) bad('voice.localStt', `'' or one of ${localSpeechIds('stt').join(', ')}`);

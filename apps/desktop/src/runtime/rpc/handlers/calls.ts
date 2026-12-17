@@ -56,7 +56,7 @@ function modelId(o: Obj): string | undefined {
   return value;
 }
 
-const VOICE_ENGINES: readonly VoiceEngineId[] = ['codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live', 'talker'];
+const VOICE_ENGINES: readonly VoiceEngineId[] = ['codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live'];
 
 /** Calls rebuilt §2.3: whom the call reaches – chat (default), pick {members}, system. */
 function callScope(o: Obj): CallScope | undefined {
@@ -233,7 +233,7 @@ export function register(table: HandlerTable): void {
     ctx.services.log.info('call turn', {
       callId: text(o, 'callId', { max: 64 }), device: callDevice(ctx).key,
       heardMs: ms('heardMs'), answerMs: ms('answerMs'), speakMs: ms('speakMs'),
-      heardBy: oneOf(o, 'heardBy', HEARD_BY), answeredBy: oneOf(o, 'answeredBy', ['talker', 'turn', 'program']), model: modelId(o),
+      heardBy: oneOf(o, 'heardBy', HEARD_BY), answeredBy: oneOf(o, 'answeredBy', ['turn', 'program']), model: modelId(o),
     });
     return { ok: true };
   });

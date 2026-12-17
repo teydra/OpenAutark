@@ -8,7 +8,7 @@
 //    answered ask too, whose asker hears the person's own line instead).
 //  - endNote: the note the giver of a finished task hears ("I had asked: …").
 //  - waitIn: the agent's one task that waits on whoever writes – in that task's room, or anywhere when it is our 1:1
-//    (chat/delivery-route.ts gives their line that task; calls/talker-prompt.ts names the one waiting on a person).
+//    (chat/delivery-route.ts gives their line that task).
 // Owns: those notes and that read. Never: wakes the one who ended it, a finished or paused parent, or archived owners.
 
 import { HUMAN_ID } from '../../shared/ids.ts';

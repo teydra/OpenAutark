@@ -383,7 +383,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const workStop = new WorkStop({ services });
   bindWorkStop(s, workStop);
   workStop.restore();
-  createCalls(s); // realtime voice and the call talker in chats (stop: compose/lifecycle.ts 'calls')
+  createCalls(s); // live voice calls in chats (stop: compose/lifecycle.ts 'calls')
   createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).

@@ -30,7 +30,7 @@ export interface SectionView extends DeltaView {
   chatTitle: string;
   /** "3:12" – how long the call runs. */
   elapsed: string;
-  /** "ChatGPT Live on the plan, unofficial" · "Free voice"; absent: no voice yet. */
+  /** "ChatGPT Live on the plan, unofficial"; absent: no voice yet. */
   engine?: string;
   /** "S23 (phone)". */
   devices: string[];
@@ -142,7 +142,7 @@ export function renderSteer(delta: CallDelta, view: DeltaView & { chatTitle: str
   return [head, ...stop, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head))].join('\n');
 }
 
-/** The lines after a cursor as the end block of a call (talker.ts hand-over, §5.3 listening agents). */
+/** The lines after a cursor as the end block of a call (§5.3 listening agents). */
 export function renderEndBlock(lines: CallDeltaLine[], view: DeltaView, maxLines = 120, maxChars = 12_000): string | undefined {
   const texts = lines.slice(-maxLines).map((line) => lineText(line, view));
   if (!texts.length) return undefined;

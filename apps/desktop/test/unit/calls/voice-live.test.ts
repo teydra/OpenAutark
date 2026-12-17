@@ -135,27 +135,27 @@ const key = account('acc_key', { provider: 'openai', auth: 'api_key' });
 const choice = (extra: Partial<ChoiceInput>): EngineCandidate[] => engineCandidates({ accounts: [plan, key], realtime: 'auto', mayBill: () => true, liveOn: () => 0, ...extra });
 const ids = (candidates: EngineCandidate[]) => candidates.filter((candidate) => candidate.offer.available).map((candidate) => candidate.offer.id);
 
-test('Auto: codex-live on a plan account first, then the paid engines while the cost lock lets them bill, the free voice last', () => {
-  assert.deepEqual(ids(choice({})), ['codex-live', 'gpt-live', 'talker']);
-  assert.equal(choice({}).find((candidate) => candidate.offer.id === 'talker')!.offer.label, 'Free voice (slower)');
+test('Auto: codex-live on a plan account first, then the paid engines while the cost lock lets them bill, none after', () => {
+  assert.deepEqual(ids(choice({})), ['codex-live', 'gpt-live']);
   assert.equal(autoEngine(choice({})), 'codex-live');
   const off = choice({ accounts: [{ ...plan, planVoice: undefined }, key] });
   assert.equal(off[0].offer.available, false);
   assert.match(off[0].offer.why!, /Live voice with my ChatGPT plan/);
   assert.equal(off[0].offer.unofficial, true);
   const locked = choice({ mayBill: () => false });
-  assert.deepEqual(ids(locked), ['codex-live', 'talker'], 'the cost lock keeps gpt-live out');
+  assert.deepEqual(ids(locked), ['codex-live'], 'the cost lock keeps gpt-live out');
   assert.equal(locked.find((candidate) => candidate.offer.id === 'gpt-live')!.offer.why, 'paid use is off');
-  assert.deepEqual(ids(choice({ realtime: 'off' })), ['codex-live', 'talker']);
+  assert.deepEqual(ids(choice({ realtime: 'off' })), ['codex-live']);
   const busy = choice({ liveOn: () => PLAN_LIVE_PER_LOGIN });
   assert.equal(busy[0].offer.available, false, 'a third call on the login takes the next engine');
   assert.equal(busy[0].offer.why, `${PLAN_LIVE_PER_LOGIN} calls already run on this login`);
   assert.equal(autoEngine(busy), 'gpt-live');
-  assert.equal(autoEngine(choice({ accounts: [{ ...plan, state: 'needs_login' }], mayBill: () => false })), 'talker');
+  assert.equal(autoEngine(choice({ accounts: [{ ...plan, state: 'needs_login' }], mayBill: () => false })), undefined);
   assert.deepEqual(choice({ pick: 'gpt-live' })[0].offer.id, 'gpt-live', 'the person\'s pick goes first when it can run');
   assert.deepEqual(choice({ pick: 'gpt-live', mayBill: () => false })[0].offer.id, 'codex-live', 'a pick the lock refuses is no pick');
   assert.deepEqual(tryOrder(choice({}), ['webrtc']).map((candidate) => candidate.offer.id), ['codex-live', 'gpt-live']);
-  assert.equal(fallbackLine('codex-live', 'talker'), 'ChatGPT Live didn\'t connect – using the free voice.');
+  assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
+  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – connect an account to call.');
 });
 
 test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan that is free takes the call', () => {
@@ -411,29 +411,11 @@ test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a p
   const tried: string[] = [];
   const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { tried.push(candidate.offer.id); throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
   const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
-  assert.deepEqual(voice.engines().engines.filter((offer) => offer.available).map((offer) => offer.id), ['codex-live', 'talker']);
+  assert.deepEqual(voice.engines().engines.filter((offer) => offer.available).map((offer) => offer.id), ['codex-live']);
   const device = { key: 'pc-1', name: 'PC' };
   const callId = log.start(chat.id, device);
   await assert.rejects(voice.connect(callId, device.key, OFFER), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
   assert.deepEqual(tried, ['codex-live']);
-  voice.stop();
-});
-
-test('VoiceCalls P4b: a device leg that finds no live engine starts the free voice for its call; the Audio Port\'s does not', async () => {
-  const { chat, services, log } = calls(false);
-  const talked: Array<[string, string]> = [];
-  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
-  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine, talker: (conversationId, callId) => { talked.push([conversationId, callId]); } });
-  const device = { key: 'pc-1', name: 'PC' };
-  const callId = log.start(chat.id, device);
-  assert.equal(voice.usesTalker(callId), false, 'Auto picked ChatGPT Live: the call opened without the talker');
-  await assert.rejects(voice.connect(callId, device.key, OFFER));
-  assert.deepEqual(talked, [[chat.id, callId]]);
-  log.end(callId, device.key);
-  const port = { key: 'audio-port', name: 'Audio Port' };
-  const portCall = log.start(chat.id, port);
-  await assert.rejects(voice.connect(portCall, port.key, OFFER));
-  assert.deepEqual(talked, [[chat.id, callId]], 'nothing would speak the talker\'s lines on the port');
   voice.stop();
 });
 

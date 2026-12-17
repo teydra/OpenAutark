@@ -25,7 +25,7 @@ export function fromPerson(message: Pick<Message, 'authorId' | 'authorKind' | 'k
     && (message.authorKind === 'human' || message.authorKind === 'external');
 }
 
-/** A person's line that expects an answer: not a quiet one, unless it was said in a call (stored quiet for the talker, calls/talker.ts). */
+/** A person's line that expects an answer: not a quiet one, unless it was said in a call (stored quiet). */
 export function awaitsAnswer(message: Pick<Message, 'authorId' | 'authorKind' | 'kind' | 'silent'> & { meta?: Pick<Message['meta'], 'call'> }, agentId: string): boolean {
   return fromPerson(message, agentId) && (!message.silent || message.meta?.call != null);
 }

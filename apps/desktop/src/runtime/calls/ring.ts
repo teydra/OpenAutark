@@ -220,7 +220,7 @@ export class Rings {
     try {
       s.chats.send({
         conversationId, body: quiet(() => s.secrets.redact(say), say), authorId: ring.by, authorKind: 'agent', mentions: [],
-        meta: { via: 'voice', call: { id: callId, participant: `agent:${ring.by}`, name: this.nameOf(ring.by), voice: 'talker' } },
+        meta: { via: 'voice', call: { id: callId, participant: `agent:${ring.by}`, name: this.nameOf(ring.by) } },
       });
     } catch (error) {
       s.log.warn('call opening line not stored', { conversationId, error: String(error) });

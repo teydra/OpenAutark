@@ -2568,7 +2568,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`transcribe-endpoint.ts`). On a PC no local model downloads by itself (17.12.2026): the person picks one in Settings › Models or an AI pulls it
   (`voice.pullLocal`). Learned words are the plain list `voice.vocabulary` in `settings.json`. The person
   (Settings › Voice), the main AI (skill `app-settings`) and the subconscious (`voice.words`, §5.4) add to it; the
-  transcription endpoint, realtime voice and the call talker use it; this PC's local models and the listening fallback
+  transcription endpoint and realtime voice use it; this PC's local models and the listening fallback
   do not. Local speech
   output is Supertonic, voice activity Silero.
 * **B-082 – dictation over the Codex plan, hidden marks, nothing lost.** With a Codex plan the hear thread and the merge
@@ -2615,66 +2615,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   device's call; quiet transcript lines; `hand_over` gives the agent a full turn and the voice tells its written answer;
   ends on idle, maximum length or the device leaving) and falls back to the voice loop. Default 'off' (billed per minute).
   B-066: **Gemini Live** is the second realtime engine (`calls/realtime/gemini-live.ts`, its own WebSocket protocol, key
-  in a header; checked against a fake socket only). Without a realtime model the **call voice** (`calls/talker.ts`,
-  `voice.talker`, default on) speaks for the agent while the agent keeps working. **Since the KI-Runde (17.11.2026, B-092;
-  measured before: one cold JSON call per spoken line, p50 3.9 s on Luna and 10.8 s through a fresh Claude process, 37 %
-  past the 12 s deadline, nothing spoken before the whole answer existed) the voice is ONE kept session for as long as the
-  call runs** (`decision/engine-runner.ts createChatOpener` on the helper lane – the fastest small model that can run now –
-  at the lane's lowest effort 'low', thinking on): opened when the call starts or is taken (`CallLog.onStart` →
-  `talker.started`; `Engine.keepOpen` starts the Claude process, the Codex app-server is warmed), so the first line does not
-  wait for a process; on Claude Code one kept `claude -p` stream-json process per call that takes one user message per
-  spoken line (`engines/claude/kept.ts` ClaudeKept, `--no-session-persistence`; a stopped line is interrupted inside it, an
-  idle one closes after `IDLE_MS`), on Codex a kept lean helper thread, on an HTTP engine the call so far as text in front of
-  each line (at most 24 entries, 8,000 characters). Lines run one after another; a line cut by a barge-in or the call's end
-  keeps the session; a Claude process that is gone answers 'conflict' and the line runs once more on a new session with the
-  call so far in front; a lane that runs out is tried once on another account, and when none can run the line fails as
-  `unavailable` and the call hears so (below). Its **stable part** (cached for the call, `talker-prompt.ts voiceSystem`):
-  who I am (identity, first-name line), how I speak on a call (`CALL_VOICE`: heard, not read – one or two short sentences,
-  the answer first, no lists or spelled-out paths; what I do not know I do not guess but pass on; a line not for me gets
-  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, my running work
-  and who else works in the chat (the running runs, §4.2),
-  the chat's last lines (a paused agent's voice is told the work is paused; the team text names who rang). The answer is
-  plain text, read aloud **sentence by sentence** as the model writes it (`calls/voice-row.ts`: the row stays `streaming`
-  until the answer ends; `shared/voice/conversation.ts` reads the completed sentences of a streaming row of the call voice;
-  `conversation-parts.ts sentencesDone` ends no sentence at "z.B.", "ca.", "Dr." or a dot a lowercase word follows; the final
-  answer is not cut). Nothing, only whitespace or `<silent/>` is silence (18.11.2026: an answer that holds the tag says
-  nothing, names nobody and passes nothing on; a row it had opened is removed). **Tags** end the answer and are never spoken – also when not
-  closed or closed with other words (`calls/voice-text.ts`): `<main now>…</main>` is steered into the agent's running turn
-  wherever it runs (it cuts that turn only where the engine cannot steer, `dispatcher.urgent`; it also ends a waiting
-  split, §4.5), `<main next>…</main>` goes through `steerRelay(…, 'next')` to the running turn's next model request, an idle
-  agent gets it as its wake's note; a steered hand-over is journaled with its text and kept in the ledger, and it names the
-  call's chat (lines posted there are read aloud); steered into a turn in another chat, the call's chat gets its wake too.
-  In a call with several agents the answer opens with `<as name="…">` naming who speaks; without it nobody does, and what
-  nobody says but passes on still goes on. A run of the agent that ends during the call and a quiet line of its work to the
-  call's chat are one input each (at once when the voice is free, else with its next input), and the voice says of them
-  what fits, or nothing; what the work posts aloud to the call's chat comes with the voice's next input, so nothing is said
-  twice. The main AI's line addressed to the call's chat while the call runs is spoken as written (`context/speech-notes.ts`
-  tells the turn it is heard). **The end of a call** (`CallLog` end → `talker.ended`): with the whole call in its session the
-  voice names, per agent of the chat, whether the call holds something that agent acts on (read tolerantly – bold names, a
-  role in brackets, a dash for the colon); those agents get one wake with the call's lines as one block (`CALL_WAKE`; 18.11.2026:
-  the wake names what the verdict said that agent acts on – `callWake`, flat, cut to 300 characters; a verdict in the form
-  of silence wakes nobody; one log line `call end verdict` holds counts only), the
-  others find the same block at their next turn (`agents/turn-finish.ts` notes); a verdict that cannot be read wakes the
-  agents who took part; a call that left this PC (taken elsewhere, its row deleted) only closes its session; no process
-  outlives its call (`purgeHistories` closes an account's kept processes). Its line is stored as the agent's
-  (`meta.call.voice 'talker'`); a spoken line stored quiet still counts as awaiting an answer (`agents/publishing.ts`
-  `awaitsAnswer`). **Who speaks** (`talker.ts voiceOf`, B-092: every call has a voice): the agent who rang this call; else
-  `voiceAgent` (`calls/realtime/setup.ts`: the chat's one agent; in a default 1:1 with more agents by now, the agent of its
-  pair); else the chat's lead; else the first agent – in a chat with several agents that is the team form: one speaker,
-  every other agent listens, and a listening agent whose work a line concerns can speak (`<as>`; it joins the call,
-  `CallLog.join`, `record.agents`); the device's reading voice says the speaker's name when the speaker changes; a line that
-  @mentions someone outside the call goes the normal way. Realtime voice speaks as one agent and refuses a group chat or a
-  team ring (`realtimeAgent` throws `unavailable` before anything is taken), so the voice loop carries it; with a call id it
-  takes the call only once its provider is open. **No silent call** (`calls/no-lane.ts`): when no model can run the voice,
-  the call gets a system line at once, spoken – no model can answer right now, the answer follows (German when the profile
-  language is de, else English) – once per call, waking nobody; the person's line still goes to the agent's delivery. **One
+  in a header; checked against a fake socket only). Since 17.12.2026 a call speaks only through a live voice – the
+  ChatGPT plan voice or an API-key realtime engine (`calls/voice/*`); there is no free local voice. A device that cannot
+  run the expected live voice says why in the call (`calls.voiceMiss`, never silence). **The end of a call**
+  (`calls/call-end.ts`, `call-verdict.ts`): the voice names, per agent of the chat, whether the call holds something that
+  agent acts on; those agents get one wake with the call's lines as one block (`CALL_WAKE`), the others find it at their
+  next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
-  and sends `calls.turn`; the runtime logs 'call turn' with callId, device, heardMs, answerMs, speakMs, heardBy, answeredBy
-  (talker / turn / program) and model – numbers only. The texts these models read speak as the agent. **Driven from
-  outside** (`.local/ki-runde-20261117/calls-rig/`): a whole call over the RPC surface an outside system would use –
-  `calls.start` → `files.upload` (WAV) → `voice.transcribe {live}` → `messages.send {speech: {source: 'endpoint', live,
-  call}}` → the answers as they stream → `calls.end`; on the fake engine the voice answered all ten lines; its README says
-  what a phone bridge has to do itself.
+  and sends `calls.turn`; the runtime logs 'call turn' with numbers only.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,
@@ -2684,8 +2632,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   left open at a stop ends at the next start at its last line (`calls/wiring.ts` `endCallsLeftOpen` →
   `CallLog.endLeftOpen`, §4.1), so the end travels; open
   calls are kept in kv `calls`/`open`. While a call is open every final line after its row is appended – the person's
-  lines and every agent's answer, also one synced from the agent's home PC; a quiet line only with the call's id (the
-  talker's held line, realtime transcripts, the hand-over note with `details.callId`); the newest 120 lines, 1,000
+  lines and every agent's answer, also one synced from the agent's home PC; a quiet line only with the call's id (realtime
+  transcripts, the hand-over note with `details.callId`); the newest 120 lines, 1,000
   characters each. A later edit or deletion of a named row updates every call row this PC wrote. `messages.send` stores
   a live line (`speech.live`) of the owner or a device with `meta.call` {id, participant, name} of that device's call
   (`speech.call`, else the one open, else a new one). The voice loop (`shared/voice/conversation.ts`) starts and ends
@@ -2782,13 +2730,11 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   * Several devices in one call (`CallRecord.joined`, `calls.start {join:true}`, `runtime/calls/call-row.ts`):
     * Every joined microphone feeds the call, and only the device that heard the newest line reads the reply.
     * Only the holder PC writes the row; join and leave travel as quiet chat notes.
-    * Only the holder PC's talker answers; a guest PC relays lines (`meta.call.relay`).
+    * Only the holder PC's live voice answers; a guest PC relays lines (`meta.call.relay`).
   * Voice: Silero + Smart Turn are fetched on every PC when a call first starts (`ensureTurn` from `Transcriber.warm`). The PC's local voice reads for every device
     without a choice and is fetched once with ≥ 3 GB to spare. A sentence > 1.5 s late goes to the device voice.
     sherpa audio is copied out of external buffers, which Electron refuses (`voice/local/engine.ts`, `addon.ts`). The
     phone voice prefers Google's engine and its best offline voice.
-  * The talker stays gpt-6-luna at effort low without a service tier. Measured: low used 0 reasoning tokens, and fast
-    did not change the first token. Prompt `CALL_VOICE`: speech is heard once.
 
 ## 10. Browser, the global pane and the areas
 
@@ -3386,7 +3332,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
-| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
+| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskChat.tsx`, `TaskFacts.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |

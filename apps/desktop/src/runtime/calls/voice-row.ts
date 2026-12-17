@@ -78,7 +78,7 @@ export class VoiceRow {
     const message: Message = {
       id: newId('msg', now), conversationId: this.input.conversationId, seq: 0, authorId: this.input.agentId, authorKind: 'agent',
       kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state, silent: false, createdAt: now,
-      meta: { via: 'voice', ...(model ? { model } : {}), call: { id: this.input.callId, participant: `agent:${this.input.agentId}`, name: this.input.name, voice: 'talker' } },
+      meta: { via: 'voice', ...(model ? { model } : {}), call: { id: this.input.callId, participant: `agent:${this.input.agentId}`, name: this.input.name, voice: 'realtime' } },
     };
     const convs = new ConversationRepo(s.db);
     s.db.tx(() => {

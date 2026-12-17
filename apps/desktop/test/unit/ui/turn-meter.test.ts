@@ -29,11 +29,11 @@ test('one call turn: heard, first word, handed to the voice – ms after the end
   r.at(1_900); r.meter.answered('voice.transcribe', { fileId: 'f' }, { text: 'Hallo', by: 'plan' });
   r.at(1_950); r.meter.answered('messages.send', live, { seq: 10, meta: { call: { id: 'call_1' } } });
   r.meter.seen(r.row(9)); // before the line: not its answer
-  r.at(4_200); r.meter.seen(r.row(11, { meta: { model: 'gpt-6-luna', call: { id: 'call_1', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } } }));
+  r.at(4_200); r.meter.seen(r.row(11, { meta: { model: 'gpt-6-luna', call: { id: 'call_1', participant: 'agent:ag_ava', name: 'Ava', voice: 'realtime' } } }));
   r.at(4_300); r.meter.seen(r.row(12)); // a later row: the first one counts
   r.at(4_650); r.meter.spoken();
   r.meter.spoken();
-  assert.deepEqual(r.notes, [{ callId: 'call_1', heardMs: 900, answerMs: 3_200, speakMs: 3_650, heardBy: 'plan', answeredBy: 'talker', model: 'gpt-6-luna' }]);
+  assert.deepEqual(r.notes, [{ callId: 'call_1', heardMs: 900, answerMs: 3_200, speakMs: 3_650, heardBy: 'plan', answeredBy: 'turn', model: 'gpt-6-luna' }]);
 });
 
 test('words held while the line was heard belong to its turn; the program\'s line counts as the answer; a line outside a call sends nothing', () => {
@@ -63,7 +63,7 @@ test('calls.turn writes one log line of numbers and labels', async (t) => {
   const log = new MemoryLogger();
   Object.assign(f.services as RuntimeServices, { log });
   const owner = new TestClient(f.server, OWNER);
-  const note: TurnNote = { callId: 'call_1', heardMs: 900, answerMs: 3_200, speakMs: 3_650, heardBy: 'plan', answeredBy: 'talker', model: 'gpt-6-luna' };
+  const note: TurnNote = { callId: 'call_1', heardMs: 900, answerMs: 3_200, speakMs: 3_650, heardBy: 'plan', answeredBy: 'turn', model: 'gpt-6-luna' };
   assert.deepEqual(await owner.call('calls.turn', note), { ok: true });
   const lines = log.entries.filter((entry) => entry.message === 'call turn');
   assert.equal(lines.length, 1);

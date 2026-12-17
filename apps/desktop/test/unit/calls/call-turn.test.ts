@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 
-const note = (extra: Record<string, unknown> = {}) => ({ callId: 'call_x', heardMs: 900, answerMs: 1800, speakMs: 2000, heardBy: 'plan', answeredBy: 'talker', ...extra });
+const note = (extra: Record<string, unknown> = {}) => ({ callId: 'call_x', heardMs: 900, answerMs: 1800, speakMs: 2000, heardBy: 'plan', answeredBy: 'turn', ...extra });
 
 test('calls.turn takes the ways it knows and a model id, and refuses words', async (t) => {
   const table = s1Table();

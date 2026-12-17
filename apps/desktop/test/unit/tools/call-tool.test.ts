@@ -25,7 +25,7 @@ function setup() {
   h.org.add(agent('ag_lena', 'Lena'));
   Object.assign(h.services, { secrets: { redact: (text: string) => text }, settings: { get: () => ({ profile: { name: 'Gerd' } }) } });
   const services = h.services as RuntimeServices;
-  createCalls(services, { voice: fakeVoice(() => '').opener, timers });
+  createCalls(services, { timers });
   const withPerson = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   const agentsOnly = h.chats.create({ agentIds: ['ag_ava', 'ag_lena'], humans: false, createdBy: 'ag_ava' });
   const ctx = (conversationId?: string): ToolContext => ({ agent: ava, runId: 'run_1', mode: 'general', services, signal: new AbortController().signal, status: () => undefined, ...(conversationId ? { conversationId } : {}) });

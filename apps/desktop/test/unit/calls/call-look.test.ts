@@ -41,7 +41,7 @@ async function setup(t: { after(fn: () => void): void }) {
   const services = f.services as RuntimeServices;
   Object.assign(services, { catalog: { get: (id: string) => ({ id, name: id === 'x:text' ? 'Text Only' : 'Eyes', caps: { vision: id !== 'x:text' } }) } });
   const timers = new ManualTimers();
-  const parts = createCalls(services, { voice: fakeVoice(() => '').opener, timers });
+  const parts = createCalls(services, { timers });
   const live = createLive(services, parts.log);
   setLive(services, live);
   t.after(() => { live.stop(); setLive(services, undefined); stopCalls(services); });

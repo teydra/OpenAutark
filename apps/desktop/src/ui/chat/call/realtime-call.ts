@@ -14,7 +14,7 @@
 // the person's plan, GPT-Live on an API key) the call opens (calls.start) and this device's media leg (media-leg.ts)
 // carries it: realtimeChat, realtimePhase, Mute and the meters work as above, the End button ends the call (calls.end).
 // When the leg cannot connect, LiveFailed carries the call it opened, so the caller's fallback (the voice conversation)
-// takes that call instead of opening a second one; the runtime has started the free voice for it already.
+// takes that call instead of opening a second one.
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 
@@ -135,7 +135,7 @@ export class RealtimeCall {
     while (!this.closed && this.sessionId) {
       let pull;
       try { pull = await this.deps.call('calls.realtimePull', { sessionId: this.sessionId, after }); } catch { // a lost connection rejects it
-        if (!this.closed) { this.stop(); onEnd(fallbackLine('ended', 'talker')); }
+        if (!this.closed) { this.stop(); onEnd(fallbackLine('ended')); }
         return;
       }
       for (const event of pull.events) this.handle(event);
@@ -249,13 +249,13 @@ export const liveMiss = signal<{ conversationId: string; line: string } | null>(
 
 /**
  * Whether a call in this chat runs on a WebRTC engine now and this page carries it ({engine}); or the live voice the
- * person expects cannot run here ({miss}: which and why – 3.1.100, never a silent free voice); null: none is expected.
+ * person expects cannot run here ({miss}: which and why – 3.1.100, never silence); null: none is expected.
  * Which one is expected the runtime says (calls.engines `expected`, engine-choice.ts expectedLive).
  */
 export async function liveEngine(conversationId: string, call: typeof rpc.call = rpc.call): Promise<{ engine: VoiceEngineId } | { miss: LiveMiss } | null> {
-  let offers: { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId };
+  let offers: { engines: VoiceEngineOffer[]; auto?: VoiceEngineId; expected?: VoiceEngineId };
   try { offers = await call('calls.engines', { conversationId }); } catch { return null; } // a runtime without live voice
-  const expected = 'expected' in offers ? offers.expected : WEBRTC.includes(offers.auto) ? offers.auto : undefined; // an older PC: Auto's live pick
+  const expected = 'expected' in offers ? offers.expected : offers.auto && WEBRTC.includes(offers.auto) ? offers.auto : undefined; // an older PC: Auto's live pick
   const wanted = expected && offers.engines.find((offer) => offer.id === expected);
   if (!wanted) return null;
   if (!wanted.available) return { miss: { engine: wanted.id, why: wanted.why ?? 'not available now' } };
@@ -267,7 +267,7 @@ export async function liveEngine(conversationId: string, call: typeof rpc.call =
 export function reportMiss(conversationId: string, miss: LiveMiss, callId?: string, call: typeof rpc.call = rpc.call): void {
   void call('calls.voiceMiss', { conversationId, engine: miss.engine, why: miss.why.replace(/\s+/g, ' ').slice(0, 300), ...(callId ? { callId } : {}) })
     .then(({ line }) => { liveMiss.value = { conversationId, line }; })
-    .catch(() => { liveMiss.value = { conversationId, line: fallbackLine(miss.engine, 'talker') }; }); // an older PC: the plain line
+    .catch(() => { liveMiss.value = { conversationId, line: fallbackLine(miss.engine) }; }); // an older PC: the plain line
 }
 
 /** The browser's parts of a media leg; `output`: the audio context made in the tap (its analysers drive the meters). */

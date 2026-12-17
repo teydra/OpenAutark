@@ -1,28 +1,23 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): the one place that turns an engine choice into the engine
 // behind the call's voice seam (shared/model/call-live.ts LiveVoiceEngine) – codex-live and gpt-live (WebRTC, the leg's
-// SDP offer), gpt-realtime and gemini-live (the provider's socket, audio through the leg's onAudio), the talker (the call's
-// running CallTalker). VoiceCalls (voice-calls.ts) decides which one a call runs on and holds the session; this file only
+// SDP offer), gpt-realtime and gemini-live (the provider's socket, audio through the leg's onAudio). VoiceCalls (voice-calls.ts) decides which one a call runs on and holds the session; this file only
 // builds the engine. A key is read at the moment a session opens and lives in that engine's closure only.
 // Owns: that mapping. Never: the choice, the session registry, a token or key beyond open().
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { LiveVoiceEngine, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import type { CallTalker } from '../talker.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
 import { CodexLive, type LiveEngineDeps } from './codex-live.ts';
 import type { EngineCandidate } from './engine-choice.ts';
 import { GptLive } from './gpt-live.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import { createSocketVoice } from './socket-voice.ts';
-import { createTalkerVoice } from './talker-voice.ts';
 
 export interface EngineDeps {
   services: () => RuntimeServices;
   fetch: LiveFetch;
   connect: SocketFactory;
-  /** The runtime's talker, the free voice. */
-  talker?: CallTalker;
   /** Tests: the provider session of a socket engine instead of the adapter. */
   socketEngine?: (key: string, baseUrl: string | undefined) => VoiceEngine;
 }
@@ -41,10 +36,6 @@ export interface EngineLegs {
 /** The engine of `candidate` for one call; a provider key is read when the session opens. */
 export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: EngineLegs): LiveVoiceEngine {
   const id = candidate.offer.id;
-  if (id === 'talker') {
-    if (!deps.talker) throw new WorkforceError('unavailable', 'The free voice is not running in this runtime.');
-    return createTalkerVoice({ services: deps.services, talker: deps.talker, conversationId: legs.conversationId, callId: legs.callId });
-  }
   const account = candidate.account;
   if (!account) throw new WorkforceError('unavailable', 'No account serves this voice.');
   const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, relay: legs.relay, cut: legs.cut,
