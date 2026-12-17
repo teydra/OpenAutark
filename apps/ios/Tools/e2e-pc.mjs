@@ -165,7 +165,7 @@ while (!stopping) {
       {
         // AUTARK_E2E_ACCEPT_AFTER_MS: the phone's wait level ("Accept on … if it shows the same code") stays up long enough to be photographed
         await new Promise((resolve) => setTimeout(resolve, Number(process.env.AUTARK_E2E_ACCEPT_AFTER_MS ?? 0)));
-        await owner.call('remote.decide', { id: request.id, accept: true, name: request.name || 'iPhone' });
+        await owner.call('remote.decide', { id: request.id, accept: true });
         say('accepted', { id: request.id });
       }
     }

@@ -98,7 +98,7 @@ while (!stopping) {
       if (answered.has(request.id)) continue;
       answered.add(request.id);
       say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, code: request.code });
-      await owner.call('remote.decide', { id: request.id, accept: true, name: request.name || 'Linux test phone' });
+      await owner.call('remote.decide', { id: request.id, accept: true });
       say('accepted', { id: request.id });
     }
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone');
