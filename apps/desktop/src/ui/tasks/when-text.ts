@@ -65,9 +65,10 @@ export function whenOf(task: { at?: number; minutes?: number; status?: string; a
   return { text, late: false };
 }
 
-/** A found time phrase as its chip says it ("Tomorrow 10:00", "Fri"), else as written. */
-export function phraseText(phrase: { at: number; text: string }, now: number, zone?: string): string {
-  return whenOf({ at: phrase.at }, now, zone)?.text ?? phrase.text;
+/** A found time phrase as its chip says it ("Tomorrow 10:00", "Tomorrow 00:00", "Fri"), else as written: a clock time at 00:00
+ *  is a time, not a day (`minutes: 0` says so to isDayOnly and adds no end). */
+export function phraseText(phrase: { at: number; text: string; allDay?: boolean }, now: number, zone?: string): string {
+  return whenOf(phrase.allDay ? { at: phrase.at } : { at: phrase.at, minutes: 0 }, now, zone)?.text ?? phrase.text;
 }
 
 /** A finished one's time: "done 09:05" today, "done Mon 21:23" this week, else "done 11 Jan". */
@@ -83,9 +84,10 @@ export function momentText(at: number, now: number, zone?: string): string {
   return days > 0 && days < 7 ? `${WEEKDAYS[weekdayOf(date)]} ${clockText(at, zone)}` : dateText(date).slice(4);
 }
 
-/** Dictated words after the typed text: one space between; either may be empty. */
+/** Dictated words after the typed text: one space between (a typed line break stays: each line is its own task); either may be empty. */
 export function joinSaid(text: string, said: string): string {
   const head = text.trimEnd();
   const tail = said.trim();
-  return head && tail ? `${head} ${tail}` : head || tail;
+  const gap = text.slice(head.length);
+  return head && tail ? `${head}${gap.includes('\n') ? gap : ' '}${tail}` : head || tail;
 }

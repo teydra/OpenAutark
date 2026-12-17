@@ -21,7 +21,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import { ORIGINS, chatOrigin, type Origin } from '../../shared/model/origin.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { AddLineParams, AddLineResult, LineFrom } from '../../shared/model/task-center.ts';
-import { lineTodosOf, type LineTodo, type PhraseChoice } from '../../shared/model/task-line.ts';
+import { linesOf, lineTodosOf, type LineTodo, type PhraseChoice } from '../../shared/model/task-line.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
@@ -57,9 +57,11 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
   const found = lineTodosOf(input.text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);
   const list: LineTodo[] = found.length ? found : [{ title: '' }]; // no words: files only (or quickCreate says what is missing)
   const files = input.attachments ?? [];
+  const rows = linesOf(input.text); // the typed lines, one per to-do (none for a files-only send)
   const tasks: TaskView[] = [];
   const failed: string[] = [];
   let first: unknown;
+  let keepFiles: true | undefined;
   for (const [index, todo] of list.entries()) {
     const line: QuickInput = {
       text: todo.title, clientId: `${input.clientId}:${index}`,
@@ -72,9 +74,10 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
       tasks.push(view(made.task));
     } catch (error) {
       first ??= error;
-      failed.push(todo.title);
+      if (index === 0 && files.length) keepFiles = true; // the files were for this line: no task has them, the sender keeps them
+      failed.push(rows[index]?.line.trim() || todo.title); // the line as it was typed: its time words and choice come back with it
     }
   }
   if (!tasks.length) throw first;
-  return { tasks, failed };
+  return { tasks, failed, ...(keepFiles ? { keepFiles } : {}) };
 }

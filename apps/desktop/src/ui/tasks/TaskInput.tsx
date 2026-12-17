@@ -7,7 +7,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
-import { drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
+import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
@@ -54,19 +54,27 @@ export function TaskInput(props: { scope: PageScope }) {
     fitHeight(el, 160);
   }, [text]);
 
+  const giving = useRef(false); // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
   const submit = async () => {
-    if (busy || uploads > 0) return;
+    if (busy || uploads > 0 || giving.current) return;
+    giving.current = true;
     const said = await mic.settle();
     if (said) line.text.value = joinSaid(line.text.peek(), said);
-    if (!line.text.peek().trim() && !line.files.peek().length) return;
+    if (!line.text.peek().trim() && !line.files.peek().length) { giving.current = false; return; }
     setBusy(true);
-    const sent = await sendLine(line.text.peek(), line.choice.peek(), line.files.peek());
+    const [given0, files0] = [line.text.peek(), line.files.peek()];
+    const sent = await sendLine(given0, line.choice.peek(), files0);
     if (sent) {
       const others = sent.tasks.filter((task) => !isMine(task));
       setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
+      const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()]; // a view switch may have let a new draft start meanwhile
       clearLine(line);
-      if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
+      line.text.value = [...sent.failed, ...(typed === given0 ? [] : [typed])].join('\n'); // what did not stand stays to try again, before the new words
+      if (typed !== given0) line.choice.value = choice;
+      else if (sent.failed.length) line.choice.value = choiceAfter(given0, sent.failed, choice, Date.now(), zone); // the retry keeps its time choice
+      if (sent.keepFiles || files !== files0) line.files.value = files; // the first line failed: its files reached no task
     }
+    giving.current = false;
     setBusy(false);
     field.current?.focus();
   };
@@ -89,7 +97,12 @@ export function TaskInput(props: { scope: PageScope }) {
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
           <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={LINE_TEXT_MAX} disabled={busy}
             placeholder={mic.active ? 'Listening…' : 'What should be done?'} aria-label="New task"
-            onInput={(event) => { setGiven(''); line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
+            onInput={(event) => {
+              const value = (event.currentTarget as HTMLTextAreaElement).value;
+              setGiven('');
+              line.choice.value = choiceAfterEdit(line.text.peek(), value, line.choice.peek(), Date.now(), zone); // a pick follows its line
+              line.text.value = value;
+            }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>

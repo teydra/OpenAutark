@@ -5,6 +5,7 @@
 
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
+import type { AddLineResult } from '../../shared/model/task-center.ts';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { DayView } from '../lib/day-store.ts';
@@ -22,8 +23,8 @@ async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | u
   try { return await call(); } catch (error) { toastError(error, failed); return undefined; }
 }
 
-/** The raw text goes to the one task door. Answers the tasks that stand and the lines that did not; undefined: nothing stood. */
-export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = []): Promise<{ tasks: TaskView[]; failed: string[] } | undefined> {
+/** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood. */
+export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = []): Promise<AddLineResult | undefined> {
   const attached = files.length ? { attachments: files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
   const result = await attempt(() => rpc.call('tasks.addLine', {
     text, clientId: newId('up'), ...attached,
@@ -31,7 +32,7 @@ export async function sendLine(text: string, choice: PhraseChoice, files: readon
   }), 'Could not add it');
   if (!result) return undefined;
   for (const task of result.tasks) applyTask(task);
-  return { tasks: result.tasks, failed: result.failed };
+  return result;
 }
 
 /** The row's check: finishes the to-do with the answer its widget takes. False when it failed or has no check. */
