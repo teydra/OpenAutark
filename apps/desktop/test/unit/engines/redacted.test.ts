@@ -1,4 +1,4 @@
-// The one choke point at the engine-call boundary (engines/redacted.ts): every engine the registry hands out sends its
+// The one choke point at the engine-call boundary (engines/registry.ts): every engine the registry hands out sends its
 // model only what passed the vault's redactor – the system prompt, the turn's input, each tool output, a steer;
 // a value under 8 characters stays in running text; images, ids and accounts stay.
 // Owns: these assertions only. Never: a real engine or model.

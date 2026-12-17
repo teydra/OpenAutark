@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Effort, ProviderId } from '../../../src/shared/model/providers.ts';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
-import { compatibleEffort, compatibleReasoning } from '../../../src/runtime/engines/http/compatible-effort.ts';
+import { compatibleEffort, compatibleReasoning } from '../../../src/runtime/engines/http/compatible.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
 import { clampEffort } from '../../../src/runtime/models/efforts.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';

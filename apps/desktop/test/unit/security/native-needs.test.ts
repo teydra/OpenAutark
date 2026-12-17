@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nativeNeed } from '../../../src/runtime/security/native-needs.ts';
 import { nativeStep } from '../../../src/runtime/engines/claude/permissions.ts';
-import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
+import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
 
 test('the shared table: reads, writes, commands and web for every engine', () => {
   assert.deepEqual(nativeNeed('claude', 'Grep'), { capability: 'read', files: true });

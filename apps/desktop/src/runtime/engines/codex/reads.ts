@@ -1,7 +1,7 @@
 // The Codex app server's account-level reads (split from engine.ts, B-044 integration): `model/list` (paged,
 // hidden models dropped, the supported efforts remembered per model for the turn's nearest effort) and the
 // account check – `account/read`, then for a ChatGPT plan the rate limits with or without the banked resets'
-// credit details (limits-read.ts). The engine gets the server and keeps what these return.
+// credit details (readRateLimits below). The engine gets the server and keeps what these return.
 // B-058 G7: a model whose `inputModalities` include 'audio' is listed with audioIn (the catalog's caps.audioIn,
 // so the listener may route a recording to it) and remembered here, so the turn sends it audio as
 // `localAudio` (turn.ts codexInput; a turn with a recording lists once more when no listing in this process named
@@ -17,7 +17,6 @@ import type { RpcClient } from './rpc.ts';
 import type { CodexServer } from './server.ts';
 import { isRecord, normalizeEffort, str } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
-import { readRateLimits } from './limits-read.ts';
 import { tryWays } from '../../flow/ways.ts';
 
 /** Codex models the last listings reported with audio input (model ids are the same on every account). */
@@ -147,4 +146,14 @@ export async function readCodexAccount(rpc: Pick<RpcClient, 'request'>, input: A
   } catch {
     return { state: 'error', message: 'Codex did not answer the account check.' };
   }
+}
+
+// Codex limits read on the app server: `account/rateLimits/read`. A background read (the account monitor's cadence) sends
+// `excludeResetCreditDetails` – Codex then skips the separate reset-credit detail lookup and still reports how many there
+// are; the person opening the limits (Settings › Models & accounts, the quota card) and the read after a reset was used ask
+// for the details – accounts/limits.ts mergeLimits keeps the stored details meanwhile.
+// Owns: this request's parameters. Never: normalizes or stores the answer (engine.ts, accounts/limits.ts do).
+/** The raw `account/rateLimits/read` answer; `details` false skips the reset credits' detail lookup. */
+export function readRateLimits(rpc: Pick<RpcClient, 'request'>, details: boolean): Promise<unknown> {
+  return rpc.request('account/rateLimits/read', details ? {} : { excludeResetCreditDetails: true });
 }

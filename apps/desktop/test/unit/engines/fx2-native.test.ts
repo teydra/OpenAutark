@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { effectOf, gateNative, nativeFingerprint } from '../../../src/runtime/engines/codex/native-gate.ts';
-import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
+import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
 import { secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';

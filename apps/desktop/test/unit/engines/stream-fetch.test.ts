@@ -11,7 +11,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import { noAnswer, postJson } from '../../../src/runtime/engines/http/common.ts';
-import { streamFetch } from '../../../src/runtime/engines/http/stream-fetch.ts';
+import { streamFetch } from '../../../src/runtime/engines/http/base.ts';
 import { account, turnInput } from './fakes.ts';
 import { serve, sseEvent, sseHead } from './http-fixture.ts';
 

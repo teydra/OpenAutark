@@ -9,7 +9,7 @@
 // The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (terminals.ts).
 // warm()/prewarm() keep a helper call from paying the server start; realtime() lends the server to a dictation.
 // Owns: the server pool per account (one setup at a time), thread open/resume/fork, steer and model change, model list, account
-// check and limits (reads.ts, limits-read.ts), the reset redemption, which threads resume natively (0.3.19 ManagedSessions: an own
+// check and limits (reads.ts), the reset redemption, which threads resume natively (0.3.19 ManagedSessions: an own
 // turn or fork marks a thread; rollout.ts finds its file). Never: reads token files, migrates a running turn between
 // accounts, keeps session state a restart would lose, writes helper turns into the account's Codex history, or decides approvals.
 

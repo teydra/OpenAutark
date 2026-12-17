@@ -91,7 +91,7 @@ export interface UseNow {
   gone?: string;
   /** This PC can run a model for this use. */
   thisPc?: boolean;
-  /** The values this use can take now (runtime/models/use-choices.ts). */
+  /** The values this use can take now (runtime/models/uses.ts). */
   choices?: UseChoice[];
 }
 

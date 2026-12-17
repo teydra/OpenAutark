@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { readRateLimits } from '../../../src/runtime/engines/codex/limits-read.ts';
+import { readRateLimits } from '../../../src/runtime/engines/codex/reads.ts';
 import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { AccountLimits } from '../../../src/shared/model/providers.ts';

@@ -4,7 +4,7 @@
 // of Artificial Analysis' model data (GET /api/v2/language/models/free) for every hosted model AA lists under the same
 // name. An AA list price replaces ours (and a hand-set relCost, which the app then derives from the prices); a read
 // (cached input) price of ours stays – it is the CLI's own, measured – and AA's fills it only where we have none; our smarts stay
-// ours – AA's intelligence index goes beside them as one table `aaIndex` (08.12.2026): model base (aa-names.ts) → the index of
+// ours – AA's intelligence index goes beside them as one table `aaIndex` (08.12.2026): model base (priors.ts) → the index of
 // its best effort variant, for every model AA rates, so a new model carries it before we rate it (models.list "AA n"); the AA
 // models we do not rate yet are listed in the report, so the judgement can follow by hand. Local models (tier 'local') keep their entries: AA's rows are hosted variants.
 // Run daily by .github/workflows/model-priors.yml (08.12.2026): it builds the file with the AA key (GitHub secret
@@ -24,7 +24,7 @@ import { parseArgs } from 'node:util';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { effortRank, normalizeEffort } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { feedCopy } from '../../apps/desktop/src/runtime/models/priors-feed.ts';
-import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/aa-names.ts';
+import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/priors.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
@@ -37,7 +37,7 @@ const MAX_PRICE = 10_000;
 
 /** Our judgement as the shipped file has it (entries kept raw, so every field passes through). */
 export interface Judgment { version: string; categories: Record<string, string>; models: Array<Record<string, unknown>> }
-/** The file the site serves; aaIndex: AA's intelligence index per model base (aa-names.ts baseOf), its best effort variant. */
+/** The file the site serves; aaIndex: AA's intelligence index per model base (priors.ts baseOf), its best effort variant. */
 export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number> }
 /** One AA row (one effort variant of one model). */
 export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number }
