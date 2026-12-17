@@ -6,9 +6,9 @@
 // prepare() that brings the bytes of a file uploaded on another of the person's PCs here (devices/sync/blobs.ts
 // needBlob: images and recordings too; B-080: all missing ones at once), extracts PDFs and transcribes recordings ahead of a turn. A PDF that was never extracted (or a
 // recording never transcribed) starts in the background (delta() then keeps that message
-// unseen so its text arrives with the next turn); a failure is remembered ("nothing readable",
-// or the reason a recording has no transcript) so it never retries in a loop – a failure is tried again by a later turn only after
-// a wait that grows with each failure (againIn with PACE.work, shared/flow/again.ts). Recordings are
+// unseen so its text arrives with the next turn); a failure is remembered so it never retries in a loop: a document with its
+// bytes here is "nothing readable", one without them is read once they are here; a recording's failure is tried again by a later
+// turn only after a wait that grows with each failure (againIn with PACE.work, shared/flow/again.ts). Recordings are
 // transcribed only while speech to text is set up and not turned off, and (B-058 T2) when the app
 // can hear them – hear-any.ts hearable(): any format the desktop app decodes (voice messages,
 // mp3, m4a, ogg, a video's sound), judged by its length, never its container's bytes – or, on a
@@ -80,7 +80,7 @@ function reasonOf(error: unknown): string {
 
 export class AttachmentTexts {
   private readonly services: () => RuntimeServices;
-  private readonly cache = new Map<string, string>(); // fileId → clipped text of a document ('' = nothing readable); recordings are stored with the file
+  private readonly cache = new Map<string, string | null>(); // fileId → clipped text of a document ('' = nothing readable, null = its bytes were not here); recordings are stored with the file
   private readonly inflight = new Set<string>();
   private readonly hearing = new Map<string, Promise<void>>(); // fileId → running transcription
   private readonly failed = new Map<string, { note: string; tries: number; until: number }>(); // fileId → why there is no transcript, how often it failed, and when a later turn may try again
@@ -99,11 +99,12 @@ export class AttachmentTexts {
     }
     if (!extractable(file.mime)) return { pending: false };
     const known = this.cache.get(file.fileId);
-    if (known !== undefined) return { text: known || undefined, pending: false };
+    if (typeof known === 'string') return { text: known || undefined, pending: false };
     const s = this.services();
     let cached: string | undefined;
     try { cached = new FileRepo(s.db).cachedText(file.fileId); } catch { cached = undefined; }
     if (cached !== undefined) return { text: this.remember(file.fileId, cached) || undefined, pending: false };
+    if (known === null && !existsSync(s.files.path(file.fileId))) return { pending: false }; // tried without its bytes: again once they are here
     if (isTextMime(file.mime)) {
       const read = this.readSync(file.fileId);
       if (read !== undefined) return { text: this.remember(file.fileId, read) || undefined, pending: false };
@@ -130,14 +131,7 @@ export class AttachmentTexts {
         if (this.hearing.has(file.fileId) || this.recording(file) === 'transcribe') await this.hear(file.fileId);
         continue;
       }
-      if (!extractable(file.mime) || this.cache.has(file.fileId)) continue;
-      try {
-        const text = await s.files.text(file.fileId, FILE_TEXT_CHARS + 1);
-        this.remember(file.fileId, text ?? '');
-      } catch (error) {
-        this.remember(file.fileId, ''); // failed = nothing readable (no PDF re-parse every turn)
-        s.log.debug('attachment text extraction failed', { fileId: file.fileId, error: String(error) });
-      }
+      if (extractable(file.mime) && typeof this.cache.get(file.fileId) !== 'string') await this.read(file.fileId);
     }
   }
 
@@ -225,13 +219,18 @@ export class AttachmentTexts {
   private extractInBackground(fileId: string): void {
     if (this.inflight.has(fileId)) return;
     this.inflight.add(fileId);
+    void this.read(fileId).finally(() => this.inflight.delete(fileId));
+  }
+
+  /** The one document read. It asks for the whole stored text, so clip() normalises line endings before it cuts. */
+  private async read(fileId: string): Promise<void> {
     const s = this.services();
-    void s.files.text(fileId, FILE_TEXT_CHARS + 1)
-      .then((text) => { this.remember(fileId, text ?? ''); })
-      .catch((error) => {
-        this.remember(fileId, ''); // failed = nothing readable: never "pending" again
-        s.log.debug('attachment text extraction failed', { fileId, error: String(error) });
-      })
-      .finally(() => this.inflight.delete(fileId));
+    try {
+      this.remember(fileId, (await s.files.text(fileId)) ?? '');
+    } catch (error) {
+      // With the bytes here it is nothing readable (no PDF re-parse every turn); without them it is not read yet.
+      this.boundedSet(this.cache, fileId, existsSync(s.files.path(fileId)) ? '' : null);
+      s.log.debug('attachment text extraction failed', { fileId, error: String(error) });
+    }
   }
 }
