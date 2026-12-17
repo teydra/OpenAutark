@@ -1,9 +1,9 @@
 // Where each agent runs and is at home, by device (identity-sync P9, 30.11.2026) – the one read behind devices.list (each
 // PC's agents) and STATUS.md (an agent at home on a device with agents off). An agent runs on one device at a time: the device its row names (devices/sync/home.ts
 // homeElsewhere; none = this device) – the agent's lease of identity-sync §3.5 (P6c keeps it in that same field); it is at
-// home there and on its homes (sync/home.ts homesOf: one of them goes on with it while the one it runs on is off).
+// home there and on its homes (sync/home.ts homesOf: its files and sign-ins are kept there; it moves only when moved).
 // Owns: that read and how an agent is named in it ("2 Lukas": its user number from the legend, then its name).
-// Never: writes, moves an agent or decides who takes it over (devices/sync/takeover.ts).
+// Never: writes or moves an agent.
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/numbers.ts'; // RuntimeServices.numbers

@@ -7,11 +7,10 @@
 //    logged done); B's record goes on after A's last ids, and that turn reads the move line.
 // 0. Homes (part 2) – each agent makes itself at home on both PCs with one call (agents.update {homes}); the row travels.
 //    (identity-sync P6c: no "settled" announcement any more – the record entries are units of the sync.)
-// 3. Takeover (P6c: the lease) – A's process gone, a message to the agent on B: after TAKEOVER_MS (60 s, no knob – the
-//    test waits) B, one of its homes, takes the lease – writes itself as the agent's PC ('agent lease taken') – and runs the
-//    turn; the turn reads the takeover line. Part 2, in the same minute: Jonas is in the middle of a turn on A when A
-//    goes ([[hang:…]]) – there is no "settled" gate: B takes his lease too and answers the line written on B; what A did
-//    meanwhile joins his record at their next link-up.
+// 3. No takeover (17.12.2026, owner) – A's process gone, a message to the agent on B: after GONE_MS and more B still
+//    names A as the agent's PC (no 'agent lease taken'); then agents.update {deviceId: B} on B moves it by command and B
+//    runs the turn, which reads that A cannot be reached. Part 2: Jonas is in the middle of a turn on A when A goes
+//    ([[hang:…]]) – moved by command too; what A did meanwhile joins his record at their next link-up.
 // 4. Merge – B gone, A back alone (it still holds the old agents row) and runs a turn of its own; then B back: the agents
 //    row reaches one holder on both PCs (the version order), the record holds the work of both sides – an entry under an id
 //    the other side used moves aside to a fresh id (kinds/record.ts) –, nothing lost (row counts of both sides), none twice,
@@ -31,8 +30,8 @@ import { startRuntime, connectYes } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
-/** devices/sync/home.ts TAKEOVER_MS (the lease, takeover.ts). */
-const TAKEOVER_MS = 60_000;
+/** devices/sync/home.ts GONE_MS. */
+const GONE_MS = 60_000;
 
 async function until(read, ok, what, timeoutMs = 30_000, stepMs = 250) {
   const deadline = Date.now() + timeoutMs;
@@ -212,7 +211,7 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
   let idaShared; // Ida's record both PCs held when A went away
   let idaOnB; // B's record after its own turn
   let offlineAt;
-  await t.test('3 takeover: A gone, a message on B – after 1 min B takes Ida and runs the turn', async () => {
+  await t.test('3 no takeover: A gone, a message on B – B does not take Ida; a move by command does', async () => {
     for (const n of [1, 2]) {
       await live.a.client.call('messages.send', { conversationId: chatI.id, body: `before the cut ${n} for Ida` });
       await answerOn(live.a, chatI.id, ida.id, `before the cut ${n} for Ida`);
@@ -234,18 +233,16 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     await live.b.client.call('messages.send', { conversationId: chatJ.id, body: 'Jonas while A is gone' });
     const wakesOnB = () => query(dirB, 'SELECT reason, due_at, claimed_at, attempts FROM wakes WHERE agent_id = ?', ida.id);
     t.diagnostic(`3: Ida's wakes on B after the message: ${JSON.stringify(await until(async () => wakesOnB(), (rows) => rows.length > 0, 'a wake on B', 5_000).catch(() => wakesOnB()))}`);
-    // The takeover writes no deviceId (= this PC, the tool's convention), so B's own view of the row has none.
-    await until(() => writerOn(live.b, bId, ida.id), (pc) => pc === bId, 'B to take Ida', TAKEOVER_MS + 120_000, 1_000)
-      .catch((error) => { throw new Error(`${error.message} – wakes ${JSON.stringify(wakesOnB())}, A ${JSON.stringify(query(dirB, 'SELECT status, last_seen_at FROM devices WHERE id = ?', aId))}, now ${Date.now()}`); });
-    const tookMs = Date.now() - offlineAt;
-    t.diagnostic(`3: B took Ida ${tookMs} ms after A went offline`);
-    assert.ok(tookMs >= TAKEOVER_MS - 2_000, `not before a minute (${tookMs} ms)`);
+    await new Promise((resolve) => setTimeout(resolve, GONE_MS + 30_000));
+    assert.equal(await writerOn(live.b, bId, ida.id), aId, 'B still names A as Ida\'s PC');
+    assert.equal(logLines(dirB, 'agent lease taken', ida.id).length, 0, 'nobody took her');
+    await live.b.client.call('agents.update', { id: ida.id, patch: { deviceId: bId } }); // the move by command
+    await until(() => writerOn(live.b, bId, ida.id), (pc) => pc === bId, 'B to hold Ida after the move', 30_000, 500);
     const answer = await answerOn(live.b, chatI.id, ida.id, 'while A is gone');
     t.diagnostic(`3: answer ${Date.now() - offlineAt} ms after A went offline`);
     await idle(live.b, ida.id);
-    assert.match(answer.body, /has not been reachable since \d\d:\d\d, so I go on on /, 'the turn read the takeover line');
-    assert.equal(logLines(dirB, 'agent lease taken', ida.id).length, 1, 'B took Ida\'s lease once');
-    t.diagnostic(`3: move line read: ${lineWith(answer.body, /has not been reachable since/)}`);
+    assert.match(answer.body, /cannot be reached now – what I did there arrives once it is back/, 'the turn read the move line');
+    t.diagnostic(`3: move line read: ${lineWith(answer.body, /cannot be reached now/)}`);
     assert.equal(localRuns(dirB, ida.id).filter((run) => !runsB.includes(run.id)).length, 1, 'one run on B');
     idaOnB = recordOf(dirB, ida.id);
     assert.deepEqual(idaOnB.slice(0, idaShared.length).map(idOf), idaShared.map(idOf), 'B went on from the shared record');
@@ -253,15 +250,15 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     // (The demo engine's fresh session on B runs the homes call of scenario 0 once more – the same two PCs, B first.)
     assert.deepEqual([...(await agentOn(live.b, ida.id)).homes].sort(), [aId, bId].sort(), 'the set of her homes stays the same');
 
-    // Part 2: the link broke in the middle of Jonas's turn – no gate: B, one of his homes, takes his lease too and runs his
-    // turn there; what A did meanwhile joins his record at their next link-up (kinds/record.ts). That turn reads the job A
+    // Part 2: the link broke in the middle of Jonas's turn – nobody takes him; moved by command, his turn runs on B; what A did meanwhile joins his record at their next link-up (kinds/record.ts). That turn reads the job A
     // was in the middle of as new input – the demo engine hangs in its [[hang:…]] again (a real agent takes the job up
     // again), so the test looks for his turn on B, not for an answer.
-    await until(() => writerOn(live.b, bId, jonas.id), (pc) => pc === bId, 'B to take Jonas too', 90_000, 1_000);
-    assert.equal(logLines(dirB, 'agent lease taken', jonas.id).length, 1, 'B took Jonas\'s lease once');
+    assert.equal(await writerOn(live.b, bId, jonas.id), aId, 'B still names A as Jonas\'s PC');
+    await live.b.client.call('agents.update', { id: jonas.id, patch: { deviceId: bId } });
+    await until(() => writerOn(live.b, bId, jonas.id), (pc) => pc === bId, 'B to hold Jonas after the move', 30_000, 500);
     // (agents.runs: a turn queued for memory headroom or still routing has no engine yet, localRuns would miss it)
     await until(() => live.b.client.call('agents.runs', { id: jonas.id, limit: 10 }), (runs) => Array.isArray(runs) && runs.some((run) => !run.startedAt || run.startedAt >= offlineAt), 'a turn of Jonas on B', 60_000, 1_000);
-    t.diagnostic(`3: B took Jonas too and runs his turn (${Date.now() - offlineAt} ms after A went offline)`);
+    t.diagnostic(`3: B runs Jonas's turn after the move (${Date.now() - offlineAt} ms after A went offline)`);
   });
 
   // ---- 4. Merge

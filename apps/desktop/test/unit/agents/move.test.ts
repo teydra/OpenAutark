@@ -80,10 +80,9 @@ test('noteMove: the newest line of each kind among the other notes – a newer o
   saveRepairNotes(h.services, 'ag_tom', 'main', ['A block was not posted.']);
   noteMove(h.services, 'ag_tom', 'Since 09:00 I run on Tower, moved from Laptop.', 'arrival');
   noteMove(h.services, 'ag_tom', 'Since 09:05 I run on Tower, moved from Attic.', 'arrival');
-  noteMove(h.services, 'ag_tom', 'Laptop is reachable again; I stay on Tower.', 'back');
   assert.deepEqual(takeRepairNotes(h.services, 'ag_tom', 'main'), [
-    'A block was not posted.', 'Since 09:05 I run on Tower, moved from Attic.', 'Laptop is reachable again; I stay on Tower.',
-  ], 'the newest of each kind; different kinds stand together');
+    'A block was not posted.', 'Since 09:05 I run on Tower, moved from Attic.',
+  ], 'the newest of its kind');
 });
 
 /** The dispatcher's rig with Tom on dev_a (one of my PCs) and a devices fake whose hand-over answer the test gives. */
@@ -133,7 +132,7 @@ test('arrival: the first turn waits for the answer of the PC it came from, then 
   dropped.off();
 });
 
-test('arrival from a PC that is offline (the takeover): no request, the turn runs at once', async () => {
+test('arrival from a PC that is offline (moved by command): no request, the turn runs at once', async () => {
   const { h, calls, arrive, off } = arrival(false);
   arrive();
   h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
@@ -143,7 +142,7 @@ test('arrival from a PC that is offline (the takeover): no request, the turn run
   off();
 });
 
-test('the environment line: my record goes with me; while my PC is off another of my PCs goes on with me, or I wait when it is my only home', () => {
+test('the environment line: my record goes with me; I move only when moved, never by myself while my PC is off', () => {
   const h = harness();
   const repo = new DevicesRepo(h.db);
   repo.upsert(pc('dev_n', { self: true }));
@@ -153,7 +152,6 @@ test('the environment line: my record goes with me; while my PC is off another o
     host: { app: {} },
     devices: { list: () => [{ id: 'dev_t', name: 'Tower', kind: 'pc', self: false, status: 'online' }], online: () => true },
   } as unknown as RuntimeServices;
-  assert.match(companiesLine(services, new Set(), { id: 'ag_tom' }), /Linked PCs: Tower \(online\) – my chats, tasks and memory are on the PC I work on; while mine is off a PC I am at home on goes on with me\.$/);
-  assert.match(companiesLine(services, new Set(), { id: 'ag_tom', homes: ['dev_n'] }), /while mine is off I wait for it – agents\.update homes names the PCs that go on with me \(\[\] = all of the person's own\)\.$/);
+  assert.match(companiesLine(services, new Set(), { id: 'ag_tom' }), /Linked PCs: Tower \(online\) – my chats, tasks and memory are on the PC I work on; I move to another PC only when moved \(agents\.update device\), never by myself while mine is off\.$/);
   assert.doesNotMatch(companiesLine(services, new Set()), /memory are on/, 'without the agent: the line as before');
 });

@@ -62,7 +62,7 @@ const HIRE_PROPS = {
   instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, a few lines under "## My role"; from there they grow it. Their first piece of work is a to-do of its own (tasks.add).' },
   mode: { type: 'string' }, managerId: { type: 'string', description: "'' = the person." },
   spaceId: { type: 'string', description: "Default the template's or its manager's space; a private one only from inside it." },
-  device: { type: 'integer', minimum: 1, description: "The number of its home PC, where its turns, terminal and screen work run; default this one. Whichever it is, the hire is at home on all of the person's own PCs, so another goes on with it while its PC is off." },
+  device: { type: 'integer', minimum: 1, description: "The number of its home PC, where its turns, terminal and screen work run; default this one. It stays there, also while that PC is off; agents.update device moves it." },
   model: MODEL_PROPERTY, effort: EFFORT_PROPERTY,
 } as const;
 /** The same fields inside "agents", said once at the top level. */

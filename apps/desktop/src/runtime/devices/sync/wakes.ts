@@ -2,7 +2,7 @@
 // decided once, on the device where it was written; the due wakes of an agent whose turns run elsewhere (home.ts) go there
 // that device first takes what this one has new, so a wake never overtakes the line it is for. A device this one does not know the home of gets them through every online CEO
 // device (one that knows it passes them on). No device online: they wait, and go once a device they are for was caught up
-// with (core.onPulled) – or to the device that goes on with the agent (takeover.ts). A wake that arrives is stored for
+// with (core.onPulled) – no other device takes the agent over meanwhile. A wake that arrives is stored for
 // an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is dropped. A
 // member's device sends no wakes (the company's device delivers their line itself, pull.ts).
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
@@ -12,7 +12,7 @@ import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
-import { handOverTargets } from './takeover.ts';
+import { isLeaving } from '../../agents/move.ts';
 import type { DeviceSync } from './pull.ts';
 
 export const WAKES_METHOD = 'sync.wakes';
@@ -48,9 +48,8 @@ export class WakeHandOver {
     const home = homeElsewhere(this.s, agentId);
     if (!home || onEmployeePc(this.s.db, home)) { this.holding.delete(agentId); if (home) this.s.wakes.done(this.s.wakes.claim(agentId).map((wake) => wake.id)); return; } // it runs here now – or on a member's device, whose own lines wake it there
     const known = links(this.s.db).filter(({ link }) => link.kind === 'ceo');
-    const found = (known.some(({ record }) => record.id === home) ? [home] : known.map(({ record }) => record.id)).filter((id) => this.s.devices.online(id));
-    const targets = handOverTargets(this.s, agentId, found);
-    if (!targets || (linkedUp !== undefined && !targets.includes(linkedUp))) return;
+    const targets = (known.some(({ record }) => record.id === home) ? [home] : known.map(({ record }) => record.id)).filter((id) => this.s.devices.online(id));
+    if (isLeaving(this.s, agentId) || !targets.length || (linkedUp !== undefined && !targets.includes(linkedUp))) return;
     this.holding.delete(agentId);
     const wakes = this.s.wakes.claim(agentId);
     if (!wakes.length) return;
