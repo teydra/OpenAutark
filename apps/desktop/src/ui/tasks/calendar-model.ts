@@ -88,8 +88,13 @@ export function dayEntries(rows: readonly CalendarEvent[], date: string, tz: str
   return { allDay: inDay.filter(whole), timed };
 }
 
-/** An entry dropped on `date` at `minute` (none: at the time of day it had): its new start and end, the length kept. */
-export function movedTo(row: Pick<CalendarEvent, 'startAt' | 'endAt'>, date: string, minute: number | undefined, tz: string): { startAt: number; endAt: number } {
+/** An entry dropped on `date` at `minute` (none: at the time of day it had): its new start and end, the length kept –
+ *  a whole-day entry the same number of local days, however long a clock change makes them. */
+export function movedTo(row: Pick<CalendarEvent, 'startAt' | 'endAt' | 'allDay'>, date: string, minute: number | undefined, tz: string): { startAt: number; endAt: number } {
+  if (row.allDay) {
+    const days = Math.round((asUtc(wallOf(row.endAt - 1, tz).date).getTime() - asUtc(wallOf(row.startAt, tz).date).getTime()) / 864e5) + 1;
+    return { startAt: wallTime(date, 0, tz), endAt: wallTime(addDays(date, days), 0, tz) };
+  }
   const startAt = wallTime(date, minute ?? wallOf(row.startAt, tz).minutes, tz);
   return { startAt, endAt: startAt + (row.endAt - row.startAt) };
 }

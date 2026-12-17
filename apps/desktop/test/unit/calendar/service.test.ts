@@ -139,6 +139,19 @@ test('busy: timed appointments and open to-dos with a time – not all-day rows,
   assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00'), at('23:59')), [{ startAt: at('10:00'), endAt: at('11:00') }, { startAt: at('12:00'), endAt: at('13:00') }]);
 });
 
+test('moving a day-only to-do to another day keeps it all-day and not busy; a timed midnight to-do keeps its length and blocks time', () => {
+  const w = world({ now: '08:00' });
+  const day = w.todo('Call', { at: at('00:00', '2026-10-28') });
+  const row = w.calendar.repo.get(day.id)!;
+  const moved = w.calendar.move(day.id, at('00:00', '2026-10-29'), at('00:00', '2026-10-30'), row.rev, HUMAN_ID);
+  assert.deepEqual([moved.allDay, w.tasks.get(day.id)!.minutes], [true, undefined]);
+  assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00', '2026-10-29'), at('23:59', '2026-10-29')), []);
+  const timed = w.todo('Midnight', { at: at('00:00', '2026-10-28'), minutes: 30 });
+  const next = w.calendar.move(timed.id, at('00:00', '2026-10-29'), at('00:30', '2026-10-29'), w.calendar.repo.get(timed.id)!.rev, HUMAN_ID);
+  assert.deepEqual([next.allDay, w.tasks.get(timed.id)!.minutes], [undefined, 30]);
+  assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00', '2026-10-29'), at('23:59', '2026-10-29')), [{ startAt: at('00:00', '2026-10-29'), endAt: at('00:30', '2026-10-29') }]);
+});
+
 test('a day without a time is an all-day row of that day – the Google mirror writes it so – and blocks no hour; 00:00 with minutes is a time', () => {
   const w = world({ now: '08:00' });
   const day = w.todo('Steuerberater anrufen', { at: at('00:00', '2026-10-28') });

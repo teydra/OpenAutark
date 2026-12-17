@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
+import { wallTime } from '../../../src/shared/text/when.ts';
 import { chipOf, dayEntries, daysOf, movable, movedTo, stepped } from '../../../src/ui/tasks/calendar-model.ts';
 
 const TZ = 'Europe/Berlin';
@@ -31,6 +32,17 @@ test('a day: whole-day entries apart, overlapping ones side by side, those of ot
   ], '2026-12-14', TZ);
   assert.deepEqual(allDay.map((row) => row.id), ['holiday']);
   assert.deepEqual(timed.map((item) => [item.row.id, item.from, item.to, item.lane, item.lanes]), [['a', 540, 660, 0, 2], ['b', 600, 720, 1, 2], ['c', 780, 840, 0, 1]]);
+});
+
+test('an all-day entry dropped across a clock change still covers whole local days; a timed one keeps its elapsed length', () => {
+  const zone = 'Europe/Vienna';
+  const midnight = (date: string) => wallTime(date, 0, zone);
+  const one = event('a', 0, 24, { allDay: true, startAt: midnight('2026-03-20'), endAt: midnight('2026-03-21') });
+  assert.deepEqual(movedTo(one, '2026-03-29', 0, zone), { startAt: midnight('2026-03-29'), endAt: midnight('2026-03-30') });
+  const three = event('b', 0, 72, { allDay: true, startAt: midnight('2026-10-20'), endAt: midnight('2026-10-23') });
+  assert.deepEqual(movedTo(three, '2026-10-25', undefined, zone), { startAt: midnight('2026-10-25'), endAt: midnight('2026-10-28') });
+  const timed = event('c', 9, 10, { startAt: midnight('2026-03-20') + 9 * H, endAt: midnight('2026-03-20') + 10 * H });
+  assert.equal(movedTo(timed, '2026-03-29', 9 * 60, zone).endAt - movedTo(timed, '2026-03-29', 9 * 60, zone).startAt, H);
 });
 
 test('a drag keeps the length, and the time of day when only the day changes; only own entries move', () => {
