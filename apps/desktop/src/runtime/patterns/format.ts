@@ -32,6 +32,12 @@ export interface ParsedPattern {
 
 const MAX_ROLES = 30;
 
+/** At most `max` UTF-16 units, backing off one when the cut would leave half a surrogate pair. */
+function cut(value: string, max: number): string {
+  const end = /[\uD800-\uDBFF]/.test(value[max - 1] ?? '') && /[\uDC00-\uDFFF]/.test(value[max] ?? '') ? max - 1 : max;
+  return value.slice(0, end);
+}
+
 /** Parses a pattern file's summary; throws a user-safe error when it is not one. */
 export function parsePattern(source: string): ParsedPattern {
   if (source.length > PATTERN_MAX_CHARS) throw new WorkforceError('bad_request', 'This pattern is too large.');
@@ -41,10 +47,10 @@ export function parsePattern(source: string): ParsedPattern {
   const roles = Math.min(parsed.body.match(/^##\s+.+$/gm)?.length ?? 0, MAX_ROLES);
   if (!roles) throw new WorkforceError('bad_request', 'A pattern has at least one "## <agent>" section.');
   return {
-    name: name.slice(0, 80),
-    description: (asText(parsed.data.description) ?? '').slice(0, 500),
-    version: (asText(parsed.data.version) ?? '1').slice(0, 32),
-    tags: asList(parsed.data.tags).slice(0, 12).map((tag) => tag.slice(0, 40)),
+    name: cut(name, 80),
+    description: cut(asText(parsed.data.description) ?? '', 500),
+    version: cut(asText(parsed.data.version) ?? '1', 32),
+    tags: asList(parsed.data.tags).slice(0, 12).map((tag) => cut(tag, 40)),
     optional: /^(true|yes|1)$/i.test((asText(parsed.data.optional) ?? '').trim()),
     roles,
   };
