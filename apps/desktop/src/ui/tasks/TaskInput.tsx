@@ -72,7 +72,7 @@ export function TaskInput(props: { scope: PageScope }) {
       line.text.value = [...sent.failed, ...(typed === given0 ? [] : [typed])].join('\n'); // what did not stand stays to try again, before the new words
       if (typed !== given0) line.choice.value = choice;
       else if (sent.failed.length) line.choice.value = choiceAfter(given0, sent.failed, choice, Date.now(), zone); // the retry keeps its time choice
-      if (files !== files0) line.files.value = files;
+      if (sent.keepFiles || files !== files0) line.files.value = files; // the first line failed: its files reached no task
     }
     giving.current = false;
     setBusy(false);

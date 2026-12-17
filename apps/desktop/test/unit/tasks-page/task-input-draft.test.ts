@@ -94,6 +94,41 @@ test('an answer for a draft nobody touched still empties the field, a failed lin
   assert.deepEqual(names(), []);
 });
 
+test('the first line failed: its files stay for the retry; a later line failing uses them up', async () => {
+  start('Review\nShop');
+  line.files.value = [file('quote.pdf')];
+  (rpc as any).call = async () => ({ tasks: [], failed: ['Review'], keepFiles: true });
+  give(); await turn(); await turn();
+  assert.equal(line.text.peek(), 'Review');
+  assert.deepEqual(names(), ['quote.pdf']);
+  start('Review\nShop');
+  line.files.value = [file('quote.pdf')];
+  (rpc as any).call = async () => ({ tasks: [], failed: ['Shop'] });
+  give(); await turn(); await turn();
+  assert.deepEqual(names(), []);
+});
+
+test('two uploads that overlap both stay, in either order of finishing; a refused one adds nothing', async () => {
+  start('Send');
+  const picks: PromiseWithResolvers<{ name: string; fileId: string }>[] = [];
+  const busy: number[] = [];
+  const pick = async () => {
+    upload = Promise.withResolvers(); picks.push(upload);
+    nodes(extras.LinePlus({ line, mic: {}, onBusy: (d: number) => busy.push(d) })).find((n) => n.props.label === 'Add files')!.props.onClick();
+    await turn();
+  };
+  await pick(); await pick(); await pick();
+  picks[1].resolve(file('two')); await turn();
+  picks[0].resolve(file('one')); await turn();
+  const toasts = stub['../lib/toasts.ts'] as { toastError: (e: unknown) => void };
+  const toast = toasts.toastError;
+  toasts.toastError = () => {}; // the refusal is told by a toast, which the other tests make throw
+  picks[2].reject(new Error('refused')); await turn();
+  toasts.toastError = toast;
+  assert.deepEqual(names().sort(), ['one', 'two']);
+  assert.equal(busy.reduce((sum, d) => sum + d, 0), 0);
+});
+
 test('a file removed while another one uploads does not come back', async () => {
   start('Send');
   line.files.value = [file('private.pdf')];
