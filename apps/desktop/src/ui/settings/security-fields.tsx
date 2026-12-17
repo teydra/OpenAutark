@@ -14,7 +14,7 @@ import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../sha
 import { rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
-import { act, Note, Row } from './controls.tsx';
+import { act, Note, Row, Segmented } from './controls.tsx';
 import {
   confirmText, lockedState, LOCK_WORD, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
 } from './security-model.ts';
@@ -56,15 +56,8 @@ export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote
       <Row label="Mode" hint={hint} reserve={2} class={lock.state === 'confirm' ? 'sec-confirming' : undefined}>
         {props.editable
           ? <>
-            <div class="segmented" role="radiogroup" aria-label="Mode" aria-disabled={lock.state !== 'open'}>
-              {MODE_ROWS.map((row) => (
-                <button key={row.id} type="button" role="radio" aria-checked={row.id === props.mode} disabled={lock.state !== 'open' || busy}
-                  class={row.id === props.mode ? 'selected' : ''} onClick={() => choose(row.id)}>
-                  <span class="sec-mode-mark" aria-hidden="true">{row.id === props.mode && '✓'}</span>
-                  {row.title}
-                </button>
-              ))}
-            </div>
+            <Segmented label="Mode" value={props.mode} mark disabled={lock.state !== 'open' || busy} onChange={choose}
+              options={MODE_ROWS.map((row) => ({ value: row.id, label: row.title }))} />
             <LockButton state={lock.state} busy={busy} onStep={lock.step} onDone={lock.lock} />
           </>
           : <Note>{modeTitle(props.mode)}</Note>}

@@ -17,7 +17,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { updateSettings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
-import { act, Note, Row } from './controls.tsx';
+import { act, Note, Row, Segmented } from './controls.tsx';
 import { LockButton, leftBox, useDoubleConfirm } from './security-fields.tsx';
 import {
   addTo, choiceLabel, cleanApp, cleanFolder, cleanSite, confirmText, listInForce, listKey, MONEY_CLOSED, MONEY_CLOSED_HINT, type RowKey, switchChoices, switchHint,
@@ -33,7 +33,6 @@ export function SwitchRow(props: { mode: SecurityMode; name: RowKey; settings: S
   const { mode, name, settings } = props;
   const value = (name === 'pcUse' ? pcUseOf(settings) : name === 'feedback' ? feedbackOf(settings) : settings[name]) as string; // pcUse: absent = shared
   const closed = mode === 'secure' && name === 'money';
-  const choices = switchChoices(name);
   // Trust AI mode's money switch is one of the key agreements: Edit → "Yes, change it" every time (owner 19.11.2026).
   const guarded = mode === 'trust' && name === 'money' && props.editable;
   const lock = useDoubleConfirm(guarded);
@@ -46,15 +45,8 @@ export function SwitchRow(props: { mode: SecurityMode; name: RowKey; settings: S
           : !props.editable ? <Note>{choiceLabel(name, value)}</Note>
           : (
             <>
-              <div class="segmented" role="radiogroup" aria-label={SECURITY_LABELS[name]} aria-disabled={lock.state !== 'open'}>
-                {choices.map((choice) => (
-                  <button key={choice.value} type="button" role="radio" aria-checked={choice.value === value} class={choice.value === value ? 'selected' : ''}
-                    disabled={lock.state !== 'open'}
-                    onClick={() => { if (choice.value !== value) void saveSecurity(settings, { [name]: choice.value } as Partial<SecuritySettings>).finally(() => lock.lock()); }}>
-                    {choice.label}
-                  </button>
-                ))}
-              </div>
+              <Segmented label={SECURITY_LABELS[name]} value={value} options={switchChoices(name)} disabled={lock.state !== 'open'}
+                onChange={(to) => void saveSecurity(settings, { [name]: to } as Partial<SecuritySettings>).finally(() => lock.lock())} />
               {guarded && <LockButton state={lock.state} onStep={lock.step} onDone={lock.lock} />}
             </>
           )}
