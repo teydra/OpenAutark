@@ -275,6 +275,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     needs: { gate: 'write', files: ['path'] },
     describe: (args) => ({ summary: `Write ${args.path}`, external: false }),
     async run(args, ctx) {
+      // 17.12.2026: a data URL not marked ;base64 holds text; decoded as base64 it replaced the file with unrelated bytes
+      if (args.base64 && /^data:(?![^,]*;base64,)[^,]*,/i.test(args.content)) return failure('Nothing was written: this data URL has no ;base64 marker, so it holds text. I send that text itself, without base64.');
       const file = resolvePath(ctx, args.path);
       // 16.12.2026: Buffer drops what it cannot decode, so a cut-off paste would replace the file with a fragment
       const code = args.base64 ? args.content.replace(/^data:[^,]*,/, '').replace(/\s+/g, '') : '';
@@ -311,6 +313,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     needs: { gate: 'write', files: ['path'] },
     describe: (args) => ({ summary: `Edit ${args.path}`, external: false }),
     async run(args, ctx) {
+      // 17.12.2026: beside edits, old/new/all were dropped without a word and the answer still said ok
+      if (args.edits && (args.old !== undefined || args.new !== undefined || args.all)) return failure('No change: I give old and new, or edits, not both (all goes inside its edit).');
       const changes = args.edits ?? [{ old: args.old!, new: args.new!, all: args.all }];
       if (changes.some((change) => typeof change.old !== 'string' || typeof change.new !== 'string')) return failure('No change: I give old and new, or edits.');
       const file = resolvePath(ctx, args.path);
