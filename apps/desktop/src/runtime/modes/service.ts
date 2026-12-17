@@ -13,7 +13,7 @@
 // Never: decides routing itself – a mode only *declares* skills, tools, category, workspace and verifier, which the router
 // and the tools read; it names no model tier (an older file's minTier or qualifiedTier is ignored). Never writes into <resources>.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock, Logger, ModeService } from '../contracts.ts';
 import type { ModeInfo, ModeSaveInput, ModeSaveResult } from '../../shared/model/knowledge.ts';
@@ -67,7 +67,6 @@ export interface ModeServiceOptions {
 
 interface Loaded {
   at: number;
-  signature: string;
   modes: Map<string, ModeInfo>;
   files: Map<string, string>; // user mode key → its file
 }
@@ -137,16 +136,11 @@ export class ModeLibrary implements ModeService {
     return roots;
   }
 
-  /** Cheap signature: every mode file's folder, name and revision. Re-checked at most every CACHE_MS. */
+  /** The mode files are few and small: after CACHE_MS they are simply read again, so a restore that keeps name, size and time also takes effect. */
   private load(): Loaded {
     const now = this.options.clock.now();
     if (this.cache && now - this.cache.at < CACHE_MS) return this.cache;
-    const files = this.roots().flatMap((root) => listMarkdown(root.dir).map((file) => ({ ...file, root })));
-    const signature = files.map((file) => `${file.root.source}:${file.name}@${file.rev}`).join('|');
-    if (this.cache && this.cache.signature === signature) {
-      this.cache.at = now;
-      return this.cache;
-    }
+    const files = this.roots().flatMap((root) => listMarkdown(root.dir).map((name) => ({ name, root })));
     const modes = new Map<string, ModeInfo>([['general', { ...GENERAL_MODE, source: 'builtin' }]]);
     const userFiles = new Map<string, string>();
     const builtins = new Set(['general']); // built-in files come first, so this is complete before any user file
@@ -168,7 +162,7 @@ export class ModeLibrary implements ModeService {
         this.options.log?.warn('mode file skipped', { file: name, source: root.source, error: String(error) });
       }
     }
-    this.cache = { at: now, signature, modes, files: userFiles };
+    this.cache = { at: now, modes, files: userFiles };
     return this.cache;
   }
 
@@ -305,12 +299,10 @@ function serialize(mode: ModeInfo): string {
   return `---\n${head.join('\n')}\n---\n\n${mode.instructions}\n`;
 }
 
-function listMarkdown(dir: string): Array<{ name: string; rev: string }> {
+function listMarkdown(dir: string): string[] {
   try {
     if (!existsSync(dir)) return [];
-    // A restore can keep mtime and size; the change time (ctime) moves with every write.
-    return readdirSync(dir).filter(name => /\.md$/i.test(name) && !name.startsWith('_')).sort()
-      .map(name => { const stat = statSync(path.join(dir, name)); return { name, rev: `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` }; });
+    return readdirSync(dir).filter(name => /\.md$/i.test(name) && !name.startsWith('_')).sort();
   } catch {
     return [];
   }

@@ -306,7 +306,7 @@ test('cache: reads stay cached for 3 s, external edits show after that, save and
     assert.equal(f.modes.get('extra').name, 'Extra', 'after 3 s the new file shows');
     const extra = f.modes.get('extra');
     f.clock.advance(3001);
-    assert.equal(f.modes.get('extra'), extra, 'an unchanged signature keeps the parsed modes');
+    assert.deepEqual(f.modes.get('extra'), extra, 'an unchanged file reads back the same mode');
 
     const file = path.join(f.data, 'modes', 'extra.md');
     writeFileSync(file, '---\nname: Extra edited\ndescription: Added by hand\n---\nYou help.');

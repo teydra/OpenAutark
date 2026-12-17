@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { ManualClock } from '../fakes.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 
@@ -27,7 +26,6 @@ test('a restored file that keeps its old time and size is read again', async () 
     utimesSync(f.file('price'), stamp, stamp);
     f.clock.advance(3001);
     assert.equal(modes.get('price').instructions, 'Use EUR.');
-    await sleep(50); // the file system's change time ticks in milliseconds
     writeFileSync(f.file('price'), readFileSync(f.file('price'), 'utf8').replace('EUR', 'USD'));
     utimesSync(f.file('price'), stamp, stamp);
     f.clock.advance(3001);
