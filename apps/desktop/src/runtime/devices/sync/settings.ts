@@ -41,7 +41,7 @@ export const MAX_KEPT_CHARS = 64 * 1024;
 const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security']); // usage.count (10.12.2026) is one value for all devices: its own unit
 /** Keys of a travelling section that stay on each PC. */
 const LOCAL_KEYS: ReadonlySet<string> = new Set([
-  'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth', 'preferences.memoryAwareTurns',
+  'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
   'preferences.relistCodexOnQuickRestart',
   'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
 ]);

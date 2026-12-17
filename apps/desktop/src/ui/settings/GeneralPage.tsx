@@ -101,11 +101,6 @@ export function GeneralPage() {
             <Toggle label="Wake this PC for scheduled work" checked={prefs.wakeForWork !== false} onChange={(wakeForWork) => void setPrefs({ wakeForWork })} />
           </Row>
         )}
-        {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Delays new turns; running ones continue')}>
-            <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
-          </Row>
-        )}
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
             <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />

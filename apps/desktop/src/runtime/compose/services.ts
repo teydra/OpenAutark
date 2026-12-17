@@ -365,7 +365,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const readings = new MemoryReadings({ platform: process.platform, now: () => performance.now(), ...(host.memory ? { info: () => host.memory!.info() } : {}) });
   const heavyApps = new HeavyApps();
   const memoryGate = new TurnMemoryGate(systemTurnMemory(
-    () => settings.get().preferences.memoryAwareTurns,
     (splitId) => s.splits?.waitingForSplit?.(splitId) === true,
     {
       readings,

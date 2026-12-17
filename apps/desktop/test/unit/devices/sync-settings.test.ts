@@ -228,13 +228,12 @@ const SECTION_FORM: Record<string, string[]> = {
   library: ['publish'],
   onboarding: ['completed', 'step'],
 };
-const LOCAL_PREFERENCE_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'memoryAwareTurns', 'relistCodexOnQuickRestart'];
+const LOCAL_PREFERENCE_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'relistCodexOnQuickRestart'];
 
 test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other key – a new one too – is its own unit', () => {
   const settings = Object.fromEntries(SECTIONS.map((section) => [section.key, section.free ? { prv_1: { kind: 'openai' } } : Object.fromEntries(section.keys.map((key) => [key.key, `${section.key}.${key.key}`]))]));
   const shared = syncedSettings(settings as unknown as Settings);
-  assert.equal(shared['preferences.memoryAwareTurns'], undefined, 'the memory switch stays on each PC');
-  assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.memoryAwareTurns': false }), {});
+  assert.equal(shared['preferences.sidebarWidth'], undefined, 'the window layout stays on each PC');
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.relistCodexOnQuickRestart': true }), {});
   for (const key of ['calls.audioPort', 'calls.audioPortNumber', 'calls.phone']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");

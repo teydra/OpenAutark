@@ -44,8 +44,6 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
-  /** Queue additional turns while this device is low on available memory (default on). */
-  memoryAwareTurns: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**

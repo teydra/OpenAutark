@@ -287,10 +287,11 @@ watcher's ring and morning-pass timers §4.3).
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
   At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
-  there is no fixed global slot count. The dispatcher holds additional main/split turns while available RAM is below
-  the greater of 1.5 GiB and 15% of system RAM (with a short reserve for recent starts). One turn still starts when none
-  runs, and a parent waiting for parts can start one needed part at a time under pressure. No running work is stopped.
-  General › Wait when memory is low can turn off admission on this PC. Low disk space is information in the agent's
+  there is no fixed global slot count. The dispatcher holds additional main/split turns only while memory is critical:
+  available RAM or (Windows) commit still available below 1 GiB (`CRITICAL_BYTES`, with a short reserve for recent starts),
+  or the system's own critical signal (Linux PSI, macOS). Held turns are re-checked every 3 s and start as soon as memory
+  is back. One turn still starts when none runs, and a parent waiting for parts can start one needed part at a time under
+  pressure. No running work is stopped, and there is no switch to turn this off. Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).
