@@ -65,6 +65,9 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
           <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
             <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
           </button>
+          {can('agents.context') && <button type="button" class="profile-row" onClick={() => go.context(agent.id)}>
+            <span>Context</span><Icon name="caret-right" size={14} class="profile-end" />
+          </button>}
           <Team agent={agent} editable={editable} />
         </>}
         {props.children}
