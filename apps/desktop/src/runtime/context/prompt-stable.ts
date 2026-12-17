@@ -1,23 +1,12 @@
-// The STABLE system prompt, in reading order: (1) "# Who I am" (identity.md: facts of me and my place); (2) "# My SYSTEM.md"
-// (one line on its folder, then my whole standing text: the file without its comments – my role, what I have here – and
-// after it the shipped standard's "# How I work" of my kind – read here, every time, org/standard.ts – unless the file
-// has its own, which then stands there instead); (3) "## My environment" (environment.ts);
-// (4) "## Skills" (skills.md and my main skills); (5) "## More tools": one line on the kinds of tools tools.find reaches
-// beyond the direct ones (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
-// mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
-// security/agreements.ts – the texts are files, security/topics.ts). The mode is always the agent's own (agents/turn-prepare.ts).
-// Nothing here moves by itself: it changes only with the agent's or the person's own act (SYSTEM.md, settings, org,
-// mode, skills index empty ↔ not) or with this PC or app version. What follows the
-// tools that can work here (`offered`, the More-tools list – tools/registry.ts) moves also when a phone is paired or
-// unpaired, adb is installed on this PC, or an embedding model becomes able to serve or stops – never with a cable.
-// The text knows no model tier: the rich-answer line is 'lite' only for a model that runs on the person's own machine
-// (runsHere – its account, not the catalog tier),
-// so a turn that moves between small, strong and frontier models keeps the same text (S2 17.11.2026).
-// Each section has a fixed name (stableSections): a resumed session keeps the text it started with, and only a section that
-// changed reaches it, as changed lines in its live block (agents/volatile-delta.ts stableDelta).
-// Owns: the placeholder values, section names and order. Deterministic: the same agent, mode, engine, local-or-not model and
-// settings give byte-identical text.
-// Never: timestamps, task state, memory or anything else that changes per turn (the live part, prompt-volatile.ts).
+// The STABLE system prompt, in reading order: "# Who I am" (identity.md); "# My SYSTEM.md" (the file without comments,
+// then the standard's "# How I work" unless the file has its own – org/standard.ts); "## My environment"
+// (environment.ts); "## Skills"; "## More tools" (tools-meta.ts); "## Rich answers" (shared/blocks/prompt.ts); the mode
+// (always the agent's own); "## What <the person> and I agreed" (security/agreements.ts).
+// It changes only with an own act (SYSTEM.md, settings, org, mode, skills), this PC or app version, or the tool offer
+// (a phone paired, adb installed, an embedding model up or down). No model tier: 'lite' rich answers only for a model
+// that runs here (runsHere). Each section has a fixed name (stableSections), so a resumed session gets only changed
+// sections (agents/volatile-delta.ts stableDelta). Deterministic: the same inputs give byte-identical text.
+// Never: timestamps, task state, memory or anything else per turn (prompt-volatile.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';

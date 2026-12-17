@@ -1,24 +1,11 @@
-// "## My environment": true facts about where the agent runs and what it can reach, built from the real tool offer of
-// the agent's own mode. Two parts:
-// KI-Runde 17.11.2026: every tool is in reach from every mode through tools.call, so no line here sends screen or web
-// work to another mode or another agent; a line names what this turn's offer really holds.
-// - stable (environmentSection): this PC (OS, name, the app's language), the numbers legend (identity-sync P4: users and
-//   devices by number, runtime/numbers – it changes only with a hire, a person or a device), how the shells on Windows handle text
-//   (windowsShellLine), profile.notes, the workspace, the person's own files, the data folder and memory (constant paths), how
-//   the agent searches the web (its engine's own search first), its screen tools and the one line on instruction files.
-//   The same agent, mode, engine and PC give the same text – nothing here moves by itself.
-// - live (environmentNow, prompt-volatile.ts): free disk space below 2 GB, the engines connected in the Autark system
-//   (owner 15.11.2026: "Codex CLI und Claude Code, wenn beide verknüpft sind" – the one this turn runs in stands in
-//   "## Now", engineName), the companies on this PC and the linked PCs, the linked phones with their phone use (KI-Runde
-//   17.11.2026: a linked phone stood nowhere in the prompt, so agents asked the person for codes it shows), accounts that
-//   need a sign-in (labels only) and the connected apps – only what moves on its own. Never a memory list.
-// Owner 15.11.2026: the agent lives in the Autark system ("im Autark-System drin … und nicht einfach nur in der App"), so
-// these lines say so; texts for people keep "app".
-// The lines speak as the agent, in the first person.
-// Einfach-Runde 29.11.2026: the live part opens with one "System:" line (all parts ok, or the first that is not + how many
-// more, and where <data>/STATUS.md says the rest) – built from the same facts as that page (root/status.ts), no second check.
-// Owns: these lines, their wording and caps. Never: times or counts in the stable part, a tool the mode does not
-// offer, e-mails, CLI homes, tokens or secret ids.
+// "## My environment": true facts about where the agent runs and what it can reach, from its mode's real tool offer,
+// in the first person; the agent lives "in the Autark system" (texts for people keep "app").
+// - stable (environmentSection): this PC, the numbers legend (users and devices), the Windows shell line, profile.notes,
+//   workspace, the person's files, data folder, memory, web search, screen tools, the instruction-files line. The same
+//   agent, mode, engine and PC give the same text.
+// - live (environmentNow, prompt-volatile.ts): one "System:" line (root/status.ts), free disk below 2 GB, connected
+//   engines, companies and linked PCs, linked phones and their use, accounts that need a sign-in, connected apps.
+// Never: times or counts in the stable part, a tool the mode does not offer, e-mails, CLI homes, tokens or secret ids.
 
 import os from 'node:os';
 import path from 'node:path';
