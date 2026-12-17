@@ -107,8 +107,10 @@ export function normalizeAmount(value: unknown): { value: number; currency: stri
   if (typeof value === 'number') return { value, currency: 'EUR' };
   if (typeof value !== 'string') return undefined;
   const sign = Object.keys(CURRENCY_SIGNS).find(s => value.includes(s));
-  const code = /\b([A-Za-z]{3})\b/.exec(value)?.[1];
-  const amount = toNumber(value.replace(/[A-Za-z€$£¥\s]/g, ''));
+  // A code is three letters not touching other letters ("CHF12.50", "5 USD"); a k/m suffix stays for toNumber.
+  const code = /(?<![A-Za-z])[A-Za-z]{3}(?![A-Za-z])/.exec(value)?.[0];
+  const rest = code ? value.replace(code, '') : value;
+  const amount = toNumber(rest) ?? toNumber(rest.replace(/[A-Za-z\s]/g, ''));
   if (amount === undefined) return undefined;
   return { value: amount, currency: sign ? CURRENCY_SIGNS[sign] : (code ?? 'EUR').toUpperCase() };
 }
