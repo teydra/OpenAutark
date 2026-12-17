@@ -3,7 +3,7 @@
 // (answered as b64_json – asked for except from GPT image models, which refuse the field) and speech from
 // `/audio/speech`. Music, sound effects and video have no OpenAI-compatible endpoint (Sora is gone since
 // 24.09.2026). OpenAI's own speech models end on 06.01.2027: from then on a call to one of them is refused
-// before it is sent (a setup failure, so media.speak falls back to the local voice).
+// before it is sent (a setup failure).
 // Owns: request/response mapping for these endpoints and their rough list prices. Never: logs or returns
 // the key or a provider's raw error body (generate-http.ts maps failures), or stores files.
 

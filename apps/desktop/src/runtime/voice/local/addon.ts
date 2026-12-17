@@ -21,12 +21,6 @@ export interface SherpaRecognizer {
   setConfig(config: Record<string, unknown>): void;
   decodeAsync(stream: SherpaStream): Promise<SherpaResult>;
 }
-export interface SherpaTts {
-  sampleRate: number;
-  numSpeakers: number;
-  /** `enableExternalBuffer` (default true in sherpa) must be false inside Electron: its V8 refuses external ArrayBuffers. */
-  generateAsync(request: { text: string; sid: number; speed: number; generationConfig?: unknown; enableExternalBuffer?: boolean }): Promise<SherpaWave>;
-}
 export interface SherpaVad {
   acceptWaveform(samples: Float32Array): void;
   isEmpty(): boolean;
@@ -36,8 +30,6 @@ export interface SherpaVad {
 }
 export interface SherpaAddon {
   OfflineRecognizer: { createAsync(config: unknown): Promise<SherpaRecognizer> };
-  OfflineTts: { createAsync(config: unknown): Promise<SherpaTts> };
-  GenerationConfig: new (options: Record<string, unknown>) => unknown;
   Vad: new (config: unknown, bufferSeconds: number) => SherpaVad;
   version?: string;
 }
@@ -101,22 +93,6 @@ export function recognizerConfig(model: LocalSpeechModel, dir: string, threads: 
     return { featConfig: { sampleRate: 16_000, featureDim: 80 }, modelConfig: { ...common, modelType: 'nemo_transducer', transducer: { encoder: file('encoder.int8.onnx'), decoder: file('decoder.int8.onnx'), joiner: file('joiner.int8.onnx') } } };
   }
   throw new WorkforceError('bad_request', `${model.label} is no speech-to-text model.`);
-}
-
-/** The TTS config of a text-to-speech model in `dir`. */
-export function ttsConfig(model: LocalSpeechModel, dir: string, threads: number): Record<string, unknown> {
-  if (model.kind !== 'supertonic') throw new WorkforceError('bad_request', `${model.label} is no text-to-speech model.`);
-  const file = (name: string) => path.join(dir, name);
-  return {
-    model: {
-      supertonic: {
-        durationPredictor: file('duration_predictor.int8.onnx'), textEncoder: file('text_encoder.int8.onnx'), vectorEstimator: file('vector_estimator.int8.onnx'),
-        vocoder: file('vocoder.int8.onnx'), ttsJson: file('tts.json'), unicodeIndexer: file('unicode_indexer.bin'), voiceStyle: file('voice.bin'),
-      },
-      numThreads: threads, provider: 'cpu', debug: 0,
-    },
-    maxNumSentences: 1,
-  };
 }
 
 /** The Silero VAD config (16 kHz; utterances ≤ 20 s so every recognizer takes them whole). */

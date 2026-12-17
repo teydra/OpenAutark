@@ -7,7 +7,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Settings } from '../../shared/model/system.ts';
 import { SECTIONS, defaultOf, type KeyDef, type PcDefaults } from './schema.ts';
-import { RETIRED_SECTIONS, checkPatchShape, deepMerge, isSettingsSection, isStoredVoiceName, unknownKeys, validateSettings } from './validate.ts';
+import { RETIRED_SECTIONS, checkPatchShape, deepMerge, isSettingsSection, unknownKeys, validateSettings } from './validate.ts';
 
 type Plain = Record<string, unknown>;
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -101,11 +101,6 @@ export function settingsFrom(file: Plain, base: Settings, defaults: Settings): R
         dropped.push(...unknown.map((key) => `${section}.${key}`));
         value = Object.fromEntries(Object.entries(value).filter(([key]) => !unknown.includes(key)));
       }
-    }
-    if (section === 'voice' && isPlain(value) && isStoredVoiceName(value.ttsVoice)) { // never costs the section's other keys
-      dropped.push('voice.ttsVoice');
-      const { ttsVoice: _name, ...rest } = value;
-      value = rest;
     }
     const problem = written === null && isSettingsSection(section) ? undefined : sectionProblem(section, value, base, defaults);
     if (problem) {

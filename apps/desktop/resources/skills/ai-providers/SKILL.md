@@ -119,17 +119,17 @@ routing.work  routing.decision  routing.voice  routing.stt  routing.tts  routing
 routing.image  routing.video  routing.music  routing.sound  routing.embeddings
 ```
 
-- `routing.tts` (Settings: Text to speech) is the voice that reads replies aloud and speaks in calls on this PC; `routing.speech`
-  (Settings: Voiceovers) is the voice media.speak makes audio with (voiceovers, narration). While `routing.speech` is `"auto"` it speaks with `routing.tts`'s choice, so a
-  good voice for content without it on calls is `routing.speech` `"google:gemini-3.8-flash-tts"` and `routing.tts` `"local"`.
+- `routing.tts` (Settings: Text to speech) and `routing.speech` (Settings: Voiceovers) choose the speech model media.speak makes audio
+  with (voiceovers, narration); while `routing.speech` is `"auto"` it follows `routing.tts`. Replies and calls on this PC are read
+  aloud by the device's own system voice (Settings › Models › Reading voice), not by a model.
 
 - The value is `<connection>:<model>`: `"deepinfra:Qwen/Qwen3-Embedding-8B"`. The model need not be on the server's list; a new
   name, or a model the server does not list, works as soon as it is written here. A plan or a found server takes what
   `models.list` shows, with its provider in front: `"claude:claude-opus-5-5"`. An older `"compatible:<model>"` still finds its model.
 - Work can also name a plan, `"codex"` or `"claude"`: that plan's best fit for each turn.
-- `"off"` turns a media use or embeddings off. `"local"` is this PC's own model for `tts`, `speech` and `stt` (for `embeddings` it reads as `"auto"`); a local
-  speech model's id as the value picks that one (and brings it to this PC). On `routing.voice`, `"local"` keeps calls on this
-  PC's speech (Speech to text and Text to speech), also while a realtime key is connected.
+- `"off"` turns a media use or embeddings off. `"local"` is this PC's own model for `stt` (for `embeddings`, `tts` and `speech` it reads as `"auto"`); a local
+  speech recognition model's id as the value picks that one (and brings it to this PC). On `routing.voice`, `"local"` keeps calls on this
+  PC's speech (Speech to text, read aloud by the device's own voice), also while a realtime key is connected.
 - `"codex"`: on `routing.image` images on the ChatGPT plan, on `routing.stt` the plan's dictation – what `"auto"` takes first
   while a Codex plan login is here.
 - `routing.voice` works while `voice.realtime` is `"auto"`: an OpenAI or OpenAI-compatible connection speaks OpenAI Realtime, a Google key speaks Gemini Live (`"google:gemini-3.8-live"`).

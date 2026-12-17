@@ -9,15 +9,11 @@
 // free after it); a failed download is tried again at the next start, at most MAX_TRIES times. It starts
 // START_DELAY_MS after the runtime and on settings changes – one timer, nothing polls. An isolated test profile
 // (WORKFORCE_TEST_DATA) never downloads by itself.
-// The reading voice comes beside it – not after it (08.12.2026: the first calls of a new PC were mute while the larger
-// recognizer still downloaded) –, so the first call is heard (LocalSpeech.fetchVoice, with its own disk check): once
-// per PC (kv voice.local/autoTts, written when it is there) – a voice removed later is not fetched at a start again (a
-// line to read still fetches it); a failed one is tried at the next start, and by the first line to read.
 // ensureTagger(): the audio tagger (AUDIO_TAGGER, download only) once, on demand.
 // B-082: at the same start delay, the conversation page's turn models (Silero VAD, Smart Turn – VOICE 19.11.2026: on
 // every PC, not only one with a recognizer) when missing (LocalSpeech.ensureTurn), quietly.
 // Owns: when the automatic download runs, its kv records, ensureTagger. Never: downloads more than the one
-// recommended recognizer (and the VAD with Smart Turn) and voice, or changes a setting other than through the pull.
+// recommended recognizer (and the VAD with Smart Turn), or changes a setting other than through the pull.
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { AUDIO_TAGGER, SILERO_VAD, SMART_TURN, localSpeechModel, type LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
@@ -31,7 +27,7 @@ import { isInstalled, LOW_DISK_BYTES, speechRoot, START_DELAY_MS } from './store
 
 export const AUTO_NS = 'voice.local';
 export const AUTO_KEY = 'autoStt';
-export const AUTO_VOICE_KEY = 'autoTts';
+
 export { START_DELAY_MS, LOW_DISK_BYTES };
 export const MAX_TRIES = 3;
 
@@ -76,7 +72,7 @@ export class LocalSpeechAuto {
     const s = this.deps.services();
     this.lastStt = this.settings()?.voice?.localStt || undefined;
     this.offs.push(s.bus.on('settings.updated', (settings) => this.changed(settings)));
-    this.timer = setTimeout(() => { this.timer = undefined; this.armed = true; void this.check(); void this.voice(); void this.deps.local.ensureTurn(); }, this.deps.delayMs ?? START_DELAY_MS);
+    this.timer = setTimeout(() => { this.timer = undefined; this.armed = true; void this.check(); void this.deps.local.ensureTurn(); }, this.deps.delayMs ?? START_DELAY_MS);
     (this.timer as { unref?: () => void }).unref?.();
   }
 
@@ -84,17 +80,6 @@ export class LocalSpeechAuto {
     for (const off of this.offs.splice(0)) off();
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-  }
-
-  /** The reading voice, once per PC (see the header). */
-  private async voice(): Promise<void> {
-    const s = this.deps.services();
-    try {
-      if (!this.offs.length || this.kv().get(AUTO_NS, AUTO_VOICE_KEY)) return; // stopped, or it was here once
-      const here = () => this.deps.local.offers().some((row) => row.purpose === 'tts' && row.installed);
-      if (!here()) await this.deps.local.fetchVoice({ again: true });
-      if (here()) this.kv().set(AUTO_NS, AUTO_VOICE_KEY, true, s.clock.now());
-    } catch (error) { s.log.warn('local voice not fetched at start', { error: String(error) }); }
   }
 
   /** The running automatic download (tests). */

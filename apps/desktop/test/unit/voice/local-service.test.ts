@@ -2,34 +2,30 @@
 // voice.pullLocal joins a running download, fetches Silero VAD along with a recognizer, reports progress
 // as 'voice.pull' events, chooses the model once installed, reports a failure as an event and an error;
 // voice.localModels marks installed models and says when the engine cannot load on this PC (instead of
-// letting the person download 154 MB first); voice.speak returns PCM16 in the chosen voice and refuses
-// clearly without one; the handlers check ids, speaker numbers and who may download. VOICE 19.11.2026: speak sends
-// 24 kHz and asks sherpa for a copied buffer (Electron refuses external ones); with no voice at all the PC fetches the
-// recommended one by itself once, only with disk room; the turn models come on every PC.
+// letting the person download 154 MB first); the handlers check ids and who may download. VOICE 19.11.2026: the turn
+// models come on every PC.
 // Owns: these assertions only. Never: the real addon or the network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AUDIO_TAGGER, localSpeechModel, SILERO_VAD, SMART_TURN, type LocalSpeechModel, type LocalSpeechPull } from '../../../src/shared/model/local-speech-models.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { LocalSpeech, MAX_SPEAKING, SPOKEN_RATE, VOICE_DISK_SPARE } from '../../../src/runtime/voice/local/service.ts';
+import { LocalSpeech } from '../../../src/runtime/voice/local/service.ts';
 import { LocalSpeechEngine } from '../../../src/runtime/voice/local/engine.ts';
 import { HandlerTable, allowedScope, secureScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import { pcm16Samples } from '../../../src/shared/voice/wav.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { fakeAddon, installFake, quietLog, tempData } from './local-fixture.ts';
 
 const CANARY = localSpeechModel('canary-180m-flash-int8', 'stt')!;
-const VOICE = localSpeechModel('supertonic-3-int8', 'tts')!;
 
-function setup(options: { voice?: Record<string, unknown>; install?: (model: LocalSpeechModel) => Promise<void>; engineError?: Error; freeDisk?: number | null } = {}) {
+function setup(options: { voice?: Record<string, unknown>; install?: (model: LocalSpeechModel) => Promise<void>; engineError?: Error } = {}) {
   const data = tempData();
   const events: LocalSpeechPull[] = [];
   const updates: unknown[] = [];
-  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [], localStt: '', localTts: '', ...options.voice } };
+  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [], localStt: '', ...options.voice } };
   const services = {
     paths: { data: data.dir }, log: quietLog,
     settings: { get: () => settings, update: (patch: { voice: Record<string, unknown> }) => { updates.push(patch); Object.assign(settings.voice, patch.voice); return settings; } },
@@ -38,7 +34,6 @@ function setup(options: { voice?: Record<string, unknown>; install?: (model: Loc
   const fake = fakeAddon();
   const addon = () => { if (options.engineError) throw options.engineError; return fake.addon; };
   const installed: string[] = [];
-  const measured: string[] = [];
   const install = async (model: LocalSpeechModel, deps: { progress?: (state: 'downloading' | 'unpacking', done: number, total: number) => void }) => {
     installed.push(model.id);
     deps.progress?.('downloading', model.download.bytes / 2, model.download.bytes);
@@ -48,8 +43,8 @@ function setup(options: { voice?: Record<string, unknown>; install?: (model: Loc
     installFake(data.dir, model);
   };
   const engine = new LocalSpeechEngine({ dataDir: () => data.dir, log: quietLog, addon, freeMemoryMb: () => 4_000 });
-  const local = new LocalSpeech({ services: () => services, engine, install, hardware: () => ({ totalRamMb: 8_192, freeRamMb: 2_000, cpuCores: 8 }), freeDisk: async (dir) => { measured.push(dir); return options.freeDisk === null ? undefined : options.freeDisk ?? 100_000_000_000; } });
-  return { local, data, events, updates, installed, settings, fake, measured };
+  const local = new LocalSpeech({ services: () => services, engine, install, hardware: () => ({ totalRamMb: 8_192, freeRamMb: 2_000, cpuCores: 8 }) });
+  return { local, data, events, updates, installed, settings, fake };
 }
 
 test('pull: VAD comes along, progress over both, the model is chosen; a second call joins the running download', async () => {
@@ -72,9 +67,6 @@ test('pull: VAD comes along, progress over both, the model is chosen; a second c
     assert.deepEqual(dones, [...dones].sort((a, b) => a - b), 'progress never goes back');
     assert.deepEqual(t.updates, [{ voice: { localStt: CANARY.id } }]);
     assert.equal(t.local.sttModel()?.id, CANARY.id);
-    await t.local.pull(VOICE.id);
-    assert.deepEqual(t.updates.at(-1), { voice: { localTts: VOICE.id } });
-    assert.ok(!t.installed.slice(3).some((id) => id === SILERO_VAD.id || id === SMART_TURN.id), 'a voice needs no VAD');
   } finally { t.data.done(); }
 });
 
@@ -120,10 +112,10 @@ test('B-082 review fix: a failing Smart Turn download never blocks the recognize
 });
 
 test('pull: a failure is the last event and a clear error; the setting stays; unknown ids are refused', async () => {
-  const t = setup({ install: async () => { throw new WorkforceError('unavailable', 'Not enough disk space for Supertonic 3.'); } });
+  const t = setup({ install: async () => { throw new WorkforceError('unavailable', 'Not enough disk space for FastConformer German.'); } });
   try {
-    await assert.rejects(t.local.pull(VOICE.id), /Not enough disk space/);
-    assert.deepEqual(t.events.at(-1), { id: VOICE.id, total: VOICE.download.bytes, state: 'failed', done: 0, error: 'Not enough disk space for Supertonic 3.' });
+    await assert.rejects(t.local.pull(CANARY.id), /Not enough disk space/);
+    assert.deepEqual(t.events.at(-1), { id: CANARY.id, total: CANARY.download.bytes + SILERO_VAD.download.bytes + SMART_TURN.download.bytes, state: 'failed', done: 0, error: 'Not enough disk space for FastConformer German.' });
     assert.deepEqual(t.updates, []);
     await assert.rejects(t.local.pull('kokoro-82m'), /Unknown local speech model/);
     await assert.rejects(t.local.pull(SILERO_VAD.id), /Unknown local speech model/, 'the VAD is no choice of its own');
@@ -152,7 +144,7 @@ test('localModels: fitted rows with installed marks; a blocked engine is said be
     const listed = t.local.models();
     assert.deepEqual(listed.engine, { ready: true });
     assert.deepEqual(listed.models.filter((row) => row.installed).map((row) => row.id), [CANARY.id]);
-    assert.deepEqual(listed.models.filter((row) => row.recommended).map((row) => row.id), ['fastconformer-de-int8', VOICE.id], 'B-058 G2: the German model for a German profile');
+    assert.deepEqual(listed.models.filter((row) => row.recommended).map((row) => row.id), ['fastconformer-de-int8'], 'B-058 G2: the German model for a German profile');
   } finally { t.data.done(); }
   const blocked = setup({ engineError: new WorkforceError('unavailable', 'Windows blocked the local speech engine (Smart App Control or an app control policy does not trust its files on this PC yet).') });
   try {
@@ -160,83 +152,11 @@ test('localModels: fitted rows with installed marks; a blocked engine is said be
   } finally { blocked.data.done(); }
 });
 
-test('speak: a chosen voice missing on this PC is fetched once in the background, the line still falls back', async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const t = setup({ voice: { localTts: VOICE.id }, install: () => gate });
-  try {
-    await assert.rejects(t.local.speak({ text: 'Hallo' }), /No local voice is downloaded on this PC/);
-    await assert.rejects(t.local.speak({ text: 'Noch einmal' }), /No local voice is downloaded on this PC/);
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.deepEqual(t.installed, [VOICE.id], 'one download for two lines');
-    assert.deepEqual(t.updates, [], 'the setting stays as the person chose it');
-    assert.ok(t.events.some((event) => event.id === VOICE.id && event.auto === true && event.state === 'done'));
-    const spoken = await t.local.speak({ text: 'Jetzt' });
-    assert.ok(spoken.sampleRate > 0, 'the fetched voice speaks');
-  } finally { t.data.done(); }
-});
-
-test('VOICE speak: with no voice chosen or downloaded the PC fetches the recommended one once, then reads with it', async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const t = setup({ install: () => gate, freeDisk: VOICE.download.bytes + VOICE.sizeMb * 1_000_000 + VOICE_DISK_SPARE });
-  try {
-    await assert.rejects(t.local.speak({ text: 'Hallo' }), /No local voice is downloaded on this PC/, 'this line: the device reads');
-    await assert.rejects(t.local.speak({ text: 'Noch einmal' }), /No local voice is downloaded on this PC/);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.deepEqual(t.installed, [VOICE.id], 'one download for two lines, the voice for German');
-    assert.deepEqual(t.updates, [], 'no setting changes');
-    assert.ok((await t.local.speak({ text: 'Jetzt' })).sampleRate > 0, 'from then on the PC reads');
-  } finally { t.data.done(); }
-});
-
-test('VOICE speak: no fetch without disk room (3 GB must stay free after it, unknown = none) or when the engine does not load here', async () => {
-  const low = setup({ freeDisk: VOICE.download.bytes + VOICE.sizeMb * 1_000_000 + VOICE_DISK_SPARE - 1 });
-  try {
-    await low.local.fetchVoice();
-    assert.deepEqual(low.installed, [], 'disk low: nothing fetched');
-    assert.deepEqual(low.measured, [low.data.dir], 'measured on the data folder (models/speech may not exist yet)');
-  } finally { low.data.done(); }
-  const unknown = setup({ freeDisk: null });
-  try {
-    await unknown.local.fetchVoice();
-    assert.deepEqual(unknown.installed, [], 'free space unknown: no room assumed');
-  } finally { unknown.data.done(); }
-  const blocked = setup({ engineError: new Error('blocked') });
-  try {
-    await blocked.local.fetchVoice();
-    assert.deepEqual(blocked.installed, [], 'no engine: nothing fetched');
-  } finally { blocked.data.done(); }
-});
-
-test('speak: PCM16 in the chosen voice and language; blank is empty; no voice or too many lines are clear errors', async () => {
-  const t = setup({ voice: { localTts: VOICE.id } });
-  try {
-    await assert.rejects(t.local.speak({ text: 'Hallo' }), /No local voice is downloaded on this PC/, 'chosen but not downloaded');
-    installFake(t.data.dir, VOICE);
-    const spoken = await t.local.speak({ text: 'Guten  Morgen,\nGerd.', voice: '3' });
-    assert.equal(spoken.sampleRate, SPOKEN_RATE, 'the 44.1 kHz voice goes out at 24 kHz');
-    const samples = pcm16Samples(new Uint8Array(Buffer.from(spoken.audio, 'base64')));
-    assert.equal(samples.length, Math.round((4 * SPOKEN_RATE) / 44_100));
-    assert.equal(spoken.durationMs, Math.round((samples.length / SPOKEN_RATE) * 1000));
-    const request = t.fake.state.tts[0].requests[0];
-    assert.deepEqual([request.text, request.sid, (request.config.extra as { lang: string }).lang], ['Guten Morgen, Gerd.', 3, 'de']);
-    assert.equal(request.enableExternalBuffer, false, 'a copied buffer: Electron refuses external ones ("TTS settlement failed")');
-    assert.deepEqual(await t.local.speak({ text: '   ' }), { audio: '', sampleRate: 0, durationMs: 0 });
-    const many = Array.from({ length: MAX_SPEAKING + 1 }, () => t.local.speak({ text: 'Eins.' }).then(() => 'ok', (error: Error) => error.message));
-    assert.ok((await Promise.all(many)).includes('The local voice is busy. Try again in a moment.'));
-  } finally { t.data.done(); }
-});
-
-test('handlers: ids and speaker numbers are checked; only the owner downloads; chat devices list and speak', async () => {
+test('handlers: ids are checked; only the owner downloads; chat devices list', async () => {
   const calls: Array<[string, unknown]> = [];
   const extras = { voice: {
     localModels: () => { calls.push(['localModels', undefined]); return { models: [], engine: { ready: true } }; },
     pullLocal: async (id: string) => { calls.push(['pullLocal', id]); return { ok: true }; },
-    speak: async (input: unknown) => { calls.push(['speak', input]); return { audio: '', sampleRate: 0, durationMs: 0 }; },
   } } as unknown as RpcExtras;
   const table = new HandlerTable();
   registerApp(table);
@@ -248,11 +168,8 @@ test('handlers: ids and speaker numbers are checked; only the owner downloads; c
   };
   const phone: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
   await call('voice.localModels', undefined, phone);
-  await call('voice.speak', { text: 'Hallo', voice: '2', language: 'de-DE' }, phone);
   await call('voice.pullLocal', { id: CANARY.id });
-  assert.deepEqual(calls, [['localModels', undefined], ['speak', { text: 'Hallo', voice: '2', language: 'de-DE' }], ['pullLocal', CANARY.id]]);
+  assert.deepEqual(calls, [['localModels', undefined], ['pullLocal', CANARY.id]]);
   await assert.rejects(call('voice.pullLocal', { id: CANARY.id }, { ...phone, secure: false }), /Not allowed/, 'the download over a secure transport only');
   await assert.rejects(call('voice.pullLocal', { id: 'silero-vad' }), /local speech model id/);
-  await assert.rejects(call('voice.speak', { text: 'Hallo', voice: 'Hedda' }, phone), /speaker number/);
-  await assert.rejects(call('voice.speak', { text: 'x'.repeat(2_001) }, phone), /2000/);
 });

@@ -4,7 +4,7 @@
 // models.uses), or a model of any connection. Work = every agent turn (a model id, or a plan's
 // provider id such as "codex" = that plan's best model for each turn); Decisions = small fast calls (choices,
 // sorting, summaries, compaction); Voice = realtime conversations; stt … sound = the media functions ("off" turns
-// one off; tts "local" = the local voice, image "codex" = the ChatGPT plan; stt "auto" and "codex" = the ChatGPT plan's
+// one off; image "codex" = the ChatGPT plan; stt "auto" and "codex" = the ChatGPT plan's
 // dictation first while its login is here, "local" = this PC's model first – 21.11.2026). What a use resolves to is the runtime's job (routing/pins.ts, models/functions.ts, calls/realtime, models/uses.ts says it).
 // 0.3.22 (Konrad 27.11.2026): Speech is what media.speak makes (voiceovers, narration), apart from Text to speech, the voice
 // that reads replies aloud and speaks in calls; while Speech is "auto" it follows Text to speech (routeValue), so a stored
@@ -32,7 +32,7 @@ export function speechAsTts<T extends string>(use: T): Exclude<T, 'speech'> | 't
 export const USE_AUTO = 'auto';
 /** A media use turned off. */
 export const USE_OFF = 'off';
-/** This PC's own model, as a stored value (tts: the local voice). */
+/** This PC's own model, as a stored value (stt: the downloaded recognizer; voice: calls on this PC's speech). */
 export const USE_LOCAL = 'local';
 /** A plan login that makes a use's media itself; `source` names it in a result's note ("Made with <source> instead."). */
 export interface UseLogin { value: 'codex' | 'antigravity'; label: string; hint: string; source: string }
@@ -110,7 +110,7 @@ export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   decision: 'Small fast calls: choices, sorting, summaries, compaction',
   voice: 'Live spoken calls: a real-time model, or this PC hearing and speaking',
   stt: 'Dictation and call transcripts',
-  tts: 'Reads replies aloud and speaks in calls on this PC',
+  tts: 'Makes spoken audio – replies are read aloud by this device\'s own voice',
   speech: 'Narration and voiceovers – none picked: like Text to speech',
   image: 'Makes images',
   video: 'Makes videos',
@@ -118,7 +118,7 @@ export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   sound: 'Makes sound effects',
 };
 
-/** The settings change one value of a use makes (routing.<use>, for speech and voice also the voice keys; a local model not on this PC yet: its download). */
+/** The settings change one value of a use makes (routing.<use>, for stt and voice also the voice keys; a local model not on this PC yet: its download). */
 export interface UseWrite {
   routing?: Partial<RoutingSettings>;
   voice?: Partial<VoiceSettings>;
@@ -126,22 +126,22 @@ export interface UseWrite {
   download?: string;
 }
 
-/** This PC's local speech model `offer` for stt, tts or speech: chosen when it is here, else fetched first. */
-function localWrite(use: 'stt' | 'tts' | 'speech', offer: Pick<LocalSpeechOffer, 'id' | 'installed'> | undefined): UseWrite {
-  const routing: Partial<RoutingSettings> = { [use]: USE_LOCAL };
+/** This PC's local speech-to-text model `offer`: chosen when it is here, else fetched first. */
+function localWrite(offer: Pick<LocalSpeechOffer, 'id' | 'installed'> | undefined): UseWrite {
+  const routing: Partial<RoutingSettings> = { stt: USE_LOCAL };
   if (!offer) return { routing };
   if (!offer.installed) return { routing, download: offer.id };
-  return { routing, voice: use === 'stt' ? { localStt: offer.id } : { localTts: offer.id } };
+  return { routing, voice: { localStt: offer.id } };
 }
 
 /**
  * The one mapping of a use's value onto settings (Settings' selects and models.setUse): "auto", "off" (the offable uses),
- * "local" (this PC: tts, speech, voice = a call on this PC's speech), a local speech model's id (stt, tts – and voice:
+ * "local" (this PC: stt = the downloaded recognizer, voice = a call on this PC's speech), a local speech model's id (stt – and voice:
  * the model a call on this PC hears with), "codex" (stt: the ChatGPT plan's dictation; work and image: that plan), else a
  * model id. Speech to text on another model than this PC's forgets the local choice, so that one does not come first.
  */
-export function useWrite(use: ModelUse, value: string, offers: readonly Pick<LocalSpeechOffer, 'id' | 'purpose' | 'installed'>[]): UseWrite {
-  const offer = offers.find((entry) => entry.id === value && (entry.purpose === speechAsTts(use) || (use === 'voice' && entry.purpose === 'stt')));
+export function useWrite(use: ModelUse, value: string, offers: readonly Pick<LocalSpeechOffer, 'id' | 'installed'>[]): UseWrite {
+  const offer = offers.find((entry) => entry.id === value && (use === 'stt' || use === 'voice'));
   if (use === 'voice') {
     if (value === USE_AUTO) return { routing: { voice: USE_AUTO }, voice: { realtime: 'auto' } };
     if (value === USE_LOCAL) return { routing: { voice: USE_LOCAL }, voice: { realtime: 'off' } };
@@ -151,9 +151,9 @@ export function useWrite(use: ModelUse, value: string, offers: readonly Pick<Loc
     }
     return { routing: { voice: value }, voice: { realtime: 'auto' } };
   }
-  if (use === 'stt' || use === 'tts' || use === 'speech') {
-    if (offer || value === USE_LOCAL) return localWrite(use, offer);
-    if (use === 'stt' && value !== USE_AUTO && value !== PLAN_DICTATION) return { routing: { stt: value }, voice: { localStt: '' } };
+  if (use === 'stt') {
+    if (offer || value === USE_LOCAL) return localWrite(offer);
+    if (value !== USE_AUTO && value !== PLAN_DICTATION) return { routing: { stt: value }, voice: { localStt: '' } };
   }
   return { routing: { [use]: value } };
 }
@@ -163,7 +163,7 @@ const filled = (value: unknown): string | undefined => (typeof value === 'string
 /** The stored value of a use: "auto", "off" or a model (or plan) id. */
 export function useValue(routing: unknown, use: ModelUse): string {
   const value = filled(typeof routing === 'object' && routing !== null ? (routing as Record<string, unknown>)[use] : undefined);
-  if (!value || (value === USE_OFF && !OFFABLE_USES.has(use))) return USE_AUTO;
+  if (!value || (value === USE_OFF && !OFFABLE_USES.has(use)) || (value === USE_LOCAL && (use === 'tts' || use === 'speech'))) return USE_AUTO; // "local" voice of older versions: gone
   return value;
 }
 

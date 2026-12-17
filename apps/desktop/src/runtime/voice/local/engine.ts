@@ -1,18 +1,17 @@
-// B-047 D14: the local speech engine inside the runtime process – one resident recognizer or voice per
+// B-047 D14: the local speech engine inside the runtime process – one resident recognizer per
 // downloaded model (sherpa-onnx, addon.ts), loaded on first use (createAsync: off the event loop), each
 // one's calls in turn (a queue per model; decoding runs on the addon's worker thread), unloaded after
 // IDLE_MS without use (a timer per model, unref'd – nothing polls) and the memory handed back at once
 // (the addon frees its models in GC finalizers, so an unload collects). Before a load the PC's free memory
-// is read: idle models of the other purpose go first when it is short. B-058 G4: Windows' free memory
+// is read: idle models of other ids go first when it is short. B-058 G4: Windows' free memory
 // (os.freemem) is what is available without paging, standby cache included – 105 MB "free" was measured
 // on the 8 GB reference PC while it had GBs to give. Paging a model of up to SMALL_MODEL_MB in is
 // acceptable, refusing a dictation is not: such models always load; only a larger one is refused, and only
 // when free memory is far below its estimate (MIN_FREE_SHARE). The caller (voice/transcribe.ts) falls back
 // after a refusal, a load error or a failed decode (every native failure is a user-safe 'unavailable'). Recordings are resampled to 16 kHz and cut by segments.ts (G5: takes up
 // to 20 s whole with their silence trimmed, longer ones packed at their longest pauses; no words heard is
-// '' then). Words, timestamps and token probabilities come back when the model gives them. A voice speaks a line in
-// sentence-sized pieces, one queue turn each, and stops before the next piece once the caller's signal aborted.
-// Owns: residency, the memory gate, segmentation, the voice's pieces and result shaping. Never: downloads, reads settings or
+// '' then). Words, timestamps and token probabilities come back when the model gives them.
+// Owns: residency, the memory gate, segmentation and result shaping. Never: downloads, reads settings or
 // files of the app (service.ts and hear.ts do), sends audio anywhere.
 
 import os from 'node:os';
@@ -21,16 +20,15 @@ import type { Logger } from '../../contracts.ts';
 import type { HeardSegment, HeardWord } from '../../../shared/api/methods-app.ts';
 import { SILERO_VAD, type LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import { resample, type MonoAudio } from '../../../shared/voice/wav.ts';
-import { LOCAL_MODEL_IDLE_MS } from '../../../shared/voice/local-model.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { idleStop, type IdleStop } from '../../../shared/flow/lazy.ts';
 import { realTimers } from '../../flow/timers.ts';
-import { recognizerConfig, sherpa, threadsFor, ttsConfig, vadConfig, type SherpaAddon, type SherpaRecognizer, type SherpaResult, type SherpaTts, type SherpaVad } from './addon.ts';
+import { recognizerConfig, sherpa, threadsFor, vadConfig, type SherpaAddon, type SherpaRecognizer, type SherpaResult, type SherpaVad } from './addon.ts';
 import { packSpeech, padFor, piecesOf, quietCuts, RATE, WHOLE_SECONDS, type Piece, type Span } from './segments.ts';
 import { isInstalled, modelDir } from './store.ts';
 import { collectGarbage } from '../../system/gc.ts';
 
-export const IDLE_MS = LOCAL_MODEL_IDLE_MS;
+export const IDLE_MS = 5 * 60_000;
 /** B-058 G4: models whose memory estimate is at most this always load (Windows pages them in). */
 export const SMALL_MODEL_MB = 600;
 /** A larger model is refused when less than this share of its memory estimate is free. */
@@ -56,34 +54,8 @@ export interface EngineDeps {
  * `value` is cleared on unload: no closure (an idle timer, a settled queue) may keep the native model alive. `idle`: held
  * while a caller uses the model, unloaded IDLE_MS after the last one – the one idle block (shared/flow/lazy.ts).
  */
-interface Resident { model: LocalSpeechModel; value: SherpaRecognizer | SherpaTts | null; queue: Promise<unknown>; idle: IdleStop; language?: string }
+interface Resident { model: LocalSpeechModel; value: SherpaRecognizer | null; queue: Promise<unknown>; idle: IdleStop; language?: string }
 
-
-/** How a voice speaks (`sid`: the speaker; `language`: one of the model's languages). */
-interface SpeakOptions { sid?: number; language: string; speed?: number; steps?: number }
-
-/** The longest piece of text one voice call speaks (~20 s of compute on the reference PC at ~65 ms per character). */
-export const SPEAK_PIECE_CHARS = 300;
-
-/** A line in the pieces the voice speaks one call each: whole sentences packed up to `max` characters; a longer sentence is cut at a space. */
-export function speechPieces(text: string, max = SPEAK_PIECE_CHARS): string[] {
-  const pieces: string[] = [];
-  let piece = '';
-  const flush = () => { if (piece) pieces.push(piece); piece = ''; };
-  for (let sentence of text.trim().split(/(?<=[.!?…])\s+/)) {
-    while (sentence.length > max) {
-      const space = sentence.lastIndexOf(' ', max);
-      const at = space > max / 2 ? space : max;
-      flush();
-      pieces.push(sentence.slice(0, at).trim());
-      sentence = sentence.slice(at).trim();
-    }
-    if (piece && piece.length + 1 + sentence.length > max) flush();
-    if (sentence) piece = piece ? `${piece} ${sentence}` : sentence;
-  }
-  flush();
-  return pieces.length ? pieces : [text];
-}
 
 /** Token texts → words: a token starting with '▁' or a space begins a word, others (pieces, punctuation) join it. */
 export function wordsOf(result: SherpaResult, offset: number): HeardWord[] {
@@ -165,45 +137,6 @@ export class LocalSpeechEngine {
     }, language);
   }
 
-  /**
-   * One spoken line (`sid`: the voice; `language`: one of the model's languages). B-058: sherpa's generateAsync cannot
-   * be cancelled, so the line is spoken in sentence-sized pieces (speechPieces), each its own turn in the model's queue:
-   * another call waits at most one piece, and once `signal` aborted (the caller's stop or deadline) no further piece
-   * starts – the call rejects 'cancelled' and the voice is free after the piece in progress.
-   */
-  async synthesize(model: LocalSpeechModel, text: string, options: SpeakOptions & { signal?: AbortSignal }): Promise<MonoAudio> {
-    const stopped = () => new WorkforceError('cancelled', 'Speaking stopped.');
-    if (options.signal?.aborted) throw stopped();
-    const parts: Float32Array[] = [];
-    let rate = 0;
-    let cut = false;
-    await this.hold(model, async (turn) => {
-      for (const piece of speechPieces(text)) {
-        const audio = await turn((resident) => (options.signal?.aborted ? Promise.resolve(undefined) : this.speakPiece(resident, piece, options)));
-        if (!audio) { cut = true; return; }
-        parts.push(audio.samples);
-        rate = audio.sampleRate;
-      }
-    });
-    if (cut) throw stopped();
-    if (parts.length === 1) return { samples: parts[0], sampleRate: rate };
-    const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
-    let at = 0;
-    for (const part of parts) { samples.set(part, at); at += part.length; }
-    return { samples, sampleRate: rate };
-  }
-
-  private async speakPiece(resident: Resident, text: string, options: SpeakOptions): Promise<MonoAudio> {
-    const tts = resident.value as SherpaTts;
-    const sid = Math.max(0, Math.min(Math.max(0, tts.numSpeakers - 1), Math.floor(options.sid ?? 0)));
-    const speed = options.speed ?? 1;
-    const generationConfig = new (this.addon().GenerationConfig)({ sid, speed, numSteps: options.steps ?? 6, extra: { lang: options.language } });
-    // VOICE 19.11.2026: a copy, not sherpa's default external buffer – Electron's V8 (memory cage) refuses external
-    // ArrayBuffers, so in the app's runtime every line failed with "TTS settlement failed" (reproduced with Autark.exe as Node).
-    const audio = await tts.generateAsync({ text, sid, speed, generationConfig, enableExternalBuffer: false });
-    return { samples: audio.samples, sampleRate: audio.sampleRate || tts.sampleRate };
-  }
-
   /** Loads the model now (09.12.2026: a cold speech-to-text model held a call's first line ~8 s); it stays IDLE_MS like after any use. */
   async warm(model: LocalSpeechModel, language?: string): Promise<void> {
     await this.use(model, async () => undefined, language);
@@ -219,27 +152,18 @@ export class LocalSpeechEngine {
   private addon(): SherpaAddon { return (this.deps.addon ?? sherpa)(); }
 
   /** Runs `job` with the model resident, one call per model at a time; the idle timer restarts after it. */
-  private use<T>(model: LocalSpeechModel, job: (resident: Resident) => Promise<T>, language?: string): Promise<T> {
-    return this.hold(model, (turn) => turn(job), language);
-  }
-
-  /** Keeps the model resident while `body` runs; each `turn` is one call in the model's queue (another caller's call may come between two turns). */
-  private async hold<T>(model: LocalSpeechModel, body: (turn: <R>(job: (resident: Resident) => Promise<R>) => Promise<R>) => Promise<T>, language?: string): Promise<T> {
+  private async use<T>(model: LocalSpeechModel, job: (resident: Resident) => Promise<T>, language?: string): Promise<T> {
     const resident = await this.load(model, language);
     const end = resident.idle.hold();
-    const turn = <R>(job: (held: Resident) => Promise<R>): Promise<R> => {
-      const run = resident.queue.then(() => {
-        if (!resident.value) throw new WorkforceError('unavailable', `${model.label} was unloaded. Try again.`);
-        return job(resident);
-      });
-      resident.queue = run.catch(() => undefined);
-      return run;
-    };
-    try { return await body(turn); } finally {
+    const run = resident.queue.then(() => {
+      if (!resident.value) throw new WorkforceError('unavailable', `${model.label} was unloaded. Try again.`);
+      return job(resident);
+    });
+    resident.queue = run.catch(() => undefined);
+    try { return await run; } finally {
       end(); // the last caller's end starts the idle wait
     }
   }
-
   /** IDLE_MS after its last caller the model leaves memory (not while one holds it, never one that was replaced). */
   private unloadWhenIdle(resident: Omit<Resident, 'idle'>): IdleStop {
     return idleStop({
@@ -280,11 +204,9 @@ export class LocalSpeechEngine {
     const dir = modelDir(dataDir, model);
     const threads = threadsFor(this.deps.cpuCores?.() ?? os.availableParallelism?.() ?? os.cpus().length);
     const started = Date.now();
-    let value: SherpaRecognizer | SherpaTts;
+    let value: SherpaRecognizer;
     try {
-      value = model.purpose === 'tts'
-        ? await addon.OfflineTts.createAsync(ttsConfig(model, dir, threads))
-        : await addon.OfflineRecognizer.createAsync(recognizerConfig(model, dir, threads, language ?? model.languages[0] ?? 'en'));
+      value = await addon.OfflineRecognizer.createAsync(recognizerConfig(model, dir, threads, language ?? model.languages[0] ?? 'en'));
     } catch (error) {
       this.deps.log.warn('local speech model failed to load', { model: model.id, error: String(error) });
       throw new WorkforceError('unavailable', `${model.label} could not be loaded. Download it again (${VOICES}).`);

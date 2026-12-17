@@ -10,7 +10,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
-import { TTS_STEPS, localSpeechIds, localSpeechModel } from '../../shared/model/local-speech-models.ts';
+import { localSpeechIds, localSpeechModel } from '../../shared/model/local-speech-models.ts';
 import { entryConnection, entryProblem } from '../../shared/model/provider-entries.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { validateRouting } from '../routing/uses-settings.ts';
@@ -21,9 +21,6 @@ import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
-const SPEAKER = new RegExp(PATTERNS.speaker);
-/** A system voice name in voice.ttsVoice (older versions kept it there): left out where settings arrive from the file (read.ts) or an older PC (devices/sync/settings.ts). */
-export const isStoredVoiceName = (value: unknown): boolean => typeof value === 'string' && !SPEAKER.test(value);
 import { validateSecurity } from './security-keys.ts';
 import { validateCalls } from './call-keys.ts';
 
@@ -155,17 +152,11 @@ export function validateSettings(s: Settings): void {
   }
 
   const v = s.voice;
-  if (v.ttsVoice !== undefined && (typeof v.ttsVoice !== 'string' || !SPEAKER.test(v.ttsVoice))) {
-    bad('voice.ttsVoice', 'a speaker number of this PC\'s voice such as "3", or null. Choose a system voice in Settings › Models on that device');
-  }
   oneOf(v.realtime, 'voice.realtime');
   if (v.talker !== undefined) boolean(v.talker, 'voice.talker');
   if (v.engine !== undefined) oneOf(v.engine, 'voice.engine'); // Calls rebuilt 07.12.2026
-  for (const [key, purpose] of [['localStt', 'stt'], ['localTts', 'tts']] as const) { // B-047 D14: '' = none
-    const id = v[key];
-    if (id !== undefined && id !== '' && (typeof id !== 'string' || !localSpeechModel(id, purpose))) bad(`voice.${key}`, `'' or one of ${localSpeechIds(purpose).join(', ')}`);
-  }
-  if (v.localTtsSteps !== undefined && !(TTS_STEPS as readonly unknown[]).includes(v.localTtsSteps)) bad('voice.localTtsSteps', `${TTS_STEPS.join(' or ')}, or null (the default)`);
+  const stt = v.localStt; // B-047 D14: '' = none
+  if (stt !== undefined && stt !== '' && (typeof stt !== 'string' || !localSpeechModel(stt, 'stt'))) bad('voice.localStt', `'' or one of ${localSpeechIds('stt').join(', ')}`);
   if (!Array.isArray(v.vocabulary) || v.vocabulary.length > MAX_WORDS) bad('voice.vocabulary', `a list of up to ${MAX_WORDS} terms`);
   v.vocabulary = v.vocabulary.map((entry: unknown) => (isPlain(entry) ? entry.term : entry) as string); // older files: {term, soundsLike, pronounce}
   for (const term of v.vocabulary) str(term, 'voice.vocabulary', 120, false);

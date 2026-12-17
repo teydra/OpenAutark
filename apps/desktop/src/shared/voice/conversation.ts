@@ -357,7 +357,7 @@ export class VoiceSessions {
   private enqueue(reading: Reading): void {
     const at = reading.chat === this.chats[0] ? this.queue.findIndex((other) => other.chat !== reading.chat) : -1;
     if (at < 0) this.queue.push(reading); else this.queue.splice(at, 0, reading);
-    if (!this.readNext()) { this.publish(); this.makeAhead(); }
+    if (!this.readNext()) this.publish();
   }
 
   private readNext(): boolean {
@@ -367,13 +367,7 @@ export class VoiceSessions {
     this.reading = next;
     this.publish();
     this.deps.speak(this.micId, readingAloud(next, this.chats));
-    this.makeAhead();
     return true;
-  }
-
-  /** The voice makes the next line while this one plays: sentence by sentence it was silent for as long as it took to make each. */
-  private makeAhead(): void {
-    if (this.reading && this.queue[0]) this.deps.ahead?.(readingAloud(this.queue[0], this.chats));
   }
 
   private focus(chat: Chat): void {

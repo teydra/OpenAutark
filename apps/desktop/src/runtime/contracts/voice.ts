@@ -3,7 +3,7 @@
 // Re-exported by ../contracts.ts (import from there). Implemented by voice/transcribe.ts.
 // Owns: interface shapes only. Keep methods few and meaningful; add, never silently change.
 
-import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
+import type { LocalSpeechModels } from '../../shared/model/local-speech-models.ts';
 import type { HearOptions, Hearing } from '../voice/hear-file.ts';
 
 /** 'ready' = a speech-to-text model and account are connected; 'off' = turned off in Settings; 'missing' = none connected. */
@@ -31,6 +31,4 @@ export interface SpeechToText {
   warm?(): void;
   /** B-047 D14: downloads a local speech model and chooses it unless `choose` says no (progress: bus 'voice.pull'). */
   pullLocal(id: string, options?: { choose?: () => boolean }): Promise<{ ok: true }>;
-  /** B-047 D14: one line spoken by the chosen local voice. B-058: `signal` – the caller gave up (stop, deadline); no further sentence is spoken. */
-  speak(input: { text: string; voice?: string; language?: string; signal?: AbortSignal }): Promise<SpokenAudio>;
 }

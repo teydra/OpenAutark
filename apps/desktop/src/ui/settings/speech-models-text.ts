@@ -9,7 +9,7 @@ import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
 import type { Notice } from '../shell/notices.ts';
 
 /** What a model does, as its row says it first. */
-const JOB: Readonly<Record<string, string>> = { stt: 'Dictation', tts: 'Reading voice', tagging: 'Sound recognition' };
+const JOB: Readonly<Record<string, string>> = { stt: 'Dictation', tagging: 'Sound recognition' };
 /** More languages than this read as a count. */
 const MAX_NAMED = 4;
 export const SPEECH_NOTICE_ID = 'speech-download';
@@ -46,7 +46,7 @@ export interface SpeechRowInput {
   offer?: LocalSpeechOffer;
   /** voice.localModels' engine; undefined while not read. */
   engine?: { ready: boolean; error?: string };
-  /** voice.localStt / localTts names it. */
+  /** voice.localStt names it. */
   chosen: boolean;
   /** The last 'voice.pull' event of this model. */
   pull?: LocalSpeechPull;
@@ -74,20 +74,8 @@ export function speechRowView(input: SpeechRowInput): SpeechRowView {
   return { hint, recommended: offer?.recommended === true, state };
 }
 
-/**
- * The call screens while a line found no voice but this PC's voice is on its way: loading, not "can't" (3.1.96, the first
- * call after setup was silent for the 4 minutes of the download). Undefined: no voice is being fetched.
- */
-export function voiceLoadingLine(pulls: readonly LocalSpeechPull[]): string | undefined {
-  const pull = pulls.find((entry) => running(entry) && localSpeechModel(entry.id)?.purpose === 'tts');
-  if (!pull) return undefined;
-  const percent = pullPercent(pull);
-  const wait = pull.state === 'unpacking' || percent >= 80 ? 'almost ready' : `${percent} %, a few minutes`;
-  return `The voice is still downloading (${wait}) – until then answers show as text`;
-}
-
 /** What the status line says the runtime fetches, by the model's job. */
-const FETCHING: Readonly<Record<string, string>> = { stt: 'Downloading the speech model', tts: 'Downloading the local voice', tagging: 'Downloading the sound recognizer' };
+const FETCHING: Readonly<Record<string, string>> = { stt: 'Downloading the speech model', tagging: 'Downloading the sound recognizer' };
 
 /**
  * The runtime's own downloads as one status line (see the header): the first running one, else the first failed

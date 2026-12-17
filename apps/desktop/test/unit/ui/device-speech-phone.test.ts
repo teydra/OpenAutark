@@ -1,18 +1,15 @@
 // B-084 calls on the phone (src/ui/chat/composer/device-speech.ts, conversation-audio.ts): in the Android app, whose
 // WebView has no speechSynthesis voices, the device voice is the phone's own over the native port – `speak {id, text,
 // lang}`, the line ends on its `speechDone {id}`, a stop sends `stopSpeech` and a late end finishes nothing; a page
-// with voices or without the port keeps speechSynthesis; the PC's voice still comes first and hands the rest of a line
-// to the phone's voice; primeSpeech opens the page's audio output inside the call's tap.
-// Owns: these assertions only. Never: a real WebView, TextToSpeech, AudioContext or runtime.
+// with voices or without the port keeps speechSynthesis; primeSpeech starts speechSynthesis inside the call's tap.
+// Owns: these assertions only. Never: a real WebView, TextToSpeech or runtime.
 
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { localVoiceEngine, synthesisEngine } from '../../../src/ui/chat/composer/device-speech.ts';
+import { synthesisEngine } from '../../../src/ui/chat/composer/device-speech.ts';
 import { primeSpeech } from '../../../src/ui/chat/composer/conversation-audio.ts';
-
-const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** The app's port as the page sees it; `answer` is a message from the app. */
 function fakePort(t: TestContext) {
@@ -85,30 +82,8 @@ test('with voices, or without the port, speechSynthesis reads as before', (t) =>
   assert.equal(ended, 1, 'without the port and any voice the line ends at once, as before');
 });
 
-test('the PC\'s voice first: when voice.speak fails the phone\'s voice reads the rest of the line', async (t) => {
-  synthesis(t);
-  const app = fakePort(t);
-  const engine = localVoiceEngine({ active: () => true, speak: async () => { throw new Error('unavailable'); }, play: async () => () => undefined }, synthesisEngine());
-  let ended = 0;
-  engine.play('Erster Satz ist hier. Zweiter Satz folgt jetzt.', {}, () => { ended += 1; });
-  assert.equal(app.sent.length, 0, 'the PC is asked first');
-  await flush();
-  assert.equal(app.sent[0].t, 'speak');
-  assert.equal(app.sent[0].text, 'Erster Satz ist hier. Zweiter Satz folgt jetzt.');
-  app.answer({ t: 'speechDone', id: app.sent[0].id });
-  assert.equal(ended, 1);
-});
-
-test('primeSpeech opens the page\'s audio output in the tap, once', (t) => {
-  const globals = globalThis as Record<string, unknown>;
-  const saved = globals.AudioContext;
-  let made = 0;
-  let resumed = 0;
-  globals.AudioContext = class { state = 'suspended'; constructor() { made += 1; } resume() { resumed += 1; return Promise.resolve(); } };
-  t.after(() => { if (saved === undefined) delete globals.AudioContext; else globals.AudioContext = saved; });
-  synthesis(t);
+test('primeSpeech starts speechSynthesis with an empty utterance in the tap', (t) => {
+  const spoken = synthesis(t, 1);
   primeSpeech();
-  primeSpeech();
-  assert.equal(made, 1, 'one output for the page');
-  assert.equal(resumed, 2, 'resumed in each tap');
+  assert.deepEqual(spoken, ['']);
 });

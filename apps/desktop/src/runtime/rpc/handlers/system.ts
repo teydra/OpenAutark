@@ -221,7 +221,7 @@ export function register(table: HandlerTable): void {
       profile: { type: ['object', 'null'] },
       preferences: { type: ['object', 'null'] },
       notifications: { type: ['object', 'null'] },
-      voice: { type: ['object', 'null'], description: 'ttsVoice: only a speaker number of this PC\'s voice; a system voice is chosen in Settings › Models on the device that speaks it.' },
+      voice: { type: ['object', 'null'] },
       routing: { type: ['object', 'null'] },
       onboarding: { type: ['object', 'null'] },
       feedback: { type: ['object', 'null'] },

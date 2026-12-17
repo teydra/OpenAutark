@@ -4,7 +4,7 @@
 // The request carried only the file and the language (plan-transcribe.ts, the app's PlanHearing.java), so the cure is
 // on our side of it: a dictation piece without voice goes to no recognizer and counts as heard with no words.
 // The rule, one for the page (ui/lib/dictation.ts), the runtime (voice/transcribe.ts) and the Android bubble
-// (SpokenAudio.voicedMs, same numbers): the piece high-passed at 100 Hz (rumble rises and falls by itself and is no
+// (the app's own voicedMs, same numbers): the piece high-passed at 100 Hz (rumble rises and falls by itself and is no
 // speech), in 32 ms frames; a frame is voice when its RMS is at least
 // VOICE_MIN_LEVEL and VOICE_FLOOR_RATIO times the piece's own floor (the 20th percentile of its frames), or
 // VOICE_LOUD outright; a piece with VOICE_MIN_MS of such frames holds voice. Steady noise, hum and digital silence

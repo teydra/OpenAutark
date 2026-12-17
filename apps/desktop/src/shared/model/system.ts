@@ -67,8 +67,6 @@ export interface NotificationSettings {
 
 /** Voice (skill app-settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
 export interface VoiceSettings {
-  /** The speaker of the PC's voice ('0' …). A system voice is each device's own pick (ui/chat/composer/device-speech.ts). */
-  ttsVoice?: string;
   /** Names and terms the recognizer should know (≤ 1000, each ≤ 120 characters); old {term} objects read as their term. */
   vocabulary: string[];
   /** 'auto': a chat's voice mode uses Realtime voice when an OpenAI or Google key offers it; 'off': this PC's speech. Default 'off' (it bills per minute). */
@@ -79,10 +77,6 @@ export interface VoiceSettings {
   engine?: 'auto' | VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
-  /** The local text-to-speech voice model (same catalog; '' or unset = none – speechSynthesis reads). */
-  localTts?: string;
-  /** The steps the local voice takes for each piece it reads aloud: 3 sooner, 6 finer (shared/model/local-speech-models.ts TTS_STEPS; unset = DEFAULT_TTS_STEPS). */
-  localTtsSteps?: 3 | 6;
 }
 
 /**

@@ -10,7 +10,7 @@ test('the tagger is found by id with purpose tagging, and stays out of the speec
   assert.equal(localSpeechModel('ced-mini'), AUDIO_TAGGER);
   assert.equal(localSpeechModel('ced-mini', 'stt'), undefined);
   assert.deepEqual(LOCAL_TAGGING_MODELS, [AUDIO_TAGGER]);
-  assert.ok(!localSpeechIds('stt').includes('ced-mini') && !localSpeechIds('tts').includes('ced-mini'));
+  assert.ok(!localSpeechIds('stt').includes('ced-mini'));
   assert.ok(!fitLocalSpeech({ totalRamMb: 16_384, freeRamMb: 8_000, cpuCores: 8 }).some((row) => row.id === 'ced-mini'));
 });
 

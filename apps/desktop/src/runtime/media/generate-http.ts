@@ -48,7 +48,7 @@ export const reached = (phase: GenerationPhase) => ({ details: { phase } });
 /** Marks a setup failure (account, key, URL or model unusable; nothing made): another route may serve. */
 export const unusable = (message: string) => new WorkforceError('unavailable', message, { details: { fallback: true } });
 
-/** The route failed before anything was made or charged, so a fallback route (plan image, local voice) may serve. */
+/** The route failed before anything was made or charged, so a fallback route (plan image) may serve. */
 export function mayFallBack(error: unknown): boolean {
   return error instanceof WorkforceError && !generationPhase(error) && error.details?.fallback === true;
 }

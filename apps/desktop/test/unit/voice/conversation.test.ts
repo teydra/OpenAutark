@@ -31,7 +31,6 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   const timers: Array<() => void> = [];
   const spoken: string[] = [];
   const readOut: Array<Record<string, unknown>> = [];
-  const ahead: string[] = [];
   const states: Array<{ mic: VoiceSessionView | null; error?: string; chats: VoiceSessionEntry[] }> = [];
   let seq = 10;
   let silenced = 0;
@@ -74,7 +73,6 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
     rpc,
     publish: (mic, error, chats) => states.push({ mic, error, chats }),
     speak: (_micId, text) => spoken.push(text),
-    ahead: (text) => ahead.push(text),
     silence: () => { silenced += 1; },
     newId: () => `id${++id}`,
     after: (_ms, fn) => { timers.push(fn); return () => { const at = timers.indexOf(fn); if (at >= 0) timers.splice(at, 1); }; },
@@ -93,7 +91,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'human', authorId, kind: 'text', state: 'final', body, meta: { call: { id: callId, participant: 'device:dev_other', name: 'Other' } } } as unknown as Message);
   };
   return {
-    voice, sent, spoken, readOut, ahead, states, reply, emit, said, ended, starts, working, transcribed, elsewhere,
+    voice, sent, spoken, readOut, states, reply, emit, said, ended, starts, working, transcribed, elsewhere,
     /** The reply timers run out now. */
     elapse: async () => { for (const fn of timers.splice(0)) fn(); await tick(); },
     mic: () => voice.view(),
@@ -693,7 +691,6 @@ test('a follow-up while an answer is heard leaves its rest: queued sentences and
   t.emit('message.created', row('Du brauchst Mehl und Äpfel. Dazu', 'streaming'));
   t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und', 'streaming'));
   assert.deepEqual(t.spoken, ['Du brauchst Mehl und Äpfel.']);
-  assert.deepEqual(t.ahead, ['Dazu kommt Zimt.'], 'the voice makes the next sentence while this one plays');
   await take;
   await tick();
   assert.equal(t.sent.length, 2);

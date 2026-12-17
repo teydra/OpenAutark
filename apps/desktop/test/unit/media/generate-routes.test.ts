@@ -1,9 +1,7 @@
-// B-058 G11/G12 fallbacks (media/generate-route.ts, codex-image.ts, generate-local.ts) with a fake Codex engine
-// and a fake local voice: without an image model media.image runs ONE read-only Codex turn on a plan login (the
-// image tool's base64 or its saved file inside generated_images only; the thread deleted; plan usage, no spend);
+// B-058 G11/G12 fallbacks (media/generate-route.ts, codex-image.ts) with a fake Codex engine:
+// without an image model media.image runs ONE read-only Codex turn on a plan login (the image tool's base64 or its saved file inside generated_images only; the thread deleted; plan usage, no spend);
 // a paid model that fails before anything was charged hands over to the plan, one that may have been charged
-// never does; without a speech model media.speak speaks in the local voice (downloaded on demand, WAV, the
-// text's language, lines ≤ 2,000 characters); and the small helpers (language guess, line split).
+// never does; without a speech model media.speak says what to add (no voice on this PC).
 // Owns: these assertions only. Never: a real Codex, a real model download or the network beyond 127.0.0.1.
 
 import { test } from 'node:test';
@@ -11,12 +9,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseWav } from '../../../src/shared/voice/wav.ts';
-import { guessLanguage, speakLocally, speechLines } from '../../../src/runtime/media/generate-local.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import { png } from './fixtures.ts';
-import { account, call, fakeCodex, fakeVoice, listen, model, services, textOf, toolSetup } from './generate-fixture.ts';
+import { account, call, fakeCodex, listen, model, services, textOf, toolSetup } from './generate-fixture.ts';
 
 const PLAN = account('acc_plan', 'cli', '', 'codex', { plan: 'plus' });
 const LUNA = model('codex:gpt-6-luna', 'image', 'acc_plan', 'codex', 'codex');
@@ -126,63 +122,15 @@ test('a pay-per-use image model nobody chose waits behind the plan login, and is
   } finally { fake.server.close(); t.temp.cleanup(); }
 });
 
-test('media.speak without a speech model: the local voice, downloaded on demand, WAV in the text\'s language', async () => {
-  const chosen: { localTts?: string } = {};
-  const voice = fakeVoice({ installed: false, voice: chosen });
-  const t = toolSetup([account('acc_local', 'local', 'http://127.0.0.1:9/v1')], { stt: voice.stt });
+test('media.speak without a speech model says what to add: there is no voice on this PC', async () => {
+  const t = toolSetup([account('acc_local', 'local', 'http://127.0.0.1:9/v1')]);
   Object.assign(t.h.services, {
     catalog: { list: () => [], get: () => undefined },
-    settings: { get: () => ({ routing: { functions: {} }, voice: chosen, profile: { language: 'en' } }) },
+    settings: { get: () => ({ routing: { functions: {} }, voice: {}, profile: { language: 'en' } }) },
   });
-  const notes: string[] = [];
   try {
-    const ctx = { ...t.ctx(), status: (note: string) => notes.push(note) };
-    const text = `Guten Morgen, das ist die Zusammenfassung für heute. ${'Und noch ein Satz für die Länge. '.repeat(70)}`;
-    const { action, out } = await call('media.speak', { text, voice: '3' }, ctx);
-    assert.equal(out.isError, undefined, textOf(out));
-    assert.deepEqual(voice.pulls, ['supertonic-3-int8'], 'downloaded on demand');
-    assert.ok(notes.some((note) => /downloading the local voice \(Supertonic 3, 129 MB\)/.test(note)));
-    assert.ok(voice.lines.length >= 2, 'long text in several lines');
-    assert.ok(voice.lines.every((line) => line.text.length <= 2000 && line.language === 'de' && line.voice === '3'));
-    const result = out.structured as { fileId: string; mime: string; model: string; durationS: number; language: string };
-    assert.equal(result.mime, 'audio/wav');
-    assert.equal(result.model, 'local:supertonic-3-int8');
-    assert.equal(result.language, 'de');
-    const wav = parseWav(await t.h.services.files.read(result.fileId));
-    assert.equal(wav.sampleRate, 24_000);
-    assert.ok(Math.abs(wav.samples.length / 24_000 - (voice.lines.length * 0.1 + (voice.lines.length - 1) * 0.25)) < 0.01, 'the lines with short pauses');
-    assert.deepEqual(new MediaRepo(t.h.db).get(result.fileId)?.tags, ['generated', 'speech']);
-    await call('media.speak', { text: 'Hello there, this is a test of the voice.', voice: 'nova' }, t.ctx());
-    assert.equal(voice.pulls.length, 1, 'downloaded once');
-    assert.deepEqual([voice.lines.at(-1)!.voice, voice.lines.at(-1)!.language], ['0', 'en'], 'a model voice name speaks with voice 0');
+    const { out } = await call('media.speak', { text: 'Hello there, this is a test of the voice.' }, t.ctx());
+    assert.equal(out.isError, true);
+    assert.match(textOf(out), /Speech generation is not set up: add a Gemini API key or an ElevenLabs key/);
   } finally { t.temp.cleanup(); }
-});
-
-test('the local voice: the download has its own budget (it goes on), the speaking the call\'s deadline; Stop ends the wait', async () => {
-  const settings = { get: () => ({ voice: {} }) };
-  const log = { warn() {} };
-  let pulled = 0;
-  const slowPull = { ...fakeVoice({ installed: false }).stt, pullLocal: () => { pulled++; return new Promise<never>(() => undefined); } };
-  const waiting = await speakLocally({ stt: slowPull, settings, log } as never, { prompt: '', text: 'Hallo' }, { downloadMs: 30 }).then(() => assert.fail('should wait'), (error: Error) => error);
-  assert.match(waiting.message, /^The local voice is still downloading\. Try again in a few minutes\.$/);
-  assert.equal(pulled, 1);
-  const slowSpeak = { ...fakeVoice({ installed: true }).stt, speak: () => new Promise<never>(() => undefined) };
-  const chosen = { get: () => ({ voice: { localTts: 'supertonic-3-int8' } }) };
-  const slow = await speakLocally({ stt: slowSpeak, settings: chosen, log } as never, { prompt: '', text: 'Hallo' }, { timeoutMs: 30 }).then(() => assert.fail('should time out'), (error: Error) => error);
-  assert.match(slow.message, /took too long/);
-  const stop = new AbortController();
-  const pending = speakLocally({ stt: slowSpeak, settings: chosen, log } as never, { prompt: '', text: 'Hallo' }, { signal: stop.signal });
-  stop.abort();
-  await assert.rejects(pending, /^WorkforceError: Stopped\.$|Stopped\./);
-});
-
-test('language guess and line split', () => {
-  assert.equal(guessLanguage('Straße'), 'de');
-  assert.equal(guessLanguage('Das ist nicht der Weg und wir gehen'), 'de');
-  assert.equal(guessLanguage('This is the way and we go'), 'en');
-  assert.equal(guessLanguage('Nous avons une maison pour les enfants'), 'fr');
-  assert.equal(guessLanguage('OK'), undefined, 'too little to tell');
-  const lines = speechLines(`${'A sentence. '.repeat(300)}${'x'.repeat(4500)}`, 2000);
-  assert.ok(lines.every((line) => line.length <= 2000));
-  assert.equal(lines.join('').replace(/\s/g, '').length, ('Asentence.'.repeat(300) + 'x'.repeat(4500)).length, 'nothing lost');
 });

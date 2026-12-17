@@ -52,7 +52,7 @@ import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { functionStatus } from '../models/functions.ts';
 import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
-import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
+import type { LocalSpeechModels } from '../../shared/model/local-speech-models.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import { planHears, USE_LOCAL, useValue } from '../../shared/model/models-uses.ts';
 import { readsTake, serviceLanguage, type LocalSpeech } from './local/service.ts';
@@ -394,8 +394,6 @@ export class Transcriber implements VoiceApi, SpeechToText {
     } catch { /* a stub without settings: nothing to warm */ }
   }
   pullLocal(id: string, options?: { choose?: () => boolean }): Promise<{ ok: true }> { return this.localSpeech().pull(id, options); }
-  /** `signal`: the caller gave up (stop, deadline) – the local voice speaks no further sentence (local/engine.ts). */
-  speak(input: { text: string; voice?: string; language?: string; signal?: AbortSignal }): Promise<SpokenAudio> { return this.localSpeech().speak(input); }
 
   private localSpeech(): LocalSpeech {
     if (!this.deps.local) throw new WorkforceError('unavailable', 'Local speech is not available in this runtime.');

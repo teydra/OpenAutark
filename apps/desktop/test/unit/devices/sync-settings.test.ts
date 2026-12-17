@@ -86,31 +86,30 @@ test('at the first sync an empty name never clears the joiner\'s name – it goe
 });
 
 test('a text cleared later travels like any change and stays cleared on the PC that cleared it', async () => {
-  const voice = { realtime: 'off', localStt: 'whisper', ttsVoice: '3' };
+  const voice = { realtime: 'off', localStt: 'whisper', talker: false };
   const net = new Net();
   const a = withStore(net, 'dev_a', { voice });
   const b = withStore(net, 'dev_b', { voice });
   link(a, b);
   await settled();
-  edit(a, { voice: { localStt: '', ttsVoice: null } }); // no local speech recognition, the default voice
+  edit(a, { voice: { localStt: '', talker: null } }); // no local speech recognition, the default call talker
   await settled();
   for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, { realtime: 'off', localStt: '' }, `${pc.id}: at once`);
-  edit(b, { voice: { localStt: 'whisper', ttsVoice: '3' } }, 10);
+  edit(b, { voice: { localStt: 'whisper', talker: false } }, 10);
   await settled();
   for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, voice, `${pc.id}: set again on B`);
   net.part(a, b);
-  edit(a, { voice: { localStt: '', ttsVoice: null } }, 100); // A clears them while B is away
+  edit(a, { voice: { localStt: '', talker: null } }, 100); // A clears them while B is away
   net.together(a, b);
   relink(net);
   await settled();
   for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, { realtime: 'off', localStt: '' }, `${pc.id}: after the link-up`);
 });
 
-test('a system voice name from an older PC is left out of the patch; the rest of its voice section arrives', () => {
-  const local = { voice: { realtime: 'off', ttsVoice: '3' } } as unknown as Settings;
+test('a retired voice key (the reading voice, 17.12.2026) an older PC still sends is left out of the patch; the rest of its voice section arrives', () => {
+  const local = { voice: { realtime: 'off' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(local, { voice: { realtime: 'auto', ttsVoice: 'anna' } }), { voice: { realtime: 'auto' } });
-  assert.deepEqual(settingsPatch(local, { voice: { realtime: 'off', ttsVoice: 'anna' } }), {}, 'nothing else changed: no patch');
-  assert.deepEqual(settingsPatch(local, { voice: { realtime: 'off', ttsVoice: '5' } }), { voice: { ttsVoice: '5' } }, 'a speaker number arrives');
+  assert.deepEqual(settingsPatch(local, { voice: { realtime: 'off', ttsVoice: '5' } }), {}, 'nothing else changed: no patch');
 });
 
 test('the patch: a later copy makes the section equal; at the first sync the joiner merges and an empty text never replaces its own', () => {
@@ -220,7 +219,7 @@ const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
   preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
-  voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
+  voice: ['vocabulary', 'realtime', 'talker', 'localStt'], // BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],

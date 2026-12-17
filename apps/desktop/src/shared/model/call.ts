@@ -116,8 +116,8 @@ export const RING_MS = 45_000;
 /** B-081: why a device's part of a call ended when another device took it over (no fallback, no error). */
 export const TAKEN_OVER = 'The call goes on on another device.';
 /**
- * Konrad 27.11.2026 (the local voice's licence, OpenRAIL-M, asks for a clear notice that its speech is machine-generated):
- * the words the call card shows for as long as it shows, and every ring notice carries (the Android app: CallVoiceNote).
+ * Konrad 27.11.2026 (a call's voice is an AI voice – a clear notice says its speech is machine-generated; kept 17.12.2026
+ * when the local voice went, for the cloud voices): the words the call card shows for as long as it shows, and every ring notice carries (the Android app: CallVoiceNote).
  */
 export const AI_VOICE_NOTICE = 'AI voice (machine-generated)';
 
