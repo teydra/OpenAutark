@@ -226,8 +226,8 @@ test('#605 review: the Audio Port line says each live voice\'s own reason, true 
   const line = (accounts: Account[], realtime: 'auto' | 'off') => noPortVoice(engineCandidates({ accounts, realtime, mayBill: () => true, liveOn: () => 0 }));
   // no plan login and no key, paid voices on: nothing says they are off
   assert.equal(line([], 'auto'), 'The Audio Port needs a live voice: ChatGPT Live · your plan – needs a ChatGPT plan login in Settings › Models; GPT-Live · API key – needs an OpenAI API key.');
-  // a plan login whose switch is off: the switch, by its name
-  assert.match(line([{ ...plan, planVoice: false } as unknown as Account], 'auto'), /: ChatGPT Live · your plan – turn on "Live voice with my ChatGPT plan" in Settings › Models; GPT-Live/);
+  // a plan login that is switched off: says so
+  assert.match(line([{ ...plan, enabled: false } as unknown as Account], 'auto'), /: ChatGPT Live · your plan – Live voice can't run while this ChatGPT account is switched off – switch it on under Models\.; GPT-Live/);
   // paid voices off
   assert.match(line([], 'off'), /; GPT-Live · API key – paid voices are off – ask the AI to allow paid use\.$/);
 });

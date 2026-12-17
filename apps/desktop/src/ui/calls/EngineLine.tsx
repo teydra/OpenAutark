@@ -13,15 +13,15 @@ import { loadEngines, pickEngine, pickedEngine } from './call-live-store.ts';
 import { engineLabel } from './call-sheet-model.ts';
 import { engineBadge, engineDetails } from './in-call-model.ts';
 
-/** The sheet's engine line and its list; `chosen` is what the call will take, `onPick(null)` = Auto. */
-export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen: VoiceEngineOffer | undefined; auto?: VoiceEngineId; isAuto: boolean; onPick(id: VoiceEngineId | null): void }) {
+/** The sheet's engine line and its list – one plain choice, no Auto; `chosen` is what the call will take. */
+export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen: VoiceEngineOffer | undefined; onPick(id: VoiceEngineId): void }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const chosen = props.chosen;
   const items = props.engines.map((offer) => ({
     label: engineLabel(offer),
-    description: offer.available ? (offer.id === props.auto ? 'Auto picks this one' : undefined) : offer.why ?? 'Not available now',
-    checked: !props.isAuto && offer.id === chosen?.id,
+    description: offer.available ? undefined : offer.why ?? 'Not available now',
+    checked: offer.id === chosen?.id,
     disabled: !offer.available,
     onSelect: () => { props.onPick(offer.id); setOpen(false); },
   }));
@@ -32,7 +32,7 @@ export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen
         <Icon name="caret-down" size={12} />
       </button>
       <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label="Voice for this call" width={320}
-        sections={[{ title: 'Voice for this call', items }, { items: [{ label: 'Auto', description: 'The first that can run (Settings → Models)', checked: props.isAuto, onSelect: () => { props.onPick(null); setOpen(false); } }] }]} />
+        sections={[{ title: 'Voice for this call', items }]} />
     </>
   );
 }
@@ -49,8 +49,8 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
   const [offers, setOffers] = useState<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string } | undefined>(undefined);
   const voice = props.voice;
   useEffect(() => { if (open) void loadEngines(props.conversationId).then(setOffers); }, [open, props.conversationId]);
-  // the person's pick, else the default – the first in Auto's order, ChatGPT ("standardmäßig ausgewählt"); one that can't
-  // run stays ticked with its why, and the voice that talks meanwhile is named under the list
+  // the person's pick, else the first in the runtime's order; one that can't run stays ticked with its why, and the voice
+  // that talks meanwhile is named under the list
   const chosen = pickedEngine() ?? offers?.engines[0]?.id;
   const chosenOffer = offers?.engines.find((offer) => offer.id === chosen);
   return (
@@ -79,7 +79,7 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
             <div key={label}><dt>{label}</dt><dd data-unofficial={value.includes('unofficial') ? '' : undefined}>{value}</dd></div>
           ))}
         </dl>
-        {voice?.unofficial && <p class="call-unofficial-note">Not an official OpenAI way – it may stop working. Turn it off in Settings → Models → your ChatGPT account.</p>}
+        {voice?.unofficial && <p class="call-unofficial-note">Not an official OpenAI way – it may stop working. Pick another voice above or in Settings → Models.</p>}
       </Popover>
     </>
   );

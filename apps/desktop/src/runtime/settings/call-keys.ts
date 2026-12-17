@@ -9,8 +9,8 @@ import { CALL_SETTINGS_DEFAULT, type CallSettings, type VoiceEngineId } from '..
 import { PHONE_KEY, validatePhone } from './phone-keys.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
-/** voice.engine's choices: auto = the first that can run; codex-live is unofficial (DESIGN §0.1). */
-export const VOICE_ENGINES: readonly ('auto' | VoiceEngineId)[] = ['auto', 'codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live'];
+/** voice.engine's choices – no Auto (CEO 17.12.2026); codex-live is unofficial (DESIGN §0.1). */
+export const VOICE_ENGINES: readonly VoiceEngineId[] = ['codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live'];
 export const CALL_WORDS_MAX = 40;
 export const CALL_WORD_CHARS = 40;
 const PORT_MIN = 1024;
@@ -18,8 +18,8 @@ const PORT_MAX = 65535;
 
 /** The key voice.engine of the voice section. */
 export const VOICE_ENGINE_KEY: KeyDef = {
-  key: 'engine', type: 'string', options: VOICE_ENGINES, default: 'auto',
-  about: 'The voice of calls: auto = the first that can run (a ChatGPT plan you switched on for calls – unofficial –, then an API key engine when realtime is auto and paid use is allowed); or one engine',
+  key: 'engine', type: 'string', options: VOICE_ENGINES,
+  about: 'The voice of calls, one engine (codex-live = your ChatGPT plan, unofficial). Set to codex-live when a ChatGPT plan is added and nothing was picked yet; a pick of yours is never changed',
 };
 
 const words = (key: 'stopWords' | 'resumeWords', about: string): KeyDef => ({

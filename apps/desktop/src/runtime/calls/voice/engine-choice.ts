@@ -1,9 +1,9 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): which voice engines can run for a call now and which
-// one Auto takes. Order: (1) codex-live on your ChatGPT account whose owner turned on planVoice, not at its limit, while fewer
-// than PLAN_LIVE_PER_LOGIN calls run on that login; (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or
-// gemini-live as the Voice use routes (realtime/setup.ts realtimeChoice) – only while settings.voice.realtime is 'auto'
-// and the cost lock (accounts/paid-lock.ts) lets that account bill; (3) none: no voice, one line to connect an account. A pick of the person's
-// (settings.voice.engine) goes first when it can run. A failing engine falls to the next one that can run – never to a
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): which voice engines can run for a call now. The person's
+// one choice (settings.voice.engine – no Auto since 17.12.2026, voice-choice.ts) goes first when it can run. The rest, in order:
+// (1) codex-live on a ChatGPT plan login, not at its limit, while fewer than PLAN_LIVE_PER_LOGIN calls run on that login;
+// (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or gemini-live as the Voice use routes (realtime/setup.ts
+// realtimeChoice) – only while settings.voice.realtime is 'auto' and the cost lock (accounts/paid-lock.ts) lets that account
+// bill; (3) none: no voice, one line to connect an account. A failing engine falls to the next one that can run – never to a
 // paid engine the cost lock refuses – with one caption line (fallbackLine).
 // Owns: that order and the offer labels. Never: opens a session, reads a key or a token.
 
@@ -11,7 +11,6 @@ import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../s
 import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
-import { PLAN_VOICE_LABEL, planVoiceOffLine } from '../../../shared/model/plan-voice.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
@@ -29,8 +28,8 @@ export interface ChoiceInput {
   accounts: Account[];
   /** settings.voice.realtime: paid engines only with 'auto'. */
   realtime: 'auto' | 'off';
-  /** settings.voice.engine (the person's pick; 'auto' or unset: none). */
-  pick?: 'auto' | VoiceEngineId;
+  /** settings.voice.engine (the person's one choice; unset: none yet). */
+  pick?: VoiceEngineId;
   /** The socket engine the Voice use routes to now (setup.ts realtimeChoice – already inside the cost lock), if any. */
   socket?: { account: Account; model: string };
   /** A socket engine exists but the cost lock refuses it (setup.ts realtimeRefusal said paid use). */
@@ -48,22 +47,19 @@ const keyed = (account: Account) => account.auth === 'api_key' || account.auth =
 /** 11.12.2026 (0.3.51 check): paid voices go on with the Voice row of Settings › Models (models-uses.ts) – there is no Settings › Voice. */
 export const REALTIME_OFF_WHY = 'paid voices are off – ask the AI to allow paid use';
 
-/**
- * Why ChatGPT Live cannot run while no plan login carries it, as it really is (0.3.51 check: the switch was on, the
- * login itself was off, and the line said to turn the switch on): no plan login, the switch off, or the login off here –
- * and then the Live switch row's own sentence (planVoiceOffLine), so the menu and the row say it once, from one place.
- */
+/** Why ChatGPT Live cannot run while no plan login carries it, as it really is: no plan login, or the login off or signed out here. */
 export function planOffWhy(accounts: readonly Account[]): string {
   const logins = accounts.filter((account) => account.provider === 'codex');
   if (!logins.length) return 'needs a ChatGPT plan login in Settings › Models';
-  if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" in Settings › Models`;
-  return logins.map(planVoiceOffLine).find((line) => line) ?? 'needs a ChatGPT plan login in Settings › Models';
+  if (!logins.some((account) => account.enabled)) return 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.';
+  if (logins.some((account) => account.state === 'needs_login')) return 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.';
+  return 'Live voice can\'t run while this ChatGPT account does not work on this PC – see the account\'s line.';
 }
 
-/** Every engine in Auto's order, each available or with its reason. */
+/** Every engine in order, each available or with its reason. */
 export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const out: EngineCandidate[] = [];
-  const plans = input.accounts.filter((account) => account.provider === 'codex' && account.planVoice && accountUsable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
+  const plans = input.accounts.filter((account) => account.provider === 'codex' && accountUsable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
   const open = plans.filter((account) => !input.held?.(account));
   const free = open.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
   if (plans.length) {
@@ -72,9 +68,8 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: !!free,
       ...(why ? { why } : {}) } });
   } else {
-    // the switch is on but the login is off or signed out here: not "never switched on" – the call says why (expectedLive),
-    // in planOffWhy's words, the same the voice menu shows
-    const lost = input.accounts.some((account) => account.provider === 'codex' && account.planVoice && !!account.home);
+    // a plan login here that is off or signed out: not "none" – the call says why (expectedLive), in planOffWhy's words
+    const lost = input.accounts.some((account) => account.provider === 'codex' && !!account.home);
     out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why: planOffWhy(input.accounts), ...(lost ? {} : { off: true as const }) } });
   }
 
@@ -94,7 +89,7 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
 
-  const pick = input.pick && input.pick !== 'auto' ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
+  const pick = input.pick ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
 }
 
@@ -144,13 +139,13 @@ export async function firstThatOpens<T>(order: EngineCandidate[], open: (candida
 }
 
 /**
- * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with Auto, Auto's pick when it
- * is live, else the first live voice they switched on (it cannot run now; its why says why). None when they picked another
- * voice or switched none on. A device that cannot run it says why (calls.voiceMiss) instead of staying silent.
+ * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with none picked yet, the first
+ * that can run when it is live, else the first live voice with a login here (it cannot run now; its why says why). None when
+ * they picked another voice. A device that cannot run it says why (calls.voiceMiss) instead of staying silent.
  */
-export function expectedLive(candidates: EngineCandidate[], pick?: 'auto' | VoiceEngineId): VoiceEngineId | undefined {
+export function expectedLive(candidates: EngineCandidate[], pick?: VoiceEngineId): VoiceEngineId | undefined {
   const live = (id: VoiceEngineId) => TRANSPORT[id] === 'webrtc';
-  if (pick && pick !== 'auto') return live(pick) ? pick : undefined;
+  if (pick) return live(pick) ? pick : undefined;
   const auto = autoEngine(candidates);
   return auto && live(auto) ? auto : candidates.find((candidate) => live(candidate.offer.id) && !candidate.offer.off)?.offer.id;
 }

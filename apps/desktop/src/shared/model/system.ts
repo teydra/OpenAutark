@@ -72,8 +72,8 @@ export interface VoiceSettings {
   vocabulary: string[];
   /** 'auto': a chat's voice mode uses Realtime voice when an OpenAI or Google key offers it; 'off': this PC's speech. Default 'off' (it bills per minute). */
   realtime: 'auto' | 'off';
-  /** Calls rebuilt (DESIGN 07.12.2026 §5.2): the call's voice engine – 'auto' (default) picks the first that can run. */
-  engine?: 'auto' | VoiceEngineId;
+  /** The call's voice – one plain choice, no Auto (CEO 17.12.2026). Unset until a ChatGPT plan sets it or the person picks one; a pick sticks (voice-choice.ts). */
+  engine?: VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
 }

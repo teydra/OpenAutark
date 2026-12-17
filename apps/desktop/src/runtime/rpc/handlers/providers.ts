@@ -214,14 +214,13 @@ export function register(table: HandlerTable): void {
       credits: { type: ['boolean', 'null'] },
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
-      planVoice: { type: ['boolean', 'null'] },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -235,9 +234,6 @@ export function register(table: HandlerTable): void {
     if (extraUsage !== undefined) patch.extraUsage = extraUsage;
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
-    const planVoice = optBool(o, 'planVoice'); // 07.12.2026 calls P4b: a ChatGPT plan speaks in calls (unofficial) – the person's switch
-    if (planVoice === true) personOnly(ctx, 'Using a ChatGPT plan for calls');
-    if (planVoice !== undefined) patch.planVoice = planVoice;
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     return ctx.services.accounts.update(id(o), patch);
   });

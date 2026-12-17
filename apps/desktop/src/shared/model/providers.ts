@@ -160,9 +160,6 @@ export interface Account {
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
   checkMessage?: string;
-  /** Calls rebuilt (DESIGN 07.12.2026 §0.1): calls may use this ChatGPT login for live voice – unofficial (not an OpenAI-offered
-   *  way, may stop working), off unless the person switches it on in Settings › Accounts. Codex accounts only. */
-  planVoice?: true;
   createdAt: number;
   checkedAt?: number;
 }

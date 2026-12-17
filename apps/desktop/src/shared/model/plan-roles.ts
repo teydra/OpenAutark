@@ -11,7 +11,7 @@ export function isPlanProvider(provider: ProviderId): boolean {
 }
 
 /** THE usable rule: switched on and signed in (or not checked yet). Limits and cooling are the candidates' part.
- *  The voice offers (runtime/calls/voice/engine-choice.ts, realtime/setup.ts), the Live switch row (plan-voice.ts) and the turns all read it. */
+ *  The voice offers (runtime/calls/voice/engine-choice.ts, realtime/setup.ts) and the turns all read it. */
 export function accountUsable(account: Pick<Account, 'enabled' | 'state'>): boolean {
   return account.enabled && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
 }

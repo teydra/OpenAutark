@@ -197,15 +197,14 @@ export async function loadEngines(conversationId: string): Promise<{ engines: Vo
 }
 
 /**
- * The voice the person picked (null: Auto). One source of truth: the setting Settings → Models shows (voice.engine), which the
+ * The voice the person picked (null: none yet). One source of truth: the setting Settings → Models shows (voice.engine), which the
  * runtime reads when the call connects – a pick in the sheet is that setting, not a copy of it.
  */
 export function pickedEngine(): VoiceEngineId | null {
-  const engine = settings.value?.voice?.engine;
-  return engine && engine !== 'auto' ? engine : null;
+  return settings.value?.voice?.engine ?? null;
 }
-export function pickEngine(id: VoiceEngineId | null): void {
-  void updateSettings({ voice: { engine: id ?? 'auto' } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
+export function pickEngine(id: VoiceEngineId): void {
+  void updateSettings({ voice: { engine: id } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
 }
 
 // ------------------------------------------------------------------ actions
