@@ -7,7 +7,7 @@
 // Owns: parsing and expanding that subset. Never: I/O, the clock, or EXDATE / RECURRENCE-ID (ics.ts applies those).
 
 import { dateOf, daysBetween, daysInMonth, parseIcsTime, splitDate, type IcsTime } from './ics-time.ts';
-import { addDays, wallOf, weekdayOf } from '../../../shared/text/when.ts';
+import { addDays, wallOf, wallTime, weekdayOf } from '../../../shared/text/when.ts';
 
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 export interface ByDay { n?: number; day: number } // day: 0 = Sunday
@@ -56,7 +56,7 @@ export function parseRRule(value: string, start: IcsTime): RRule | undefined {
   if (parts.has('UNTIL')) {
     const until = parseIcsTime(parts.get('UNTIL')!, {}, start.tz);
     if (!until) return undefined;
-    rule.until = until.allDay ? until.at + (start.allDay ? 0 : 86_400_000 - 1) : until.at; // a date UNTIL covers that whole day
+    rule.until = until.allDay && !start.allDay ? wallTime(addDays(until.date, 1), 0, start.tz) - 1 : until.at; // a date UNTIL covers that whole local day (25 or 23 hours on a DST change)
   }
   if (parts.has('BYDAY')) {
     const days: ByDay[] = [];
@@ -198,7 +198,7 @@ export function expandDates(rule: RRule, start: IcsTime, window: { firstDate: st
     for (const date of periodDates(rule, start.date, k)) {
       if (date <= start.date) continue; // DTSTART counted already; earlier candidates are none
       if (date > window.lastDate) return out;
-      if (!start.allDay && wallOf(toInstant(date), start.tz).minutes !== Math.floor(start.seconds / 60)) continue; // a clock the zone skips (DST gap): no occurrence, no slot (RFC 5545 §3.3.10)
+      if (!start.allDay) { const wall = wallOf(toInstant(date), start.tz); if (wall.date !== date || wall.minutes !== Math.floor(start.seconds / 60)) continue; } // a date or clock the zone skips (DST gap, Apia's dropped day): no occurrence, no slot (RFC 5545 §3.3.10)
       if (rule.until !== undefined && toInstant(date) > rule.until) return out;
       out.push(date);
       counted++;
