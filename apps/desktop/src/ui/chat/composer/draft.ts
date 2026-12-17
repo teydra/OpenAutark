@@ -83,6 +83,10 @@ export function draftText(conversationId: string): string {
   return '';
 }
 
+/** The same file as shown: id and the metadata a refresh can change (the displayed name above all). */
+const sameFile = (a: Attachment, b: Attachment) => a.fileId === b.fileId && a.name === b.name && a.mime === b.mime && a.size === b.size
+  && a.width === b.width && a.height === b.height && a.durationMs === b.durationMs;
+
 /**
  * Saved drafts – the PC's (ui.state, at every load: store.loadAll) or this device's copy (at start: pwa/device-copy.ts) – become
  * the draft of every chat nobody changed on this page: a newer save replaces an older one, a chat the save leaves out is empty
@@ -100,7 +104,7 @@ export function seedDrafts(saved: SavedDrafts): void {
     }
     const { marks: _stale, ...current } = entry.peek(); // a saved text replaces it: its spans would not fit
     const same = current.text === next.text && current.attachments.length === next.attachments.length && (current.secrets ?? []).length === next.secrets.length
-      && current.attachments.every((file, i) => file.fileId === next.attachments[i].fileId) && (current.secrets ?? []).every((ref, i) => ref === next.secrets[i]);
+      && current.attachments.every((file, i) => sameFile(file, next.attachments[i])) && (current.secrets ?? []).every((ref, i) => ref === next.secrets[i]);
     if (!same) entry.value = { ...current, ...next };
   }
 }
@@ -180,7 +184,7 @@ export function startDraftSaves(): void {
   void saves.list().then((kept) => {
     for (const save of kept) {
       const id = save.conversationId;
-      if (timers.has(id) || latest.has(id)) continue; // written since start
+      if (map.has(id) && !untouched.has(id)) continue; // changed here since start (a save of it may be answered already): it wins
       latest.set(id, save);
       void saves.put(save).catch(() => undefined); // into memory too: the outbox's loop hands this very entry back
       const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [] };
