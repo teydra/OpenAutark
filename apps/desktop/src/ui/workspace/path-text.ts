@@ -22,7 +22,7 @@ const UNC = /^\\\\([^\\/\s]+)\\[^\\/\s]/;
 const BARE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/\s]+\\|file:\/|\/(?:home|Users|tmp|var|etc|opt|mnt|srv|Volumes|usr|Applications|Library|private|root|media)\/)/;
 /** What may stand right before a bare path (a space, a parenthesis, a quote) – never a letter, digit, slash or colon, and
  *  no `[`, which opens a link whose label is its own. */
-const BEFORE = /[\s(„“"'‚‘«»]/;
+const BEFORE = /[\s(;„“"'‚‘«»]/;
 /** A place where a bare path may begin: such a character right before a path's start. */
 const START = new RegExp(`${BEFORE.source}(?=${BARE.source.slice(1)})`, 'g');
 /** Characters that end a bare path. */
@@ -92,7 +92,7 @@ export function pathAt(src: string): { raw: string; lead: string; written: strin
       end = on;
       continue;
     }
-    if (END.test(ch) || ch === '[' && /^\[[^\]\n]*\]\(/.test(src.slice(end))) break; // a link right after it is its own
+    if (END.test(ch) || ch === '[' && /^\[[^\]\n]*\]\(/.test(src.slice(end)) || ch === ';' && DRIVE.test(src.slice(end + 1))) break; // a link or a drive path right after it is its own
     end++;
   }
   if (/[<>?|]/.test(src[end] ?? '') || src[end] === '*' && (/[\\/]/.test(src[end - 1]!) || /[\p{L}\p{N}_.]/u.test(src[end + 1] ?? ''))) {
@@ -101,7 +101,7 @@ export function pathAt(src: string): { raw: string; lead: string; written: strin
   let written = src.slice(from, end);
   while (TRAILING.test(written)) {
     const last = written.at(-1)!;
-    if (last === ')' && written.split('(').length > written.split(')').length) break; // C:\Program Files (x86)
+    if (last === ')' && written.split('(').length >= written.split(')').length) break; // C:\Program Files (x86), /tmp/Output(3)
     if (/^[A-Za-z]:[\\/]$/.test(written)) break; // C:\ itself
     written = written.slice(0, -1);
   }
