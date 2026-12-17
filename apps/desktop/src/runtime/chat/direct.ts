@@ -6,6 +6,7 @@
 // a task lives in its own room (tasks/thread.ts).
 // A 1:1 comes into being on first open (rpc chats.direct) or first line – never at a hire or a start. An archived agent
 // takes its 1:1 with the owner out of the list (keepArchivedDirects); restored, the same chat comes back.
+// Owns: finding, adopting and creating the default 1:1 on demand, and keeping it hidden while its agent is archived.
 // Never: makes one at a hire or a start, adds a third member, renames a chat, adopts a chat named after a topic.
 
 import { WorkforceError } from '../../shared/errors.ts';

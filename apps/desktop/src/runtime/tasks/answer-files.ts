@@ -3,6 +3,7 @@
 // context names them "stored at <path>"). A to-do without a chat has no line: its author's wake note gets one
 // "path: …" line per file. A mini-app answer attaches only files registered for its block (tasks/app-files.ts): the
 // ones its data names, or all when it names none.
+// Owns: that collection, the names the person's line gives those files and the path lines.
 // Never: reads file bytes, takes a name or size from the client (the store gives them), takes a type from it except a
 // recording's own audio/… or video/… base type (checked whole), or throws for an unknown id.
 

@@ -6,6 +6,7 @@
 // (againIn, PACE.work). Recordings are heard only while speech to text is on and hear-any.ts hearable() says so (or a
 // service takes the file as it is, ≤ 25 MB), by RuntimeServices.stt.hearFile – no transcript cache here. A recording
 // dictated into the message body (meta.dictation) is read as that text.
+// Owns: the in-memory cache, delta()'s synchronous lookup and the async prepare().
 // Never: parses PDFs synchronously, reads more than 64 KB here, transcribes itself or caches unbounded.
 
 import { closeSync, existsSync, openSync, readSync } from 'node:fs';

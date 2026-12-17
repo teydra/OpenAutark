@@ -5,6 +5,7 @@
 // person's own Google app (client ID in settings.calendar, its secret in the vault) or Microsoft app (a public client: the ID
 // alone). Reloaded by 'calendar.sources' and settings events and on reconnect. Every control is gated with can(); Google's
 // consent returns to the PC's own address, so from the phone it opens in the PC's pane (workspace/phone-tabs.ts).
+// Owns: these rows and the two app forms; Remove asks in its row.
 // Never: keeps a calendar link, a password or a secret beyond the field it is typed into.
 
 import { Fragment, type JSX } from 'preact';

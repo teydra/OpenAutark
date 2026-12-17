@@ -9,6 +9,7 @@
 //   task was started from (handedChat), and for a run without a chat the chat it posted into last. Nothing else.
 // Announced as agent.activity (rpc/server.ts allActivity) – a change at once, further ones together after GAP_MS;
 // `onChange` tells the sync. One ChatLive per runtime (chatLiveOf).
+// Owns: that rule, each running run's step and chats, the other PCs' running runs.
 // Never: writes a message or a run, keeps anything after its run ended, or copies a tool's input or output.
 
 import type { Bus } from '../bus.ts';

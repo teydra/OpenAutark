@@ -6,6 +6,7 @@
 // folder can be opened (host/aside-profile.ts openableAside), a third choice brings all of it back: main's one-use token
 // and a restart, the start swaps the folders (main/old-profile.ts bringBackOld). An older answer gets that choice once
 // as its own question (`restoreOffered`); a swap the start refused is told there in one line.
+// Owns: the question, the reading of its answer and the Manager's task.
 // Never: gives the Manager's task without a yes, asks or gives twice, or brings a folder back without the person's choice.
 
 import path from 'node:path';

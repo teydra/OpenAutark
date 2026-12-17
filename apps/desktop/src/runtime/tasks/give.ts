@@ -8,6 +8,7 @@
 //  - giveTask: colleague rules, owner, "given by", the note as "From <name>: …", effort, a quiet line in its room, the
 //    receiver told at once (agent: a wake; person: a notification; colleague: a push). The givers chain (ledger.givers)
 //    each hear the end; a routed task given on is logged.
+// Owns: those steps.
 // Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';

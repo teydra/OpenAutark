@@ -5,6 +5,7 @@
 // `${clientId}:${n}`, so a retry makes nothing twice. A line that did not stand is reported in `failed`; when none stood
 // the first error is thrown. Files with no words make one to-do named after the file. Every door names itself (`from`:
 // 'phone', 'float', or `{ chat }`); who gets the task is quickCreate's default.
+// Owns: the line → to-dos step, the per-line ids and what a line's source gives it.
 // Never: finds times or splits lines itself, checks who may call it (the handlers do) or creates a task other than
 // through quickCreate.
 

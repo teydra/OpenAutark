@@ -6,6 +6,7 @@
 // (a phone paired, adb installed, an embedding model up or down). No model tier: 'lite' rich answers only for a model
 // that runs here (runsHere). Each section has a fixed name (stableSections), so a resumed session gets only changed
 // sections (agents/volatile-delta.ts stableDelta). Deterministic: the same inputs give byte-identical text.
+// Owns: the placeholder values, section names and order.
 // Never: timestamps, task state, memory or anything else per turn (prompt-volatile.ts).
 
 import type { RuntimeServices } from '../contracts.ts';

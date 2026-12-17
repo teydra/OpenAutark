@@ -5,6 +5,7 @@
 //   agent, mode, engine and PC give the same text.
 // - live (environmentNow, prompt-volatile.ts): one "System:" line (root/status.ts), free disk below 2 GB, connected
 //   engines, companies and linked PCs, linked phones and their use, accounts that need a sign-in, connected apps.
+// Owns: these lines, their wording and caps.
 // Never: times or counts in the stable part, a tool the mode does not offer, e-mails, CLI homes, tokens or secret ids.
 
 import os from 'node:os';
