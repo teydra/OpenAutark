@@ -241,7 +241,7 @@ export interface LiveVoiceConfig {
 export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
-  /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – heard, never kept (voice/asked.ts). `by`: the agent whose row it is, when the engine stored it itself (the talker's row author); else the speaker the hub knows. */
+  /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – heard, never kept (voice/live-webrtc.ts Asked). `by`: the agent whose row it is, when the engine stored it itself (the talker's row author); else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
   answerStarted(): void;

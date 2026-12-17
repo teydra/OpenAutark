@@ -1,4 +1,4 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5.6): the card Luna reads per candidate agent when it decides who answers in a call –
+// The card Luna reads per candidate agent when it decides who answers in a call –
 // built by code, never by a model, ~40 tokens each: the name, the role line, what it works on now (its Digest line in the
 // call's live state, the one the screen shows) and its 3 newest open quest titles. Twelve cards stay ~500 tokens, so the
 // Gate's input is ~1k tokens and its answer comes in about a second.

@@ -1,11 +1,8 @@
-// Composition of calls (compose/services.ts calls createCalls once the accounts, catalog and chats exist): the call rows
-// (call-log.ts – one value per call in its chat), the realtime sessions over `ws` (realtime/session.ts), the call voice as
-// an agent's rings (ring.ts, B-081) and the lookups the RPC handlers, the
-// chat.call tool and the context fold use (callLogOf, realtimeOf, ringsOf, inLiveCall); Team-Call 21.11.2026: the
-// mesh method between people's PCs (call-peer.ts). A call otherwise runs on the device (shared/voice/conversation.ts).
-// Shutdown: stopCalls (compose/lifecycle.ts); start-up: endCallsLeftOpen (main.ts reconciliation, after the sync listens).
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §6): createCalls hands today's objects (CallParts) to the new wirings –
-// live/live-wiring.ts, live/gate-wiring.ts, voice/wiring.ts, audio-port/wiring.ts –, and stopCalls stops them first.
+// Composition of calls (createCalls, once accounts, catalog and chats exist): the call rows (call-log.ts), the realtime
+// sessions over `ws`, an agent's rings (ring.ts), the lookups the RPC handlers and chat.call use (callLogOf, realtimeOf,
+// ringsOf) and the mesh method between people's PCs (call-peer.ts). createCalls hands its objects (CallParts) to the live,
+// gate, voice and audio-port wirings; stopCalls stops them first.
+// Shutdown: stopCalls; start-up: endCallsLeftOpen (after the sync listens).
 // Owns: that wiring. Never: provider protocol.
 
 import WebSocket from 'ws';
@@ -31,7 +28,7 @@ const logs = new WeakMap<object, CallLog>();
 const realtimes = new WeakMap<object, RealtimeCalls>();
 const rings = new WeakMap<object, Rings>();
 
-/** Today's call objects of one runtime – what the rebuilt calls' wirings (live, gate, voice, audio port) plug into. */
+/** The call objects of one runtime that the live, gate, voice and audio-port wirings plug into. */
 export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings }
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; fetch?: PushFetch } = {}): CallParts {
@@ -44,7 +41,6 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   realtimes.set(services, realtime);
   rings.set(services, ring);
   const parts: CallParts = { log, realtime, rings: ring };
-  // Calls rebuilt (DESIGN 07.12.2026 §6): live state (P2), Gate and rings (P3), voice engines (P4), Audio Port (P4)
   wireLive(services, parts);
   wireGate(services, parts);
   wireVoice(services, parts);
@@ -56,14 +52,8 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
 /** The runtime's call rows, or undefined (tests, headless setups). */
 export const callLogOf = (services: object): CallLog | undefined => logs.get(services);
 
-/** B-081: the runtime's rings (chat.call, calls.decline/live), or undefined (tests, headless setups). */
+/** The runtime's rings (chat.call, calls.decline/live), or undefined (tests, headless setups). */
 export const ringsOf = (services: object): Rings | undefined => rings.get(services);
-
-/**
- * KI-Runde 17.11.2026: whether this agent is in a call running on this PC right now (CallLog.inCall). The context fold
- * has no part in the agent's own fold (context/ledger/fold.ts); without a call log there is no call either.
- */
-export const inLiveCall = (services: object, agentId: string): boolean => logs.get(services)?.inCall(agentId) ?? false;
 
 /** Start-up reconciliation: the calls this PC left open end now, so their end travels to the other PCs. Returns how many. */
 export function endCallsLeftOpen(services: object): number {

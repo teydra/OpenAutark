@@ -1,12 +1,12 @@
-// Calls rebuilt (DESIGN 07.12.2026 §2.3): a call always lives in a chat. A whole-system call ("call everyone") and a pick
+// A call always lives in a chat. A whole-system call ("call everyone") and a pick
 // of members who are not all in one chat live in the person's one standing group chat "Calls" – created on the first such
 // call with the person and the lead, then reused. An agent becomes a member when it turns `in` and stays one, so the call
 // has a home, a transcript and a chat every in-call agent can act in (the Bridge's steer and wakes need membership).
 // Listening agents are not added – they read the call through their "## Live call" section.
-// Who may come into a call (review 07.12.2026, X-2 / P3-3) is one rule, mayJoin: a call is as private as its chat.
+// Who may come into a call is one rule, mayJoin: a call is as private as its chat.
 // Also who leads such a call: the person's personal manager (the org's head of staff – the agent hired from the
 // 'manager' template that reports to the person), else the top agent of the org.
-// Calls v3 (08.12.2026): the person's side of the same rule is personMayJoin – asked at the door of every call
+// The person's side of the same rule is personMayJoin – asked at the door of every call
 // (call-door.ts): a member, or a standalone room / the standing chat that adds them; a group or 1:1 they are not in: no.
 // The member-or-room part is shared with the screens (shared/model/call.ts personCanJoinCall).
 // Owns: the standing chat's id (kv 'calls' / 'chat') and its members, and who may join a call. Never: the call row (call-log.ts) or roles (hub).

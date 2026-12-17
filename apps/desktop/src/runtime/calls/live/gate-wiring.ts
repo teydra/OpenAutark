@@ -1,20 +1,14 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.6–5.7, package P3): wires the Gate (Luna decides which agents come
-// into a call) into today's calls (runtime/calls/wiring.ts createCalls calls wireGate after wireLive; stopCalls calls
-// stopGate). The Gate hears each final sentence of the person through the hub (onUtterance) and asks Luna, effort low,
-// with the answer form GATE_SCHEMA. While Decisions is "auto" or names Luna, and a ChatGPT plan can answer, an ask is one
-// direct request (engines/lean-codex.ts leanDecides): no thread, nothing but our text. Otherwise – another chosen Decisions model, no plan, a refused
-// request – it goes on the helper lane, the talker's (decision/engine-runner.ts createChatOpener): one kept conversation
-// per call, opened ahead (openGateChat), anew every GATE_SESSION_ASKS asks (each ask is whole by itself and a
-// kept one grows with every ask), closed with the call. Measured 08.12.2026 on gpt-6-luna, 120 asks each, same moments:
-// kept conversation p95 3.7 s, 9 % over 2.5 s (every ask on a new thread among them: 2.5–6.2 s);
-// direct request p95 2.1 s, max 2.8 s, on 500 input tokens instead of 2,700–5,000. The direct request's own slow tail (p99 3.6–4.0 s,
-// 09.12.2026) is cut by asking once more when the first answer is still missing after GATE_HEDGE_MS (lean-codex.ts `hedged`).
-// The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (P2's addressed,
-// not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1), handed over in the
-// same tick as the sentence. With a floor the
-// Gate's listener pass also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor
-// (CallFloor.bids, F2) instead of bringing agents in. Who may come in or bid is calls-chat.ts mayJoin. An agent that turns `in` in a call of the standing "Calls" chat becomes a member there
-// (calls-chat.ts). Without a hub (tests, headless, before P2) nothing is wired and calls behave as before.
+// Wires the Gate (a small model decides which agents come into a call) into the calls (wiring.ts createCalls calls wireGate
+// after wireLive; stopCalls calls stopGate). The Gate hears each final sentence of the person through the hub (onUtterance)
+// and asks the model, effort low, with the answer form GATE_SCHEMA. While Decisions is "auto" or names Luna and a ChatGPT
+// plan can answer, an ask is one direct request (engines/lean-codex.ts leanDecides), asked once more when no answer came after
+// GATE_HEDGE_MS. Otherwise it goes on the helper lane (decision/engine-runner.ts createChatOpener): one kept conversation per
+// call, opened ahead (openGateChat), renewed every GATE_SESSION_ASKS asks, closed with the call.
+// The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (not while the call is
+// stopped); with a call floor they are also its `named` input, in the same tick as the sentence. With a floor the listener pass
+// also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor. Who may come in or bid is
+// calls-chat.ts mayJoin; an agent that turns `in` in a call of the standing "Calls" chat becomes a member there.
+// Without a hub nothing is wired.
 // Owns: that wiring. Never: the Gate's or the ring policy's logic, another package's wiring.
 
 import type { RuntimeServices } from '../../contracts.ts';

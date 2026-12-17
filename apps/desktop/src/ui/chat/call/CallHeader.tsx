@@ -103,7 +103,7 @@ function CallLeave(props: { chat: ConversationSummary }) {
 /** The header's call cell: Call → End in the same box (busy while it starts); Answer / Join while this chat's call rings or runs elsewhere. */
 export function useCallCell(chat: ConversationSummary): HeaderCell {
   const [busy, setBusy] = useState(false);
-  // Owner 18.11.2026: the floating to-do button's Call opens this chat with its call asked for (lib/router.ts callRequest)
+  // The floating to-do button's Call opens this chat with its call asked for (lib/router.ts callRequest)
   const asked = callRequest.value === chat.id;
   useEffect(() => {
     if (!asked) return;
@@ -120,7 +120,7 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
   const start = () => {
     setBusy(true);
-    // 3.1.184: a room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
+    // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
     if (chat.settings.room && live?.state !== 'ringing') navigate({ view: 'meeting', chat: chat.id });
     const started = live?.state === 'ringing' ? answerCall(chat.id, live.callId) : joinRoom(chat.id, live?.callId);
     void started.catch((error: unknown) => toastError(error)).finally(() => setBusy(false));

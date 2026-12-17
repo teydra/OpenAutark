@@ -1,4 +1,4 @@
-// Meetings with AIs, F3 (workspace dev/meetings/F3-PLAN.md, 08.12.2026): an agent the floor grants speaks in a voice
+// An agent the floor grants speaks in a voice
 // session of its own – its "mouth", opened by the person's device (MOUTH → calls.voiceOffer {agentId}) and held in
 // entry.voices under the agent's id. Two sessions have no common queue, so code keeps them from talking over each other:
 //  - hold: words wait while another session speaks; a mouth's also while the person speaks (it is deaf, it cannot wait for
@@ -7,7 +7,7 @@
 //    the shared voice is cut at the leg, a mouth closes and its words, which nobody heard, wait again.
 //  - the person wins: their speech closes a speaking mouth (the shared voice has its engine's own barge-in), and what it
 //    was told is not said again.
-// A mouth that must stop is closed (08.12.2026) – a cut, an answer out of turn, a Stop, a sick one alike: it is deaf, so
+// A mouth that must stop is closed – a cut, an answer out of turn, a Stop, a sick one alike: it is deaf, so
 // muting it would not end its answer. Otherwise it stays open until a newer grant needs its slot or the call ends – no
 // idle close. In quiet mode no mouth is asked.
 // Owns: the held words, which session the running answer is on, and asking the device for a mouth. Never: a session's life

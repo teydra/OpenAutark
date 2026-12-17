@@ -1,12 +1,8 @@
-// 3.1.161 (PHONE-ANSWER-DESIGN.md "One owner note – only allowed exit", Konrad 07:45): the one thing a phone caller can
-// leave – a short written note, posted after hang-up, only when the caller spoke after the disclosure, the voice read
-// name and message back and the caller's next words confirmed it. The voice hands the note over as a delegation in a
-// fixed form (NOTE_FORM); this file reads it, the runtime checks the confirmation itself (the caller's last line is a
-// yes, never the model's claim), keeps one candidate in memory and hands exactly one frozen record to the publisher at
-// the end – no draft, transcript or retry. Caller fields are cleaned to plain text (no control or format characters,
-// no markup, no @) so they can't mention, format or command anything where they land.
-// Owns: that slot, the form, the cleaning. Never: where the note goes (the publisher is injected), the caller number's
-// truth (metadata only).
+// The one thing a phone caller can leave: a short note, posted after hang-up, only when the caller spoke after the disclosure,
+// the voice read it back and the caller's next words confirmed it. The runtime checks the confirmation itself (the caller's last
+// line is a yes, never the model's claim), keeps one candidate and hands one frozen record to the publisher at the end.
+// Caller fields are cleaned to plain text (no control/format characters, markup or @).
+// Owns: that slot, the form, the cleaning. Never: where the note goes (injected), the caller number's truth.
 
 export const NAME_MAX = 60;
 export const MESSAGE_MAX = 300;

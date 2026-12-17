@@ -1,6 +1,5 @@
-// 3.1.161 (Konrad 10.12.2026: nobody knows a public address for their PC, and a quick tunnel's address dies on restart
-// without a sign): does the saved public address still end at this PC's phone port? One GET through it with a one-time
-// token only this port answers (local-ingress.ts), and the status line a beginner reads – what is wrong and the one fix.
+// Does the saved public address still end at this PC's phone port? One GET with a one-time token only this port answers
+// (local-ingress.ts), and the status line a beginner reads – what is wrong and the one fix.
 // Owns: that probe and its words. Never: a setting, a tunnel, the webhook on the provider.
 
 import { randomBytes } from 'node:crypto';

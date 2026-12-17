@@ -1,20 +1,12 @@
-// Realtime voice on this device (the chat header's call cell with settings.voice.realtime 'auto', CallHeader.tsx):
-// the microphone at 24 kHz PCM16 goes to the runtime in ~100 ms pieces (calls.realtimeSend – the provider
-// connection and its key stay in the runtime), the answer audio comes back through a long poll
-// (calls.realtimePull: each call waits for the runtime's next events, nothing ticks) and is played gap-free
-// in order; when the person talks over it ('interrupted') playback stops at once and the runtime is told
-// how much was heard. When it ends by itself the chat's voice conversation takes over (CallHeader.tsx). The
-// audio output is made inside the tap (prepareRealtimeOutput) – mobile browsers keep a context made later
-// suspended, so no answer would be heard. B-081: a callId takes that call (an agent's ring, or a call on another device);
-// when another device takes it over, the session ends with TAKEN_OVER (CallHeader.tsx then starts no fallback).
-// B-085 (call card, CallCard.tsx): Mute sends silence of the same length (mute.ts); each captured block's level and
-// each answer piece's level at its play time go to the card's meters (levels.ts); realtimePhase says connecting /
-// listening / speaking (the provider's 'speaking' and 'done'). A new session starts unmuted.
-// Calls rebuilt P4b (DESIGN 07.12.2026 §5.2): startLive – when Auto's engine for the chat runs on WebRTC (ChatGPT Live on
-// the person's plan, GPT-Live on an API key) the call opens (calls.start) and this device's media leg (media-leg.ts)
-// carries it: realtimeChat, realtimePhase, Mute and the meters work as above, the End button ends the call (calls.end).
-// When the leg cannot connect, LiveFailed carries the call it opened, so the caller's fallback (the voice conversation)
-// takes that call instead of opening a second one.
+// Realtime voice on this device (the chat header's call cell, CallHeader.tsx): the microphone at 24 kHz PCM16 goes to the
+// runtime in ~100 ms pieces (calls.realtimeSend – the provider connection and its key stay in the runtime); the answer audio
+// comes back through a long poll (calls.realtimePull) and plays gap-free in order. When the person talks over it
+// ('interrupted'), playback stops at once and the runtime is told how much was heard. The audio output is made inside the tap
+// (prepareRealtimeOutput): mobile browsers keep a context made later suspended. A callId takes that call; when another device
+// takes it over, the session ends with TAKEN_OVER (no fallback). Mute sends silence of the same length (mute.ts); the levels
+// go to the card's meters (levels.ts); realtimePhase says connecting / listening / speaking. A new session starts unmuted.
+// startLive: when the chat's engine runs on WebRTC, the call opens (calls.start) and this device's media leg (media-leg.ts)
+// carries it; when the leg cannot connect, LiveFailed carries the call it opened, so the fallback takes that call.
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 

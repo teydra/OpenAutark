@@ -4,23 +4,15 @@
 // server-side turn detection that cuts an answer when the person talks (interrupt_response), input
 // transcription (the chat keeps what the person said) and – with handOver – one function `hand_over` for
 // work that needs the agent's tools (its output is { ok } or, when nothing was handed over, { ok: false, notice }).
-// Client events: session.update, conversation.item.create (history, chat text, function output),
-// input_audio_buffer.append, response.create, response.cancel, conversation.item.truncate.
-// Server events read: session.created, input_audio_buffer.speech_started,
-// conversation.item.input_audio_transcription.completed, response.created, response.output_audio.delta
-// (beta name response.audio.delta), response.output_audio_transcript.done (response.audio_transcript.done),
-// response.function_call_arguments.done, response.done, error.
+// Server events accept both GA and beta names (response.output_audio.delta / response.audio.delta, etc.).
 // Turn order (the provider's): response.created → audio deltas / function_call_arguments.done → response.done.
 // A new response.create is sent only once no response is active (after response.done): a hand-over's
 // follow-up answer and a chat line to tell wait for it. The last answer item stays known until the next
 // answer starts, so the device's "heard up to n ms" truncates it even after server VAD already cut it.
-// Calls rebuilt (DESIGN 07.12.2026 §5.2): the session can also be told things while it runs –
-//   inform: one `system` item WITHOUT response.create, with an id of ours; under a key the item sent before is deleted first
-//           (conversation.item.delete), so a status line replaces the old one instead of piling up;
-//   redirect: session.update with new instructions; setQuiet: session.update with turn_detection create_response false
-//   (and back) and the line "Speak only when addressed" in the instructions (the answer then comes from addText respond);
-//   partial transcripts: conversation.item.input_audio_transcription.delta, summed per item → events.heardPartial;
-//   more function tools (config.tools): their calls resolve through events.toolCall and answer as a function_call_output.
+// While running: inform = a `system` item without response.create (the item sent before under the same key is deleted
+// first, so a status line replaces the old one); redirect = session.update with new instructions; setQuiet = turn_detection
+// create_response false plus "Speak only when addressed" (answers then come from addText respond); partial transcripts =
+// input_audio_transcription.delta summed per item → events.heardPartial; config.tools resolve via events.toolCall.
 // Owns: this protocol mapping and safe error texts (open-socket.ts owns the open lifecycle and timeout). Never: logs or returns the key or a
 // provider error body (only its code/type), keeps audio, or retries a failed session by itself.
 

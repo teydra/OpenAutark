@@ -1,4 +1,4 @@
-// Calls v3 (08.12.2026): who is in a call, as its row says – the live hub's people (hub.ts refresh: one entry per person
+// Who is in a call, as its row says – the live hub's people (hub.ts refresh: one entry per person
 // with that person's devices, never every device under one person), the agents in now (`present`, and in a meeting those
 // `listening`, written here for the hub when its roles change) and the display roster calls.live publishes (ring.ts: one entry per agent in and per leg, also of
 // a call another PC holds, read from its synced row). Display only: nothing here decides who may answer or move a call

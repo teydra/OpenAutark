@@ -11,7 +11,6 @@
 import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
-import { Asked } from './asked.ts';
 import { LastWords, later, type Later } from './last-words.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
@@ -423,4 +422,22 @@ function contentText(content: unknown): string {
   if (typeof content === 'string') return content.trim();
   if (!Array.isArray(content)) return '';
   return content.map((part) => (part && typeof (part as Record<string, unknown>).text === 'string' ? (part as Record<string, unknown>).text as string : '')).join(' ').trim();
+}
+
+/**
+ * Whether a Live voice's answer was asked for (the greeting, the person's words, a post to pass on); a status note asks for
+ * none. Decided when the answer ends: an unasked answer is a filler, heard but never kept (voice-events.ts).
+ */
+class Asked {
+  private asked = true; // the greeting
+
+  /** The person speaks, or the voice is told something to say. */
+  ask(): void { this.asked = true; }
+
+  /** An answer ends: `unasked: true` if nothing asked since the last one ended, else nothing to add. */
+  mark(): { unasked?: true } {
+    const unasked = !this.asked;
+    this.asked = false;
+    return unasked ? { unasked: true } : {};
+  }
 }

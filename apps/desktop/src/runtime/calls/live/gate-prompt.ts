@@ -1,10 +1,10 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5.6) and Meetings with AIs F2 (workspace dev/meetings/SIMPLICITY.md §3): what Luna –
+// What Luna –
 // the small, fast model on the helper lane – reads when the Gate asks it about a moment of a call: one stable system text
 // and per moment one line with the call's last lines, a roster card per agent still listening and either the person's sentence or the name of the agent who just finished answering. Its
 // answer is one JSON object `{live, bids}` (GATE_SCHEMA, call-floor.ts ListenerAnswer); gate.ts checks it and drops what
 // does not fit. With the call floor off a bid brings its agent in (today's pick); with it on, the bid waits in the floor's
-// queue ("wants to speak") until the floor is open. One prompt for both. The owner's words (07.12.2026): "every AI
-// listens … and speaks when it has something". The usual failure is the opposite: everyone who might be related wants to
+// queue ("wants to speak") until the floor is open. One prompt for both: every AI
+// listens and speaks when it has something. The usual failure is the opposite: everyone who might be related wants to
 // speak, or agrees and repeats – the rules ask for the one agent whose moment it is, two only when it plainly needs both.
 // Owns: the prompt text and the answer form. Never: the call's state or the timeout (gate.ts).
 

@@ -10,10 +10,9 @@ import type { CallDevice } from '../../shared/model/call.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 
 /**
- * 3.1.237: how long a device's closed connection may stay closed before the device leaves its call. A phone's direct link
- * is closed and dialed again within a second whenever its app probes it (a PC busy for two seconds, a network change);
- * the call waits for that, and the device's new connection (CallLog.relinked) or its next request into the call (calls.start,
- * a spoken line) takes it up again – so a call in which nobody speaks holds too.
+ * How long a device's closed connection may stay closed before the device leaves its call. A phone's direct link
+ * is closed and redialed within a second whenever its app probes it; the call waits, and the new connection
+ * (CallLog.relinked) or the next request into the call takes it up again – so a silent call holds too.
  */
 export const DROP_GRACE_MS = 30_000;
 
@@ -53,10 +52,10 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
 }
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it. */
 export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[] }
-/** Owner 19.11.2026: a call another PC holds that devices of this PC joined. */
+/** A call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
 
-/** S1 (Vera 10.12.2026): the device `key` of this PC is in the call by its own connection now – a joined leg, the holder unless it left (holderOut), or a member of a call another PC holds. Each PC is the authority for its own legs; the row copy can lag. */
+/** The device `key` of this PC is in the call by its own connection now – a joined leg, the holder unless it left (holderOut), or a member of a call another PC holds. Each PC is the authority for its own legs; the row copy can lag. */
 export const liveLeg = (call: OpenCall | undefined, guest: Guest | undefined, holderOut: boolean, key: string): boolean =>
   call ? call.joined.some((m) => m.device.key === key) || (call.holder.device.key === key && !holderOut) : guest?.members.some((m) => m.device.key === key) === true;
 

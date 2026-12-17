@@ -1,6 +1,5 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4): the Audio Port's frames – reading a client's JSON
-// control frame (attach / mute / end, shared/model/call-live.ts AudioPortClientFrame) strictly, and cutting PCM into the
-// port's 20 ms frames (960 bytes of PCM16 LE mono 24 kHz) both ways.
+// The Audio Port's frames: reading a client's JSON control frame (attach / mute / end) strictly, and cutting PCM into
+// 20 ms frames (960 bytes of PCM16 LE mono 24 kHz) both ways.
 // Owns: those checks and that framing. Never: sockets or calls.
 
 import { AUDIO_PORT_FRAME_BYTES, type AudioPortClientFrame } from '../../../shared/model/call-live.ts';

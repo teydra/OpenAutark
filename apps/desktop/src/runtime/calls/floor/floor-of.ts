@@ -1,14 +1,10 @@
-// Meetings with AIs, F1 (workspace dev/meetings/SIMPLICITY.md): the floor of each live call, kept in its
-// CallLiveState.floor and stepped by the pure arbiter. A call has a floor only while Settings.calls.floor.mode is 'on'
-// and it has an agent besides the lead (sync, at its start and at each role change); without one nothing here runs –
-// the hub and the voice's sink look at entry.state.floor before they build an input. The hub feeds the person's speech
-// (its start, a first partial, the final), the voice's sink the answer's start, deltas, done and its session's end, the
-// gate path the agents named in the person's final, and F2's listener pass its bids. A grant takes today's pick path
-// (deps.grant: role 'in' by 'gate', addressed – the Bridge wakes the agent, its post is spoken by the voice); a release
-// clears the silent holder's speaking flag, a cut goes to the hub's mouths (F3), whose held words go out after each
-// input but the person's own; a granted or named agent gets a mouth. One timer per call wakes the floor when time alone
-// changes it (nextTick).
-// The runtime's CallFloor is found with live-wiring.ts floorOf.
+// The floor of each live call, kept in its CallLiveState.floor and stepped by the pure arbiter. A call has a floor only while
+// Settings.calls.floor.mode is 'on' and it has an agent besides the lead (sync, at its start and at each role change); without
+// one nothing here runs. The hub feeds the person's speech (start, first partial, final), the voice's sink the answer's start,
+// deltas, done and the session's end, the gate path the agents named, the listener pass its bids. A grant takes the pick path
+// (deps.grant: role 'in' by 'gate', addressed); a release clears the silent holder's speaking flag; a cut goes to the hub's
+// mouths, whose held words go out after each input but the person's own; a granted or named agent gets a mouth. One timer
+// per call wakes the floor when time alone changes it (nextTick). The runtime's CallFloor is found with live-wiring.ts floorOf.
 // Owns: the per-call floor, its view of the call and its timer. Never: the rules (arbiter.ts), names (names.ts on the
 // gate path), roles or voices themselves (hub.ts, voice-events.ts).
 
@@ -74,14 +70,14 @@ export class CallFloor {
     if (state !== before || effects.length || input.t === 'tick') this.arm(entry);
     // a delta only keeps the holder alive: no screen needs it
     if (state !== before && !(input.t === 'answer' && input.phase === 'delta')) this.deps.hub.touch(entry);
-    // F3: words that waited for their turn may go now – not at the person's own start or final: the ear's answer comes first
+    // Words that waited for their turn may go now – not at the person's own start or final: the ear's answer comes first
     if (input.t !== 'person') this.deps.hub.mouths.free(entry);
   }
 
   /** The gate path: the agents the person's final named (names.ts namedAgents, computed there once). */
   named(callId: string, agentIds: string[]): void {
     this.feed(callId, (at) => ({ t: 'named', agentIds, at }));
-    // F3: a named agent that is next has no grant effect – it gets its own voice here
+    // A named agent that is next has no grant effect – it gets its own voice here
     const entry = this.deps.hub.entry(callId);
     const next = entry?.state.floor?.next?.agentId;
     if (entry && next && agentIds.includes(next) && !entry.state.stop) this.deps.hub.mouths.granted(entry, next);

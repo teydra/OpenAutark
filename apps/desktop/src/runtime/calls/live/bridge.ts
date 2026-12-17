@@ -1,4 +1,4 @@
-// The Bridge (DESIGN calls §5.3): what of a call reaches the big agents, code only. One cursor per (call, agent) into the
+// The Bridge: what of a call reaches the big agents, code only. One cursor per (call, agent) into the
 // hub's line log; each delivery renders the lines after it (delta-render.ts) and moves it, so an agent never reads a
 // line twice or misses one. Per `in` agent: its turn runs → dispatcher.relay at the end of each person utterance
 // (final + 700 ms quiet, coalesced) and of each voice answer (false: the cursor stays, the lines come with the next
@@ -273,7 +273,7 @@ export class Bridge {
     this.take(entry, agentId, delta);
     // The person's words in the call answer a task of the agent that waits on them here (as a typed line would,
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
-    // A caller's or another app's words answer nothing the agent waits for from the person (review 07.12.2026 P4-1).
+    // A caller's or another app's words answer nothing the agent waits for from the person.
     const waiting = outsideLast(entry) ? undefined : this.waitingTask(callChat, agentId);
     s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId) });
     if (run && mode === 'now') await s.dispatcher.urgent(agentId, callChat).catch((error: unknown) => s.log.warn('call bridge: urgent failed', { error: String(error) }));

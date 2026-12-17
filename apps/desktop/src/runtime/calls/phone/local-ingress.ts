@@ -1,10 +1,6 @@
-// 3.1.161: the answering PC's phone port – 127.0.0.1 only, phone routes only: POST /t/<route>/voice (Twilio's voice
-// webhook) and the WebSocket upgrade of /t/<route>/stream/<binding>. Whatever stands in front of it (the managed edge of
-// the design, or for a pilot a tunnel) forwards these two paths unchanged; this port trusts none of its headers – the
-// signature over this PC's configured public URL decides (twilio-route.ts). No other path, no Autark RPC, no Audio Port.
-// Bounds before any work: 16 KiB form bodies, request rate per minute, 8 KiB WebSocket frames, one socket per call.
-// One more path for the status: GET /t/<route>/probe/<token> answers 204 only for the one token reach.ts expects now,
-// so a request through the public address proves that address still ends here.
+// The answering PC's phone port – 127.0.0.1 only: POST /t/<route>/voice, the WebSocket upgrade of /t/<route>/stream/<binding>,
+// and GET /t/<route>/probe/<token> (204 only for the token reach.ts expects). It trusts none of the forwarded headers – the
+// signature over the configured public URL decides (twilio-route.ts). Bounded: 16 KiB forms, rate per minute, 8 KiB frames, one socket per call.
 // Owns: that listener and its bounds. Never: a decision about a call (TwilioRoute), the voice or the note.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';

@@ -1,4 +1,4 @@
-// Calls v3 point 4 (08.12.2026): the page's side of call.look. What call-view.ts shows is told to the PC that holds the
+// The page's side of call.look. What call-view.ts shows is told to the PC that holds the
 // call (calls.share), a look it asks for (calls.look) is answered by this page only when it is the device named and still
 // shows on that call (calls.lookFrame), and the person sees who looked. The share outlives the chat view: it ends with
 // the person's Stop, with this device's talking there, with the link to the PC (whose leg – and share – is gone then), or

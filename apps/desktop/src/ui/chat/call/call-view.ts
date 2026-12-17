@@ -1,11 +1,11 @@
-// Owner 19.11.2026: what this device shows on a call – its camera or its screen – and the cut-out marked on it. One share at a
+// What this device shows on a call – its camera or its screen – and the cut-out marked on it. One share at a
 // time per device, bound to the chat whose call it belongs to; it ends with that call (hang-up, share-link.ts), with
 // the person's Stop, or when the system ends the stream (the screen picker's Stop, a camera unplugged).
 // The picture travels with the person's lines: when this chat's voice conversation sends a line, `shownWith` grabs the
 // newest picture, and when it changed since the last one that went out (call-view-model.ts) – or a cut-out was marked –
 // uploads it as a JPEG attachment of that line. The voice hears that a picture came with the line; the agent's work, which
 // reads images, looks at it. A cut-out goes out once, then the whole picture again.
-// Calls v3 (08.12.2026): an agent also sees it when it asks (call.look, in every voice): `lookFrames` takes the pictures then,
+// An agent also sees it when it asks (call.look, in every voice): `lookFrames` takes the pictures then,
 // with the same grab and the marked cut-out, which stays marked.
 // Desktop: Electron grants camera and screen only right after armMedia (main/session-guards.ts picks the primary screen).
 // Owns: the share's stream, its signals and the pictures that go out. Never: decides a call or sends a line itself.

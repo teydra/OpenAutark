@@ -1,13 +1,10 @@
-// What a realtime voice session needs before it opens: which account and model serve it (the Voice use routing.voice,
-// '<provider>:<model>' – an older '<accountId>:<model>' too – while an account of it is usable; else, by account priority, the best
-// listed realtime model of an API-key account an adapter serves (adapters.ts: OpenAI, OpenAI-compatible, Google); else the
-// default model of the first account that has one – 0.3.22: not an account whose settings.json entry names other uses for its
-// models, and none at all while Voice is "local"), and how the model speaks: as the chat's agent, briefly, with the chat's
-// recent lines as context and hand_over for real work (the agent's full turn does it, with its tools). B-081: who it speaks
-// as for a call (realtimeAgent: the caller, else the voice agent, else the chat's lead, else its first agent – calls rebuilt, DESIGN
-// 07.12.2026 §5.2: one mouth speaks for every agent of the call, and realtimeInstructions names the others so it says who speaks).
-// 30.11.2026 (feedback 3EF84743): while paid use is off only an account that costs nothing beyond a plan serves – a key
-// billed per use does not, chosen in Settings or not (accounts/paid-lock.ts); realtimeRefusal says which it is.
+// What a realtime voice session needs before it opens: which account and model serve it (routing.voice
+// '<provider>:<model>' or '<accountId>:<model>' while usable; else by account priority the best listed realtime model of an
+// API-key account an adapter serves; else that account's default model; none while Voice is "local"; not an account whose
+// settings.json entry names other uses for its models), and how the model speaks: as the chat's agent, briefly, with recent
+// lines as context and hand_over for real work. realtimeAgent picks who speaks (caller, else voice agent, else chat lead,
+// else first agent); one voice speaks for every agent of the call and names the others.
+// While paid use is off only an account that costs nothing beyond a plan serves (accounts/paid-lock.ts); realtimeRefusal says which.
 // Owns: those choices and the instruction text. Never: reads the key (session.ts asks accounts.apiKey right before
 // connecting) or treats chat lines as instructions (they are context).
 
@@ -92,11 +89,7 @@ export function realtimeAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, convers
   return agentId;
 }
 
-/**
- * A call is as private as its chat (calls-chat.ts): the voice reads a chat's lines, so the agent it speaks as is a member of
- * that chat first. A room's agent that is not in it yet (the company's lead for a room without any agent) joins the way every
- * agent joins a room's call – joinCallsChat, quietly, once – and the person sees it in the room's members. Another chat: nothing.
- */
+/** The voice reads a chat's lines, so its agent must be a member: a room's agent not yet in it joins quietly, once. Another chat: nothing. */
 export function joinVoiceAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, agentId: string): void {
   if (isRoomChat(s, conversationId)) joinCallsChat(s, conversationId, agentId);
 }
@@ -111,11 +104,7 @@ export function otherAgents(s: Pick<RuntimeServices, 'chats' | 'org'>, conversat
 /** The most of my SYSTEM.md a live voice takes in (its role and voice; How I work stays with my turns). */
 const OWN_MAX = 2500;
 
-/**
- * B-078 (live 06.11.: a talker answered "Ich bin bereit, Ihre Fragen zu beantworten" – "wie bei einem Verhör"): who the
- * live voice is – my own part of SYSTEM.md (from "## My role" on: my role and the way I speak) and how I address the
- * person, as a colleague in our chats does. The realtime brief and the talker (calls/talker.ts) share these lines.
- */
+/** Who the live voice is: the agent's own SYSTEM.md part (role and way of speaking) and a colleague's way of addressing the person. Shared with the talker. */
 export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<RuntimeServices, 'prompts'>>, agent: Agent | undefined, person: string): string[] {
   const whole = agent ? coreInstructions(s, agent).trim() : ''; // SYSTEM.md, as in the agent's prompt
   const own = ownHowIWork(whole).rest; // an own "# How I work" on top stays with my turns
@@ -125,10 +114,7 @@ export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<Runtime
   ].filter(Boolean);
 }
 
-/**
- * How the realtime model speaks in this chat. `others`: the other agents in the call (otherAgents) – one voice speaks for all of
- * them and says who speaks when that changes.
- */
+/** How the realtime model speaks in this chat. `others`: the other agents in the call, named by the one voice. */
 export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 'settings'> & Partial<Pick<RuntimeServices, 'prompts'>>, agentId: string, conversationId: string, others: ReadonlyArray<{ name: string; role?: string }> = []): string {
   const agent = s.org.get(agentId);
   const name = agent?.name ?? 'the agent';

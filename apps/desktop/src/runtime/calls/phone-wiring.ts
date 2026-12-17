@@ -1,11 +1,10 @@
-// 3.1.161: wires phone answering (runtime/calls/phone/) into the runtime – the one place that gives that folder what it
-// may have: this PC's settings.calls.phone (read on every request), the Auth Token resolved from the secrets catalog for
-// one signature check, the org's chosen agent, a WebRTC voice (the same engine choice and cost lock as calls, no socket
-// engine – it would treat a caller as the person), and the fixed note publisher: one normal line by the chosen agent in
-// its 1:1 with the person, caller words as plain data, no @mention, no task, no agent wake, deduplicated by the call key.
-// The phone port (127.0.0.1, picked once by the tool's first set) listens once a route exists – so a tunnel can be set up
-// to it before the address is known – and follows settings at once; until the provider setup is complete nothing passes
-// the signature check, and answering off still answers Twilio with the fixed unavailable sentence. createCalls calls wirePhone; stopCalls calls stopPhone.
+// Wires phone answering (runtime/calls/phone/) into the runtime – the one place that gives that folder what it may have:
+// settings.calls.phone (read on every request), the Auth Token from the secrets catalog for one signature check, the chosen
+// agent, a WebRTC voice (no socket engine – it would treat a caller as the person), and the fixed note publisher: one normal
+// line by the chosen agent in its 1:1 with the person, caller words as plain data, no @mention, no task, no wake, deduplicated by call key.
+// The phone port (127.0.0.1, picked once) listens once a route exists – so a tunnel can be set up before the address is known –
+// and follows settings at once; until provider setup is complete nothing passes the signature check, and answering off still
+// answers Twilio with the fixed unavailable sentence.
 // Owns: that composition and the status the tool shows. Never: a signature, a slot or a note rule (phone/).
 
 import { createServer } from 'node:net';

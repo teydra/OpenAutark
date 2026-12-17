@@ -1,4 +1,4 @@
-// B-085: how loud a realtime call is right now, for the call card's speaking ring (CallCard.tsx). Realtime voice
+// How loud a realtime call is right now, for the call card's speaking ring (CallCard.tsx). Realtime voice
 // (realtime-call.ts) pushes the microphone's level per captured block and queues each answer piece's level for the
 // time it actually plays (playback runs ahead of the clock). The card reads both on its own short interval and writes
 // the ring straight on its DOM – no signal, no re-render. Levels are 0..1 (pcm.ts meterLevel). Times are

@@ -1,9 +1,7 @@
-// Meetings v2 (10.12.2026): the agents' voice crosses to the other people in a call. The device that plays the live voice
-// (the shared voice and the agents' own mouths, media-leg.ts; the realtime voice, realtime-call.ts) mixes what it plays
-// into one more audio stream, whose track people-call.ts sends to the people it hears – one track for as long as the voice
-// runs, whoever speaks on it. The mix is made on the page's audio output context and is never played here (the voice plays
-// as before) and never goes into any microphone path. On the receiving side `peerVoiced` names the chats whose voice
-// arrives this way: this device's own reading voice stays quiet there, so nothing is said twice.
+// The agents' voice crosses to the other people in a call: the device that plays the live voice (media-leg.ts, realtime-call.ts)
+// mixes what it plays into one more audio stream, whose track people-call.ts sends to the people it hears. The mix is never
+// played here and never goes into a microphone path. On the receiving side `peerVoiced` names the chats whose voice arrives
+// this way, so this device's own reading voice stays quiet there.
 // Owns: this device's one outgoing voice track and the chats voiced from outside. Never: playback, a peer connection or a
 // microphone.
 

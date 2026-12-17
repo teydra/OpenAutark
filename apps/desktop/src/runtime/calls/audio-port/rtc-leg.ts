@@ -1,11 +1,8 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4; NOTES-P4.md §3 – instead of DESIGN's hidden renderer):
-// the media leg of a WebRTC engine (codex-live, gpt-live) when the call's audio comes from the Audio Port – a werift peer
-// in the runtime itself. It offers one audio line in G.711 μ-law (PCMU, 8 kHz; werift has no Opus encoder, GPT-Live
-// accepts PCMU – tested 07.12.2026) and the 'oai-events' data channel Live expects. The port's PCM16 24 kHz goes out
-// in real time, one packet per 20 ms (a piped file arrives at once; silence fills the gaps so the voice hears the end of a
-// turn); the answer's RTP comes back as PCM16 24 kHz. The packets due are counted from the clock, not from timer ticks: a
-// 20 ms interval fires late (about every 35 ms on Windows, measured 08.12.2026), which sent the audio at 57 % speed.
-// Owns: that peer, its pacing and its codec steps. Never: a credential (the engine creates the call), the port's socket.
+// The media leg of a WebRTC engine when the call's audio comes from the Audio Port – a werift peer in the runtime. One audio
+// line in PCMU 8 kHz (werift has no Opus encoder) plus the 'oai-events' data channel. PCM16 24 kHz goes out one packet per 20 ms
+// (silence fills gaps so the voice hears the end of a turn). Due packets are counted from the clock, not timer ticks: a 20 ms
+// interval fires about every 35 ms on Windows, which sent audio at 57 % speed.
+// Owns: that peer, its pacing and its codec steps. Never: a credential, the port's socket.
 
 import type { RTCPeerConnection } from 'werift';
 import { MuLaw8ToPcm24, Pcm24ToMuLaw8 } from './g711.ts';

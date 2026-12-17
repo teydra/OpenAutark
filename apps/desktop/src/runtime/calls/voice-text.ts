@@ -1,11 +1,9 @@
-// What the call voice's plain text means (KI-Runde 17.11.2026, decision 7.4): the answer is what is said, and its tags are
-// never said – `<as name="…">` at the start names who speaks in a call with several agents (no tag: nobody speaks),
-// `<main now>…</main>` and `<main next>…</main>` at the end are what goes on to the agent's own work – also written
-// `<main_now>`, closed with other words or not closed at all: what it holds goes on and is never said. `<silent/>` is the
-// form of silence (FIXES-3 E1: a small model that has to write something wrote its silence out): an answer that holds it
-// says nothing, names nobody and passes nothing on. While the model still writes, `sayableSoFar` is the part that is
-// already speech (it ends before a tag) and `sentencesDone` – the reader's own rule – the part of it whose last sentence is
-// finished: that is what goes to the reader at once.
+// What the call voice's plain text means: the answer is what is said, and its tags are never said – `<as name="…">` at the
+// start names who speaks in a call with several agents (no tag: nobody speaks), `<main now>…</main>` and `<main next>…</main>`
+// at the end go on to the agent's own work – also written `<main_now>`, closed loosely or not at all. `<silent/>` is the form
+// of silence (a small model that must write something wrote its silence out): it says nothing, names nobody, passes nothing on.
+// While the model still writes, `sayableSoFar` is the part already speech (before a tag) and `sentencesDone` the part whose
+// last sentence is finished: that goes to the reader at once.
 // Owns: the tags' meaning on one text. Never: speaks, stores or passes anything on (talker.ts), or reads the chat.
 
 const TOLD_CHARS = 600;
@@ -24,7 +22,8 @@ const MAIN_MAX = 2000;
 /** The form of silence, read tolerantly: `<silent/>`, `<silent>`, `</silent>`. */
 const SILENT = /<\s*\/?\s*silent\b[^>]*>/i;
 
-const flat = (text: string, max = Infinity) => text.replace(/\s+/g, ' ').trim().slice(0, max);
+/** A text as one short line: whitespace runs become one space, cut at `max`. */
+export const flat = (text: string, max = Infinity) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 /** Any tag, also one of mine written loosely or never closed. */
 const TAG = /<\s*\/?\s*(?:silent|main|as)\b[^<>]*>?|<\/?[a-z][^<>]*>/gi;
 

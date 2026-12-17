@@ -1,13 +1,7 @@
-// The realtime speech-to-speech engine contract (22.10. 21:07: "ein Modell, das Audio-Input, Text und
-// Output Audio kann"): one session takes the person's microphone audio and answers with audio directly,
-// detecting turns and interruptions itself, and reports both transcripts so the chat keeps a written
-// record. Two adapters (adapters.ts): openai.ts (OpenAI Realtime GA over WebSocket, also OpenAI-compatible servers) and
-// gemini-live.ts. It is optional: the chat's voice conversation (shared/voice/conversation.ts) serves every call without it.
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2): the same two adapters also run behind the call's one voice seam
-// (shared/model/call-live.ts LiveVoiceEngine, wrapped by calls/voice/socket-voice.ts), so a session can be told things while
-// it runs – every addition below is optional and an adapter that lacks it is still a valid engine:
-//   inform (a quiet fact, replacing the earlier one under its key), redirect (new standing instructions), setQuiet (answer
-//   only when addressed), partial transcripts (heardPartial) and function tools beyond hand_over (config.tools → events.toolCall).
+// The realtime speech-to-speech engine contract: one session takes microphone audio and answers with audio,
+// detecting turns and interruptions itself, and reports both transcripts. Adapters: openai.ts, gemini-live.ts.
+// Optional additions an adapter may lack: inform (quiet fact, replaced per key), redirect, setQuiet,
+// partial transcripts (heardPartial) and function tools beyond hand_over (config.tools → events.toolCall).
 // Owns: the shapes only. Never: keys, chats or devices (calls/realtime/session.ts binds those).
 
 /** A function the model may call; each adapter maps it to its provider's declaration (OpenAI: function tool; Gemini: functionDeclarations). */

@@ -1,4 +1,4 @@
-// The spoken "Stop" of a live call (DESIGN calls §5.5): reads the person's partial and final transcripts – only theirs
+// The spoken "Stop" of a live call: reads the person's partial and final transcripts – only theirs
 // (person-mic, person); never app or caller audio – and says when they stopped the work or let it go on. The default words
 // are every language's together, whatever the app's language. A false stop kills work, so a hit is:
 // - "stop" / "stopp" (also "stop it", "stop that") as the whole utterance, or as the FIRST words followed by a pause
@@ -10,7 +10,7 @@
 // - a waiting word or phrase ("warte", "wait", "halt", "cancel", "abbrechen", "hold on") only when the finished utterance
 //   holds nothing else ("Warte, wie heißt die Datei?" is a question);
 // - "stop" / "stopp" said twice within 3 s, each on its own ("Stop. Nein, stop."); a waiting word twice is no stop by
-//   itself ("Warte, wie …?" heard once as a piece and once whole – hand check 07.12.2026).
+//   itself ("Warte, wie …?" heard once as a piece and once whole).
 // A "no" or "please" before it changes nothing ("Nein, stopp"), nor a "bitte" or "jetzt" inside a phrase ("Hör bitte auf"). Words count with their boundaries: "Stoppuhr" and
 // "Stopp-Button" are other words, and a stop word inside a sentence ("Der Stopp ist kaputt", "Can you stop the build?") is
 // no hit. Resume: a resume word or phrase that is the whole utterance ("weiter", "go on").

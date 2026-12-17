@@ -1,9 +1,6 @@
-// 3.1.161 (PHONE-ANSWER-DESIGN.md "Ingress"): Twilio's request signature, checked on the answering PC with the Auth Token
-// the PC resolves itself – the edge in front never holds it. The algorithm of twilio-node's validateRequest (no SDK
-// dependency for one HMAC; held against its own test vector in test/unit/calls/phone-twilio.test.ts): HMAC-SHA1 over the
-// exact URL Twilio called plus every POST field sorted by name (name + value, repeated names each value sorted), base64;
-// the URL is tried as configured, without its port and with its default port, as the SDK does. The URL comes from this
-// PC's settings (publicUrl + path + query as received) – never from a Host or X-Forwarded header.
+// Twilio's request signature, checked with the Auth Token the PC resolves itself. Same algorithm as twilio-node's validateRequest:
+// HMAC-SHA1 over the exact URL plus every POST field sorted by name, base64; the URL is tried as configured, without its
+// port and with its default port. The URL comes from this PC's settings – never from a Host or X-Forwarded header.
 // Owns: that check. Never: reads the token (it is handed in), logs a signature, parameter or token.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
