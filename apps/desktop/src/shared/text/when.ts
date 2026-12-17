@@ -68,8 +68,8 @@ const UNITS = 'minuten|minutes|minute|mins|min|stunden|stunde|std|hours|hour|hrs
 const NEXT = 'naechste[nmrs]?|nachste[nmrs]?|kommende[nmrs]?|diese[nmrs]?|next|this|coming';
 const EVENING = 'abends?|nachmittags?|nachts?|evening|afternoon|night';
 const PART = `${EVENING}|morgens|fruh|vormittags?|mittags?|morning`;
-/** "9 am Freitag" is German "am", not a.m. */
-const GERMAN_AM = `\\s+(?:${alternation(WEEKDAYS)}|den|dem|ende|anfang|wochenende|morgen|${PART}|\\d)${E}`;
+/** "9 am Freitag" is German "am", not a.m. ("12 am Friday" is). */
+const GERMAN_AM = `\\s+(?:sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|den|dem|ende|anfang|wochenende|morgen|${PART}|\\d)${E}`;
 const MARK = `uhr${E}|o'?clock|a\\.?m${E}\\.?(?!${GERMAN_AM})|p\\.?m${E}\\.?`;
 /** After a clock: its mark, then a part of the day ("8 Uhr abends"). */
 const TAIL = `(?:\\s*(?<mk>${MARK}))?(?:\\s+(?<pt>${PART})${E})?`;
@@ -269,7 +269,7 @@ function weekdayDate(day: Atom, c: Ctx): string {
 /** A clock from a match's named groups (h or w, cm or dm, mk, pt); undefined when it is none. */
 function clockOf(m: RegExpExecArray, s: string): Partial<Atom> | undefined {
   const g: Groups = m.groups ?? {};
-  if (g.dm !== undefined && s[m.index + m[0].length] === '.' && Number(g.dm) <= 12) return undefined; // "ab 1.10." is a date
+  if (g.dm !== undefined && !g.mk && !g.pt && s[m.index + m[0].length] === '.' && Number(g.dm) <= 12) return undefined; // "ab 1.10." is a date, "9.00 Uhr." is not
   let hour = g.w !== undefined ? CLOCK_WORDS[g.w] : Number(g.h);
   const minute = Number(g.cm ?? g.dm ?? 0);
   const mark = (g.mk ?? '').replace(/[.\s]/g, '');
