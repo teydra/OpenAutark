@@ -78,6 +78,7 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
   if (ids.length) draft.dependsOn = [...ids]; else delete draft.dependsOn;
   const left = unfinished(repo, [...new Set([...ids, ...waited])]);
   if (left.length) {
+    if (isPaused(draft)) draft.waitingOn = { ...draft.waitingOn!, ids: draft.waitingOn!.ids ?? [] }; // the pause keeps it: its end brings the wait back
     if (draft.status !== 'open' && !waitsOnTasks(draft)) return;
     draft.status = 'waiting';
     draft.waitingOn = { on: 'task', ids: left.map((task) => task.id), why: afterWhy(left), since: draft.waitingOn?.since ?? now };
@@ -134,11 +135,13 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
   if (!task || isPaused(task) || !waitsOnTasks(task)) return undefined; // a pause, or a wait on something else, stays
   const quest = task.parentId ? t.repo.get(task.parentId) : undefined;
   if (quest && isFinished(quest.status)) return undefined; // its quest is closing it: that close keeps this wait, a reopen brings it back
-  const left = unfinished(t.repo, [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn!.ids ?? [])])]).filter((item) => item.id !== ended.id);
+  const rest = [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn!.ids ?? [])])].filter((item) => item !== ended.id);
+  const waits = rest.filter((item) => { const row = t.repo.get(item); return !row || !isFinished(row.status); }); // a row not synced here yet still counts
+  const left = unfinished(t.repo, rest);
   const now = t.s.clock.now();
-  if (left.length) {
-    const relabel = task.waitingOn!.why?.startsWith('After: ') ? { why: afterWhy(left) } : {}; // a written reason stays
-    t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, ids: left.map((item) => item.id), ...relabel }; }));
+  if (waits.length) {
+    const relabel = left.length && task.waitingOn!.why?.startsWith('After: ') ? { why: afterWhy(left) } : {}; // a written reason stays
+    t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, ids: waits, ...relabel }; }));
     return undefined;
   }
   const opened = t.mutate(id, (draft) => {
