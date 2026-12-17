@@ -1,5 +1,5 @@
-// One meeting-server tunnel as a Wire (identity-sync P3, 30.11.2026: one implementation for the runtime and the iPhone web
-// app, was runtime/devices/rendezvous/tunnel.ts and ui/hosted/tunnel.ts), so the usual pinned-key handshake and channel
+// One meeting-server tunnel as a Wire (identity-sync P3, 30.11.2026: was
+// runtime/devices/rendezvous/tunnel.ts), so the usual pinned-key handshake and channel
 // run through the relay unchanged. Frames to the relay are [u32 tunnel id][flags][≤ 60 KiB chunk]; a longer message is
 // split (flag MORE) and joined again here, up to the channel's 8 MiB frame. Text frames (the handshake) are sealed to the
 // other device with the tunnel's counter cipher (seal.ts) – the relay sees ciphertext only. Sealing and opening are

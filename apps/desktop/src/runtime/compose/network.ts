@@ -179,7 +179,7 @@ export function createNetwork(options: NetworkOptions): Network {
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
     },
     relay: { state: () => devices.meeting.state() }, // the meeting server
-    ui: new StaticFiles(options.staticDir), // identity-sync P8: the interface for the iPhone web app over its link (phone.ui / phone.uiPiece)
+    ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)
   };
 
   const rpc = new RpcServer({ services, extras: () => extras, log: s.log });

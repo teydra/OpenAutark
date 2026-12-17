@@ -13,7 +13,7 @@ export default function home(rel) {
     slug: '',
     rel,
     title: `${site.name} — your own AI company that works on its own`,
-    description: `${site.name} is a free app for Windows, macOS and Linux, with an Android app and an iPhone web app, that turns the ChatGPT and Claude plans you already pay for into your own AI company: a manager, specialist agents and a secretary that work proactively on your own computer.`,
+    description: `${site.name} is a free app for Windows, macOS and Linux, with an Android app and an iPhone app, that turns the ChatGPT and Claude plans you already pay for into your own AI company: a manager, specialist agents and a secretary that work proactively on your own computer.`,
     body: (root) => `
 <section class="hero" id="top">
   <div class="wrap" style="display:flex;flex-direction:column;flex:1">

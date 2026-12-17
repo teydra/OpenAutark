@@ -36,7 +36,7 @@ import java.util.function.Predicate;
 final class PcLinks<C> {
     /** Channels kept at once: idle tunnels over the one meeting-server socket, a handful of bytes each per ping. */
     static final int CAP = 8;
-    /** A channel that ends sooner than this after it opened counts as a failure (the same 5 s as the hosted page's connection.ts). */
+    /** A channel that ends sooner than this after it opened counts as a failure (the same 5 s as the desktop UI's connection.ts). */
     static final long SHORT_LIVED_MS = 5_000;
 
     private final Predicate<C> closed;

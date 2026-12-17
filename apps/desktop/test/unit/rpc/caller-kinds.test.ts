@@ -1,8 +1,7 @@
 // Today's reach of people and connectors, pinned (Einfach-Runde 2, point 22: before one handler per method serves every
 // kind of caller, what a person of the organisation, a CEO and an external agent may call must stay exactly as it was).
 // A change here is a decision about who may do what – say it in the commit, never as a side effect of a merge. identity-sync
-// P8 (30.11.2026): a person's phone reads a file in pieces (files.piece, the same files as files.read) and its interface over
-// its link (phone.ui, phone.uiPiece – the device's own UI build) – no HTTP over a phone's channel any more.
+// P8 (30.11.2026): a person's phone reads a file in pieces (files.piece, the same files as files.read) – no HTTP over a phone's channel any more.
 // Calls rebuilt P2 (07.12.2026): a person of the organisation sees a live call's state and stops or resumes it there (calls.*,
 // each also checks that the caller reads the call's chat).
 // Owns: these assertions only.
@@ -20,7 +19,7 @@ const MEMBER = [
    'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
    'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
-   'notes.meta', 'notes.save', 'people.list', 'phone.ui', 'phone.uiPiece', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',
+   'notes.meta', 'notes.save', 'people.list', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',
    'pwa.pushUnsubscribe', 'session.info', 'settings.get', 'side.input', 'side.nav', 'side.pull', 'side.pullPart',
    'spaces.list', 'system.info', 'tabs.get', 'tasks.addLine', 'tasks.create', 'tasks.finish', 'tasks.get',
    'tasks.give', 'tasks.list', 'tasks.update', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',

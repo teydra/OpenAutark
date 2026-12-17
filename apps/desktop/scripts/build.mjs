@@ -1,6 +1,6 @@
 // Builds the app into ./app with esbuild (one bundle per process).
 //   node scripts/build.mjs            all targets
-//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui, hosted)
+//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs
 // Output layout (loaded by Electron and electron-builder):
@@ -12,7 +12,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
-import { writeHosted } from './hosted-bundle.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'app');
@@ -114,9 +113,6 @@ const targets = {
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
-  // The iPhone web app's shell and service worker (src/ui/hosted) as generated files of the website (apps/website/src/app),
-  // with a source hash in their first line (scripts/hosted-bundle.mjs; test/unit/hosted/bundle-fresh.test.ts).
-  hosted: async () => { await writeHosted(root, { minify: !dev }); },
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

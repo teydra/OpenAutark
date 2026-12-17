@@ -3,7 +3,7 @@
 // Never: links to other pages or layout; names come from config.mjs, so they follow a rename.
 // Written from what macOS, Windows (signed, new certificate) and Android show for downloads; there is no Mac and no
 // Android phone here to re-check the wording on (README.md, "Beim Release").
-import { appUrl, maker, release, site } from '../config.mjs';
+import { maker, release, site } from '../config.mjs';
 
 const { files, app, macDownload } = release;
 const quarantine = `xattr -dr com.apple.quarantine "/Applications/${app.macBundle}"`;
@@ -72,11 +72,10 @@ export const installSteps = {
     <p><strong>The app you download here is the Lite version:</strong> chats, tasks, notifications, voice, calls, the microphone and the camera, without the accessibility service that phone control needs. It has the same package as the full version, so installing it over a full installation removes phone control.</p>`,
   iphone: () => `
     <ol>
-      <li><strong>Open <a href="${appUrl}/">${appUrl.replace(/^https?:\/\//, '')}/</a> in Safari</strong> on the iPhone. There is no App Store app and no Apple account is needed.</li>
-      <li><strong>Tap <em>Share</em>, then <em>Add to Home Screen</em>.</strong> Open ${site.name} from the Home Screen: the pairing and notifications live there, Safari keeps separate storage.</li>
+      <li><strong>Install the app from TestFlight</strong> on the iPhone. It is not in the App Store yet.</li>
       <li><strong>Enter a code: your My ID.</strong> On any of your devices: Settings → Devices shows your My ID with its QR code. Scanning the QR code with the Camera shows the same code to copy.</li>
-      <li><strong>Compare the 4 digits</strong> both screens show and <strong>accept on that device</strong>. From then on the iPhone shows your company’s own screens, in any network, end to end encrypted through the meeting server.</li>
-      <li><strong>Turn notifications on</strong> in Settings → Devices on the iPhone (iOS asks once).</li>
+      <li><strong>Compare the 4 digits</strong> both screens show and <strong>accept on that device</strong>. From then on the iPhone is part of your company, in any network, end to end encrypted through the meeting server.</li>
+      <li><strong>Turn notifications on</strong> when iOS asks.</li>
     </ol>
     <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks, notifications and the microphone work.</p>`,
 };

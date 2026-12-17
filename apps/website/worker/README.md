@@ -16,8 +16,7 @@ npm run deploy
 the R2 `DOWNLOADS` binding and worker-first routing for `/get/*`. Other requests,
 including `/download/checksums/`, fall through to Assets; the legacy checksums
 page forwards to the Worker. The generated `vercel.json` is for other hosting,
-not used by Cloudflare. Do not deploy `dist-app/` with this command: it is a
-separate iPhone web-app site and origin.
+not used by Cloudflare.
 
 ## Changing the public download version
 

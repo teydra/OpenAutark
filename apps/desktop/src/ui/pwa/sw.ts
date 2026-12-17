@@ -117,6 +117,6 @@ sw.addEventListener('fetch', (event) => {
   if (/\.(js|css|png|svg|woff2|webmanifest)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(request));
 });
 
-// Push, notice taps and clears (shared with the iPhone web app's worker, which always shows a notice). The badge is the
+// Push, notice taps and clears. The badge is the
 // Autark mark, white on transparent (assets/badge.png, copied by the build), so Android's status bar shows the mark.
-wireNotifications(sw as unknown as NotifyScope, { home: '/', icon: '/icon.png', badge: '/badge.png', alwaysShow: false });
+wireNotifications(sw as unknown as NotifyScope, { home: '/', icon: '/icon.png', badge: '/badge.png' });

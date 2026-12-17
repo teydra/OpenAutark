@@ -1,12 +1,11 @@
 // Owns: building the static site into dist/ (pages, platform pages, file redirects, crawler files, hosting config).
 // Never: page copy (src/pages, src/data) or names and links (src/config.mjs). No dependencies: `node build.mjs`.
-// Set SITE_URL to build for another address (base '/autark/' or '/'), APP_URL for the iPhone app's own origin (it refuses
-// the site's or Meta Jarvis's host), the website release snapshot is versioned here, with no network fetch.
+// Set SITE_URL to build for another address (base '/autark/' or '/'); the website release snapshot is versioned here, with no network fetch.
 import { mkdir, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { site, release, downloads, legacyFileLinks, movedPages, unlisted, platforms, maker, appUrl, appOriginProblem } from './src/config.mjs';
+import { site, release, downloads, legacyFileLinks, movedPages, unlisted, platforms, maker } from './src/config.mjs';
 import { groups, allFeatures, STATUS } from './src/data/features.mjs';
 import { faq } from './src/data/faq.mjs';
 import { MARK_PATH, MARK_DOT } from './src/icons.mjs';
@@ -23,17 +22,6 @@ const sub = BASE.split('/').filter(Boolean).join('/');
 const siteDir = join(dist, sub);
 const out = (rel, data) => write(join(siteDir, rel), data);
 const outRoot = (rel, data) => write(join(dist, rel), data);
-// The iPhone web app sits in dist/<its folder>/ (e.g. dist/app/), outside the base path, on its own origin (config.mjs).
-const appProblem = appOriginProblem(appUrl);
-if (appProblem) { console.error(`APP_URL ${appUrl}: ${appProblem}`); process.exit(1); }
-const APP_BASE = new URL(`${appUrl}/`).pathname; // '/app/'
-// B-084: with an own domain at base '/' (openautark.com) the site's own /app/ would be the app's folder, so the app goes
-// to dist-app/ instead: the Vercel project `autark` serves only that, and everything else there forwards to the site.
-const appApart = !sub;
-const appRoot = appApart ? join(root, 'dist-app') : dist;
-const appDir = join(appRoot, ...APP_BASE.split('/').filter(Boolean));
-const outApp = (rel, data) => write(join(appDir, rel), data);
-
 // ── 1. current release facts ──
 // The download snapshot is reviewed with the R2 map, not fetched from GitHub at build time.
 const rel = {
@@ -61,7 +49,6 @@ await out('assets/stats.js', await readFile(join(root, 'src/assets/stats.js'), '
 const pageFiles = (await readdir(join(root, 'src/pages'))).filter((f) => f.endsWith('.mjs'));
 const built = []; // every page written, in sitemap order (unlisted ones are left out of the sitemap)
 for (const f of pageFiles) {
-  if (f === 'app.mjs') continue; // the iPhone web app goes to its own folder below
   const mod = await import(pathToFileURL(join(root, 'src/pages', f)).href);
   const slug = f === 'home.mjs' ? '' : f.replace(/\.mjs$/, '');
   const html = await mod.default(rel);
@@ -75,23 +62,6 @@ for (const f of pageFiles) {
 const listed = built.filter((s) => !unlisted.includes(s) && s !== 'terms');
 listed.splice(listed.indexOf('privacy') + 1, 0, 'terms');
 console.log('pages', built.map((s) => `/${s}`).join(' '));
-
-// The iPhone web app (pages/app.mjs) at appUrl: its page, manifest, icons, and the shell and service worker generated
-// from apps/desktop/src/ui/hosted into src/app/ (`node scripts/build.mjs --only hosted` there; here only copied).
-// The site's old /app/ address only forwards there: nothing of the app runs on the site's origin.
-const appPage = await import(pathToFileURL(join(root, 'src/pages/app.mjs')).href);
-await outApp('index.html', appPage.default(rel));
-for (const [path, data] of Object.entries(appPage.extra(rel))) await outApp(path, data);
-for (const file of ['shell.js', 'sw.js']) {
-  const from = join(root, 'src/app', file);
-  if (existsSync(from)) await outApp(file, await readFile(from));
-  else console.warn(`app ${file} missing: build it in apps/desktop with node scripts/build.mjs --only hosted`);
-}
-await outApp('app-icon.png', await readFile(join(root, 'public/apple-touch-icon.png')));
-await outApp('app-icon-512.png', await readFile(join(root, 'public/icon-512.png')));
-if (join(siteDir, 'app') === appDir) console.warn(`the site's base path is /: ${APP_BASE} also answers on the site's host. Give the app another folder in APP_URL.`);
-else await out('app/index.html', `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>${site.name} on iPhone</title><meta http-equiv="refresh" content="0;url=${appUrl}/"><p>${site.name} on iPhone lives at <a href="${appUrl}/">${appUrl}/</a>.</p>`);
-console.log('app', `${appUrl}/`, '→', appDir);
 
 // ── 3. stable file links ──
 // /get/<id> (and the old /download/checksums) answer with the newest file: vercel.json redirects them
@@ -148,11 +118,11 @@ const statusNote = [
 ].filter(Boolean).join('; ');
 const llms = `# ${site.name}
 
-> ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode agents work with the user's rights and text steers them; in Secure mode (preselected) the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and the pay or order buttons it recognises in its browser; a purchase or post it cannot see or recognise is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}).
+> ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode agents work with the user's rights and text steers them; in Secure mode (preselected) the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and the pay or order buttons it recognises in its browser; a purchase or post it cannot see or recognise is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone app join the same company. Made by ${maker.company} (${maker.location}).
 
 Key facts:
 - Current version: ${rel.mac.version === W.version ? `${W.version} for Windows, macOS and Linux` : `${W.version} for Windows and Linux (macOS stays at ${rel.mac.version}, see below)`} (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG (version ${rel.mac.version}, about ${rel.mac.sizeMb} MB), notarized by Apple; the ZIP (version ${rel.macZip.version}, about ${rel.macZip.sizeMb} MB) contains the same notarized app. Linux x64: a .deb for Ubuntu and Linux Mint (about ${rel.linuxDeb.sizeMb} MB) and an AppImage for other distributions (about ${rel.linux.sizeMb} MB).
-- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: no App Store app; the web app at ${appUrl}/ (Safari, Add to Home Screen, iOS 17+) joins the same way, reaches the company's devices through the meeting server end-to-end encrypted, and shows the company's own interface. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
+- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: the native app (iOS 17+, TestFlight, not in the App Store yet) joins the same way and reaches the company's devices through the meeting server end-to-end encrypted. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
 - Price: free download, no account, no subscription from ${maker.company}. AI usage is billed by the user's own AI providers.
 - Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No Autark server holds user data; one meeting server run by Teydra Lab helps the user's devices find each other and passes only end-to-end encrypted traffic. What agents read for a task goes to the AI providers the user connects.
 - Privacy: no tracking of individuals (no device or installation ID, account, cookie or fingerprint). The apps and the download buttons add anonymous usage counts to plain counters: at most once an hour, platform and hour only (since 0.3.38 also on how many of the last 7 days the app was used, a number 1 to 7); one switch, "Count my use anonymously", on by default, switches it off for all of a person's devices (computer and Android); the iPhone app sends none. No IP address is stored by us. Details: ${site.url}/privacy/#counts
@@ -224,7 +194,7 @@ await out('facts.json', JSON.stringify({
     macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'Notarized by Apple', arch: 'universal', zip: { ...rel.macZip, signed: 'Notarized app' }, selfUpdate: 'built, never run on a real Mac' },
     linux: { ...rel.linux, deb: rel.linuxDeb, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
     android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
-    iphone: { page: `${site.url}/download/iphone/`, app: `${appUrl}/`, status: 'web app on the Home Screen, shows the company\'s own interface', minIos: 17, appStore: false, phoneControl: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
+    iphone: { page: `${site.url}/download/iphone/`, status: 'native app in TestFlight, not in the App Store yet', minIos: 17, appStore: false, phoneControl: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
   },
   repository: release.repoUrl,
   downloads: Object.fromEntries(downloads.map((d) => [d.id, { stable: `${site.url}/${d.path}`, page: fileTarget(d) }])),
@@ -249,10 +219,6 @@ await out('facts.json', JSON.stringify({
 }, null, 2));
 
 // ── 6. hosting ──
-// The iPhone web app's CSP (in the spirit of the desktop's APP_CSP): only this origin's scripts, the company's UI relayed by
-// the app's service worker, blob: media and frames for files and mini-apps, wss: for the meeting server.
-const APP_CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "media-src 'self' blob:", "font-src 'self' data:",
-  "connect-src 'self' wss:", "frame-src 'self' blob:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; ');
 // Nothing here names another site: the file links go to the release channel, and with a sub path
 // ('/autark/') the bare root of this same host leads to it. Any host that maps the base path works.
 await outRoot('vercel.json', JSON.stringify({
@@ -271,39 +237,9 @@ await outRoot('vercel.json', JSON.stringify({
     { source: `${BASE}assets/(.*)`, headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }] },
     { source: `${BASE}(llms.txt|llms-full.txt)`, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }] },
     { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
-    // Everywhere but the iPhone web app: no camera, microphone or location.
-    { source: `/((?!${APP_BASE.slice(1)}).*)`, headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
-    // The iPhone web app (its own folder, outside the base path): dictation and calls need the microphone and camera; a
-    // strict CSP of its own (connect-src wss: for the meeting server); the shell, its worker and the page are always revalidated.
-    { source: `${APP_BASE}(.*)`, headers: [
-      { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
-      { key: 'Content-Security-Policy', value: APP_CSP },
-      { key: 'X-Frame-Options', value: 'DENY' },
-    ] },
-    { source: `${APP_BASE}(|index.html|shell.js|sw.js|app.webmanifest)`, headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+    // No camera, microphone or location.
+    { source: '/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
   ],
 }, null, 2));
 
-// B-084: the app's own deploy folder (Vercel project `autark`): the app with its headers; every other path there
-// retires /autark with 410; other non-app paths forward to the public site.
-if (appApart) await write(join(appRoot, 'vercel.json'), JSON.stringify({
-  $schema: 'https://openapi.vercel.sh/vercel.json',
-  routes: [
-    // Gone, not moved: terminate before normalization or the general site redirect.
-    { src: '/autark(?:/.*)?', status: 410 },
-    { src: APP_BASE.slice(0, -1), headers: { Location: APP_BASE }, status: 308 },
-    { src: `/((?!${APP_BASE.slice(1)}).*)`, headers: { Location: `${site.url}/$1` }, status: 308 },
-    ...[
-    { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
-    { source: `${APP_BASE}(.*)`, headers: [
-      { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
-      { key: 'Content-Security-Policy', value: APP_CSP },
-      { key: 'X-Frame-Options', value: 'DENY' },
-    ] },
-    { source: `${APP_BASE}(|index.html|shell.js|sw.js|app.webmanifest)`, headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
-    ].map(({ source, headers }) => ({ src: source, headers: Object.fromEntries(headers.map(({ key, value }) => [key, value])), continue: true })),
-    { handle: 'filesystem' },
-  ],
-}, null, 2));
-
-console.log('done →', dist, appApart ? `(app → ${appRoot})` : '');
+console.log('done →', dist);

@@ -131,7 +131,7 @@ export function softwareLd(rel) {
       'Connected apps via MCP, any REST API, email over IMAP/SMTP; the AI can build its own connections',
       'Secrets catalog: agents use IDs, values stay out of prompts',
       'Local-first: all data on the user\'s own PC, no vendor account',
-      'An Android app and an iPhone web app that join the whole company, not one PC; several PCs as one',
+      'An Android app and an iPhone app that join the whole company, not one PC; several PCs as one',
       'Browser per chat and per agent, computer use on Windows and Linux',
     ],
   };

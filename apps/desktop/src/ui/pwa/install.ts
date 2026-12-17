@@ -3,8 +3,6 @@
 // (device-copy.ts), SW navigation and the socket check on every push ('wf.wake'), and Back layer by layer (back.ts).
 // identity-sync P5 (30.11.2026, owner answer 3): no pairing here any more – the `#pair=` link, the 6-digit code and the
 // tokenless exchange went with the browser pairing a device served itself; phones join in their apps with a code.
-// Inside the iPhone web app (pwa/hosted.ts): the shell's worker instead of /sw.js, and the notices of read chats and calls
-// closed while the app is in front (Apple gets no clear pushes).
 // Owns: everything the browser/phone build needs beyond the shared UI.
 // Never: runs inside the Electron window (desktop has the preload bridge), never logs or
 // displays the token; the token is kept only in localStorage 'wf.token' (read by lib/rpc.ts).
@@ -18,7 +16,6 @@ import { keepDeviceCopy } from './device-copy.ts';
 import { localPage } from './local-page.ts';
 import { watchPersonMark } from './person-access.ts';
 import { startBack } from './back.ts';
-import { hostedShell } from './hosted.ts';
 import { requestBadgeSync } from './badge.ts';
 import { inNativeApp } from './native.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
@@ -41,8 +38,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   // a small /sw.js that only removes the one a PC-served page registered before.
   if (platform === 'desktop' || inNativeApp() || !('serviceWorker' in navigator) || !isSecureContext) return null;
   try {
-    // Inside the iPhone web app the shell's own worker controls this page (ui/hosted/sw.ts): no /sw.js of the PC here.
-    registration = hostedShell() ? await navigator.serviceWorker.ready : await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type === 'wf.wake') checkAlive(); // a push arrived: the socket must be live to bring it
@@ -188,7 +184,7 @@ export async function disablePush(): Promise<PushResult> {
 }
 
 /**
- * The iPhone web app: Apple's push service gets no `{clear}` pushes (iOS revokes a subscription that receives pushes
+ * Safari on iPhone: Apple's push service gets no `{clear}` pushes (iOS revokes a subscription that receives pushes
  * without a notice – runtime/pwa/read-clear.ts), so read chats' notices close here when the loaded app comes to the
  * front or its chat list changes. Call notices close too: the app itself shows the call. Returns how many it closed.
  */

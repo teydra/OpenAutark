@@ -1,5 +1,5 @@
 // Sealing to a box key and the relay tunnel framing (the link core's seal.ts and tunnel.ts, shared/link – identity-sync
-// P3; the runtime's relay client and the iPhone web app use them): both directions open, tampering/wrong keys fail, box
+// P3; the runtime's relay client uses them): both directions open, tampering/wrong keys fail, box
 // keys need the device key's signature, large messages are split into relay-sized chunks and joined again, text frames
 // never travel in the clear, closing tells the relay once, and nothing big is held before the other end proved it holds
 // the tunnel keys.

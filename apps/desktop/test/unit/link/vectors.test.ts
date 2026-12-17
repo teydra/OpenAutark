@@ -1,6 +1,6 @@
 // The link wire's vectors (test/link-vectors/link-v1.json, identity-sync P3): the file was written from the desktop code
-// before the link core (node:crypto, commit 2a8b9dfe); the link core (shared/link, WebCrypto – the runtime's and the
-// iPhone web app's one implementation) run with the same fixed inputs gives exactly the same bytes, and opens the other
+// before the link core (node:crypto, commit 2a8b9dfe); the link core (shared/link, WebCrypto – the runtime's
+// implementation) run with the same fixed inputs gives exactly the same bytes, and opens the other
 // side's frames from the file. Android checks the same file (apps/android/test/relay/LinkVectorsTest.java), Swift its
 // embedded copy (apps/ios/Tests/CoreTests/DesktopVectors.swift).
 // Owns: these assertions. Never: a network.

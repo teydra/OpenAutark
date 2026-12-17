@@ -1,7 +1,7 @@
 // Owns: one page per platform at /download/<id>/ (Windows, macOS, Linux, Android, iPhone): a big button,
 // the facts of the file, the install steps and the way back to the other platforms.
 // Never: install wording (data/install.mjs) or file names and versions (config.mjs, release facts).
-import { site, release, platforms, appUrl } from './config.mjs';
+import { site, release, platforms } from './config.mjs';
 import { page, pageHero, esc, platformRows, countNotice } from './layout.mjs';
 import { icon } from './icons.mjs';
 import { installSteps } from './data/install.mjs';
@@ -50,9 +50,9 @@ const facts = {
   iphone: {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
-    lead: `No App Store, no Apple account: ${site.name} for iPhone is a web app you add to the Home Screen. It joins your company with your My ID or the Company ID, in any network, end to end encrypted, and shows your company’s own screens, with notifications and the microphone.`,
-    needs: ['An iPhone or iPad with iOS 17 or newer, and Safari.', `${site.name} running on at least one of your computers. The phone finds the company’s devices by its code through the meeting server, in any network.`],
-    update: 'Nothing to update on the iPhone: the screens come from your company’s devices, so the app always shows the version they run.',
+    lead: `The ${site.name} iPhone app comes through TestFlight, not the App Store yet. It joins your company with your My ID or the Company ID, in any network, end to end encrypted, with notifications and the microphone.`,
+    needs: ['An iPhone with iOS 17 or newer and TestFlight.', `${site.name} running on at least one of your computers. The phone finds the company’s devices by its code through the meeting server, in any network.`],
+    update: 'Updates come through TestFlight.',
     note: `Agents cannot use other iPhone apps for you: iOS offers no way for any third-party app to do that. Chats, tasks, notifications and the microphone work. The app is new: tell us what breaks on your iPhone.`,
   },
 };
@@ -69,7 +69,7 @@ const linuxButtons = (rel) => `<a class="btn btn--ink btn--lg plat-hero__btn" hr
 
 function bigButton(p, rel) {
   if (p.id === 'linux') return linuxButtons(rel);
-  if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
+  if (!p.file) return `<a class="btn btn--ink btn--lg" href="#steps">${icon('arrowDown')}<span>How to join</span></a>`;
   const v = rel[p.id];
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
   return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;
@@ -109,7 +109,7 @@ function platformPage(p, rel) {
   const v = p.id === 'linux' ? rel.linuxDeb : rel[p.id]; // Linux: the facts of the first button
   const description = p.file
     ? `${f.title}${v ? ` ${v.version}` : ''}: ${p.detail}${v?.sizeMb && p.id !== 'linux' ? `, about ${v.sizeMb} MB` : ''}. Free, no account. The install steps you will see, what you need, and how to check the file.`
-    : `${site.name} on iPhone without the App Store: a web app on the Home Screen that joins your company with your My ID or the Company ID and shows your company’s own screens. What works, how to add it, and what iOS does not allow.`;
+    : `${site.name} on iPhone: the app comes through TestFlight and joins your company with your My ID or the Company ID. What works, how to join, and what iOS does not allow.`;
   const ld = [{
     '@type': 'HowTo', name: p.file ? `How to install ${site.name} on ${p.os}` : `How to use ${site.name} on an iPhone`, totalTime: 'PT5M',
     step: stepTexts(steps.split('</ol>')[0]).map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),

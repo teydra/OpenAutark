@@ -1,5 +1,5 @@
 // identity-sync P5: the company wire's vectors (test/link-vectors/company-v1.json) are what the shared code gives today –
-// the runtime and the iPhone web app run shared/company; the meeting server's own copy of the codes and the certificate
+// the runtime runs shared/company; the meeting server's own copy of the codes and the certificate
 // check (services/remote-relay/src/company.ts) and the runtime's synchronous Company ID (remote/id.ts) agree with it;
 // the certificate, row and removal checks take the vectors and refuse a changed byte; the sealed grant opens.
 

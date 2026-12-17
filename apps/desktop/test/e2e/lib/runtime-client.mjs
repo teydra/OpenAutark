@@ -49,7 +49,7 @@ export async function startRuntime(options = {}) {
 
 /**
  * identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
- * (the Company ID or a My ID) and talks over its link (hosted-iphone.test.mjs drives that whole way). A phone-width page
+ * (the Company ID or a My ID) and talks over its link (apps/ios/Tools/link-pc.mjs drives that way). A phone-width page
  * of the runtime's own UI opens on loopback with the token runtime-cli printed instead (`#token=`, ui/lib/rpc-token.ts –
  * its person token, new for every process: owner scope on loopback): the same interface a phone app shows, with the
  * owner's scope (B-084: the owner's phone has full access). localhost is a secure context, as over adb reverse; the page

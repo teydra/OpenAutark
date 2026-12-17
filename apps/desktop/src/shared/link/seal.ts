@@ -1,5 +1,5 @@
-// End-to-end sealing for what passes the meeting server (identity-sync P3, 30.11.2026: one implementation for the runtime,
-// its wake helper and the iPhone web app, was runtime/devices/rendezvous/seal.ts and ui/hosted/crypto.ts). Every device
+// End-to-end sealing for what passes the meeting server (identity-sync P3, 30.11.2026: one implementation for the runtime
+// and its wake helper, was runtime/devices/rendezvous/seal.ts). Every device
 // publishes a per-session X25519 "box" key there, signed with its Ed25519 device key. A sender derives two AES-256-GCM
 // keys from a fresh ephemeral key `e` and the receiver's box (HKDF-SHA256, salt = e ‖ box, info = PAIR_INFO or
 // TUNNEL_INFO): one per direction, the nonces are message counters. Used for pairing messages to a device known only by

@@ -2,10 +2,9 @@
 // carries the company's Company ID or a person's My ID, as /pair/#<code>). It shows the code and the way in.
 // On Android it also offers "Open in Autark" (an intent:// link to the app, falling back to the Android page),
 // because without App Links (/.well-known/assetlinks.json at the host root) the scan lands here. On an iPhone the Camera
-// opens this page in Safari, whose storage is not the Home Screen app's: it says to type the code in the installed app
-// (Copy), and links to the app (config.mjs appUrl, its own origin) when it is not added yet.
-// Never: pairing itself; that happens in the Android app or the iPhone web app (appUrl).
-import { site, appUrl } from '../config.mjs';
+// opens this page in Safari: it says to type the code in the Autark app (Copy).
+// Never: pairing itself; that happens in the Android app or the iPhone app.
+import { site } from '../config.mjs';
 import { page, pageHero, platformRows, abs } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 
@@ -34,9 +33,9 @@ ${pageHero({
         <a class="btn btn--ink btn--sm" data-pair-open data-package="${ANDROID_PACKAGE}" data-fallback="${abs('download/android')}" hidden>${icon('android')}<span>Open in ${site.name}</span></a>
         <button class="btn btn--ghost btn--sm" type="button" data-pair-copy hidden>${icon('check')}<span>Copy</span></button>
       </div>
-      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open ${site.name} from your Home Screen, tap <em>Join</em> and enter this code (Safari keeps its own storage, so the pairing belongs in the Home Screen app). Not added yet? <a href="${appUrl}/">Open the iPhone app</a> and follow the steps there.</p>
+      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open the ${site.name} app, tap <em>Join</em> and enter this code.</p>
     </div>
-    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: add <a href="${appUrl}/">the web app</a> to the Home Screen.</p>
+    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: the app comes through TestFlight.</p>
     ${platformRows(root)}
   </div>
 </section>`,

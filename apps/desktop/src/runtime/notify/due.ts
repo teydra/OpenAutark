@@ -1,7 +1,7 @@
 // The "due" notice (17.11.2026, the owner: three stacked "Due: …" cards that stay far too long; Einfach-Runde 2 point 17,
 // 30.11.2026): the to-dos of one person that fall due are ONE notice, built here once – "Due: Call the tax office" for one,
 // "3 to-dos due" with their titles for several – under the tag "due" and with closeAfterMs. Every receiver (the window's
-// toasts, the phone web app's worker, the Android app, the iPhone app) only replaces the notice open under that tag and
+// toasts, the PWA's worker, the Android app, the iPhone app) only replaces the notice open under that tag and
 // closes it after closeAfterMs; none of them reads the title any more. To-dos that fall due while the notice is still
 // open (within DUE_SHOW_MS) join it: each title once, the newest five, oldest first.
 // Owns: the due notice's text, tag, route and how long it stays. Never: decides what fell due (tasks/due.ts does)

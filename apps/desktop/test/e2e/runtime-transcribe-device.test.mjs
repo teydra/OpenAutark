@@ -11,7 +11,7 @@
 // (meta.via 'voice'); an invalid language hint is refused before anything reaches the server; a take without words comes back
 // as empty text, not an error (SM9: the page adds nothing and attaches nothing).
 // identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
-// and talks over its link (hosted-iphone.test.mjs); the phone page's own socket here is the profile's token on loopback
+// and talks over its link; the phone page's own socket here is the profile's token on loopback
 // (lib/runtime-client.mjs phoneClient – one tier: the owner's phone has the owner's scope).
 // Owns: this flow. Never: prints a token; no real account or key.
 // Run: npm run build && node --test test/e2e/runtime-transcribe-device.test.mjs

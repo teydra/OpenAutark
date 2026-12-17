@@ -1,5 +1,4 @@
-// Running the handshake over a Wire (identity-sync P3, 30.11.2026: one implementation for the runtime and the iPhone web
-// app): dial() is the side that opens the link and checks the other device's key (`expect`: a pinned fingerprint, the
+// Running the handshake over a Wire (identity-sync P3, 30.11.2026: one implementation for the runtime): dial() is the side that opens the link and checks the other device's key (`expect`: a pinned fingerprint, the
 // paired PC's key); answer() is the side that is dialed and maps the other device's key to a known device (`trust`).
 // Text frames carry the handshake (≤ 4 KiB each); binary frames the other side sends right behind its auth – common
 // through a relay – wait for the channel instead of being lost. The caller gives the time limit as an AbortSignal (shared

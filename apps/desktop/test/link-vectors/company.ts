@@ -2,7 +2,7 @@
 // and Personal IDs of a company key, a device certificate (its signed text and Ed25519 signature – deterministic), a list
 // row signed by a device, a signed removal, the sealed grant of a pairing (AES-256-GCM under HKDF of a fixed session key
 // and transcript) and the transcript role texts. `node test/link-vectors/company.ts` writes company-v1.json, read by
-// test/unit/company/vectors.test.ts (the runtime and the iPhone web app share shared/company) and
+// test/unit/company/vectors.test.ts (the runtime runs shared/company) and
 // apps/android/test/relay/CompanyVectorsTest.java (Android's port).
 // Owns: the vector inputs and how they are run. Never: changes the code it runs.
 

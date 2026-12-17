@@ -68,7 +68,7 @@ export function nativeValue(key: string): unknown {
   return port === null ? undefined : last.get('status')?.[key];
 }
 
-/** Sends one message to the app; false when there is no port (a browser, the iPhone web app, before the app's hello). */
+/** Sends one message to the app; false when there is no port (a browser, before the app's hello). */
 export function sendNative(msg: { t: string } & Record<string, unknown>): boolean {
   if (!port) return false;
   try { port.postMessage(JSON.stringify(msg)); return true; } catch { return false; }

@@ -127,7 +127,7 @@ test('the Android app hears the same clear over its link: a chat read to its end
   off();
 });
 
-test('an iPhone web app (Apple\'s push service) gets no clear: iOS revokes a subscription that receives pushes without a notice', async () => {
+test('Apple\'s push service (Safari) gets no clear: iOS revokes a subscription that receives pushes without a notice', async () => {
   const { h, phones, pushes, chat, pushed, off } = rig();
   const iphone = browser(3, 'https://web.push.apple.com/QGk3Zx');
   phones.set(iphone.endpoint, iphone);

@@ -1,7 +1,7 @@
 // B-084 reconnect on the phone (src/ui/lib/rpc.ts): a socket that does not open within 5 s (OPEN_LIMIT_MS) is given up (a
 // dead tunnel would keep it 'connecting' for minutes and block every resume check); a page coming back replaces a connect
 // attempt older than that even when a sleeping phone froze its timer; refresh() (pull-down) connects at once when not open and,
-// on an open socket, reloads everything (rpc.open) once the probe answers; window.autarkResume and the Android app's
+// on an open socket, reloads everything (rpc.open) once the probe answers; the Android app's
 // native `resume` message run the same check. The Android app's replacement channel can already be up before RPC asks
 // for it; the replayed state must open the socket and send the queued call. The older rules: rpc-alive.test.ts.
 // Owns: these assertions with fake sockets and a fake app port. Never: a real browser, phone or runtime.
@@ -156,10 +156,9 @@ test('refresh after a resume while closed: one reopen, not two', async (t) => {
   assert.equal(rpc.status.value, 'open');
 });
 
-test('window.autarkResume and the app\'s native resume run the liveness check', async (t) => {
-  const { mod, win, opened } = await page(t);
+test('the app\'s native resume runs the liveness check', async (t) => {
+  const { mod, opened } = await page(t);
   const socket = await opened();
-  assert.equal(win.autarkResume, mod.checkAlive);
   const port = { onmessage: null as ((event: { data: string }) => void) | null, postMessage: () => undefined, close: () => undefined };
   adoptPort(port as unknown as MessagePort);
   port.onmessage!({ data: JSON.stringify({ t: 'resume' }) });

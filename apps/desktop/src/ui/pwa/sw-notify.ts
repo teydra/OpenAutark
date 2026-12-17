@@ -1,12 +1,8 @@
-// Web Push in a service worker, shared by the PC-served PWA (ui/pwa/sw.ts) and the iPhone web app's worker
-// (ui/hosted/sw.ts): a push shows its notice (tag, url, id, silent), tells the open app windows to load what changed
+// Web Push in the PC-served PWA's service worker (ui/pwa/sw.ts): a push shows its notice (tag, url, id, silent), tells the open app windows to load what changed
 // ('wf.wake'), and a tap focuses an open window and routes it in-app ('wf.navigate') or opens one at `home` + the route.
-// The PC worker ({home:'/', alwaysShow:false}) shows a notice already open under its tag with the same id (the same
-// notification pushed by another of the owner's PCs) not again, and a `{clear: tag}` push (runtime/pwa/read-clear.ts)
-// closes that tag's notices and shows nothing. iOS revokes a subscription that gets pushes without a notice, so the
-// hosted worker ({alwaysShow:true}) always shows one: a duplicate replaces the open notice quietly. A clear puts the
-// pushed notice back quietly only when this worker's own subscription is Apple's (the PC sends Apple no clear at all);
-// B-087: the hosted app in Chrome or Edge (FCM, WNS) gets clears, and there a clear only closes, as on the PC.
+// A notice already open under its tag with the same id (the same
+// notification pushed by another of the owner's PCs) is not shown again, and a `{clear: tag}` push
+// (runtime/pwa/read-clear.ts) closes that tag's notices and shows nothing.
 // B-081: an agent's call (`ring: true`, runtime/calls/ring.ts) stays until it is touched and vibrates like a call; the
 // clear at the ring's end closes it. 16.11.2026: a notice carries the worker's `badge` (the Autark mark, white on
 // transparent – Android's status bar shows only its shape), else its icon. A push with `closeAfterMs` closes by itself
@@ -38,14 +34,12 @@ export interface NotifyScope {
 }
 
 export interface NotifyOptions {
-  /** Where the app lives ('/' on the PC, the hosted scope on the iPhone); a tap opens it plus the notice's route. */
+  /** Where the app lives ('/' on the PC); a tap opens it plus the notice's route. */
   home: string;
   /** The notice icon. */
   icon: string;
   /** The status-bar badge (Android: a white mark on transparent, the PC's /badge.png); the icon when absent. */
   badge?: string;
-  /** Every push shows a notice (iOS): duplicates replace quietly; a clear shows its notice quietly on Apple's push service. */
-  alwaysShow: boolean;
 }
 
 /** `clear`: the chat or to-do with this tag was read on some device (runtime/pwa/read-clear.ts); `ring`: an agent calls (B-081);
@@ -79,20 +73,11 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
       return [...(Array.isArray(data?.ids) ? data.ids.filter((id): id is string => typeof id === 'string') : []), ...(typeof data?.id === 'string' ? [data.id] : [])];
     }));
     const duplicate = Boolean(payload.id && ids.has(payload.id));
-    if (duplicate && !options.alwaysShow) return; // once within this origin, not across PCs
-    // iOS still needs a visible notice for a duplicate push; keep the newest preview when an older event arrives late.
-    const latest = open.at(-1);
-    if (duplicate && latest) {
-      const data = latest.data as { id?: unknown; url?: unknown } | undefined;
-      payload = {
-        ...payload, title: latest.title ?? payload.title, body: latest.body ?? payload.body,
-        ...(typeof data?.id === 'string' ? { id: data.id } : {}), ...(typeof data?.url === 'string' ? { url: data.url } : {}),
-      };
-    }
+    if (duplicate) return; // once within this origin, not across PCs
     // Tasks and calls remain one outstanding item. Chat notices retain the number of bundled messages.
-    const count = quiet ? 0 : tag?.startsWith('chat:') && !payload.ring ? noticeCount(open) + (duplicate ? 0 : 1) : 1;
+    const count = quiet ? 0 : tag?.startsWith('chat:') && !payload.ring ? noticeCount(open) + 1 : 1;
     if (payload.id) ids.add(payload.id);
-    const silent = quiet || duplicate || payload.silent === true; // F-52: a person's "Sound" off (pwa/push.ts sendToPerson)
+    const silent = quiet || payload.silent === true; // F-52: a person's "Sound" off (pwa/push.ts sendToPerson)
     for (const old of open) old.close();
     const ring = payload.ring === true && !silent;
     const shown: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
@@ -100,7 +85,7 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
       icon: options.icon,
       badge: options.badge ?? options.icon,
       tag,
-      renotify: Boolean(tag) && !quiet && !duplicate,
+      renotify: Boolean(tag) && !quiet,
       silent,
       data: {
         url: payload.url ?? '/', ...(payload.id ? { id: payload.id } : {}), ...(count !== 1 ? { count } : {}), ...(stamp ? { stamp } : {}),
@@ -109,12 +94,6 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
       ...(ring ? { requireInteraction: true, ...(payload.vibrate === false ? {} : { vibrate: RING_VIBRATE }) } : {}), // vibrate:false = the agent chose a ring without vibration (chat.call)
     };
     await sw.registration.showNotification(payload.title ?? 'Autark', shown);
-  }
-
-  /** B-087: this worker's own subscription is Apple's (as runtime/pwa/read-clear.ts isApplePush; the UI imports no runtime). */
-  async function onApple(): Promise<boolean> {
-    const endpoint = (await sw.registration.pushManager?.getSubscription().catch(() => null))?.endpoint ?? '';
-    try { return /(^|\.)push\.apple\.com$/i.test(new URL(endpoint).hostname); } catch { return false; }
   }
 
   /** Every push tells the open app windows that something changed (ui/pwa/install.ts loads it at once). */
@@ -128,7 +107,6 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
     if (typeof payload.clear === 'string' && payload.clear) {
       const shown = enqueue(async () => {
         await clearPush(payload.clear!);
-        if (options.alwaysShow && (await onApple())) await showPush({ ...payload, tag: payload.tag || payload.clear }, true);
         await badge();
       });
       event.waitUntil(Promise.all([shown, wake()]));
@@ -152,7 +130,7 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
   sw.addEventListener('notificationclick', (event) => {
     const url = String((event.notification.data as { url?: string } | undefined)?.url ?? '/');
     const home = new URL(options.home, sw.location.origin);
-    // The notice carries a PC route ('/#/chat/<id>'): its hash under this app's home (the hosted app never opens the origin root).
+    // The notice carries a PC route ('/#/chat/<id>'): its hash under this app's home .
     const hash = new URL(url, home).hash;
     const target = hash ? new URL(hash, home).href : options.home === '/' ? new URL(url, home).href : home.href;
     event.waitUntil((async () => {
