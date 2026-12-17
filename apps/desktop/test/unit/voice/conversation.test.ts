@@ -21,7 +21,7 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: boolean; runtimeCall?: string; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
+function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls?: boolean; joined?: boolean; runtimeCall?: string; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
   const listeners = new Map<string, Array<(message: Message) => void>>();
   const sent: Array<{ conversationId: string; body: string; live?: boolean; cut?: boolean; call?: string; attachments?: string[] }> = [];
   const transcribed: Array<Record<string, unknown>> = [];
@@ -42,7 +42,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
     call: (async (method: string, params: Record<string, unknown>) => {
       if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main' };
       if (method === 'agents.activity') return [...working].map((chat, index) => ({ agentId: 'ag_tom', runId: `run_${index}`, note: '', startedAt: 0, chats: [chat] }));
-      if (method === 'voice.transcribe') { transcribed.push(params); if (transcribeError) throw transcribeError; return { text: heard.shift() ?? '' }; }
+      if (method === 'voice.transcribe') { transcribed.push(params); await options.gate; if (transcribeError) throw transcribeError; return { text: heard.shift() ?? '' }; }
       if (method === 'calls.start') {
         starts.push(params);
         if (options.noCalls) throw new Error('forbidden');
@@ -744,4 +744,37 @@ test('a failed answer does not end the call: it stays open and the next line goe
   assert.deepEqual(t.sent.map((line) => [line.body, line.call]), [['Hallo', 'call_ch_a'], ['Noch einmal bitte', 'call_ch_a']], 'the next line is a line of the same call');
   t.voice.stop('ch_a');
   assert.deepEqual(t.ended, ['call_ch_a'], 'only the person ends it');
+});
+
+// R73-1: a take belongs to the call that listened when it was said – focus moves, calls end, the words stay in their chat.
+test('R73-1: a take goes to the chat it was said in – not to the focused one, and never to another when its call ended', async () => {
+  const gate = Promise.withResolvers<void>();
+  const queued = setup(['one', 'two'], { gate: gate.promise });
+  await queued.voice.start('ch_a');
+  const direct = await queued.voice.start('ch_b');
+  const first = queued.voice.utterance(direct.id, 'f1');
+  await queued.voice.utterance(direct.id, 'f2'); // waits behind the first
+  await queued.voice.start('ch_a'); // focus moves, ch_b stays open
+  gate.resolve();
+  await first;
+  await tick();
+  assert.deepEqual(queued.sent.map((line) => `${line.conversationId}:${line.body}`), ['ch_b:one', 'ch_b:two'], 'both lines stay in the chat they were said in, in order');
+  queued.voice.stopAll();
+
+  for (const failing of [false, true]) {
+    const open = Promise.withResolvers<void>();
+    const t = setup(['one'], { gate: open.promise });
+    await t.voice.start('ch_a');
+    const view = await t.voice.start('ch_b');
+    if (failing) t.failTranscription(new Error('offline'));
+    const take = t.voice.utterance(view.id, 'f1');
+    t.voice.stop('ch_b'); // the call it was said in ends; ch_a goes on
+    await t.voice.start('ch_b'); // the same chat again is a new call – the old take is not its own
+    open.resolve();
+    await take;
+    await tick();
+    assert.deepEqual(t.sent, [], failing ? 'its recording goes nowhere' : 'its words go nowhere');
+    assert.equal(t.voice.active, true, 'the other calls go on');
+    t.voice.stopAll();
+  }
 });
