@@ -213,12 +213,13 @@ export class BrowserService {
     if (input.close) {
       const page = this.pool.page(session, input.close);
       await page.close().catch(() => undefined);
+      if (!page.isClosed()) throw new WorkforceError('conflict', `Tab ${input.close} did not close and stays your working tab. Try again.`);
       if (session.active === page) session.active = undefined;
     }
     if (input.activate) {
       const page = this.pool.page(session, input.activate);
+      try { await page.bringToFront(); } catch { throw new WorkforceError('conflict', `Could not switch to tab ${input.activate}; your working tab is unchanged. Try again.`); }
       session.active = page;
-      await page.bringToFront().catch(() => undefined);
     }
     if (input.close || input.activate) this.pool.changed(agentId);
     const pages = openPages(session);
