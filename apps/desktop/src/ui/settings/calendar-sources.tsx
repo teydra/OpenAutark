@@ -1,30 +1,32 @@
-// Settings › Calendar › Calendars: every connected calendar with what it is, its sync state (syncing, last sync, the
-// runtime's error sentence, an expired Google or Microsoft sign-in with "Connect again"), Show on the Tasks page and Remove;
-// Sync now; "Add calendar by link (ICS)"; "Add CalDAV account" (address, app password, optional server); "Connect Google
-// Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – one click with Autark's built-in apps (disabled with one honest line only in a build without them) – and, behind a collapsed "Advanced", "Use
-// your own Google app" (a row whose Set up opens its form in place: the client ID into settings.calendar, the client secret into the
-// vault; settings keep its id only) and "Use your own Microsoft app" (the client ID alone: a public client). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
-// Every control is gated with can(): 16.11.2026 the owner's phone has them all (the runtime lets its secure session do
-// them); Google's consent returns to the PC's own address, so from the phone it opens in the PC's pane, which the phone's
-// sheet shows (side.open, workspace/phone-tabs.ts).
-// Owns: these rows and the two app forms; Remove asks in its row. Never: keeps a calendar link, a password or a secret beyond the field (or the open
-// form) it is typed into, or words statuses itself (calendar-model.ts).
+// Settings › Calendar: the person's working hours (settings.day – "Later › Tomorrow" starts at work start, free gaps and the
+// team's availability read them) and every connected calendar with its sync state (calendar-model.ts words it), Show on the
+// Tasks page, Remove (asked in its row), Sync now; "Add calendar by link (ICS)", "Add CalDAV account", one-click "Connect
+// Google Calendar" / "Connect Outlook / Microsoft 365 (Teams)" with Autark's built-in apps and, behind "Advanced", the
+// person's own Google app (client ID in settings.calendar, its secret in the vault) or Microsoft app (a public client: the ID
+// alone). Reloaded by 'calendar.sources' and settings events and on reconnect. Every control is gated with can(); Google's
+// consent returns to the PC's own address, so from the phone it opens in the PC's pane (workspace/phone-tabs.ts).
+// Never: keeps a calendar link, a password or a secret beyond the field it is typed into.
 
+import { Fragment, type JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { CalendarSource } from '../../shared/model/calendar.ts';
+import { daySettingsOf } from '../../shared/model/day-settings.ts';
+import { isPersonSession } from '../lib/people.ts';
 import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can, canEditOwnerSettings } from '../lib/session.ts';
+import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
-import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, READ_ONLY_HINT, removeNote, showReadOnlyTag, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
-import { act, CLEAR, FormFoot, Group, InlineForm, Note, Row, Toggle, useAsync, useBusy, useInline, useLive, useSubmit } from './controls.tsx';
+import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, hoursProblem, linkValid, microsoftHint, microsoftIdValid, READ_ONLY_HINT, removeNote, showReadOnlyTag, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
+import { act, CLEAR, FormFoot, Group, InlineForm, Note, Row, TextField, Toggle, useAsync, useBusy, useInline, useLive, useSubmit } from './controls.tsx';
 import { calendarSourceList } from '../tasks/calendar-sources.ts';
 import { settingsSearch } from './SettingsNav.tsx';
 
-const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
+type Values = Record<string, string>;
+type Input = JSX.InputHTMLAttributes<HTMLInputElement> & { key: string };
+const valueOf = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** "Advanced" (the person's own Google / Microsoft app) opened by hand this session – outside the component, like Settings › Models. */
 const advancedOpen = signal(false);
@@ -44,6 +46,30 @@ async function startConnect(kind: Account, setLink: (url: string) => void): Prom
   if (!result?.authUrl) return;
   setLink(result.authUrl);
   if (opensInPcPane()) void openInPcPane(result.authUrl);
+}
+
+/** Working hours; a phone changes them only as the owner's securely paired settings device. */
+function DayGroup() {
+  const value = settings.value;
+  if (!value) return null;
+  const day = daySettingsOf(value);
+  const locked = !canEditOwnerSettings();
+  const saveHours = (workStart: string, workEnd: string) => act(async () => {
+    const problem = hoursProblem(workStart, workEnd);
+    if (problem) throw new Error(problem);
+    await updateSettings({ day: { workStart, workEnd } });
+  }, 'Could not save');
+  return (
+    <Group title="Tasks" hint={locked ? settingsLockNote() : undefined}>
+      <Row label="Working hours">
+        <div class="set-inline">
+          <TextField type="time" label="Work starts" value={day.workStart} disabled={locked} onCommit={(start) => void saveHours(start, day.workEnd)} />
+          <span class="set-suffix">to</span>
+          <TextField type="time" label="Work ends" value={day.workEnd} disabled={locked} onCommit={(end) => void saveHours(day.workStart, end)} />
+        </div>
+      </Row>
+    </Group>
+  );
 }
 
 function SourceRow(props: { source: CalendarSource; onChanged: () => void; onConnect: (kind: Account) => void }) {
@@ -71,124 +97,124 @@ function SourceRow(props: { source: CalendarSource; onChanged: () => void; onCon
   );
 }
 
-function AddLink(props: { onAdded: () => void }) {
-  const [url, setUrl] = useState('');
-  const [label, setLabel] = useState('');
+/** A row that adds a calendar from its fields in one line; a failed add keeps the fields (`secret` is emptied either way). */
+function AddRow(props: { label: string; hint: string; fields: Input[]; ready: (values: Values) => boolean; send: (values: Values) => Promise<unknown>; secret?: string; onAdded: () => void }) {
+  const [values, setValues] = useState<Values>({});
   const { busy, error, submit } = useSubmit();
-  const ready = linkValid(url) && !busy;
+  const ready = props.ready(values) && !busy;
   const add = () => ready && void submit(async () => {
-    await rpc.call('calendar.addIcs', { url: url.trim(), ...(label.trim() ? { label: label.trim() } : {}) });
-    setUrl(''); setLabel(''); props.onAdded();
+    try { await props.send(values); setValues({}); props.onAdded(); }
+    finally { if (props.secret) setValues((now) => ({ ...now, [props.secret!]: '' })); } // the password never stays in the field
   });
-  const enter = (event: KeyboardEvent) => { if (event.key === 'Enter') add(); };
   return (
-    <Row label="Add calendar by link (ICS)" stack
-      hint={error ? <span class="calendar-settings-problem">{error}</span> : 'Read only. In Google Calendar: Settings › your calendar › Secret address in iCal format.'}>
+    <Row label={props.label} stack hint={error ? <span class="calendar-settings-problem">{error}</span> : props.hint}>
       <div class="set-inline wrap calendar-settings-form">
-        <input class="set-input wide" type="url" inputMode="url" aria-label="Calendar link" placeholder="https://… or webcal://…" autoComplete="off" spellcheck={false}
-          value={url} disabled={busy} onInput={(event) => setUrl((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
-        <input class="set-input" type="text" aria-label="Calendar name" placeholder="Name (optional)" maxLength={80}
-          value={label} disabled={busy} onInput={(event) => setLabel((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
+        {props.fields.map(({ key, ...field }) => (
+          <input key={key} class="set-input" type="text" autoComplete="off" spellcheck={false} {...field} value={values[key] ?? ''} disabled={busy}
+            onInput={(event) => setValues((now) => ({ ...now, [key]: valueOf(event) }))} onKeyDown={(event) => { if (event.key === 'Enter') add(); }} />
+        ))}
         <button type="button" class="button small" disabled={!ready} onClick={add}>{busy ? 'Adding…' : 'Add'}</button>
       </div>
     </Row>
   );
 }
 
-/** "Use your own Google app": the group's last row opens its form in place with the client ID (settings) and its secret (vault). */
+const AddLink = (props: { onAdded: () => void }) => (
+  <AddRow label="Add calendar by link (ICS)" hint="Read only. In Google Calendar: Settings › your calendar › Secret address in iCal format." onAdded={props.onAdded}
+    fields={[
+      { key: 'url', class: 'set-input wide', type: 'url', inputMode: 'url', 'aria-label': 'Calendar link', placeholder: 'https://… or webcal://…' },
+      { key: 'label', 'aria-label': 'Calendar name', placeholder: 'Name (optional)', maxLength: 80 },
+    ]}
+    ready={(v) => linkValid(v.url ?? '')}
+    send={(v) => rpc.call('calendar.addIcs', { url: (v.url ?? '').trim(), ...(v.label?.trim() ? { label: v.label.trim() } : {}) })} />
+);
+
+export const AddCaldav = (props: { onAdded: () => void }) => (
+  <AddRow label="Add CalDAV account (iCloud, Fastmail, Nextcloud …)" secret="password" onAdded={props.onAdded}
+    hint="iCloud: appleid.apple.com › Sign-In and Security › App-Specific Passwords. Nextcloud: give the server address."
+    fields={[
+      { key: 'address', class: 'set-input wide', inputMode: 'email', 'aria-label': 'CalDAV address', placeholder: 'you@icloud.com' },
+      { key: 'password', type: 'password', 'aria-label': 'App password', placeholder: 'App password', autoComplete: 'new-password', spellcheck: undefined },
+      { key: 'server', class: 'set-input small', type: 'url', inputMode: 'url', 'aria-label': 'Server (optional)', placeholder: 'Server (optional)' },
+    ]}
+    ready={(v) => caldavValid(v.address ?? '', v.password ?? '', v.server ?? '')}
+    send={(v) => rpc.call('calendar.addCaldav', { address: (v.address ?? '').trim(), password: v.password ?? '', ...(v.server?.trim() ? { server: v.server.trim() } : {}) })} />
+);
+
+/** The person's own app: a row whose Set up opens its form in place; `check` says why Save is off (`warn`: in the error tone). */
+function OwnApp(props: {
+  title: string; hint: string; inUse: boolean; text: string; fields: Array<Input & { label: string }>; initial: () => Values;
+  check: (values: Values) => { disabled: boolean; note?: string; warn?: boolean }; save: (values: Values) => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Values>(props.initial);
+  const form = useSubmit();
+  const check = props.check(values);
+  const start = () => { setValues(props.initial()); form.clear(); setOpen(true); };
+  const save = () => void form.submit(async () => { await props.save(values); setOpen(false); });
+  return (
+    <>
+      <Row label={props.title} hint={props.inUse ? 'In use for new connections' : props.hint}>
+        {!open && <button type="button" class="button secondary small" onClick={start}>Set up</button>}
+      </Row>
+      <InlineForm open={open} onClose={() => setOpen(false)} title={props.title} class="calendar-google-app">
+        <p class="dialog-text calendar-google-hint">{props.text}</p>
+        {props.fields.map(({ key, label, ...field }) => (
+          <Fragment key={key}>
+            <label class="field-label" for={key}>{label}</label>
+            <input id={key} class="input" type="text" autoComplete="off" {...field} value={values[key] ?? ''} disabled={form.busy} onInput={(event) => setValues((now) => ({ ...now, [key]: valueOf(event) }))} />
+          </Fragment>
+        ))}
+        <FormFoot form={form} label="Save" onSubmit={save} onCancel={() => setOpen(false)} disabled={check.disabled} warn={check.warn} note={check.note} />
+      </InlineForm>
+    </>
+  );
+}
+
+const GOOGLE_ID = 'calendar-client-id';
+const GOOGLE_SECRET = 'calendar-client-secret';
+const MICROSOFT_ID = 'calendar-ms-client-id';
+
 function OwnGoogleApp() {
   const calendar = settings.value?.calendar ?? {};
-  const [open, setOpen] = useState(false);
-  const [clientId, setClientId] = useState(calendar.googleClientId ?? '');
-  const [secret, setSecret] = useState('');
-  const form = useSubmit();
-  const id = clientId.trim();
-  const invalid = id !== '' && !clientIdValid(id);
-  const changed = id !== (calendar.googleClientId ?? '') || secret.length > 0;
-  // a client ID needs its secret: typed now or saved before (clearing the ID needs none)
-  const needsSecret = id !== '' && !secret && !calendar.googleSecretId;
-  const start = () => { setClientId(calendar.googleClientId ?? ''); setSecret(''); form.clear(); setOpen(true); };
-  const save = () => void form.submit(async () => {
-    let secretId = calendar.googleSecretId;
-    if (secret) secretId = (await rpc.call('secrets.save', { ...(secretId ? { id: secretId } : {}), label: 'Google Calendar client secret', kind: 'api_key', value: secret, tags: [`used with ${GOOGLE_TOKEN_HOST}`] })).id;
-    await updateSettings({ calendar: { googleClientId: id || CLEAR, ...(secretId ? { googleSecretId: secretId } : {}) } });
-    setOpen(false);
-  });
   return (
-    <>
-      <Row label="Use your own Google app" hint={calendar.googleClientId ? "In use for new connections" : 'Client ID and secret of a Google Cloud desktop app'}>
-        {!open && <button type="button" class="button secondary small" onClick={start}>Set up</button>}
-      </Row>
-      <InlineForm open={open} onClose={() => setOpen(false)} title="Use your own Google app" class="calendar-google-app">
-        <p class="dialog-text calendar-google-hint">Google Cloud › Credentials › OAuth client ID of type “Desktop app”. While that app is in “Testing”, the sign-in ends after 7 days.</p>
-        <label class="field-label" for="calendar-client-id">Client ID</label>
-        <input id="calendar-client-id" class="input" type="text" placeholder={`…${GOOGLE_CLIENT_SUFFIX}`} autoComplete="off" spellcheck={false}
-          value={clientId} disabled={form.busy} onInput={(event) => setClientId((event.currentTarget as HTMLInputElement).value)} />
-        <label class="field-label" for="calendar-client-secret">Client secret</label>
-        <input id="calendar-client-secret" class="input" type="password" placeholder={calendar.googleSecretId ? 'Secret saved' : ''} autoComplete="off"
-          value={secret} disabled={form.busy} onInput={(event) => setSecret((event.currentTarget as HTMLInputElement).value)} />
-        <FormFoot form={form} label="Save" onSubmit={save} onCancel={() => setOpen(false)} disabled={!changed || invalid || needsSecret} warn={invalid}
-          note={invalid ? `Client IDs end in ${GOOGLE_CLIENT_SUFFIX}` : needsSecret ? 'Enter the client secret to save' : undefined} />
-      </InlineForm>
-    </>
+    <OwnApp title="Use your own Google app" hint="Client ID and secret of a Google Cloud desktop app" inUse={Boolean(calendar.googleClientId)}
+      text="Google Cloud › Credentials › OAuth client ID of type “Desktop app”. While that app is in “Testing”, the sign-in ends after 7 days."
+      fields={[
+        { key: GOOGLE_ID, label: 'Client ID', placeholder: `…${GOOGLE_CLIENT_SUFFIX}`, spellcheck: false },
+        { key: GOOGLE_SECRET, label: 'Client secret', type: 'password', placeholder: calendar.googleSecretId ? 'Secret saved' : '' },
+      ]}
+      initial={() => ({ [GOOGLE_ID]: calendar.googleClientId ?? '' })}
+      check={(v) => {
+        const id = (v[GOOGLE_ID] ?? '').trim();
+        const secret = v[GOOGLE_SECRET] ?? '';
+        const invalid = id !== '' && !clientIdValid(id);
+        const needsSecret = id !== '' && !secret && !calendar.googleSecretId; // a client ID needs its secret: typed now or saved before
+        const changed = id !== (calendar.googleClientId ?? '') || secret.length > 0;
+        return { disabled: !changed || invalid || needsSecret, warn: invalid, note: invalid ? `Client IDs end in ${GOOGLE_CLIENT_SUFFIX}` : needsSecret ? 'Enter the client secret to save' : undefined };
+      }}
+      save={async (v) => {
+        const id = (v[GOOGLE_ID] ?? '').trim();
+        let secretId = calendar.googleSecretId;
+        if (v[GOOGLE_SECRET]) secretId = (await rpc.call('secrets.save', { ...(secretId ? { id: secretId } : {}), label: 'Google Calendar client secret', kind: 'api_key', value: v[GOOGLE_SECRET], tags: ['used with oauth2.googleapis.com'] })).id;
+        await updateSettings({ calendar: { googleClientId: id || CLEAR, ...(secretId ? { googleSecretId: secretId } : {}) } });
+      }} />
   );
 }
 
-/** The caldav and own-Microsoft-app parts, then the connect row for either account. */
-export function AddCaldav(props: { onAdded: () => void }) {
-  const [address, setAddress] = useState('');
-  const [password, setPassword] = useState('');
-  const [server, setServer] = useState('');
-  const { busy, error, submit } = useSubmit();
-  const ready = caldavValid(address, password, server) && !busy;
-  const add = () => ready && void submit(async () => {
-    try {
-      await rpc.call('calendar.addCaldav', { address: address.trim(), password, ...(server.trim() ? { server: server.trim() } : {}) });
-      setAddress(''); setServer(''); props.onAdded();
-    } finally { setPassword(''); } // the password never stays in the field
-  });
-  const enter = (event: KeyboardEvent) => { if (event.key === 'Enter') add(); };
-  return (
-    <Row label="Add CalDAV account (iCloud, Fastmail, Nextcloud …)" stack
-      hint={error ? <span class="calendar-settings-problem">{error}</span> : 'iCloud: appleid.apple.com › Sign-In and Security › App-Specific Passwords. Nextcloud: give the server address.'}>
-      <div class="set-inline wrap calendar-settings-form">
-        <input class="set-input wide" type="text" inputMode="email" aria-label="CalDAV address" placeholder="you@icloud.com" autoComplete="off" spellcheck={false}
-          value={address} disabled={busy} onInput={(event) => setAddress((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
-        <input class="set-input" type="password" aria-label="App password" placeholder="App password" autoComplete="new-password"
-          value={password} disabled={busy} onInput={(event) => setPassword((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
-        <input class="set-input small" type="url" inputMode="url" aria-label="Server (optional)" placeholder="Server (optional)" autoComplete="off" spellcheck={false}
-          value={server} disabled={busy} onInput={(event) => setServer((event.currentTarget as HTMLInputElement).value)} onKeyDown={enter} />
-        <button type="button" class="button small" disabled={!ready} onClick={add}>{busy ? 'Adding…' : 'Add'}</button>
-      </div>
-    </Row>
-  );
-}
-
-/** "Use your own Microsoft app": the client ID alone (a public client has no secret) into settings.calendar. */
 export function OwnMicrosoftApp() {
   const calendar = settings.value?.calendar ?? {};
-  const [open, setOpen] = useState(false);
-  const [clientId, setClientId] = useState(calendar.microsoftClientId ?? '');
-  const form = useSubmit();
-  const id = clientId.trim();
-  const invalid = id !== '' && !microsoftIdValid(id);
-  const changed = id !== (calendar.microsoftClientId ?? '');
-  const start = () => { setClientId(calendar.microsoftClientId ?? ''); form.clear(); setOpen(true); };
-  const save = () => void form.submit(async () => { await updateSettings({ calendar: { microsoftClientId: id || CLEAR } }); setOpen(false); });
+  const idOf = (v: Values) => (v[MICROSOFT_ID] ?? '').trim();
   return (
-    <>
-      <Row label="Use your own Microsoft app" hint={calendar.microsoftClientId ? "In use for new connections" : 'Client ID of a Microsoft Entra app (no secret)'}>
-        {!open && <button type="button" class="button secondary small" onClick={start}>Set up</button>}
-      </Row>
-      <InlineForm open={open} onClose={() => setOpen(false)} title="Use your own Microsoft app" class="calendar-google-app">
-        <p class="dialog-text calendar-google-hint">Microsoft Entra › App registrations › Mobile and desktop applications, redirect http://127.0.0.1, permissions Calendars.ReadWrite, User.Read, offline_access</p>
-        <label class="field-label" for="calendar-ms-client-id">Application (client) ID</label>
-        <input id="calendar-ms-client-id" class="input" type="text" placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" spellcheck={false}
-          value={clientId} disabled={form.busy} onInput={(event) => setClientId((event.currentTarget as HTMLInputElement).value)} />
-        <FormFoot form={form} label="Save" onSubmit={save} onCancel={() => setOpen(false)} disabled={!changed || invalid} warn={invalid}
-          note={invalid ? 'A client ID looks like 00000000-0000-0000-0000-000000000000' : undefined} />
-      </InlineForm>
-    </>
+    <OwnApp title="Use your own Microsoft app" hint="Client ID of a Microsoft Entra app (no secret)" inUse={Boolean(calendar.microsoftClientId)}
+      text="Microsoft Entra › App registrations › Mobile and desktop applications, redirect http://127.0.0.1, permissions Calendars.ReadWrite, User.Read, offline_access"
+      fields={[{ key: MICROSOFT_ID, label: 'Application (client) ID', placeholder: '00000000-0000-0000-0000-000000000000', spellcheck: false }]}
+      initial={() => ({ [MICROSOFT_ID]: calendar.microsoftClientId ?? '' })}
+      check={(v) => {
+        const invalid = idOf(v) !== '' && !microsoftIdValid(idOf(v));
+        return { disabled: idOf(v) === (calendar.microsoftClientId ?? '') || invalid, warn: invalid, note: invalid ? 'A client ID looks like 00000000-0000-0000-0000-000000000000' : undefined };
+      }}
+      save={(v) => updateSettings({ calendar: { microsoftClientId: idOf(v) || CLEAR } })} />
   );
 }
 
@@ -247,6 +273,7 @@ export function CalendarsGroup() {
   const connect = (kind: Account) => void startConnect(kind, (url) => setLinks((now) => ({ ...now, [kind]: url }))).then(() => reloads[kind]());
   const syncing = sources.some((source) => source.status === 'syncing');
   const showConnect = (kind: Account) => can(ACCOUNTS[kind].connect) && (!sources.some((source) => source.kind === kind) || views[kind].waiting || Boolean(views[kind].error));
+  const reload = () => void list.reload();
   return (
     <Group title="Calendars"
       actions={can('calendar.sync') && sources.length > 0 && (
@@ -258,12 +285,16 @@ export function CalendarsGroup() {
       {/* the loading and empty rows reserve a hint line like a calendar's row: adding the first one moves nothing below */}
       {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
       {list.data && !sources.length && <Row label={<Note>No calendar connected</Note>} reserve />}
-      {sources.map((source) => <SourceRow key={source.id} source={source} onChanged={() => void list.reload()} onConnect={connect} />)}
-      {can('calendar.addIcs') && <AddLink onAdded={() => void list.reload()} />}
-      {can('calendar.addCaldav') && <AddCaldav onAdded={() => void list.reload()} />}
-      {showConnect('google') && <ConnectAccount kind="google" view={views.google} link={links.google ?? null} onConnect={() => connect('google')} />}
-      {showConnect('microsoft') && <ConnectAccount kind="microsoft" view={views.microsoft} link={links.microsoft ?? null} onConnect={() => connect('microsoft')} />}
+      {sources.map((source) => <SourceRow key={source.id} source={source} onChanged={reload} onConnect={connect} />)}
+      {can('calendar.addIcs') && <AddLink onAdded={reload} />}
+      {can('calendar.addCaldav') && <AddCaldav onAdded={reload} />}
+      {(['google', 'microsoft'] as const).map((kind) => showConnect(kind) && <ConnectAccount key={kind} kind={kind} view={views[kind]} link={links[kind] ?? null} onConnect={() => connect(kind)} />)}
       <OwnApps />
     </Group>
   );
+}
+
+/** The Calendar page: working hours (the owner's – a colleague (B-078 D20) connects only their own calendars), then the calendars. */
+export function CalendarPage() {
+  return <div class="calendar-settings">{!isPersonSession() && <DayGroup />}<CalendarsGroup /></div>;
 }

@@ -26,7 +26,7 @@ test('profile/day UI follows owner, secure paired device and colleague boundarie
 });
 
 test('both settings views use the gate; host-window controls keep their desktop bridge', () => {
-  for (const name of ['ProfilePage.tsx', 'calendar-day.tsx']) {
+  for (const name of ['ProfilePage.tsx', 'calendar-sources.tsx']) {
     const source = readFileSync(new URL(`../../../src/ui/settings/${name}`, import.meta.url), 'utf8');
     assert.ok(source.includes('const locked = !canEditOwnerSettings()'), name);
     assert.ok(source.includes('settingsLockNote()'), name);
