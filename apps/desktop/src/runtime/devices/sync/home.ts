@@ -1,21 +1,10 @@
-// What a link between two PCs carries (owner 31.10. and 04.11.2026: the CEO's PCs share everything, an
-// employee's PC sees its person's chats and tasks) and where an agent runs: on its home PC ("jeder hat halt was
-// zu Hause"). An agent without a home (device_id NULL) lives on the PC that made it; a row leaving that PC carries
-// its id (tables.ts), so the other PCs never run it too.
-// Link kinds: 'ceo' – one of the CEO's own PCs (full sync both ways, turns follow the home); 'employee' – the other
-// PC joined this one as an employee (it gets that person's chats and tasks; only the person's own lines and task
-// changes come back, employee.ts); 'employer' – this PC joined the other one as an employee (it receives those and
-// sends back only its person's own part). Konrad 24.11.2026 (ORENDA): a company agent runs on one PC at a time – one
-// moved to an employee's PC linked here runs there and no longer here (before, both ran it: that PC stores its own id
-// as NULL, "here"); one homed on a removed PC keeps its turns here; one homed on a PC this PC never linked runs on the
-// CEO PC that knows it. An agent's watch runs on one PC only (firesHere).
-// Umzug 21.11.2026, identity-sync P6c: the agent's lease is its row's device (where it runs; the time of that change is the
-// unit's). homesOf – the PCs an agent is at home on (08.12.2026): the ones its row names, none named = all of the person's
-// own PCs as the links say now; never a communication-only device (identity-sync P9, devices/comm-only.ts: no agent runs
-// there). 17.12.2026 (owner): no PC takes an agent over while its PC is out of reach – it moves only when moved
-// (agents.update device). No "settled" gate any more: the record entries are units that merge by id, so the work of two devices
-// that both ran the agent meets at their next link-up (kinds/record.ts).
-// Owns: these reads. Never: writes, dials or decides wakes (the dispatcher's gate, wakes.ts hands them over).
+// What a link between two PCs carries and where an agent runs. Link kinds: 'ceo' – one of the CEO's own PCs (full
+// sync both ways, turns follow the home); 'employee' – the other PC joined this one as an employee (it gets that
+// person's chats and tasks; only their own lines and task changes come back, employee.ts); 'employer' – this PC joined
+// the other one as an employee. An agent runs on one PC at a time: the device its row names (none = the PC that made
+// it); it moves only when moved (agents.update device). homesOf: the PCs it is at home on – the ones its row names,
+// none named = all of the person's own PCs, never a communication-only device (comm-only.ts).
+// Owns: these reads. Never: writes, dials or decides wakes (wakes.ts hands them over).
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';

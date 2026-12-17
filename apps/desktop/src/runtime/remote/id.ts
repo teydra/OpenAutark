@@ -7,8 +7,6 @@
 import { createHash } from 'node:crypto';
 import { luhnDigit } from '../../shared/model/remote.ts';
 
-export const REMOTE_ID_LENGTH = 9;
-
 /** The 9 digits of a key's fingerprint (sha256 hex of its Ed25519 public key). */
 export function remoteIdOf(fingerprint: string): string {
   const digest = createHash('sha256').update(`wf-remote-id-v1|${fingerprint.toLowerCase()}`).digest();

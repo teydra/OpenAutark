@@ -43,7 +43,7 @@ export function slotOf(from: string, person: string): string {
 }
 
 /** The caller on the linked PC: its owner ('owner', the default) or its phone's device id. */
-function viaOf(o: Obj): string {
+export function viaOf(o: Obj): string {
   if (o.via === undefined || o.via === null) return OWNER_CALLER;
   if (typeof o.via !== 'string' || !VIA.test(o.via)) throw new WorkforceError('bad_request', 'via must be a caller id.', { details: { param: 'via' } });
   return o.via;
