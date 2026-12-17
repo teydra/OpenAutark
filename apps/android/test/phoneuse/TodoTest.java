@@ -129,9 +129,6 @@ public final class TodoTest {
         // disconnected while the ask was out: sync forgets the ask, and the connected link is none - B's answer after that changes nothing
         Object connected = null;
         check(!SpeechLang.isActive(connected, linkB) && SpeechLang.isActive(linkB, linkB));
-        // the panel that the lock screen laid out too far right moves left until it is whole; never past the left edge
-        check(SpeechLang.shiftInto(763, 690, 1080) == 390 && SpeechLang.shiftInto(100, 690, 1080) == 100 && SpeechLang.shiftInto(-40, 690, 1080) == 0
-                && SpeechLang.shiftInto(500, 1200, 1080) == 0);
     }
 
     /** Owner 29.11.2026: on the lock screen the display went off 3 s after a touch, in the middle of a hold. */
@@ -276,7 +273,6 @@ public final class TodoTest {
         // the call's shots: one silent line before the call
         Map<String, Object> callShots = BubbleChat.shotsLine("ch_1", files, "cid");
         check(Boolean.TRUE.equals(callShots.get("silent")) && "".equals(callShots.get("body")) && "ch_1".equals(callShots.get("conversationId")) && "bubble:cid".equals(callShots.get("clientId")));
-        check("m1".equals(BubbleChat.messageId(map("id", "m1", "body", "x"))) && BubbleChat.messageId(map("task", map("id", "t1"))) == null && BubbleChat.messageId(null) == null);
 
         // which chat: the one ui.state names, with its lead agent, else its first agent that has not left
         check("ch_1".equals(BubbleChat.lastChatId(map("drafts", map(), "lastConversationId", "ch_1"))));

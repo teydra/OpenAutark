@@ -245,11 +245,4 @@ final class BubbleChat {
         params.put("silent", true);
         return params;
     }
-
-    /** The message id in messages.send's answer, or null (nothing stood in the chat). */
-    static String messageId(Object result) {
-        if (!(result instanceof Map)) return null;
-        Object id = ((Map<?, ?>) result).get("id");
-        return id instanceof String && !((String) id).isEmpty() ? (String) id : null;
-    }
 }
