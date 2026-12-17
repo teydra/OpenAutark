@@ -261,14 +261,15 @@ export class WorkspaceBrowser {
       this.again(id);
       this.publish();
     });
-    contents.on('did-stop-loading', () => this.publish());
-    contents.on('did-navigate', () => { resetCloseUrl(); tab.favicon = undefined; tab.iconAsk++; this.publish(); }); // another page: its own icon follows
-    contents.on('did-navigate-in-page', (_event, _url, main) => { if (main) resetCloseUrl(); this.publish(); });
+    contents.on('did-stop-loading', () => { this.saved.landed(id); this.publish(); }); // landed: committed, failed or stopped – the page's own address is saved again
+    contents.on('did-navigate', () => { resetCloseUrl(); tab.favicon = undefined; tab.iconAsk++; this.saved.landed(id); this.publish(); }); // another page: its own icon follows
+    contents.on('did-navigate-in-page', (_event, _url, main) => { if (main) resetCloseUrl(); this.saved.landed(id); this.publish(); });
     contents.on('page-title-updated', () => this.publish());
     contents.on('page-favicon-updated', (_event, favicons) => { void this.icon(tab, favicons); });
     contents.on('did-fail-load', (_event, code, _description, _url, main) => {
       if (!main || code === -3) return;
       tab.error = 'This page could not be loaded. Check the address or try again.';
+      this.saved.landed(id);
       if (this.slots.isShown(id)) view.setVisible(false);
       this.publish();
     });
