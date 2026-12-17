@@ -316,3 +316,9 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .local-profile { display: grid; gap: 16px; }
 .local-profile label { gap: 6px; }
 .local-profile .dialog-text { margin: 0; }
+.user-pick { display: grid; gap: 8px; }
+.user-pick-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; text-align: left; font: inherit; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; }
+.user-pick-row:hover { background: var(--hover); }
+.user-pick-row.chosen { border-color: var(--text); color: var(--text); }
+.user-pick-row span { display: grid; min-width: 0; }
+.user-pick-row small { color: var(--muted); }
