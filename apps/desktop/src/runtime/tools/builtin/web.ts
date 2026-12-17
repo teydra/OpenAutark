@@ -134,12 +134,22 @@ export async function readPageFor(security: SecurityService | undefined, agentId
   return bodyText(answer.raw, answer.response.headers.get('content-type') ?? '');
 }
 
-/** Crude but robust HTML → text: drops scripts/styles/nav chrome, keeps headings and links. */
+/** The value of a quoted attribute of a tag – `href` only as its own attribute, never the tail of `data-href`. */
+const attrOf = (attrs: string, name: string): string => {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(attrs);
+  return m ? (m[1] ?? m[2] ?? '') : '';
+};
+
+/** Crude but robust HTML → text: drops scripts/styles/nav chrome, keeps headings, links (where they go) and an image's alternative text. */
 export function htmlToText(html: string): string {
   let value = html
     .replace(/<(script|style|noscript|svg|template|iframe)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => `${label} (${href})`)
+    .replace(/<img(\s[^>]*)?>/gi, (_m, attrs: string | undefined) => ` ${attrOf(attrs ?? '', 'alt')} `)
+    .replace(/<a(\s[^>]*)>([\s\S]*?)<\/a>/gi, (m, attrs: string, label: string) => {
+      const href = attrOf(attrs, 'href');
+      return href ? `${label} (${href})` : m;
+    })
     .replace(/<h([1-6])[^>]*>/gi, (_m, level: string) => `\n\n${'#'.repeat(Number(level))} `)
     .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article)[^>]*>/gi, '\n')
     .replace(/<li[^>]*>/gi, '\n- ')
