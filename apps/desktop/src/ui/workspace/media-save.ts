@@ -73,13 +73,20 @@ const PAGE: SaveDeps = {
   },
 };
 
-/** Why this page cannot save a file of `size` bytes, with the way to get it; '' when it can. A browser has no limit of ours. */
-export function cantSave(size: number, deps: Pick<SaveDeps, 'link' | 'port' | 'appMax'> = PAGE, android = isAndroidApp()): string {
-  if (!deps.link()) return '';
+/** What keeps this page from saving `size` bytes: the limit it is over, and whether a newer app would take the file; null when it can. A browser has no limit of ours. */
+export function saveLimit(size: number, deps: Pick<SaveDeps, 'link' | 'port' | 'appMax'> = PAGE, android = isAndroidApp()): { max: number; update: boolean } | null {
+  if (!deps.link()) return null;
   const max = deps.port() ? deps.appMax() : PHONE_FILE_MAX;
-  if (size <= max) return '';
-  const way = max < PHONE_FILE_MAX && size <= PHONE_FILE_MAX && android ? 'Update the Autark app, or open it on your PC.' : 'Open it on your PC, or ask for a smaller copy.';
-  return `This file is too large to save to the phone: ${overLimit(size, max)}. ${way}`;
+  if (size <= max) return null;
+  return { max, update: max < PHONE_FILE_MAX && size <= PHONE_FILE_MAX && android };
+}
+
+/** Why this page cannot save a file of `size` bytes, with the way to get it; '' when it can. */
+export function cantSave(size: number, deps: Pick<SaveDeps, 'link' | 'port' | 'appMax'> = PAGE, android = isAndroidApp()): string {
+  const over = saveLimit(size, deps, android);
+  if (!over) return '';
+  const way = over.update ? 'Update the Autark app, or open it on your PC.' : 'Open it on your PC, or ask for a smaller copy.';
+  return `This file is too large to save to the phone: ${overLimit(size, over.max)}. ${way}`;
 }
 
 /** 'phone' = the app saved it, 'link' = handed to the browser's download; throws, in the person's words, when it cannot be saved. */

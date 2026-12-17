@@ -197,7 +197,8 @@ export function ModelSetup(props: { connections?: boolean }) {
               disabled={working} onClick={() => add(tile)}>
               <Icon name={icon} size={20} />
               <span class="model-setup-tile-name">{name}</span>
-              {(working || connected) && <span class="model-setup-tile-state">{working ? 'Working…' : 'Connected'}</span>}
+              {/* always there, its line reserved: a tile that starts working or connects does not grow (nothing below moves) */}
+              <span class="model-setup-tile-state">{working ? 'Working…' : connected ? 'Connected' : ''}</span>
             </button>
           );
         })}

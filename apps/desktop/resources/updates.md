@@ -5,13 +5,131 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.65
+- Open by design: the app on your PC answers one plain local API (the runtime.json token, POST /rpc, rpc.methods, /ws events), the same door its own window uses; docs/OPEN_API.md shows it in five minutes. Scripts and other apps read and drive Autark through it, no connector needed.
+- Context of an agent shows in the chat's side panel on PC and phone, as one synced snapshot read as sections; it opens directly from the agent's profile. The latest dispatch and model travel as one owner-only feed value; current runs and tab positions ride feed.changed (the separate live command protocol is gone).
+- Users: existing users show as rows with a New user field (new company, connect, my profile), no dropdown. A phone pairs with a local profile in one My ID approval.
+- A profile without a picture and a company without a logo get one hidden line for the agent to find, crop and set one; the company logo is set apart from the person's picture (Settings › General).
+- Meetings: revocable guest links at openautark.com/meet/ with encrypted chat and opt-in host audio.
+- Members' personal calendars and their Only me tasks travel through separate per-user areas; an Only me task no longer reaches room members.
+- Android bubble: Camera and Screenshot in reach; Auto call lets the spoken words pick the chat.
+- Chat list and search: the preview line and the search hits show what the message really says, and a task
+  card in the overview no longer cuts off.
+- Tasks: times, due dates and scheduling are right again – a date in words, a repeat and an overdue mark
+  now agree with each other.
+- Calendar: Microsoft Graph, ICS files and repeating events read the same way, so an event no longer
+  shifts or disappears.
+- Voice conversations: what you say reaches the chat you said it in, a name of yours never ends up in the
+  speech hints, and what is spoken aloud matches what is written.
+- Office attachments: Word, Excel and PowerPoint files are read the way they look – a sheet's real cells, a
+  slide's real text, and a long document says where it was cut instead of ending silently.
+- Finding a source: a search finds the note it should, opens the one it names, and tells you when a hit was
+  left out instead of showing a shorter list without a word.
+- Mail: folders with special characters, attachments and long threads are read and saved correctly, and a
+  message that could not be stored says so.
+- Phone (Android): a typing command is checked whole before anything is sent, a cut-off screen reading no
+  longer counts as complete, taps stay inside the screen, and a long press is marked as one.
+- The agent's own browser: a click no longer goes through after you took over, a tab that could not be closed
+  keeps the working tab, two reports downloaded at once stay two files, and a changed page order is shown
+  instead of being reported as "no change".
+- Connected calendars: an appointment keeps the time its calendar gives it. A Google event without an
+  offset is read in its own time zone, Arizona and other Windows zones land right, an impossible clock time
+  is refused instead of invented, a series that ends on a date runs to the end of that local day, a day a
+  zone skips takes no slot, a later cancellation wins over an earlier move, and a meeting link with a long
+  room name stays whole.
+- Cards, tables and forms in a message now say exactly what the agent wrote: an amount keeps its size and
+  its currency ($1.5k stays 1,500 and CHF stays CHF), a missing value leaves its cell blank instead of
+  shifting the next one, a long order number keeps every digit, a percentage shows its real share, a step
+  keeps its detail, and a code example inside task notes stays one block.
+- Working your PC for you: a shortcut is pressed as written - "Ctrl+ß" is no longer silently turned into
+  Save, and "Ctrl + +" really sends the plus. A click lands on a one-pixel divider instead of beside it, two
+  folders whose names differ only by a double space stay two, a button called "Save As" is logged as "Save
+  As" and a path ending in a backslash keeps its line in the journal. A half-opened list no longer passes as
+  closed and an element that vanished no longer passes as unselected, a wait returns the window you named,
+  and after a wait that failed the remaining steps are not pressed anyway.
+- **What a tool gives back, and the advice after a failed try, is right:** a search text with an emoji in it
+  is measured in characters, not in bytes, so it no longer counts as too long, and a whole number field no
+  longer quietly turns 2.5 into 2. A long result is cut between characters, never through an emoji, and when
+  the cut falls inside one very long line the note says from which character the stored file can be read on.
+  Three failed tries that only look alike – different arguments, or the same tool in three different
+  companies – are no longer treated as the same call, while three real repeats still get their warning, and a
+  call refused outright now counts as a try as well. A result that was only an image comes back as
+  "no longer available" instead of an empty success, and a reply split into hundreds of pieces arrives whole.
+- **What the AI remembers, finds and can do:** saving a note now succeeds even when the search for similar
+  notes fails, and rewriting a note found by search updates that note instead of leaving a second copy
+  behind. A note whose name carries an accent typed the other way is the same note, and only a note really
+  kept in a `pinned` folder is carried in the prompt every turn. A search whose rare word matches nothing
+  tries the whole question once more instead of coming back empty, and a short pinned note keeps its line
+  breaks and indentation in the prompt. A skill named like a reserved word – a skill called "chat" – opens
+  by that bare name, and asking for a single file of a skill that has no folder says so instead of silently
+  giving the whole skill. In a skill's header a comment after a value no longer becomes part of it, so
+  `always: true # every turn` really means every turn, and a list written under a commented key is read.
+- **Tasks keep their time, their order and their word:** a daily, weekly or monthly to-do keeps its clock
+  time across the change to summer time, and a to-do waiting on other to-dos is no longer woken early by its
+  own time. A paused to-do stays paused when new prerequisites come in, and a prerequisite that has not
+  synced to this PC yet is still waited for. When the last to-do of a quest is dropped, the report says some
+  were dropped instead of "every to-do is done", and it names who really finished a to-do. A check counts as
+  verified only with a real reference, a finished round of a recurring check leaves a line in its thread, an
+  ask titled "Überweisung" finds itself again, and a quest with the same title no longer swallows a new to-do.
+- **Chats, mentions and hiring find the right one:** a voice room is never taken over as your 1:1, and an
+  old untitled 1:1 is found behind any number of newer topics. A colleague named in full is found before a
+  guess from an id, and two spellings of your own name count as one person. A mention stops at the name even
+  in rare scripts, and the longest fitting name wins. A restored agent keeps its person manager and always
+  gets a valid name, and a hire with blank instructions or a fenced example keeps the template's text.
+- **Gone on purpose, so the rest is simpler:** the hosted iPhone web app and the mobile website (the native
+  iPhone app stays), the Telegram bridge and external agents, and the free talker voice and the local reading voice (speech recognition stays). Nothing on
+  a PC has to be repaired: a company that used a Telegram bridge loses that bridge and its stored token on
+  the update; set the chat up directly instead.
+
+## 0.3.64
+- A long defect hunt (rounds 27-70) closed several hundred small faults; nothing from an older version has to be repaired unless a point below says so.
+- Sending: a failed or refused line comes back as typed (with its files, time choice and dictation marks); dictation, recordings and uploads that are cancelled stay cancelled; lost audio is never treated as silence; lines go out in Send order.
+- Tasks and quests: waits cannot form a circle, a given task drops the old owner's request, repeats keep their day and time, closing and reopening a quest keeps its to-dos; the AI checklist (plan field) on tasks is gone.
+- Memory, skills and modes: one note per title, unreadable files are never overwritten, pins and validTo hold; skill saves keep the author's fields; mode switches name the known keys.
+- Files: writes keep line endings and refuse bad input before touching the file; files.undo restores only what a task changed; search takes the query literally.
+- Chat, context and compaction: chat.read marks only what it showed, searches rank before cutting, compaction keeps what the agent chose to keep; the raw context shows the last request as handed to the engine.
+- Calendar, mail, Telegram, page and phone watches, web fetch and search, charts, tables, Office documents, media listening and cost tracking each got their own round of fixes (right target, real text, no lost or doubled messages).
+- A task opens its own room with its own messages, never the chat it was asked in; the ask card in the Tasks overview reads as one card.
+- Chat previews and search show the real words (code, operators, links by their label) and mark the word that matched; paths and file links in messages are clickable exactly where they are.
+- Phone: counts unread like the PC, a failed read or write never hides saved lines, the resting bubble steps aside from another app's popup.
+## 0.3.63
+- One text per agent: HUMAN.md is no longer part of the prompt; at the first start its text is folded into the agent's SYSTEM.md once. Nothing to repair by hand – if an agent's SYSTEM.md lacks what its HUMAN.md said, copy the missing lines over.
+- Prompt caching: the stable part of the prompt comes first (OpenAI as the first input item, Anthropic cached for an hour), so long runs cost far less. Nothing to repair.
+- Phone notices: an Android notice clears when its chat is read or its to-do is done elsewhere, and a chat notice has a Reply field. A person's appointment joins the due notice 10 minutes before it starts. Pushes relayed to phones carry their buttons (one push payload, one owner-phone list).
+- Retries show: a provider retry (Claude api_retry, Codex willRetry) shows as the run's status note.
+- Harness: a poisoned Claude session (image too large, bad thinking signature) heals itself; background commands survive a restart and can be stopped by id; `files.edit` replaces exact text in place; a sign-in code from the phone reaches the agent as `secret://phone-code`; long tool outputs keep head and tail; stuck tool loops are cut by one fuse; agent shells never wait on a pager or credential window.
+- Context keeps finished work: a quest snapshot lists ended to-dos with their results, `tasks.update fact` keeps decisions. Quiet hours hold to-dos that can wait and release them as one notice.
+- Phone: faster start (the local store reads its range in one step); a failed phone pull is tried again; Settings and onboarding hints are one short sentence or none.
+
+## 0.3.62
+- Tool results survive: the environment text tells agents to chain dependent shell steps with `&&` (after `;` an earlier failure still ends as exit 0); a timed-out command keeps its masked output (not when its env carries secret handles); the third identical failing call gets a note to try another way; an unknown tool name gets the closest names. Nothing from an older version has to be repaired.
+- Context stays cheap over long runs: a call repeated with the same arguments keeps only its newest output (older copies name their original, `context.restore` still reads them); a grown session that was idle for over an hour starts fresh; once per turn a nudge to compact comes when the context passes the compact size; `compact` without arguments starts with the context size; a handover keeps the next step, its check, blockers and rules. `context.restore` reads any own tool call by its id. Nothing has to be repaired.
+- Cost per task: what a task and its split parts used shows where the task lives; `spend.used` tells an agent. One optional limit per task, `ai.taskSpendUsd` (default 0 = off), pauses the task once when it is passed.
+- Scheduled work wakes this PC from sleep (Windows, with Start with Windows): `preferences.wakeForWork`, on when absent. Its Settings line says whether the power plan allows wake timers. Work that ran late after a sleep gets a note "Ran N min late: the PC was asleep." The Task Scheduler entry is rewritten with the wake flag at the next start; nothing else to repair.
+- Undo for file overwrites: `files.write` keeps the version from before the task in `<data>/undo/<taskId>/` (kept 7 days); `files.undo` and the task menu's "Undo file changes" put it back. Copies that were skipped (no task, secret-looking names, over 20 MB) are named in the write's answer.
+- Mail: sign in with a Google or Microsoft account instead of an app password (Settings › Apps › Add email). Existing password logins keep working.
+- Links: both PCs redial a closed link (the larger id one step behind); the phone dials its PCs directly while the meeting server is unreachable and checks half-open channels every round; a synced line one device cannot read is asked for again instead of being skipped for good (STATUS.md's Sync line counts such lines); a person's line in a busy company chat is no longer dropped after 50 status lines. Nothing has to be repaired: links are rebuilt at start and the asking device catches up by itself.
+- Phone: the bubble panel goes down when Back closes the keyboard on Android 10; header titles show whole; the resting bubble hides while the app is in front and the header icon pulls it out.
+- Unattended runs stay quiet when nothing happened, give one notice per ask and say "Verified" only after a passed check.
+
 ## 0.3.61
+- Links between PCs and between phone and PC hold over long use: a failed dial of another PC always sets the next try (before, an error other than "unreachable" stopped all tries until wake, unlock or a network change); a PC that linked itself during a try no longer counts as offline with a grown wait; going back to the app during a file upload no longer cuts the link; coming back and pulling down no longer opens two links at once. Nothing from an older version has to be repaired: links are rebuilt at start.
+- Joining a company: one click picks a profile or account, no name field on either side. Local profiles: each PC chooses one before a company opens; existing companies keep their logins as profile "legacy" (.local-profile.json in the company folder).
+- An agent's Activity page shows its steps newest first; each agent appends what goes to its model to one context.md (up to 4 MB). Old last-prompt.md files in agent folders are no longer read and can be deleted. context.md and last-run.md stay on their PC and are not synced.
+- A turn that ends with its task open and nothing set to wake it gets one nudge to finish, wait or close; a task pauses after 20 automatic turns in a row or 3 turns without progress, until a person writes in it.
+- Compaction refuses a handover under 200 characters and keeps the person's latest lines word for word.
+- A person's model pick is put to the agent, which switches itself; only a dead engine is switched by the system.
+- Asks: a choice can carry a deadline (its recommended option counts when it passes) and short choices and yes/no can be answered from the phone notification.
+- Phone push waits while the person is at the PC; `shell.exec` can run a command in the background and wakes its task when it ends.
+- A member's or agent's page lists only the chats you share with them.
+- Android: "Listen for 'Hey Autark'" in Settings › General, off by default; the wake word opens dictation in the bubble, recognised on the phone.
 - Sending silently is gone for people: no "Send silently" in the Plus or Send menu, no `/silent`. Agents still send quiet lines, and `wf send --silent` in the terminal stays for scripts. Lines already queued as silent still go out silently; old silent messages keep their mark. Nothing from an older version has to be repaired.
 - The bubble is the same thing on your PC and your phone: the Autark logo instead of the old block, the same head and quick area, the same words. It keeps its size while you drag it, snaps back onto its icon in the sidebar, and is put away either there or with its ×. The right-click menu is gone. On a PC the icon shows in every company and takes the bubble over on a click or pull.
 - Calls and meetings: one path instead of several for ringing, voices, the running meeting and who speaks. Answered calls now follow your speaking speed, a second speaker no longer gets the first one's voice, and a failed answer or decline can be tried again.
 - A run you stop stays stopped, also after a power cut, and a quit of the app cannot be outlived by a running step.
 - Settings › Models is one page: nine provider tiles, compact account rows with when a plan resets, and keys that belong to a plan.
 - Phone audio in dictation says why Android asks its "screen sharing" question at every take: Android allows no shorter way, and nothing of the screen is recorded.
+- Phone: when a smaller copy of a video plays, one short line explains why and how to get the full video. Where available, "Save to phone" saves the full file and says "Saved to Downloads" on Android. The player's broken "Download" option is gone. Nothing from an older version has to be repaired.
 
 ## 0.3.60
 - An agent's profile lists its chats, and its open system prompt shows every text that acts on it.
