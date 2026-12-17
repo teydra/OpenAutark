@@ -82,8 +82,8 @@ test('a line the agent read stays read: the same rows coming again move no mark 
 /** What A held of the chat each time a wake for Jonas arrived there: the lines of others behind his read mark. */
 function wakesOn(a: Pc, chatId: string): string[][] {
   const seen: string[][] = [];
-  const receive = a.handlers.get('sync.wakes')!;
-  a.handlers.set('sync.wakes', async (params, from) => {
+  const receive = a.handlers.get('feed.changed')!;
+  a.handlers.set('feed.changed', async (params, from) => {
     const result = await receive(params, from);
     if ((params as { wakes?: unknown[] }).wakes?.length) seen.push(unseen(a, chatId));
     return result;
@@ -144,4 +144,19 @@ test('after a restart a waiting wake goes with the rows that PC lacks; a catch-u
   for (let i = 0; i < 3; i++) await settle();
   assert.deepEqual(arrived, [['while A is gone']]);
   assert.equal(b.h.wakes.pending(JONAS), 0);
+});
+test('wakes ride feed.changed: a PC that only takes it as a pull poke (an older build) does not get them counted, they wait here', async () => {
+  const { a, b, chat } = await apart();
+  const receive = a.handlers.get('feed.changed')!;
+  a.handlers.set('feed.changed', async (params, from) => { await receive({}, from); return { ok: true }; }); // pulls, ignores wakes
+  b.h.wakes.wake({ agentId: JONAS, reason: 'manual', note: 'the weekly report' });
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(a.h.wakes.pending(JONAS), 0, 'nothing woke on A');
+  assert.equal(b.h.wakes.pending(JONAS), 2, 'B keeps both wakes');
+  a.handlers.set('feed.changed', receive); // A updated
+  b.sync.resume('dev_a');
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(b.h.wakes.pending(JONAS), 0);
+  assert.equal(a.h.wakes.pending(JONAS), 2, 'both arrived on the second PC');
+  assert.ok(a.h.chats.messages(chat.id).some((line) => line.body === 'while A is gone'), 'with their line');
 });

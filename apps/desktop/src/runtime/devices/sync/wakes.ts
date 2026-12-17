@@ -14,26 +14,27 @@ import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
 import { isLeaving } from '../../agents/move.ts';
 import type { DeviceSync } from './pull.ts';
-
-export const WAKES_METHOD = 'sync.wakes';
+import { CHANGED_METHOD } from './notices.ts';
 
 const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
 
 export class WakeHandOver {
   private readonly s: RuntimeServices;
-  private readonly core: Pick<DeviceSync, 'pull'>;
+  private readonly core: Pick<DeviceSync, 'pull' | 'notices'>;
   /** Agents whose wakes are on their way, and those whose hand-over failed (again when a device they go to is reached). */
   private readonly moving = new Set<string>();
   private readonly holding = new Set<string>();
 
-  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull'>) {
+  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull' | 'notices'>) {
     this.s = s;
     this.core = core;
   }
 
-  /** Listens to the due wakes; returns the off switch. */
+  /** Listens to the due wakes and takes the ones handed over here (feed.changed); returns the off switch. */
   attach(): () => void {
-    return this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
+    this.core.notices.wakes = (params, from) => this.receive(params, from);
+    const off = this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
+    return () => { off(); this.core.notices.wakes = undefined; };
   }
 
   /** `peer` is reachable: the wakes that wait for it go now. Without `peer`: every waiting wake. */
@@ -65,17 +66,18 @@ export class WakeHandOver {
 
   private async send(peer: string, wakes: WakeRequest[]): Promise<boolean> {
     if (!this.s.devices.online(peer)) return false;
-    try { await this.s.devices.call(peer, WAKES_METHOD, { wakes }); return true; } catch { return false; }
+    // Only a device that says it took them has them (one that does not know wakes on feed.changed only pulls): else they wait.
+    try { return ((await this.s.devices.call(peer, CHANGED_METHOD, { wakes })) as { wakes?: unknown } | undefined)?.wakes === true; } catch { return false; }
   }
 
-  /** 'sync.wakes' from another device (see the header). */
-  async receive(params: unknown, from: string): Promise<{ ok: true }> {
+  /** Wakes on feed.changed from another device (see the header). */
+  async receive(params: unknown, from: string): Promise<{ ok: true; wakes?: true }> {
     if (!isCeoPc(this.s.db, from)) return { ok: true };
     // The rows these wakes name come first; when they cannot, the sender keeps the wakes and sends them again.
     if (!await this.core.pull(from)) throw new WorkforceError('unavailable', 'The rows of these wakes are not here yet.');
     const wakes = (params as { wakes?: unknown } | undefined)?.wakes;
     for (const wake of Array.isArray(wakes) ? wakes : []) this.wakeHere(wake, from);
-    return { ok: true };
+    return { ok: true, wakes: true };
   }
 
   private wakeHere(raw: unknown, from: string): void {
