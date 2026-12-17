@@ -8,7 +8,7 @@
 // User modes never live in <workspace>: every agent writes files there (files.write, CLI engines'
 // own tools), and a mode is part of every prompt, its tool mask and routing – so only the
 // modes.save tool and the owner RPC reach them. A data folder inside the workspace turns
-// user modes off. A user file must pass save()'s rules, else it is skipped (the built-in stays).
+// user modes off. A user file must pass save()'s rules, else it is skipped (the built-in stays, save() leaves the file alone).
 // Owns: parsing/validation of mode files, save/remove of user modes and an mtime-validated cache over both folders.
 // Never: decides routing itself – a mode only *declares* skills, tools, category, workspace, verifier and the tier it
 // prefers (minTier; qualifiedTier is read and kept for older files); the router and the tools read those
@@ -99,8 +99,13 @@ export class ModeLibrary implements ModeService {
   save(input: ModeSaveInput): ModeSaveResult {
     if (!this.userDir) throw new WorkforceError('unavailable', 'This runtime keeps no modes of its own (no data folder outside the workspace).');
     const key = modeKey(input.key, 'key');
+    this.cache = undefined; // left-out fields keep what the files say now, not what the 3 s cache held
     const loaded = this.load();
     const from = input.from === undefined ? undefined : modeKey(input.from, 'from');
+    for (const name of [key, from ?? key]) { // a file that did not load is someone's text: not written over, not copied around
+      const own = path.join(this.userDir, `${name}.md`);
+      if (!loaded.files.has(name) && existsSync(own)) throw new WorkforceError('conflict', `'${name}' has a file that does not load as a mode – repair or delete ${own} first.`);
+    }
     const base = from ? loaded.modes.get(from) : loaded.modes.get(key);
     if (from && !base) throw new WorkforceError('not_found', `Mode '${from}' not found.`);
     const mode = validated(key, input, base);
