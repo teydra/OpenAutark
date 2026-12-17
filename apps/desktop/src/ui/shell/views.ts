@@ -1,22 +1,12 @@
-// The one route table (a fixed frame draws the surfaces and header rows, the views hand over content and cell
-// data): for every route what the desktop frame's side and main zones show and what the phone stack shows.
+// The one route table: for every route what the desktop frame's side and main zones show and what the phone stack shows.
 // Shell.tsx, Sidebar.tsx and MobileShell.tsx draw the zones from it; nothing else switches on the route.
-//   (a meeting, #/meeting/<id>, takes the whole width: Shell.tsx draws no side zone for it)
-//   side  – the sidebar's content and its header as data (the navs: Chats – also beside the Tasks page and an agent's or
-//           person's page –, Settings;
-//           the Calls page's list beside the chat it opened – 3.1.91)
-//   main  – the main zone's content; `header` when the route hands its header row over as data (the empty
-//           #/chats). Without it the view draws its own top row with lib/header.tsx.
-//   phone – the stack: tab root or pushed (back, no tab bar), the top row's title, the body, the nav's header
-//           data when the body is a nav or a settings page (its search replaces the palette search), and `ownHeader` when the
-//           body draws its own top row with Back as its lead (a chat, an agent, a person, Add person) – one top row.
-// A chat route on a connection that may not read chats (To-do-only phone) shows the Tasks page (shell/gates.ts).
-// The Tasks page (tasks/TasksPage.tsx) is the default route; while the first run is open its place shows the
-// first-run layer (onboarding/FirstRun.tsx).
-// 04.12.2026 (owner: a task opens as the normal chat): an open task (#/tasks/<id>) is its room's chat in the main zone
-// (tasks/TaskChat.tsx – chat/ChatView.tsx, no second layout), keyed by the room so a part of the same task opens in
-// place. On a phone it is a pushed screen with the chat's own top row (Back). A
-// connection that may not read chats gets the Tasks page there too.
+//   side  – the sidebar's content and its header as data (Chats, Settings, the Calls list); a meeting has none.
+//   main  – the main zone's content; `header` when the route hands its header row over as data, else the view draws its
+//           own top row with lib/header.tsx.
+//   phone – tab root or pushed (Back, no tab bar), the title, the body, the nav's header data, and `ownHeader` when the
+//           body draws its own top row with Back (a chat, an agent, a person, Add person).
+// The Tasks page is the default route (the first-run layer while it is open); an open task (#/tasks/<id>) is its room's
+// chat (tasks/TaskChat.tsx). A connection that may not read chats gets the Tasks page instead (shell/gates.ts).
 // Owns: route → view mapping, the phone's title and push rule. Never: layout chrome, header markup or view content.
 
 import { h } from 'preact';

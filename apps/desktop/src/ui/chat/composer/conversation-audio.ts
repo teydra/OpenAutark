@@ -1,19 +1,11 @@
-// The microphone feed of a voice conversation (pwa-conversation.ts runs the loop in this page, on the desktop
-// and the phone alike): the turn detector (ui/lib/turn-detect.ts) cuts utterances from the 16 kHz PCM; each one is a
-// WAV with a PRE_ROLL_MS pre-roll in front (the first word is never cut), uploaded at once and handed to the sink in the
-// order it was said, while the microphone's view is 'listening' or 'transcribing' (words said while the last line is
-// still heard are the next line, KI-Runde 17.11.) and not right after a reply was spoken (echo guard: its tail may still
-// reach the microphone). The sink also hears when each take's speech ended (`spoke`, for the call turn's log line,
-// ui/chat/call/turn-meter.ts). Replies are read through the page's one speech output (device-speech.ts);
-// while anything is heard (and its tail) the capture takes nothing. A reading that does not sound yet – the PC's voice is
-// still making the line or its next sentence – leaves the microphone open: a person who talks then stops it before it is
-// heard (3.1.96: those silent seconds ate the question said after the hello). Self barge-in (`bargeIn`): with the browser's
-// echo cancellation on, a voice clearly above the reading's echo stops the reading and is taken at once
-// (ui/lib/barge-in.ts); without it the echo guard stays as it was. 3.1.96: a take already running when a reading starts is
-// the person talking (no echo starts a take) – it barges in the same way and is kept whole, never dropped. B-082: Silero VAD + Smart Turn (ui/lib/turn-models.ts, a
-// lazy chunk) load while the conversation starts and replace the level detector between two lines; failing, it stays.
-// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once
-// (the turn detector decides where a take begins and ends; it is no voice check of the uploads).
+// The microphone feed of a voice conversation (pwa-conversation.ts runs the loop, desktop and phone alike): the turn
+// detector (ui/lib/turn-detect.ts; Silero VAD + Smart Turn from ui/lib/turn-models.ts once loaded) cuts utterances from
+// the 16 kHz PCM; each is a WAV with a PRE_ROLL_MS pre-roll, uploaded at once and handed to the sink in order, while the
+// view is 'listening' or 'transcribing' and not right after a reply was spoken (echo guard). The sink also hears when each
+// take's speech ended (`spoke`). Replies are read through device-speech.ts; a reading that does not sound yet leaves the
+// microphone open. Barge-in (`bargeIn`, ui/lib/barge-in.ts): with echo cancellation, a voice clearly above the echo – or a
+// take already running when a reading starts – stops the reading and is kept whole. One recording path
+// (lib/microphone.ts → shared/voice/wav.ts), WAV only.
 // Owns: the capture's microphone/take lifetime. Never: the conversation loop (shared/voice/conversation.ts),
 // chat messages or reading aloud.
 

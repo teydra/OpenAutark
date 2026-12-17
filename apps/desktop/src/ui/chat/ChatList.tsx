@@ -1,28 +1,14 @@
-// Sidebar chat list: its header data (chatListHeader – "Chats", the destination's one name (lib/vocab.ts,
-// as the rail and the phone tab say it), with the in-place search, drawn by the frame's side header
-// row, shell/views.ts; the phone's Chats tab uses its search), one flat list (pinned first,
-// then recent activity; an empty default 1:1 after every chat with a line – list-order.ts) and
-// two collapsed, muted sections at the end: "Team activity"
-// for agent-only rooms and "Archived" (C2: archived chats – their agents keep working; a chat
-// comes back by itself when something needs the person). All come from the one store list
-// (loaded with includeHidden), sorted by archive.ts listSection(); app-owned system chats (To-do,
-// Customize) appear in none. Search filters names (as the caller sees them, B-050 K2) and the rows' second lines (drafts too) locally (folded sections included)
-// and finds message text via chats.search: each hit names its sender, chat and time on a quiet
-// first line and shows the text as written around its first match (search-snippet.ts) with the
-// searched words marked; a row found by its name or last message marks them there too. A hit in a task's own thread
-// names the task and opens it (router.ts roomOpensTask); no task's room is ever a row (threads.ts isTaskRoom).
-// B-078: sub-chats sit under their parent (list-order.ts nestChats, one level; task rooms are never rows); F24 (owner
-// 16.11.2026): the person's 1:1s with sub-agents sit under their top manager's 1:1 the same way (the org's agents go
-// in). A parent starts closed (owner 16.11.: sub-agents he rarely talks to must not push the next manager down) and
-// its caret opens it (remembered per window; a search shows them all); under a closed parent a sub-chat shows when it is
-// unread, open, or the person opened it in the last RECENT_MS – so the ones he talks to stay in reach – and stays shown
-// until the caret is used, so opening chats moves no row.
-// Entwurf 2 (Mika 24.11.2026): the flat list holds only chats with activity in the last 7 days (pinned, unread, at
-// work or with open tasks always – recent.ts); the rest sits in a collapsed "Older than 7 days" section before "Team
-// activity". The search also finds agents by name and role under "People" (people-search.ts), each with its team and
-// "Message", which opens the default 1:1 (direct.ts) – a sub-agent is two taps away without filling the list.
-// Owns: list ordering, search and rendering the sections. Never: creates chats itself, draws header markup (lib/header.tsx does) or defines which chat goes where
-// (shared/text/chat-sections.ts, archive.ts).
+// Sidebar chat list: its header data (chatListHeader – "Chats" with the in-place search, drawn by the frame's side header
+// row), one flat list (pinned first, then recent activity – list-order.ts) of chats active in the last 7 days (pinned,
+// unread, at work or with open tasks always – recent.ts), then collapsed, muted sections "Older than 7 days", "Team
+// activity" (agent-only rooms) and "Archived" (archive.ts listSection). App-owned system chats and task rooms are never rows.
+// Sub-chats and the person's 1:1s with sub-agents sit under their parent (nestChats, one level); a parent starts closed and
+// its caret opens it (remembered per window); a sub-chat shows under a closed parent while unread, open or opened in the
+// last RECENT_MS, and stays until the caret is used, so opening chats moves no row.
+// Search filters names and second lines locally, finds message text via chats.search (search-snippet.ts; a hit in a task's
+// thread opens the task) and agents under "People" (people-search.ts) with "Message" opening their 1:1 (direct.ts).
+// Owns: list ordering, search and rendering the sections. Never: creates chats itself, draws header markup (lib/header.tsx
+// does) or defines which chat goes where (shared/text/chat-sections.ts, archive.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
