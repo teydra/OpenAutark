@@ -16,7 +16,7 @@ test('an unknown mode key runs in general and is logged once per key', () => {
   } as unknown as RuntimeServices;
   assert.equal(resolveMode(services, ['coding-s2-test']).key, 'general');
   assert.equal(resolveMode(services, ['coding-s2-test']).key, 'general');
-  assert.deepEqual(warned, [{ message: 'unknown mode key – the turn runs in general', data: { mode: 'coding-s2-test' } }], 'once');
+  assert.deepEqual(warned, [{ message: 'unknown mode key – skipped', data: { mode: 'coding-s2-test' } }], 'once');
   assert.equal(resolveMode(services, ['other-s2-test', 'general']).key, 'general');
   assert.equal(warned.length, 2, 'another unknown key is logged once too');
 });

@@ -25,13 +25,14 @@ import { modeTools } from '../../../src/runtime/tools/builtin/modes.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/knowledge.ts';
+import { validate } from '../../../src/runtime/tools/validate.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { ModeInfo, ModeSaveInput, ModeSaveResult } from '../../../src/shared/model/knowledge.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 
-const VIDEO = '---\nname: Video\ndescription: Edit and animate videos\nskills: [remotion]\ntools: [files.*, video.*]\ncategory: video-animation\nworkspace: video\nminTier: strong\nverifier: Render plays\n---\nYou edit videos.';
-const HARNESS = '---\nname: Harness\ndescription: Change the app itself\ntools: ["overlay.*"]\ncategory: harness-self-modification\nminTier: frontier\n---\nYou change the app.';
+const VIDEO = '---\nname: Video\ndescription: Edit and animate videos\nskills: [remotion]\ntools: [files.*, video.*]\ncategory: video-animation\nworkspace: video\nverifier: Render plays\n---\nYou edit videos.';
+const HARNESS = '---\nname: Harness\ndescription: Change the app itself\ntools: ["overlay.*"]\ncategory: harness-self-modification\n---\nYou change the app.';
 
 function rig(options: { data?: boolean } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-user-modes-'));
@@ -64,7 +65,7 @@ const NEW_MODE: ModeSaveInput = { key: 'cooking', name: 'Cooking', description: 
 test('user modes replace built-ins key by key and add new ones; ModeInfo.source says where each comes from', () => {
   const f = rig();
   try {
-    f.userFile('video.md', '---\nname: Our video\ndescription: Short reels for our brand\ntools: [files.*]\ncategory: video-animation\nminTier: strong\n---\nYou cut short reels.');
+    f.userFile('video.md', '---\nname: Our video\ndescription: Short reels for our brand\ntools: [files.*]\ncategory: video-animation\n---\nYou cut short reels.');
     f.userFile('cooking.md', '---\nname: Cooking\ndescription: Plan meals\n---\nYou plan meals.');
     assert.deepEqual(f.modes.list().map((mode) => mode.key), ['general', 'cooking', 'harness', 'video', 'web']);
     const video = f.modes.get('video');
@@ -84,6 +85,18 @@ test('user modes replace built-ins key by key and add new ones; ModeInfo.source 
     assert.deepEqual(builtinsOnly.list().map((mode) => mode.key), ['general', 'harness', 'video', 'web']);
     assert.equal(builtinsOnly.get('video').name, 'Video');
     assert.throws(() => builtinsOnly.save(NEW_MODE), (error: Error & { code?: string }) => error.code === 'unavailable' && /no modes of its own/.test(error.message));
+  } finally { f.cleanup(); }
+});
+
+test('no mode sets a model minimum: modes.save takes no tier, and a file that still names one loads without it', () => {
+  const f = rig();
+  try {
+    const schema = modeTools.find((tool) => tool.name === 'modes.save')!.inputSchema;
+    for (const field of ['minTier', 'qualifiedTier']) assert.match(validate({ ...NEW_MODE, [field]: 'frontier' }, schema).join(), new RegExp(`${field}: unknown property`));
+    f.userFile('cooking.md', '---\nname: Cooking\ndescription: Plan meals\nminTier: frontier\nqualifiedTier: strong\n---\nYou plan meals.');
+    assert.equal(f.modes.get('cooking').source, 'user', 'an older file is still a mode');
+    const shipped = new ModeLibrary({ resources: path.resolve('resources'), clock: f.clock });
+    for (const mode of [...f.modes.list(), ...shipped.list()]) assert.deepEqual(Object.keys(mode).filter((field) => /tier/i.test(field)), [], mode.key);
   } finally { f.cleanup(); }
 });
 
@@ -127,8 +140,6 @@ test('user mode files must pass save()\'s rules: anything else is skipped with a
       'name not text': head('').replace('Ours', '42'),
       'a key other than the file name': head('key: web\n'),
       'invalid key': head('key: "Bad Key!"\n'),
-      'unknown minTier': head('minTier: strongg\n'),
-      'unknown qualifiedTier': head('qualifiedTier: any\n'),
       'unknown workspace': head('workspace: kitchen\n'),
       'unknown category': head('category: cooking\n'),
       'invalid tool pattern': head('tools: ["Files.*", "rm -rf"]\n'),
@@ -140,7 +151,6 @@ test('user mode files must pass save()\'s rules: anything else is skipped with a
       f.warnings.length = 0;
       const video = f.library().get('video');
       assert.equal(video.source, 'builtin', why);
-      assert.equal(video.minTier, 'strong', `${why}: the built-in floor stays`);
       assert.deepEqual(f.warnings, ['mode file skipped'], why);
     }
 
@@ -152,7 +162,7 @@ test('user mode files must pass save()\'s rules: anything else is skipped with a
     const modes = f.library();
     assert.deepEqual(modes.list().map((mode) => mode.key), ['general', 'harness', 'ok', 'video', 'web']);
     const video = modes.get('video');
-    assert.deepEqual([video.source, video.name, video.minTier, video.workspace, video.tools, video.category], ['user', 'Ours', 'strong', undefined, ['files.*', 'media.*'], 'chat']);
+    assert.deepEqual([video.source, video.name, video.workspace, video.tools, video.category], ['user', 'Ours', undefined, ['files.*', 'media.*'], 'chat']);
     assert.deepEqual(f.warnings, []);
   } finally { f.cleanup(); }
 });
@@ -166,7 +176,6 @@ test('save validates the given fields, keeps the left-out ones, copies from, rep
     refused({ key: 'cooking', name: 'Cooking', description: 'Meals' }, /needs instructions/);
     refused({ ...NEW_MODE, workspace: 'kitchen' as never }, /workspace: one of/);
     refused({ ...NEW_MODE, category: 'cooking' }, /category: one of/);
-    refused({ ...NEW_MODE, minTier: 'huge' as never }, /minTier: one of/);
     refused({ ...NEW_MODE, tools: ['files.*', 'Bad Tool!'] }, /'Bad Tool!' is not a valid entry/);
     refused({ ...NEW_MODE, skills: ['Not A Skill'] }, /not a valid entry/);
     refused({ ...NEW_MODE, instructions: 'x'.repeat(20_001) }, /at most 20000/);
@@ -199,7 +208,6 @@ test('save validates the given fields, keeps the left-out ones, copies from, rep
     assert.deepEqual(reels.unknownSkills, []);
     assert.equal(reels.mode.workspace, 'video');
     assert.equal(reels.mode.verifier, 'Render plays');
-    assert.equal(reels.mode.minTier, 'strong');
     assert.equal(reels.mode.instructions, 'You edit videos.');
     assert.equal(reels.mode.overrides, undefined);
     assert.equal(f.modes.save({ key: 'reels', workspace: '' }).mode.workspace, undefined);
@@ -352,7 +360,7 @@ test("RPC modes.save and modes.delete are the owner's and the owner's secure man
     const ctx = { services: { modes: f.modes } } as unknown as HandlerContext;
     const call = (method: string, params: Record<string, unknown>) => Promise.resolve().then(() => table.get(method)!.handler(params as never, ctx));
 
-    const saved = await call('modes.save', { ...NEW_MODE, skills: ['nope-skill'], minTier: 'strong' }) as ModeSaveResult;
+    const saved = await call('modes.save', { ...NEW_MODE, skills: ['nope-skill'] }) as ModeSaveResult;
     assert.equal(saved.mode.key, 'cooking');
     assert.deepEqual(saved.unknownSkills, ['nope-skill']);
     await assert.rejects(call('modes.save', { ...NEW_MODE, color: 'red' }), /color/);

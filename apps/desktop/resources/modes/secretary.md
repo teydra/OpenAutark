@@ -12,7 +12,6 @@ tools:
   - "*"
 category: personal-assistant
 verifier: The personal item is handled or scheduled; reminders fire at sensible local times; nothing private was shared outside the private space.
-minTier: any
 ---
 
 # Secretary mode

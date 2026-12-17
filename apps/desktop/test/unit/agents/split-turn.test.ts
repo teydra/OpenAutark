@@ -8,10 +8,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fixture, model } from '../context/fixture.ts';
 import { account } from '../models/harness.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
 import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
@@ -113,6 +118,25 @@ function setup(caps: Partial<EngineCaps> = {}) {
   const cursor = () => f.chats.members(chat.id).find((member) => member.memberId === agentId)?.readSeq ?? 0;
   return { ...f, s, agentId, chat, inputs, forks, state, toolCtxs, routes, spends, calls, group, splitTurn, runSplit, runOwn, cursor, opus };
 }
+
+test('a part whose saved mode was deleted runs in its agent’s current mode; general only when it was split in general', async () => {
+  const h = setup();
+  const data = mkdtempSync(path.join(os.tmpdir(), 'wf-split-mode-'));
+  try {
+    const modes = new ModeLibrary({ data, resources: path.resolve('resources'), clock: h.clock });
+    h.s.modes = modes;
+    modes.save({ key: 'retired', description: 'Client work', instructions: 'Use EUR.' });
+    h.s.org.get(h.agentId)!.mode = 'writing';
+    const planned = async (modeKey: string) => (await planTurn(h.s, {
+      runId: 'run_s2', agentId: h.agentId, reason: 'split', split: h.splitTurn({ modeKey }), notes: [],
+      signal: new AbortController().signal, control: { lastSeq: 0, steeredSeq: 0 },
+    }))?.mode.key;
+    assert.equal(await planned('retired'), 'retired');
+    modes.remove('retired');
+    assert.equal(await planned('retired'), 'writing');
+    assert.equal(await planned('general'), 'general');
+  } finally { rmSync(data, { recursive: true, force: true }); }
+});
 
 test('a split turn runs on its own thread, internal: no cursor, no post; cost and model stats on its parent agent', async () => {
   const h = setup();

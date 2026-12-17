@@ -10,7 +10,7 @@ import { account, agent, mode, standardSetup, T0 } from '../models/harness.ts';
 
 const JONAS = 'ag_jonas0000001';
 
-for (const [label, minTier, work] of [['no mode tier', undefined, undefined], ['a mode that prefers the top tier', 'frontier', undefined], ['Work on auto, as on the owner PC', undefined, 'auto'], ['Work on the Codex plan', undefined, 'codex']] as const) {
+for (const [label, work] of [['no work setting', undefined], ['Work on auto, as on the owner PC', 'auto'], ['Work on the Codex plan', 'codex']] as const) {
   test(`a cooling plan: the turn moves to the free plan (${label}), also after it ran on the cooling one`, async () => {
     const h = await standardSetup();
     if (work) h.settings.update({ routing: { work } } as never);
@@ -18,7 +18,7 @@ for (const [label, minTier, work] of [['no mode tier', undefined, undefined], ['
     h.addChat('ch_main', [JONAS]);
     h.accounts.upsert(account('acc_codex', 'codex', { state: 'cooling', coolingUntil: T0 + 5 * 60_000 }), false);
     const decision = await h.router.route({
-      agent: h.agents.get(JONAS)!, conversationId: 'ch_main', mode: mode('chat', minTier ? { minTier } : {}),
+      agent: h.agents.get(JONAS)!, conversationId: 'ch_main', mode: mode('chat'),
       on: 'codex:gpt-6.1-sol', effort: 'high',
     });
     assert.equal(decision.engine, 'claude', JSON.stringify(decision));

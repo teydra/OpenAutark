@@ -13,7 +13,6 @@ tools:
   - "*"
 category: chat
 verifier: The answer addresses the actual request; every claimed result is backed by evidence (file, link, id, output); open items are named.
-minTier: any
 ---
 
 # General mode

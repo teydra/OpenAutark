@@ -10,7 +10,7 @@
 
 import type { ModeSaveInput } from '../../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { LIMITS, MODE_CATEGORIES, MODE_QUALIFIED_TIERS, MODE_TIERS, MODE_WORKSPACES } from '../../modes/service.ts';
+import { LIMITS, MODE_CATEGORIES, MODE_WORKSPACES } from '../../modes/service.ts';
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { defineTool, internal } from './util.ts';
@@ -56,8 +56,6 @@ const saveMode = defineTool<ModeSaveInput>({
       category: { type: 'string', enum: [...MODE_CATEGORIES], description: 'For model routing.' },
       workspace: { type: 'string', enum: ['', ...MODE_WORKSPACES] },
       verifier: { type: 'string', maxLength: LIMITS.verifier, description: 'Rubric a finished task is checked against.' },
-      minTier: { type: 'string', enum: [...MODE_TIERS], description: 'Weakest model tier it runs on.' },
-      qualifiedTier: { type: 'string', enum: ['', ...MODE_QUALIFIED_TIERS], description: 'Tier it is fully qualified on.' },
     },
     required: ['key'], additionalProperties: false,
   },

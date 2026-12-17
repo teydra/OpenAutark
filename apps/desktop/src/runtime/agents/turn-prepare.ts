@@ -68,16 +68,18 @@ const SET_ASIDE: ReadonlySet<string> = new Set(['waiting', 'done', 'dropped']);
 /** Unknown mode keys already logged (once per key while the runtime runs). */
 const unknownModes = new Set<string>();
 
-/** The turn's mode: the first key the mode library answers (the agent's own; a split part's first) – an unknown
- *  (deleted, never defined) key is answered with general and logged once. Experience notes use it too (experience.ts). */
+/** The turn's mode: the first of `keys` the mode library has (the agent's own; a split part's first), else general. The
+ *  library answers an unknown (deleted, never defined) key with general, so only its own key counts; a miss is logged
+ *  once. Experience notes use it too (experience.ts). */
 export function resolveMode(services: RuntimeServices, keys: Array<string | undefined>): ModeInfo {
   for (const key of keys) {
     if (!key) continue;
-    try { return services.modes.get(key); } catch {
-      if (!unknownModes.has(key)) {
-        unknownModes.add(key);
-        services.log?.warn('unknown mode key – the turn runs in general', { mode: key });
-      }
+    let mode: ModeInfo | undefined;
+    try { mode = services.modes.get(key); } catch { /* unknown */ }
+    if (mode?.key === key) return mode;
+    if (!unknownModes.has(key)) {
+      unknownModes.add(key);
+      services.log?.warn('unknown mode key – skipped', { mode: key });
     }
   }
   return services.modes.get('general');

@@ -10,9 +10,8 @@
 // modes.save tool and the owner RPC reach them. A data folder inside the workspace turns
 // user modes off. A user file must pass save()'s rules, else it is skipped (the built-in stays).
 // Owns: parsing/validation of mode files, save/remove of user modes and an mtime-validated cache over both folders.
-// Never: decides routing itself – a mode only *declares* skills, tools, category, workspace, verifier and the tier it
-// prefers (minTier; qualifiedTier is read and kept for older files); the router and the tools read those
-// declarations. Never writes into <resources>.
+// Never: decides routing itself – a mode only *declares* skills, tools, category, workspace and verifier, which the router
+// and the tools read; it names no model tier (an older file's minTier or qualifiedTier is ignored). Never writes into <resources>.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -43,15 +42,11 @@ export const GENERAL_MODE: ModeInfo = {
 };
 
 export const MODE_WORKSPACES = ['video', 'web', 'computer', 'browser', 'docs'] as const;
-export const MODE_TIERS = ['any', 'strong', 'frontier'] as const;
-export const MODE_QUALIFIED_TIERS = ['strong', 'frontier'] as const;
 /** Routing categories a mode may declare (the internal helper categories are not kinds of work). */
 export const MODE_CATEGORIES: readonly string[] = CATEGORIES.filter((category) => !['cheap-chat', 'decision', 'embeddings'].includes(category));
 export const LIMITS = { name: 60, description: 500, instructions: 20_000, verifier: 500, items: 40 } as const;
 
 const WORKSPACES: ReadonlySet<string> = new Set(MODE_WORKSPACES);
-const TIERS: ReadonlySet<string> = new Set(MODE_TIERS);
-const QUALIFIED_TIERS: ReadonlySet<string> = new Set(MODE_QUALIFIED_TIERS);
 const KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const TOOL_PATTERN = /^!?[a-z*][a-z0-9_.*-]{0,63}$/; // '!' excludes (tools/registry.ts matchesPatterns)
 const CACHE_MS = 3000;
@@ -214,8 +209,6 @@ function userInput(fileKey: string, text: string): ModeSaveInput {
     key, name: str('name'), description: str('description'), instructions: body,
     skills: list('skills'), tools: list('tools'), category: str('category'), verifier: str('verifier'),
     workspace: str('workspace') as ModeSaveInput['workspace'],
-    minTier: str('minTier', 'min_tier') as ModeSaveInput['minTier'],
-    qualifiedTier: str('qualifiedTier', 'qualified_tier') as ModeSaveInput['qualifiedTier'],
   };
 }
 
@@ -227,8 +220,6 @@ export function parseMode(fileKey: string, text: string): ModeInfo {
   const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
   const tools = stringList(data.tools);
   const workspace = str(data.workspace);
-  const minTier = str(data.minTier ?? data.min_tier);
-  const qualifiedTier = str(data.qualifiedTier ?? data.qualified_tier);
   return {
     key,
     name: str(data.name) ?? key.charAt(0).toUpperCase() + key.slice(1),
@@ -238,8 +229,6 @@ export function parseMode(fileKey: string, text: string): ModeInfo {
     category: str(data.category) ?? (key === 'general' ? 'chat' : key),
     workspace: workspace && WORKSPACES.has(workspace) ? workspace as ModeInfo['workspace'] : undefined,
     verifier: str(data.verifier),
-    minTier: minTier && TIERS.has(minTier) ? minTier as ModeInfo['minTier'] : undefined,
-    ...(qualifiedTier && QUALIFIED_TIERS.has(qualifiedTier) ? { qualifiedTier: qualifiedTier as ModeInfo['qualifiedTier'] } : {}),
     instructions: body,
   };
 }
@@ -287,8 +276,6 @@ function validated(key: string, input: ModeSaveInput, base: ModeInfo | undefined
   const tools = input.tools === undefined ? base?.tools ?? ['*'] : entries(input.tools, 'tools', TOOL_PATTERN);
   const verifier = input.verifier === undefined ? base?.verifier : line(input.verifier, 'verifier', LIMITS.verifier) || undefined;
   const workspace = input.workspace === undefined ? base?.workspace : input.workspace === '' ? undefined : oneOf(input.workspace, 'workspace', MODE_WORKSPACES);
-  const qualified = input.qualifiedTier === undefined ? base?.qualifiedTier : input.qualifiedTier === '' ? undefined : oneOf(input.qualifiedTier, 'qualifiedTier', MODE_QUALIFIED_TIERS);
-  const minTier = input.minTier === undefined ? base?.minTier : oneOf(input.minTier, 'minTier', MODE_TIERS);
   return {
     key, name, description,
     skills: input.skills === undefined ? base?.skills ?? [] : entries(input.skills, 'skills', KEY),
@@ -296,8 +283,6 @@ function validated(key: string, input: ModeSaveInput, base: ModeInfo | undefined
     category: input.category === undefined ? base?.category ?? 'chat' : oneOf(input.category, 'category', MODE_CATEGORIES),
     ...(workspace ? { workspace } : {}),
     ...(verifier ? { verifier } : {}),
-    ...(minTier ? { minTier } : {}),
-    ...(qualified ? { qualifiedTier: qualified } : {}),
     instructions,
   };
 }
@@ -311,8 +296,6 @@ function serialize(mode: ModeInfo): string {
     ...list('skills', mode.skills), ...list('tools', mode.tools), `category: ${mode.category}`,
     ...(mode.workspace ? [`workspace: ${mode.workspace}`] : []),
     ...(mode.verifier ? [`verifier: ${quote(mode.verifier)}`] : []),
-    ...(mode.minTier ? [`minTier: ${mode.minTier}`] : []),
-    ...(mode.qualifiedTier ? [`qualifiedTier: ${mode.qualifiedTier}`] : []),
   ];
   return `---\n${head.join('\n')}\n---\n\n${mode.instructions}\n`;
 }
