@@ -37,10 +37,11 @@ function scalar(raw: string): unknown {
     const inner = value.slice(1, -1).trim();
     return inner === '' ? [] : splitInline(inner).map(part => scalar(part));
   }
+  value = value.replace(/\s+#.*$/, ''); // trailing comment, before the scalar is typed
   if (value === 'true' || value === 'false') return value === 'true';
   if (value === 'null' || value === '~') return null;
   if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
-  return value.replace(/\s+#.*$/, ''); // trailing comment
+  return value;
 }
 
 /** Splits `a, "b, c", d` on top-level commas. */
@@ -73,7 +74,7 @@ export function parseYamlSubset(text: string): Record<string, unknown> {
       block.push(lines[++i]);
     }
     while (block.length && block[block.length - 1].trim() === '') block.pop();
-    const head = rest.trim();
+    const head = rest.trim().replace(/^#.*$/, ''); // a comment-only value is an empty head
     if (head === '|' || head === '>' || head === '|-' || head === '>-') {
       const indent = Math.min(...block.filter(row => row.trim()).map(row => row.length - row.trimStart().length));
       const rows = block.map(row => row.slice(Number.isFinite(indent) ? indent : 0));
