@@ -1,6 +1,6 @@
-// A way back after an overwrite (16.12.2026): before files.write replaces or appends to an existing file, keepOld copies
-// it to <data>/undo/<taskId>/ – the first version per path, so an undo puts the file back as it was before the task first
-// changed it. undoTask copies every kept version back (the files.undo tool and the task menu's "Undo file changes" alike).
+// A way back after an overwrite (16.12.2026): before files.write or files.edit changes an existing file, writeKeeping
+// copies it to <data>/undo/<taskId>/ – the first version per path, listed once the file changed, so an undo puts it back
+// as it was before the task first changed it. undoTask copies every listed version back (files.undo and the task menu).
 // No copy, said in the write's answer: a call of no task, a file over 20 MB, a secret-looking name, a path in a kept
 // folder (company data, plan logins, the app, browser profiles – delete-zones.ts; the workspaces stay covered). A task's
 // folder older than 7 days goes when the next copy is made – no timer. A file the task newly made is not removed by undo.
@@ -27,8 +27,11 @@ export async function sweepUndo(data: string, now = Date.now()): Promise<void> {
   }
 }
 
-/** Keeps the old version of `file` before a write; returns why none was kept (the write's answer says it), else undefined. */
-export async function keepOld(data: string, taskId: string | undefined, file: string, refusal: string | undefined): Promise<string | undefined> {
+/** A copy still to be listed: `fresh` when this call made it, `before` = the file as it was then. */
+type Pending = { list: string; row: string; copy: string; fresh: boolean; before: { size: number; mtimeMs: number } };
+
+/** Copies the old version of `file`: the copy still to be listed, why none was kept, or nothing (a new file, or listed already). */
+async function keepOld(data: string, taskId: string | undefined, file: string, refusal: string | undefined): Promise<Pending | string | undefined> {
   const info = await stat(file).catch(() => undefined);
   if (!info?.isFile()) return undefined; // a new file: nothing to keep
   const why = !taskId ? 'this call belongs to no task' : refusal ? refusal
@@ -38,13 +41,36 @@ export async function keepOld(data: string, taskId: string | undefined, file: st
   const dir = taskDir(data, taskId);
   await mkdir(dir, { recursive: true });
   const key = process.platform === 'win32' ? await realpath(file).catch(() => path.resolve(file)) : path.resolve(file); // Windows: any spelling is one file
-  const copy = createHash('sha256').update(key).digest('hex').slice(0, 24);
-  try { await copyFile(file, path.join(dir, copy), constants.COPYFILE_EXCL); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return undefined; // the version before the task is kept already
-    return `No undo copy of ${file}: ${(error as NodeJS.ErrnoException).code ?? 'copy failed'}.`;
+  const name = createHash('sha256').update(key).digest('hex').slice(0, 24);
+  const list = path.join(dir, LIST), copy = path.join(dir, name);
+  let fresh = true;
+  try { await copyFile(file, copy, constants.COPYFILE_EXCL); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return `No undo copy of ${file}: ${(error as NodeJS.ErrnoException).code ?? 'copy failed'}.`;
+    // A copy without its row (the list could not be written) restores nothing yet: listed below, still the first version.
+    if ((await readFile(list, 'utf8').catch(() => '')).includes(`${name}\t`)) return undefined;
+    fresh = false;
   }
-  await appendFile(path.join(dir, LIST), `${copy}\t${path.resolve(file)}\n`, 'utf8');
-  return undefined;
+  return { list, row: `${name}\t${path.resolve(file)}\n`, copy, fresh, before: info };
+}
+
+/**
+ * Runs `write` with the old version of `file` kept first. The copy is listed for undo only once the file changed, so a
+ * failed write never brings back an older text over a later one. Returns why there is no undo (the write's answer says it).
+ */
+export async function writeKeeping(data: string, taskId: string | undefined, file: string, refusal: () => string | undefined, write: () => Promise<void>): Promise<string | undefined> {
+  let kept: Pending | string | undefined;
+  try { kept = await keepOld(data, taskId, file, refusal()); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
+  const list = async () => typeof kept !== 'object' ? kept
+    : appendFile(kept.list, kept.row, 'utf8').then(() => undefined, (error: NodeJS.ErrnoException) => `No undo copy of ${file}: ${error.code ?? 'error'}.`);
+  try { await write(); } catch (error) {
+    if (typeof kept === 'object') {
+      const now = await stat(file).catch(() => undefined);
+      if (now?.size !== kept.before.size || now.mtimeMs !== kept.before.mtimeMs) await list(); // broke off half way
+      else if (kept.fresh) await rm(kept.copy, { force: true }).catch(() => undefined);
+    }
+    throw error;
+  }
+  return list();
 }
 
 /** Puts every kept version of the task back; one line per file. */
