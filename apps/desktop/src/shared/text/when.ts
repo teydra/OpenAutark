@@ -25,7 +25,7 @@ export interface TimePhrase {
 }
 
 interface Atom {
-  kind: 'day' | 'short' | 'clock' | 'exact';
+  kind: 'day' | 'short' | 'clock' | 'exact' | 'void'; // void: written text that names no time (an impossible date) but keeps its clock from standing alone
   start: number; // in the folded text
   end: number;
   date?: string; // a day's calendar date (YYYY-MM-DD)
@@ -37,12 +37,15 @@ interface Atom {
   open?: boolean; // an hour 1–11 without am/pm that "Abend" moves to the afternoon
   evening?: boolean; // "Abend", "tonight", "nachmittags": an open clock in the phrase is p.m.
   at?: number; // an exact moment ("in 20 min")
+  approx?: boolean; // a day rounded from a fraction ("in 1,5 Wochen"): no automatic time with a clock
+  fixed?: boolean; // an exact moment that is written out, not a length from now
 }
 
 interface Ctx { now: number; zone?: string; today: string; minutes: number; weekday: number; upper: (index: number) => boolean }
 type Groups = Record<string, string | undefined>;
 
 const MIN = 60_000;
+const DAY = 86_400_000;
 const B = '(?<![\\p{L}\\p{N}])'; // a word starts (JS \b knows ASCII only)
 const E = '(?![\\p{L}\\p{N}])'; // a word ends
 const alternation = (map: Readonly<Record<string, number>>) => Object.keys(map).sort((a, b) => b.length - a.length).join('|');
@@ -68,8 +71,8 @@ const UNITS = 'minuten|minutes|minute|mins|min|stunden|stunde|std|hours|hour|hrs
 const NEXT = 'naechste[nmrs]?|nachste[nmrs]?|kommende[nmrs]?|diese[nmrs]?|next|this|coming';
 const EVENING = 'abends?|nachmittags?|nachts?|evening|afternoon|night';
 const PART = `${EVENING}|morgens|fruh|vormittags?|mittags?|morning`;
-/** "9 am Freitag" is German "am", not a.m. */
-const GERMAN_AM = `\\s+(?:${alternation(WEEKDAYS)}|den|dem|ende|anfang|wochenende|morgen|${PART}|\\d)${E}`;
+/** "9 am Freitag" is German "am", not a.m. ("12 am Friday" is). */
+const GERMAN_AM = `\\s+(?:sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|den|dem|ende|anfang|wochenende|morgen|${PART}|\\d)${E}`;
 const MARK = `uhr${E}|o'?clock|a\\.?m${E}\\.?(?!${GERMAN_AM})|p\\.?m${E}\\.?`;
 /** After a clock: its mark, then a part of the day ("8 Uhr abends"). */
 const TAIL = `(?:\\s*(?<mk>${MARK}))?(?:\\s+(?<pt>${PART})${E})?`;
@@ -94,6 +97,9 @@ const RULES: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray, c: Ctx, s: str
   [pattern(`${B}(${alternation(SHORT)})\\.?(?=,?\\s*\\d)`), (m, c) => (COMMON_WORDS.has(m[1]) && !c.upper(m.index) ? undefined : { kind: 'short', weekday: SHORT[m[1]] })],
   [pattern('(?<![\\p{L}\\p{N}.]|version\\s)(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4}|\\d{2})?(?!\\.?\\d)'), (m, c) => dateOf(m[3], Number(m[2]) - 1, Number(m[1]), c)],
   [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})(?!\\d)'), (m, c) => dateOf(m[1], Number(m[2]) - 1, Number(m[3]), c)],
+  // An impossible ISO date with its attached clock ("2027-02-29T10:00") is one token that means no time – not a stray clock.
+  [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})[t ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(?![\\d:])'), (m) => (isRealIso(m[1], m[2], m[3], m[4], m[5], m[6]) ? undefined : { kind: 'void' })],
+  [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})([t ])(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d+))?)?(z|[+-]\\d{2}:?\\d{2})(?![\\p{L}\\p{N}])'), (m) => zonedOf(m)], // the whole "…24T09:00Z" / "…+02:00" is one moment
   [pattern(`${B}(\\d{1,2})(?:\\.|st|nd|rd|th)?\\s+(?:of\\s+)?(${alternation(MONTHS)})${E}\\.?(?:\\s+(\\d{4})(?!\\d))?`), (m, c) => dateOf(m[3], MONTHS[m[2]], Number(m[1]), c)],
   [pattern(`${B}(${alternation(MONTHS)})${E}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`), (m, c) => dateOf(m[3], MONTHS[m[1]], Number(m[2]), c)],
   [pattern(`${B}(?:um|at|gegen|ab)\\s+${HOUR}${TAIL}`), (m, _c, s) => clockOf(m, s)],
@@ -183,7 +189,7 @@ function formatOf(zone: string | undefined): Intl.DateTimeFormat {
   return format;
 }
 
-/** The text lowercased and folded (ä→a, ß→ss, marks dropped, links blanked) with, per folded character, its place in the text. */
+/** The text lowercased and folded (ä→a, ß→ss, marks dropped, links masked) with, per folded character, its place in the text. */
 function fold(text: string): { s: string; from: number[]; to: number[] } {
   let s = '';
   const from: number[] = [];
@@ -196,7 +202,7 @@ function fold(text: string): { s: string; from: number[]; to: number[] } {
     s += folded;
     i += char.length;
   }
-  return { s: s.replace(/https?:\/\/\S+/g, (url) => ' '.repeat(url.length)), from, to };
+  return { s: s.replace(/https?:\/\/\S+/g, (url) => '\uE000'.repeat(url.length)), from, to }; // a link stays one non-space word: no time inside it, no phrase across it
 }
 
 /** Every part a rule reads, earliest first; of two overlapping parts the one that starts first (then the longer) stays. */
@@ -227,7 +233,7 @@ function join(atoms: Atom[], s: string): Atom[][] {
 }
 
 function fits(group: Atom[], atom: Atom): boolean {
-  if (atom.kind === 'exact' || group[0].kind === 'exact') return false;
+  if (atom.kind === 'exact' || group[0].kind === 'exact' || atom.kind === 'void' || group[0].kind === 'void') return false;
   if (atom.kind === 'clock') return !group.some((part) => part.kind === 'clock');
   const days = group.filter((part) => part.kind !== 'clock');
   return !days.length || (atom.dated === true && days.every((part) => part.weekday !== undefined));
@@ -237,7 +243,8 @@ function fits(group: Atom[], atom: Atom): boolean {
 function resolve(group: Atom[], s: string, c: Ctx): { start: number; end: number; at: number; allDay: boolean; fromNow?: boolean } | undefined {
   const start = group[0].start;
   let end = group[group.length - 1].end;
-  if (group[0].kind === 'exact') return { start, end, at: group[0].at!, allDay: false, fromNow: true };
+  if (group[0].kind === 'void') return undefined;
+  if (group[0].kind === 'exact') return { start, end, at: group[0].at!, allDay: false, ...(group[0].fixed ? {} : { fromNow: true }) };
   const day = group.find((part) => part.dated) ?? group.find((part) => part.kind !== 'clock');
   let clock: Partial<Atom> | undefined = group.find((part) => part.kind === 'clock');
   if (day && !clock) {
@@ -248,6 +255,7 @@ function resolve(group: Atom[], s: string, c: Ctx): { start: number; end: number
     }
   }
   if (day?.kind === 'short' && !clock) return undefined;
+  if (day?.approx && clock) return undefined; // "in 1,5 Wochen um 10": which day half a week means is not ours to pick
   let minutes = clock?.minutes ?? 0;
   if (clock?.open && minutes < 720 && (group.some((part) => part.evening) || clock.evening || EVENING_IN.test(s.slice(start, end)))) minutes += 720;
   if (!day) { // a clock alone: today, or tomorrow when that time has passed
@@ -269,7 +277,7 @@ function weekdayDate(day: Atom, c: Ctx): string {
 /** A clock from a match's named groups (h or w, cm or dm, mk, pt); undefined when it is none. */
 function clockOf(m: RegExpExecArray, s: string): Partial<Atom> | undefined {
   const g: Groups = m.groups ?? {};
-  if (g.dm !== undefined && s[m.index + m[0].length] === '.' && Number(g.dm) <= 12) return undefined; // "ab 1.10." is a date
+  if (g.dm !== undefined && !g.mk && !g.pt && s[m.index + m[0].length] === '.' && Number(g.dm) <= 12) return undefined; // "ab 1.10." is a date, "9.00 Uhr." is not
   let hour = g.w !== undefined ? CLOCK_WORDS[g.w] : Number(g.h);
   const minute = Number(g.cm ?? g.dm ?? 0);
   const mark = (g.mk ?? '').replace(/[.\s]/g, '');
@@ -282,15 +290,33 @@ function clockOf(m: RegExpExecArray, s: string): Partial<Atom> | undefined {
   return { kind: 'clock', minutes: hour * 60 + minute, open: !meridiem && hour >= 1 && hour < 12, evening: g.pt !== undefined && EVENING_IN.test(g.pt) };
 }
 
+/** An ISO timestamp with its own zone as written: that instant; undefined for an impossible one, or for "09:00-10:00" read as an offset. */
+function zonedOf(m: RegExpExecArray): Partial<Atom> | undefined {
+  const [, y, mo, d, sep, h, mi, sec = '0', frac = '', zone] = m;
+  if (!calendarDate(Number(y), Number(mo) - 1, Number(d)) || Number(h) > 23 || Number(mi) > 59 || Number(sec) > 59) return undefined;
+  const digits = zone.replace(':', '');
+  const offset = zone === 'z' ? 0 : (digits[0] === '-' ? -1 : 1) * (Number(digits.slice(1, 3)) * 60 + Number(digits.slice(3)));
+  if (Number(digits.slice(3)) > 59 || (sep === ' ' && zone !== 'z' && m[7] === undefined)) return undefined; // a spaced "09:00-10:00" is a range
+  return { kind: 'exact', fixed: true, at: Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec), Number(frac.padEnd(3, '0').slice(0, 3))) - offset * MIN };
+}
+
 /** "in 20 min" / "in 2 h" are exact; "in 3 Tagen" / "in 2 weeks" are that day. */
 function relative(amount: string | undefined, unit: string, c: Ctx): Partial<Atom> | undefined {
   const half = unit.startsWith('hal');
   const n = amount === undefined ? (half ? 1 : Number.NaN) : /^\d/.test(amount) ? Number(amount.replace(',', '.')) : AMOUNTS[amount];
   if (!(n > 0)) return undefined;
   if (half) return { kind: 'exact', at: c.now + n * 30 * MIN };
-  if (/^[tdw]/.test(unit)) return { kind: 'day', date: addDays(c.today, Math.round(n) * (unit.startsWith('w') ? 7 : 1)) };
-  return { kind: 'exact', at: c.now + Math.round(n * (/^[hs]/.test(unit) ? 60 : 1) * MIN) };
+  if (/^[tdw]/.test(unit)) {
+    const days = n * (unit.startsWith('w') ? 7 : 1); // days first, rounded once: 1,5 weeks is 10.5 days, not 2 weeks
+    if (!withinCalendar(Date.parse(c.today) + Math.round(days) * DAY)) return undefined;
+    return { kind: 'day', date: addDays(c.today, Math.round(days)), ...(Math.abs(days - Math.round(days)) > 1e-9 ? { approx: true } : {}) };
+  }
+  const at = c.now + Math.round(n * (/^[hs]/.test(unit) ? 60 : 1) * MIN);
+  return withinCalendar(at) ? { kind: 'exact', at } : undefined;
 }
+
+/** Whether a moment lies in the calendar the app can write (years up to 9999, ISO dates stay 10 characters). */
+export const withinCalendar = (ms: number): boolean => Math.abs(ms) <= Date.UTC(9999, 11, 31);
 
 /** heute/today/tonight, morgen/tomorrow, übermorgen – before DAY_BOUNDARY_HOUR "morgen" is the coming day (the person has not slept yet). */
 function dayWord(word: string, c: Ctx): Partial<Atom> {
@@ -310,4 +336,9 @@ function dateOf(year: string | undefined, month: number, day: number, c: Ctx): P
 function calendarDate(year: number, month: number, day: number): string | undefined {
   const date = new Date(Date.UTC(year, month, day));
   return month >= 0 && month <= 11 && date.getUTCMonth() === month && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : undefined;
+}
+
+/** The one check of written ISO parts (month 1–12): a real calendar day (2028-02-29 yes, 2027-02-29 no) and a real clock. */
+export function isRealIso(year: number | string, month: number | string, day: number | string, hour: number | string = 0, minute: number | string = 0, second: number | string = 0): boolean {
+  return calendarDate(Number(year), Number(month) - 1, Number(day)) !== undefined && Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59;
 }
