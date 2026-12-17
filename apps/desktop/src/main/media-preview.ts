@@ -97,18 +97,13 @@ export class MediaPreview {
       const limit = this.jobs.setTimer(() => job?.finish(new WorkforceError('timeout', `Making the preview took longer than ${Math.round(ms / 60_000)} minutes.`)), ms);
       arm();
       try {
-        this.jobs.window().load(`${PREVIEW_ORIGIN}/job/${job.id}/`).catch(() => job?.finish(new WorkforceError('unavailable', 'The preview maker did not start.')));
-        const result = await job.done;
+        const result = await this.jobs.run(job, `${PREVIEW_ORIGIN}/job/${job.id}/`, 'The preview maker did not start.');
         ok = true;
         return result;
-      } catch (error) {
-        this.jobs.close(); // after a timeout, a crash or a failure the next job starts in a fresh window
-        throw error;
       } finally {
         this.jobs.clearTimer(limit);
         if (stall !== null) this.jobs.clearTimer(stall);
         if (this.job === job) this.job = null;
-        for (const stream of job.streams) stream.destroy();
         await job.handle.close().catch(() => undefined);
       }
     } finally {
