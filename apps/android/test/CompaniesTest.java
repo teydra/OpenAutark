@@ -152,6 +152,16 @@ public final class CompaniesTest {
         // the same company paired again (another PC only): replaces c1
         equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p2", Arrays.asList(b), member)));
         equal(1, companies.size());
+        equal(Arrays.asList("Ana"), companies.users());
+        check(companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_replacement", Arrays.asList(a), member), true) == null, "an extra grant cannot replace a stored company");
+        byte[] otherSeed = Crypto.random(32);
+        Membership other = Membership.of(grant(otherSeed, Crypto.b64url(Crypto.ed25519Public(otherSeed)), phone), phone);
+        equal("c2", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_other", Arrays.asList(a), other), true));
+        companies.add(back.withPcs(Arrays.asList(b)));
+        Companies both = new Companies(store, new MapStore());
+        equal(2, both.size());
+        equal(Arrays.asList("Ana"), both.users());
+        equal("c1", both.currentId());
         // a phone paired before: a re-enrolment fills its record and its pins
         Companies old = new Companies(new MapStore(), new MapStore());
         String id = old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a)));
@@ -165,7 +175,7 @@ public final class CompaniesTest {
     private static Map<String, Object> grant(byte[] companySeed, String company, String phone) {
         String text = com.teydralab.autark.android.relay.Proofs.certText(company, 3, 2, phone);
         Map<String, Object> cert = Json.map("company", company, "device", 3, "user", 2, "key", phone, "sig", Crypto.b64url(Crypto.sign(companySeed, Crypto.utf8(text))));
-        Map<String, Object> row = Json.map("device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y");
+        Map<String, Object> row = Json.map("user", Json.map("name", "Ana"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y");
         return Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "pkcs8-secret"), "name", "Teydra Lab"),
                 "cert", cert, "row", row, "me", Json.map("user", 2, "device", 3)))); // as it arrives: through JSON
     }

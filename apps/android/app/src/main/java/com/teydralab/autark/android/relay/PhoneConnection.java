@@ -99,6 +99,9 @@ public final class PhoneConnection {
 
     /** A pairing in progress; cancel() ends it (the PC hears it). */
     public static final class Pairing {
+        public final List<Paired> companies = new java.util.ArrayList<>();
+        public int missed;
+        public String proposedName = "";
         volatile boolean cancelled;
         volatile RelayLink link;
         public void cancel() { cancelled = true; RelayLink current = link; if (current != null) current.close(); }

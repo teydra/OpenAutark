@@ -17,6 +17,7 @@ public final class PairRun {
     /** Starts the pairing; done gets the pairing on the main thread, or null when it failed (PairScreens then shows why). */
     public static PhoneConnection.Pairing start(Activity activity, String code, Consumer<PhoneConnection.Paired> done) {
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
+        running.proposedName = PairScreens.proposedName();
         PairScreens.status("Finding a device of the company through Autark's meeting server…");
         String name = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         new Thread(() -> {

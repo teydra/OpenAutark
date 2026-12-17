@@ -66,7 +66,11 @@ public final class RemotePairTest {
         equal("company", pc.role);
         equal("Joining Teydra Lab", asked.joining());
         equal("Büro-PC", asked.pcName);
+        pair.propose(asked, "Ana");
+        equal("remoteName", pc.seen.get(2).get("kind"));
+        equal(RemotePair.mac(pc.key, "remote-name", "sess1", "Ana"), pc.seen.get(2).get("mac"));
         RemotePair.Accepted accepted = pair.await(asked, () -> false);
+        equal(0, accepted.companies.size());
         equal("dev_phone0000000000001", accepted.deviceId);
         Membership company = accepted.company;
         equal(COMPANY, company.companyPub);
@@ -95,7 +99,13 @@ public final class RemotePairTest {
         equal("personal:2", pc.role);
         equal(pc.code, asked.code);
         equal("Joining Teydra Lab as Ana's device", asked.joining());
-        check(pair.await(asked, () -> false).company.user == 2, "the grant opens");
+        pair.propose(asked, "Another user");
+        equal(2, pc.seen.size()); // My ID must never send a proposed name
+        RemotePair.Accepted accepted = pair.await(asked, () -> false);
+        check(accepted.company.user == 2, "the grant opens");
+        equal(1, accepted.companies.size());
+        equal(OTHER, accepted.companies.get(0).company.companyPub);
+        equal(2, accepted.missed); // one offline and one wrong certificate
     }
 
     private static void refusals() {
@@ -168,9 +178,17 @@ public final class RemotePairTest {
                 }
                 case "remote3": {
                     if (!RemotePair.mac(key, "remote-wait", "sess1").equals(body.get("mac"))) return Json.map("ok", true, "status", "expired");
+                    Map<String, Object> main = grant();
+                    Map<String, Object> extra = grant();
+                    extra.put("company", Json.map("key", Json.map("pub", OTHER)));
+                    extra.put("cert", cert(OTHER_SEED, OTHER, 3, 2, PHONE));
+                    extra.put("phone", Json.map("deviceId", "dev_second000000001"));
+                    Map<String, Object> wrong = new java.util.LinkedHashMap<>(extra);
+                    wrong.put("cert", cert(OTHER_SEED, OTHER, 3, 2, PC));
+                    main.put("companies", Arrays.asList(null, extra, wrong));
                     byte[] sealKey = sealWrong ? fill(32, 9) : key;
                     return Json.map("ok", true, "status", "accepted", "device", info, "mac", RemotePair.mac(key, "remote-accept", info, Crypto.b64url(t)),
-                            "grant", Proofs.sealGrant(sealKey, t, Json.write(grant())));
+                            "grant", Proofs.sealGrant(sealKey, t, Json.write(main)));
                 }
                 default: return Json.map("ok", true);
             }

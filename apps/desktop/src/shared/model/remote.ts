@@ -53,6 +53,7 @@ export interface RemoteSelf {
 
 /** A device asking to join, waiting for a person's answer. */
 export interface RemoteIncoming {
+  accountPhone?: boolean;
   id: string;
   kind: JoinKind;
   deviceKind: JoinDevice;
@@ -135,7 +136,9 @@ declare module '../api/methods.ts' {
      * Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one
      * (`newPerson`, with their manager).
      */
-    'remote.decide': { params: { id: string; accept: boolean; name?: string; user?: number; personId?: string; newPerson?: NewPerson }; result: { ok: true } };
+    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object } };
+    'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
+    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; name?: string; user?: number; personId?: string; newPerson?: NewPerson }; result: { ok: true } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */

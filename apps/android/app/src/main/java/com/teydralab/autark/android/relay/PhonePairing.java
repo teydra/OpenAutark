@@ -37,12 +37,16 @@ final class PhonePairing {
                 RemotePair.Asked asked;
                 try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company); }
                 catch (IOException error) { if (first == null) first = error; continue; }
+                exchange.propose(asked, pairing.proposedName);
                 codes.code(asked.code, asked.pcName, asked.joining());
                 RemotePair.Accepted accepted = exchange.await(asked, () -> pairing.cancelled);
                 List<PhoneConnection.Pc> pcs = new ArrayList<>(accepted.pcs);
                 boolean listed = false;
                 for (PhoneConnection.Pc pc : pcs) listed |= pc.fingerprint.equals(device.fingerprint);
                 if (!listed) pcs.add(0, new PhoneConnection.Pc(device.fingerprint, Crypto.b64url(device.publicKey), asked.pcName, asked.pcDeviceId));
+                for (RemotePair.Accepted extra : accepted.companies)
+                    pairing.companies.add(new PhoneConnection.Paired(relay, Crypto.b64url(seed), extra.deviceId, extra.pcs, extra.company));
+                pairing.missed = accepted.missed;
                 return new PhoneConnection.Paired(relay, Crypto.b64url(seed), accepted.deviceId, pcs, accepted.company);
             }
             throw first != null ? first : new IOException("Cancelled.");

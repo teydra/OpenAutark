@@ -38,6 +38,9 @@ public final class PairScreens {
     private static Consumer<Boolean> usageSet;
     private static int level, from;
     private static String typed = "";
+    private static java.util.List<String> users;
+    private static EditText person;
+    static String proposedName() { return person == null ? "" : person.getText().toString().trim(); }
     private static ScanView scan;
     private static ChooseImage strip;
     private static TextView message, digits;
@@ -49,8 +52,9 @@ public final class PairScreens {
      * Company ID or My ID) the person scanned, picked or typed – the screens then wait (level 3) – or null when the person
      * cancels that wait. cancelable: Back on level 1 leaves through onCancel (Add a company); otherwise back() returns false there.
      */
-    public static void show(Activity a, FrameLayout into, String codeOrNull, boolean canCancel, Consumer<String> onId, Runnable cancel) {
+    public static void show(Activity a, FrameLayout into, String codeOrNull, boolean canCancel, java.util.List<String> names, Consumer<String> onId, Runnable cancel) {
         stop();
+        users = names;
         activity = a; host = into; look = new PairLook(a); cancelable = canCancel; onCode = onId; onCancel = cancel;
         typed = codeOrNull == null ? "" : codeOrNull;
         if (codeOrNull != null) code(); else start();
@@ -79,6 +83,7 @@ public final class PairScreens {
     /** Leaves the screens: the camera and the photo thread end, nothing is kept. */
     public static void stop() {
         leaveCamera();
+        users = null; person = null;
         activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; level = 0;
     }
 
@@ -128,6 +133,26 @@ public final class PairScreens {
 
     // ------------------------------------------------------------------ levels
 
+    // Before the first link there is no WebView. Match LocalProfile: tap a local user or type a new one.
+    private static void userPicker(LinearLayout page) {
+        String previous = proposedName();
+        person = new EditText(activity);
+        person.setSingleLine();
+        person.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(80) });
+        person.setTextColor(look.ink);
+        person.setHintTextColor(look.muted);
+        person.setHint("Name of a new user");
+        person.setText(previous);
+        for (String name : users) {
+            page.addView(look.quiet(name, look.link, () -> {
+                person.setText(name);
+                keyboard().hideSoftInputFromWindow(person.getWindowToken(), 0);
+            }), look.spaced(4, 52));
+        }
+        page.addView(look.text("Your name · optional with My ID", 15, look.ink, true), look.spaced(12, 0));
+        page.addView(person, look.spaced(4, 56));
+    }
+
     private static void start() {
         leaveCamera();
         level = START;
@@ -136,7 +161,8 @@ public final class PairScreens {
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text("The Company ID or My ID: Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(look.text("Scan My ID in Settings › Devices to link your profile. Use Company ID to join one company.", 15, look.muted, false), look.spaced(8, 0));
+        userPicker(page);
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         page.addView(slot(), PairLook.row(look.dp(64)));
@@ -186,6 +212,7 @@ public final class PairScreens {
         page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
         page.addView(look.text("Enter a code", 26, look.ink, true), look.spaced(24, 0));
         page.addView(look.text("Company ID or My ID – the 9 digits under Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
+        if (person == null) userPicker(page);
         EditText[] field = new EditText[1];
         TextView connect = look.primary("Connect", () -> typedId(field[0]));
         field[0] = CodeField.create(look, typed, connect, () -> typedId(field[0]), () -> { if (message != null) message.setText(""); });
@@ -195,7 +222,7 @@ public final class PairScreens {
         page.addView(status, PairLook.row(-2));
         page.addView(new View(activity), PairLook.fill());
         page.addView(connect, PairLook.row(look.dp(56)));
-        put(page, look.bg, look.bg);
+        put(scrolling(page), look.bg, look.bg);
         // With a refusal to read the field takes no focus: a focused field got the keyboard back after Home and return,
         // over the refusal from line 4 on (emulator, density 640, font 2.0, 30.11.2026) – the page holds the focus.
         View holder = keyboardUp ? field[0] : page;
