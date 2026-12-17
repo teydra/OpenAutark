@@ -50,6 +50,17 @@ test('only real markup goes: an operator, a filename, a tilde price and a backsl
   assert.equal(previewText('\\*not bold\\* and \\\\ and \\_x\\_'), '\\*not bold\\* and \\\\ and \\_x\\_');
 });
 
+test('the line is chosen and cut by its visible words: an image alone is no line, a link is its label', () => {
+  assert.equal(previewText('![chart](chart.png)\nDo not ship yet.'), 'Do not ship yet.');
+  assert.equal(previewText('![chart](chart.png) Caption'), 'Caption');
+  assert.equal(previewText('![chart](chart.png)', [{ name: 'chart.png' }]), 'chart.png');
+  assert.equal(previewText(`[Plan](https://example.test/${'x'.repeat(140)}) rejected`), 'Plan rejected');
+  assert.equal(previewText(`[A](https://e.test/${'y'.repeat(140)}) and [B](https://e.test/${'z'.repeat(140)}) done`), 'A and B done');
+  assert.equal(previewText('\\[18:21](x) ok'), '\\[18:21](x) ok');
+  const label = 'L'.repeat(200);
+  assert.equal(previewText(`[${label}](https://e.test/) end`).length, 120);
+});
+
 test('a mini app the person has to use reads as its title; other blocks stay bracketed labels', () => {
   assert.equal(previewText('```app title="Pick a seat" todo=true\n<p></p>\n```'), 'Pick a seat');
   assert.equal(previewText('```app title="Calculator"\n<p></p>\n```'), '[Calculator]');
