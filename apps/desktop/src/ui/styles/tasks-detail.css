@@ -53,6 +53,8 @@ button.task-chip.time[aria-expanded=true] { border-color: var(--focus); }
 .ask-card-about:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .ask-card-by > .icon-button:last-child { margin-left: auto; }
 .ask-card-q { margin: 0; padding: 0; color: var(--text); font: inherit; font-size: calc(15px * var(--ui-text, 1)); font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; text-align: left; }
+button.ask-card-q { cursor: pointer; }
+button.ask-card-q .icon { margin-left: 4px; vertical-align: -2px; color: var(--muted); }
 button.ask-card-q:hover { text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: 3px; }
 .ask-card-context { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); }
 .ask-card-context.folded { max-height: 4.8em; overflow: hidden; } /* three lines of .md's 1.6 */
