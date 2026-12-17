@@ -202,7 +202,7 @@ the file ran up to 0.3.3; Quests-Runde 20.11.2026). Without a data folder (tests
 `<style id="wf-theme-css">` as the last stylesheet and reloads it on reconnect; phones get it too (`theme.get`
 for every scope). The skill `app-look` explains it.
 
-**Controlling the running app from outside** – everything the window can do, a program or an agent can do:
+**Controlling the running app from outside** (the user-facing guide: `docs/OPEN_API.md`) – everything the window can do, a program or an agent can do:
 `wf call <method> [json]` (the `wf` terminal client, `runtime/wf-cli`, bundled to `app/wf.mjs`; it finds the app
 through the data folder), or plain HTTP `POST http://127.0.0.1:<port>/rpc` with `Authorization: Bearer <token>` and
 `{"id":1,"method":"…","params":{…}}`, port and token from `<data>/runtime.json`. Agents have `wf` on their PATH:
