@@ -166,7 +166,7 @@ export class Registry implements ToolRegistry {
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */
   async call(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, company?: unknown): Promise<ToolOutput> {
     if (name === CALL_TOOL) return this.callThrough(args, base, callId); // B-049 F4
-    return this.failed.note(base.runId, name, args, callId, await this.pipeline(name, args, base, callId, { company }));
+    return this.failed.note(base.runId, name, company === undefined ? args : { company, args }, callId, await this.pipeline(name, args, base, callId, { company })); // the company is part of which call failed
   }
 
   /**
@@ -296,9 +296,9 @@ export class Registry implements ToolRegistry {
   private async callThrough(args: unknown, base: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput> {
     const services = this.options.services();
     const target = callTarget(args);
-    if ('error' in target) return this.refuse(services, base, CALL_TOOL, args, callId, target.error);
+    if ('error' in target) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, CALL_TOOL, args, callId, target.error));
     const refused = callRefusal({ ...base, services, callId: callId || undefined }, target.name);
-    if (refused) return this.refuse(services, base, target.name, target.args, callId, refused);
+    if (refused) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, target.name, target.args, callId, refused)); // refused here, so call() never counts it too
     return this.call(target.name, target.args, base, callId, target.company);
   }
 
