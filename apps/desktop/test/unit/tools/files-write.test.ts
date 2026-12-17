@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
@@ -139,4 +139,26 @@ test('files.write: without the app window it says so and writes nothing – neve
   assert.equal(out.failed, true);
   assert.match(out.text, /No PDF was written: this Autark runs without its window/);
   assert.equal(existsSync(path.join(w.workspace, 'out')), false);
+});
+
+test('files.write: base64 that is cut off or holds other characters is refused before anything is written', async (t) => {
+  const w = world(t);
+  const file = path.join(w.workspace, 'deliverable.txt');
+  writeFileSync(file, 'original');
+  for (const content of ['SGVsb...', 'SGVsb', 'SGVsbG=', 'SGVsbG8==', 'SGU=bGxv', 'data:text/plain;base64']) {
+    for (const append of [false, true]) {
+      const out = await w.tool.run({ path: 'deliverable.txt', content, base64: true, append } as never, { services: { paths: { workspace: w.workspace } } } as never) as ToolOutput;
+      assert.deepEqual([out.isError === true, readFileSync(file, 'utf8')], [true, 'original'], JSON.stringify({ content, append }));
+    }
+  }
+  await w.tool.run({ path: 'new/x.bin', content: 'SGVsb...', base64: true } as never, { services: { paths: { workspace: w.workspace } } } as never);
+  assert.equal(existsSync(path.join(w.workspace, 'new')), false);
+});
+
+test('files.write: unpadded, URL-safe and line-wrapped base64 are written as before', async (t) => {
+  const w = world(t);
+  for (const [content, bytes] of [['SGVsbG8=', 'Hello'], ['SGVsbG8', 'Hello'], ['SGVs\r\nbG8=\n', 'Hello'], ['data:text/plain;base64,SGVsbA==', 'Hell'], ['-__-', '\xfb\xff\xfe'], ['', '']] as const) {
+    await w.write({ path: 'v.bin', content, base64: true });
+    assert.equal(readFileSync(path.join(w.workspace, 'v.bin'), 'latin1'), bytes, content);
+  }
 });

@@ -94,11 +94,12 @@ export class Mailbox {
       if (!wire) continue;
       const flags = flagsOf(attrs).map((f) => f.toUpperCase());
       const name = decodeMailboxName(wire);
-      const leaf = name.split(str(delimiter) ?? '/').pop() ?? name;
+      const path = name.split(str(delimiter) ?? '/');
       const use = wire.toUpperCase() === 'INBOX' ? 'inbox' : flags.map((f) => ATTR_USE[f]).find(Boolean);
       const folder: Folder = { name: wire.toUpperCase() === 'INBOX' ? 'INBOX' : name, wire, delimiter: str(delimiter), use, selectable: !flags.includes('\\NOSELECT') && !flags.includes('\\NONEXISTENT') };
       list.push(folder);
-      if (!use) leaves.set(folder, leaf);
+      // A name says what a folder is only at the top or directly in INBOX: Projects/Trash is a project's folder.
+      if (!use && (path.length === 1 || (path.length === 2 && path[0].toUpperCase() === 'INBOX'))) leaves.set(folder, path[path.length - 1]);
     }
     // A name guess only where no folder has that use by its attribute (the first matching name wins).
     for (const [folder, leaf] of leaves) {
@@ -148,7 +149,9 @@ export class Mailbox {
   /** Selects the message's folder and checks the id is still valid there. */
   async locate(id: unknown): Promise<MessageRef> {
     const parsed = parseMessageId(id);
-    const folder = await this.folder(parsed.folder);
+    // An id names its folder exactly (no alias, no other spelling): that would be another folder's message.
+    const folder = (await this.folders()).find((f) => f.name === parsed.folder);
+    if (!folder) throw new MailError('This message id is out of date (its folder is gone) – search again.');
     const uidValidity = await this.select(folder);
     if (uidValidity !== parsed.uidValidity) throw new MailError('This message id is out of date (the folder was rebuilt) – search again.');
     return { folder, uidValidity, uid: parsed.uid };
@@ -171,7 +174,7 @@ export class Mailbox {
       if (u.type !== 'FETCH') continue;
       const row = fetchMap(u.values);
       const uid = Number(str(row.get('UID')));
-      if (uid) out.set(uid, row);
+      if (uid) out.set(uid, new Map([...(out.get(uid) ?? []), ...row])); // a flag update is a row of its own: merged
     }
     return out;
   }

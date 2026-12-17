@@ -3,7 +3,7 @@
 // Owns: chart markup. Never: animation, external fonts or a charting library.
 
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { buildChart } from './chart-svg.ts';
+import { buildChart, pointsNote } from './chart-svg.ts';
 import type { ChartInput } from './chart-svg.ts';
 import { s } from './util.ts';
 
@@ -21,6 +21,7 @@ export function Chart(props: { block: UiBlock }) {
   const unit = s(b.unit);
   const shortUnit = unit.length <= 3 ? unit : '';
   const model = buildChart(input, shortUnit);
+  const note = pointsNote(input.data.length, b.truncated);
   const donut = input.kind === 'donut';
   const label = `${s(b.title) || 'Chart'} (${input.kind})`;
   return (
@@ -70,6 +71,7 @@ export function Chart(props: { block: UiBlock }) {
         )}
       </div>
       {unit && !shortUnit && <figcaption class="muted">{unit}</figcaption>}
+      {note && <figcaption class="muted">{note}</figcaption>}
     </figure>
   );
 }

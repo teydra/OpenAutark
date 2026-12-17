@@ -143,7 +143,7 @@ test('keep() uploads the take without transcribing it', async () => {
   const t = setup();
   await t.dictation.start();
   t.speak(1);
-  const kept = await t.dictation.keep();
+  const { kept } = await t.dictation.keep();
   assert.equal(kept.length, 1);
   assert.equal(kept[0].ref?.id, ID);
   assert.ok(!t.log.some((entry) => entry.startsWith('transcribe')));
@@ -279,7 +279,7 @@ test('a piece without voice (room noise, silence) is asked once, then neither up
   const attached = setup();
   await attached.dictation.start();
   attached.say(2_000, 0.0005);
-  assert.equal((await attached.dictation.keep()).length, 1, 'an attachment keeps every piece');
+  assert.equal((await attached.dictation.keep()).kept.length, 1, 'an attachment keeps every piece');
   assert.equal(attached.uploads[0].blob.type, 'audio/wav');
   const voiced = setup();
   await voiced.dictation.start();

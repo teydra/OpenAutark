@@ -123,3 +123,18 @@ test('files.list counts the entries past its first 500', async () => {
   assert.equal(shown.length, LIST_ENTRIES + 1);
   assert.equal(shown.at(-1), `[${LIST_ENTRIES} of ${LIST_ENTRIES + 37} entries shown; 37 more are in this folder – files.search with a part of a name and this path finds them.]`);
 });
+
+test('files.read cut inside line 1: the line is named partial and read again with more bytes, never skipped to line 2', async () => {
+  const file = path.join(TEMP.dir, 'rate.txt');
+  writeFileSync(file, 'rate=45\nnext');
+  const read = async (args: Record<string, unknown>) => textOf(await tool('files.read').run({ path: file, ...args } as never, ctx()) as ToolOutput);
+  const first = await read({ maxBytes: 4 });
+  assert.ok(!/fromLine: 2/.test(first), first);
+  assert.match(first, /^rate\n\[Line 1 is only partly shown/);
+  assert.equal(await read({ maxBytes: Number(/files\.read maxBytes: (\d+)/.exec(first)?.[1]) }), 'rate=45\nnext', 'the named call shows the whole line');
+
+  writeFileSync(file, `${'y'.repeat(300_000)}\nnext`); // longer than one window: no retry that would only say the same
+  const huge = await read({});
+  assert.ok(huge.length < MAX_TEXT_CHARS && !/maxBytes:/.test(huge), huge.slice(-300));
+  assert.match(huge, /files\.read shows no more of line 1/);
+});

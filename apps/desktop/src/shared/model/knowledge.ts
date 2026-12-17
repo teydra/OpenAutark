@@ -82,6 +82,8 @@ export interface SkillInfo {
   path: string; // absolute folder path
   modes: string[]; // modes that load it by default
   updatedAt: number;
+  /** Changes with every write of its SKILL.md, also one that keeps the timestamp: search indexes the copy again. */
+  rev?: string;
   /** Wave 3: one of its owner agent's Main Skills (<data>/agents/<id>/skills, shared/model/agent-core.ts). */
   main?: true;
   /** B-066: `metadata.always: true` – name and description stand in every prompt its route reaches. */
@@ -98,7 +100,6 @@ export interface ModeInfo {
   category: string; // routing task category, e.g. 'video-animation'
   workspace?: 'video' | 'web' | 'computer' | 'browser' | 'docs';
   verifier?: string; // rubric used to verify task completion in this mode
-  minTier?: 'any' | 'strong' | 'frontier'; // e.g. harness changes need frontier models
   instructions: string; // mode prompt section
 }
 
@@ -110,15 +111,6 @@ export interface Handoff {
   next: string; // the next concrete step
   artifacts: Array<{ label: string; ref: string }>;
   constraints?: string[];
-}
-
-/**
- * Addition (O4): merged into ModeInfo above – the tier a mode prefers. Routing keeps automatic
- * choices at or above it while such a model can run and otherwise falls back to the best model
- * left, noting 'below qualified tier'; `minTier` stays the hard limit (e.g. harness, video).
- */
-export interface ModeInfo {
-  qualifiedTier?: 'strong' | 'frontier';
 }
 
 /**
@@ -134,7 +126,7 @@ export interface ModeInfo {
 /**
  * Addition (CTX8): what modes.save stores as <data>/modes/<key>.md. Fields left out keep the
  * values of the mode saved under `key` – or of `from` when given (a copy) – else the defaults; ''
- * clears workspace, verifier and qualifiedTier. A new mode needs a description and instructions.
+ * clears workspace and verifier. A new mode needs a description and instructions.
  */
 export interface ModeSaveInput {
   key: string;
@@ -147,8 +139,6 @@ export interface ModeSaveInput {
   category?: string;
   workspace?: NonNullable<ModeInfo['workspace']> | '';
   verifier?: string;
-  minTier?: NonNullable<ModeInfo['minTier']>;
-  qualifiedTier?: NonNullable<ModeInfo['qualifiedTier']> | '';
 }
 
 /** Addition (CTX8): the saved mode and the skills it names that no skill folder provides (saved anyway). */

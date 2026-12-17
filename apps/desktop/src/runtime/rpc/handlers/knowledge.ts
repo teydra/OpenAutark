@@ -12,7 +12,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import { bad, input, notFound, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
-import { LIMITS, MODE_CATEGORIES, MODE_QUALIFIED_TIERS, MODE_TIERS, MODE_WORKSPACES } from '../../modes/service.ts';
+import { LIMITS, MODE_CATEGORIES, MODE_WORKSPACES } from '../../modes/service.ts';
 
 const SCOPES: readonly KnowledgeScope[] = ['global', 'space', 'agent', 'conversation', 'website', 'app', 'mode', 'reference']; // mode: scopeId = mode key (CTX3)
 const KINDS: readonly KnowledgeKind[] = ['fact', 'preference', 'experience', 'procedure', 'plan', 'note', 'reference'];
@@ -120,8 +120,6 @@ export function register(table: HandlerTable): void {
       category: { type: ['string', 'null'] },
       workspace: { type: 'string', enum: ['', 'video', 'web', 'computer', 'browser', 'docs', null] },
       verifier: { type: ['string', 'null'] },
-      minTier: { type: 'string', enum: ['any', 'strong', 'frontier', null] },
-      qualifiedTier: { type: 'string', enum: ['', 'strong', 'frontier', null] },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -132,8 +130,7 @@ export function register(table: HandlerTable): void {
       instructions: optText(o, 'instructions', { max: LIMITS.instructions, multiline: true }),
       skills: optStrings(o, 'skills', { maxItems: LIMITS.items, max: 64 }), tools: optStrings(o, 'tools', { maxItems: LIMITS.items, max: 64 }),
       category: optOneOf(o, 'category', MODE_CATEGORIES), workspace: optOneOf(o, 'workspace', ['', ...MODE_WORKSPACES] as const),
-      verifier: optText(o, 'verifier', { max: LIMITS.verifier, allowEmpty: true }), minTier: optOneOf(o, 'minTier', MODE_TIERS),
-      qualifiedTier: optOneOf(o, 'qualifiedTier', ['', ...MODE_QUALIFIED_TIERS] as const),
+      verifier: optText(o, 'verifier', { max: LIMITS.verifier, allowEmpty: true }),
     });
   });
   // CTX8 (the owner and the owner's secure phone): deletes a user mode; a built-in mode of the same key comes back (`restored`).

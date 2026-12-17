@@ -47,9 +47,15 @@ function flow(value: string): YamlValue {
   const out: string[] = [];
   let current = '';
   let quote: string | undefined;
-  for (const ch of inner) {
-    if (quote) { current += ch; if (ch === quote) quote = undefined; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote) {
+      current += ch;
+      if (quote === '"' && ch === '\\') current += inner[++i] ?? '';
+      else if (ch === quote) { if (quote === "'" && inner[i + 1] === "'") current += inner[++i]; else quote = undefined; }
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && !current.trim()) { quote = ch; current += ch; continue; }
     if (ch === ',') { out.push(scalar(current)); current = ''; continue; }
     current += ch;
   }
@@ -82,7 +88,7 @@ class Reader {
     }
     while (taken.length && !taken[taken.length - 1]) taken.pop();
     const folded = style.startsWith('>')
-      ? taken.join('\n').replace(/([^\n])\n(?=[^\n\s])/g, '$1 ')
+      ? taken.join('\n').replace(/(?<=^\S[^\n]*)\n(?=\S)/gm, ' ')
       : taken.join('\n');
     return style.includes('+') ? `${folded}\n` : folded;
   }
@@ -114,7 +120,7 @@ class Reader {
         if (more && more.indent > indent && !more.text.startsWith('- ')) Object.assign(map, this.mapping(more.indent, depth + 1));
         out.push(map);
       } else {
-        out.push(item ? flow(item) : this.value('', indent, depth));
+        out.push(this.value(item, indent, depth));
       }
     }
     return out;

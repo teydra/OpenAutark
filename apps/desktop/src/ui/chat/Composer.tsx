@@ -50,7 +50,7 @@ import type { Suggestion } from './composer/Suggestions.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
 import { isMedia, uploadMedia } from './composer/record-take.ts';
-import { clearDraftSpeech, dictateIntoDraft, dictating, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
+import { clearDraftSpeech, dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
@@ -275,7 +275,7 @@ export function Composer(props: { chat: ConversationSummary }) {
         <SecretAttachments ids={secrets} onRemove={id => updateDraft(chat.id, { secrets: secrets.filter(entry => entry !== id) })} />
         <ComposerAttachments attachments={attachments} uploading={uploading} conversationId={chat.id}
           onRetry={(attachment) => retryTake(chat.id, attachment, targetOf(fieldRef.current))}
-          onRemove={(fileId) => updateDraft(chat.id, { attachments: draft.value.attachments.filter((entry) => entry.fileId !== fileId) })} />
+          onRemove={(fileId) => { dropRetry(chat.id, fileId); updateDraft(chat.id, { attachments: draft.value.attachments.filter((entry) => entry.fileId !== fileId) }); }} />
         <div class="composer-field">
           {marks?.uncertain?.length ? <MarkLayer field={fieldRef} layer={layerRef} text={text} marks={marks.uncertain} /> : null}
           <textarea

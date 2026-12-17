@@ -110,12 +110,12 @@ export class MessageRepo {
   /** Page of a conversation in ascending seq order. */
   page(conversationId: string, options: { afterSeq?: number; beforeSeq?: number; limit?: number } = {}): Message[] {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
+    const before = options.beforeSeq ?? Number.MAX_SAFE_INTEGER;
     if (options.afterSeq !== undefined) {
       return this.db
-        .all<Row>('SELECT * FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?', [conversationId, options.afterSeq, limit])
+        .all<Row>('SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND seq < ? ORDER BY seq ASC LIMIT ?', [conversationId, options.afterSeq, before, limit])
         .map(toMessage);
     }
-    const before = options.beforeSeq ?? Number.MAX_SAFE_INTEGER;
     return this.db
       .all<Row>('SELECT * FROM messages WHERE conversation_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?', [conversationId, before, limit])
       .map(toMessage)

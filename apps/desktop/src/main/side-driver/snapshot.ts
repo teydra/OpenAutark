@@ -10,6 +10,7 @@ import { SIDE_TEXT_MAX } from '../../shared/model/side-browser.ts';
 import { maskUrl as maskSecrets } from '../../shared/secrets/secret-names.ts';
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import { lineDiff } from '../../shared/text/line-diff.ts';
+import { oneLine as one } from '../../shared/text/step-label.ts';
 
 export interface AXValue { type?: string; value?: unknown }
 export interface AXProperty { name: string; value: AXValue }
@@ -47,11 +48,6 @@ const NAME_MAX = 200;
 function str(value: AXValue | undefined): string {
   const raw = value?.value;
   return typeof raw === 'string' ? raw : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : '';
-}
-
-function one(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
 const quote = (text: string) => `"${one(text, NAME_MAX).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;

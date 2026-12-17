@@ -9,12 +9,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
 import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { modeTools } from '../../../src/runtime/tools/builtin/modes.ts';
+import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -29,7 +33,7 @@ function rig() {
   const services = {
     org,
     accounts: { list: () => [{ provider: 'codex', enabled: true, status: 'ready' }] },
-    modes: { get: () => MODE },
+    modes: { get: () => MODE, list: () => ['general', 'manager', 'research'].map((key) => ({ key })) },
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
     db: { get: () => undefined, all: () => [] },
     devices: {
@@ -193,4 +197,42 @@ test('tools.call agents.voices lists the voices and who has each – no shell st
   const voices = out.data as unknown as Array<{ id: string; tone: string; takenBy: string[] }>;
   assert.deepEqual(voices.find((voice) => voice.id === 'cedar')!.takenBy, [manager.name]);
   assert.ok(voices.every((voice) => voice.tone === 'low' || voice.tone === 'high'));
+});
+
+/** The rig with the real mode library: shipped modes plus its own temporary user folder. */
+function modeRig() {
+  const r = rig();
+  const data = mkdtempSync(path.join(os.tmpdir(), 'wf-switch-'));
+  r.services.modes = new ModeLibrary({ data, resources: RESOURCES, clock: clock() });
+  for (const tool of modeTools) r.registry.register(tool);
+  return { ...r, cleanup: () => rmSync(data, { recursive: true, force: true }) };
+}
+
+test('a mode nobody has is refused before anything changes, on an edit and on a hire', async () => {
+  const { org, manager, run, cleanup } = modeRig();
+  try {
+    const edit = await run(manager, 'agents.update', { mode: 'writting', role: 'Editor' });
+    assert.equal(edit.failed, true, edit.text);
+    assert.match(edit.text, /^Mode "writting" not found\. Modes: general, .*writing\.$/);
+    assert.deepEqual([org.require(manager.id).mode, org.require(manager.id).role], [manager.mode, manager.role]);
+    const hired = await run(manager, 'agents.create', { name: 'Rita', role: 'Editor', mode: 'writting' });
+    assert.match(hired.text, /Mode \\?"writting\\?" not found\./);
+    assert.equal(org.list().some((agent) => agent.name === 'Rita'), false, 'nobody was hired');
+  } finally { cleanup(); }
+});
+
+test('the key modes.save accepted finds the mode as typed: read, switch and hire', async () => {
+  const { org, manager, run, cleanup } = modeRig();
+  try {
+    const saved = await run(manager, 'modes.save', { key: 'Events', description: 'Plan events', instructions: 'You plan events.' });
+    assert.equal(saved.data.key, 'events', saved.text);
+    const read = await run(manager, 'modes.list', { key: 'Events' });
+    assert.equal(read.failed, false, read.text);
+    assert.equal(read.data.key, 'events');
+    const edit = await run(manager, 'agents.update', { mode: ' Events' });
+    assert.equal(edit.failed, false, edit.text);
+    assert.equal(org.require(manager.id).mode, 'events');
+    const hired = await run(manager, 'agents.create', { name: 'Elsa', role: 'Planner', mode: 'Events' });
+    assert.equal(org.list().find((agent) => agent.name === 'Elsa')?.mode, 'events', hired.text);
+  } finally { cleanup(); }
 });

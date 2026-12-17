@@ -20,7 +20,7 @@ import { session } from '../../../src/ui/lib/session.ts';
 import { allAgents, cachedAt, conversationMap, conversations, forgetChat, loadMessages, loadOlder, loaded, markRead, messages, messagesFor, putMessage, settings } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
-import { newId } from '../../../src/shared/ids.ts';
+import { newId, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -296,4 +296,56 @@ test('a reload shows everything from the store at once, without a call; the one 
   assert.equal([...backend.data.keys()].filter((key) => key.startsWith('unit:') || key === 'units.pos').length, 0, 'the rows and the position are gone with the copy');
   rpc.refused.value = null;
   assert.equal(APP_KEY, 'offline');
+});
+
+// 16.12.2026 (research 34, A): the rows a broken page saved were never told to the page, and the retry skips them as held.
+test('a page of rows that broke off still shows the rows it saved, a removal too; the retry adds the rest', async (t) => {
+  asPhone(t);
+  const net = new Net();
+  const { a, chat, old } = office(net);
+  const backend = memoryBackend();
+  const units = phoneOn(net, a, backend);
+  const page = new LocalPage(units);
+  t.after(() => page.stop());
+  await units.pull();
+  await page.start();
+  const bodies = () => lines(chat.id).map((line) => line.body);
+  const held = bodies();
+
+  a.h.clock.advance(1_000);
+  a.h.chats.removeMessage(old.id, SYSTEM_ID);
+  a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'one' });
+  const two = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'two' });
+  const set = backend.set;
+  backend.set = async (key, value) => { if (key === `unit:messages/${two.id}`) throw new Error('write broke'); await set(key, value); };
+  await assert.rejects(units.pull(), /write broke/);
+  assert.deepEqual(bodies(), [...held.filter((body) => body !== 'weeks ago'), 'one'], 'what was saved shows: the line added, the line removed');
+
+  backend.set = set;
+  await units.pull();
+  assert.deepEqual(bodies(), [...held.filter((body) => body !== 'weeks ago'), 'one', 'two']);
+});
+
+// 16.12.2026 (research 34, B): the six reads shared one Promise.all – one that failed left every chat empty, and the PC
+// does not send again what the phone holds.
+test('a kind the store could not read is read once more; still failing, it alone stays empty – the chats and lines show', async (t) => {
+  asPhone(t);
+  t.mock.method(console, 'warn', () => undefined);
+  const net = new Net();
+  const { a, chat, task } = office(net);
+  const backend = memoryBackend();
+  const units = phoneOn(net, a, backend);
+  await units.pull();
+  const entries = backend.entries;
+  for (const failures of [1, Infinity]) {
+    let left = failures;
+    backend.entries = async (prefix) => { if (prefix === 'unit:tasks/' && left-- > 0) throw new Error('read broke'); return entries(prefix); };
+    blank();
+    const page = new LocalPage(units);
+    assert.equal(await page.start(), 1);
+    page.stop();
+    assert.deepEqual(lines(chat.id).map((line) => line.body), a.h.chats.messages(chat.id).map((line) => line.body), `${failures} failed read(s): every line`);
+    assert.deepEqual(conversations.peek().map((one) => one.id), [chat.id]);
+    assert.equal(taskViews.peek().has(task.id), failures === 1, 'one failed read is made good; a lasting one empties only its kind');
+  }
 });

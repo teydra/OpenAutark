@@ -74,7 +74,6 @@
 .set-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .set-row-control > .set-inline, .set-row > .set-inline { flex-wrap: wrap; justify-content: flex-end; }
 .set-inline > .set-input { flex: 0 1 auto; min-width: 0; }
-.set-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 /* ---------------------------------------------------------------- controls */
 .button.small { min-height: 30px; padding: 4px 11px; border-radius: 8px; font-size: calc(12px * var(--ui-text, 1)); }
 .button.ghost.danger { border-color: transparent; background: transparent; color: var(--danger); }
@@ -174,7 +173,6 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 }
 /* a selected filter chip is filled (the text colour), so the choice reads at a glance in light and dark */
 .chip.selected, .chip.selected:hover:not(:disabled) { border-color: var(--text); background: var(--text); color: var(--surface); }
-.pair-code { color: var(--text); font: 600 calc(20px * var(--ui-text, 1))/1.3 var(--mono); letter-spacing: 2px; font-variant-numeric: tabular-nums; }
 .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
 .dot.online { background: var(--success); }
 .dot.pairing { background: var(--warn); }
@@ -211,7 +209,6 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .menu-item > .company-pic { flex: none; width: 24px; height: 24px; font-size: calc(10px * var(--ui-text, 1)); }
 
 /* ---------------------------------------------------------------- number field, the learned words (voice-words.tsx) */
-.set-number { display: inline-flex; align-items: center; gap: 6px; }
 .set-input.narrow { width: 80px; }
 .set-suffix { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 /* The dialog has one fixed height; the form stays on top and the list fills the rest as the one part that scrolls. */
@@ -233,7 +230,6 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 /* ---------------------------------------------------------------- the secrets catalog (SecretsPage.tsx): a quiet heading above each route */
 .secret-route { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 16px 0 6px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
 .secret-route-notice { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--warn); }
-.secret-refused { padding: 8px 0 0; color: var(--warn); font-size: calc(12px * var(--ui-text, 1)); }
 .secret-entry .set-row-control { flex: 0 0 auto; }
 .secret-entry .set-inline { flex-wrap: nowrap; }
 /* owner 04.11.2026: a box in front of each name selects it (inside the label: the row keeps its width); the head's count

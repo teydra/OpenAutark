@@ -4,7 +4,7 @@
 // chats it is an active member of with final quiet text or answer lines of a person – the owner, a
 // person of the organisation, a bridged contact; never an agent's (13.11.2026: an agent's quiet line wakes nobody), never a
 // live-call line (a realtime session or the talker answers those, calls/) – above its read
-// cursor and younger than QUIET_WINDOW_MS (the newest QUIET_SCAN of them). It takes only the lines a
+// cursor and younger than QUIET_WINDOW_MS (all of them: a cut-off would read as 'seen'). It takes only the lines a
 // normal line would address to it, so a quiet line never costs more turns than the same line sent normally:
 //  * a line that @mentions anyone: never – a mentioned agent was woken at once (delivery), the others
 //    are not addressed (K3: a line to people only is theirs);
@@ -39,8 +39,6 @@ import { replyModeSplit } from './reply-modes.ts';
 export const QUIET_WINDOW_MS = 14 * 24 * 60 * 60_000;
 /** Chats woken per idle moment; the rest follow at the next one. */
 export const MAX_QUIET_CHATS = 3;
-/** Unseen quiet lines looked at per idle moment (the newest). */
-export const QUIET_SCAN = 500;
 /** An agent with nothing to do picks a quiet line up this much later – a burst of them is one review turn. */
 export const QUIET_DELAY_MS = 2 * 60_000;
 /** What the agent reads on a pure pickup turn – words only: nothing routes by them (Einfach-Runde 2 point 25). */
@@ -62,8 +60,7 @@ const UNSEEN_QUIET = `
   WHERE m.member_id = ? AND m.left_at IS NULL
     AND x.silent = 1 AND x.state = 'final' AND x.kind IN ('text', 'answer') AND x.created_at >= ?
     AND x.author_kind IN ('human', 'external') AND json_extract(x.meta, '$.call') IS NULL
-  ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC
-  LIMIT ?`;
+  ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC`;
 
 interface QuietRow { id: string; seq: number; author: string; kind: string; mentions: string; replied: string | null }
 
@@ -83,7 +80,7 @@ export function quietPickupLine(message: Pick<Message, 'silent' | 'state' | 'kin
  */
 export function pickUpQuiet(s: QuietPickupDeps, agentId: string, delayMs = 0): string[] {
   const now = s.clock.now();
-  const rows = s.db.all<QuietRow>(UNSEEN_QUIET, [agentId, now - QUIET_WINDOW_MS, QUIET_SCAN]);
+  const rows = s.db.all<QuietRow>(UNSEEN_QUIET, [agentId, now - QUIET_WINDOW_MS]);
   const kv = new KvRepo(s.db);
   const picked = kv.get<Record<string, number>>(NS, agentId) ?? {};
   const rooms = new Map<string, Room>();
@@ -107,7 +104,7 @@ export function pickUpQuiet(s: QuietPickupDeps, agentId: string, delayMs = 0): s
       if (!delayMs && woken.length < MAX_QUIET_CHATS && (later ??= waitingPickups(s, agentId, now)).has(id)) { wake(id); woken.push(id); }
       continue;
     }
-    if (woken.length >= MAX_QUIET_CHATS) continue;
+    if (woken.length >= MAX_QUIET_CHATS) { if (id in picked) keep[id] = picked[id]; continue; } // its waiting pickup stays
     wake(id);
     keep[id] = seq;
     woken.push(id);

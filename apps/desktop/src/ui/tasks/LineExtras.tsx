@@ -17,7 +17,7 @@ import type { FieldDictation } from './use-dictation.ts';
 async function addFiles(line: Line, list: File[], onBusy: (delta: number) => void): Promise<void> {
   for (const file of list) {
     onBusy(1);
-    try { line.files.value = [...line.files.peek(), await uploadFile(file)]; } catch (error) { toastError(error, 'Upload failed'); }
+    try { const up = await uploadFile(file); line.files.value = [...line.files.peek(), up]; } catch (error) { toastError(error, 'Upload failed'); } // the chips as they are now: a file removed meanwhile stays removed
     onBusy(-1);
   }
 }

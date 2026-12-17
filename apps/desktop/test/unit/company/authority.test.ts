@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateEd25519, rawPublic, b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { mayAccept, mayLead, mayRemove, mayRename, mayShow, relationOf } from '../../../src/runtime/company/index.ts';
+import { mayAccept, mayLead, mayRemove, mayShow, relationOf } from '../../../src/runtime/company/index.ts';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { ManualClock, fakeHost, memoryDb } from '../devices/fakes.ts';
 import { FakeNumbers } from './fake-numbers.ts';
@@ -38,15 +38,12 @@ test('any device accepts a new member or a device for its own user; another pers
   assert.match(mayAccept(numbers, b64url(rawPublic(generateEd25519().publicKey)), 'new')!, /not in the company/);
 });
 
-test('removing devices, roles, managers and a new Company ID: a CEO user\'s device only; a device renames itself', async () => {
-  const { numbers, ceo, anaPc, benPc } = await lists();
+test('removing devices, roles, managers and a new Company ID: a CEO user\'s device only', async () => {
+  const { numbers, ceo, anaPc } = await lists();
   assert.equal(mayRemove(numbers, ceo), undefined);
   assert.match(mayRemove(numbers, anaPc)!, /CEO/);
   assert.equal(mayLead(numbers, ceo), undefined);
   assert.match(mayLead(numbers, anaPc)!, /CEO/);
-  assert.equal(mayRename(numbers, anaPc, anaPc), undefined);
-  assert.match(mayRename(numbers, anaPc, benPc)!, /renames itself/);
-  assert.equal(mayRename(numbers, ceo, benPc), undefined);
 });
 
 test('who shows a request: a Company ID every device, a My ID that person\'s and the CEOs\' devices; the relation follows the users', async () => {

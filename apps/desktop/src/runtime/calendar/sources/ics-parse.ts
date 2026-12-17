@@ -138,8 +138,12 @@ function organizerOf(prop: IcsProp | undefined): { organizer?: string } {
 
 function readEvent(component: IcsComponent, zone: string, index: number): IcsEvent | undefined {
   const { props } = component;
+  const cancelled = first(props, 'STATUS')?.value.trim().toUpperCase() === 'CANCELLED';
+  const recurrence = first(props, 'RECURRENCE-ID');
+  const recurrenceId = recurrence ? parseIcsTime(recurrence.value, recurrence.params, zone) : undefined;
+  if (recurrence && !recurrenceId) return undefined; // an override of an unknown occurrence must not replace its series
   const dtstart = first(props, 'DTSTART');
-  const start = dtstart && parseIcsTime(dtstart.value, dtstart.params, zone);
+  const start = (dtstart && parseIcsTime(dtstart.value, dtstart.params, zone)) || (cancelled ? recurrenceId : undefined); // a cancellation needs no start of its own
   if (!start) return undefined;
   const dtend = first(props, 'DTEND');
   const end = dtend ? parseIcsTime(dtend.value, dtend.params, zone) : undefined;
@@ -150,9 +154,6 @@ function readEvent(component: IcsComponent, zone: string, index: number): IcsEve
   const location = first(props, 'LOCATION');
   const notes = [location, description].map((prop) => (prop ? unescapeText(prop.value).trim() : '')).filter(Boolean).join('\n\n');
   const title = summary ? unescapeText(summary.value).trim() : '';
-  const recurrence = first(props, 'RECURRENCE-ID');
-  const recurrenceId = recurrence ? parseIcsTime(recurrence.value, recurrence.params, zone) : undefined;
-  if (recurrence && !recurrenceId) return undefined; // an override of an unknown occurrence must not replace its series
   const uid = first(props, 'UID')?.value.trim() || `no-uid-${index}-${start.at}`;
   return {
     uid,
@@ -165,7 +166,7 @@ function readEvent(component: IcsComponent, zone: string, index: number): IcsEve
     rdates: timeList(props, 'RDATE', start.tz),
     exdates: timeList(props, 'EXDATE', start.tz),
     ...(recurrenceId ? { recurrenceId } : {}),
-    cancelled: first(props, 'STATUS')?.value.trim().toUpperCase() === 'CANCELLED',
+    cancelled,
     ...(location && unescapeText(location.value).trim() ? { location: unescapeText(location.value).trim() } : {}),
     ...(description && unescapeText(description.value).trim() ? { description: unescapeText(description.value).trim() } : {}),
     ...organizerOf(first(props, 'ORGANIZER')),

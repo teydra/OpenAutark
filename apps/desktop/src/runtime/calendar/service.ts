@@ -94,7 +94,8 @@ export class CalendarServiceImpl implements CalendarService {
     if (row.rev !== rev) throw new WorkforceError('conflict', 'This entry changed meanwhile. Reload and try again.', { details: { id, rev: row.rev } });
     if (row.kind === 'todo') {
       if (row.state === 'done') throw new WorkforceError('bad_request', 'A done to-do stays at the time it was done.');
-      const task = this.s.tasks.update(id, { at: startAt, minutes: Math.max(1, Math.round((endAt - startAt) / MIN)) }, by, rev);
+      const minutes = (patch.allDay ?? row.allDay) ? null : Math.max(1, Math.round((endAt - startAt) / MIN)); // a day-only to-do stays without a length
+      const task = this.s.tasks.update(id, { at: startAt, minutes }, by, rev);
       return todoRow(task, this.zone()) ?? row;
     }
     const next: CalendarEvent = { ...row, startAt, endAt, setBy: setByOf(by), rev: row.rev + 1, updatedAt: this.s.clock.now() };

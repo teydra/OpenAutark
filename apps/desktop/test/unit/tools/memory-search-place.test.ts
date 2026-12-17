@@ -13,8 +13,8 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 const tool = (name: string) => findTools.find((item) => item.name === name)!;
 const textOf = (out: ToolOutput) => (out.content[0] as { text: string }).text;
 
-function world() {
-  const f = fixture();
+function world(options?: Parameters<typeof fixture>[0]) {
+  const f = fixture(options);
   const vera = f.org.add(agent('ag_vera', 'Vera', { role: 'Video editor' }));
   const wes = f.org.add(agent('ag_wes', 'Wes', { role: 'Web developer' }));
   const ctxOf = (who: Agent): ToolContext => ({ agent: who, runId: 'run_mem', mode: 'general', services: f.services, signal: new AbortController().signal, status: () => {} });
@@ -44,4 +44,12 @@ test('knowledge.find matches the words – an inflection and a compound too', as
   assert.match(none, /^Nothing fits\./);
   const found = textOf(await tool('knowledge.find').run({ query: 'Angebotspreis für die Gießereien von Hartwig' }, f.ctxOf(f.wes)));
   assert.match(found, /^- \[note:company:kunden:[^\]]+\] Zahlungsregel Hartwig Gießerei/m);
+});
+
+test("knowledge.find dates a note in the person's day, not in UTC", async () => {
+  const f = world({ profile: { timezone: 'Asia/Tokyo' } }); // a zone that is not the host's
+  f.clock.set(Date.parse('2026-10-27T00:30:00+09:00'));
+  f.knowledge.memoryWrite({ title: 'Nightshift', text: 'Early' });
+  const found = textOf(await tool('knowledge.find').run({ query: 'Nightshift' }, f.ctxOf(f.wes)));
+  assert.match(found, /Nightshift \(2026-10-27\)/);
 });

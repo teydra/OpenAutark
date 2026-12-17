@@ -12,7 +12,7 @@ import type { RecentCall } from '../../shared/model/call-live.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { itemLine } from '../chat/call/call-card-model.ts';
-import { dayMonth } from '../lib/format.ts';
+import { dayMonth, startOfDay } from '../lib/format.ts';
 
 export type EntryVariant = 'bar' | 'row';
 
@@ -40,12 +40,6 @@ export interface CallSection { title: string; entries: CallEntry[] }
 const DAY = 86_400_000;
 const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const LIVE: readonly CallState[] = ['running', 'ringing'];
-
-function startOfDay(ms: number): number {
-  const date = new Date(ms);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
-}
 
 /** A section's title: "Today", "Yesterday", the weekday within the last week ("Monday"), else the date ("28 Nov"). */
 export function dayTitle(at: number, now: number): string {

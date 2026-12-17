@@ -71,7 +71,7 @@ export function registerPersonTasks(table: HandlerTable): void {
   table.addPerson('tasks.create', async (params, ctx) => {
     const person = caller(ctx);
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'kind', 'title', 'notes', 'plan', 'to', 'at', 'minutes', 'priority', 'doneWhen', 'parentId', 'clientId']);
+    onlyKeys(o, ['conversationId', 'kind', 'title', 'notes', 'to', 'at', 'minutes', 'priority', 'doneWhen', 'parentId', 'clientId']);
     const conversationId = optId(o, 'conversationId');
     const chat = conversationId ? ctx.services.chats.get(conversationId) : undefined;
     const reads = chat ? chatAccess(ctx.services.db, person.id, chat) : undefined;
@@ -100,7 +100,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     onlyKeys(o, ['id', 'rev', 'patch']);
     const task = changeable(readable(ctx, person, id(o)), person);
     const raw = input(o.patch);
-    onlyKeys(raw, ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'plan', 'status', 'parentId'], 'patch');
+    onlyKeys(raw, ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'status', 'parentId'], 'patch');
     const patch = taskFields(raw);
     if (patch.parentId) readable(ctx, person, patch.parentId);
     return viewTaskFor(ctx.services, person.id, ctx.services.tasks.update(task.id, patch, person.id, optNum(o, 'rev', { min: 0 })));

@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OFFICE_LIMITS, officeKind, officeText } from '../../../src/runtime/files/office.ts';
+import { Package } from '../../../src/runtime/files/office-package.ts';
 import { ZIP_LIMITS, ZipError, readEntry, zipBudget, zipEntries } from '../../../src/runtime/files/zip.ts';
 import { resolvePart, xmlTokens } from '../../../src/runtime/files/xml-scan.ts';
 import { docx, pptx, xlsx, zip } from './office-fixture.ts';
@@ -33,9 +34,54 @@ test('xlsx: sheets in workbook order, shared and inline strings, booleans, numbe
   assert.ok(!text.includes('ノース'), 'phonetic runs are skipped');
 });
 
+/** `text` wrapped as the one table of a Word document, or as the one sheet of a workbook. */
+const wordTable = (values: string[]) => zip([{ name: 'word/document.xml', data: `<w:document xmlns:w="w"><w:body><w:tbl><w:tr>${values.map((v) => `<w:tc><w:p><w:r><w:t>${v}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr></w:tbl></w:body></w:document>` }]);
+const workbook = (cellsXml: string, shared = '') => zip([
+  { name: 'xl/workbook.xml', data: '<workbook><sheets><sheet name="S" r:id="rId1"/></sheets></workbook>' },
+  { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+  { name: 'xl/sharedStrings.xml', data: `<sst>${shared}</sst>` },
+  { name: 'xl/worksheets/sheet1.xml', data: `<worksheet><sheetData><row>${cellsXml}</row></sheetData></worksheet>` },
+]);
+
+test('xlsx: a name with a pronunciation guide reads the same inline and shared, rich-text runs stay together', async () => {
+  const name = '<r><t>東</t></r><r><t>京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh>';
+  const text = await officeText(workbook(`<c r="A1" t="inlineStr"><is>${name}</is></c><c r="B1" t="s"><v>0</v></c>`, `<si>${name}</si>`), 'xlsx');
+  assert.equal(text, '# S\n| 東京 | 東京 |');
+});
+
+test('tables: identifiers that differ stay different – a literal | is escaped, never rewritten, backslashes stay', async () => {
+  const values = ['A|B', 'A/B', 'A\\|B', 'C:\\x\\'];
+  const row = '| A\\|B | A/B | A\\\\|B | C:\\x\\ |';
+  assert.equal(await officeText(wordTable(values), 'docx'), row);
+  const inline = values.map((v) => `<c t="inlineStr"><is><t>${v}</t></is></c>`).join('');
+  assert.equal(await officeText(workbook(inline), 'xlsx'), `# S\n${row}`);
+  // Lossless: only delimiters are a bare | after a space, so the row reads back exactly.
+  assert.deepEqual(row.slice(2, -2).split(' | ').map((v) => v.replaceAll('\\|', '|')), values);
+});
+
 test('pptx: slides in presentation order with titles, body text and notes; slide numbers and images left out', async () => {
   const text = await officeText(pptx(), 'pptx');
   assert.equal(text, ['# Slide 1: Launch review', 'Goals', 'Risks', '', '# Slide 2: Next steps', 'Hire an editor', 'Notes: Mention the budget'].join('\n'));
+});
+
+/** The same package with one XML part rewritten. */
+async function rewrite(bytes: Buffer, part: string, edit: (xml: string) => string): Promise<Buffer> {
+  const pkg = new Package(bytes);
+  const names = [...pkg.entries.keys()];
+  return zip(await Promise.all(names.map(async (name) => { const xml = (await pkg.part(name))!; return { name, data: name === part ? edit(xml) : xml }; })));
+}
+
+test('pptx and xlsx: the declared order holds whatever prefix the package gives the relationship ids', async () => {
+  const rel = (xml: string) => xml.replace('xmlns:r=', 'xmlns:rel=').replaceAll('r:id=', 'rel:id=');
+  assert.equal(await officeText(await rewrite(pptx(), 'ppt/presentation.xml', rel), 'pptx'), await officeText(pptx(), 'pptx'));
+  assert.equal(await officeText(await rewrite(xlsx(), 'xl/workbook.xml', rel), 'xlsx'), await officeText(xlsx(), 'xlsx'));
+});
+
+test('pptx: filename order only for a deck that declares none, never in place of ids that resolve to nothing', async () => {
+  const bare = await rewrite(pptx(), 'ppt/presentation.xml', (xml) => xml.replace(/<p:sldIdLst>.*<\/p:sldIdLst>/, ''));
+  assert.match(await officeText(bare, 'pptx'), /^# Slide 1: Next steps\n/);
+  const broken = await rewrite(pptx(), 'ppt/presentation.xml', (xml) => xml.replaceAll('r:id="rId', 'r:id="gone'));
+  assert.equal(await officeText(broken, 'pptx'), '');
 });
 
 test('limits: an entry that inflates beyond the budget stops there; damaged, encrypted or foreign packages yield nothing', async () => {

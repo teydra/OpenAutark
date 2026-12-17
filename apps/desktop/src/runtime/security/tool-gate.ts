@@ -22,7 +22,7 @@ import { BLOCKED, neverReportDone, type GateRequest, type SecurityService } from
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
-import { fingerprintOf, isPayment } from './policy.ts';
+import { fingerprintOf, isPayment, modeOf, personName } from './policy.ts';
 import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReach } from './needs.ts';
 
 export type { Need, NeedContext } from './needs.ts';
@@ -188,15 +188,6 @@ async function scoped(security: SecurityService, tool: ToolDef, need: Need, args
 
 function movedText(app: string, name: string): string {
   return `${BLOCKED} The app in front changed while this step waited for ${name}'s answer, which was about "${app}", so nothing was done. ${neverReportDone(name)} The yes for "${app}" stands for this job: I open it again, look, and then do the step.`;
-}
-
-/** The company's mode; undefined when it cannot be read (then the stricter rule holds). */
-function modeOf(security: SecurityService): string | undefined {
-  try { return security.current().mode; } catch { return undefined; }
-}
-
-function personName(ctx: ToolContext): string {
-  try { return ctx.services.settings.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; }
 }
 
 /**

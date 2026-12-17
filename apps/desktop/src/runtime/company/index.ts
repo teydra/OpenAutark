@@ -27,7 +27,7 @@ import { removalText } from '../../shared/company/index.ts';
 
 export { STATE_METHOD } from './state.ts';
 export { companyIdOfKey, type KeyGrant } from './keys.ts';
-export { mayAccept, mayRemove, mayRename, mayLead, mayShow, relationOf, isCeo, isCeoDevice, liveDevice, userOfKey, type Relation } from './rules.ts';
+export { mayAccept, mayRemove, mayLead, mayShow, relationOf, isCeo, isCeoDevice, liveDevice, userOfKey, type Relation } from './rules.ts';
 
 /** At most this many Personal IDs a CEO user's device answers for at the meeting server (§3.3). */
 export const MAX_ANSWERED = 256;

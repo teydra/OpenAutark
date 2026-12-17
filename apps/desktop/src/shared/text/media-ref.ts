@@ -3,7 +3,7 @@
 // and a reference in the W3C Media Fragments form `media:<fileId>#t=12.000,18.000&xywh=percent:10,20,30,40`
 // (seconds; region in percent of the picture). Edit flows ("use 0:12–0:18 of video X") resolve a
 // person's words with parseSpan and hand tools exact numbers.
-// Owns: these formats and their parsing. Never: imports outside src/shared or checks that a file
+// Owns: these formats, their parsing and a region's pixels. Never: imports outside src/shared or checks that a file
 // or segment exists.
 
 import type { MediaRegion } from '../model/media.ts';
@@ -11,6 +11,15 @@ import type { MediaRegion } from '../model/media.ts';
 const FILE_ID = /^[a-f0-9]{64}$/;
 /** The longest span or position accepted anywhere (48 h, the media analyzer's limit). */
 export const MAX_MEDIA_MS = 48 * 3_600_000;
+
+/** "0:42", "12:00", "1:02:09" – a length in whole seconds, rounded down like a player clock. */
+export function durationClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+}
 
 /** "0:03.2", "12:00.0", "1:02:03.4" – tenths of a second. */
 export function timecode(ms: number): string {
@@ -21,9 +30,10 @@ export function timecode(ms: number): string {
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
-/** "0:12.0–0:18.0". */
+/** "0:12.0–0:18.0"; a time between two tenths keeps its milliseconds ("0:01.005"), so a short span stays a span. */
 export function spanText(startMs: number, endMs: number): string {
-  return `${timecode(startMs)}–${timecode(endMs)}`;
+  const exact = (ms: number) => (ms % 100 ? `${timecode(ms - (ms % 100))}${String(ms % 100).padStart(2, '0')}` : timecode(ms));
+  return `${exact(startMs)}–${exact(endMs)}`;
 }
 
 /**
@@ -55,8 +65,19 @@ export function parseSpan(text: string): { startMs: number; endMs: number } | un
   return startMs !== undefined && endMs !== undefined && endMs > startMs ? { startMs, endMs } : undefined;
 }
 
-const percent = (fraction: number) => String(Math.round(fraction * 1000) / 10);
+const percent = (fraction: number) => String(Math.round(fraction * 1e6) / 1e4); // as exact as the note: a one-pixel strip stays one
 const seconds = (ms: number) => (ms / 1000).toFixed(3);
+
+/** A region's fractions in whole pixels: both edges rounded and held inside the picture, at least one pixel. */
+export function regionPixels(region: MediaRegion, size: { width: number; height: number }): MediaRegion {
+  const side = (from: number, share: number, length: number) => {
+    const start = Math.min(length - 1, Math.round(from * length));
+    return [start, Math.max(start + 1, Math.min(length, Math.round((from + share) * length))) - start];
+  };
+  const [x, width] = side(region.x, region.width, size.width);
+  const [y, height] = side(region.y, region.height, size.height);
+  return { x, y, width, height };
+}
 
 /** `media:<fileId>` with `#t=` (span, seconds) and/or `xywh=percent:` (region) when given. */
 export function mediaRef(fileId: string, part: { startMs?: number; endMs?: number; region?: MediaRegion } = {}): string {

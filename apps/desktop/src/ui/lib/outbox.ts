@@ -77,11 +77,11 @@ export class Outbox<T> {
     this.kv = kv;
   }
 
-  /** Keeps an entry: in memory at once, in storage when it can. */
-  put(entry: T): Promise<void> {
+  /** Keeps an entry: in memory at once, in storage when it can; true when storage holds it (or there is none), false when its write failed. */
+  async put(entry: T): Promise<boolean> {
     const key = this.kind.key(entry);
     this.memory.set(key, entry);
-    return this.run((kv) => kv.set(this.kind.prefix + key, entry)).then(() => undefined);
+    return !this.kv || (await this.run(async (kv) => { await kv.set(this.kind.prefix + key, entry); return true; })) === true;
   }
 
   async get(key: string): Promise<T | undefined> {

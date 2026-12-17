@@ -24,6 +24,9 @@ export const DEFAULT_EVENT_MIN = 60;
 /** Client ids of events the service remembers (a resend answers the same row; to-dos dedupe by their task's client id). */
 const RECENT_MAX = 100;
 
+/** The longest appointment title (the edit limit in rpc/handlers/calendar.ts); a longer first line goes whole into the notes. */
+const TITLE_MAX = 200;
+
 /** What a slot click says. */
 export interface Slot { kind: 'event' | 'todo'; title: string; startAt: number; endAt?: number }
 
@@ -32,7 +35,7 @@ export function readSlot(input: CalendarAddInput): Slot {
   const line = input.text.trim().split(/\r?\n/)[0].trim(); // the first line names it; more lines are its notes
   if (!line) throw new WorkforceError('bad_request', 'Type what goes into the calendar.');
   const slot: Slot = { kind: input.kind === 'event' || input.company ? 'event' : 'todo', // a to-do is one person's, never the company's
-    title: excerpt(line, 120), startAt: input.startAt };
+    title: excerpt(line, TITLE_MAX), startAt: input.startAt };
   if (input.endAt !== undefined) slot.endAt = input.endAt;
   return slot;
 }
@@ -46,7 +49,9 @@ export async function addFromSlot(calendar: CalendarServiceImpl, input: Calendar
   const text = input.text.trim();
   if (slot.kind === 'event') {
     const rest = text.slice(text.indexOf('\n') + 1).trim();
-    const notes = text.includes('\n') && rest ? { notes: rest } : {}; // the lines after the title
+    const cutTitle = text.split(/\r?\n/)[0].replace(/\s+/g, ' ').trim().length > TITLE_MAX;
+    const body = cutTitle ? text : text.includes('\n') ? rest : ''; // the lines after the title; a cut title keeps its whole line
+    const notes = body ? { notes: body } : {};
     const sent = input.clientId ? calendar.recentEvents.get(`${by}:${input.clientId}`) : undefined;
     const before = sent ? calendar.repo.get(sent) : undefined;
     if (before) return { event: before };
@@ -61,7 +66,7 @@ export async function addFromSlot(calendar: CalendarServiceImpl, input: Calendar
   const { org, chats, wakes } = s;
   if (!org || !chats || !wakes) throw new WorkforceError('unavailable', 'The Tasks page is not available yet.');
   const { task } = await quickCreate({ ...s, org, chats, wakes }, { text, at: slot.startAt, ...(minutes !== undefined ? { minutes } : {}), ...(input.clientId ? { clientId: input.clientId } : {}) }, by);
-  const event = task ? todoRow(task) : undefined;
+  const event = task ? todoRow(task, calendar.zone()) : undefined; // the profile zone, as the listing reads it
   if (!task || !event) throw new WorkforceError('internal', 'The to-do was not made.');
   return { event, task };
 }

@@ -51,10 +51,9 @@ export function cleanMeeting(input: MeetingInput): MeetingInput {
   if (input.endAt - input.startAt > LONGEST_DAYS * DAY_MS) throw new WorkforceError('bad_request', `An entry is at most ${LONGEST_DAYS} days long.`);
   const out: MeetingInput = { title, startAt: input.startAt, endAt: input.endAt };
   if (input.allDay) out.allDay = true;
-  const notes = clip(input.notes, MEETING_LIMITS.notes);
-  if (notes) out.notes = notes;
-  const location = clip(input.location, MEETING_LIMITS.location);
-  if (location) out.location = location;
+  // A text not given stays as the calendar has it; '' clears it.
+  if (input.notes !== undefined) out.notes = input.notes.trim().slice(0, MEETING_LIMITS.notes);
+  if (input.location !== undefined) out.location = input.location.trim().slice(0, MEETING_LIMITS.location);
   if (input.attendees) {
     const attendees = [...new Set(input.attendees.map((address) => address.trim().toLowerCase()).filter(Boolean))];
     const wrong = attendees.find((address) => address.length > MEETING_LIMITS.address || !ADDRESS.test(address));

@@ -45,6 +45,7 @@
 
 import { holdRefusal, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type ModelInfo } from '../../shared/model/providers.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
+import { modelScope } from '../../shared/model/plan-quota.ts';
 import type { AccountService, Clock, NotificationService } from '../contracts.ts';
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
@@ -169,9 +170,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   return failure;
 }
 
-/** The "1d-<model>" window of a model that is gone for the account; the scope is the id without the provider's prefix ("models/", "vendor/"), so every spelling of it matches. */
+/** The "1d-<model>" window of a model that is gone for the account. */
 export function goneWindow(model: string, now: number, forMs = GONE_MODEL_MS): AccountLimits | undefined {
-  const scope = (model.toLowerCase().split('/').pop() ?? '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const scope = modelScope(model);
   return scope ? { windows: [{ name: `1d-${scope}`, windowMinutes: 1440, usedPercent: 100, resetsAt: now + forMs }], readAt: now, partial: true } : undefined;
 }
 
@@ -179,7 +180,7 @@ export function goneWindow(model: string, now: number, forMs = GONE_MODEL_MS): A
 export function dailyWindow(result: EngineTurnResult, model: string, now: number): AccountLimits | undefined {
   const quota = quotaOf(result.error?.details);
   if (!quota?.daily || quota.resetsAt === undefined || quota.resetsAt <= now) return undefined;
-  const scope = quota.perModel ? model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+  const scope = quota.perModel ? modelScope(model) : '';
   return { windows: [{ name: scope ? `1d-${scope}` : '1d', windowMinutes: 1440, usedPercent: 100, resetsAt: quota.resetsAt }], readAt: now, partial: true };
 }
 

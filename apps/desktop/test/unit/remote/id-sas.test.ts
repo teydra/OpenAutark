@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { formatRemoteId, remoteIdOf } from '../../../src/runtime/remote/id.ts';
+import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { luhnDigit, validRemoteId } from '../../../src/shared/model/remote.ts';
 import { sas } from '../../../src/shared/link/index.ts';
 const { commitment, matchCode, newEphemeral, newNonce, sessionKey, signedBytes, transcript, verifySide } = sas;
@@ -14,14 +14,13 @@ import type { PeerInfo } from '../../../src/runtime/devices/pair-proof.ts';
 
 const fp = (seed: string) => fingerprintOf(Buffer.from(seed.padEnd(32, 'x')));
 
-test('Remote ID: 9 digits from the key, stable, Luhn-checked, formatted in groups of three', () => {
+test('Remote ID: 9 digits from the key, stable, Luhn-checked, typos are caught', () => {
   const id = remoteIdOf(fp('laptop'));
   assert.match(id, /^\d{9}$/);
   assert.equal(remoteIdOf(fp('laptop')), id, 'the same key gives the same ID');
   assert.notEqual(remoteIdOf(fp('tower')), id);
   assert.ok(validRemoteId(id));
   assert.equal(luhnDigit(id.slice(0, 8)), id[8]);
-  assert.equal(formatRemoteId(id), `${id.slice(0, 3)} ${id.slice(3, 6)} ${id.slice(6)}`);
   // Every single wrong digit is caught before anything is sent.
   for (let index = 0; index < 9; index++) {
     for (let digit = 0; digit < 10; digit++) {

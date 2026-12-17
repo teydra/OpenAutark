@@ -28,6 +28,7 @@ import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
+import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { compactNudge } from './compact.ts';
@@ -110,8 +111,6 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const nativeUses = new Map<string, ToolUse>(); // B-059: engine-native call id → its entry (a failed or declined call is no activity)
   const nativeArgs = new Map<string, unknown>(); // round 10: engine-native call id → its arguments while it runs
   const streak = new FailedStreak(); // the registry nudges our own calls (tools/failed-calls.ts); this, the engine's
-  let planSteps: string[] | undefined; // the engine's latest plan
-  let planDone: number | undefined; // B-059: how many of its steps are done (an outcome when the same plan finishes more)
   // Tool boundaries for the dispatcher (an urgent interrupt waits until no call is in flight).
   const boundary = (callId: string, running: boolean) => { try { request.onTool?.(callId, running); } catch { /* bookkeeping only */ } };
   const countOurs = (callId: string, name?: string): ToolUse | undefined => {
@@ -157,8 +156,6 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           break;
         case 'plan':
           thoughts.close();
-          planSteps = event.steps.map((step) => step.text).filter(Boolean);
-          planDone = event.steps.filter((step) => step.text && step.status === 'done').length; // B-059
           services.runs.item(request.runId, { kind: 'plan', data: { steps: event.steps }, effectStatus: 'none' });
           break;
         case 'tool_start': {
@@ -310,6 +307,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
     guard.check(); // right before the engine request (30.11.2026: the cost lock)
+    if (!plan.split) recordRequest(services.paths?.data, plan.agent.id, { // as it goes out: context.md, last-request.md; main lane only
+      at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: [turn.route.modelId, request.reason, plan.conversationId],
+      system: turn.prompt, input: turn.input, tools: turn.engine.caps.mcp ? turn.hubTools ?? [] : tools.map((tool) => tool.name) }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
     const pending = turn.engine.run({
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
@@ -373,7 +373,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   if (result.contextTokens !== undefined) usage.contextTokens = result.contextTokens;
   const own = kept.counts && usage.costUsd !== undefined ? ownCost(services, plan, turn, result, usage.costUsd, kept.usd) : undefined;
   if (own) usage.costUsd = own.usd;
-  return { result, streamed, reasoning: thoughts.text, toolCalls, tools: used, plan: planSteps, ...(planDone !== undefined ? { planDone } : {}), usage, ...(modelCalls !== undefined ? { modelCalls } : {}), ...(own?.total ? { costTotal: own.total } : {}), ms: services.clock.now() - started };
+  return { result, streamed, reasoning: thoughts.text, toolCalls, tools: used, usage, ...(modelCalls !== undefined ? { modelCalls } : {}), ...(own?.total ? { costTotal: own.total } : {}), ms: services.clock.now() - started };
 }
 
 /** The account was switched off by the person (read live; an account that cannot be read counts as on). */

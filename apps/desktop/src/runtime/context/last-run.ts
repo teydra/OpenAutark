@@ -1,10 +1,9 @@
 // What an agent did on its last turn (B-076, owner 05.11.2026: asked for "den kompletten letzten Runtime-Ding", he
 // expected "wo die ganzen Daten noch dazu sind … was er eben alles durchgeführt hat"): when a turn of the agent's main lane
-// ends, the app writes <data>/agents/<id>/last-run.md beside context.md – the turn's input as the engine got it, every
-// step of the run log (tool calls with their arguments, each result under its call, reasoning summaries, notes, errors)
-// and the final text. Each piece is redacted before it is cut (a cut never splits a secret value); a long input keeps its
-// start and its end (the new messages come last); when the steps would pass the file's size, the newest steps that fit
-// stay and the final text always does. Overwritten each turn; never fails a turn; never creates the agent's folder.
+// ends, the app writes <data>/agents/<id>/last-run.md beside context.md (which holds what went in) – every step of the run
+// log (tool calls with their arguments, each result under its call, reasoning summaries, notes, errors) and the final text.
+// Each piece is redacted before it is cut (a cut never splits a secret value); when the steps would pass the file's size, the
+// newest ones that fit stay, the final text always. Overwritten each turn; never fails a turn or creates the agent's folder.
 // Owns: this file's name and text form. Never: reads it back or lets it influence a prompt.
 
 import { writeFileSync } from 'node:fs';
@@ -14,9 +13,8 @@ import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import { fullOutput } from '../runs/journal.ts';
 
 export const LAST_RUN_FILE = 'last-run.md';
-/** The whole file stays readable: a step is cut at STEP_MAX, the input and the final text at their own size, the steps share what is left of FILE_MAX. */
+/** The whole file stays readable: a step is cut at STEP_MAX, the final text at its own size, the steps share what is left of FILE_MAX. */
 const STEP_MAX = 2000;
-const INPUT_MAX = 20_000;
 const FINAL_MAX = 40_000;
 const FILE_MAX = 200_000;
 
@@ -28,8 +26,6 @@ export interface LastRun {
   temperature?: number; // B-083: the turn's temperature (absent: none)
   status?: string;
   endedAt: number;
-  /** The turn's input text as the engine got it (its text parts joined). */
-  input: string;
   items: readonly RunItem[];
   finalText?: string;
 }
@@ -37,12 +33,6 @@ export interface LastRun {
 type Redact = (text: string) => string;
 
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n… (cut: ${text.length - max} more characters)` : text);
-/** Keeps a quarter from the start and the rest from the end: an input's new messages come last. */
-const cutMiddle = (text: string, max: number): string => {
-  if (text.length <= max) return text;
-  const head = Math.floor(max / 4);
-  return `${text.slice(0, head)}\n… (cut: ${text.length - max} characters) …\n${text.slice(text.length - (max - head))}`;
-};
 const str = (value: unknown): string => (typeof value === 'string' ? value : value === undefined || value === null ? '' : JSON.stringify(value));
 const indent = (text: string, by: string): string => text.replace(/\n/g, `\n${by}`);
 
@@ -86,18 +76,15 @@ function steps(items: readonly RunItem[], redact: Redact): string[] {
   return out;
 }
 
-/** The file's text: what it is, the turn's facts, its input, its steps in order, its final text. */
+/** The file's text: what it is, the turn's facts, its steps in order, its final text. */
 export function lastRunText(run: LastRun, redact: Redact = (text) => text): string {
   const facts = [run.trigger, run.model, run.effort && `effort ${run.effort}`, run.temperature !== undefined && `temperature ${run.temperature}`, run.status, new Date(run.endedAt).toISOString()].filter(Boolean).join(' · ');
   const all = steps(run.items, redact);
   const head = [
-    '<!-- What I did on my last turn, written by the app when the turn ended (secrets replaced by their handles, long parts cut); editing it changes nothing. The system prompt of that turn is in context.md beside it; earlier turns: Team › Runs. -->',
+    '<!-- What I did on my last turn, written by the app when the turn ended (secrets replaced by their handles, long parts cut); editing it changes nothing. What went in is in context.md beside it; earlier turns: Team › Runs. -->',
     '',
     `# Last turn – ${run.runId}`,
     facts,
-    '',
-    '## What came in',
-    cutMiddle(redact(run.input.trim()) || '(no text)', INPUT_MAX),
     '',
     `## What I did (${all.length} step${all.length === 1 ? '' : 's'})`,
   ].join('\n');

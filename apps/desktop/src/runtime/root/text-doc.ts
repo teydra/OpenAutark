@@ -86,7 +86,8 @@ export function readText(file: string, limits: TextLimits, info?: Stats): TextRe
   if (stats.size > limits.maxBytes) return { kind: 'problem', problem: 'too-large', sig };
   let bytes: Buffer;
   try {
-    bytes = readBounded(file, limits.maxBytes + 1);
+    bytes = readBounded(file, Math.min(stats.size, limits.maxBytes) + 1); // sized to the file: a 4 MB buffer per note cost 1 ms
+    if (bytes.byteLength > stats.size) bytes = readBounded(file, limits.maxBytes + 1); // it grew meanwhile
   } catch {
     return { kind: 'problem', problem: 'unreadable', sig };
   }

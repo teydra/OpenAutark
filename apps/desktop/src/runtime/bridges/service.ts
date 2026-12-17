@@ -19,7 +19,7 @@ import type { OwnerLinkApi } from '../contracts/bridges.ts';
 import type { BridgesApi } from '../rpc/extras.ts';
 import type { ToolDef } from '../tools/types.ts';
 import { OwnerLinks } from './owner-link.ts';
-import { SerialQueues, outboundChunks, sendChunks, sendErrorText, shouldForward } from './outbound.ts';
+import { SerialQueues, outboundChunks, sendChunk, sendErrorText, shouldForward } from './outbound.ts';
 import { sleep as timerSleep } from './poller.ts';
 import type { Sleep } from './poller.ts';
 import { BridgeRepo, maxCursor, publicBridge } from './repo.ts';
@@ -77,6 +77,8 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
     if (this.shutdown.signal.aborted || this.resumed) return;
     this.listen();
     const rows = this.repo().list();
+    // They take lines from now on; each is sent once resume has tracked its bridge.
+    for (const row of rows) this.live.set(row.id, { bridge: publicBridge(row), botId: '', ownerUserId: row.ownerUserId });
     this.resumed = rows.length ? this.resume(rows) : Promise.resolve();
   }
 
@@ -157,11 +159,10 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
       byBot.set(botIdOf(token), entry);
     }
     for (const [botId, entry] of byBot) {
-      const stream = this.streams.ensure(botId, entry.token, maxCursor(entry.rows));
-      for (const row of entry.rows) {
-        const fresh = this.repo().get(row.id); // disconnected while the vault answered?
-        if (fresh) this.track(stream, fresh);
-      }
+      const rows = entry.rows.flatMap((row) => this.repo().get(row.id) ?? []); // disconnected while the vault answered?
+      if (!rows.length) continue;
+      const stream = this.streams.ensure(botId, entry.token, maxCursor(rows));
+      for (const row of rows) this.track(stream, row);
     }
   }
 
@@ -185,6 +186,7 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
     const host: RouteHost = {
       services: () => this.s(), owners: this.owners, migrate: (id, chatId) => this.migrate(id, chatId),
       target: (id) => { const live = this.live.get(id); return live && { id, ...live }; },
+      failed: (id) => { this.sendErrors.set(id, 'A Telegram message could not be added to this chat.'); this.refresh(id); },
     };
     for (const update of updates) routeUpdate(host, stream, update);
   }
@@ -207,7 +209,7 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
       if (live.bridge.conversationId !== message.conversationId) continue;
       chunks ??= outboundChunks(this.s(), message);
       const text = chunks;
-      this.queues.push(id, () => this.deliver(id, text));
+      this.queues.push(id, async () => { await this.resumed; await this.deliver(id, text); });
     }
   }
 
@@ -215,15 +217,17 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
     const live = this.live.get(id);
     const stream = live ? this.streams.get(live.botId) : undefined;
     if (!live || !stream || this.shutdown.signal.aborted) return; // disconnected or shutting down
+    let sent = 0;
     try {
-      await sendChunks(this.api, { token: stream.token, chatId: live.bridge.externalChatId }, chunks, { sleep: this.sleep, signal: this.shutdown.signal });
+      const options = { sleep: this.sleep, signal: this.shutdown.signal, active: () => this.live.has(id) };
+      for (; sent < chunks.length; sent++) await sendChunk(this.api, { token: stream.token, chatId: live.bridge.externalChatId }, chunks[sent], options);
       if (this.sendErrors.delete(id)) this.refresh(id);
     } catch (error) {
       if (this.shutdown.signal.aborted) return;
       const failure = error instanceof TelegramError ? error : undefined;
       if (failure?.migrateTo && !migrated) {
         this.migrate(id, failure.migrateTo);
-        return this.deliver(id, chunks, true);
+        return this.deliver(id, chunks.slice(sent), true);
       }
       this.s().log.warn('telegram send failed', { bridgeId: id, kind: failure?.kind ?? 'internal', detail: failure?.detail ?? scrub(String(error), stream.token) });
       this.sendErrors.set(id, sendErrorText(error));
@@ -264,9 +268,14 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
   private listen(): void {
     if (this.offs.length) return;
     const bus = this.s().bus;
+    const streaming = new Set<string>(); // rows still being written: the update that ends one is its first send
+    const seen = (message: Message, updated: boolean) => {
+      if (message.state === 'streaming') streaming.add(message.id);
+      else this.onMessage(message, updated && !streaming.delete(message.id));
+    };
     this.offs.push(
-      bus.on('message.created', (message) => this.onMessage(message, false)),
-      bus.on('message.updated', (message) => this.onMessage(message, true)),
+      bus.on('message.created', (message) => seen(message, false)),
+      bus.on('message.updated', (message) => seen(message, true)),
       bus.on('conversation.removed', ({ id }) => this.onChatRemoved(id)),
     );
   }

@@ -165,7 +165,7 @@ function topicIndex(): string {
 const LIMIT_NOTES: Record<string, string> = {
   timer: 'A timer or reminder the person would otherwise set themselves: "duration" ("PT10M") or "at" rings it.',
   table: `Max ${LIMITS.tableRows} rows; columns: [string | {key,label,align?}], rows: [[…]] or [{…}].`,
-  chart: `Max ${LIMITS.chartPoints} points; "y" may be one key or a list of keys (several series).`,
+  chart: `Max ${LIMITS.chartPoints} points; "y" may be one key or a list of keys (several series) – except a donut: one series of non-negative values, else use bar.`,
   choice: `Max ${LIMITS.choiceOptions} options: [string | {label,value?,hint?}].`,
   record: 'Voice-over: with "video" the person hears nothing and speaks to the picture; the take is a WAV whose second 0 is second 0 of the video (audio/wav, attached). Up to 200 lines, text ≤ 400 characters, start < end, a line may overlap the one before by 0.3 s at most.\n'
     + 'Example: {"type":"record","video":"exports/drone-v3.mp4","cues":[{"text":"Welcome to the valley.","start":0,"end":3.5},{"text":"Here the camera turns left.","start":4,"end":9}],"instructions":"Speak calmly"}',

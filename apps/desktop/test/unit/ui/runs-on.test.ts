@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import { runsOn, runsOnText } from '../../../src/ui/team/runs-on.ts';
+import { runsOn } from '../../../src/ui/team/runs-on.ts';
 
 const pc = (id: string, extra: Partial<Device> = {}): Device => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
@@ -21,16 +21,18 @@ test('one PC alone: nothing to say', () => {
 
 test('here, on my other PC, offline, unknown', () => {
   const list = [self, pc('tower'), pc('nas', { status: 'offline' })];
-  assert.equal(runsOnText(runsOn({}, list)!), 'This PC (laptop)');
-  assert.equal(runsOnText(runsOn({ deviceId: 'laptop' }, list)!), 'This PC (laptop)');
-  assert.equal(runsOnText(runsOn({ deviceId: 'tower' }, list)!), 'tower');
-  assert.equal(runsOnText(runsOn({ deviceId: 'nas' }, list)!), 'nas · offline');
+  const at = (deviceId?: string) => { const { name, here, online } = runsOn({ deviceId }, list)!; return [name, here, online]; };
+  assert.deepEqual(at(), ['laptop', true, true]);
+  assert.deepEqual(at('laptop'), ['laptop', true, true]);
+  assert.deepEqual(at('tower'), ['tower', false, true]);
+  assert.deepEqual(at('nas'), ['nas', false, false]);
   assert.equal(runsOn({ deviceId: 'gone' }, list)!.name, 'another PC');
 });
 
 test('on an employee\'s PC the company\'s agents say so', () => {
   const list = [self, pc('momosdojo', { joinedAs: 'employee' })];
-  assert.equal(runsOnText(runsOn({ deviceId: 'momosdojo' }, list)!), 'momosdojo · company PC');
+  const dojo = runsOn({ deviceId: 'momosdojo' }, list)!;
+  assert.deepEqual([dojo.name, dojo.company], ['momosdojo', true]);
   const other = runsOn({ deviceId: 'company-tower' }, list)!;
   assert.deepEqual([other.name, other.company], ['a company PC', true], 'a company PC this one has no link to');
 });

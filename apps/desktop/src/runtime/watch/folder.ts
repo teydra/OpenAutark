@@ -12,7 +12,7 @@ import path from 'node:path';
 import { KvRepo } from '../store/kv.ts';
 import type { SecurityService } from '../security/service.ts';
 import { fileNeed } from '../waits/condition.ts';
-import { UNTRUSTED, fireWatch, quoted, watchOf, type WatchDeps } from './fire.ts';
+import { UNTRUSTED, fireWatch, quoted, stillRuns, watchOf, type WatchDeps } from './fire.ts';
 import { WATCH_NS } from './page.ts';
 
 export const DEBOUNCE_MS = 3_000;
@@ -50,6 +50,7 @@ export async function seeFolder(s: WatchDeps, id: string, folder: string, list: 
     return;
   }
   const now = await list(folder);
+  if (!stillRuns(s, watch)) return;
   const kv = new KvRepo(s.db);
   const key = `folder:${watch.key}`;
   const old = kv.get<Seen>(WATCH_NS, key);

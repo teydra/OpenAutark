@@ -97,7 +97,11 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
     return written === true ? 'partial' : 'applied';
   };
   if (kind.async) {
-    if (state === null) { if (existed) await kind.drop(id, ctx); keep(null); return 'applied'; }
+    if (state === null) {
+      if (existed && await kind.drop(id, ctx) === 'kept') return after('kept', await kind.read(id));
+      keep(null);
+      return 'applied';
+    }
     const written = await kind.write(id, state, ctx, existed);
     return after(written, await kind.read(id));
   }

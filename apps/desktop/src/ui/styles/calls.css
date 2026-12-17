@@ -68,7 +68,6 @@
 }
 /* the docked panel needs a wide chat; a narrow one keeps the floating card (CallCard.tsx), never both */
 @container chat-view (max-width: 759px) { .chat-body > .in-call.panel { display: none; } }
-@container chat-view (min-width: 760px) { .chat-column > .call-card.has-panel { display: none; } }
 .in-call-layer { position: fixed; z-index: 50; inset: 0; animation: call-up .2s ease-out; }
 /* a narrow desktop window: the full screen's title row keeps clear of the native window controls, and its buttons take the click */
 :root[data-platform=desktop] .in-call-layer .in-call-head { margin: 0 var(--caption-reserve) 0 var(--caption-left); }

@@ -38,3 +38,11 @@ test('list filters by pinned in the store and over RPC knowledge.list', async ()
   assert.deepEqual((await list({ pinned: true, cursor: '1' })).items.map((item) => item.title), ['Fact 3']);
   await assert.rejects(async () => list({ pinned: 'yes' }), /pinned/);
 });
+
+test('list filtered to global keeps a note in a free top folder', async () => {
+  const { store } = setup();
+  store.memoryWrite({ folder: 'company', title: 'Overview', text: 'Team' });
+  store.memoryWrite({ folder: 'projects', title: 'Backlog', text: 'Team' });
+  store.memoryWrite({ folder: 'agents/ag_a', title: 'Own', text: 'Mine' });
+  assert.deepEqual((await store.list({ scope: 'global' })).map((item) => item.title).sort(), ['Backlog', 'Overview']);
+});

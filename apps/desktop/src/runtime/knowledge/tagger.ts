@@ -12,8 +12,8 @@ export const TAG_FROM = 30;
 export const BATCH = 80;
 const LINE_CHARS = 600;
 const TAG_MS = 90_000;
-/** memory/<this>: a tagged range of a chat (chat, first and last line number). */
-export const RANGE_NOTE = /^chats\/([^/]+)\/(\d+)-(\d+)\.md$/;
+/** memory/<this>: a tagged range of a chat (chat, first and last line number), pinned or not. */
+export const RANGE_NOTE = /^chats\/([^/]+)\/(?:pinned\/)?(\d+)-(\d+)\.md$/;
 
 const SYSTEM = [
   'I index a chat so that it is found again later by a word search.',
@@ -72,25 +72,26 @@ export class Tagger {
       const tagged = s.knowledge.memoryFiles(folder).reduce((last, rel) => Math.max(last, Number(RANGE_NOTE.exec(rel)?.[3] ?? 0)), 0);
       const lines = s.db.all<{ seq: number; body: string; name: string | null; author_kind: string }>(
         `SELECT m.seq, m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
-         WHERE m.conversation_id = ? AND m.seq > ? AND m.kind = 'text' AND m.state = 'final' AND m.body != '' ORDER BY m.seq LIMIT ?`,
+         WHERE m.conversation_id = ? AND m.seq > ? AND m.kind IN ('text', 'answer') AND m.state = 'final' AND m.body != '' ORDER BY m.seq LIMIT ?`,
         [conversationId, tagged, BATCH]);
       if (lines.length < TAG_FROM) return 0;
       const prompt = lines.map((line) => `#${line.seq} ${line.name ?? (line.author_kind === 'human' ? 'Person' : line.author_kind)}: ${line.body.replace(/\s+/g, ' ').slice(0, LINE_CHARS)}`).join('\n');
       const reply = await runner({ purpose: 'memory-tags', system: SYSTEM, prompt, schema: SCHEMA, signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(TAG_MS)]), deadlineMs: TAG_MS });
       const first = lines[0].seq;
       const last = lines[lines.length - 1].seq;
-      let written = 0;
-      for (const range of ((reply.structured as { ranges?: Range[] } | undefined)?.ranges ?? [])) {
-        const from = Math.max(first, Math.trunc(range.from));
-        const to = Math.min(last, Math.trunc(range.to));
-        if (!(from <= to) || !range.title?.trim() || !range.summary?.trim()) continue;
+      const ranges = ((reply.structured as { ranges?: Range[] } | undefined)?.ranges ?? [])
+        .map((range) => ({ ...range, from: Math.max(first, Math.trunc(range.from)), to: Math.min(last, Math.trunc(range.to)) }))
+        .filter((range) => range.title?.trim() && range.summary?.trim() && lines.some((line) => line.seq >= range.from && line.seq <= range.to))
+        .sort((a, b) => a.from - b.from); // ascending: writing cut short skips no line
+      // All or nothing: the file names say how far is tagged, so a line left out here would never be tagged.
+      if (!lines.every((line) => ranges.some((range) => line.seq >= range.from && line.seq <= range.to))) throw new Error('the reply left lines out');
+      for (const { from, to, title, summary, tags } of ranges) {
         s.knowledge.memoryWrite({
-          path: `${folder}/${String(from).padStart(6, '0')}-${String(to).padStart(6, '0')}.md`, title: range.title, description: range.summary,
-          tags: (range.tags ?? []).slice(0, 12), text: `${range.summary}\nChat lines #${from} to #${to}; knowledge.open shows them.`, source: `run:tagger`,
+          path: `${folder}/${String(from).padStart(6, '0')}-${String(to).padStart(6, '0')}.md`, title,
+          tags: (tags ?? []).slice(0, 12), text: `${summary}\nChat lines #${from} to #${to}; knowledge.open shows them.`, source: `run:tagger`,
         });
-        written++;
       }
-      return written;
+      return ranges.length;
     } catch (error) {
       try { this.services().log.debug('memory: a chat range was not tagged', { conversationId, error: String(error) }); } catch { /* nothing to report to */ }
       return 0;

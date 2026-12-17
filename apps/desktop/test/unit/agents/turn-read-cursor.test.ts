@@ -96,3 +96,40 @@ test('round 4: readThrough – only a page that covers every line after the curs
   });
   assert.equal(h.cursor(), h.input.seq);
 });
+
+test('round 39 A: a line one read leaves out for space does not count as seen; one already seen may be left out', async () => {
+  const long = `@Tom ${'x'.repeat(6500)}`; // two of these are past READ_CHARS
+  for (const [args, expected] of [[{ afterSeq: 0 }, 'first'], [{}, 'input']] as const) {
+    const h = scene(); // reading forward the second is cut, reading back the first
+    let first = 0;
+    await h.turn('run_cut', async () => {
+      first = h.say('ag_jonas', long).seq;
+      h.say('ag_jonas', long);
+      await h.readAs('run_cut', args);
+    });
+    assert.equal(h.cursor(), expected === 'first' ? first : h.input.seq, JSON.stringify(args));
+    assert.equal(isStaleMessageGroup(h.chats, h.tom.id, h.wake()), false, 'the line he never saw wakes him');
+  }
+
+  const h = scene(); // only a line he had already seen is cut
+  h.say('ag_jonas', long);
+  h.chats.markRead(h.room.id, h.tom.id, h.say('ag_jonas', long).seq);
+  let later = 0;
+  await h.turn('run_old', async () => {
+    later = h.say('ag_jonas', '@Tom I agree.').seq;
+    await h.readAs('run_old');
+  });
+  assert.equal(h.cursor(), later);
+});
+
+test('round 39 B: an unread line past the age reach does not count as seen', async () => {
+  const h = scene();
+  await h.turn('run_old', async () => {
+    h.say('ag_jonas', '@Tom Please also check the footer.');
+    h.clock.set(h.clock.now() + 8 * 24 * 60 * 60 * 1000);
+    h.say('ag_jonas', '@Tom And the header.');
+    await h.readAs('run_old');
+  });
+  assert.equal(h.cursor(), h.input.seq);
+  assert.equal(isStaleMessageGroup(h.chats, h.tom.id, h.wake()), false);
+});

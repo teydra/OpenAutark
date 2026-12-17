@@ -21,7 +21,6 @@ tools:
 category: computer-use
 workspace: computer
 verifier: Each action's postcondition was verified from app, file or window state (not from the click acknowledgement); the final state matches the goal; no unintended changes were left behind.
-minTier: strong
 ---
 
 # Computer mode

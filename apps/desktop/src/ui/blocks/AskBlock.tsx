@@ -77,8 +77,8 @@ export function AskBlock(props: AskBlockProps) {
   const snooze = async (until: number) => {
     setBusy(true);
     try {
-      await submitSnooze(target, until); // X01: a linked PC's to-do snoozes there
-      pushToast({ title: `Snoozed until ${time(until)}` }, 3000);
+      const got = await submitSnooze(target, until); // X01: a linked PC's to-do snoozes there
+      pushToast({ title: `Snoozed until ${time(got)}` }, 3000);
       return true;
     } catch (error) {
       toastError(error, "Couldn't snooze");

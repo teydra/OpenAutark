@@ -14,7 +14,7 @@
 // Owns: turning the draft into one outbox line. Never: parses commands (slash.ts), delivers, or renders.
 
 import { newId } from '../../../shared/ids.ts';
-import { clearDraft, draftFor, emptyDraft, type SendLevel } from './draft.ts';
+import { clearSent, draftFor, emptyDraft, type SendLevel } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
 import { queueLine } from '../pending-sends.ts';
@@ -44,5 +44,5 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
     id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
     ...(speech ? { speech } : {}),
     ...(marks ? { sentMarks: marks } : {}),
-  }, () => { if (draftFor(conversationId).peek() === empty) clearDraft(conversationId); });
+  }, () => clearSent(conversationId, empty));
 }

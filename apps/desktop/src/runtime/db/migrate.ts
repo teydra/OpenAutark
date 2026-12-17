@@ -38,6 +38,7 @@ import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
 import { sql as splitNotify } from './migrations/143-split-notify.ts';
 import { sql as pendingDeliveries } from './migrations/144-pending-deliveries.ts';
+import { sql as taskPlanGone } from './migrations/145-task-plan-gone.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -99,13 +100,14 @@ const AFTER_BASELINE: Migration[] = [
   { version: 134, name: 'plan-voice-on', sql: planVoiceOn }, // 09.12.2026 the person's word: the ChatGPT plan voice is on by default; an off stays off
   { version: 135, name: 'agent-look', sql: agentLook }, // 09.12.2026 faces & voices: agents.look – the agent's own look line
   { version: 137, name: 'credit-owner', sql: creditOwner },
-  { version: 138, name: 'sync-units-logical', sql: syncUnitsLogical }, // 23.1.110: sync_units.l – a version's logical time (stamp.ts compareVersions)
+  { version: 138, name: 'sync-units-logical', sql: syncUnitsLogical }, // 23.1.110: sync_units.l – a version's logical time (sync/apply.ts newer)
   { version: 139, name: 'run-initiator', sql: runInitiator },
   { version: 140, name: 'run-initiator-source', sql: runInitiatorSource },
   { version: 141, name: 'initiator-insertions', sql: initiatorInsertions },
   { version: 142, name: 'feed', sql: feed }, // the sync is one change list per device (devices/sync/feed.ts)
   { version: 143, name: 'split-notify', sql: splitNotify },
   { version: 144, name: 'pending-deliveries', sql: pendingDeliveries },
+  { version: 145, name: 'task-plan-gone', sql: taskPlanGone },
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

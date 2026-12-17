@@ -24,13 +24,6 @@ export const utf8 = (text: string): Bytes => own(encoder.encode(text));
 
 export const fromUtf8 = (bytes: Uint8Array): string => decoder.decode(bytes);
 
-/** Bytes as latin1 text (an HTTP head). */
-export function latin1(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return out;
-}
-
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const INDEX = new Map([...ALPHABET].map((c, i) => [c, i]));
 

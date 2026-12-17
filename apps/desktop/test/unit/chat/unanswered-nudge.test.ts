@@ -7,6 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { groupWakes, notesOf } from '../../../src/runtime/agents/dispatch-groups.ts';
+import { awaitedLine } from '../../../src/runtime/agents/awaited-line.ts';
 import { addressedSeqs } from '../../../src/runtime/chat/addressed.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeNote } from '../../../src/runtime/chat/group-wake.ts';
 import { agent, harness } from './harness.ts';
@@ -65,4 +67,27 @@ test('the lead not among the agents: the first agent of the chat is nudged', () 
   const rows = h.wakeRows().filter((row) => row.reason === 'review');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].agent_id, lead && ['ag_tom', 'ag_mara'].includes(lead) ? lead : 'ag_tom');
+});
+
+test('a named follow-up joins the group wake: its one note speaks only of lines that name no one', () => {
+  const t = team();
+  t.post(HUMAN_ID, 'Anyone?');
+  const named = t.post(HUMAN_ID, '@Tom this is for you');
+  const groups = groupWakes(t.wakes.list('ag_tom').filter((wake) => wake.reason === 'message'));
+  assert.equal(groups.length, 1, 'one wake, one turn');
+  assert.equal(awaitedLine(t.services, 'ag_tom', t.chat.id, 0)?.id, named.id, 'the named line is Tom\'s own: his closing words answer it');
+  assert.deepEqual(notesOf(groups[0]!).map((note) => note.text), [GROUP_NOTE]);
+  assert.doesNotMatch(GROUP_NOTE, /newest line|my closing words stay/, 'no claim about the newest line or the whole turn');
+});
+
+test('a quiet answer of one of us withdraws the nudge too and wakes no one; a status or streaming line does not', () => {
+  const t = team();
+  const question = t.post(HUMAN_ID, 'Who has the report?');
+  t.chats.status(t.chat.id, { type: 'note', text: 'Progress' });
+  t.delivery.onMessage({ ...question, authorKind: 'agent', authorId: 'ag_tom', state: 'streaming' });
+  assert.equal(t.nudges().length, 1, 'no one has answered yet');
+  const woken = t.dueRows();
+  t.post('ag_tom', 'I do', { silent: true });
+  assert.deepEqual(t.nudges(), [], 'the lead is not asked about an answered question');
+  assert.deepEqual(t.dueRows(), woken, 'a quiet line wakes no one');
 });

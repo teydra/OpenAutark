@@ -15,7 +15,6 @@ import { verifiedCli } from './managed-path.ts';
 import { noteCliUpdate } from './cli-update-note.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
-export { codexUpdateOffer } from './codex/release.ts';
 
 export type UpdatedCli = 'claude' | 'codex' | AcpPlanProvider;
 const UPDATED_CLIS: readonly UpdatedCli[] = ['claude', 'codex', ...Object.values(ACP_PROVIDERS).map(spec => spec.provider)];

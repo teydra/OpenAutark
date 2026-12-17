@@ -23,7 +23,6 @@ tools:
 category: video-animation
 workspace: video
 verifier: The final file exists, plays, has the intended duration, resolution, frame rate and audio; sampled frames were inspected; captions and loudness are checked; the file is shown to the person as a media/file block.
-minTier: strong
 ---
 
 # Video mode

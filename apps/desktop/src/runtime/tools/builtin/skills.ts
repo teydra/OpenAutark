@@ -125,7 +125,7 @@ export interface KeptFiles {
  * Which files of a library entry come along (04.12.2026, C3): documents only – .md .txt .json .yaml .yml .toml .csv, nothing under
  * scripts/ – and scripts and other code only with `scripts`; only those are read (`read`, the entry's file at its commit). Each
  * carried script's sha256 is answered; every file left out is listed with why ('script': code, needs scripts: true · 'not
- * written': a hidden path, SKILL.md or one I already have · 'not read': its source did not give it). Invisible characters are
+ * written': a hidden path, SKILL.md, one I already have or one the disk refuses · 'not read': its source did not give it). Invisible characters are
  * stripped from what is written.
  */
 export async function keepFiles(files: readonly string[], read: (file: string) => Promise<string>, dir: string, scripts: boolean): Promise<KeptFiles> {
@@ -137,8 +137,10 @@ export async function keepFiles(files: readonly string[], read: (file: string) =
     if (!target) { kept.leftOut.push({ file, why: 'not written' }); continue; }
     let content: string;
     try { content = stripInvisible(await read(file)).text; } catch { kept.leftOut.push({ file, why: 'not read' }); continue; }
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, content, 'utf8');
+    try { // 'wx': a file written while this one loaded stays mine; one that cannot be written does not stop the rest
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, content, { encoding: 'utf8', flag: 'wx' });
+    } catch { kept.leftOut.push({ file, why: 'not written' }); continue; }
     kept.carried.push(file);
     if (!document) kept.sha256[file] = createHash('sha256').update(content).digest('hex');
   }

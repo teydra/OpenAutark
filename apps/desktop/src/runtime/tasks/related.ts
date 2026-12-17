@@ -1,6 +1,6 @@
 // The open work a line is about (Quests round 20.11.2026, THREADS-SEARCH.md Recommendation 2): the word index
 // (knowledge/words.ts – an OR of prefixes, the app's one stem, compounds by their parts, the DE/EN pairs) over the open
-// quests and the open to-dos outside a quest. A quest is one text – its title; its to-dos' titles and plan lines; its notes,
+// quests and the open to-dos outside a quest. A quest is one text – its title; its to-dos' titles; its notes,
 // done-when and facts – so a to-do's words find the quest it belongs to; a to-do without a quest is its own text. It feeds
 // "## Related open work" of an agent's turn, the person's assistant sorting a new line and tasks.list search.
 // Fresh by reading, not by events: each call reads the unfinished rows and their quests' to-dos in one light query
@@ -85,21 +85,21 @@ export function similarOpen(services: Deps, task: Task): Pick<Task, 'id' | 'titl
   return row ? { id: row.id, title: row.title, assigneeId: row.assignee_id ?? (row.assignee_kind === 'human' ? HUMAN_ID : undefined) } : undefined;
 }
 
-/** A quest's text: title 10, its to-dos' titles and plan lines 4, notes, done-when and facts 1 (the word index's weights). */
+/** A quest's text: title 10, its to-dos' titles 4, notes, done-when and facts 1 (the word index's weights). */
 export function textOf(task: Pick<Row, 'title'> & Long, todos: ReadonlyArray<Pick<Row, 'title'>>): WordText {
   const ledger = parseLedger(task.ledger);
   return {
     title: task.title,
-    description: [...todos.map((todo) => todo.title), ...(ledger.plan ?? []).map((line) => line.replace(/^✓\s*/, ''))].join('\n'),
+    description: todos.map((todo) => todo.title).join('\n'),
     body: [task.notes, task.done_when ?? '', ...(ledger.facts ?? [])].filter(Boolean).join('\n'),
   };
 }
 
-function parseLedger(text: string): { plan?: string[]; facts?: string[] } {
+function parseLedger(text: string): { facts?: string[] } {
   try {
-    const ledger = JSON.parse(text) as { plan?: unknown; facts?: unknown };
+    const ledger = JSON.parse(text) as { facts?: unknown };
     const lines = (value: unknown) => (Array.isArray(value) ? value.filter((line): line is string => typeof line === 'string') : undefined);
-    return { plan: lines(ledger.plan), facts: lines(ledger.facts) };
+    return { facts: lines(ledger.facts) };
   } catch {
     return {};
   }

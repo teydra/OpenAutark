@@ -1,15 +1,24 @@
 // Mode strategy: the mode is the agent's own (13.11.2026) – no chat or task mode. When a part of my work is another kind of
 // work, a colleague who works in that mode can take it (tasks.add, or tasks.update with for); when the rest of my work is, I switch
 // my own mode (agents.update). checkModeSwitch names those colleagues when I switch.
-// Owns: that check and the specialist lookup. Never: switches a mode or gives work itself, or forbids anything (a
-// colleague hint is only advice).
+// Owns: that check, the lookup of a typed mode key and the specialist lookup. Never: switches a mode or gives work itself
+// (a colleague hint is only advice).
 
 import type { RuntimeServices } from '../contracts.ts';
+import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { Agent } from '../../shared/model/org.ts';
 
 const SPECIALISTS = 3;
 
 export interface Specialist { id: string; name: string }
+
+/** The mode a tool call names, as modes.save keys it (trimmed, lowercase), or why there is none – an agent with an unknown key would quietly work as General. */
+export function knownMode(services: Pick<RuntimeServices, 'modes'>, typed: string): { mode: ModeInfo } | { error: string } {
+  const key = typed.trim().toLowerCase();
+  const modes = services.modes.list();
+  const mode = modes.find((entry) => entry.key === key);
+  return mode ? { mode } : { error: `Mode "${typed}" not found. Modes: ${modes.map((entry) => entry.key).join(', ')}.` };
+}
 
 /** Active agents (not archived, not paused) whose own mode is `key`, except `exceptId`; at most three. None for 'general' (no specialist mode). */
 export function specialistsFor(services: Pick<RuntimeServices, 'org'>, key: string, exceptId?: string): Specialist[] {

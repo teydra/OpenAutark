@@ -39,12 +39,6 @@ export function runsOn(agent: Pick<Agent, 'deviceId'>, list: readonly Device[] =
   return { id: agent.deviceId, name: pc?.name ?? (company ? 'a company PC' : 'another PC'), here: false, company, online: pc?.status === 'online' };
 }
 
-/** "This PC" · "Tower" · "MomosDojo · company PC" – and "· offline" when that PC is not reachable now. */
-export function runsOnText(where: RunsOn): string {
-  if (where.here) return `This PC (${where.name})`;
-  return [where.name, where.company ? 'company PC' : '', where.online ? '' : 'offline'].filter(Boolean).join(' · ');
-}
-
 /** A PC's name for a line ("This runs on Tower"); 'another of your PCs' while the list does not know it. */
 export function pcLabel(id: string): string {
   return pcs.value.find((device) => device.id === id)?.name ?? 'another of your PCs';

@@ -62,11 +62,15 @@ function plainMarkdown(text: string): string {
 }
 
 function inline(text: string): string {
+  const urls: string[] = [];
   return linkWords(text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_all, alt: string) => (alt.trim() ? `[image: ${alt.trim()}]` : '[image]')), true)
+    // Addresses sit out the emphasis rules: their underscores, tildes and stars are part of them.
+    .replace(/https?:\/\/[^\s<>]*[^\s<>*_~.,;:!?)\]'"]/gi, (url) => `\0${urls.push(url) - 1}\0`)
     .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2') // bold
     .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1$2') // *italic*
-    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1') // strikethrough
+    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '[struck out: $1]') // strikethrough: the reader must see what was taken back
+    .replace(/\0(\d+)\0/g, (_all, index: string) => urls[Number(index)])
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1'); // escapes
 }

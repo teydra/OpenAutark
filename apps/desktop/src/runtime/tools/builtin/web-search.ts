@@ -42,8 +42,8 @@ const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing', string> = { b
 /** The search page named when every source failed (web.fetch or browser.open reads it). */
 export const searchPage = (query: string): string => `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#x27': "'" };
-function decodeEntities(value: string): string {
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+export function decodeEntities(value: string): string {
   return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
     if (code[0] === '#') {
       const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
@@ -53,7 +53,9 @@ function decodeEntities(value: string): string {
   });
 }
 
-const plain = (html: string): string => decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+/** Markup's tags → a space: a tag starts with a letter, "/", "!" or "?" – "<" before a space or digit is a comparison and stays. */
+export const stripTags = (html: string): string => html.replace(/<[/!?]?[a-z][^<>]*>|<[!?][^<>]*>/gi, ' ');
+const plain = (html: string): string => decodeEntities(stripTags(html)).replace(/\s+/g, ' ').trim();
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const attr = (attrs: string, name: string): string | undefined => new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, 'i').exec(attrs)?.[2];
 
@@ -112,11 +114,30 @@ export function bingTarget(href: string): string | undefined {
   return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : undefined;
 }
 
-/** Results of Bing's search page (`<li class="b_algo">` blocks: the h2 link and the first paragraph), in page order. */
+/** The inner html of each `<li>` whose class list holds the token b_algo, up to its own `</li>` (nested lists stay inside); other items are skipped. */
+function bingItems(html: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (const tag of html.matchAll(/<(\/?)li\b([^>]*)>/gi)) {
+    const end = tag.index ?? 0;
+    if (tag[1]) {
+      if (depth && --depth === 0) items.push(html.slice(from, end));
+    } else if ((attr(tag[2], 'class') ?? '').split(/\s+/).includes('b_algo')) {
+      if (depth) items.push(html.slice(from, end)); // an unclosed item ends where the next result starts
+      depth = 1;
+      from = end + tag[0].length;
+    } else if (depth) depth++;
+  }
+  if (depth) items.push(html.slice(from));
+  return items;
+}
+
+/** Results of Bing's search page (`<li class="… b_algo …">` items: the h2 link and the first paragraph of the same item), in page order. */
 export function parseBing(html: string, limit = MAX_LIMIT): SearchResult[] {
   const out: SearchResult[] = [];
   const seen = new Set<string>();
-  for (const block of html.split(/<li\b[^>]*\bclass="b_algo\b[^"]*"[^>]*>/i).slice(1)) {
+  for (const block of bingItems(html)) {
     if (out.length >= limit) break;
     const link = /<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(block);
     if (!link) continue;
@@ -140,9 +161,9 @@ export function parseProviderJson(kind: ProviderKind, body: unknown, limit = MAX
     const item = (raw ?? {}) as Record<string, unknown>;
     const url = typeof item.url === 'string' ? item.url : '';
     if (!/^https?:\/\//i.test(url)) continue;
-    // First non-empty field (Keenable answers with an empty, deprecated description next to the snippet).
-    const text = [item.description, item.content, item.snippet].find((field): field is string => typeof field === 'string' && field !== '') ?? '';
-    out.push({ title: clip(plain(typeof item.title === 'string' ? item.title : url), 200) || url, url, snippet: clip(plain(text), SNIPPET_CHARS) });
+    // First field with readable text (Keenable answers with an empty, deprecated description next to the snippet).
+    const text = [item.description, item.content, item.snippet].map((field) => (typeof field === 'string' ? plain(field) : '')).find(Boolean) ?? '';
+    out.push({ title: clip(plain(typeof item.title === 'string' ? item.title : url), 200) || url, url, snippet: clip(text, SNIPPET_CHARS) });
   }
   return out;
 }

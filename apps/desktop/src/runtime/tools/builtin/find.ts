@@ -8,6 +8,8 @@ import type { SearchHit } from '../../../shared/model/knowledge.ts';
 import type { Agent } from '../../../shared/model/org.ts';
 import type { ModeInfo, SkillInfo } from '../../../shared/model/knowledge.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
+import { wallOf } from '../../../shared/text/when.ts';
+import { profileZone } from '../../context/time.ts';
 import { MAX_LIMIT } from '../../knowledge/search.ts';
 import { loadHomeSkill } from '../../agent-core/home-read.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -15,7 +17,7 @@ import { failure, text } from '../types.ts';
 import { clip, defineTool, internal, readChat } from './util.ts';
 import '../../contracts/agent-core.ts';
 
-const day = (at: number): string => new Date(at).toISOString().slice(0, 10);
+const hitLine = (hit: SearchHit, zone: string): string => `- [${hit.id}] ${hit.title}${hit.when ? ` (${wallOf(hit.when, zone).date})` : ''} – ${hit.line}`;
 
 /** The agent's own main skills, then the mode's, one line each. */
 function skillLines(services: RuntimeServices, agent: Agent, mode: ModeInfo): string[] {
@@ -30,8 +32,6 @@ function skillLines(services: RuntimeServices, agent: Agent, mode: ModeInfo): st
   for (const info of services.skills.indexFor(agent, mode)) add(info);
   return lines;
 }
-
-const hitLine = (hit: SearchHit): string => `- [${hit.id}] ${hit.title}${hit.when ? ` (${day(hit.when)})` : ''} – ${hit.line}`;
 
 const find = defineTool<{ query?: string; limit?: number }>({
   name: 'knowledge.find',
@@ -54,7 +54,8 @@ const find = defineTool<{ query?: string; limit?: number }>({
       return text(lines.length ? `My skills (knowledge.open <name> loads one):\n${lines.join('\n')}` : 'No skills for this mode.');
     }
     const found = await ctx.services.knowledge.search(query, args.limit ?? 8, { agentId: ctx.agent.id, conversationId: readChat(ctx) });
-    return text(found.length ? found.map(hitLine).join('\n') : 'Nothing fits. Other words may.');
+    const zone = profileZone(ctx.services);
+    return text(found.length ? found.map((hit) => hitLine(hit, zone)).join('\n') : 'Nothing fits. Other words may.');
   },
 });
 

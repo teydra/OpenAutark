@@ -13,7 +13,7 @@ test('a related title for the same owner is a hint, not a block; unrelated and c
   const b = await h.call('ag_tom', 'tasks.add', { title: 'Nachricht angekommen/gelesen anzeigen' });
   assert.equal(b.error, false, b.text);
   assert.notEqual(b.data?.taskId, id);
-  assert.match(String(b.data?.similar), new RegExp(`Similar open: ${id}.*Haken: Nachricht angekommen und gelesen.*Tom.*checklist`));
+  assert.match(String(b.data?.similar), new RegExp(`Similar open: ${id}.*Haken: Nachricht angekommen und gelesen.*Tom`));
   const free = await h.call('ag_tom', 'tasks.add', { title: 'Fahrstuhl in der Werkstatt prüfen' });
   assert.equal(free.data?.similar, undefined);
   const peer = await h.call('ag_lea', 'tasks.add', { title: 'Nachricht angekommen/gelesen anzeigen' });

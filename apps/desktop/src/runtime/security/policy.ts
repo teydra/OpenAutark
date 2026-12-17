@@ -230,7 +230,8 @@ export function fingerprintOf(name: string, args: unknown): string {
   return createHash('sha256').update(`${name}\u0000${stable(args)}`).digest('hex').slice(0, 32);
 }
 
-function stable(value: unknown): string {
+/** A step's arguments as one string with sorted keys, for fingerprints (a missing value counts as null). */
+export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(',')}}`;
   return JSON.stringify(value) ?? 'null';
@@ -280,4 +281,13 @@ export function closedText(why: ClosedWhy, name: string, pc = 'this PC'): string
  */
 export function tempFolders(dataTemp: string): string[] {
   return [dataTemp];
+}
+
+export function personName(ctx: { services: { settings: { get(): { profile: { name?: string } } } } }): string {
+  try { return ctx.services.settings.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; }
+}
+
+/** The company's mode; undefined when it cannot be read (then the stricter rule holds). */
+export function modeOf(security: { current?(): { mode: string } } | undefined): string | undefined {
+  try { return security?.current?.().mode; } catch { return undefined; }
 }

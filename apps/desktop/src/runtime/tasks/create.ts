@@ -26,7 +26,7 @@ import { dayZone } from '../day/clock.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { taskSpace } from './space.ts';
-import { applyDepends, checkDepends } from './depends.ts';
+import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
@@ -89,7 +89,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     id: syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
     ledger: {
-      movedAt: now, ...(input.repeat || armed?.repeat ? { repeat: input.repeat ?? armed!.repeat } : {}), ...(input.watch ? { watch: input.watch } : {}), ...(input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
+      movedAt: now, ...(input.repeat || armed?.repeat ? { repeat: input.repeat ?? armed!.repeat } : {}), ...(input.watch ? { watch: input.watch } : {}),
       ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
       ...(options.askedIn ? { askedIn: options.askedIn } : {}),
       ...(options.askedFor ? { askedFor: options.askedFor } : {}),
@@ -109,7 +109,9 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.doneWhen) task.doneWhen = input.doneWhen;
   if (input.widget) task.widget = armed?.widget ?? input.widget;
   if (input.files?.length) task.files = input.files.map((file) => ({ ...file })); // a quick task's files
-  if (input.waitingOn) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
+  const own = input.waitingOn?.on === 'who' && assigneeKind === 'agent' && input.waitingOn.who === input.assigneeId; // handed to the one it names: theirs to move (tasks/service.ts update)
+  if (input.waitingOn && !own) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
+  checkLoop(t.repo, undefined, parent?.id, comesAfter(task));
   if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
   if (parent) task.parentId = parent.id;
   settleRing(task, undefined, now); // a time that came already counts as rung (tasks/timers.ts)

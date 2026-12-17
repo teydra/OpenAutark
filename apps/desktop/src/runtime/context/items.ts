@@ -8,15 +8,20 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
+import { splitThread } from '../../shared/model/splits.ts';
+import { scopeRuns } from './recent-actions.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
+import { byItem, readFold } from '../agents/compact.ts';
 
 export interface ContextItem {
+  /** A tool call's own id, pending or finished; `result`: its result's, which names it too (agents/compact.ts). */
   id: string;
+  result?: string;
   at: number;
   message?: Message;
-  call?: { name: string; args: string; output: string; data: Record<string, unknown> };
+  call?: { name: string; args: string; status: string; output: string; data: Record<string, unknown> };
 }
 
 const CHATS = 20;
@@ -37,20 +42,33 @@ function outputText(data: Record<string, unknown>): string {
   return asText(data.preview ?? data.summary);
 }
 
+/** How a call ended, ahead of its output: ok or failed (a result without a status says neither), and the engine's own
+ *  status word ("exit 1") unless the output starts with it. */
+function outcome({ ok, summary }: Record<string, unknown>, output: string): string {
+  const word = typeof summary === 'string' && !output.startsWith(summary) ? summary : '';
+  const said = [ok === true ? 'ok' : ok === false ? 'failed' : '', word].filter(Boolean).join(': ');
+  return said && `[${said}] `;
+}
+
 function callItems(rows: RunItem[]): ContextItem[] {
   const results = new Map(rows.filter((row) => row.kind === 'tool_result').map((row) => [asText(row.data.callId), row]));
   return rows.filter((row) => row.kind === 'tool_call' && !OWN_TOOLS.has(row.name ?? '')).map((row) => {
     const result = results.get(asText(row.data.callId));
+    const data = result?.data ?? {};
+    const output = result ? outputText(data) : '';
     return {
-      id: result?.id ?? row.id, at: row.createdAt,
-      call: { name: row.name ?? 'tool', args: asText(row.data.args), output: result ? outputText(result.data) : '', data: result?.data ?? {} },
+      // A finished call is news from when its result came: one that arrived after a handover is not behind it.
+      id: row.id, result: result?.id, at: result?.createdAt ?? row.createdAt,
+      call: { name: row.name ?? 'tool', args: asText(row.data.args), status: outcome(data, output), output, data },
     };
   });
 }
 
 function runItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
   const own = (run: Run) => threadKey(run.splitId ? { split: run.splitId } : {}) === thread;
-  return services.runs.list(agentId, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
+  // The newest RUNS of this thread alone (research 47): other threads' runs never push its results out.
+  const splitId = thread === MAIN_THREAD ? undefined : thread.slice(splitThread('').length);
+  return scopeRuns(services, { agentId, splitId }, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
 }
 
 /** The lines the agent has read (and its own) in its newest chats, the newest `perChat` of each. */
@@ -75,38 +93,53 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
       return [];
     }
   };
-  const items = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
+  const newest = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
     .sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
+  // What the agent asked to keep stays, however much came after it.
+  const fold = readFold(services.db, agentId, thread);
+  const have = new Set(newest.flatMap((item) => [item.id, item.result]));
+  const older = read(() => (fold?.keep ?? []).filter((id) => !have.has(id)).flatMap((id) => itemById(services, agentId, id) ?? []));
+  const items = [...new Map([...older, ...newest].map((item) => [item.id, item])).values()].sort((a, b) => a.at - b.at);
+  const named = byItem(fold, items);
+  const keep = new Set(named?.keep);
   // Research 16.12.2026 (Cline): a call made again with the same arguments keeps only its newest output; an older copy names its original.
   const seen = new Set<string>();
   for (let i = items.length - 1; i >= 0; i--) {
     const { id, call } = items[i];
     if (!call) continue;
     const output = `[same call again below – restore: ${id}]`;
-    if (seen.has(`${call.name} ${call.args}`) && call.output.length > output.length) items[i] = { ...items[i], call: { ...call, output } };
-    seen.add(`${call.name} ${call.args}`);
+    if (!keep.has(id) && seen.has(`${call.name} ${call.args}`) && call.output.length > output.length) items[i] = { ...items[i], call: { ...call, output } };
+    // Only an output that will be read there counts: not one still to come, hidden or rewritten.
+    if (call.output && !named?.hidden.includes(id) && named?.rewritten[id] === undefined) seen.add(`${call.name} ${call.args}`);
   }
   return items;
 }
 
 export function itemText(services: RuntimeServices, agentId: string, item: ContextItem, whole = false): string {
   if (item.message) return renderMessages(renderContext(services, agentId), [item.message], { images: false, whole }).lines.join('\n');
-  const { name, args, output } = item.call!;
+  const { name, args, status, output } = item.call!;
   const short = !whole && args.length > 300 ? `${args.slice(0, 299)}…` : args;
-  return `${name} ${short}${output ? ` → ${output}` : ''}`;
+  return `${name} ${short}${status || output ? ` → ${status}${output}` : ''}`;
 }
 
-/** The exact original of an item of this agent: a message of a chat it is in, or one of its own tool calls – found by its
- *  id however old its run. An output past ORIGINAL_CHARS shows its head and names the stored file files.read reads on in. */
-export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
+/** An item of this agent by its id, however old its run: a message of a chat it is in, or one of its own tool calls. */
+function itemById(services: RuntimeServices, agentId: string, id: string): ContextItem | undefined {
   const message = services.chats.message(id);
   if (message) {
-    if (!services.chats.members(message.conversationId).some((member) => member.memberId === agentId)) return undefined;
-    return itemText(services, agentId, { id, at: message.createdAt, message }, true);
+    const mine = services.chats.members(message.conversationId).some((member) => member.memberId === agentId);
+    return mine ? { id, at: message.createdAt, message } : undefined;
   }
   const run = services.db.get<{ run_id: string }>('SELECT run_id FROM run_items WHERE id = ?', [id])?.run_id;
   if (!run || services.runs.get(run)?.agentId !== agentId) return undefined;
-  const call = callItems(services.runs.items(run)).find((item) => item.id === id)?.call;
+  return callItems(services.runs.items(run)).find((item) => item.id === id || item.result === id);
+}
+
+/** The exact original of an item of this agent (itemById). An output past ORIGINAL_CHARS shows its head and names the
+ *  stored file files.read reads on in. */
+export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
+  const item = itemById(services, agentId, id);
+  if (item?.message) return itemText(services, agentId, item, true);
+  const call = item?.call;
   if (!call) return undefined;
   // What a search found in other chats is not replayed: the rights may have changed since.
   if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
@@ -127,5 +160,5 @@ export function originalItem(services: RuntimeServices, agentId: string, id: str
     if (blobs.length) output += '\n(the full output is no longer stored)';
     if (output.length > ORIGINAL_CHARS) output = cutText(output, undefined, here, ORIGINAL_CHARS);
   }
-  return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
+  return services.secrets.redact(`${call.name} ${call.args} → ${call.status}${output}`);
 }

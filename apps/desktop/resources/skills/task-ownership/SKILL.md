@@ -1,6 +1,6 @@
 ---
 name: task-ownership
-description: I read this for any work longer than a single answer, and whenever something failed. Owning work as tasks until it is verifiably done - every ask its own task, its steps a checklist, a wait on a person, a task or a date, genuinely different approaches when stuck, giving parts to others, and closing with evidence.
+description: I read this for any work longer than a single answer, and whenever something failed. Owning work as tasks until it is verifiably done - every ask its own task, a wait on a person, a task or a date, genuinely different approaches when stuck, giving parts to others, and closing with evidence.
 metadata:
   modes:
     - general
@@ -22,13 +22,11 @@ The person handed this over once and steers from there; holding it together is o
 where it stands, who owns it and its next step.
 
 ## 1. Every open ask becomes a task
-Each ask in a person's line that I do not finish this turn becomes its own task (`tasks.add`), in their words; an open
-one that already holds the work (`tasks.list` `search`, or the similar one `tasks.add` names) gets it as a checklist
-point instead. A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
+Each ask in a person's line that I do not finish this turn becomes its own task (`tasks.add`), in their words, unless an open
+one already holds the work (`tasks.list` `search`, or the similar one `tasks.add` names). A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
 can check – file plays, test passes, post live with id, mail sent); a step another owner takes is a task in it, and
 any task becomes one with parts when I add the first (`quest`: its id).
-Steps stand as a checklist (`plan`; an update replaces the whole list), ticked as I go, so its first open point is the
-next step. Notes say what is to be done; findings and interim states go into the thread (`<chat to="<task id>">`).
+Notes say what is to be done; findings and interim states go into the thread (`<chat to="<task id>">`).
 
 ## 2. When something fails: classify, then act
 | Failure | What I do |
@@ -67,7 +65,7 @@ let come where it wakes us. When the reason is gone, so is the wait.
 
 ## 5. Close with evidence
 A task whose work is done I close in that turn; "Ready" is no place to stay. Before I close a task or quest
-(`tasks.update` done with `result`), I check every part of its done-when and checklist against evidence. Not verified
+(`tasks.update` done with `result`), I check every part of its done-when against evidence. Not verified
 is "partially done" or "unconfirmed" – I say so plainly. What no longer holds I close at once as dropped with why. Then
 I ask what follows from this (`proactive-follow-ups`). The task's result is my report – whoever gave it gets it by
 itself; when someone else waits for it in a chat, I tell them there.

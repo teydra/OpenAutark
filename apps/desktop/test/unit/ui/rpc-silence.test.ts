@@ -2,9 +2,9 @@
 // frame at least every 15 s (its beat, runtime/http/keepalive.ts), so an idle open socket that hears nothing for SILENT_MS
 // (shared/api/protocol.ts, a minute) is replaced at once and the new socket reloads everything (rpc.open); every frame
 // starts the wait over, the beat itself is passed over like any frame that is neither an answer nor an event; a socket
-// that closed leaves no wait behind. A call that heard no frame at all for ANSWER_QUIET_MS (4 s) since it went out sends
-// the one probe: no answer within 3 more seconds replaces the socket – a call on a half-open socket is found out within
-// seconds, never after minutes. The probe on a return to the page: rpc-alive.test.ts; the desktop port has no wait
+// that closed leaves no wait behind. A call that got no answer for ANSWER_QUIET_MS (4 s) – a beat or an event is none:
+// it proves the way in only – sends the one probe: no answer within 3 more seconds replaces the socket – a call on a
+// half-open socket is found out within seconds, never after minutes. The probe on a return to the page: rpc-alive.test.ts; the desktop port has no wait
 // (rpc-alive-desktop.test.ts).
 // Owns: these assertions only. Never: a real socket, browser or runtime.
 
@@ -109,7 +109,7 @@ test('the beat every 15 s keeps a quiet socket open for as long as it comes; the
   assert.equal(FakeSocket.all.length, 2);
 });
 
-test('a call on a half-open socket: probed after 4 s without any frame, replaced 3 s later – seconds, not minutes', async (t) => {
+test('a call on a half-open socket: probed after 4 s without an answer, replaced 3 s later – seconds, not minutes', async (t) => {
   const { rpc, opened, reloads } = await page(t);
   const socket = await opened();
   const stuck = rpc.call('devices.list');
@@ -119,7 +119,7 @@ test('a call on a half-open socket: probed after 4 s without any frame, replaced
   mock.timers.tick(3_999);
   assert.equal(socket.probes().length, 0, 'within 4 s nothing is asked');
   mock.timers.tick(1);
-  assert.equal(socket.probes().length, 1, 'no frame of any kind since the call went out: one probe');
+  assert.equal(socket.probes().length, 1, 'no answer since the call went out: one probe');
   mock.timers.tick(2_999);
   assert.equal(socket.closed, false);
   mock.timers.tick(1);
@@ -131,32 +131,56 @@ test('a call on a half-open socket: probed after 4 s without any frame, replaced
   assert.equal(reloads(), 2, 'the new socket reloads what the screen shows');
 });
 
-test('a slow answer on a live socket: frames keep coming or the probe answers – the socket stays', async (t) => {
+test('a slow answer on a live socket: the probe answers – the socket stays', async (t) => {
   const { rpc, opened } = await page(t);
   const socket = await opened();
   const slow = rpc.call('messages.list', { conversationId: 'c1', limit: 60 });
   let answered = false;
   void slow.then(() => { answered = true; }, () => undefined);
 
-  mock.timers.tick(2_000);
-  socket.onmessage!({ data: JSON.stringify({ event: 'update.state', data: {} }) }); // an event: the socket lives
-  mock.timers.tick(2_000);
-  assert.equal(socket.probes().length, 0, 'a frame came after the call went out: no probe');
-
-  const second = rpc.call('devices.list');
   mock.timers.tick(4_000);
-  assert.equal(socket.probes().length, 1, 'a call that heard nothing probes');
+  assert.equal(socket.probes().length, 1, 'no answer for 4 s: one probe');
   socket.answer('events.subscribe', { ok: true }); // the ping's answer
   await flush();
   mock.timers.tick(10_000);
-  assert.equal(socket.closed, false, 'the probe answered: the socket stays while the calls wait');
+  assert.equal(socket.closed, false, 'the probe answered: the socket stays while the slow call waits');
+  assert.equal(socket.probes().length, 1, 'and it is not asked again and again');
   assert.equal(FakeSocket.all.length, 1);
 
   socket.answer('messages.list', []);
-  socket.answer('devices.list', []);
   await flush();
   assert.equal(answered, true);
-  await second;
+});
+
+test('a call answered within 4 s asks nothing', async (t) => {
+  const { rpc, opened } = await page(t);
+  const socket = await opened();
+  const quick = rpc.call('devices.list');
+  mock.timers.tick(3_999);
+  socket.answer('devices.list', []);
+  await quick;
+  mock.timers.tick(10_000);
+  assert.equal(socket.probes().length, 0);
+});
+
+test('a beat or an event is no answer: a call on a dead request path is still probed at 4 s and the link reopens at 7 s', async (t) => {
+  for (const frame of ['{}', JSON.stringify({ event: 'update.state', data: {} }), 'garbage', JSON.stringify({ id: 999_999, result: null })]) { // beat, event, broken, an answer nobody waits for
+    await t.test(frame, async (t) => {
+      const { rpc, opened } = await page(t);
+      const socket = await opened();
+      const stuck = rpc.call('devices.list');
+      void stuck.catch(() => undefined);
+
+      mock.timers.tick(1_000);
+      socket.onmessage!({ data: frame }); // the way in lives; nothing says the call arrived
+      mock.timers.tick(3_000);
+      assert.equal(socket.probes().length, 1, 'probed 4 s after the call');
+      mock.timers.tick(3_000);
+      assert.equal(socket.closed, true, 'no answer: replaced 7 s after the call');
+      assert.equal(FakeSocket.all.length, 2);
+      await assert.rejects(stuck, (error: { code?: string }) => error.code === 'unavailable');
+    });
+  }
 });
 
 test('a file\'s bytes on a slow link: no probe and no cut under them for up to five silent minutes', async (t) => {

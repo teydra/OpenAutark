@@ -11,7 +11,8 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { recordChange } from './changes.ts';
+import { CLOSED, recordChange } from './changes.ts';
+import { applyDepends } from './depends.ts';
 
 /** The quest a new to-do placed under `given` goes into: it, its quest, or the top-level to-do that becomes one (makeQuest). */
 export function questFor(t: TaskServiceImpl, given: Task): Task {
@@ -24,14 +25,14 @@ export function makeQuest(t: TaskServiceImpl, task: Task): void {
   if (task.kind !== 'quest') t.mutate(task.id, (draft) => { draft.kind = 'quest'; });
 }
 
-/** The checks of a move into the quest `parentId` (null: out of its quest); throws when it cannot be. */
+/** The checks of a move into the quest or top-level to-do `parentId` (null: out of its quest); throws when it cannot be. */
 export function checkMove(t: TaskServiceImpl, task: Task, parentId: string | null): void {
   if (parentId === null) return;
   if (task.kind === 'quest') throw new WorkforceError('bad_request', 'A quest never sits in another quest.', { details: { taskId: task.id } });
   if (parentId === task.id) throw new WorkforceError('bad_request', 'A to-do cannot go into itself.', { details: { taskId: task.id } });
   const quest = t.repo.get(parentId);
   if (!quest) throw new WorkforceError('not_found', 'Quest not found.', { details: { taskId: parentId } });
-  if (quest.kind !== 'quest') throw new WorkforceError('bad_request', 'That is a to-do, not a quest.', { details: { taskId: parentId } });
+  if (quest.kind !== 'quest' && quest.parentId) throw new WorkforceError('bad_request', 'That is a to-do, not a quest.', { details: { taskId: parentId } });
   if (isFinished(quest.status)) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parentId } });
 }
 
@@ -54,9 +55,6 @@ export function checkReopen(t: TaskServiceImpl, task: Task): void {
 export function openTodos(t: TaskServiceImpl, questId: string): Task[] {
   return t.repo.children(questId).filter((todo) => !isFinished(todo.status));
 }
-
-/** How a to-do that ended with its quest's close begins its result. */
-const CLOSED = 'Quest closed: ';
 
 /** A closed quest: every open to-do in it ends as dropped, quietly, with "Quest closed: <why>". Returns how many. */
 export function closeTodos(t: TaskServiceImpl, quest: Task): number {
@@ -99,5 +97,6 @@ export function reopenTodos(t: TaskServiceImpl, quest: Task, closedAt: number | 
       t.s.log?.warn('a to-do of a reopened quest stayed closed', { questId: quest.id, taskId: todo.id, error: String(error) });
     }
   }
-  return back;
+  // Only once all are open again (one may wait on its sibling): a wait on tasks that ended or went meanwhile is over.
+  return back.map((todo) => todo.waitingOn?.on === 'task' ? t.mutate(todo.id, (draft) => applyDepends(t.repo, draft, draft.dependsOn ?? [], now)) : todo);
 }

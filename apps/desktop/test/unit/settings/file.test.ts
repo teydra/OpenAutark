@@ -212,7 +212,8 @@ test('comments and trailing commas are read like VS Code reads them', () => {
   const body = '// head\n{\n  "a": "x // y", /* note */ "b": "p /* q */ \\" // r",\n  "c": [1, 2,], // tail\n  "d": { "e": "f", },\n}\n';
   assert.deepEqual(parseText(body).data, { a: 'x // y', b: 'p /* q */ " // r', c: [1, 2], d: { e: 'f' } });
   assert.equal(stripJsonc('{"a":1}'), '{"a":1}');
-  assert.deepEqual(parseText('  // only a comment\n'), { data: {} });
+  assert.deepEqual(parseText('  // only a comment\n'), { whole: 'settings.json is empty' });
+  assert.deepEqual(parseText('{}'), { data: {} });
   assert.deepEqual(parseText('{ "a": 1 '), { whole: 'settings.json is not valid JSON' });
   assert.deepEqual(parseText('[1]'), { whole: 'settings.json is not a JSON object' });
 });

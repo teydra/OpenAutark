@@ -23,6 +23,19 @@ test('a colleague\'s report alone: no focus', async () => {
   assert.equal(await rig().focus(), undefined);
 });
 
+test('more lines than the window: the newest is the focus and its image asks for vision, until it is read', async () => {
+  const h = rig();
+  const image = [{ fileId: 'file_1', mime: 'image/png', name: 'test.png', path: 'image.png', size: 1 }];
+  const say = (body: string, attachments?: typeof image) => h.chats.send({ conversationId: h.chat.id, authorId: 'human', body, attachments });
+  for (let line = 1; line <= 70; line++) say(`news ${line}`);
+  const seen = say('news 71', image);
+  const plan = async () => { const { focus, needsVision } = (await planTurn(h.services, h.request({ reason: 'message' })))!; return { focus, needsVision }; };
+  assert.deepEqual(await plan(), { focus: 'news 71', needsVision: true });
+  h.chats.markRead(h.chat.id, h.tom.id, seen.seq);
+  say('news 72');
+  assert.deepEqual(await plan(), { focus: 'news 72', needsVision: false });
+});
+
 test('my task is the focus; the person\'s newest line wins over it', async () => {
   const h = rig();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Postfach-Abgleich der Antworten', notes: 'Wer hat schon auf die Mail geantwortet?', assigneeId: h.tom.id, createdBy: 'human' });

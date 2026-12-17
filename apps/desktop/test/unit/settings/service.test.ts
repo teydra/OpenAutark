@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
-import { defaultSettings, languageOf } from '../../../src/runtime/settings/defaults.ts';
+import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { deepMerge } from '../../../src/runtime/settings/validate.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
@@ -57,9 +57,6 @@ test('language and timezone come from the OS when not given', () => {
   const s = defaultSettings();
   assert.match(s.profile.language, /^[a-z]{2,3}$/);
   assert.ok(s.profile.timezone.length > 0);
-  assert.equal(languageOf('en-US'), 'en');
-  assert.equal(languageOf('pt_BR'), 'pt');
-  assert.equal(languageOf('!!'), 'en');
 });
 
 test('update deep-merges and emits settings.updated; without a data folder nothing is written to the database', () => {

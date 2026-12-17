@@ -21,7 +21,6 @@ tools:
 category: frontend-ui
 workspace: web
 verifier: The app builds and its tests pass; the changed pages were opened in the preview and checked at desktop and phone width; no console errors; deploys have a working URL that was loaded after deploy.
-minTier: any
 ---
 
 # Web mode

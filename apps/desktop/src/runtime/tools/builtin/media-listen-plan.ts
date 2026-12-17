@@ -120,19 +120,18 @@ export function listenPlan(ctx: ToolContext, info: MediaInfo, args: { fileId: st
     return { original: true, startMs: 0, maxMs: Math.round(seconds * 1000), seconds };
   }
   const startMs = Math.max(0, asked.startMs ?? 0);
-  if (asked.endMs !== undefined && asked.endMs <= startMs) return { refused: 'The span ends before it starts: pass end after start (seconds).' };
+  if (asked.endMs !== undefined && asked.endMs < startMs + 100) return { refused: 'The span ends before it starts or is too short to hear: pass end at least 0.1 s after start (seconds).' };
   if (info.durationMs !== undefined && startMs >= info.durationMs) return { refused: `The recording is only ${timeText(info.durationMs)} long; start inside it.` };
   const byHost = hearFormat(info.mime, info.name) === 'host';
   if (byHost && startMs > DECODE_END_MS - 1_000) return { refused: TOO_FAR };
   let maxMs = Math.min(LISTEN_SPAN_MS, asked.endMs === undefined ? LISTEN_SPAN_MS : asked.endMs - startMs);
   if (info.durationMs !== undefined) maxMs = Math.min(maxMs, info.durationMs - startMs + LENGTH_MARGIN_MS);
-  maxMs = Math.max(1_000, maxMs);
   if (byHost) maxMs = Math.min(maxMs, DECODE_END_MS - startMs);
   return { original: false, startMs, maxMs, seconds: maxMs / 1000 };
 }
 
 /** What a listen says about the rest of a recording whose heard part ended at `endMs`: the next call, or that later parts cannot be decoded here. */
 export function moreAfter(info: Pick<MediaInfo, 'mime' | 'name'>, endMs: number): string {
-  if (hearFormat(info.mime, info.name) === 'host' && endMs >= DECODE_END_MS - 1_000) return `The recording goes on after ${timeText(endMs)}, but later parts of it cannot be decoded here; send them as a file of their own.`;
+  if (hearFormat(info.mime, info.name) === 'host' && endMs >= DECODE_END_MS) return `The recording goes on after ${timeText(endMs)}, but later parts of it cannot be decoded here; send them as a file of their own.`;
   return `The recording goes on after ${timeText(endMs)}: call media.listen again with start ${Math.floor(endMs / 1000)} for the next part.`;
 }

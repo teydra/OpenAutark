@@ -26,6 +26,7 @@ import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
 import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground } from './command.ts';
 import { searchTool } from './files-search.ts';
@@ -38,7 +39,7 @@ import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: file
 import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
 import { searchRefusal } from '../../files/shell-searches.ts';
 import { refusalOf } from '../../files/delete-zones.ts';
-import { keepOld, undoTask } from '../../files/undo.ts';
+import { undoTask, writeKeeping } from '../../files/undo.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
 import { isInside } from '../../system/paths.ts';
@@ -49,6 +50,8 @@ const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
 export const LIST_ENTRIES = 500;
 const outside = () => new WorkforceError('forbidden', 'Path is outside the folder.');
 const notUtf8 = (file: string) => `${file} is not UTF-8 text (an older code page such as Windows-1252, UTF-16 or binary). I read and change it with a shell command that keeps its encoding – files.write would lose its characters.`;
+/** 17.12.2026: changes of one file (its real path) take turns, read to write – two together kept only the later one. */
+const inTurn = keyedQueue();
 
 /** 16.12.2026: where old would match if spaces at the start and end of each line did not count – those real lines, numbered. Never applied. */
 function nearMatch(body: string, old: string): string {
@@ -58,6 +61,17 @@ function nearMatch(body: string, old: string): string {
   if (hits.length !== 1) return '';
   const at = hits[0]!;
   return ` Only spaces differ from ${want.length > 1 ? `lines ${at + 1}-${at + want.length}` : `line ${at + 1}`}, which read (number: line):\n${lines.slice(at, at + want.length).map((line, j) => `${at + j + 1}: ${line}`).join('\n')}`;
+}
+
+/** 16.12.2026: body cut wherever old stands, a line break in old matching LF and CRLF alike: kept, hit, kept, …, kept. */
+function cut(body: string, old: string): string[] {
+  const flat = (value: string) => value.replace(/\r\n/g, '\n');
+  const want = flat(old);
+  const breaks = Array.from(body.matchAll(/\r\n/g), (hit, n) => hit.index - n); // where each CRLF stands in the flat text
+  let passed = 0, at = 0;
+  const back = (flatAt: number) => { while (breaks[passed]! < flatAt) passed++; return flatAt + passed; };
+  const ends = flat(body).split(want).slice(0, -1).flatMap((piece) => [back(at += piece.length), back(at += want.length)]);
+  return [0, ...ends].map((start, i) => body.slice(start, ends[i]));
 }
 
 /** A path as given: relative to the workspace, or absolute anywhere on this PC. */
@@ -264,8 +278,13 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     needs: { gate: 'write', files: ['path'] },
     describe: (args) => ({ summary: `Write ${args.path}`, external: false }),
     async run(args, ctx) {
+      // 17.12.2026: a data URL not marked ;base64 holds text; decoded as base64 it replaced the file with unrelated bytes
+      if (args.base64 && /^data:(?![^,]*;base64,)[^,]*,/i.test(args.content)) return failure('Nothing was written: this data URL has no ;base64 marker, so it holds text. I send that text itself, without base64.');
       const file = resolvePath(ctx, args.path);
-      let data: string | Uint8Array = args.base64 ? Buffer.from(args.content.replace(/^data:[^,]*,/, ''), 'base64') : args.content;
+      // 16.12.2026: Buffer drops what it cannot decode, so a cut-off paste would replace the file with a fragment
+      const code = args.base64 ? args.content.replace(/^data:[^,]*,/, '').replace(/\s+/g, '') : '';
+      if (!/^[\w+/-]*={0,2}$/.test(code) || (code.endsWith('=') ? code.length % 4 !== 0 : code.length % 4 === 1)) return failure('Nothing was written: content is not complete base64 (cut off, or other characters in it). I send it whole.');
+      let data: string | Uint8Array = args.base64 ? Buffer.from(code, 'base64') : args.content;
       const printed = printsAsPdf(file, args.content, args.base64);
       if (printed) {
         if (args.append) return failure('A PDF cannot be appended to: I write the whole document in one call.');
@@ -273,12 +292,14 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         if (!host.printPdf) return failure('No PDF was written: this Autark runs without its window, so it cannot print here. An agent on a PC with the desktop app can make the PDF; otherwise I hand over .docx or .md and say so.');
         data = await host.printPdf(printPage(args.content, path.basename(file).replace(/\.pdf$/i, '')));
       }
-      let kept: string | undefined; // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
-      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' });
-      const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
-      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
+      return inTurn(await readPath(ctx, args.path), async () => {
+        await mkdir(path.dirname(file), { recursive: true });
+        // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
+        const kept = await writeKeeping(ctx.services.paths.data, ctx.taskId, file, () => refusalOf(file, zonesFor(ctx)),
+          () => writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' }));
+        const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
+        return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
+      });
     },
   });
 
@@ -297,33 +318,34 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     needs: { gate: 'write', files: ['path'] },
     describe: (args) => ({ summary: `Edit ${args.path}`, external: false }),
     async run(args, ctx) {
+      // 17.12.2026: beside edits, old/new/all were dropped without a word and the answer still said ok
+      if (args.edits && (args.old !== undefined || args.new !== undefined || args.all)) return failure('No change: I give old and new, or edits, not both (all goes inside its edit).');
       const changes = args.edits ?? [{ old: args.old!, new: args.new!, all: args.all }];
       if (changes.some((change) => typeof change.old !== 'string' || typeof change.new !== 'string')) return failure('No change: I give old and new, or edits.');
       const file = resolvePath(ctx, args.path);
-      const raw = await readFile(file).catch(() => undefined);
-      if (!raw) return failure(await missText(ctx, args.path, file));
-      const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
-      if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${notUtf8(file)}`);
-      const crlf = before.includes('\r\n');
-      let after = before;
-      let replaced = 0;
-      for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
-        const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
-        if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
-        const count = (find: string) => after.split(find).length - 1;
-        let old = change.old;
-        const next = crlf ? change.new.replace(/\r?\n/g, '\r\n') : change.new; // a CRLF file gets CRLF in every new line
-        if (!count(old) && crlf) old = old.replace(/\r?\n/g, '\r\n');
-        const found = count(old);
-        if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
-        if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
-        after = after.split(old).join(next);
-        replaced += found;
-      }
-      let kept: string | undefined; // the version before, for files.undo – as files.write
-      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
-      await writeFile(file, after, 'utf8');
-      return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
+      return inTurn(await readPath(ctx, args.path), async () => {
+        const raw = await readFile(file).catch(() => undefined);
+        if (!raw) return failure(await missText(ctx, args.path, file));
+        const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
+        if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${notUtf8(file)}`);
+        const eol = before.includes('\r\n') ? '\r\n' : before.includes('\n') ? '\n' : undefined; // new lines end as the file's do
+        let after = before;
+        let replaced = 0;
+        for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
+          const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
+          if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
+          const next = eol ? change.new.replace(/\r?\n/g, eol) : change.new;
+          const parts = cut(after, change.old);
+          const found = parts.length >> 1;
+          if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
+          const lf = after.replace(/\r\n/g, '\n'), want = change.old.replace(/\r\n/g, '\n');
+          if (!change.all && lf.indexOf(want) !== lf.lastIndexOf(want)) return failure(`No change: ${which}old was found ${found > 1 ? `${found} times` : 'at two overlapping places'} in ${file}. I give a longer old that appears once, or all: true.`); // two starts, also overlapping ones
+          after = parts.map((part, j) => (j % 2 ? next : part)).join('');
+          replaced += found;
+        }
+        const kept = await writeKeeping(ctx.services.paths.data, ctx.taskId, file, () => refusalOf(file, zonesFor(ctx)), () => writeFile(file, after, 'utf8')); // as files.write
+        return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
+      });
     },
   });
 

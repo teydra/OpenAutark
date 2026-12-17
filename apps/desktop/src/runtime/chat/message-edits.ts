@@ -12,7 +12,7 @@
 // leaves its tombstone.
 // A deleted text message of the person or a colleague leaves a quiet tombstone line at its place (same seq and time,
 // details.tombstone = the deleted id); the message is deleted with everything it held
-// (chat/lifecycle.ts removeMessage).
+// (chat/lifecycle.ts removeMessage). A title taken from a chat's first line changes and goes with that line (retitle).
 // B-050 K4: demoteMessage stores a braked important line as normal (the brake is chat/delivery.ts's).
 // Owns: those rules and the notice and tombstone rows.
 // Never: keeps the old text anywhere, wakes anyone or notifies the person.
@@ -21,6 +21,7 @@ import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
 import { personalText } from '../../shared/model/message-changes.ts';
+import { deriveTitle } from '../../shared/text/chat-names.ts';
 import { removeMessage, type ChatCore } from './lifecycle.ts';
 
 export function editMessage(core: ChatCore, message: Message, body: string, by: string): Message {
@@ -30,9 +31,11 @@ export function editMessage(core: ChatCore, message: Message, body: string, by: 
   }
   if (message.state === 'streaming') throw new WorkforceError('conflict', 'This message is still being written.', { details: { messageId: message.id } });
   if (body === message.body) return message;
+  const was = message.body;
   message.body = body;
   message.editedAt = core.s.clock.now();
   core.msgs.update(message);
+  retitle(core, message, was);
   core.s.bus.emit('message.updated', message);
   core.emitConversation(message.conversationId);
   if (personalText(message) || message.authorKind === 'agent') notice(core, message, { edited: message.id }, by); // B-050 K3: every author alike
@@ -41,6 +44,7 @@ export function editMessage(core: ChatCore, message: Message, body: string, by: 
 
 export function deleteMessage(core: ChatCore, message: Message, by: string): void {
   removeMessage(core, message, by);
+  retitle(core, message, message.body);
   if (personalText(message) && (by === HUMAN_ID || by === message.authorId)) { // K3: a colleague's own line like the owner's
     tombstone(core, message);
     notice(core, message, { deleted: message.id, at: message.createdAt }, by);
@@ -50,6 +54,20 @@ export function deleteMessage(core: ChatCore, message: Message, by: string): voi
     // as a line, so a notice would only tell colleagues about a message they never got (B-050 live test, 28.10.).
     notice(core, message, { deleted: message.id, at: message.createdAt }, by);
   }
+}
+
+/** An unnamed room (never the default 1:1) still titled by `was`, its first human line's words, takes that line's new words,
+ * once it is deleted the next one's (never a call line's, as chat/service.ts send): no header keeps deleted words. */
+function retitle(core: ChatCore, message: Message, was: string): void {
+  const chat = core.convs.get(message.conversationId);
+  if (!chat || chat.titleNamed || chat.settings.direct || message.authorKind !== 'human' || message.kind !== 'text' || chat.title !== deriveTitle(was)) return;
+  const row = core.s.db.get<{ id: string; seq: number }>(`SELECT id, seq FROM messages WHERE conversation_id = ? AND author_kind = 'human' AND kind = 'text' ORDER BY seq LIMIT 1`, [chat.id]);
+  if (row && row.seq < message.seq) return; // an earlier line named it
+  const first = row && core.msgs.get(row.id);
+  chat.title = first && !first.meta.call ? deriveTitle(first.body) : '';
+  chat.updatedAt = core.s.clock.now();
+  core.convs.update(chat);
+  core.emitConversation(chat.id);
 }
 
 function tombstone(core: ChatCore, message: Message): void {

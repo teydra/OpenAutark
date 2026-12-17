@@ -11,6 +11,7 @@ import path from 'node:path';
 import { setup } from '../tools/helpers.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { Tagger } from '../../../src/runtime/knowledge/tagger.ts';
+import { pagesOf } from '../../../src/runtime/knowledge/open.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -74,6 +75,43 @@ test('history: a chat line and an earlier answer of a split part, both openable'
   assert.throws(() => knowledge.open('ag_far', hits.find((hit) => hit.kind === 'chat')!.id), /does not exist/);
 });
 
+test('a chat hit opens on the line that matched: a person\'s answer, the end of a long line, a file\'s name', async (t) => {
+  const { h, knowledge } = world(t);
+  const say = (body: string, extra: object = {}) => h.chats.send({ conversationId: h.chat.id, body, authorId: HUMAN_ID, ...extra });
+  say('turquoise', { kind: 'answer' });
+  say('neighbor');
+  say(`${'x'.repeat(6500)} chartreuse`);
+  say('see the file', { attachments: [{ fileId: 'f1', name: 'marigold.pdf', mime: 'application/pdf', size: 1 }] });
+  for (const [word, shown] of [['turquoise', /#\d+ Person: turquoise/], ['chartreuse', /x chartreuse/], ['marigold', /#\d+ Person: see the file \[files: marigold\.pdf\]/]] as const) {
+    const [hit] = await knowledge.search(word, 5, by);
+    const first = knowledge.open('ag_tom', hit.id);
+    const rest = Array.from({ length: first.pages - 1 }, (_, i) => knowledge.open('ag_tom', hit.id, i + 2).text);
+    assert.match([first.text, ...rest].join(''), shown, word);
+  }
+});
+
+test('a chat hit opens on the page its line starts on, however long the lines before it', async (t) => {
+  const { h, knowledge } = world(t);
+  for (let i = 0; i < 8; i++) h.chats.send({ conversationId: h.chat.id, body: 'x'.repeat(1000), authorId: HUMAN_ID });
+  h.chats.send({ conversationId: h.chat.id, body: 'magenta', authorId: HUMAN_ID });
+  const [hit] = await knowledge.search('magenta', 5, by);
+  const opened = knowledge.open('ag_tom', hit.id);
+  assert.match(opened.text, /#\d+ Person: magenta/);
+  assert.equal(opened.page, 2);
+  assert.equal(knowledge.open('ag_tom', hit.id, 1).page, 1, 'an asked page is that page');
+});
+
+test('paging loses nothing: a long line goes on, blank lines and surrogate pairs stay whole', () => {
+  assert.deepEqual(pagesOf(`${'X'.repeat(6000)}END`).map((page) => page.length), [6000, 3]);
+  assert.deepEqual(pagesOf(`${'a'.repeat(80)}\n${'b'.repeat(80)}`, 100), [`${'a'.repeat(80)}\n`, 'b'.repeat(80)], 'cut at a line');
+  const text = ['', 'head', '', 'a'.repeat(95), '', 'b'.repeat(250), '🎈'.repeat(120), '', 'tail', ''].join('\n');
+  for (const max of [100, 101]) {
+    const pages = pagesOf(text, max);
+    assert.equal(pages.join(''), text);
+    assert.ok(pages.every((page) => page.length <= max && !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/.test(page)), `whole characters, at most ${max}`);
+  }
+});
+
 test('the tagger writes tagged ranges of a chat once; a hit on one opens the lines', async (t) => {
   const { h, knowledge, services } = world(t);
   for (let line = 1; line <= 30; line++) h.chats.send({ conversationId: h.chat.id, body: `line ${line} about the trip`, authorId: HUMAN_ID });
@@ -90,4 +128,105 @@ test('the tagger writes tagged ranges of a chat once; a hit on one opens the lin
   const [hit] = await knowledge.search('Hütte', 4, by);
   assert.equal(hit.id, `note:chats:${h.chat.id}:000001-000030.md`);
   assert.match(knowledge.open('ag_tom', hit.id).text, /The hut was booked[\s\S]*#30 Person: line 30 about the trip/);
+});
+
+/** A chat of `count` lines of the person, a helper that replies with `replies` in turn, and the tagger. */
+function tagging(t: Parameters<typeof world>[0], count: number, ...replies: Array<Array<[number, number]>>) {
+  const w = world(t);
+  const chat = w.h.chat.id;
+  for (let line = 1; line <= count; line++) w.h.chats.send({ conversationId: chat, body: `line ${line}`, authorId: HUMAN_ID });
+  const prompts: string[] = [];
+  (w.services as RuntimeServices & { splitHelper?: (request: { prompt: string }) => Promise<unknown> }).splitHelper = async (request) => {
+    prompts.push(request.prompt);
+    const ranges = replies[Math.min(prompts.length, replies.length) - 1];
+    return { structured: { ranges: ranges.map(([from, to]) => ({ from, to, title: `Hike ${from}`, summary: 'Plan approved.', tags: ['alpine'] })) }, text: '' };
+  };
+  const notes = () => w.knowledge.memoryFiles(`chats/${chat}`).map((rel) => rel.split('/').slice(2).join('/')).sort();
+  return { ...w, chat, prompts, notes, tagger: new Tagger(() => w.services) };
+}
+
+test('a pinned range note keeps its lines and its place as the tagged mark', async (t) => {
+  const { knowledge, chat, prompts, notes, tagger } = tagging(t, 30, [[1, 30]]);
+  assert.equal(await tagger.tag(chat), 1);
+  const [hit] = await knowledge.search('alpine', 3, by);
+  const pinned = knowledge.pin(hit.id.slice(5), true);
+  assert.match(knowledge.open('ag_tom', pinned.id).text, /#30 Person: line 30/, 'pinned, it still shows its lines');
+  assert.equal(await tagger.tag(chat), 0, 'its lines stay tagged');
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(notes(), ['pinned/000001-000030.md']);
+  const unpinned = knowledge.pin(pinned.id, false);
+  assert.match(knowledge.open('ag_tom', unpinned.id).text, /#30 Person: line 30/);
+});
+
+test('the tagger reads the person\'s answers like their other lines', async (t) => {
+  const { h, chat, prompts, tagger } = tagging(t, 31, [[1, 31]]);
+  h.db.run(`UPDATE messages SET kind = 'answer' WHERE conversation_id = ? AND body = 'line 15'`, [chat]);
+  assert.equal(await tagger.tag(chat), 1);
+  assert.match(prompts[0], /Person: line 15\n/);
+});
+
+test('a reply that leaves lines out writes nothing; the next one is asked again and written whole', async (t) => {
+  const { chat, prompts, notes, tagger } = tagging(t, 30, [[1, 10], [21, 30]], [[21, 30], [11, 20], [1, 10], [40, 50]]);
+  assert.equal(await tagger.tag(chat), 0);
+  assert.deepEqual(notes(), []);
+  assert.equal(await tagger.tag(chat), 3);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /^#1 /, 'the cursor did not move');
+  assert.deepEqual(notes(), ['000001-000010.md', '000011-000020.md', '000021-000030.md']);
+});
+
+test('a tagged note says its summary once, pinned or found', async (t) => {
+  const { knowledge, chat, tagger } = tagging(t, 30, [[1, 30]]);
+  await tagger.tag(chat);
+  const [hit] = await knowledge.search('alpine', 3, by);
+  assert.equal(knowledge.open('ag_tom', hit.id).text.split('Plan approved.').length - 1, 1);
+  assert.match(knowledge.pin(hit.id.slice(5), true).body, /^Plan approved\.\n/, 'a pinned note stands in the prompt by its body');
+});
+
+const FAR = 'padding '.repeat(50);
+
+test('a note hit shows the word that matched in its body; a title-only match keeps the description', async (t) => {
+  const { knowledge } = world(t);
+  knowledge.memoryWrite({ folder: 'company', title: 'Manual', description: 'Overview', text: `${FAR}installieren` });
+  assert.match((await knowledge.search('Installation', 5, by))[0].line, /installieren/);
+  assert.equal((await knowledge.search('Manual', 5, by))[0].line, 'Overview');
+});
+
+test('a preview keeps the word in view after many ß, typed as Mueller or Müller', async (t) => {
+  const { h, knowledge } = world(t);
+  const body = `${'Straße '.repeat(200)}Kai Müller wartet ${FAR}`;
+  knowledge.memoryWrite({ folder: 'company', title: 'Visit', description: 'Front desk', text: body });
+  h.chats.send({ conversationId: h.chat.id, body, authorId: HUMAN_ID });
+  for (const query of ['Mueller', 'Müller']) {
+    const hits = await knowledge.search(query, 5, by);
+    assert.deepEqual(hits.map((hit) => hit.kind).sort(), ['chat', 'note']);
+    for (const hit of hits) {
+      assert.match(hit.line, /Kai Müller wartet/, `${query} ${hit.kind}`);
+      assert.ok(hit.line.length <= 200);
+    }
+    assert.match(h.chats.search(query)[0].snippet, /Kai Müller wartet/, `${query} chat search`);
+  }
+});
+
+test('chat lines and earlier answers: past a glue word, after a very long word, by the stem', async (t) => {
+  const { h, knowledge, now } = world(t);
+  h.chats.send({ conversationId: h.chat.id, body: `die Sache: ${'x'.repeat(400)} Frau Köhler will ${FAR}tapezieren`, authorId: HUMAN_ID });
+  h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at) VALUES ('run_t', 'ag_tom', 'chat', 'done', ?, ?)`, [now, now]);
+  h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_t', 'run_t', 1, 'note', 'Answer', ?, ?)`, [JSON.stringify({ text: `die ${FAR}Frau Köhler kommt.` }), now]);
+  const hits = await knowledge.search('die Koehler', 5, by);
+  assert.deepEqual(hits.map((hit) => hit.kind).sort(), ['chat', 'turn']);
+  for (const hit of hits) assert.match(hit.line, /Frau Köhler/, hit.kind);
+  assert.match(h.chats.search('Koehler')[0].snippet, /Frau Köhler/, 'right after a very long word');
+  assert.match(h.chats.search('Tapezierung')[0].snippet, /tapezieren/, 'by the stem');
+});
+
+test('asking for fewer results never changes which one wins', async (t) => {
+  const { h, knowledge, now } = world(t);
+  for (const name of ['alpha', 'bravo', 'gamma', 'delta']) knowledge.memoryWrite({ folder: 'company', title: `Quay ${name}`, text: 'Dock at six.' });
+  const last = (await knowledge.search('quay', 4, by))[3];
+  h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at) VALUES ('run_o', 'ag_tom', 'chat', 'done', ?)`, [now]);
+  h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_o', 'run_o', 1, 'tool_call', 'knowledge.open', ?, ?)`,
+    [JSON.stringify({ callId: 'c1', args: JSON.stringify({ id: last.id }) }), now]);
+  assert.equal((await knowledge.search('quay', 4, by))[0].id, last.id, 'opened lately, it wins the tie');
+  assert.equal((await knowledge.search('quay', 1, by))[0].id, last.id, 'and it wins when only one is asked for');
 });

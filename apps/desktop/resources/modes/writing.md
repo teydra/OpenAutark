@@ -18,7 +18,6 @@ tools:
 category: writing
 workspace: docs
 verifier: The text fits the requested format, length and audience, matches the recorded voice, contains no unsupported facts, and was proofread; a text meant to go out went out (link, message id or sent entry).
-minTier: any
 ---
 
 # Writing mode

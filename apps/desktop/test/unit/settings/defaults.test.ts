@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { defaultSettings, languageOf, systemEnvironment } from '../../../src/runtime/settings/defaults.ts';
+import { defaultSettings, systemEnvironment } from '../../../src/runtime/settings/defaults.ts';
 import { runtimeEnv } from '../../../src/main/runtime-link.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
@@ -22,10 +22,7 @@ test('the display language from the desktop app wins over Intl; without it Intl;
   assert.equal(systemEnvironment({ AUTARK_SYSTEM_LANGUAGE: '' }).locale, intl.locale || 'en', 'an empty value is no value');
 });
 
-test('an unusable language gives English; a usable one its code', () => {
-  assert.equal(languageOf('de-AT'), 'de');
-  assert.equal(languageOf('zh-Hans-CN'), 'zh');
-  for (const value of ['Deutsch', '!!', '', '1-2']) assert.equal(languageOf(value), 'en', value);
+test('English on every PC, whatever the system language', () => {
   assert.equal(defaultSettings({ locale: 'Deutsch' }).profile.language, 'en');
   assert.equal(defaultSettings({ locale: 'es-MX' }).profile.language, 'en', 'owner 18.11.2026: English on every PC');
   assert.equal(defaultSettings({ locale: 'de-AT' }).profile.language, 'en');

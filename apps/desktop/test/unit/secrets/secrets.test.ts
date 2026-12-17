@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
-import { SecretVault, domainAllowed } from '../../../src/runtime/secrets/service.ts';
+import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 
 /** Reversible fake "keychain": XOR so ciphertext never equals plaintext. */
 const host = {
@@ -135,25 +135,6 @@ test('update keeps the value when none is given', async () => {
   await vault.save({ id: info.id, label: 'B', kind: 'note' });
   assert.equal(vault.list()[0].label, 'B');
   assert.equal(await vault.use(info.id, 'human'), 'remember-this-long');
-});
-
-test('domainAllowed', () => {
-  assert.ok(domainAllowed('google.com', ['google.com']));
-  assert.ok(domainAllowed('mail.google.com', ['google.com']));
-  assert.ok(!domainAllowed('notgoogle.com', ['google.com']));
-  assert.ok(domainAllowed('a.x.com', ['*.x.com']));
-  assert.ok(!domainAllowed('x.com', ['*.x.com']));
-  assert.ok(domainAllowed('www.x.com', ['*.x.com']));
-  // Rules as typed in Settings › Secrets: scheme, path, port, case and www do not matter …
-  assert.ok(domainAllowed('bank.example', ['www.bank.example']), 'the judged host (www stripped)');
-  assert.ok(domainAllowed('https://www.bank.example/login', ['www.bank.example']), 'the raw page host');
-  assert.ok(domainAllowed('bank.example', ['https://Bank.Example:443/login']));
-  assert.ok(domainAllowed('login.bank.example', ['https://bank.example/']));
-  // … but a www rule names that one site, not every subdomain.
-  assert.ok(!domainAllowed('login.bank.example', ['www.bank.example']));
-  assert.ok(!domainAllowed('https://good.example@evil.example/', ['good.example']), 'userinfo is not the host');
-  assert.ok(!domainAllowed('bank.example', ['not a domain', '']));
-  assert.ok(domainAllowed('localhost:3000', ['localhost']));
 });
 
 test('routes and tags: chosen automatically, named routes and tags are cleaned, an edit keeps them', async () => {

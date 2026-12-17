@@ -4,7 +4,7 @@
 // (the one-time converter's `author.0.k`). Stored and sent as TEXT, used as-is by chats, tools and the AI – no prefix, no
 // translation table. Old ids (`ch_…`, `task_…`, `msg_…`) stay valid forever next to stamps.
 // The version vector (§3.5) is keyed by a stamp's source `u.d`: "from user u on device d I have everything up to c".
-// Owns: the stamp's shape, its parts, its source key and the version order. Never: hands out counters
+// Owns: the stamp's shape and its parts (the version order: runtime/devices/sync/apply.ts newer). Never: hands out counters
 // (runtime/numbers – the one place a device's counter lives) or I/O.
 
 /** A stamp `u.d.c` (text). */
@@ -34,33 +34,3 @@ export function parseStamp(value: unknown): StampParts | undefined {
 
 /** Whether `value` is a stamp. */
 export const isStamp = (value: unknown): value is Stamp => parseStamp(value) !== undefined;
-
-/** A stamp's source – the version vector's key `u.d`. */
-export function sourceOf(stamp: Stamp): string | undefined {
-  const parts = parseStamp(stamp);
-  return parts ? `${parts.user}.${parts.device}` : undefined;
-}
-
-/** A change's version: its stamp, its time and its logical time (`l`; none – from before 23.1.110 –: its `at`). */
-export interface Versioned { at: number; v: Stamp; l?: number }
-
-/** A version's logical time: `l`, or for a version from before 23.1.110 its `at`. */
-export const logicalOf = (version: Versioned): number => (typeof version.l === 'number' ? version.l : version.at);
-
-/**
- * The version order of two changes of one unit (§3.5 "Conflict"; 23.1.110, 11.12.2026): the larger logical time wins,
- * then the newer `at`, then the larger stamp (user, then device, then counter, as numbers). A local change takes one more
- * than the largest logical time its device holds (units.ts nextLogical) – so a successor always wins, and of two changes
- * made apart the one made knowing more of the company's changes does: a PC that comes back and writes its old copy
- * never rolls back what the others changed meanwhile, however late its clock says it wrote. One total order, so every
- * device agrees. Negative: `a` is older; 0: the same change.
- */
-export function compareVersions(a: Versioned, b: Versioned): number {
-  const logical = logicalOf(a) - logicalOf(b);
-  if (logical !== 0) return logical < 0 ? -1 : 1;
-  if (a.at !== b.at) return a.at < b.at ? -1 : 1;
-  const x = parseStamp(a.v);
-  const y = parseStamp(b.v);
-  if (!x || !y) return a.v === b.v ? 0 : a.v < b.v ? -1 : 1;
-  return x.user - y.user || x.device - y.device || x.counter - y.counter;
-}

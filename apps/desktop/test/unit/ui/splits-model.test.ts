@@ -13,8 +13,8 @@ import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import type { SplitGroupView, SplitStatus, SplitView } from '../../../src/shared/model/splits.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import {
-  RECENT_MS, SIDEBAR_GROUPS, changedAgents, elapsedText, groupCounts, groupDone, groupForCall, isActiveGroup, isLiveGroup,
-  partLabel, partOf, runGroups, sidebarGroups, splitDuration, splitIconKind, splitModelText, splitRunKeys, tokensText,
+  changedAgents, elapsedText, groupCounts, groupDone, groupForCall, isLiveGroup,
+  partLabel, partOf, runGroups, splitDuration, splitIconKind, splitModelText, splitRunKeys, tokensText,
 } from '../../../src/ui/splits/split-text.ts';
 import { applyGroup, applyGroups, findSplit, groupsOfRun, loadSplits, splitGroups } from '../../../src/ui/splits/split-model.ts';
 import { liveStatus } from '../../../src/ui/chat/live-text.ts';
@@ -92,21 +92,6 @@ test('durations: once a part ended (no ticking clock while it runs); tokens', ()
   assert.equal(tokensText({ inputTokens: 12_400, outputTokens: 2_100 }), '12.4k in · 2.1k out');
   assert.equal(tokensText({ inputTokens: 512 }), '512 in · 0 out');
   assert.equal(tokensText(undefined), '');
-});
-
-test('sidebar groups: the agent\'s active ones and those finished recently, newest first, at most a few', () => {
-  const list = [
-    group('g_old', { status: 'gathered', createdAt: NOW - RECENT_MS - 10, endedAt: NOW - RECENT_MS - 5 }),
-    group('g_recent', { status: 'gathered', createdAt: NOW - 1000, endedAt: NOW - 500 }),
-    group('g_active', { status: 'settled', createdAt: NOW - RECENT_MS * 2 }),
-    group('g_other', { agentId: 'ag_ava' }),
-    group('g_empty', { splits: [] }),
-  ];
-  assert.deepEqual(sidebarGroups(list, 'ag_mira', NOW).map((entry) => entry.id), ['g_recent', 'g_active']);
-  const many = Array.from({ length: SIDEBAR_GROUPS + 2 }, (_, index) => group(`g_${index}`, { createdAt: NOW + index }));
-  assert.equal(sidebarGroups(many, 'ag_mira', NOW).length, SIDEBAR_GROUPS);
-  assert.equal(sidebarGroups(many, 'ag_mira', NOW)[0]!.id, `g_${SIDEBAR_GROUPS + 1}`);
-  assert.ok(isActiveGroup({ status: 'pending' }) && isActiveGroup({ status: 'settled' }) && !isActiveGroup({ status: 'gathered' }) && !isActiveGroup({ status: 'stopped' }));
 });
 
 test('a parent run\'s groups in order, and which one belongs to which agents.split call', () => {

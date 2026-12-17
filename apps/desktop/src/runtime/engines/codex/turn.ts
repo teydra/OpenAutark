@@ -28,7 +28,7 @@ import { RpcError } from './rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, gateSteer, type CodexSecure } from './approvals.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
-import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
+import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
@@ -80,7 +80,7 @@ export const codexInput = (input: EngineTurnInput['input'], hears = false): Arra
   if (item.type === 'text') return [{ type: 'text', text: item.text, text_elements: [] }];
   if (item.type === 'image') return [{ type: 'localImage', path: item.path }];
   if (item.type === 'audio' && hears) return [{ type: 'localAudio', path: item.path }, ...(item.text ? [{ type: 'text', text: item.text, text_elements: [] }] : [])];
-  return [{ type: 'text', text: `[file: ${item.name} (${item.mime}) at ${item.path}]${item.text ? `\n${item.text}` : ''}`, text_elements: [] }];
+  return [{ type: 'text', text: fileLine(item), text_elements: [] }];
 });
 
 /** A running turn's handles for steer and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */

@@ -121,6 +121,22 @@ test('a broken feed: events without a start, an override with an unreadable RECU
   assert.match(items[1].externalId, /^no-uid-/);
 });
 
+test('a cancelled exception without DTSTART stays cancelled, timed or all day; a live one without it replaces nothing', () => {
+  const exception = (uid: string, ...rows: string[]) => ['BEGIN:VEVENT', `UID:${uid}`, ...rows, 'END:VEVENT'];
+  const text = ['BEGIN:VCALENDAR',
+    ...exception('timed', 'DTSTART:20261027T090000Z', 'RRULE:FREQ=WEEKLY;COUNT=3'),
+    ...exception('timed', 'RECURRENCE-ID:20261103T090000Z', 'STATUS:CANCELLED'),
+    ...exception('day', 'DTSTART;VALUE=DATE:20261028', 'RRULE:FREQ=WEEKLY;COUNT=3'),
+    ...exception('day', 'RECURRENCE-ID;VALUE=DATE:20261104', 'STATUS:CANCELLED'),
+    ...exception('live', 'DTSTART:20261029T090000Z', 'RRULE:FREQ=WEEKLY;COUNT=2'),
+    ...exception('live', 'RECURRENCE-ID:20261105T090000Z', 'SUMMARY:no start'),
+    'END:VCALENDAR'].join('\r\n');
+  const items = readIcs(text, vienna('2026-10-26'), vienna('2026-11-16'), VIENNA).occurrences;
+  assert.deepEqual(items.map((item) => item.externalId), [
+    'timed#20261027T090000Z', 'day#20261028', 'live#20261029T090000Z', 'live#20261105T090000Z', 'timed#20261110T090000Z', 'day#20261111',
+  ]);
+});
+
 test('calendar link addresses: https and http, webcal read as https, nothing else, no credentials in it', () => {
   assert.deepEqual(icsAddress('webcal://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics'),
     { url: 'https://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics', host: 'calendar.google.com' });

@@ -45,7 +45,7 @@ const sum = (values: Array<number | undefined>): number | undefined => {
 export function spentOf(runs: readonly Run[]): Spent | undefined {
   const charged = sum(runs.map((run) => run.costUsd)) ?? 0;
   const usd = charged + (sum(runs.map((run) => run.notionalUsd)) ?? 0);
-  return usd > 0 ? { usd, charged } : undefined;
+  return usd > 0 ? { usd, charged, ...(runs.some((run) => run.costBasis === 'unpriced') ? { unpriced: true } : {}) } : undefined;
 }
 
 function splitView(split: Split, runs: Run[] | undefined): SplitView {

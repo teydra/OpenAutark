@@ -45,20 +45,22 @@ function rangeOf(args: { from?: string; to?: string }, now: number, tz: string):
   const end = args.to?.trim();
   const to = !end ? wallTime(addDays(wallOf(from, tz).date, 2), 0, tz) : isLocalDate(end) ? wallTime(addDays(end, 1), 0, tz) : parseWhen(end, now, tz);
   if (to === undefined || to <= from) return 'Give to as a time after from.';
-  if (to - from > MAX_LIST_DAYS * DAY) return `Read at most ${MAX_LIST_DAYS} days at once.`;
+  const start = wallOf(from, tz);
+  if (to > wallTime(addDays(start.date, MAX_LIST_DAYS), start.minutes, tz) + from % 60_000) return `Read at most ${MAX_LIST_DAYS} days at once.`; // local days, not 24 h each: clocks change
   return { from, to };
 }
 
-/** The person's free gaps of `minutes` within working hours, per day of the range (up to MAX_GAP_DAYS). */
+/** The person's free gaps of `minutes` inside the range and working hours, from now on, per day (up to MAX_GAP_DAYS). */
 function gapsOf(ctx: ToolContext, range: { from: number; to: number }, minutes: number, tz: string) {
   const calendar = ctx.services.calendar!;
   const now = ctx.services.clock.now();
   const settings = ctx.services.settings.get();
+  const { bufferMin } = daySettingsOf(settings), pad = bufferMin * 60_000; // busy is read this much wider: what touches an edge keeps its buffer
   const days: Array<{ date: string; free: Array<{ start: string; end: string; when: string }> }> = [];
   for (let date = wallOf(range.from, tz).date; wallTime(date, 0, tz) < range.to && days.length < MAX_GAP_DAYS; date = addDays(date, 1)) {
     const hours = workHours(settings, date, tz);
-    const from = Math.max(now, hours.from);
-    const free = from < hours.to ? freeGaps(calendar.busy(HUMAN_ID, from, hours.to), from, hours.to, minutes, daySettingsOf(settings).bufferMin) : [];
+    const from = Math.max(now, hours.from, range.from), to = Math.min(hours.to, range.to);
+    const free = from < to ? freeGaps(calendar.busy(HUMAN_ID, from - pad, to + pad), from, to, minutes, bufferMin) : [];
     days.push({ date, free: free.slice(0, MAX_FREE).map((gap) => ({ start: new Date(gap.startAt).toISOString(), end: new Date(gap.endAt).toISOString(), when: spanText(gap.startAt, gap.endAt, tz) })) });
   }
   return days;
@@ -326,7 +328,7 @@ const meeting = defineTool<MeetingArgs>({
         if (!writer || 'reason' in writer) { // a local entry: nobody outside is told
           if (writer && (invited?.length || ask || args.calendar)) return failure(writer.reason); // the reason carries its way out (sources/writes.ts)
           if (args.company && (invited?.length || ask)) return failure('A company calendar entry invites nobody and makes no link; write it into a connected calendar for that.');
-          const notes = [args.where?.trim() || online, args.notes?.trim()].filter(Boolean).join('\n'); // a local entry's place is a line of its notes
+          const notes = [...new Set([args.where?.trim(), online, args.notes?.trim()])].filter(Boolean).join('\n'); // a local entry's place and link are lines of its notes
           const event = calendar.create({ ownerId: args.company ? COMPANY_CALENDAR : HUMAN_ID, title: args.title.trim(), notes, ...times }, ctx.agent.id);
           return json({ ok: true, entry: agentEntry(event, undefined, tz) });
         }
@@ -339,7 +341,7 @@ const meeting = defineTool<MeetingArgs>({
       if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
-      if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
+      if (args.action === 'change' && before && before.sourceId !== LOCAL_SOURCE_ID && !sources.whyNot(before.sourceId)) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");
       }
       const row = sources.row(id);
@@ -349,6 +351,10 @@ const meeting = defineTool<MeetingArgs>({
         if (row.ownerId !== HUMAN_ID && row.ownerId !== COMPANY_CALENDAR) return failure('This entry is not the person\'s.');
         if (args.action === 'answer') return failure('This entry has no invitation to answer.');
         if (args.action === 'cancel') { calendar.remove(id, ctx.agent.id); return json({ ok: true }); }
+        // ok only for what move stores: a to-do block takes its time, a local entry also title and notes.
+        if (row.kind === 'todo' && (args.title || args.notes !== undefined || args.where !== undefined || online)) return failure('This is a to-do: only its time moves here. Change its text with tasks.update.');
+        if (invited?.length || dropped?.length || ask) return failure("This entry is only in Autark's calendar: it invites nobody and makes no link. For that, create the meeting in a connected calendar, then cancel this entry.");
+        if (args.where !== undefined || online) return failure('This entry keeps place and link in its notes: pass notes with the whole new text, place and link included (it replaces the old notes).');
         const times = timesOf(args, now, tz, row);
         if (typeof times === 'string') return failure(times);
         const changed = calendar.move(id, times.startAt, times.endAt, row.rev, ctx.agent.id,
@@ -361,7 +367,9 @@ const meeting = defineTool<MeetingArgs>({
       if (args.action === 'answer') {
         if (!args.answer) return failure('Give answer: accepted, tentative or declined.');
         if (response === 'organizer') return failure('The person organizes this one: change or cancel it.');
-        const after = await sources.replyMeeting(id, args.answer, args.comment?.trim() || undefined);
+        const comment = args.comment?.trim() || undefined;
+        if (comment && sources.list(HUMAN_ID).some((source) => source.id === row.sourceId && source.kind === 'caldav')) return failure('This CalDAV calendar cannot send a message with an answer; answer again without a comment.');
+        const after = await sources.replyMeeting(id, args.answer, comment);
         return json(after ? { ok: true, entry: agentEntry(after, undefined, tz) } : { ok: true, note: 'It left the calendar.' });
       }
       if (response && response !== 'organizer') return failure(SOMEONE_ELSES);
@@ -375,13 +383,13 @@ const meeting = defineTool<MeetingArgs>({
       if (!title) return failure('Give title.');
       const times = timesOf(args, now, tz, row);
       if (typeof times === 'string') return failure(times);
-      const notes = args.notes !== undefined ? args.notes.trim() : row.notes;
+      const notes = args.notes?.trim(); // never the row's: that is a reading copy (Outlook's preview, place + description)
       const location = args.where !== undefined ? args.where.trim() : row.meeting?.location;
       const kept = args.where !== undefined ? firstMeetingUrl(row.meeting?.location) : undefined; // a new place keeps the join link the old one held
       const base = (row.meeting?.attendees ?? []).map((one) => one.toLowerCase());
       const drop = new Set(dropped);
       const attendees = invited || dropped ? [...new Set([...base, ...(invited ?? [])])].filter((one) => !drop.has(one)) : row.meeting?.attendees;
-      const input: MeetingInput = { title, ...times, ...(notes ? { notes } : {}), ...(location ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
+      const input: MeetingInput = { title, ...times, ...(notes !== undefined ? { notes } : {}), ...(location !== undefined ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
       const changed = await sources.putMeeting(HUMAN_ID, input, { rowId: id });
       return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(ask && !changed.meeting?.joinUrl ? { note: NO_LINK } : {}) });
     } catch (error) { return refused(error); }

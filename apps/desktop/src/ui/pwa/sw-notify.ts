@@ -15,6 +15,7 @@
 // Owns: these handlers. Never: caches, fetches, opens the origin root unless `home` is it, or rewords a notice.
 
 import { noticeCount, syncAppBadge } from './badge.ts';
+import { serialQueue } from '../../shared/serial.ts';
 
 export interface NotifyEvent extends Event { waitUntil(promise: Promise<unknown>): void }
 export interface PushEvent extends NotifyEvent { data: { json(): unknown; text(): string } | null }
@@ -58,14 +59,9 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
   const notices = async (tag?: string) => (await sw.registration.getNotifications?.(tag ? { tag } : undefined).catch(() => [])) ?? [];
   const badge = () => syncAppBadge(sw.registration, sw.navigator);
   // Pushes can overlap while getNotifications/showNotification await the browser. Count each replacement in order.
-  let pending = Promise.resolve();
+  const enqueue = serialQueue();
   /** The last closing notice's stamp: each push gets its own, also two in the same millisecond (the older timer must not close the newer notice). */
   let lastStamp = 0;
-  function enqueue(work: () => Promise<void>): Promise<void> {
-    const next = pending.then(work);
-    pending = next.catch(() => undefined);
-    return next;
-  }
 
   async function clearPush(tag: string): Promise<void> {
     for (const old of await notices(tag)) old.close();

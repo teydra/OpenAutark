@@ -187,6 +187,8 @@ export class Dictation {
     const marks = heard.marks ? cleanMarks(body, heard.marks) : undefined;
     const { marks: _old, ...meta } = message.meta ?? {};
     message.body = body;
+    const named = s.chats.mentionsOf(message.conversationId, message.authorId, body); // delivery goes by whom the words name (chat/service.ts send)
+    if (named.length) message.mentions = named; // none: what the send gave it stays (the reply target)
     message.meta = { ...meta, dictation: { fileId }, ...(marks ? { marks } : {}) };
     repo.update(message);
     s.bus.emit('message.updated', message);

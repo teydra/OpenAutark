@@ -24,7 +24,7 @@ function setup(t: { after(fn: () => void): void }) {
   f.services.settings.update({ profile: { timezone: 'Europe/Berlin' } });
   const call = async (args: { text?: string; when?: unknown; cancel?: string }) => {
     const tool = taskTools.find((entry) => entry.name === (args.cancel ? 'tasks.update' : 'tasks.add'))!;
-    const input = args.cancel ? { id: args.cancel, when: {} } : { title: args.text, when: args.when };
+    const input = args.cancel ? { id: args.cancel, when: args.when ?? {} } : { title: args.text, when: args.when };
     const errors = validate(input, tool.inputSchema);
     if (errors.length) return { isError: true, content: [{ type: 'text', text: JSON.stringify(errors) }] } as unknown as ToolOutput;
     const ctx = { agent: f.org.get('ag_ava'), runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
@@ -73,6 +73,56 @@ test('noticeMatches: every given word must be in the app (name or package), the 
   assert.equal(noticeMatches(watch({ from: 'berger', text: 'WINE' }), n), true, 'the big text counts');
   assert.equal(noticeMatches(watch({ app: 'signal' }), n), false);
   assert.equal(noticeMatches(watch({ app: 'telegram', from: 'Max' }), n), false, 'all given words');
+});
+
+test('noticeMatches: a phrase is never made up from the short and the big text, or from the app name and the package', () => {
+  const [n] = noticesOf(S9, { notices: [{ key: 'n1', at: 1, app: 'chat.example', label: 'Chat', title: 'Anna', text: 'Something new', big: 'Order ready', actions: [] }] }).notices;
+  const watch = (notification: Record<string, string>) => ({ on: { notification } }) as never;
+  assert.equal(noticeMatches(watch({ text: 'new order' }), n), false, 'across text and big');
+  assert.equal(noticeMatches(watch({ app: 'chat chat' }), n), false, 'across app name and package');
+});
+
+test('the wake quotes the field that matched, and the big text when the short body is empty', async (t) => {
+  for (const [words, text, big, shown] of [
+    ['delayed', '', 'Train delayed by 25 min', 'Train delayed by 25 min'],
+    ['wine', 'Dinner?', 'Dinner at 8, bring wine', 'Dinner at 8, bring wine'],
+    [undefined, '', 'Train delayed by 25 min', 'Train delayed by 25 min'],
+    ['dinner', 'Dinner?', 'Dinner at 8, bring wine', 'Dinner?'],
+  ] as const) {
+    const { call, wakes, receive, reader } = setup(t);
+    await call({ text: 'x', when: { notification: { from: 'anna', ...(words ? { text: words } : {}) } } });
+    const pull = reader();
+    await pull.check();
+    receive('n10', 10, { text, big });
+    await pull.check();
+    assert.ok(wakes()[0]?.note?.includes(`from "Anna": "${shown}" [key n10;`), wakes()[0]?.note ?? 'no wake');
+  }
+});
+
+test('a reply that comes after its watch was replaced or its task changed hands wakes nobody', async (t) => {
+  for (const change of ['mail watch', 'other owner'] as const) {
+    const { f, call, wakes, phone, receive, reader } = setup(t);
+    const id = out(await call({ text: 'Anna wrote.', when: { notification: { from: 'anna' } } })).taskId;
+    const pull = reader();
+    await pull.check();
+    receive('n10', 10);
+    const reply = Promise.withResolvers<void>();
+    const phones = (f.services as unknown as { phones: { notices: (id: string, since: number) => Promise<unknown> } }).phones;
+    const read = phones.notices;
+    phones.notices = async (serial, since) => { await reply.promise; return read(serial, since); };
+    const pending = pull.check();
+    if (change === 'mail watch') {
+      f.clock.advance(1);
+      assert.ok(!(await call({ cancel: id, when: { mail: { subject: 'Shipping' } } })).isError);
+    } else {
+      f.org.add(agent('ag_bo', 'Bo'));
+      f.services.db.run('UPDATE tasks SET assignee_id = ? WHERE id = ?', ['ag_bo', id]);
+    }
+    reply.resolve();
+    await pending;
+    assert.equal(phone.asked.length, 2, change);
+    assert.deepEqual([...wakes(), ...f.services.wakes.list('ag_bo')].map((wake) => wake.note), [], change);
+  }
 });
 
 test('the pull: the first look is the baseline, a new match wakes once with its key and actions, nothing fires twice', async (t) => {

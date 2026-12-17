@@ -61,7 +61,7 @@ export function nextRepeat(repeat: string, at: number, now: number, zone?: strin
   for (let n = skipped + 1; ; n++) {
     const day = repeat === 'monthly' ? addMonths(date, n) : addDays(date, n * days);
     if (repeat === 'weekdays' && (weekdayOf(day) === 0 || weekdayOf(day) === 6)) continue;
-    const next = wallTime(day, minutes, zone);
+    const next = wallTime(day, minutes, zone) + (at % 60_000); // wallOf reads whole minutes: the seconds come along
     if (next > after) return next;
   }
 }

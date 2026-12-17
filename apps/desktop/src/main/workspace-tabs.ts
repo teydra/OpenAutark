@@ -28,19 +28,22 @@ const isWeb = (entry: SideEntry) => entry.panel === undefined;
 /** A website of this PC or of another (a 'remote' panel): the window only orders it; a close or the file takes it away. */
 const isPage = (entry: SideEntry) => entry.panel === undefined || entry.panel === 'remote';
 
+/** A space's selection: only an entry of its list is shown – a closed or removed one leaves no selection behind. */
+const shownIn = (space: { shown?: unknown; tabs: SideEntry[] }) => (typeof space.shown === 'string' && space.tabs.some((tab) => tab.id === space.shown) ? { shown: space.shown } : {});
+
 /** `spaces` without the websites (this PC's or another's) `out` names; a space left empty goes. */
 function withoutPages(spaces: SideSpaces, out: (id: string) => boolean): SideSpaces {
   for (const [key, space] of Object.entries(spaces)) {
     space.tabs = space.tabs.filter((tab) => !isPage(tab) || !out(tab.id));
-    if (!space.tabs.length) delete spaces[key];
+    if (!space.tabs.length) delete spaces[key]; else spaces[key] = { ...shownIn(space), tabs: space.tabs };
   }
   return spaces;
 }
 
-/** One entry as the file may hold it (anything else is left out). */
+/** One entry as the file may hold it (anything else is left out). A panel is bounded as a whole (PANEL_MAX, its id – a path's – included). */
 function readEntry(item: unknown): SideEntry | undefined {
   if (!isObject(item) || typeof item.id !== 'string') return undefined;
-  if (typeof item.panel === 'string') return item.panel !== 'new' && item.id.length <= 600 && JSON.stringify(item).length <= PANEL_MAX ? item as SideEntry : undefined;
+  if (typeof item.panel === 'string') return item.panel !== 'new' && JSON.stringify(item).length <= PANEL_MAX ? item as SideEntry : undefined;
   const url = typeof item.url === 'string' ? savedUrl(item.url) : undefined;
   if (!ID.test(item.id) || !url) return undefined;
   return { id: item.id, url, ...(typeof item.by === 'string' && item.by.length <= 120 ? { by: item.by } : {}) };
@@ -57,15 +60,16 @@ export function readSpaces(text: string | undefined): SideSpaces | undefined {
   const seen = new Set<string>();
   const out: SideSpaces = {};
   for (const [key, space] of Object.entries(raw)) {
-    if (!isSpace(key) || !isObject(space) || !Array.isArray(space.tabs)) continue;
+    if (!isSpace(key)) continue;
+    if (!isObject(space) || !Array.isArray(space.tabs)) return undefined; // an unreadable space is no empty one: the whole file is unreadable (never a deletion)
     const tabs: SideEntry[] = [];
     for (const item of space.tabs) {
       const entry = readEntry(item);
       if (!entry || tabs.some((tab) => tab.id === entry.id) || (isWeb(entry) && seen.has(entry.id))) continue;
-      if (isWeb(entry)) { if (tabs.filter(isWeb).length >= MAX_TABS) break; seen.add(entry.id); }
+      if (isWeb(entry)) { if (tabs.filter(isWeb).length >= MAX_TABS) continue; seen.add(entry.id); } // only the excess websites go: later panels stay
       tabs.push(entry);
     }
-    if (tabs.length) out[key] = { ...(typeof space.shown === 'string' ? { shown: space.shown } : {}), tabs };
+    if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
   }
   return out;
 }
@@ -111,8 +115,11 @@ export class PersonalTabs {
   private readonly restored = new Map<string, string>();
   /** The last address saved per tab: kept while a tab shows no web address yet (a page still starting to load). */
   private readonly known = new Map<string, string>();
+  /** The address an outside edit asked a live tab to load: saved in place of the page's old one until the page landed (landed()). */
+  private readonly asked = new Map<string, string>();
   /** Ids closed here, oldest first (web-<uuid> and remote:<pc>:web-<uuid> are never reused): no file or layout brings one back. */
   private readonly gone = new Set<string>();
+  private left = new Map<string, string>(); // the tabs the last reload took away: id → the space they left
   private lastSaved = '';
   /** The file's text as last read or written here: anything else on disk is an outside edit. */
   private seen: string | undefined;
@@ -122,21 +129,16 @@ export class PersonalTabs {
   constructor(options: { file?: string; oldFile?: string; files?: TabFiles } = {}) {
     this.file = options.file;
     this.files = options.files ?? NODE_FILES;
-    let text = this.file ? this.files.read(this.file) : undefined;
+    const text = this.file ?this.files.read(this.file) : undefined;
     this.seen = text;
-    const moving = !text && options.oldFile ? this.files.read(options.oldFile) : undefined;
-    if (moving) text = moving;
-    this.spaces = readSpaces(text) ?? {};
+    const moving = !text && options.oldFile ? readSpaces(this.files.read(options.oldFile)) : undefined; // an old list that does not read stays where it is
+    this.spaces = moving ?? readSpaces(text) ?? {};
     for (const tab of this.webs()) { this.restored.set(tab.id, tab.url!); this.known.set(tab.id, tab.url!); }
     this.lastSaved = this.serialize(this.spaces);
-    if (moving && this.file) {
-      try { this.files.write(this.file, this.lastSaved); this.seen = this.lastSaved; this.files.remove?.(options.oldFile!); } catch { /* read-only: the old file is read again next time */ }
-    }
+    if (moving && this.file) try { this.files.write(this.file, this.lastSaved); this.seen = this.lastSaved; this.files.remove?.(options.oldFile!); } catch { /* read-only: the old file is read again next time */ }
   }
 
-  private webs(): SideEntry[] {
-    return Object.values(this.spaces).flatMap((space) => space.tabs.filter(isWeb));
-  }
+  private webs(): SideEntry[] { return Object.values(this.spaces).flatMap((space) => space.tabs.filter(isWeb)); }
 
   /** The address of a tab that was saved but is not loaded yet. */
   restoredUrl(id: string): string | undefined {
@@ -148,10 +150,10 @@ export class PersonalTabs {
     return this.webs().map((tab) => tab.id);
   }
 
-  /** The space a website tab lives in. */
+  /** The space a website tab lives in; one the file took away answers with the space it left until closed() (its close is filed there). */
   spaceOf(id: string): string {
     for (const [key, space] of Object.entries(this.spaces)) if (space.tabs.some((tab) => tab.id === id && isWeb(tab))) return key;
-    return GLOBAL_SPACE;
+    return this.left.get(id) ?? GLOBAL_SPACE;
   }
 
   /** The agent that opened a website tab. */
@@ -180,9 +182,8 @@ export class PersonalTabs {
   /** A tab was closed (live or not; this PC's website or another PC's): it leaves every space and never comes back. */
   closed(id: string): void {
     this.restored.delete(id);
-    this.known.delete(id);
-    this.gone.delete(id);
-    this.gone.add(id);
+    this.known.delete(id); this.asked.delete(id); this.left.delete(id);
+    this.gone.delete(id); this.gone.add(id);
     if (this.gone.size > GONE_MAX) this.gone.delete(this.gone.values().next().value!);
     withoutPages(this.spaces, (tab) => tab === id);
   }
@@ -214,12 +215,14 @@ export class PersonalTabs {
         const panel = typeof item?.panel === 'string' ? readEntry(item) : undefined;
         if (panel && !tabs.some((tab) => tab.id === panel.id)) tabs.push(panel);
       }
-      out[key] = { ...(typeof space.shown === 'string' ? { shown: space.shown } : {}), tabs };
+      out[key] = { shown: space.shown, tabs };
     }
     for (const [id, { key, tab }] of pages) if (!placed.has(id)) (out[key] ??= { tabs: [] }).tabs.push(tab);
-    for (const [key, space] of Object.entries(out)) if (!space.tabs.length) delete out[key];
+    for (const [key, space] of Object.entries(out)) if (!space.tabs.length) delete out[key]; else out[key] = { ...shownIn(space), tabs: space.tabs };
     this.spaces = out;
   }
+
+  landed(id: string): void { this.asked.delete(id); } // the page committed, failed or stopped: what it shows is saved again
 
   /** The browser's live tabs (id → address) changed: saves the spaces when they differ from the file. */
   save(live: ReadonlyMap<string, string>): void {
@@ -255,16 +258,21 @@ export class PersonalTabs {
     const next = readSpaces(text);
     if (!next) return undefined;
     const before = new Set(this.ids());
+    const shared = new Map(Object.values(readSpaces(this.lastSaved) ?? {}).flatMap((space) => space.tabs.filter(isWeb).map((tab) => [tab.id, tab.url] as const))); // the last version both sides saw
+    const mine = Object.entries(this.spaces).flatMap(([key, space]) => space.tabs.filter((tab) => isWeb(tab) && !shared.has(tab.id)).map((tab) => ({ key, tab }))); // opened here since: the writer never saw them
     const navigate: TabsReload['navigate'] = [];
+    const was = new Map([...before].map((id) => [id, this.spaceOf(id)] as const)); // where each tab is now, before the file's layout replaces the spaces
     this.spaces = withoutPages(next, (id) => this.gone.has(id)); // a stale copy still listing a tab closed here: it stays closed (the next save writes the file without it)
     for (const tab of this.webs()) {
       const url = tab.url!;
-      if (!before.has(tab.id) || this.restored.has(tab.id)) this.restored.set(tab.id, url);
-      else if (this.known.get(tab.id) !== url) navigate.push({ id: tab.id, url });
-      this.known.set(tab.id, url);
+      const asleep = before.has(tab.id) && this.restored.has(tab.id);
+      if (!before.has(tab.id) || (asleep && url !== shared.get(tab.id))) { this.restored.set(tab.id, url); this.known.set(tab.id, url); } // a sleeping tab whose entry did not change keeps its whole address
+      else if (!asleep && url !== shared.get(tab.id) && this.known.get(tab.id) !== url) { navigate.push({ id: tab.id, url }); this.asked.set(tab.id, url); this.known.set(tab.id, url); } // an address the writer changed; one only moved here stays (the next save writes it)
       before.delete(tab.id);
     }
+    for (const { key, tab } of mine) if (before.delete(tab.id)) ((this.spaces[key] ??= { tabs: [] }).tabs).push(tab);
     const closed = [...before];
+    this.left = new Map(closed.map((id) => [id, was.get(id)!] as const));
     for (const id of closed) { this.restored.delete(id); this.known.delete(id); }
     this.lastSaved = text;
     this.seen = text;
@@ -277,10 +285,10 @@ export class PersonalTabs {
       const tabs: SideEntry[] = [];
       for (const tab of space.tabs) {
         if (!isWeb(tab)) { tabs.push(tab); continue; }
-        const url = savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
+        const url = this.asked.get(tab.id) ?? savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
         if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by } : {}) });
       }
-      if (tabs.length) out[key] = { ...(space.shown ? { shown: space.shown } : {}), tabs };
+      if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
     }
     return out;
   }

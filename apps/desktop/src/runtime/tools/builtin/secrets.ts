@@ -42,6 +42,7 @@ import { importSecrets, reviewBrief, reviewCount, storedCount } from '../../secr
 import { GENERIC_EXPORT, MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
 import { exportSecrets, exportTarget } from '../../secrets/export.ts';
 import { catalogUnits } from '../../secrets/units.ts';
+import { personName } from '../../security/policy.ts';
 
 /** Entries a listing shows at most; its count says how many fit (F19: the 128 entries of a live catalog were cut to ~6). */
 export const LIST_MAX = 20;
@@ -335,10 +336,6 @@ const exportFile = defineTool<{ path?: string; ids?: string[]; route?: string }>
 function secureMode(ctx: ToolContext): boolean {
   if (ctx.agent.id === HUMAN_ID || ctx.agent.id === SYSTEM_ID || !ctx.services.security) return false;
   try { return ctx.services.security.current().mode !== 'trust'; } catch { return true; }
-}
-
-function personName(ctx: ToolContext): string {
-  try { return ctx.services.settings.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; }
 }
 
 const removeEntries = defineTool<{ ids?: string[]; route?: string; all?: boolean }>({

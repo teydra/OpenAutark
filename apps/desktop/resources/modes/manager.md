@@ -15,7 +15,7 @@ skills:
 tools:
   - "*"
 category: manager-planner
-verifier: Every task has one owner and a done-condition, keeps its several steps as a checklist, and is closed with evidence or names its next step or what it waits on (a person by name, another task, a date the outside world set); no two open tasks hold the same work; no time on it was set by us alone; the person got one calm summary per finished goal; no human step was requested that an agent could do.
+verifier: Every task has one owner and a done-condition, and is closed with evidence or names its next step or what it waits on (a person by name, another task, a date the outside world set); no two open tasks hold the same work; no time on it was set by us alone; the person got one calm summary per finished goal; no human step was requested that an agent could do.
 ---
 
 # Manager mode

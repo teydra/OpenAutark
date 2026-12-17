@@ -30,6 +30,7 @@ import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceOf, pullBytes
 import { hashOf } from '../feed.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { keyedQueue } from '../../../../shared/serial.ts';
 
 const BROWSER = ROOTS.browser;
 const NS = 'sync.browser';
@@ -73,17 +74,10 @@ export function browserKind(s: RuntimeServices): Kind {
   /** The agents' profiles open here. */
   const open = new Map<string, Session>();
   /** One job after the other per agent (reads, put-ins, states that come). */
-  const lines = new Map<string, Promise<unknown>>();
+  const line = keyedQueue();
   let announce: Changed | undefined;
   let served: { key: string; bytes: Buffer; at: number } | undefined;
 
-  const line = <T>(agentId: string, job: () => Promise<T>): Promise<T> => {
-    const next = (lines.get(agentId) ?? Promise.resolve()).then(job);
-    const tail = next.catch(() => undefined);
-    lines.set(agentId, tail);
-    void tail.then(() => { if (lines.get(agentId) === tail) lines.delete(agentId); });
-    return next;
-  };
   const file = (agentId: string, incoming = false): string => {
     if (!BROWSER.carries(agentId)) throw new WorkforceError('bad_request', 'Invalid agent id for a browser state.');
     return path.join(s.paths.data, 'share', `browser-${agentId}${incoming ? '.in' : ''}.bin`);

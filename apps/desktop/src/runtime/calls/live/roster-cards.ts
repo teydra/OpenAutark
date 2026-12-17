@@ -7,6 +7,7 @@
 import { quiet } from '../call-row.ts';
 import type { CallLiveState, RosterCard } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { oneLine as flat } from '../../../shared/text/step-label.ts';
 
 /** Characters of one card's text at most (≈ 60 tokens). */
 export const CARD_CHARS = 240;
@@ -15,10 +16,6 @@ const NOW_CHARS = 60;
 const QUEST_CHARS = 40;
 const QUESTS = 3;
 
-const flat = (text: string, max: number) => {
-  const one = text.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
-};
 
 /** The card of one agent: its role, what it does in this call's state, its newest open quests. */
 export function rosterCard(services: Pick<RuntimeServices, 'org' | 'tasks'>, state: Pick<CallLiveState, 'agents'> | undefined, agentId: string): RosterCard {

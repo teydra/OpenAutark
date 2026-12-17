@@ -13,6 +13,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deadlineAnswer, specFor, type UiBlock } from '../../shared/blocks/catalog.ts';
 import { validateBlock } from '../../shared/blocks/validate.ts';
+import { parseDuration } from '../../shared/blocks/coerce.ts';
 import { repeatWord } from '../../shared/model/repeat.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { isAskBlock } from './widgets.ts';
@@ -43,7 +44,8 @@ export function prepareWidget(widget: UiBlock, from: number, by: string, zone: s
     return at === undefined ? { widget: rest as UiBlock } : { widget: { ...block, deadline: new Date(at).toISOString() }, at, deadline: true };
   }
   if (block.type !== 'timer') return { widget: block };
-  const at = parseWhen(block.at, from, zone) ?? parseWhen(block.duration, from, zone);
+  const ms = parseDuration(String(block.duration ?? '')); // the grammar validation accepts ("90s", "1h30m")
+  const at = parseWhen(block.at, from, zone) ?? (ms === undefined ? undefined : from + ms);
   if (at === undefined) return { widget: block };
   const repeat = repeatWord(block.repeat);
   return { widget: { ...block, at: new Date(at).toISOString(), ...(repeat ? { repeat } : {}) }, at, ...(repeat ? { repeat } : {}) };

@@ -10,13 +10,13 @@ import path from 'node:path';
 import type { Clock, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
-import { foldText } from '../../shared/text/normalize.ts';
+import { matchAt } from '../../shared/text/normalize.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
-import { itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { holdsAt, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
 export const MAX_LIMIT = 20;
@@ -31,16 +31,13 @@ const TEAMMATE = 0.8;
 const OPENED_BONUS = 0.05;
 const OPENED_SPAN = 7 * 24 * 3600_000;
 
-interface Note { mtime: number; text: WordText; line: string; updated: number; validTo?: number }
-interface Doc extends WordDoc { line?: string; kind: SearchHit['kind'] }
+interface Note { mtime: number; text: WordText; description?: string; updated: number; validFrom?: number; validTo?: number }
+interface Doc extends WordDoc { kind: SearchHit['kind'] }
 
-/** A short excerpt of `body` around the first query word it holds. */
-export function lineOf(body: string, query: string): string {
-  const flat = body.replace(/\s+/g, ' ').trim();
-  const folded = foldText(flat);
-  const at = queryTerms(query).map((word) => folded.indexOf(word)).filter((index) => index >= 0).sort((a, b) => a - b)[0] ?? 0;
-  const from = Math.max(0, at - 60);
-  return excerpt(`${from ? '…' : ''}${flat.slice(from)}`, LINE_CHARS);
+/** A knowledge hit's line: the description, or the body when only it holds a query word. */
+function lineFor(query: string, description: string | undefined, body: string): string {
+  const found = [description ?? '', body].find((text) => matchAt(text, query) >= 0);
+  return excerpt(found ?? (description || body), LINE_CHARS, query);
 }
 
 /** The text of a turn's final answer. */
@@ -90,10 +87,10 @@ export class Searcher {
     for (const { rel, mtime } of files) {
       if (this.notes.get(rel)?.mtime === mtime) continue;
       const entry = await this.tree.readAsync(rel);
-      if (!entry) continue;
+      if (!entry) { this.notes.delete(rel); continue; } // unreadable now: its old words go, and the next search reads it again
       const item = itemOfEntry(entry);
       this.notes.set(rel, {
-        mtime, updated: item.recordedAt, validTo: item.validTo, line: item.description ?? item.body,
+        mtime, updated: item.recordedAt, validFrom: item.validFrom, validTo: item.validTo, description: item.description,
         text: { title: item.title, description: `${item.description ?? ''} ${item.tags.join(' ')}`, body: item.body },
       });
     }
@@ -104,7 +101,7 @@ export class Searcher {
     const now = this.clock.now();
     const mates = teammates(this.db, by.agentId);
     const reach = reaches(this.db, by.agentId, mates);
-    const docs: Doc[] = [...this.notes].map(([rel, note]) => ({ id: `note:${rel}`, kind: 'note', version: String(note.mtime), text: () => note.text, line: note.line }));
+    const docs: Doc[] = [...this.notes].map(([rel, note]) => ({ id: `note:${rel}`, kind: 'note', version: String(note.mtime), text: () => note.text }));
     const mine = new Map<string, { id: string }>(); // doc id → the id a hit gets, for what this agent reaches beside notes
     this.addSkills(by.agentId, docs, mine);
     this.addHome(by.agentId, docs, mine);
@@ -115,25 +112,26 @@ export class Searcher {
       if (!id.startsWith('note:')) return false;
       const rel = id.slice(5);
       const note = this.notes.get(rel)!;
-      return reach(rel) && !(note.validTo !== undefined && note.validTo <= now);
+      return reach(rel) && holdsAt(note, now);
     };
     let opened = new Map<string, number>();
     try { opened = this.openedLately(by.agentId, now); } catch { /* no runs to read: plain word ranking */ }
-    const lately = (hit: SearchHit): SearchHit => {
-      const at = opened.get(hit.id);
-      return at ? { ...hit, score: hit.score + OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) } : hit;
+    const hitId = (id: string) => (id.startsWith('note:') ? `note:${memoryId(id.slice(5))}` : mine.get(id)!.id);
+    const mateOf = (id: string) => { const [top, owner] = id.split('/'); return top === 'note:agents' ? mates.get(owner) : undefined; };
+    const weigh = (id: string, score: number) => {
+      const at = opened.get(hitId(id));
+      return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0);
     };
-    return this.knowledge.search(query, limit, keep).map(({ id, score }) => {
+    return this.knowledge.search(query, limit, keep, weigh).map(({ id, score }) => {
       const doc = byId.get(id)!;
       const text = doc.text();
-      if (doc.kind !== 'note') return lately({ id: mine.get(id)!.id, kind: doc.kind, title: text.title, line: excerpt(text.description || text.body, LINE_CHARS), score });
+      if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score };
       const rel = id.slice(5);
-      const [top, owner] = rel.split('/');
-      const mate = top === 'agents' ? mates.get(owner) : undefined;
-      return lately({
-        id: `note:${memoryId(rel)}`, kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
-        line: excerpt(doc.line!.replace(/\s+/g, ' '), LINE_CHARS), when: this.notes.get(rel)!.updated, score: mate ? score * TEAMMATE : score,
-      });
+      const mate = mateOf(id);
+      return {
+        id: hitId(id), kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
+        line: lineFor(query, this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
+      };
     });
   }
 
@@ -159,7 +157,7 @@ export class Searcher {
     for (const info of skills.every?.() ?? skills.list(agentId)) {
       const id = `skill:${info.path}`;
       docs.push({
-        id, kind: 'skill', version: String(info.updatedAt),
+        id, kind: 'skill', version: info.rev ?? String(info.updatedAt),
         text: () => {
           let body = '';
           try { body = readFileSync(path.join(info.path, 'SKILL.md'), 'utf8'); } catch { /* its name and description still count */ }
@@ -196,7 +194,7 @@ export class Searcher {
   private chatHits(query: string, limit: number, by: SearchBy): SearchHit[] {
     return new MessageRepo(this.db).search(query, { memberId: by.agentId, limit }, true).map((message, index) => ({
       id: `chat:${message.conversationId}:${message.seq}`, kind: 'chat' as const, title: `chat line #${message.seq}`,
-      line: lineOf(message.body, query), when: message.createdAt, score: 1 - index / (limit + 1),
+      line: excerpt(message.body, LINE_CHARS, query), when: message.createdAt, score: 1 - index / (limit + 1),
     }));
   }
 
@@ -218,7 +216,7 @@ export class Searcher {
       const part = run.split_id ? partOf(this.db, run.split_id) : undefined;
       return {
         id: `turn:${id}`, kind: 'turn' as const, title: `${part ?? 'my earlier answer'}${run.model ? ` · ${run.model}` : ''}`,
-        line: lineOf(answerOf(this.db, id), query), when: run.ended_at, score,
+        line: excerpt(answerOf(this.db, id), LINE_CHARS, query), when: run.ended_at, score,
       };
     });
   }

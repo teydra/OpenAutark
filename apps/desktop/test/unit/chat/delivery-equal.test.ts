@@ -180,3 +180,18 @@ test('reply modes: in a group of two agents a colleague\'s un-addressed line doe
   t.post('ag_tom', '@Mara please look', { mentions: ['ag_mara'] });
   assert.deepEqual(t.woken(), ['ag_mara'], 'her @mention still wakes her');
 });
+
+test('a quiet line that @mentions a colleague tells that colleague – and nobody else', () => {
+  const t = team({}, ['ag_tom', 'ag_mara'], [LISA, BEN]);
+  t.clear();
+  t.post(HUMAN_ID, '@Lisa Berg review later', { silent: true, mentions: [LISA] });
+  assert.deepEqual(t.notices().map((note) => [note.personId, note.kind]), [[LISA, 'important']], 'Lisa, not Ben');
+  t.post(BEN, '@Lisa Berg numbers are in the folder', { silent: true, mentions: [LISA] });
+  assert.deepEqual(t.notices().slice(1).map((note) => [note.personId, note.kind]), [[LISA, 'important']], "a colleague's quiet @mention too");
+  assert.deepEqual(t.woken(), [], 'no agent is woken');
+  assert.deepEqual(t.urgent, []);
+  assert.equal(t.notified.length, 0, 'the owner was not named');
+  t.chats.update(t.chat.id, { settings: { notifications: 'off' } }, HUMAN_ID);
+  t.post(HUMAN_ID, '@Lisa Berg and this', { silent: true, mentions: [LISA] });
+  assert.equal(t.notices().length, 2, 'the chat level still holds');
+});

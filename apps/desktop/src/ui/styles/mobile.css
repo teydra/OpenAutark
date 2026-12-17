@@ -125,10 +125,10 @@
 .mobile-main > .settings-nav { padding: 0 0 calc(16px + env(safe-area-inset-bottom)); } /* the reserved notice line above is its top air */
 .mobile-main .settings-nav-item { min-height: 48px; }
 /* a flat row first: its own air above the label is the inset */
-.mobile-main > .chat-list, .mobile-main > .sidebar-section { padding-top: 0; }
+.mobile-main > .chat-list { padding-top: 0; }
 .mobile-main .chat-row { min-height: calc(var(--row-h) + 6px); padding-inline: 16px; }
 .mobile-main .search-hits > .search-hit { padding-right: 16px; } /* a message hit's time ends where a chat row's does */
-.mobile-main .section-toggle, .mobile-main .team-more { min-height: 44px; } /* Entwurf 2: "Older", "n in X's team" are thumb targets */
+.mobile-main .section-toggle { min-height: 44px; } /* Entwurf 2: "Older" is a thumb target */
 .mobile-main .people-hit { padding-right: 16px; }
 .mobile-main .people-hit-open { padding-left: 16px; }
 .mobile-main .people-hit-message { min-height: 40px; }

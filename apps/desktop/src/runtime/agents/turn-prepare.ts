@@ -5,7 +5,7 @@
 // before the delta, and one note for cut-off work (interruption-context.ts).
 // The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn, as the first
 // block of the input – all of it on a fresh session or a stateless engine, only what changed since my last finished turn on a
-// resumed one (volatile-delta.ts). Both are appended to the agent's context.md as they go out (context/context-file.ts).
+// resumed one (volatile-delta.ts).
 // Whose turn (tasks/owners.ts): a follow-up (retry/review) for a task another agent owns now plans
 // no turn (its owner's manager's review does). Only a wake the human caused
 // (answer, approval, or a manual run – messages.retry wakes 'manual' with the stopped run's task)
@@ -33,11 +33,9 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { DeltaInput, DeltaResult } from '../context/delta.ts';
+import { DELTA_LIMIT, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
-import { appendContext } from '../context/context-file.ts';
-import { contextText } from '../engines/shared.ts';
 import { isRestartNote } from './restart-note.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute } from './next-route.ts';
@@ -70,16 +68,18 @@ const SET_ASIDE: ReadonlySet<string> = new Set(['waiting', 'done', 'dropped']);
 /** Unknown mode keys already logged (once per key while the runtime runs). */
 const unknownModes = new Set<string>();
 
-/** The turn's mode: the first key the mode library answers (the agent's own; a split part's first) – an unknown
- *  (deleted, never defined) key is answered with general and logged once. Experience notes use it too (experience.ts). */
+/** The turn's mode: the first of `keys` the mode library has (the agent's own; a split part's first), else general. The
+ *  library answers an unknown (deleted, never defined) key with general, so only its own key counts; a miss is logged
+ *  once. Experience notes use it too (experience.ts). */
 export function resolveMode(services: RuntimeServices, keys: Array<string | undefined>): ModeInfo {
   for (const key of keys) {
     if (!key) continue;
-    try { return services.modes.get(key); } catch {
-      if (!unknownModes.has(key)) {
-        unknownModes.add(key);
-        services.log?.warn('unknown mode key – the turn runs in general', { mode: key });
-      }
+    let mode: ModeInfo | undefined;
+    try { mode = services.modes.get(key); } catch { /* unknown */ }
+    if (mode?.key === key) return mode;
+    if (!unknownModes.has(key)) {
+      unknownModes.add(key);
+      services.log?.warn('unknown mode key – skipped', { mode: key });
     }
   }
   return services.modes.get('general');
@@ -116,7 +116,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const room = conversationId ? services.chats.members(conversationId) : [];
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
   const memberCursor = member?.readSeq ?? 0;
-  const unseen = conversationId ? services.chats.messages(conversationId, { afterSeq: memberCursor, limit: 40 }) : [];
+  const unseen = conversationId ? services.chats.messages(conversationId, { limit: DELTA_LIMIT }).filter((message) => message.seq > memberCursor) : []; // delta()'s window: the newest lines
   const lastInput = unseen.filter(message => message.authorKind === 'human' && message.kind !== 'status').at(-1);
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
   // read as said in a call that has ended (context/speech-notes.ts) and the turn posts only what it addresses.
@@ -209,11 +209,6 @@ function previousAttempt(services: RuntimeServices, plan: TurnPlan, request: Tur
   }
 }
 
-/** One input item as context.md shows it: text as it is, an image by its path. */
-function inputLine(item: RoutedTurn['input'][number]): string {
-  return item.type === 'text' ? item.text : `[image: ${item.path}]`;
-}
-
 /** Resolves engine/account/model for a route, then prompt, tool offer, session and turn input. */
 export async function buildTurn(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, route: RouteDecision, repairNotes: string[]): Promise<RoutedTurn> {
   const engine = services.engines.get(route.engine);
@@ -262,21 +257,14 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
   const record = prefix ?? (session ? undefined : freshStart(services, {
     agentId: plan.agent.id, thread: plan.thread, focus: plan.focus,
-    ...(fold?.handover ? {} : { answers: answersRecap(services, recapScope(plan), request.runId, timezone) }),
+    ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
+    // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
+    answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   }));
   if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   const volatile = shown ? shown.text : prompt.volatile;
-  // CEO 15.12.2026: what goes out this turn, appended to context.md – the main lane only, like last-run.md beside it.
-  const dataDir = plan.split ? undefined : services.paths?.data;
-  if (dataDir) {
-    const debug = (message: string, data: Record<string, unknown>) => services.log?.debug(message, data);
-    appendContext(dataDir, plan.agent.id, { kind: 'system prompt', at: now, zone: timezone, text: services.secrets.redact(prompt.stable) }, debug);
-    appendContext(dataDir, plan.agent.id, { kind: 'input', at: now, zone: timezone, facts: [route.modelId, request.reason, plan.conversationId],
-      text: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, debug);
-  }
-
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),

@@ -58,7 +58,7 @@ export function TaskStart(props: { roomId: string; lines: readonly Message[] }) 
           <time class="tabular" dateTime={new Date(start.at).toISOString()} title={`Started ${fullDate(start.at)}`}>{time(start.at)}</time>
         </div>
       </article>}
-      {start.tool && <div class="task-start-tool"><TodoWidget task={task} now={todoClock.value} /></div>}
+      {start.tool && <div class="task-start-tool"><TodoWidget task={task} now={todoClock.value} lineAway={!!task.messageId} /></div>}
     </>
   );
 }

@@ -35,7 +35,7 @@ import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
 import { isPersonMention } from './mentions.ts';
-import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, topAgents } from './group-wake.ts';
+import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, reminderHolder, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
 import { runWorked } from './worked.ts';
 
@@ -81,7 +81,6 @@ export class DeliveryRouter {
 
   route(message: Message, members: Member[], important: boolean, external: string[], evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
-    if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
     const agentLike = message.authorKind === 'agent' || isExternalAgent(message.authorId); // C8
     const mentioned = message.mentions.filter(id => agents.includes(id));
@@ -134,25 +133,38 @@ export class DeliveryRouter {
     const tops = topAgents(this.s.org, memberAgents.filter(id => id !== message.authorId));
     const woken = tops.length ? tops.filter(id => pickable.includes(id)) : pickable.length ? [this.fallback(conversationId, pickable)] : [];
     this.wakeAll(message, woken, { note: GROUP_NOTE, own: false, evidence });
-    if (message.authorKind === 'human') this.nudgeLater(message, memberAgents.filter(id => id !== message.authorId));
+    if (message.authorKind === 'human') this.nudgeLater(message, members);
   }
 
   /**
    * 06.12.2026 (owner: "dass sie Selbstinitiative greifen, wenn niemand es tut"): a person's line that names no one gets
-   * one nudge to the chat's lead (else its first agent) after NUDGE_MS – withdrawn by the first agent line in that chat
+   * one nudge after NUDGE_MS to the agent reminderHolder names – withdrawn by the first agent line in that chat
    * (withdrawNudge). One per chat: a second line meanwhile merges into the same wake (its earlier due time stays).
    */
-  private nudgeLater(message: Message, agents: string[]): void {
-    if (!agents.length) return;
-    const lead = this.fallback(message.conversationId, agents);
+  private nudgeLater(message: Message, members: Member[], from = this.s.clock.now()): void {
+    const holder = reminderHolder(this.s, message.conversationId, members);
+    if (!holder) return;
     this.s.wakes.wake({
-      agentId: lead, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
-      dueAt: this.s.clock.now() + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
+      agentId: holder, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
+      dueAt: from + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
     });
   }
 
+  /** A line was removed (round 48 H): a waiting nudge is rebuilt from the lines it names that still stand – none, none is sent. */
+  retract(conversationId: string): void {
+    const members = this.s.chats.members(conversationId);
+    for (const { kind, memberId: agentId } of members) {
+      if (kind !== 'agent') continue;
+      const notes = this.s.wakes.list(agentId).filter(w => w.conversationId === conversationId && !w.claimedAt).map(w => w.note).join('\n\n');
+      if (!this.s.wakes.cancelKey?.(agentId, nudgeKey(conversationId))) continue;
+      for (const line of this.s.chats.messages(conversationId, { limit: 500 })) {
+        if (line.kind === 'text' && notes.includes(nudgeNote(line.seq))) this.nudgeLater(line, members, line.createdAt);
+      }
+    }
+  }
+
   /** Any agent's line in the chat answers the waiting nudge: it is withdrawn for every agent member (the lead may have changed). */
-  private withdrawNudge(message: Message, members: Member[]): void {
+  withdrawNudge(message: Message, members: Member[]): void {
     const cancel = this.s.wakes.cancelKey?.bind(this.s.wakes);
     if (!cancel) return;
     for (const member of members) {

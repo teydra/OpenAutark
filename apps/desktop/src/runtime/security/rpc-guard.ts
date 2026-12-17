@@ -26,18 +26,13 @@ import { SECURITY_LABELS, type ApprovalAnswer } from '../../shared/model/securit
 import { securityOf } from '../../shared/model/system.ts';
 import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
-import { fingerprintOf } from './policy.ts';
+import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
 import { takenTurnLine } from '../tasks/taken.ts';
 
 /** The tasks/todos methods that only read a to-do (an approval to-do stays readable). */
 const TODO_READS: ReadonlySet<string> = new Set(['tasks.get', 'tasks.list', 'todos.list']);
-
-/** The company's mode; undefined when it can't be read (then the stricter rule holds). */
-function modeOf(security: { current?(): { mode: string } } | undefined): string | undefined {
-  try { return security?.current?.().mode; } catch { return undefined; }
-}
 
 /** True for the person's own sessions: an owner session marked `person` (never with an agent's id) and their phone. */
 export function isPersonScope(scope: ClientScope): boolean {
@@ -129,8 +124,4 @@ export function answerAs(scope: ClientScope | undefined, answer: ApprovalAnswer)
   if (notPerson(scope) || scope.kind === 'agent' || scope.kind === 'external') throw new WorkforceError('forbidden', 'A security request is answered by the person themselves.');
   if (answer !== 'setting' && answer !== 'place') return answer;
   return scope.kind === 'owner' || scope.kind === 'device' ? answer : 'once';
-}
-
-function personName(ctx: Pick<HandlerContext, 'services'>): string {
-  try { return ctx.services.settings.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; }
 }

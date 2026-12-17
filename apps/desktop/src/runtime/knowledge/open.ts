@@ -6,10 +6,12 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { externalMarker } from '../../shared/text/external.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
+import type { Row } from '../db/database.ts';
 import { SECRET_WHERE, catalogEntries, catalogLine } from '../secrets/metadata.ts';
-import { dayName, profileZone } from '../context/time.ts';
+import { dayName, fullDateTime, profileZone } from '../context/time.ts';
 import '../contracts/agent-core.ts';
-import { itemOfEntry, type MemoryTree } from './memory-tree.ts';
+import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
 import { RANGE_NOTE } from './tagger.ts';
 import { answerOf, partOf } from './search.ts';
 
@@ -22,15 +24,17 @@ export interface Opened { text: string; page: number; pages: number }
 
 const gone = (): never => { throw new WorkforceError('not_found', GONE); };
 
-/** Pages of at most `max` characters, cut at a line. */
+/** Pages of at most `max` characters that together are `text`: cut after a line's end, a long line inside it. */
 export function pagesOf(text: string, max = PAGE_CHARS): string[] {
   const pages: string[] = [];
-  let current = '';
-  for (const line of text.split('\n')) {
-    if (current && current.length + line.length + 1 > max) { pages.push(current); current = ''; }
-    current = current ? `${current}\n${line.slice(0, max)}` : line.slice(0, max);
+  let at = 0;
+  while (text.length - at > max) {
+    let end = text.lastIndexOf('\n', at + max - 1) + 1;
+    if (end <= at + max / 2) end = at + max - (text.codePointAt(at + max - 1)! > 0xffff ? 1 : 0); // never half a surrogate pair
+    pages.push(text.slice(at, end));
+    at = end;
   }
-  return [...pages, current];
+  return [...pages, text.slice(at)];
 }
 
 function paged(text: string, page = 1): Opened {
@@ -39,25 +43,36 @@ function paged(text: string, page = 1): Opened {
   return { text: pages[at - 1], page: at, pages: pages.length };
 }
 
-/** The chat lines `from`..`to` as "#12 Name: text"; the chat must be one the agent is in. */
+/** The chat lines `from`..`to` as "#12 Name: text" – every line the search indexes, with its files' names; the chat must be one the agent is in. */
 export function chatLines(services: RuntimeServices, agentId: string, conversationId: string, from: number, to: number): string {
   if (!services.db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NULL', [conversationId, agentId])) return gone();
-  return services.db.all<{ seq: number; body: string; name: string | null; author_kind: string }>(
-    `SELECT m.seq, m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
-     WHERE m.conversation_id = ? AND m.seq BETWEEN ? AND ? AND m.kind = 'text' ORDER BY m.seq`, [conversationId, from, to])
-    .map((row) => `#${row.seq} ${row.name ?? (row.author_kind === 'human' ? 'Person' : row.author_kind)}: ${row.body}`).join('\n');
+  return services.db.all<Row>(
+    `SELECT m.*, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
+     WHERE m.conversation_id = ? AND m.seq BETWEEN ? AND ? AND m.kind <> 'status' ORDER BY m.seq`, [conversationId, from, to])
+    .map((row) => {
+      const m = toMessage(row);
+      const files = m.attachments.length ? ` [files: ${m.attachments.map((file) => file.name).join(', ')}]` : '';
+      return `#${m.seq} ${row.name ?? (m.authorKind === 'human' ? 'Person' : m.authorKind)}: ${m.body}${files}`;
+    }).join('\n');
 }
 
-function noteText(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string): string {
+/** One page of a note. Search hides a note outside its validity; opened by its id it stays readable and every page says so. */
+function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string, page?: number): Opened {
   const rel = tree.fileRel(ref);
   const entry = tree.read(rel);
   if (!entry) return gone();
   const item = itemOfEntry(entry);
   const zone = profileZone(services);
-  const head = `${item.title} (note ${rel}; saved ${dayName(item.recordedAt, zone, services.clock.now())}${item.tags.length ? `; tags: ${item.tags.join(', ')}` : ''})`;
+  const now = services.clock.now();
+  const head = `${item.title} (note ${rel}; saved ${dayName(item.recordedAt, zone, now)}${item.tags.length ? `; tags: ${item.tags.join(', ')}` : ''})`;
   const range = RANGE_NOTE.exec(rel);
   const lines = range ? `\n\nThe chat lines then:\n${chatLines(services, agentId, range[1], Number(range[2]), Number(range[3]))}` : '';
-  return `${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`;
+  const opened = paged(`${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`, page);
+  if (holdsAt(item, now)) return opened;
+  const when = [['from', item.validFrom], ['until', item.validTo]] as const;
+  const interval = when.flatMap(([word, at]) => (at === undefined ? [] : [`${word} ${fullDateTime(at, zone)}`])).join(' ');
+  const state = item.validTo !== undefined && now >= item.validTo ? 'EXPIRED' : 'NOT YET VALID';
+  return { ...opened, text: `${state}, not current (valid ${interval})\n${opened.text}` };
 }
 
 /** Opens one hit of the search (or a skill by its bare name) for `agentId`. */
@@ -70,7 +85,11 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
   }
   if (prefix === 'chat') {
     const seq = Number(rest.at(-1));
-    return paged(chatLines(services, agentId, rest.slice(0, -1).join(':'), seq - AROUND, seq + AROUND) || gone(), page);
+    const lines = chatLines(services, agentId, rest.slice(0, -1).join(':'), seq - AROUND, seq + AROUND) || gone();
+    // Without a page: the one the found line starts on.
+    const start = `\n${lines}`.indexOf(`\n#${seq} `);
+    let end = 0;
+    return paged(lines, page ?? 1 + pagesOf(lines).findIndex((part) => (end += part.length) > start));
   }
   if (prefix === 'turn') {
     const run = services.db.get<{ agent_id: string; model: string | null; split_id: string | null; ended_at: number | null }>(
@@ -85,7 +104,7 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
     const file = home ? services.agentCore!.homes!.instructionsIn(home).find((item) => item.route === value) : undefined;
     return file ? paged(`${externalMarker({ kind: 'project', folder: 'my home project' })}\n\n${file.text}`, page) : gone();
   }
-  if (prefix === 'note' || /\.md$/i.test(id)) return paged(noteText(services, tree, agentId, prefix === 'note' ? value : id), page);
+  if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) return openNote(services, tree, agentId, prefix === 'note' ? value : id, page);
   const name = prefix === 'skill' ? value : id;
   const skill = services.skills.get(name, agentId) ?? gone();
   const opened = paged(skill.body, page);

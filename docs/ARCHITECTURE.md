@@ -996,18 +996,14 @@ rewords every scheduled message – an agent's too, still posted under its name 
   keeps up to three lines in its own main skill `briefing-notes` (which reaches everyone below it by skill route), from
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
-* **What was really sent** (B-066; CEO 15.12.2026: one appended file, no per-turn rewrite): `agents/<id>/context.md` holds each agent's
-  whole context as the app sent it, appended and never rewritten per turn (`context/context-file.ts`): the system prompt
-  when it is first seen and again only when it changed (its hash on the separator line), each turn's input with the live
-  context, the answer – each block under one `----- <kind> · <time> · …` line; past 4 MB whole blocks leave from the
-  front. agents.context offers it first, the engine's session file second. Beside it
-  `agents/<id>/last-run.md` what the agent did on its last turn (`context/last-run.ts`, written at the turn's end: the input –
-  start and end of a long one –, every step with each result under its call, the final text; redacted before any cut;
-  the newest steps stay when the file would pass 200,000 characters); both only for the main lane, not a split's parts;
-  earlier turns are in the activity log (Team › agent › Show work, `agents.log` / `runs.items`, the `agents.log` tool);
-  asked for its system prompt, an agent hands over `context.md` as a file (skill `system-prompt`). Engines add their own text around ours (Claude's prefix and tool
-  descriptions, Codex's skills and multi-agent notes and the person's `~/.codex/AGENTS.md`); our prose was about 15 %
-  (Claude) and 25 % (Codex) of a first request, measured 03.11., the rest mostly tool schemas.
+* **What was really sent** (B-066; CEO 15.12.2026): `context/context-file.ts` records each request as it is handed to the
+  engine: alone in `agents/<id>/last-request.md` (overwritten; agents.context shows it, then the engine's session file) and
+  appended, with the answer, to `context.md` (system prompt only when changed; past 4 MB whole blocks leave; the skill
+  `system-prompt` hands that file over). Beside them `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
+  its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
+  turns are in the activity log (`agents.log` / `runs.items`). In none of these, as engines add it themselves: their own
+  system text, tool schemas and notes, Codex's `~/.codex/AGENTS.md`; our prose was about 15 % (Claude) and 25 % (Codex) of a
+  first request, measured 03.11., the rest mostly tool schemas.
 * **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since
   B-092 it no longer knows the model tier – only a `local` route gets the `lite` rich-answer line –, and it is built as
   named sections: identity, system-md, environment, skills, more-tools, rich-answers, mode, human): identity and org placement, then the agent's SYSTEM.md as the main part (B-076: it carries the rules as

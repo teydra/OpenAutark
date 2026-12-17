@@ -1,5 +1,5 @@
 // An agent's raw context (rebuild order 12.12.: "what really goes to the model, in the format it is – one can simply
-// open it"): what the app sent and got back, appended turn by turn (context.md) and the engine's own session file (Claude Code's
+// open it"): the request the app last handed the engine (last-request.md) and the engine's own session file (Claude Code's
 // transcript, Codex's rollout – JSON lines, as the engine holds them), from the last compaction on. Read when asked,
 // nothing is written for it. An engine without a session file (API keys, ACP) has the first part only.
 // Owns: finding and cutting those two. Never: parses, summarizes or rewrites them (secrets become their handles).
@@ -14,7 +14,7 @@ import { SessionStore, type SessionBinding } from '../agents/sessions.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { findTranscript, nodeFiles } from '../engines/claude/files.ts';
 import { codexRollout } from '../engines/codex/rollout.ts';
-import { CONTEXT_FILE } from './context-file.ts';
+import { REQUEST_FILE } from './context-file.ts';
 
 /** How much of a file goes out: its end. */
 export const RAW_LIMIT = 2_000_000;
@@ -49,7 +49,6 @@ async function sessionFile(binding: SessionBinding, home: string | undefined): P
   if (binding.engine === 'codex') return codexRollout(home, binding.ref);
   if (binding.engine !== 'claude') return undefined;
   return findTranscript(nodeFiles, home ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), '.claude'), binding.ref);
-
 }
 
 export async function rawContext(services: Pick<RuntimeServices, 'db' | 'paths' | 'accounts' | 'secrets'>, agentId: string): Promise<ContextPart[]> {
@@ -60,11 +59,11 @@ export async function rawContext(services: Pick<RuntimeServices, 'db' | 'paths' 
     const text = services.secrets.redact(shorten ? shorten(read.text) : read.text);
     parts.push({ title, file, text, ...(read.cut ? { cut: true } : {}) });
   };
-  await add('Context file', path.join(agentFolder(services.paths.data, agentId), CONTEXT_FILE));
+  await add('Last request (what Autark handed to the engine, which adds its own system text and tool descriptions)', path.join(agentFolder(services.paths.data, agentId), REQUEST_FILE));
   const binding = new SessionStore(services.db).newest(agentId, MAIN_THREAD);
   if (binding) {
     const home = binding.accountId ? services.accounts.get(binding.accountId)?.home : undefined;
-    await add('Engine session', await sessionFile(binding, home), sinceCompaction);
+    await add('Engine session (the engine\'s own file of the earlier turns)', await sessionFile(binding, home), sinceCompaction);
   }
   return parts;
 }

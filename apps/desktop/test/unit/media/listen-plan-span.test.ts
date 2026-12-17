@@ -40,6 +40,14 @@ test('"more" names the next call only where it can be heard', () => {
   assert.match(moreAfter(recording, DECODE_END_MS), /call media\.listen again with start 1800/);
 });
 
+test('"more" offers the last second: it names every start the plan accepts, and none it refuses', () => {
+  for (const endMs of [1_798_000, 1_799_000, 1_799_500, DECODE_END_MS]) {
+    const start = Math.floor(endMs / 1000);
+    const offered = moreAfter(video, endMs).includes(`call media.listen again with start ${start} `);
+    assert.equal(offered, !('refused' in plan(video, start)), `heard up to ${endMs} ms`);
+  }
+});
+
 test('the end argument says so (lean)', () => {
   const end = (listen.inputSchema as { properties: { end: { description: string } } }).properties.end.description;
   assert.match(end, /within the first 30 minutes unless the file is a WAV/);

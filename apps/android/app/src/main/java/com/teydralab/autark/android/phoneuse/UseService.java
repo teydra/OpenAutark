@@ -246,13 +246,19 @@ public final class UseService extends AccessibilityService {
             try { heard.heard(event); } catch (RuntimeException unreadable) { Log.w("autark", "notification not kept: " + unreadable.getClass().getSimpleName()); }
             return;
         }
+        // a popup came or went somewhere: the resting button gets out of its way (window frames only, nothing kept or sent)
+        if (event != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            TodoButton button = todo;
+            if (button != null) button.popupsChanged();
+            return;
+        }
         java.util.concurrent.atomic.AtomicInteger clicks = recordClicks;
         if (clicks != null && event != null && event.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             CharSequence pkg = event.getPackageName();
             if (pkg == null || !getPackageName().contentEquals(pkg)) clicks.incrementAndGet();
             return;
         }
-        // nothing is read until a request asks: only phone.open's own wait notes which app's window came up
+        // nothing else is read until a request asks: only phone.open's own wait notes which app's window came up
         if (!watchingFront || event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = event.getPackageName();
         if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();

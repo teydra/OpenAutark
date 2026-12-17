@@ -82,16 +82,15 @@ export interface TaskChange {
 
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
 export interface TaskLedger {
-  plan?: string[]; // the checklist: one line a point, "✓ " before a done one (shared/model/task-plan.ts)
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
-  movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished to-do
+  movedAt?: number; // its last real move: a status change, a new fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
   askDetail?: string; // a permission ask: the exact step behind "Details" – its title is the plain sentence (shared/text/permission-words.ts)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
   askedFor?: string; // a permission ask: the agent's work task that waits for the answer – while this to-do is open, that task says "Waits for you: allow a step" (ui/tasks/asks.ts)
   ringedAt?: number; // handled up to this moment, synced with the row (tasks/due.ts): a person's ring and an agent's wake are due when the task's time is reached and lies after it
   repeat?: string; // the task repeats by this word (shared/model/repeat.ts): an agent's `at` moves on at each wake, a person's at Done
-  repeatFrom?: number; // a snoozed repeating to-do: the time its next round counts from
+  repeatFrom?: number; // the time a repeating task's next round counts from, when not its `at`: after "Later", and a monthly one's first day
   watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/watch)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
@@ -155,8 +154,8 @@ export interface TaskView extends Task {
   spent?: Spent;
 }
 
-/** Used so far in USD: `usd` every turn at its price (a plan turn at list price), `charged` the real money of it. */
-export interface Spent { usd: number; charged: number }
+/** Used so far in USD: `usd` every turn at its price (a plan turn at list price), `charged` the real money of it; `unpriced`: turns without a price are not in it. */
+export interface Spent { usd: number; charged: number; unpriced?: boolean }
 
 export interface TaskFilter {
   conversationId?: string;
@@ -183,7 +182,6 @@ export interface CreateTaskInput {
   kind?: TaskKind; // default 'todo'
   title: string;
   notes?: string;
-  plan?: string[];
   waitingOn?: Omit<TaskWait, 'since'>; // runtime only: create directly in a wait
   repeat?: string; // a repeat word (shared/model/repeat.ts); needs `at`
   watch?: TaskWatch; // runtime only: what wakes its agent at each change
@@ -209,11 +207,6 @@ export function isFinished(status: TaskStatus): boolean { return status === 'don
 /** Who gave the task: the one who last gave it its owner, else its maker ("given by"; the rule of TaskFilter.givenBy). */
 export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
   return task.assignedBy ?? task.createdBy;
-}
-
-/** Whether `who` asked for this task: made it or gave it. An agent passing it on changes its giver, not its asker. */
-export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: string): boolean {
-  return task.createdBy === who || giverOf(task) === who;
 }
 
 /** The repeats a chat's timer block offers (shared/model/repeat.ts reads every form). */

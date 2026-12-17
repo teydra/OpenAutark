@@ -18,16 +18,16 @@ export interface WatchOptions {
   fetch?: PageFetch;
   timers?: Timers;
   debounceMs?: number;
-  watchFolder?: (folder: string, onChange: () => void) => { close(): void };
+  watchFolder?: (folder: string, onChange: () => void, onError: () => void) => { close(): void };
 }
 
-const nodeWatch = (folder: string, onChange: () => void): { close(): void } => {
+const nodeWatch = (folder: string, onChange: () => void, onError: () => void): { close(): void } => {
   const watcher: FSWatcher = fsWatch(folder, { persistent: false }, () => onChange());
-  watcher.on('error', () => watcher.close());
+  watcher.on('error', () => { watcher.close(); onError(); });
   return watcher;
 };
 
-interface Held { folder: string; watcher?: { close(): void }; timer?: unknown }
+interface Held { key: string; folder: string; watcher?: { close(): void }; timer?: unknown }
 
 export class Watches {
   private readonly s: WatchDeps;
@@ -60,7 +60,7 @@ export class Watches {
     for (const id of [...this.folders.keys()]) this.drop(id);
   }
 
-  /** Each minute: the pages whose time has come; a folder whose watcher could not open is tried again. */
+  /** Each minute: the pages whose time has come; a folder whose watcher could not open or failed is opened again. */
   async tick(): Promise<void> {
     this.sync();
     await Promise.all([this.pages.check(), this.notices.check()]);
@@ -68,13 +68,13 @@ export class Watches {
 
   /** Holds a watcher for every folder watch that runs here, drops the rest; a new page watch is read soon. */
   sync(): void {
-    const wanted = new Map(watchesHere(this.s, 'folder').map((watch) => [watch.id, watch.on.folder]));
-    for (const [id, held] of this.folders) if (wanted.get(id) !== held.folder) this.drop(id);
-    for (const [id, folder] of wanted) {
-      const held = this.folders.get(id) ?? { folder };
+    const wanted = new Map(watchesHere(this.s, 'folder').map((watch) => [watch.id, watch]));
+    for (const [id, held] of this.folders) if (wanted.get(id)?.key !== held.key) this.drop(id); // ended, or set again: it takes its own first look
+    for (const [id, { key, on: { folder } }] of wanted) {
+      const held: Held = this.folders.get(id) ?? { key, folder };
       if (held.watcher) continue;
       this.folders.set(id, held);
-      try { held.watcher = (this.o.watchFolder ?? nodeWatch)(folder, () => this.soon(id)); } catch { continue; } // missing: next tick
+      try { held.watcher = (this.o.watchFolder ?? nodeWatch)(folder, () => this.soon(id), () => { held.watcher = undefined; }); } catch { continue; } // missing: next tick
       this.soon(id, 0); // first look: a baseline, or what came while the PC was off
     }
     if (!this.stopped && watchesHere(this.s, 'page').length) void this.pages.check().catch(() => undefined);

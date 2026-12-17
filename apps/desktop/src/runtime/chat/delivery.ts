@@ -42,6 +42,7 @@ export class DeliveryServiceImpl implements DeliveryService {
     this.brake = new ImportantBrake(options);
     this.dictation = new DictationWait(deps, options.dictationWaitMs);
     revokeOnChatRemoval(deps); // C8: whether or not an external agent is connected
+    deps.bus?.on('message.removed', ({ conversationId }) => this.router.retract(conversationId)); // a deleted question takes its nudge along
   }
 
   onMessage(message: Message, evidence?: WakeInitiatorEvidence, source?: 'queued' | 'replay'): void {
@@ -80,7 +81,8 @@ export class DeliveryServiceImpl implements DeliveryService {
       if (source !== 'replay' && quietPickupLine(message)) this.quietArrived(message);
       const members = this.s.chats.members(message.conversationId);
       const external = mentionedExternalAgents(message, members);
-      if (message.silent && !external.length && !message.mentions.some(id => id !== message.authorId && (id === HUMAN_ID || members.some(m => m.memberId === id && m.kind === 'agent')))) return;
+      if (message.kind === 'text' && message.authorKind === 'agent') this.router.withdrawNudge(message, members); // quiet lines too: one of us spoke here
+      if (message.silent && !external.length && !message.mentions.some(id => id !== message.authorId && (id === HUMAN_ID || members.some(m => m.memberId === id && m.kind !== 'external')))) return;
       const important = this.important(message);
       if (source !== 'replay') notify = () => { this.notifyHumans(message, members, important); announceMentions(this.s, message, external); };
       this.router.route(message, members, important, external, evidence);

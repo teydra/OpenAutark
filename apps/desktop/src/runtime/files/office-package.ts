@@ -66,5 +66,6 @@ export class Package {
 }
 
 export const folderOf = (name: string) => name.slice(0, Math.max(0, name.lastIndexOf('/')));
-export const cells = (row: readonly string[]) => `| ${row.join(' | ')} |`;
+/** One table row; a literal | is written \| , so a value is never rewritten or taken for a delimiter. */
+export const cells = (row: readonly string[]) => `| ${row.map((value) => value.replaceAll('|', '\\|')).join(' | ')} |`;
 

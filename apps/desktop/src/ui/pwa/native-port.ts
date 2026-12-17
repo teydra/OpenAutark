@@ -84,6 +84,26 @@ export function onNative(type: string, fn: (msg: Record<string, unknown>) => voi
   return () => { handlers.get(type)?.delete(fn); };
 }
 
+/** Sends `ask` and waits for the app's answer of `type`; `none` without a port or after `waitMs`. `take` gives undefined for a message that is not the answer. */
+export function askNative<T>(type: string, ask: { t: string } & Record<string, unknown>, waitMs: number, none: T, take: (msg: NativeMessage) => T | undefined): Promise<T> {
+  return new Promise((resolve) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let off: () => void = () => undefined;
+    const finish = (value: T) => {
+      if (done) return;
+      done = true;
+      if (timer !== undefined) clearTimeout(timer);
+      off();
+      resolve(value);
+    };
+    off = onNative(type, (msg) => { const value = take(msg); if (value !== undefined) finish(value); });
+    if (done) return;
+    timer = setTimeout(() => finish(none), waitMs);
+    if (!sendNative(ask)) finish(none);
+  });
+}
+
 /** How long a picture of the app's window may take before the report goes without one. */
 export const SHOT_WAIT_MS = 2000;
 /** The longest picture taken (a 1600 px JPEG is far smaller). */
@@ -94,24 +114,9 @@ const SHOT_MAX_CHARS = 8 * 1024 * 1024;
  * is not an image, or after `waitMs`. Several requests at once share the next answer.
  */
 export function requestNativeShot(waitMs: number = SHOT_WAIT_MS): Promise<string | null> {
-  return new Promise((resolve) => {
-    let done = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let off: () => void = () => undefined;
-    const finish = (value: string | null) => {
-      if (done) return;
-      done = true;
-      if (timer !== undefined) clearTimeout(timer);
-      off();
-      resolve(value);
-    };
-    off = onNative('shot', (msg) => {
-      const data = msg.data;
-      finish(typeof data === 'string' && data.length <= SHOT_MAX_CHARS && /^data:image\/(?:jpeg|png|webp);base64,/.test(data) ? data : null);
-    });
-    if (done) return;
-    timer = setTimeout(() => finish(null), waitMs);
-    if (!sendNative({ t: 'shot' })) finish(null);
+  return askNative('shot', { t: 'shot' }, waitMs, null, (msg) => {
+    const data = msg.data;
+    return typeof data === 'string' && data.length <= SHOT_MAX_CHARS && /^data:image\/(?:jpeg|png|webp);base64,/.test(data) ? data : null;
   });
 }
 

@@ -2,7 +2,7 @@
 // tasks.list with an id, context/quest-text.ts adds the quest as it stands): its id and state (open, waiting on whom
 // since when, paused, done, dropped), the person's time – work among agents has none (VERGESSEN.md finding 1) –, the chat
 // it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with
-// their place, what it used so far (16.12.2026), the plan with ✓, facts and the result. The goal chain for the checkpoint. Times in the live part's one
+// their place, what it used so far (16.12.2026), facts and the result. The goal chain for the checkpoint. Times in the live part's one
 // absolute form (time.ts dueText; a day without a time by its day – todoWhen).
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, counts turns, or prints a time on agent work.
@@ -12,7 +12,6 @@ import { watchWords } from '../../shared/text/watch-words.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
-import { planProgress, readPlan } from '../../shared/model/task-plan.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
@@ -61,16 +60,6 @@ export function taskAge(task: Task, zone: string, now: number): string {
   return isFinished(task.status) ? created : `${created} · Stuck since ${dueText(task.ledger.movedAt ?? task.createdAt, zone, now)}`;
 }
 
-export function checklistSummary(task: Task, nextLimit = 100): string | undefined {
-  const { done, total, next } = planProgress(task.ledger.plan);
-  if (total) return `☑ ${done}/${total}${next ? ` · Next: ${excerpt(next, nextLimit)}` : ''}`;
-}
-
-export const checklistSuffix = (task: Task): string => {
-  const summary = checklistSummary(task);
-  return summary ? ` · ${summary}` : '';
-};
-
 /** A command a done-when names: `in backticks`, a known runner's line ("npm test …") or "<x> exits 0". */
 const COMMAND = /`([^`\n]+)`|\b((?:npm|npx|pnpm|yarn|node|tsc|pytest|python|cargo|go|make|dotnet|gradle|mvn|deno|bun)\s(?:(?! exits?\b| pass| green| in )[^,;\n])+)|([\w:./-]+) exits? (?:with )?0\b/i;
 
@@ -108,8 +97,6 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);
-  const points = readPlan(task.ledger.plan);
-  if (points.length) lines.push(`Checklist: ${checklistSummary(task, 300)}\n${points.map((point) => `${point.done ? '✓' : '☐'} ${excerpt(point.text, 300)}`).join('\n')}`);
   const facts = (task.ledger.facts ?? []).slice(-MAX_FACTS);
   if (facts.length) lines.push(`Facts:\n${facts.map((fact) => `- ${excerpt(fact, 300)}`).join('\n')}`);
   if (task.result) {

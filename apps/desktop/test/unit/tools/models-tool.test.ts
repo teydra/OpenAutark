@@ -29,7 +29,7 @@ const OPUS = 'claude:claude-opus-5-5';
 const SOL = 'codex:gpt-6.1-sol';
 const MODES: Record<string, ModeInfo> = {
   general: mode('chat', { key: 'general' }),
-  video: mode('video-animation', { key: 'video', minTier: 'strong' }),
+  video: mode('video-animation', { key: 'video' }),
   manager: mode('manager-planner', { key: 'manager' }),
 };
 const listTool = modelTools.find((tool) => tool.name === 'models.list')!;

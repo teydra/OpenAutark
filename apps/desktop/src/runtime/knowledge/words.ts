@@ -1,17 +1,17 @@
 // The one word index: an in-memory SQLite FTS5 table (title, description, body; folded ä→a, bm25 10 / 4 / 1) that the memory search,
-// the secrets search and the related-tasks search rank by. A query is the OR of its words, each a prefix (long ones stemmed); words
+// the secrets search and the related-tasks search rank by. A query is the OR of its words, each a prefix (ae/oe/ue also as a/o/u, stemmed); words
 // more than half the texts hold are left out, so no hand-made stop-word list is needed. sync() makes the table hold exactly the given
 // texts and rewrites only the ones whose version changed.
 // Owns: the table, the query and the ranking (score = bm25 relative to the best kept hit, 0..1). Never: decides which texts a caller
 // may see (`keep`), reads a file or calls a model.
 
 import { Db } from '../db/database.ts';
-import { foldText, stem } from '../../shared/text/normalize.ts';
+import { foldText, spellings, stem } from '../../shared/text/normalize.ts';
 
 /** Words of a query at most (a find's text is often a whole message). */
 export const QUERY_WORDS = 48;
-/** A body is indexed up to this many characters. */
-export const BODY_CHARS = 32 * 1024;
+/** A body is indexed up to this many characters: as much as memory.write takes, so nothing a writer saved is unsearchable. */
+export const BODY_CHARS = 50_000;
 /** From this many texts on, a word most of them hold says nothing. */
 const COMMON_FROM = 20;
 
@@ -24,6 +24,9 @@ export interface WordHit { id: string; score: number }
 export function queryTerms(text: string, max = QUERY_WORDS): string[] {
   return [...new Set(foldText(text).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1))].slice(0, max);
 }
+
+/** What a query word looks for. A two-letter spelling would prefix too much ("due" is not "du"). */
+const spelled = (word: string): string[] => spellings(word).filter((form) => form === word || form.length > 2);
 
 export class WordIndex {
   private readonly db = new Db(':memory:');
@@ -72,20 +75,21 @@ export class WordIndex {
     return this.vocab.get(word) ?? 0;
   }
 
-  /** The best `limit` texts for `text` among those `keep` lets through, best first. */
-  search(text: string, limit: number, keep: (id: string) => boolean = () => true): WordHit[] {
+  /** The best `limit` texts for `text` among those `keep` lets through, best first; `weigh` re-ranks them all before the cut. */
+  search(text: string, limit: number, keep: (id: string) => boolean = () => true, weigh: (id: string, score: number) => number = (_, score) => score): WordHit[] {
     if (!this.rows.size) return [];
     const words = queryTerms(text);
-    const rare = this.size < COMMON_FROM ? words : words.filter((word) => this.df(word) <= this.size / 2);
-    const terms = new Set((rare.length ? rare : words).map((word) => (word.length > 6 ? stem(word) : word)));
+    const rare = this.size < COMMON_FROM ? words : words.filter((word) => spelled(word).every((form) => this.df(form) <= this.size / 2));
+    const terms = new Set((rare.length ? rare : words).flatMap(spelled).map(stem));
     if (!terms.size) return [];
     const match = [...terms].map((term) => `"${term.replace(/"/g, '')}"*`).join(' OR ');
     let rows: Array<{ id: string; s: number }>;
     try {
-      rows = this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]);
+      rows = this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 0.0, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]);
     } catch { return []; }
-    const kept = rows.filter((row) => keep(row.id)).slice(0, Math.max(1, limit));
+    const kept = rows.filter((row) => keep(row.id));
     const best = kept.length ? -kept[0].s : 0;
-    return kept.map((row) => ({ id: row.id, score: best > 0 ? Number((-row.s / best).toFixed(3)) : 1 }));
+    return kept.map((row) => ({ id: row.id, score: weigh(row.id, best > 0 ? Number((-row.s / best).toFixed(3)) : 1) }))
+      .sort((a, b) => b.score - a.score).slice(0, Math.max(1, limit));
   }
 }

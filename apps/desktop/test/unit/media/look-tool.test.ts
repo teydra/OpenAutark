@@ -89,7 +89,7 @@ test('media.look: each frame as an image after its timestamp, then the summary w
     assert.deepEqual([summary.media.fileId, summary.media.kind, summary.durationMs, summary.video.width], [clip.id, 'video', 64_000, 1920]);
     assert.deepEqual(summary.frames.map((frame) => [frame.frame, frame.at, frame.atMs, frame.scene]), [[1, '0:00.0', 0, false], [2, '0:03.2', 3_249, true], [3, '1:03.5', 63_500, false]]);
     assert.equal(summary.transcript, `${said.slice(0, EXCERPT_CHARS)}…`);
-    assert.equal(summary.transcriptNote, `The first ${EXCERPT_CHARS} of ${said.length} characters; media.transcribe returns all of it.`);
+    assert.equal(summary.transcriptNote, `The first ${EXCERPT_CHARS} of ${said.length} characters; media.transcribe with from: ${EXCERPT_CHARS} reads on.`);
     assert.equal(t.calls.count, 0, 'the saved transcript needs no transcription');
 
     await tool.run({ fileId: `C:\\data\\blobs\\${clip.id.slice(0, 2)}\\${clip.id.slice(2, 4)}\\${clip.id}`, frames: 12 }, ctx);

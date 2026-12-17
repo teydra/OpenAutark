@@ -2,7 +2,7 @@
 //  - a person's to-do pushes them once (all that fall due together in one notice, notify/due.ts; a timer in its own words; a
 //    day without a time at the start of that working day). It rings on one PC (companyHere), and after a start or a sleep it
 //    waits SETTLE_MS so that a stamp another PC set arrives first;
-//    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; its "Later" moves the deadline too);
+//    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; "Later" never goes past it – human.ts snooze – and before it only reminds);
 //  - a person's own appointment (calendar, not all day) joins the same notice SOON_MS before it starts, once per start (kv);
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.
@@ -130,7 +130,8 @@ export class TaskTimes implements ClockSource {
     const { workStart } = daySettings(this.s);
     const out: Array<{ task: Task; at: number }> = [];
     for (const task of this.t.repo.dueTimes(now)) {
-      const at = task.assigneeKind === 'human' ? ringAt(task, zone, workStart) : task.at;
+      // a timer's or a deadline's 00:00 is a clock time, not a day without one
+      const at = task.assigneeKind === 'human' && task.widget?.type !== 'timer' && !task.widget?.deadline ? ringAt(task, zone, workStart) : task.at;
       if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || !this.here(task)) continue;
       out.push({ task, at });
     }
@@ -154,9 +155,13 @@ export class TaskTimes implements ClockSource {
     // 16.12.2026: an ask whose deadline passed unanswered takes its recommended option (catalog.ts deadlineAnswer) – the line
     // in its room says so (tasks/human.ts answer) and its asker is woken as for any answer; the person can still change it.
     const auto = deadlineAnswer(task.widget);
-    if (auto && Date.parse(String(task.widget!.deadline)) <= at) { this.t.answer({ taskId: task.id, answer: auto, by: SYSTEM_ID }); return; }
+    const deadline = Date.parse(String(task.widget?.deadline));
+    if (auto && deadline <= this.s.clock.now()) { this.t.answer({ taskId: task.id, answer: auto, by: SYSTEM_ID }); return; }
     const late = this.late(at, this.s.clock.now());
-    this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at), ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) }; }));
+    this.t.emit(this.t.mutate(task.id, (draft) => {
+      draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at), ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
+      if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
+    }));
     const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
     if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
     else rings.push(item);
@@ -165,7 +170,8 @@ export class TaskTimes implements ClockSource {
   private wake(task: Task, now: number): void {
     const zone = dayZone(this.s);
     const repeat = task.ledger.repeat;
-    const next = repeat ? nextRepeat(repeat, task.at!, now, zone) : undefined;
+    const from = task.ledger.repeatFrom ?? task.at!;
+    const next = repeat ? nextRepeat(repeat, from, Math.max(now, task.at!), zone) : undefined;
     const opens = task.status === 'waiting' && task.waitingOn?.on === 'outside';
     const again = repeat && next !== undefined
       ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.update {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.` : '';
@@ -174,6 +180,7 @@ export class TaskTimes implements ClockSource {
       const row = this.t.mutate(task.id, (draft) => {
         draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now, ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
         if (next !== undefined) draft.at = next;
+        if (repeat === 'monthly') draft.ledger.repeatFrom = from;
         if (opens) { draft.status = 'open'; delete draft.waitingOn; }
       });
       tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${late.map((line) => ` ${line}`).join('')}${again}` });

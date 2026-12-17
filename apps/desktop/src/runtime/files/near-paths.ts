@@ -49,7 +49,7 @@ export function likeness(want: string, name: string): number {
   return (2 * shared) / (a.length - 1 + b.length - 1);
 }
 
-async function isFolder(at: string, entry: Dirent): Promise<boolean> {
+export async function isFolder(at: string, entry: Dirent): Promise<boolean> {
   if (entry.isDirectory()) return true;
   if (!entry.isSymbolicLink()) return false;
   try { return (await stat(at)).isDirectory(); } catch { return false; }

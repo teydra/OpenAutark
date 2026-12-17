@@ -79,6 +79,8 @@ export interface WakeQueue {
   /** Addition (C3), optional so simple fakes stay valid: withdraws the unclaimed wake under a coalesce key
    *  (a provisional wake); false when none waits there (already claimed or gone). */
   cancelKey?(agentId: string, coalesceKey: string): boolean;
+  /** Optional as cancelKey: hands the unclaimed wake under a coalesce key to another agent, its note and due time kept. */
+  moveKey?(agentId: string, coalesceKey: string, to: string): void;
   /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
   hasKey?(agentId: string, coalesceKey: string): boolean;
 }

@@ -54,7 +54,3 @@ export function verifyEd25519(publicRaw: Uint8Array, data: Uint8Array, signature
 export function fingerprintOf(publicRaw: Uint8Array): string {
   return createHash('sha256').update(publicRaw).digest('hex');
 }
-
-export function sha256(data: Uint8Array | string): Buffer {
-  return createHash('sha256').update(data).digest();
-}

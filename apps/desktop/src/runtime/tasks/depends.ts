@@ -4,6 +4,7 @@
 // fifteen asks after a release are one turn, not fifteen); a person whose to-do it is hears once that it is theirs now, with
 // what came out before it (rebuild tasks P2, walk-through A: Needs you, one notice – it opens the task). It orders work and
 // holds nothing back: anyone may open such a task at any time.
+// A pause keeps such a wait (heldBy) and its end brings it back (endPause).
 // Owns: the checks of a list, the wait it causes and its end. Never: replaces another wait or a pause, or wakes anyone for
 // a task that was finished meanwhile.
 
@@ -24,17 +25,43 @@ export function checkDepends(repo: Repo, id: string | undefined, parentId: strin
   const list = [...new Set(ids)];
   if (list.length > MAX_DEPENDS) throw new WorkforceError('bad_request', `A task can come after at most ${MAX_DEPENDS} tasks.`);
   for (const given of list) if (!repo.get(given)) throw new WorkforceError('not_found', `Task ${given} not found.`, { details: { taskId: given } });
+  checkLoop(repo, id, parentId, list);
+  return list;
+}
+
+/** What a task comes after: its list and the tasks it waits on now, or waited on when it was paused. */
+export function comesAfter(task: Pick<Task, 'status' | 'waitingOn' | 'dependsOn'> | undefined): string[] {
+  return task ? [...(task.dependsOn ?? []), ...(task.status === 'waiting' ? task.waitingOn?.ids ?? [] : [])] : [];
+}
+
+/**
+ * A pause keeps a wait on tasks as `ids`: those `dependsOn` does not list – the list stays on the task and may still
+ * change. `[]` says "it waited", which a task opened by hand despite its list did not.
+ */
+export function heldBy(task: Pick<Task, 'status' | 'waitingOn' | 'dependsOn'>): { ids?: string[] } {
+  return waitsOnTasks(task) ? { ids: (task.waitingOn!.ids ?? []).filter((id) => !task.dependsOn?.includes(id)) } : {};
+}
+
+/** A pause ends: a wait it kept is on again unless its tasks ended meanwhile, else the task is open. */
+export function endPause(repo: Repo, draft: Task, now: number): void {
+  if (!isPaused(draft) || !draft.waitingOn!.ids) { draft.status = 'open'; delete draft.waitingOn; return; }
+  draft.waitingOn = { ...draft.waitingOn!, on: 'task' };
+  delete draft.waitingOn.who;
+  applyDepends(repo, draft, draft.dependsOn ?? [], now);
+}
+
+/** Throws when `ids`, followed along what each comes after, lead back to task `id` or to `parentId`. */
+export function checkLoop(repo: Repo, id: string | undefined, parentId: string | undefined, ids: readonly string[]): void {
   const seen = new Set<string>();
-  const queue = [...list];
+  const queue = [...ids];
   while (queue.length) {
     const next = queue.pop()!;
     if (seen.has(next)) continue;
     seen.add(next);
     if (seen.size > MAX_WALK) throw new WorkforceError('bad_request', 'This chain of tasks is too long to check.');
     if (next === id || next === parentId) throw new WorkforceError('bad_request', 'A task cannot come after itself or after a task it is part of.');
-    queue.push(...(repo.get(next)?.dependsOn ?? []));
+    queue.push(...comesAfter(repo.get(next)));
   }
-  return list;
 }
 
 /** What is still unfinished of `ids`. */
@@ -43,6 +70,7 @@ function unfinished(repo: Repo, ids: readonly string[]): Task[] {
 }
 
 const waitsOnTasks = (task: Pick<Task, 'status' | 'waitingOn'>): boolean => task.status === 'waiting' && task.waitingOn?.on === 'task';
+const afterWhy = (tasks: readonly Task[]): string => `After: ${tasks.map((task) => excerpt(task.title, 60)).join(', ')}`;
 
 /** Sets the list on a task about to be written: an open one waits while one is unfinished; a list with nothing left ends that wait. */
 export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], now: number): void {
@@ -52,7 +80,7 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
   if (left.length) {
     if (draft.status !== 'open' && !waitsOnTasks(draft)) return;
     draft.status = 'waiting';
-    draft.waitingOn = { on: 'task', ids: left.map((task) => task.id), why: `After: ${left.map((task) => excerpt(task.title, 60)).join(', ')}`, since: draft.waitingOn?.since ?? now };
+    draft.waitingOn = { on: 'task', ids: left.map((task) => task.id), why: afterWhy(left), since: draft.waitingOn?.since ?? now };
     return;
   }
   if (!waitsOnTasks(draft)) return;
@@ -66,11 +94,12 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
  */
 export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropped' | 'removed', alreadyTold?: string): void {
   const rows = t.s.db.all<{ id: string }>(
-    `SELECT id FROM tasks WHERE status IN ('open', 'waiting') AND (depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?))`,
+    `SELECT id FROM tasks WHERE depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?)`,
     [`%"${ended.id}"%`, `%"${ended.id}"%`]);
   const owners = new Map<string, Task[]>();
   for (const { id } of rows) {
     try {
+      if (how === 'removed') unlist(t, id, ended.id);
       const opened = stepOn(t, id, ended);
       if (opened?.assigneeKind === 'agent' && opened.assigneeId) owners.set(opened.assigneeId, [...(owners.get(opened.assigneeId) ?? []), opened]);
       else if (opened?.assigneeKind === 'human') tellReady(t, opened, ended, how);
@@ -81,6 +110,12 @@ export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropp
   for (const [owner, opened] of owners) if (owner !== alreadyTold) tellOpened(t, owner, ended, how, opened);
 }
 
+/** A removed task leaves every list that named it: recovery wants each listed one. A row only missing here (not synced yet) stays listed. */
+function unlist(t: TaskServiceImpl, id: string, gone: string): void {
+  const list = t.repo.get(id)?.dependsOn;
+  if (list?.includes(gone)) t.emit(t.mutate(id, (draft) => { draft.dependsOn = list.filter((item) => item !== gone); }));
+}
+
 /** A synced completion may bypass local finish(); let the waiting task's home repair that edge. */
 export function recoverDepends(t: TaskServiceImpl, task: Task): void {
   if (!waitsOnTasks(task)) return;
@@ -88,18 +123,22 @@ export function recoverDepends(t: TaskServiceImpl, task: Task): void {
   const predecessors = ids.map((id) => t.repo.get(id));
   if (!predecessors.length || !predecessors.every((item) => item && isFinished(item.status))) return;
   const ended = predecessors.at(-1)!;
-  const opened = stepOn(t, task.id, ended);
-  if (opened?.assigneeKind === 'agent' && opened.assigneeId) tellOpened(t, opened.assigneeId, ended, ended.status === 'dropped' ? 'dropped' : 'done', [opened]);
+  const opened = stepOn(t, task.id, ended), how = ended.status === 'dropped' ? 'dropped' : 'done';
+  if (opened?.assigneeKind === 'agent' && opened.assigneeId) tellOpened(t, opened.assigneeId, ended, how, [opened]);
+  else if (opened?.assigneeKind === 'human') tellReady(t, opened, ended, how);
 }
 
 /** One step on: a shorter wait, or – after the last one – the task open again (returned). */
 function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
   const task = t.repo.get(id);
   if (!task || isPaused(task) || !waitsOnTasks(task)) return undefined; // a pause, or a wait on something else, stays
+  const quest = task.parentId ? t.repo.get(task.parentId) : undefined;
+  if (quest && isFinished(quest.status)) return undefined; // its quest is closing it: that close keeps this wait, a reopen brings it back
   const left = unfinished(t.repo, [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn!.ids ?? [])])]).filter((item) => item.id !== ended.id);
   const now = t.s.clock.now();
   if (left.length) {
-    t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, ids: left.map((item) => item.id) }; }));
+    const relabel = task.waitingOn!.why?.startsWith('After: ') ? { why: afterWhy(left) } : {}; // a written reason stays
+    t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, ids: left.map((item) => item.id), ...relabel }; }));
     return undefined;
   }
   const opened = t.mutate(id, (draft) => {

@@ -148,6 +148,15 @@ export function marksFor(text: string, marks: TextMarks | undefined, body: strin
   return tidied;
 }
 
+/** The marks of two texts joined: `second`'s spans move on by `offset` (where its text now starts); both sides keep theirs. */
+export function joinMarks(first: TextMarks | undefined, second: TextMarks | undefined, offset: number): TextMarks | undefined {
+  const moved = (span: Span) => ({ start: span.start + offset, end: span.end + offset });
+  return tidy(
+    [...(first?.uncertain ?? []), ...(second?.uncertain ?? []).map((mark) => ({ ...mark, ...moved(mark) }))],
+    [...(first?.dictated ?? []).map((span) => ({ ...span })), ...(second?.dictated ?? []).map(moved)],
+  );
+}
+
 /** The unsure place the collapsed caret `at` is in (its ends included), or -1. */
 export function markAt(marks: TextMarks | undefined, at: number): number {
   return marks?.uncertain?.findIndex((mark) => at >= mark.start && at <= mark.end) ?? -1;

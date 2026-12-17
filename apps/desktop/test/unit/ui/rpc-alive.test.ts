@@ -189,7 +189,7 @@ test('one health entry: pull-down then resume give one reopen; on a live socket 
   assert.equal(reloads, 2, 'the open and the answer reload, nothing more');
 });
 
-test('one answer deadline per socket: many calls without an answer arm one, any frame clears it', async (t) => {
+test('one answer deadline per socket: many calls without an answer arm one, an answer clears it', async (t) => {
   const { mod, rpc, opened } = await page(t);
   const socket = await opened();
   const mocked = globalThis.setTimeout;
@@ -198,12 +198,12 @@ test('one answer deadline per socket: many calls without an answer arm one, any 
   try {
     for (let i = 0; i < 10; i++) void rpc.call('devices.list').catch(() => undefined);
     assert.equal(armed, 1, 'ten calls, one deadline');
-    socket.answer(socket.sent[0].id); // a frame: the calls out so far wait without a deadline
+    socket.answer(socket.sent.find((frame) => frame.method === 'devices.list')!.id); // an answer (sent[0] is the Hello): the calls out so far wait without a deadline
     mock.timers.tick(mod.ANSWER_QUIET_MS);
     assert.equal(socket.probes().length, 0);
     void rpc.call('devices.list').catch(() => undefined);
     assert.equal(armed, 2, 'the next call arms it again');
     mock.timers.tick(mod.ANSWER_QUIET_MS);
-    assert.equal(socket.probes().length, 1, 'no frame since: one probe');
+    assert.equal(socket.probes().length, 1, 'no answer since: one probe');
   } finally { globalThis.setTimeout = mocked; }
 });

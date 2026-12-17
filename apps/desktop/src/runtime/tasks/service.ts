@@ -3,7 +3,7 @@
 // of their own and never live in a chat (rebuild tasks P2, 30.11.2026): a task's work happens in its own room (tasks/thread.ts),
 // where it came from is its origin. Four stored states: open,
 // waiting, done, dropped; "working" is a live run on it (TaskView.running). Writes: create (tasks/create.ts), update
-// (fields, its time, its quest, a wait set or ended, the plan and facts), give (tasks/give.ts), finish (done or dropped,
+// (fields, its time, its quest, a wait set or ended, facts), give (tasks/give.ts), finish (done or dropped,
 // with a result – a quest's end ends its open to-dos, tasks/quests.ts), pause / resume (the person's Stop), remove.
 // Nothing plans a look: who hears of a change hears it at once (tasks/lifecycle.ts), and an agent's own "look again
 // later" is a reminder (schedules). Human widget flows live in tasks/human.ts; owner moves (archived agents, pause) in
@@ -16,7 +16,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
 import { nextRepeat } from '../../shared/model/repeat.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
@@ -31,16 +31,15 @@ import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
 import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { applyDepends, checkDepends } from './depends.ts';
+import { applyDepends, checkDepends, checkLoop, comesAfter, endPause } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { recordChange } from './changes.ts';
-import { checkKind, checkMove, checkReopen } from './quests.ts';
+import { checkKind, checkMove, checkReopen, makeQuest } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
-import { MAX_ITEMS } from '../../shared/model/task-plan.ts';
 import { nameOf } from './names.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
@@ -51,11 +50,11 @@ export type WaitInput = Omit<TaskWait, 'since'>;
 
 /**
  * What update() takes: the fields, its time (`at`/`minutes`, null clears), its quest (`parentId`, null takes it out), its
- * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open'), the plan and a fact.
+ * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open') and a fact.
  */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
-  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; fact?: string; facts?: string[] }
-  & { repeat?: string | null; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
+  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; fact?: string; facts?: string[] }
+  & { repeat?: string | null; repeatFrom?: number; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -153,8 +152,8 @@ export class TaskServiceImpl implements TaskService {
 
   /**
    * Changes fields; status 'waiting' with waitingOn sets (or refreshes) a wait, status 'open' ends it (a pause too) – and
-   * a person's 'open' on finished work reopens it (a to-do of a closed quest only with its quest). `plan` replaces the
-   * plan, `fact` adds one line; both count as a move. A timer widget's time is the to-do's `at`.
+   * a person's 'open' on finished work reopens it (a to-do of a closed quest only with its quest). `fact` adds one
+   * line and counts as a move. A timer widget's time is the to-do's `at`.
    */
   update(id: string, patch: TaskPatch, by: string, rev?: number): TaskView {
     const current = this.require(id);
@@ -162,7 +161,6 @@ export class TaskServiceImpl implements TaskService {
       const armed = prepareWidget(patch.widget, this.s.clock.now(), by, dayZone(this.s));
       patch = { ...patch, widget: armed.widget, ...(armed.at !== undefined && (patch.at === undefined || armed.deadline) ? { at: armed.at } : {}) };
     }
-    if (patch.status === 'open' && isPaused(current)) return this.resume(id, by);
     if (patch.status !== undefined && isFinished(current.status)) {
       if (patch.status !== 'open' || !isHumanActor(by)) throw new WorkforceError('conflict', 'This task is finished; new work is a new task (tasks.add).', { details: { taskId: id } });
       checkReopen(this, current);
@@ -180,10 +178,6 @@ export class TaskServiceImpl implements TaskService {
       if (draft.private === false) delete draft.private;
       if (patch.parentId !== undefined) { if (patch.parentId === null) delete draft.parentId; else draft.parentId = patch.parentId; }
       let moved = draft.notes !== current.notes || draft.title !== current.title || draft.doneWhen !== current.doneWhen;
-      if (patch.plan !== undefined) {
-        draft.ledger = { ...draft.ledger, plan: patch.plan.map((line) => line.trim()).filter(Boolean).slice(0, MAX_ITEMS) };
-        moved = true;
-      }
       if (patch.fact?.trim()) {
         const fact = patch.fact.trim();
         draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []).filter((item) => item !== fact), fact].slice(-20) };
@@ -195,6 +189,7 @@ export class TaskServiceImpl implements TaskService {
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat: patch.repeat ?? undefined }; // the card shows the same word
       }
       if (patch.watch !== undefined) draft.ledger = { ...draft.ledger, watch: patch.watch ?? undefined };
+      if (draft.at !== current.at || draft.ledger.repeat !== current.ledger.repeat) draft.ledger = { ...draft.ledger, repeatFrom: patch.repeatFrom }; // a new time or word starts a new series; "Later" hands the old one on
       if (patch.status === 'waiting') {
         const wait = patch.waitingOn ?? current.waitingOn!;
         const same = current.status === 'waiting' && current.waitingOn?.on === wait.on && current.waitingOn.who === wait.who;
@@ -202,9 +197,9 @@ export class TaskServiceImpl implements TaskService {
         draft.waitingOn = { ...wait, since: same ? current.waitingOn!.since : now }; // a refreshed wait keeps when it began
         moved = true;
       } else if (patch.status === 'open' && current.status !== 'open') {
-        draft.status = 'open';
-        delete draft.waitingOn;
+        endPause(this.repo, draft, now); // open again – a Stop ends as with resume(): what it waited on still holds
         delete draft.completedAt;
+        if (isFinished(current.status)) delete draft.result; // open again claims no result; thread and change log keep it
         if (isFinished(current.status)) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `Reopened by ${nameOf(this.s, by)}.`].slice(-20) };
         moved = true;
       } else if (patch.waitingOn && draft.status === 'waiting') {
@@ -218,15 +213,17 @@ export class TaskServiceImpl implements TaskService {
         moved = true;
       }
       if (after) applyDepends(this.repo, draft, after, now);
+      if (patch.dependsOn || patch.waitingOn || patch.parentId) checkLoop(this.repo, id, draft.parentId, comesAfter(draft)); // a throw here stores nothing
       if (moved) draft.ledger = { ...draft.ledger, movedAt: now };
       recordChange(draft, current, by, 'update', now); // the change log (tasks/changes.ts): the person's "Undo"
     }, rev);
     const view = this.emit(task);
+    if (task.parentId && task.parentId !== current.parentId) makeQuest(this, this.require(task.parentId)); // only once the move stands, as on create
     for (const quest of new Set([current.parentId, task.parentId])) { // a to-do that came or went changes its quest's view
       if (quest && current.parentId !== task.parentId) { const fresh = this.repo.get(quest); if (fresh) this.emit(fresh); }
     }
     this.life.changed(current, task, by);
-    return view;
+    return task.kind === 'quest' && isFinished(current.status) ? this.views([this.require(id)])[0] : view; // its to-dos reopened after `view`
   }
 
   /**
@@ -272,8 +269,8 @@ export class TaskServiceImpl implements TaskService {
       recordChange(draft, before, by, 'finish', now);
     });
     const view = this.emit(task);
-    this.life.finished(task, by);
-    return view;
+    this.life.finished(task, by, before);
+    return task.kind === 'quest' ? this.views([this.require(id)])[0] : view; // its to-dos ended after `view`
   }
 
   /**
@@ -284,8 +281,9 @@ export class TaskServiceImpl implements TaskService {
     const now = this.s.clock.now();
     return this.emit(this.mutate(before.id, (draft) => {
       if (draft.assigneeKind === 'human') {
-        draft.at = nextRepeat(draft.ledger.repeat!, draft.ledger.repeatFrom ?? draft.at!, Math.max(now, draft.at!), dayZone(this.s));
-        delete draft.ledger.repeatFrom;
+        const from = draft.ledger.repeatFrom ?? draft.at!;
+        draft.at = nextRepeat(draft.ledger.repeat!, from, Math.max(now, draft.at!), dayZone(this.s));
+        draft.ledger.repeatFrom = draft.ledger.repeat === 'monthly' ? from : undefined; // the anchor day: 31 January is back on 31 March
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
       }
       draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now };

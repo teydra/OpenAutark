@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isRegion, regionBox, regionPixels, regionPoint } from '../../../src/ui/workspace/region.ts';
+import { regionPixels } from '../../../src/shared/text/media-ref.ts';
+import { isRegion, regionBox, regionPoint } from '../../../src/ui/workspace/region.ts';
 import { joinPointer, pointerText } from '../../../src/ui/workspace/video-pointer.ts';
 import { timecode } from '../../../src/shared/text/media-ref.ts';
 

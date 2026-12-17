@@ -52,7 +52,8 @@ export interface Kind {
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
-  drop(key: string, ctx: Ctx): void | Promise<void>;
+  /** Removes it; 'kept' (async kinds): what is here is newer than the removal and stays. */
+  drop(key: string, ctx: Ctx): void | 'kept' | Promise<void | 'kept'>;
   /** A state that stands for a removal and still says what it removed (a home file's vector): it travels and arrives through `write`. */
   removal?(state: State): boolean;
   /** The service event after a write. */

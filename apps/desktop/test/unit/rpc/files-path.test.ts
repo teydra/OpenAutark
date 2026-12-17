@@ -76,6 +76,27 @@ test('writePath writes, creates folders and refuses a save on an old stamp', asy
   assert.equal((await f.owner.request('files.writePath', { path: file })).error?.code, 'bad_request');
 });
 
+test('a replacement of the same size at the same modification time is a change (round 63 B)', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const file = path.join(f.dir, 'paid.txt');
+  const date = new Date('2026-01-01T12:00:00Z');
+  writeFileSync(file, 'paid');
+  utimesSync(file, date, date);
+  const first = await f.owner.call<PathRead>('files.readPath', { path: file });
+  assert.equal((await f.owner.call<PathRead>('files.readPath', { path: file, since: first.stamp })).state, 'same', 'untouched: same');
+  assert.ok(first.stamp.length <= 64);
+  writeFileSync(file, 'void');
+  utimesSync(file, date, date); // as a file copy keeps it
+  const look = await f.owner.call<PathRead>('files.readPath', { path: file, since: first.stamp });
+  assert.equal(look.state, 'text', 'the poll sees it');
+  assert.equal(look.text, 'void');
+  assert.equal((await f.owner.request('files.writePath', { path: file, text: 'paid!', base: first.stamp })).error?.code, 'conflict');
+  assert.equal(readFileSync(file, 'utf8'), 'void', 'the outside text stays');
+  await f.owner.call('files.writePath', { path: file, text: 'ok', base: look.stamp });
+  assert.equal(readFileSync(file, 'utf8'), 'ok', 'a save on the fresh stamp goes through');
+});
+
 test('listPath lists folders first, says what is above and that a folder is missing', async (t) => {
   const f = setup();
   t.after(f.cleanup);

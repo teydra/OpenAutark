@@ -27,7 +27,7 @@ import type { Db } from '../db/database.ts';
 import { type Settings, type SettingsPatch } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { ROOT_SETTINGS } from '../root/layout.ts';
-import { TextDoc, canonical, readText, writeAtomic, type TextProblem, type TextRead } from '../root/text-doc.ts';
+import { TextDoc, canonical, readText, statFile, writeAtomic, type TextProblem, type TextRead } from '../root/text-doc.ts';
 import type { RootWatcher } from '../root/watcher.ts';
 import { defaultSettings, type SystemEnvironment } from './defaults.ts';
 import { SETTINGS_SCHEMA_FILE, parseText, schemaText, settingsText, type PcDefaults } from './schema.ts';
@@ -120,19 +120,26 @@ export class SettingsStore implements SettingsService {
 
   update(patch: SettingsPatch): Settings {
     checkPatchShape(patch);
+    let taken = false;
     if (this.doc) {
       this.deps.root?.ensure();
-      if (this.cache && this.changedOnDisk()) this.cache = this.load(); // an edit on disk not handed over yet comes first
+      taken = !!this.cache && this.take(); // an edit on disk not handed over yet comes first (read fresh: a copy can keep size and time)
     }
-    const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
-    validateSettings(next);
-    settled(next, this.pc);
-    for (const section of Object.keys(patch)) delete this.rejected[section]; // the change replaces what was not applied
-    if (this.doc) this.write(next, true);
-    this.cache = next;
-    this.applied(next);
-    this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
-    this.setNotice(undefined);
+    try {
+      const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
+      validateSettings(next);
+      settled(next, this.pc);
+      const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
+      if (this.doc) this.write(next, true, rejected);
+      this.rejected = rejected; // only once the file says so: a failed save keeps what is held
+      this.cache = next;
+      this.applied(next);
+      this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
+      this.setNotice(undefined);
+    } catch (error) {
+      if (taken) this.deps.bus.emit('settings.updated', this.get()); // the patch failed, the edit it took over is in force: say so
+      throw error;
+    }
     const result = this.get();
     this.deps.bus.emit('settings.updated', result);
     return result;
@@ -140,22 +147,23 @@ export class SettingsStore implements SettingsService {
 
   /** The watcher saw settings.json change: the edit is taken over and announced (nothing when it says the same). */
   fromDisk(): void {
-    if (!this.doc || !this.changedOnDisk(true)) return;
-    const before = this.cache;
-    this.cache = this.load();
-    if (before && sameSettings(before, this.cache)) return;
-    this.deps.bus.emit('settings.updated', this.get());
+    if (this.take()) this.deps.bus.emit('settings.updated', this.get());
   }
 
   // ---------------------------------------------------------------- internals
 
-  private changedOnDisk(fresh = false): boolean {
-    if (fresh) this.doc!.forget();
-    return readKey(this.doc!.safeCheck()) !== this.seen;
+  /** Takes over an edit of the file read fresh; true when it changed what is in force (the caller announces it). */
+  private take(): boolean {
+    if (!this.doc) return false;
+    this.doc.forget();
+    if (readKey(this.doc.safeCheck()) === this.seen) return false;
+    const before = this.cache;
+    this.cache = this.load();
+    return !before || !sameSettings(before, this.cache);
   }
 
   private load(): Settings {
-    const base = this.cache ?? this.defaults;
+    const base = this.cache ?? this.withKept(structuredClone(this.defaults)); // after a start: what was applied last stands in for a section not applied
     if (!this.doc) return settingsFrom({}, base, this.defaults).settings;
     const read = this.doc.safeCheck();
     this.seen = readKey(read);
@@ -174,7 +182,7 @@ export class SettingsStore implements SettingsService {
       this.rejected = {};
       this.problems = [];
       this.setNotice(parsed.whole);
-      return this.cache ? structuredClone(base) : this.withKept(structuredClone(base));
+      return structuredClone(base);
     }
     const { settings, problems, rejected, dropped } = settingsFrom(parsed.data, base, this.defaults);
     this.keepSecurity(settings, rejected, problems); // Sicher-Runde: the security section changes only through update()
@@ -205,42 +213,47 @@ export class SettingsStore implements SettingsService {
   }
 
   /** The security section last applied (kv; undefined: no record – the first start of this version or a new company). */
-  private lastApplied(): { security: Settings['security'] } | undefined {
+  private lastApplied(): { security: Settings['security']; ai: Settings['ai'] } | undefined {
     if (!this.deps.db) return undefined;
     try {
-      const kept = new KvRepo(this.deps.db).get<{ security: Settings['security'] | null }>(SECURITY_NS, SECURITY_KEY);
-      return kept ? { security: kept.security ?? undefined } : undefined;
+      const kept = new KvRepo(this.deps.db).get<{ security: Settings['security'] | null; ai?: Settings['ai'] | null }>(SECURITY_NS, SECURITY_KEY);
+      return kept ? { security: kept.security ?? undefined, ai: kept.ai ?? undefined } : undefined;
     } catch { return undefined; }
   }
 
-  /** `settings` with the security section last applied, when there is a record (a first read without a usable file). */
+  /** `settings` with the security and AI sections last applied, when there is a record (the first read after a start). */
   private withKept(settings: Settings): Settings {
     const kept = this.lastApplied();
     if (!kept) return settings;
-    if (kept.security === undefined) delete settings.security; else settings.security = structuredClone(kept.security);
+    for (const key of ['security', 'ai'] as const) if (kept[key] === undefined) delete settings[key]; else settings[key] = structuredClone(kept[key]) as never;
     return settings;
   }
 
-  /** Keeps the security section now in force (written only when it changed). */
+  /** Keeps the security and AI sections now in force (written only when one changed). The AI one only stands in for an AI section the file cannot apply (the task limit must not fall to 0 on a restart). */
   private applied(settings: Settings): void {
     if (!this.deps.db) return;
     const kept = this.lastApplied();
-    if (kept && sameSettings(kept.security, settings.security)) return;
-    try { new KvRepo(this.deps.db).set(SECURITY_NS, SECURITY_KEY, { security: settings.security ?? null }, this.deps.clock.now()); } catch (error) {
+    if (kept && sameSettings(kept.security, settings.security) && sameSettings(kept.ai, settings.ai)) return;
+    try { new KvRepo(this.deps.db).set(SECURITY_NS, SECURITY_KEY, { security: settings.security ?? null, ai: settings.ai ?? null }, this.deps.clock.now()); } catch (error) {
       this.deps.log?.warn('security section not kept', { error: String(error) });
     }
   }
 
   /** Writes `settings` (sections not applied stay as written); `strict` throws when it fails, else it is logged. */
-  private write(settings: Settings, strict: boolean): void {
+  private write(settings: Settings, strict: boolean, rejected = this.rejected): void {
     const doc = this.doc!;
     this.writeSchema();
     const why = Object.fromEntries([...this.problems].reverse().map((problem) => [problem.section, problem.detail]));
-    const text = settingsText(settings, this.pc, this.rejected, why);
+    const text = settingsText(settings, this.pc, rejected, why);
     const read = doc.safeCheck();
     if (read.kind === 'ok' && read.text === canonical(text)) { this.seen = readKey(read); return; } // it already says this
+    const refusal = this.refusal(text, read);
+    if (refusal) { // the file stays as it is: an explicit save says why, an automatic write waits
+      this.deps.log?.warn('settings.json not written', { reason: refusal });
+      if (strict) throw new WorkforceError('unavailable', `The settings could not be saved: ${refusal}`);
+      return;
+    }
     try {
-      if (this.unusable && read.kind !== 'missing') doc.keepRejected('copy');
       doc.write(text);
     } catch (error) {
       this.deps.log?.warn('settings.json not written', { error: String(error) });
@@ -249,6 +262,14 @@ export class SettingsStore implements SettingsService {
     }
     this.seen = `text:${canonical(text)}`;
     this.unusable = false;
+  }
+
+  /** Why `text` must not be written now (undefined: it may): it would pass the size limit, or the file holds text that cannot be used and its copy aside failed. */
+  private refusal(text: string, read: TextRead): string | undefined {
+    if (Buffer.byteLength(text) > SETTINGS_FILE_MAX_BYTES) return 'settings.json would be larger than 1 MiB with its comments and formatting. Remove some of its content and save again.';
+    if (!this.unusable || read.kind === 'missing' || this.doc!.keepRejected('copy')) return undefined;
+    const real = (() => { try { return statFile(this.doc!.file)?.isFile(); } catch { return true; } })(); // a link or folder holds nothing to keep
+    return real ? 'settings.json holds text Autark cannot read and a copy to settings.rejected.json failed, so it stays as it is. Fix it there or free settings.rejected.json and save again.' : undefined;
   }
 
   /** settings.schema.json beside the file, written when missing or out of date (once per start; a failure is logged). */

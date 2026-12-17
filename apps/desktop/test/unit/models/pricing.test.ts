@@ -7,10 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attemptCost, cachePrices, combineCosts, listPrice, tokenPrice } from '../../../src/runtime/models/pricing.ts';
+import { attemptCost, cachePrices, combineCosts, listPrice, tokenPrice, type AttemptCost } from '../../../src/runtime/models/pricing.ts';
 import { accountCharge } from '../../../src/shared/model/charge.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
-import { firstUsage } from '../../../src/runtime/agents/turn-cost.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
@@ -65,29 +64,24 @@ test('a failover run combines its attempts: paid amounts add up, the weakest pai
   assert.deepEqual(combineCosts([{ basis: 'plan', notionalUsd: 0.4 }, { basis: 'list-price', usd: 0.25 }]), { basis: 'list-price', costUsd: 0.25, notionalUsd: 0.4 });
   assert.deepEqual(combineCosts([{ basis: 'provider', usd: 0.1 }, { basis: 'unpriced', usd: 0 }]), { basis: 'unpriced', costUsd: 0.1 });
   assert.deepEqual(combineCosts([{ basis: 'plan' }, { basis: 'free' }]), { basis: 'plan' });
-  assert.deepEqual(firstUsage({ inputTokens: 1400, outputTokens: 150, costUsd: 0.75 }, { inputTokens: 400, outputTokens: 50, costUsd: 0.25 }), { inputTokens: 1000, outputTokens: 100, costUsd: 0.5 });
-  assert.deepEqual(firstUsage({ inputTokens: 1400, outputTokens: 150, costUsd: 0.25 }, { inputTokens: 400, outputTokens: 50, costUsd: 0.25 }), { inputTokens: 1000, outputTokens: 100 }, 'only the second attempt reported a cost');
-  assert.equal(firstUsage({ inputTokens: 5, outputTokens: 1 }, { inputTokens: 5, outputTokens: 1 }), undefined, 'nothing before the failover');
 });
 
 /** finishTurn with the real journal: what reaches the run row, the cost columns and the budget. */
-async function finish(input: { account: Account; modelId: string; catalog?: ModelInfo; result: EngineTurnResult; usage: { inputTokens: number; outputTokens: number; costUsd?: number }; lastUsage?: { inputTokens: number; outputTokens: number; costUsd?: number }; before?: (runs: Journal) => void }) {
+async function finish(input: { account: Account; modelId: string; catalog?: ModelInfo; result: EngineTurnResult; usage: { inputTokens: number; outputTokens: number; costUsd?: number }; earlier?: AttemptCost[] }) {
   const h = setup();
   const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   const spends: Array<{ amount: number; kind: string; ref?: string }> = [];
-  const accounts = new Map([[input.account.id, input.account], ['acc_plan', account('acc_plan', 'claude', { plan: 'max' })]]);
   Object.assign(h.services, {
     runs,
     spend: { record: (spend: { amount: number; kind: string; ref?: string }) => { spends.push(spend); } },
     catalog: { get: (id: string) => (id === input.catalog?.id ? input.catalog : undefined) },
-    accounts: { get: (id: string) => accounts.get(id), updateLimits: () => {} },
+    accounts: { get: () => input.account, updateLimits: () => {} },
   });
   const request = h.request({ runId: 'run_cost' });
   runs.start({ id: request.runId, agentId: h.tom.id, conversationId: h.chat.id, trigger: 'message' });
-  input.before?.(runs);
   const plan = (await planTurn(h.services, request))!;
   const routed = { ...h.routed(), account: input.account, route: { ...h.route, modelId: input.modelId, accountId: input.account.id } };
-  finishTurn(h.services, plan, routed, request, h.attempt(input.result, { usage: input.usage, ...(input.lastUsage ? { lastUsage: input.lastUsage } : {}) }));
+  finishTurn(h.services, plan, routed, request, h.attempt(input.result, { usage: input.usage, ...(input.earlier ? { earlier: input.earlier } : {}) }));
   return { run: runs.get(request.runId)!, cost: new RunCostRepo(h.db).get(request.runId), spends };
 }
 
@@ -152,8 +146,7 @@ test('curated prior prices from the shipped file are the last source (none are s
 test('a failover from a plan to an API key books only the paid attempt', async () => {
   const out = await finish({
     account: account('acc_key', 'openai'), modelId: 'openai:gpt-x', catalog: model('openai:gpt-x', AA),
-    result: DONE, usage: { inputTokens: 11_000, outputTokens: 2_100, costUsd: 0.5 }, lastUsage: { inputTokens: 10_000, outputTokens: 2_000 },
-    before: (runs) => runs.item('run_cost', { kind: 'note', data: { failover: { from: 'claude:claude-opus-5-5', fromAccount: 'acc_plan', to: 'openai:gpt-x', toAccount: 'acc_key', reason: 'limit' } }, effectStatus: 'none' }),
+    result: DONE, usage: { inputTokens: 10_000, outputTokens: 2_000 }, earlier: [{ basis: 'plan', notionalUsd: 0.5 }],
   });
   assert.deepEqual(out.spends.map((spend) => spend.amount), [0.036], "the plan attempt's 0.5 is not booked");
   assert.equal(out.run.costUsd, 0.036);

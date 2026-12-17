@@ -443,7 +443,7 @@ export function parseText(text: string): { data?: Plain; whole?: string } {
   let data: unknown;
   try {
     const json = stripJsonc(text);
-    data = json.trim() ? JSON.parse(json) : {};
+    data = json.trim() ? JSON.parse(json) : undefined; // blank is an interrupted save, not a reset: that is an explicit {}
   } catch { return { whole: 'settings.json is not valid JSON' }; }
-  return isPlain(data) ? { data } : { whole: 'settings.json is not a JSON object' };
+  return isPlain(data) ? { data } : { whole: data === undefined ? 'settings.json is empty' : 'settings.json is not a JSON object' };
 }

@@ -2,7 +2,7 @@
 // is the first thing on the page, no scrolling to the end of a chat – and the context it is sent, to read and copy.
 // Two areas in the page, no pop-up: "Steps" (each turn: a line with its time, trigger, chat and model, then its journaled steps
 // as the compact step lines of run-steps.tsx, newest first, and how it ended) and "Context" (the raw parts agents.context reads –
-// the agent's context.md, appended turn by turn as it went out and came back, and the engine's own session file – each with "Open in side pane" and "Copy").
+// the request last handed to the engine (last-request.md) and the engine's own session file – each with "Open in side pane" and "Copy").
 // Live: the newest turns come over `runs:<agentId>` (counted, run-items.tsx holdRunsTopic); "Show earlier" reads the page before.
 // Owns: this page, its paging and live merge. Never: renders a step itself (run-steps.tsx), decides what the runtime journals.
 

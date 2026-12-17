@@ -6,9 +6,8 @@
 // Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
-import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
+import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
@@ -22,7 +21,7 @@ import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';
 
 /** The typed text in pieces, the found phrases marked (`used` the one that counts). */
-function Marks(props: { text: string; phrases: readonly TimePhrase[]; used: TimePhrase | undefined; mirror: { current: HTMLDivElement | null } }) {
+function Marks(props: { text: string; phrases: readonly KeyedPhrase[]; used: KeyedPhrase | undefined; mirror: { current: HTMLDivElement | null } }) {
   const parts = [];
   let at = 0;
   for (const phrase of props.phrases) {
@@ -46,7 +45,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const mic = useFieldDictation(micKey, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
   const now = todoClock.value;
   const zone = dayZone.value;
-  const phrases = findTimes(text, Date.now(), zone);
+  const phrases = timesOf(text, Date.now(), zone);
   const used = usedPhrase(phrases, line.choice.value);
   useLayoutEffect(() => {
     const el = field.current;
@@ -55,19 +54,27 @@ export function TaskInput(props: { scope: PageScope }) {
     fitHeight(el, 160);
   }, [text]);
 
+  const giving = useRef(false); // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
   const submit = async () => {
-    if (busy || uploads > 0) return;
+    if (busy || uploads > 0 || giving.current) return;
+    giving.current = true;
     const said = await mic.settle();
     if (said) line.text.value = joinSaid(line.text.peek(), said);
-    if (!line.text.peek().trim() && !line.files.peek().length) return;
+    if (!line.text.peek().trim() && !line.files.peek().length) { giving.current = false; return; }
     setBusy(true);
-    const sent = await sendLine(line.text.peek(), line.choice.peek(), line.files.peek());
+    const [given0, files0] = [line.text.peek(), line.files.peek()];
+    const sent = await sendLine(given0, line.choice.peek(), files0);
     if (sent) {
       const others = sent.tasks.filter((task) => !isMine(task));
       setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
+      const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()]; // a view switch may have let a new draft start meanwhile
       clearLine(line);
-      if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
+      line.text.value = [...sent.failed, ...(typed === given0 ? [] : [typed])].join('\n'); // what did not stand stays to try again, before the new words
+      if (typed !== given0) line.choice.value = choice;
+      else if (sent.failed.length) line.choice.value = choiceAfter(given0, sent.failed, choice, Date.now(), zone); // the retry keeps its time choice
+      if (sent.keepFiles || files !== files0) line.files.value = files; // the first line failed: its files reached no task
     }
+    giving.current = false;
     setBusy(false);
     field.current?.focus();
   };
@@ -90,7 +97,12 @@ export function TaskInput(props: { scope: PageScope }) {
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
           <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={LINE_TEXT_MAX} disabled={busy}
             placeholder={mic.active ? 'Listening…' : 'What should be done?'} aria-label="New task"
-            onInput={(event) => { setGiven(''); line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
+            onInput={(event) => {
+              const value = (event.currentTarget as HTMLTextAreaElement).value;
+              setGiven('');
+              line.choice.value = choiceAfterEdit(line.text.peek(), value, line.choice.peek(), Date.now(), zone); // a pick follows its line
+              line.text.value = value;
+            }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>
@@ -107,7 +119,7 @@ export function TaskInput(props: { scope: PageScope }) {
           </span>
         )}
         {phrases.filter((phrase) => phrase !== used).map((phrase) => (
-          <button key={phraseKey(phrase) + phrase.start} type="button" class="task-chip open" title="Use this time"
+          <button key={phrase.key} type="button" class="task-chip open" title="Use this time"
             onClick={() => { line.choice.value = pick(line.choice.peek(), phrase); }}>
             {phraseText(phrase, now, zone)}
           </button>

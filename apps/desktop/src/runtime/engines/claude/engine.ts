@@ -59,7 +59,7 @@ import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus, USER_SETTINGS_ONLY } from './status.ts';
 import { HUB_SERVER } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, contextText, sameFolder, declinedError } from '../shared.ts';
+import { ERR, contextText, fileLine, sameFolder, declinedError } from '../shared.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { billingError } from '../billing.ts'; // 06.12.2026
@@ -350,7 +350,7 @@ export class ClaudeEngine implements Engine {
           const data = Buffer.from(await this.files.readFile(item.path)).toString('base64');
           out.push({ type: 'image', source: { type: 'base64', media_type: item.mime, data } });
         } catch { out.push({ type: 'text', text: `[image unavailable: ${path.basename(item.path)}]` }); }
-      } else out.push({ type: 'text', text: `[file: ${item.name} (${item.mime}) at ${item.path}]${item.text ? `\n${item.text}` : ''}` });
+      } else out.push({ type: 'text', text: fileLine(item) });
     }
     if (!out.length) out.push({ type: 'text', text: '(continue)' });
     return out;

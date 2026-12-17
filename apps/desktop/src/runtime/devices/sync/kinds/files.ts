@@ -5,19 +5,19 @@
 // engine: pulled by sha256 in pieces (files/engine.ts – from the sender first, then any other CEO PC online) into a temp
 // file beside it and put in place by the one writer (files/writer.ts), so the file's owner (agent core, memory, theme …)
 // takes it like an edit; pieces are served by 'sync.file' (servePiece). The manifest (kv 'sync.files': path → the scanner's
-// entry) says what this PC holds; the one scanner (files/scan.ts) finds changes by size and mtime, then by hash, and its
+// entry) says what this PC holds; the one scanner (files/scan.ts) finds changes by size, mtime and ctime, then by hash, and its
 // guard keeps every look, piece served, pull and removal off a path that leads through a link (never a change, never a
 // failure). A change is seen by the data folder watcher's tap (when there is one) and the owners' events within a second,
 // and every root is looked at again before each link-up (refresh). Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one
 // goes out only while it is the text the app accepted, its entry hashes exactly that text, and a pulled one is accepted
 // (security/topics.ts) before it is put in place. The merge rule is in the write: the newer version wins (the unit's
 // version order; at the first sync the older device's); a file saved here since its last look is a change of its own –
-// the later writer wins, and one saved here while its pull ran stays – what stays travels back ('kept'). A pull that
+// the later writer wins (over a removal too), and one saved here while its pull ran stays – what stays travels back ('kept'). A pull that
 // failed is answered as failed and comes again (engine retry, then the next link-up).
 // Owns: the manifest, the scans and the pulls of the root `data`. Never: writes outside the root or through a link.
 
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, rmSync, type Stats } from 'node:fs';
+import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -74,14 +74,14 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
 
   /** The scanner's look at `rel`; a security topic file only with the app's text (read once – the entry hashes that text). */
   const lookAt = async (rel: string, old: Seen | undefined, guard: Guard): Promise<Look | undefined> => {
-    if (!topicOfRel(rel)) return look(guard.root, rel, old?.sha ? old : undefined, guard);
+    if (!topicOfRel(rel)) return look(guard.root, rel, old?.ctime ? old : undefined, guard); // an entry without a ctime is hashed again
     if (!await guard.ok(rel)) return 'skip';
     const file = path.join(guard.root, ...rel.split('/'));
     const info = await lstat(file).catch(() => undefined);
     const accepted = topicBytes(rel, file, info?.isFile() === true);
     if (accepted === false) return undefined;
     if (!info?.isFile() || !accepted) return info ? 'skip' : 'gone';
-    return { sha: createHash('sha256').update(accepted).digest('hex'), size: info.size, mtime: info.mtimeMs };
+    return { sha: createHash('sha256').update(accepted).digest('hex'), size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
   };
 
   /** Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. */
@@ -95,10 +95,14 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
       return true;
     }
-    if (old?.sha && old.size === now.size && old.mtime === now.mtime) return false;
-    kv.set(NS, rel, { sha: now.sha, size: now.size, mtime: now.mtime }, s.clock.now());
+    if (old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
+    kv.set(NS, rel, now, s.clock.now());
     return old?.sha !== now.sha;
   };
+
+  /** This PC's own state first: whether it saved the file later than the change made at `at` – the later writer wins. */
+  const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> =>
+    await check(rel, guardOf) && Math.floor(kv.get<Seen>(NS, rel)?.mtime ?? 0) >= at;
 
   /** Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had: those that changed. */
   const scan = async (root: string): Promise<string[]> => {
@@ -114,7 +118,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       if (!info?.isDirectory() || rels.size >= MAX_FILES) continue; // a link to a folder is none: never followed
       for (const rel of await walk(file, { carries: (below) => DATA.carries(`${start}/${below}`) }, MAX_FILES - rels.size)) rels.add(`${start}/${rel}`);
     }
-    for (const row of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND (key = ? OR substr(key, 1, ?) = ?)', [NS, root, root.length + 1, `${root}/`])) rels.add(row.key);
+    for (const row of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND (key = ? OR substr(key, 1, ?) = ?)', [NS, root, [...root].length + 1, `${root}/`])) rels.add(row.key);
     const changed: string[] = [];
     for (const rel of rels) {
       try { if (await check(rel, guardOf)) changed.push(rel); } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
@@ -131,13 +135,12 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return run;
   };
 
-  /** Whether the file changed here since `mine` was stored (a save while its pull ran). */
+  /** Whether the file changed here since `mine` was stored (a save while its pull ran): told by its bytes, not its times. */
   const changedHere = (rel: string, file: string, mine: Seen | undefined): boolean => {
     if (kv.get<Seen>(NS, rel)?.sha !== mine?.sha) return true;
-    let info: Stats | undefined;
-    try { info = lstatSync(file); } catch { info = undefined; }
-    if (!info?.isFile()) return Boolean(mine?.sha);
-    return !mine?.sha || info.size !== mine.size || info.mtimeMs !== mine.mtime;
+    let now = '';
+    try { if (lstatSync(file).isFile()) now = createHash('sha256').update(readFileSync(file)).digest('hex'); } catch { /* none there */ }
+    return now !== (mine?.sha ?? '');
   };
 
   const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
@@ -146,10 +149,10 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
     if (!rel || !SHA256.test(sha)) throw new Error('not a data file');
     const guardOf = guards();
-    const savedHere = await check(rel, guardOf); // this PC's own state first
+    const later = await savedLater(rel, ctx.at, guardOf);
     const mine = kv.get<Seen>(NS, rel);
     if (mine?.sha === sha) return undefined;
-    if (savedHere && Math.floor(mine?.mtime ?? 0) >= ctx.at) return 'kept'; // saved here later than that change: the later writer wins
+    if (later) return 'kept';
     const guard = guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
     const file = path.join(guard.root, ...rel.split('/'));
@@ -168,7 +171,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
           if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, readFileSync(temp, 'utf8')); // not put back as an edit (Secure mode)
           putInPlaceSync(temp, file, options.move);
           const info = lstatSync(file);
-          kv.set(NS, rel, { sha, size: info.size, mtime: info.mtimeMs }, s.clock.now());
+          kv.set(NS, rel, { sha, size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs }, s.clock.now());
         },
       });
     } catch (error) {
@@ -189,13 +192,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     has: (key) => Boolean(kv.get<Seen>(NS, relOf(key))?.sha),
     keys: () => kv.list<Seen>(NS, '').filter(({ value }) => value?.sha).map(({ key }) => PREFIX + key),
     write,
-    drop: async (key) => {
+    drop: async (key, ctx) => {
       const rel = relOf(key);
       const guard = guards()(rel);
-      if (!DATA.carries(rel) || !await guard.ok(rel)) return;
+      if (!DATA.carries(rel) || !await guard.ok(rel)) return undefined;
+      if (await savedLater(rel, ctx.at)) return 'kept';
       if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, null);
       rmSync(path.join(guard.root, ...rel.split('/')), { force: true });
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
+      return undefined;
     },
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),

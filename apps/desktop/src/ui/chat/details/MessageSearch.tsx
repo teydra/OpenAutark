@@ -1,34 +1,16 @@
-// Chat details › message hits for the panel's search text (chats.search, this chat only,
-// debounced; asked again after a reconnect – lib/use-load.ts). Clicking a hit scrolls the chat to that message and flashes it.
+// Chat details › message hits for the panel's search text, this chat only (find-in-chat.ts).
+// Clicking a hit scrolls the chat to that message and flashes it.
 // Owns: the hit list. Never: searches other chats or loads whole histories.
 
-import { useEffect, useState } from 'preact/hooks';
-import type { Message } from '../../../shared/model/chat.ts';
 import { listTime } from '../../lib/format.ts';
-import { errorText } from '../../lib/rpc.ts';
-import { findInChat } from './find-in-chat.ts';
+import { useFindInChat } from './find-in-chat.ts';
 import { focusMessage } from '../../lib/shell-state.ts';
 import { agentName } from '../../lib/store.ts';
 import { Spinner } from '../../lib/ui.tsx';
-import { useLoad } from '../../lib/use-load.ts';
-
-type Hit = { message: Message; snippet: string };
 
 export function MessageSearch(props: { conversationId: string; query: string; onOpen?: () => void }) {
   const text = props.query.trim();
-  const [hits, setHits] = useState<Hit[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setHits(null); setError(null); }, [text, props.conversationId]); // a new search: never the last one's hits
-  useLoad(() => {
-    if (text.length < 2) return;
-    let alive = true;
-    const timer = setTimeout(() => {
-      findInChat(props.conversationId, text)
-        .then((list) => { if (alive) { setHits(list.map(({ message, snippet }) => ({ message, snippet }))); setError(null); } })
-        .catch((err) => { if (alive) setError(errorText(err)); });
-    }, 250);
-    return () => { alive = false; clearTimeout(timer); };
-  }, [text, props.conversationId]);
+  const { hits, error } = useFindInChat(text, 2, props.conversationId);
   if (text.length < 2) return null;
   return (
     <section class="details-section" aria-label="Messages">

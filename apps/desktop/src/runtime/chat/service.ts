@@ -37,8 +37,9 @@
 import { isDefaultRoom, roomSettings } from './default-room.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
-import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
+import { deriveTitle, excerpt, findMentions } from '../../shared/text/chat-names.ts';
+import { matchesQuery } from '../../shared/text/normalize.ts';
+import { memberName } from './titles.ts';
 import type { ChatService, RunInitiatorEvidence, RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, StatusLine,
@@ -56,6 +57,7 @@ import {
 import { MessageRepo, messageIdFor } from './message-repo.ts';
 import { deleteMessage, demoteMessage, editMessage } from './message-edits.ts';
 import { pickLead } from './lead.ts';
+import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
 import { mentionCandidates } from './mentions.ts';
 import { agentBody, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
@@ -70,7 +72,7 @@ import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
-export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage'>>;
+export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes'>>;
 
 type SendInput = Parameters<ChatService['send']>[0];
 
@@ -97,7 +99,7 @@ export class ChatServiceImpl implements ChatService {
     if (!options.includeHidden) rows = rows.filter(row => !isHidden(row));
     if (options.search?.trim()) {
       const query = options.search;
-      rows = rows.filter(row => matchesQuery([row.title, ...row.members.map(m => this.nameOf(m.memberId))].join(' '), query));
+      rows = rows.filter(row => matchesQuery([row.title, ...row.members.flatMap(m => [this.nameOf(m.memberId), memberName(this.s, m.memberId)])].join(' '), query)); // as the title shows them: the owner by name, not only 'You'
     }
     return rows;
   }
@@ -144,8 +146,10 @@ export class ChatServiceImpl implements ChatService {
 
   setMembers(id: string, change: { add?: string[]; remove?: string[]; lead?: string }, by: string, options: { quiet?: boolean } = {}): Member[] {
     const conversation = this.require(id);
-    const leadBefore = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
+    const before = this.convs.members(id);
+    const leadBefore = before.find(m => m.role === 'lead')?.memberId;
     const changed = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+    if (this.s.wakes) reminderHolder({ chats: this, wakes: this.s.wakes }, id, before); // the pending nudge follows the lead, and leaves with no one
     const lines = options.quiet ? [] : changed; // a task's thread: its event line says it (tasks/thread.ts)
     const lead = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
     if (!options.quiet && change.lead && lead === change.lead && lead !== leadBefore) lines.push({ type: 'lead_changed', text: `${this.nameOf(lead)} leads this chat now`, details: { memberId: lead, by } });
@@ -193,9 +197,7 @@ export class ChatServiceImpl implements ChatService {
     const named = [...new Set([...(input.mentions ?? []).filter(id => memberIds.has(id)), ...findMentions(input.body, candidates)])];
     const quoted = input.replyTo ? this.msgs.get(input.replyTo) : undefined;
     const replyTo = quoted?.conversationId === conversation.id ? quoted : undefined; // never another chat's message
-    // K4: a quiet reply mentions nobody by itself (silent wakes only explicit @mentions; chat/quiet-pickup.ts hands it to that agent later).
-    const repliedAgent = authorKind === 'human' && !input.silent && (input.kind ?? 'text') === 'text' && replyTo?.authorKind === 'agent' && members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent');
-    const mentions = !named.length && repliedAgent ? [replyTo!.authorId] : named; // a receipt (kind 'answer') quotes its ask, mentions no one
+    const mentions = this.addressed(named, { authorKind, kind: input.kind ?? 'text', silent: input.silent }, replyTo, members);
     const message: Message = {
       id,
       conversationId: conversation.id,
@@ -274,11 +276,23 @@ export class ChatServiceImpl implements ChatService {
     return findMentions(body, candidates);
   }
 
+  /** Whom a line addresses: those it names, else the agent the person's text replies to – a receipt (kind 'answer') never,
+   * a quiet reply neither (K4: silent wakes only explicit @mentions; chat/quiet-pickup.ts hands it to that agent later). */
+  private addressed(named: string[], line: Pick<Message, 'authorKind' | 'kind'> & { silent?: boolean }, replyTo: Message | undefined, members: Array<{ memberId: string; kind: string }>): string[] {
+    if (named.length || line.authorKind !== 'human' || line.silent || line.kind !== 'text' || replyTo?.authorKind !== 'agent') return named;
+    return members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent') ? [replyTo.authorId] : named;
+  }
+
   /** C6: the person edits only their own text messages, an agent only its own (chat/message-edits.ts). */
   edit(messageId: string, body: string, by: string): Message {
     const message = this.requireMessage(messageId);
     const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(completeWrittenPaths(this.s.db, message.runId, body)) : body; // an agent's edited line gets the same chip and mask as a new one (written-paths.ts, publish-message.ts agentBody)
-    return editMessage(this.core(), unmarked(message, words), words, by); // B-082: new words, no old marks
+    const next = unmarked(message, words); // B-082: new words, no old marks
+    if (words !== message.body) { // new words may address someone else: the receipt goes by whom they name now (no wake)
+      const replyTo = message.replyTo ? this.msgs.get(message.replyTo) : undefined;
+      next.mentions = this.addressed(this.mentionsOf(message.conversationId, message.authorId, words), message, replyTo, this.convs.members(message.conversationId));
+    }
+    return editMessage(this.core(), next, words, by);
   }
 
   demote(messageId: string): void {
@@ -309,7 +323,7 @@ export class ChatServiceImpl implements ChatService {
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean } = {}): Array<{ message: Message; snippet: string }> {
     // Agent tool and RPC searches supply a member. People and owner searches keep their existing query.
     const ranked = options.ranked === true || ('memberId' in options && this.s.settings?.get().chat?.rankedSearch === true);
-    return this.msgs.search(text, options, ranked).map(message => ({ message, snippet: snippet(message.body, text) }));
+    return this.msgs.search(text, options, ranked).map(message => ({ message, snippet: excerpt(message.body, 200, text) }));
   }
 
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined {

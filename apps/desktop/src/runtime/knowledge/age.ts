@@ -1,12 +1,7 @@
-// Human-readable age of retrieved knowledge: the relative age ("3 weeks ago") and, B-044, the absolute
-// day next to it ("saved 2026-10-04, 3 weeks ago") – every retrieval surface (search reasons, find
-// candidates, an opened note, pinned memory) carries it, so agents judge how old a hint is
-// (How I work › How my mind works). The day is the calendar day in the person's time zone – the zone the prompt's
-// Now line names (context/time.ts profileZone) –, so a note saved just after local midnight shows that day.
-// Owns: these formatting rules and DAY_MS. Never: reads settings (callers pass the zone), or dates in
-// prompts that must stay cache-stable (only volatile sections and tool results use this).
-
-import { wallOf } from '../../shared/text/when.ts';
+// Human-readable age of retrieved knowledge ("3 weeks ago") – the retrieval surfaces (search reasons, find
+// candidates, an opened note, pinned memory) carry it, so agents judge how old a hint is.
+// Owns: these formatting rules and DAY_MS. Never: dates in prompts that must stay cache-stable (only
+// volatile sections and tool results use this).
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -23,14 +18,4 @@ export function ageText(then: number, now: number): string {
   if (delta < 365 * DAY) return `${Math.round(delta / (30 * DAY))} months ago`;
   const years = Math.round(delta / (365 * DAY));
   return `${years} year${years === 1 ? '' : 's'} ago`;
-}
-
-/** The day of a timestamp, YYYY-MM-DD, in `zone` (the profile zone; unknown or undefined = the process zone). */
-export function dayText(at: number, zone: string | undefined): string {
-  return wallOf(at, zone).date;
-}
-
-/** "saved 2026-10-04, 3 weeks ago" – the day (in `zone`) a note was saved next to its age. */
-export function savedText(then: number, now: number, zone: string | undefined): string {
-  return `saved ${dayText(then, zone)}, ${ageText(then, now)}`;
 }

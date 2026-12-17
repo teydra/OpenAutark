@@ -7,6 +7,7 @@
 import type { EngineEvent, EngineFile, EngineTurnResult } from '../types.ts';
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
 import { ERR, isRecord, num, str, declinedError } from '../shared.ts';
+import { oneLine as clip } from '../../../shared/text/step-label.ts';
 
 /** Our hub's MCP server name (= MCP_SERVER_NAME in mcp/names.ts). */
 export const HUB = 'workforce';
@@ -81,11 +82,6 @@ export function isHubPermission(toolCall: Record<string, unknown>, options: unkn
   const kind = str(toolCall.kind);
   if (kind && OWN_EFFECT_KINDS.has(kind)) return false;
   return options.some((option) => isRecord(option) && option.optionId === 'proceed_always_server' && option.name === `Always Allow ${HUB}`);
-}
-
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
 function endSummary(update: Record<string, unknown>, status: string): string {

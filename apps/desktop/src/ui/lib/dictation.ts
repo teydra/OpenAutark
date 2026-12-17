@@ -73,16 +73,18 @@ export const dictationLevels = new LevelHistory(48);
 /** A piece that was not heard: its upload (`ref`) or, with the link down, held in this page (`held`); `error`: why. */
 export interface KeptPiece { ref?: FileRef; held?: HeldTake; error?: string; lengthMs: number }
 
-/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard. */
-export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[] }
+/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held. */
+export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[]; lost?: number }
 
-/** Nothing of the take was heard; `kept` holds its pieces worth keeping (`recording`: the first upload). */
+/** Nothing of the take was heard; `kept` holds its pieces worth keeping (`recording`: the first upload), `lost` those that could not be kept. */
 export class TakeNotTranscribed extends Error {
   readonly kept: KeptPiece[];
-  constructor(cause: unknown, kept: KeptPiece[] = []) {
+  readonly lost: number;
+  constructor(cause: unknown, kept: KeptPiece[] = [], lost = 0) {
     super(errorText(cause));
     this.name = 'TakeNotTranscribed';
     this.kept = kept;
+    this.lost = lost;
   }
   get recording(): FileRef | undefined { return this.kept.find((piece) => piece.ref)?.ref; }
 }
@@ -224,22 +226,24 @@ export class Dictation {
     if (joined.text && (missedBy || small)) this.deps.notice?.(missedBy ? fallbackNote(missedBy) : SMALL_MODEL_NOTE); // once per take, only with words to show
     const kept: KeptPiece[] = [];
     let failure: unknown;
+    let lost = 0; // voiced and long enough to keep, yet neither uploaded nor held: not silence, a loss
     for (const piece of take.pieces) {
       if (piece.heard) continue;
       failure ??= piece.error;
-      const entry = piece.lengthMs >= KEEP_TAKE_MS ? keptOf(await this.storedOf(piece), piece) : null;
-      if (entry) kept.push(entry);
+      if (piece.lengthMs < KEEP_TAKE_MS) continue;
+      const entry = keptOf(await this.storedOf(piece), piece);
+      if (entry) kept.push(entry); else lost += 1;
     }
-    if (!joined.text && failure !== undefined) throw new TakeNotTranscribed(failure, kept);
-    return kept.length ? { ...joined, kept } : joined;
+    if (!joined.text && failure !== undefined) throw new TakeNotTranscribed(failure, kept, lost);
+    return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}) };
   }
 
-  /** Stops the take and stores its pieces without hearing them (audio attachments); [] when empty. */
-  async keep(): Promise<KeptPiece[]> {
+  /** Stops the take and stores its pieces without hearing them (audio attachments): what saved, and how many voiced pieces did not (a piece without voice is no loss). */
+  async keep(): Promise<{ kept: KeptPiece[]; lost: number }> {
     const take = this.stopTake();
-    if (!take) return [];
-    const kept = await Promise.all(take.pieces.map(async (piece) => keptOf(await this.storedOf(piece), piece)));
-    return kept.filter((piece): piece is KeptPiece => piece !== null);
+    if (!take) return { kept: [], lost: 0 };
+    const stored = await Promise.all(take.pieces.map(async (piece) => ({ entry: keptOf(await this.storedOf(piece), piece), voiced: !piece.voiceless })));
+    return { kept: stored.flatMap(({ entry }) => (entry ? [entry] : [])), lost: stored.filter(({ entry, voiced }) => !entry && voiced).length };
   }
 
   /** Hears one stored file again ("Transcribe again" on a kept piece). */
@@ -318,6 +322,7 @@ export class Dictation {
       }
     }
     const stored = await this.storedOf(piece);
+    if (take.cancelled) return; // the upload took its time: a take cancelled meanwhile asks nothing (a normal Stop is no cancel)
     if (!('ref' in stored)) {
       piece.error = 'error' in stored ? stored.error : new Error('The connection is down: the recording uploads once it is back.');
       this.tell(take, { ms: piece.lengthMs, error: errorText(piece.error) });

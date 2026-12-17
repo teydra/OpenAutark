@@ -24,6 +24,8 @@ export interface RouteHost {
   /** The running bridge, read fresh for every message (a move changes its chat id). */
   target(id: string): RouteTarget | undefined;
   migrate(id: string, externalChatId: string): void;
+  /** A message is lost for this bridge: it shows on its status. */
+  failed(id: string): void;
 }
 
 type RouteStream = { botId: string; token: string; bridges: Set<string> };
@@ -48,10 +50,15 @@ export function routeMessage(host: RouteHost, stream: RouteStream, message: TgMe
   }
   for (const target of targets) {
     const bridge = { id: target.id, conversationId: target.bridge.conversationId };
+    const add = () => isOwnerSender(message, target.ownerUserId ?? privateChatOwner(target.bridge.externalChatId))
+      ? host.owners.post(bridge, message)
+      : ingest(host.services(), bridge, message);
     try {
       if (moved !== undefined) host.migrate(target.id, String(moved));
-      else if (isOwnerSender(message, target.ownerUserId ?? privateChatOwner(target.bridge.externalChatId))) host.owners.post(bridge, message);
-      else ingest(host.services(), bridge, message);
+      else {
+        // Once more after a failed write: the same clientId, so a line already stored is not added twice.
+        try { add(); } catch { add(); }
+      }
     } catch (error) {
       fail(host, stream, target.id, error);
     }
@@ -69,4 +76,5 @@ function targetsOf(host: RouteHost, stream: RouteStream, message: TgMessage): Ro
 
 function fail(host: RouteHost, stream: RouteStream, id: string, error: unknown): void {
   host.services().log.warn('telegram message could not be added to the chat', { bridgeId: id, error: scrub(String(error), stream.token) });
+  host.failed(id);
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { nullLogger } from '../fakes.ts';
 import { clock, memoryDb, tempDir } from '../store/helpers.ts';
-import { docx, pptx, zip } from './office-fixture.ts';
+import { docx, pptx, xlsx, zip } from './office-fixture.ts';
 import { sttSetup } from '../media/stt-fixture.ts';
 
 test('an attached .pptx is read as text and cached; a plain zip stays without text', async () => {
@@ -22,6 +22,27 @@ test('an attached .pptx is read as text and cached; a plain zip stays without te
     const archive = await store.put(zip([{ name: 'notes.txt', data: 'plain' }]), 'bundle.zip'); // other bytes (same bytes dedupe to one file)
     assert.equal(archive.mime, 'application/zip');
     assert.equal(await store.text(archive.id), undefined);
+  } finally {
+    temp.cleanup();
+  }
+});
+
+test('bytes first stored as .zip become readable under their Office name; nothing else about a stored file changes', async () => {
+  const temp = tempDir();
+  try {
+    const time = clock();
+    const store = new Blobs({ db: memoryDb(), blobs: path.join(temp.dir, 'blobs'), clock: time, log: nullLogger });
+    const first = await store.put(xlsx(), 'download.zip');
+    time.advance(60_000);
+    const again = await store.put(xlsx(), 'sales.xlsx');
+    assert.deepEqual(again, { ...first, name: 'sales.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    assert.match((await store.text(again.id)) ?? '', /^# Revenue/);
+    const later = await store.put(xlsx(), 'download.zip');
+    assert.deepEqual([later.name, later.mime], [again.name, again.mime], 'another .zip upload does not take it back');
+    assert.equal((await store.put(xlsx(), 'copy.docx')).name, 'sales.xlsx', 'a duplicate of a typed file keeps its row');
+    const archive = zip([{ name: 'a.txt', data: 'a' }]);
+    await store.put(archive, 'a.zip');
+    assert.equal((await store.put(archive, 'b.zip')).name, 'a.zip', 'a duplicate archive keeps its row');
   } finally {
     temp.cleanup();
   }

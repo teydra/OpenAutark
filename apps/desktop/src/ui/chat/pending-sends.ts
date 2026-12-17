@@ -30,7 +30,8 @@ import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
-import { draftFor, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
+import { draftFor, flushDraft, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
+import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { noteSavedKeys } from './message-keys.ts';
 
@@ -211,11 +212,11 @@ export function paramsOf(line: OutboxLine, attachments: readonly Attachment[] = 
 /** The params as they go now: each held chip uploaded first (again on every try – it may reach another PC). */
 async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
   if (!line.attachments.some((file) => heldKey(file.fileId))) return paramsOf(line);
+  const lost = line.attachments.filter((file) => heldKey(file.fileId) && !line.held?.[file.fileId]);
+  if (lost.length) throw new UploadRefused(`${lost.map((file) => file.name).join(', ')} could not be recovered`); // never the words alone
   const attachments: Attachment[] = [];
   for (const file of line.attachments) {
-    const blob = heldKey(file.fileId) ? line.held?.[file.fileId] : undefined;
-    if (!heldKey(file.fileId)) attachments.push(file);
-    else if (blob) attachments.push(await uploadFile(blob, file.name, { conversationId: line.conversationId }));
+    attachments.push(heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId }) : file);
   }
   return paramsOf(line, attachments);
 }
@@ -230,10 +231,13 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   }
   const now = draftFor(line.conversationId).peek();
   const empty = !now.text.trim() && !now.attachments.length && !now.secrets?.length;
-  const notSent = notSentText(error); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
-  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: line.replyTo, marks: line.marks, attachments: files, notSent });
-  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], notSent });
-  if (empty && line.speech) markDictated(line.conversationId);
+  const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
+  const notSent = notSentText(error) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
+  const level = line.body === line.text.trim() && line.as !== 'silent' ? line.as : line.level; // the level it went out at – unless the text itself (a /command) carries it
+  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
+  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], marks: joinMarks(now.marks, line.marks, now.text ? now.text.length + 2 : 0), notSent });
+  if (line.speech) markDictated(line.conversationId);
+  flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
   waiting.delete(line.id);
   leave(line.conversationId, line.id);
   await box.remove(line.id); // last: a page that ends before here still holds the line
@@ -241,12 +245,16 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
 
 /** What became of the lines a queueLine call still waits to hear about. */
 const outcomes = new Map<string, Delivered>();
+/** For a line whose storage write failed: what lets go of its saved recording and draft, once storage holds it or a PC has it. */
+const releases = new Map<string, () => void>();
 
 /** One try of one line (the outbox's loop calls it, so never two of the same line at once). */
 async function tryLine(stored: OutboxLine | EarlierLine): Promise<Delivered> {
   const line = upgrade(stored);
   const outcome = await attempt(line);
   if (outcomes.has(line.id)) outcomes.set(line.id, outcome);
+  const release = releases.get(line.id);
+  if (release && (outcome !== 'waiting' || await box.put(stored))) { releases.delete(line.id); release(); } // a line whose write failed tries it again
   return outcome;
 }
 
@@ -270,6 +278,9 @@ async function attempt(line: OutboxLine): Promise<Delivered> {
 const delivery = box.delivery(tryLine);
 const flush = (): Promise<void> => delivery.run();
 
+/** The last line of each chat still being kept (queueLine). */
+const preparing = new Map<string, Promise<void>>();
+
 /** The held chips' pieces for the line (they leave the take store once the outbox holds the line – queueLine). */
 async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob> | undefined> {
   let held: Record<string, Blob> | undefined;
@@ -289,10 +300,18 @@ export async function queueLine(line: Omit<OutboxLine, 'held'>, kept?: () => voi
   waiting.add(line.id);
   show(line);
   outcomes.set(line.id, 'waiting');
-  const held = await heldOf(line.attachments);
-  await box.put(held ? { ...line, held } : line);
-  for (const file of line.attachments) { const key = heldKey(file.fileId); if (key) void takeStore.drop(key); } // the line holds the audio now
-  kept?.();
+  // a chat's lines are kept one after another: a line that reads its recordings from storage is not overtaken by the next Send
+  const turn = preparing.get(line.conversationId);
+  const prepared = (async () => { await turn; const held = await heldOf(line.attachments); return box.put(held ? { ...line, held } : line); })();
+  const tail = prepared.then(() => undefined, () => undefined);
+  preparing.set(line.conversationId, tail);
+  void tail.then(() => { if (preparing.get(line.conversationId) === tail) preparing.delete(line.conversationId); });
+  // the saved recording and the saved draft go once storage holds the line – or, when its write failed, once a PC has it (tryLine)
+  const release = () => {
+    for (const file of line.attachments) { const key = heldKey(file.fileId); if (key) void takeStore.drop(key); }
+    kept?.();
+  };
+  if (await prepared) release(); else releases.set(line.id, release);
   await flush();
   const outcome = outcomes.get(line.id);
   outcomes.delete(line.id);

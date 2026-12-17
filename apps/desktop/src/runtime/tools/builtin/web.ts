@@ -28,7 +28,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import { defineTool } from './util.ts';
 import { siteListed, siteOf } from '../../../shared/model/security-settings.ts';
-import { webSearchTool, type SearchFetch } from './web-search.ts';
+import { decodeEntities, stripTags, webSearchTool, type SearchFetch } from './web-search.ts';
 import type { BrowserRead } from '../../browser/read-page.ts';
 import type { SecurityService } from '../../security/service.ts';
 import { readUpTo } from '../../../shared/bytes.ts';
@@ -106,11 +106,24 @@ export async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSign
   }
   const reader = response.body?.getReader();
   const { bytes, over } = reader ? await readUpTo(reader, MAX_BYTES) : { bytes: new Uint8Array(0), over: false };
-  return { response, raw: new TextDecoder().decode(bytes), capped: over, ...(held ? { held } : {}) };
+  return { response, raw: decodeBody(bytes, response.headers.get('content-type') ?? ''), capped: over, ...(held ? { held } : {}) };
 }
 
-/** A body as text: HTML or XML through htmlToText, anything else as it is. */
-export const bodyText = (raw: string, type: string): string => (/html|xml/i.test(type) || /^\s*</.test(raw) ? htmlToText(raw) : raw);
+/** The bytes as text in the charset the response declares (quoted or not); no label or one this runtime does not know: UTF-8. */
+function decodeBody(bytes: Uint8Array, type: string): string {
+  const label = /charset\s*=\s*["']?([^\s"';]+)/i.exec(type)?.[1];
+  try { return new TextDecoder(label ?? 'utf-8').decode(bytes); } catch { return new TextDecoder().decode(bytes); }
+}
+
+/** An XML feed's CDATA is its text, not markup: kept as escaped characters, so htmlToText shows it literally. */
+const cdataAsText = (xml: string): string => xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, data: string) => data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+
+/** A body as text by its declared type: text/plain as written, XML with its CDATA kept, HTML through htmlToText; no type: guessed. */
+export function bodyText(raw: string, type: string): string {
+  if (/^\s*text\/plain\b/i.test(type)) return raw;
+  if (/xml/i.test(type) && !/html/i.test(type)) return htmlToText(cdataAsText(raw));
+  return /html/i.test(type) || /^\s*</.test(raw) ? htmlToText(raw) : raw;
+}
 
 /**
  * 3.4.53: a page read for `agentId` outside a tool call (a page watch, watch/page.ts) on the same path as web.fetch: the web
@@ -126,25 +139,27 @@ export async function readPageFor(security: SecurityService | undefined, agentId
   if (!answer.response.ok) throw new Error(`HTTP ${answer.response.status}`);
   return bodyText(answer.raw, answer.response.headers.get('content-type') ?? '');
 }
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** Crude but robust HTML → text: drops scripts/styles/nav chrome, keeps headings and links. */
+/** The value of a quoted attribute of a tag – `href` only as its own attribute, never the tail of `data-href`. */
+const attrOf = (attrs: string, name: string): string => {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(attrs);
+  return m ? (m[1] ?? m[2] ?? '') : '';
+};
+
+/** Crude but robust HTML → text: drops scripts/styles/nav chrome, keeps headings, links (where they go) and an image's alternative text. */
 export function htmlToText(html: string): string {
   let value = html
     .replace(/<(script|style|noscript|svg|template|iframe)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => `${label} (${href})`)
+    .replace(/<img(\s[^>]*)?>/gi, (_m, attrs: string | undefined) => ` ${attrOf(attrs ?? '', 'alt')} `)
+    .replace(/<a(\s[^>]*)>([\s\S]*?)<\/a>/gi, (m, attrs: string, label: string) => {
+      const href = attrOf(attrs, 'href');
+      return href ? `${label} (${href})` : m;
+    })
     .replace(/<h([1-6])[^>]*>/gi, (_m, level: string) => `\n\n${'#'.repeat(Number(level))} `)
     .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article)[^>]*>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '\n- ')
-    .replace(/<[^>]+>/g, ' ');
-  value = value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-    if (code[0] === '#') {
-      const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(point) && point > 0 && point < 0x110000 ? String.fromCodePoint(point) : ' ';
-    }
-    return ENTITIES[code.toLowerCase()] ?? match;
-  });
+    .replace(/<li[^>]*>/gi, '\n- ');
+  value = decodeEntities(stripTags(value));
   return value.replace(/[ \t\f\v\r]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -253,7 +268,8 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
         const moved = secret && response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
         const type = response.headers.get('content-type') ?? '';
         const body = mask(bodyText(mask(raw), type)); // before clipping
-        const clipped = body.length > max ? `${body.slice(0, max)}\n… [${body.length - max} more chars]` : body;
+        const cut = max - (/[\ud800-\udbff]/.test(body[max - 1] ?? '') ? 1 : 0); // never between the halves of a surrogate pair
+        const clipped = body.length > max ? `${body.slice(0, cut)}\n… [${body.length - cut} more chars]` : body;
         const redirect = moved ? `\n[redirect to ${moved.slice(0, 500)} not followed: the request carries a stored secret]`
           : held ? `\n[redirect to ${held.slice(0, 500)} not followed: Secure mode has not opened that site to me yet – I fetch it directly, and the app asks the person first]` : '';
         if (!secret && botCheck(response.status, response.headers, raw)) why = `the direct fetch got HTTP ${response.status}, a bot check`;

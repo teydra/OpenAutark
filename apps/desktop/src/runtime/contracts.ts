@@ -203,7 +203,7 @@ export interface OwnershipService {
   afterTurn(input: {
     agentId: string; taskId: string; runId: string; progressed: boolean;
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
-    approach?: string; plan?: string[]; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
+    approach?: string; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
   /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;

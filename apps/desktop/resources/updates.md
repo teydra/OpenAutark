@@ -5,6 +5,17 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.64
+- A long defect hunt (rounds 27-70) closed several hundred small faults; nothing from an older version has to be repaired unless a point below says so.
+- Sending: a failed or refused line comes back as typed (with its files, time choice and dictation marks); dictation, recordings and uploads that are cancelled stay cancelled; lost audio is never treated as silence; lines go out in Send order.
+- Tasks and quests: waits cannot form a circle, a given task drops the old owner's request, repeats keep their day and time, closing and reopening a quest keeps its to-dos; the AI checklist (plan field) on tasks is gone.
+- Memory, skills and modes: one note per title, unreadable files are never overwritten, pins and validTo hold; skill saves keep the author's fields; mode switches name the known keys.
+- Files: writes keep line endings and refuse bad input before touching the file; files.undo restores only what a task changed; search takes the query literally.
+- Chat, context and compaction: chat.read marks only what it showed, searches rank before cutting, compaction keeps what the agent chose to keep; the raw context shows the last request as handed to the engine.
+- Calendar, mail, Telegram, page and phone watches, web fetch and search, charts, tables, Office documents, media listening and cost tracking each got their own round of fixes (right target, real text, no lost or doubled messages).
+- A task opens its own room with its own messages, never the chat it was asked in; the ask card in the Tasks overview reads as one card.
+- Chat previews and search show the real words (code, operators, links by their label) and mark the word that matched; paths and file links in messages are clickable exactly where they are.
+- Phone: counts unread like the PC, a failed read or write never hides saved lines, the resting bubble steps aside from another app's popup.
 ## 0.3.63
 - One text per agent: HUMAN.md is no longer part of the prompt; at the first start its text is folded into the agent's SYSTEM.md once. Nothing to repair by hand – if an agent's SYSTEM.md lacks what its HUMAN.md said, copy the missing lines over.
 - Prompt caching: the stable part of the prompt comes first (OpenAI as the first input item, Anthropic cached for an hour), so long runs cost far less. Nothing to repair.

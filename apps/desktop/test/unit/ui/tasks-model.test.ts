@@ -1,10 +1,9 @@
-// Pure task/to-do view helpers (src/ui/tasks/model.ts, todo-model.ts, work-model.ts): progress text, owners, "Show
+// Pure task/to-do view helpers (src/ui/tasks/model.ts, todo-model.ts, work-model.ts): owners, "Show
 // as…", widget icons.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { progressLabel, progressPercent } from '../../../src/ui/tasks/model.ts';
 import { askTargetOf } from '../../../src/ui/tasks/todo-model.ts';
 import { ownerOf } from '../../../src/ui/tasks/work-model.ts';
 
@@ -20,15 +19,6 @@ function task(patch: Partial<TaskView> = {}): TaskView {
     ...patch,
   };
 }
-
-
-test('progress helpers', () => {
-  assert.equal(progressLabel({ done: 6, total: 10 }), '6 of 10');
-  assert.equal(progressLabel({ done: 0, total: 0 }), '');
-  assert.equal(progressPercent({ done: 1, total: 3 }), 33);
-  assert.equal(progressPercent({ done: 5, total: 3 }), 100);
-  assert.equal(progressPercent({ done: 0, total: 0 }), 0);
-});
 
 test('a task owner: an agent, or the team while it has none', () => {
   assert.deepEqual(ownerOf({ assigneeKind: 'agent', assigneeId: 'ag_x' }), { kind: 'agent', id: 'ag_x' });

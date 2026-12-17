@@ -15,7 +15,7 @@ import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { UNTRUSTED } from '../../../src/runtime/calendar/agent-view.ts';
-import { CONNECT_TO_WRITE } from '../../../src/runtime/calendar/sources/writes.ts';
+import { cleanMeeting, CONNECT_TO_WRITE } from '../../../src/runtime/calendar/sources/writes.ts';
 import { at, DAY, MIN, world } from './fixture.ts';
 
 const MS: CalendarSource = { id: 'cal_ms', ownerId: HUMAN_ID, kind: 'microsoft', label: 'Outlook', visible: true, writable: true, status: 'ok', meetingKinds: ['teams'] };
@@ -130,16 +130,28 @@ test('calendar.meeting change: merges what is not given; only start moves it wit
   const moved = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', start: '2026-10-27T13:00' });
   assert.equal(moved.error, false, moved.text);
   assert.deepEqual(w.log.put[0], {
-    input: { title: 'Planning', startAt: at('13:00'), endAt: at('14:30'), notes: 'Old', location: 'Room 1', attendees: ['bob@example.com'] },
+    input: { title: 'Planning', startAt: at('13:00'), endAt: at('14:30'), location: 'Room 1', attendees: ['bob@example.com'] },
     options: { rowId: 'cev_1' },
   });
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Review', minutes: 20, where: 'Room 9', with: ['carol@example.org'], online: 'any' });
-  assert.deepEqual(w.log.put[1].input, { title: 'Review', startAt: at('10:00'), endAt: at('10:20'), notes: 'Old', location: 'Room 9', attendees: ['bob@example.com', 'carol@example.org'], online: 'any' });
+  assert.deepEqual(w.log.put[1].input, { title: 'Review', startAt: at('10:00'), endAt: at('10:20'), location: 'Room 9', attendees: ['bob@example.com', 'carol@example.org'], online: 'any' });
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', end: '2026-10-27T12:00' });
   assert.deepEqual([w.log.put[2].input.startAt, w.log.put[2].input.endAt], [at('10:00'), at('12:00')]);
   const none = await w.call('calendar.meeting', { action: 'change', id: 'cev_1' });
   assert.equal(none.error, false);
   assert.deepEqual([w.log.put[3].input.startAt, w.log.put[3].input.endAt], [at('10:00'), at('11:30')], 'nothing given changes nothing');
+});
+
+test('calendar.meeting change: the stored notes are never sent back (they are a reading copy); given ones are, and an empty text clears', async () => {
+  const meeting: MeetingInfo = { location: 'Room 1', response: 'organizer' };
+  const w = setup({ rows: [copy('cev_1', at('10:00'), at('11:00'), meeting, { notes: 'Room 1\n\nThe first 255 characters of a long body' })] });
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Renamed' });
+  assert.equal('notes' in w.log.put[0].input, false);
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', notes: ' New ', where: '' });
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', notes: '' });
+  assert.deepEqual(w.log.put.slice(1).map(({ input }) => [input.notes, input.location]), [['New', ''], ['', 'Room 1']]);
+  const cleared = cleanMeeting({ title: 'x', startAt: at('10:00'), endAt: at('11:00'), notes: '', location: ' ' });
+  assert.deepEqual([cleared.notes, cleared.location], ['', ''], 'the way to the calendar keeps the empty text');
 });
 
 test('calendar.meeting change: a failed or timed-out event-source refresh does not write stale data', async () => {

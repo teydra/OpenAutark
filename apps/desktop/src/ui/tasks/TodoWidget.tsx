@@ -50,11 +50,6 @@ function heldKeyOf(task: TakeTask, held: ReadonlySet<string>): string | undefine
   return line ? [...held].find((key) => key.startsWith(line) && /^\d+$/.test(key.slice(line.length))) : undefined;
 }
 
-/** F07: this to-do's recorder is recording or holds an unsent take. */
-export function holdsTake(task: TakeTask, held: ReadonlySet<string> = heldTakes.value): boolean {
-  return heldKeyOf(task, held) !== undefined;
-}
-
 const DISCARD_TAKE = { title: 'Discard recording?', body: 'It has not been sent yet.', confirmLabel: 'Discard', danger: true };
 
 /** Before a guarded to-do's detail closes, or it is declined or removed: "Discard recording?" – the take goes then. */
@@ -112,7 +107,8 @@ function AskDetail(props: { detail: string }) {
   return <details class="ask-detail"><summary>{DETAILS_WORD}</summary><pre>{props.detail}</pre></details>;
 }
 
-export function TodoWidget(props: { task: TaskView; now: number }) {
+/** `lineAway`: the ask's line stands in another chat (a task's own room, round 69) – the tool draws here, no line does. */
+export function TodoWidget(props: { task: TaskView; now: number; lineAway?: boolean }) {
   const { task } = props;
   const browser = useBrowserTodo(task);
   const reason = declining.value === task.id;
@@ -124,7 +120,7 @@ export function TodoWidget(props: { task: TaskView; now: number }) {
     return <p class="todo-tool todo-finished">{task.status === 'dropped' ? 'Dropped' : `${when[0].toUpperCase()}${when.slice(1)}`}{task.result?.summary ? ` · ${task.result.summary}` : ''}</p>;
   }
   if (reason) return <DeclineReason task={task} onClose={() => { declining.value = null; }} />;
-  if (isAskTask(task) && task.messageId) return browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />; // its line draws the ask
+  if (isAskTask(task) && task.messageId && !props.lineAway) return browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />; // its line draws the ask
   const app = appWidgetOf(task.widget);
   const label = todoLabel(task);
   return (

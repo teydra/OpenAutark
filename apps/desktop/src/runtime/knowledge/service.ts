@@ -17,7 +17,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { agentReach } from './acl.ts';
 import { forgetBlobsBelow, noteBlobs, scanChanged } from './memory-blobs.ts';
 import {
-  MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, itemOfEntry, memoryId, sameEntry, withPinned, type MemoryEntry,
+  MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, holdsAt, itemOfEntry, memoryId, sameEntry, scopeOfPath, unpinnedPath, withPinned, type MemoryEntry,
 } from './memory-tree.ts';
 import { normalScopeId } from './scope-id.ts';
 import { openKnowledge, type Opened } from './open.ts';
@@ -115,8 +115,13 @@ export class KnowledgeStore implements KnowledgeService {
     const title = this.redact(input.title.trim());
     const text = this.redact(input.text.trim());
     if (!title || !text) throw new WorkforceError('bad_request', 'A memory note needs a title and a text.');
-    const rel = input.path ? this.tree.fileRel(input.path) : this.titled(this.tree.rel(input.folder ?? 'company'), title);
+    if (text.includes('\0')) throw new WorkforceError('bad_request', 'The text holds a NUL character (U+0000), which makes a note unreadable. Remove it and write the note again. Nothing was changed.');
+    const rel = input.path ? this.tree.fileRel(input.path) : this.tree.slot(this.tree.rel(input.folder ?? 'company'), title);
+    if (input.pinned !== undefined) this.pinTarget(rel, input.pinned); // before anything is written
     const old = this.tree.read(rel);
+    // A file that is there but cannot be read is not a new note: writing would destroy what it holds.
+    if (!old && this.tree.exists(rel)) throw new WorkforceError('conflict', `${rel} is there but cannot be read as a note (not UTF-8 text, or too large), so it was not replaced. Save it as UTF-8 text, or write to another path.`);
+    if (!old && /(^|\/)[._]/.test(rel)) throw new WorkforceError('bad_request', `Names starting with "_" or "." are reserved: search never sees a note in ${rel}. Choose another folder or file name. Nothing was changed.`);
     const description = input.description === undefined ? old?.description : this.redact(input.description.replace(/\s+/g, ' ').trim()) || undefined;
     const kind = input.kind ?? old?.kind;
     const tags = input.tags ?? old?.tags;
@@ -139,12 +144,6 @@ export class KnowledgeStore implements KnowledgeService {
     return { path: rel, outcome: old ? 'updated' : 'created', ...(old && old.text !== text ? { replaced: old.text } : {}) };
   }
 
-  /** Where the note of this title lies in `folder` (pinned or not), else where a new one goes. */
-  private titled(folder: string, title: string): string {
-    const pinned = this.tree.slot([folder, PINNED_DIR].filter(Boolean).join('/'), title);
-    return this.tree.exists(pinned) ? pinned : this.tree.slot(folder, title);
-  }
-
   memoryForget(file: string): { removed: boolean } {
     const rel = this.tree.fileRel(file);
     if (!this.tree.exists(rel)) {
@@ -163,7 +162,7 @@ export class KnowledgeStore implements KnowledgeService {
     return { ids: [memoryId(this.tree.fileRel(id))] };
   }
 
-  /** Current notes of a place, newest first. */
+  /** Current notes of a place, newest file first: the walk's one order, so the pages add up. */
   async list(filter: KnowledgeListFilter & { kinds?: readonly string[] }): Promise<KnowledgeItem[]> {
     const limit = Math.min(filter.limit ?? 50, 500);
     const offset = filter.offset ?? 0;
@@ -172,7 +171,7 @@ export class KnowledgeStore implements KnowledgeService {
     const fits = (item: KnowledgeItem) => (!scope || item.scope === scope) && (!scopeId || item.scopeId === scopeId)
       && (!filter.kind || item.kind === filter.kind) && (!filter.kinds?.length || filter.kinds.includes(item.kind))
       && (filter.pinned === undefined || item.pinned === filter.pinned) && (filter.before === undefined || item.recordedAt < filter.before);
-    const folder = !scope ? '' : scope === 'global' || !scopeId ? folderOfWholeScope(scope) : folderOfScope(scope, scopeId);
+    const folder = !scope || scope === 'global' ? '' : !scopeId ? folderOfWholeScope(scope) : folderOfScope(scope, scopeId);
     const out: KnowledgeItem[] = [];
     for (const { rel } of await this.tree.filesAsync([folder])) {
       if (out.length >= offset + limit) break;
@@ -180,7 +179,7 @@ export class KnowledgeStore implements KnowledgeService {
       const item = entry && itemOfEntry(entry);
       if (item && fits(item)) out.push(item);
     }
-    return out.sort((a, b) => b.recordedAt - a.recordedAt || (a.id < b.id ? 1 : -1)).slice(offset, offset + limit);
+    return out.slice(offset);
   }
 
   /** The notes in the agent's pinned/ folders (company, its branch, its own, this chat), oldest first per place. */
@@ -189,7 +188,7 @@ export class KnowledgeStore implements KnowledgeService {
     const now = this.clock.now();
     const places = [folderOfScope('global', undefined), ...(spaceId ? [folderOfScope('space', spaceId)] : []), folderOfScope('agent', agentId), ...(conversationId ? [folderOfScope('conversation', conversationId)] : [])];
     return places.flatMap((place) => this.tree.files([`${place}/${PINNED_DIR}`], PINNED_READ)
-      .flatMap(({ rel }) => { const entry = this.tree.read(rel); return entry && !(entry.validTo !== undefined && entry.validTo <= now) ? [itemOfEntry(entry)] : []; })
+      .flatMap(({ rel }) => { const entry = this.tree.read(rel); return entry && holdsAt(entry, now) ? [itemOfEntry(entry)] : []; })
       .sort((a, b) => a.recordedAt - b.recordedAt || (a.id < b.id ? -1 : 1))).slice(0, PINNED_READ);
   }
 
@@ -198,16 +197,27 @@ export class KnowledgeStore implements KnowledgeService {
     const rel = this.tree.fileRel(id);
     const old = this.tree.read(rel);
     if (!old) throw new WorkforceError('not_found', 'This note no longer exists.');
-    const target = withPinned(rel, pinned);
+    const target = this.pinTarget(rel, pinned);
     if (target === rel) return itemOfEntry(old);
-    if (this.tree.exists(target)) throw new WorkforceError('conflict', `There already is a note ${target}.`);
     this.tree.move(rel, target);
+    // A topic folder has no pinned/ of its own: the note keeps its folder's name, so a write there finds it again.
+    if (pinned && withPinned(target, false) !== rel) this.tree.write(target, { ...old, extra: { ...old.extra, folder: path.posix.dirname(rel) } });
     this.noteBlobs(rel);
     this.noteBlobs(target);
     this.bus?.emit('knowledge.removed', { ids: [memoryId(rel)] });
     const item = itemOfEntry({ ...old, path: target });
     this.bus?.emit('knowledge.upserted', item);
     return item;
+  }
+
+  /** Where pinning or unpinning puts `rel`; refused where no prompt reads a pin, a conflict when another note lies there. */
+  private pinTarget(rel: string, pinned: boolean): string {
+    if (pinned && !['global', 'space', 'agent', 'conversation'].includes(scopeOfPath(rel).scope)) {
+      throw new WorkforceError('bad_request', 'A pinned note reaches the prompt only for the company, a branch, an agent or a chat (company/, branches/<space>/, agents/<id>/, chats/<chat>/). Nothing was changed.');
+    }
+    const target = pinned ? withPinned(rel, true) : unpinnedPath(rel, this.tree.read(rel));
+    if (target !== rel && this.tree.exists(target)) throw new WorkforceError('conflict', `There already is a note ${target}. Nothing was changed.`);
+    return target;
   }
 
   private defaultRoot(): string {

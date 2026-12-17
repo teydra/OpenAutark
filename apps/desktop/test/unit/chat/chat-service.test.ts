@@ -133,6 +133,41 @@ test('a line said in a call never names an untitled chat (3.4.61): the call room
   assert.equal(h.chats.get(room.id)!.title, '', 'and a later line does not rename it either');
 });
 
+test('title: a title taken from the first line follows its edits and leaves with it; a given name stays (round 39 H)', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
+  const say = (body: string, conversationId = chat.id) => h.chats.send({ conversationId, body, authorId: 'human' });
+  let shown: string | undefined; // what the windows last heard
+  h.bus.on('conversation.upserted', (summary) => { if (summary.id === chat.id) shown = summary.title; });
+  const titled = (title: string) => assert.deepEqual([h.chats.get(chat.id)!.title, shown], [title, title]);
+  const first = say('Sensitive order');
+  const second = say('Sensitive order');
+  h.chats.edit(second.id, 'Second thoughts', 'human');
+  titled('Sensitive order'); // only the line that named the chat moves its title
+  h.chats.edit(first.id, 'Revised', 'human');
+  titled('Revised');
+  assert.throws(() => h.chats.removeMessage(first.id, 'ag_tom'));
+  titled('Revised');
+  h.chats.removeMessage(first.id, 'human');
+  titled('Second thoughts');
+  h.chats.removeMessage(second.id, 'human');
+  titled('');
+
+  const named = h.chats.create({ title: 'Orders', agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
+  const same = say('Orders', named.id);
+  h.chats.edit(same.id, 'Revised', 'human');
+  h.chats.removeMessage(same.id, 'human');
+  assert.equal(h.chats.get(named.id)!.title, 'Orders');
+});
+
+test('title: what takes over a deleted first line is never a call line (round 39 H)', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
+  const first = h.chats.send({ conversationId: chat.id, body: 'Sensitive order', authorId: 'human' });
+  h.chats.send({ conversationId: chat.id, body: 'said in the garden', authorId: 'human', meta: { call: { id: 'call_1', participant: 'device:desk', name: 'Desk' } } });
+  h.chats.removeMessage(first.id, 'human');
+  assert.equal(h.chats.get(chat.id)!.title, '');
+});
 test('members: add/remove posts quiet status lines; lead is reassigned when removed', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });

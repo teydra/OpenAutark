@@ -23,12 +23,6 @@ export function systemEnvironment(env: Readonly<Record<string, string | undefine
   return { locale: env.AUTARK_SYSTEM_LANGUAGE?.trim() || options.locale || 'en', timezone: options.timeZone || 'UTC' };
 }
 
-/** 'de-DE' → 'de'; anything unusable → 'en'. */
-export function languageOf(locale: string): string {
-  const match = /^([a-z]{2,3})(?:[-_]|$)/i.exec(locale.trim());
-  return match ? match[1].toLowerCase() : 'en';
-}
-
 /** The defaults of every section that has them (schema.ts – the one place each default is written down). */
 export function defaultSettings(env: SystemEnvironment = {}): Settings {
   const system = systemEnvironment();

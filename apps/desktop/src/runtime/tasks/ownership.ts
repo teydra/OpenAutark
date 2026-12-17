@@ -37,7 +37,7 @@ export const BRAKE_TURNS = 20;
 export const BRAKE_SAME = 3;
 export const NUDGES = 3;
 const BRAKE_NS = 'task_brake';
-const SPENT_NS = 'task_spent'; // per task: how many multiples of the spend limit it has passed (spentCheck)
+const SPENT_NS = 'task_spent_usd'; // per task: up to which dollar multiple of the spend limit it has been asked (spentCheck)
 type Brake = { turns: number; same: number; last: string; nudges: number };
 
 /** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
@@ -131,10 +131,11 @@ export class TaskOwnership implements OwnershipService {
     const limit = aiOf(this.s.settings.get()).taskSpendUsd;
     if (!limit || !spent || isFinished(task.status)) return;
     const kv = new KvRepo(this.s.db);
-    const passed = Math.floor(spent.usd / limit);
-    if (passed <= (kv.get<number>(SPENT_NS, taskId) ?? 0)) return;
+    const passed = Math.floor(spent.usd / limit) * limit; // in dollars, so a changed limit keeps what was asked about
+    if (passed <= (kv.get<number>(SPENT_NS, taskId) ?? (kv.get<number>('task_spent', taskId) ?? 0) * limit)) return; // task_spent: the count of multiples 0.3.62–63 stored
+    if (task.assigneeKind !== 'agent') return; // nobody is asked: it stays open for the agent that gets it back
     kv.set(SPENT_NS, taskId, passed, this.s.clock.now());
-    if (isPaused(task) || task.assigneeKind !== 'agent') return;
+    if (isPaused(task)) return;
     this.s.log?.warn('task spend: paused', { taskId, usd: spent.usd, limit });
     this.t.pause(taskId, SYSTEM_ID);
     this.t.line(task, { type: 'note', text: `Autark paused this task: it has ${spentText(spent)}, past the company's limit of $${limit} per task (settings ai.taskSpendUsd). Go on? A line here resumes it.`, details: { taskId, brake: true } }, SYSTEM_ID);

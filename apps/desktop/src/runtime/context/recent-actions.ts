@@ -63,9 +63,9 @@ function inScope(run: Run, scope: RecapScope): boolean {
 const scoped = (scope: RecapScope) => Boolean(scope.conversationId || scope.taskId || scope.source || scope.splitId);
 
 /** B-057: the runs a scope reads, newest first – a split's own runs, else the agent's own turns, so its splits' runs never crowd them out of the window. */
-function scopeRuns(s: Pick<RuntimeServices, 'runs'>, scope: RecapScope): Run[] {
-  if (scope.splitId && s.runs.listBySplit) return s.runs.listBySplit([scope.splitId]).reverse().slice(0, RECAP_LIMITS.runs);
-  return s.runs.listTopLevel?.(scope.agentId, RECAP_LIMITS.runs) ?? s.runs.list(scope.agentId, RECAP_LIMITS.runs);
+export function scopeRuns(s: Pick<RuntimeServices, 'runs'>, scope: RecapScope, limit: number = RECAP_LIMITS.runs): Run[] {
+  if (scope.splitId && s.runs.listBySplit) return s.runs.listBySplit([scope.splitId]).reverse().slice(0, limit);
+  return s.runs.listTopLevel?.(scope.agentId, limit) ?? s.runs.list(scope.agentId, limit);
 }
 
 function redact(s: Services, text: string): string {
@@ -153,8 +153,8 @@ export const ANSWERS_TITLE = 'My latest answers that stayed in my run log (not i
 /** The run item name of a final answer (agents/publishing.ts ANSWER_ITEM). */
 const ANSWER_ITEM = 'Answer';
 
-/** The agent's latest internal final answers in this scope (not the current run's), oldest first. */
-export function internalAnswers(s: Services, scope: RecapScope, currentRunId?: string): Array<{ at: number; text: string }> {
+/** The agent's latest internal final answers in this scope (not the current run's) written after `after`, oldest first. */
+export function internalAnswers(s: Services, scope: RecapScope, currentRunId?: string, after = -Infinity): Array<{ at: number; text: string }> {
   if (!scoped(scope)) return [];
   let runs: Run[];
   try { runs = scopeRuns(s, scope).filter((run) => run.id !== currentRunId && inScope(run, scope)).slice(0, ANSWERS_LIMITS.runs); } catch { return []; }
@@ -162,7 +162,7 @@ export function internalAnswers(s: Services, scope: RecapScope, currentRunId?: s
   for (const run of runs) { // newest first
     let parts: RunItem[];
     try { parts = s.runs.items(run.id).filter((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.answer === true && item.data.visibility === 'internal'); } catch { continue; }
-    if (!parts.length) continue;
+    if (!parts.length || parts[0].createdAt <= after) continue;
     found.push({ at: parts[0].createdAt, text: parts.map((part) => String(part.data.text ?? '')).join('') });
     if (found.length >= ANSWERS_LIMITS.answers) break;
   }
@@ -170,8 +170,8 @@ export function internalAnswers(s: Services, scope: RecapScope, currentRunId?: s
 }
 
 /** "My latest answers …" with one line per answer (the newest kept when the bound is reached), or undefined. */
-export function answersRecap(s: Services, scope: RecapScope, currentRunId: string | undefined, timezone?: string): string | undefined {
-  const answers = internalAnswers(s, scope, currentRunId);
+export function answersRecap(s: Services, scope: RecapScope, currentRunId: string | undefined, timezone?: string, after?: number): string | undefined {
+  const answers = internalAnswers(s, scope, currentRunId, after);
   if (!answers.length) return undefined;
   const each = Math.floor((ANSWERS_LIMITS.chars - ANSWERS_TITLE.length) / answers.length) - 20; // "- 28 Oct, 14:03: " and the newline: three long answers fit
   let lines = answers.map((answer) => `- ${clock(answer.at, timezone)}: ${oneLine(redact(s, answer.text), each)}`);

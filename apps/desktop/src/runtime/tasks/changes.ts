@@ -1,10 +1,12 @@
 // The change log of a task. Every write of update(), finish() or give() that changes one of the fields a reader sees –
 // status, the wait, the result, its time and length, its title, priority, owner, its quest – leaves one entry in the
-// task's ledger (`ledger.changes`: who, when, the values before and after). At most 10 entries, 24 hours each. It is how
+// task's ledger (`ledger.changes`: who, when, the values before and after). At most 10 entries, 24 hours each – plus, while
+// a to-do stands dropped by its quest's close, the entry of that close, which holds its wait. It is how
 // an agent learns that someone else ended or moved its task (taken.ts) and how a reopened quest gets its to-dos back
 // (quests.ts). Notes, plan and facts are working text and are not logged.
 // Owns: which fields count and the entry. Never: sends a message or wakes anyone.
 
+import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task, TaskChange } from '../../shared/model/tasks.ts';
 
 /** The fields a change entry carries. */
@@ -16,6 +18,9 @@ type Logged = (typeof LOGGED_FIELDS)[number];
 /** How long an entry is kept, and how many a task keeps. */
 export const CHANGE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const KEEP_CHANGES = 10;
+
+/** How a to-do that ended with its quest's close begins its result. */
+export const CLOSED = 'Quest closed: ';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -35,5 +40,8 @@ export function recordChange(draft: Task, before: Task, by: string, kind: TaskCh
   }
   if (!Object.keys(was).length) return;
   const entry: TaskChange = { id: `chg_${now.toString(36)}${Math.floor(Math.random() * 36 ** 4).toString(36).padStart(4, '0')}`, at: now, by, kind, before: was, after: is };
-  draft.ledger = { ...draft.ledger, changes: [...liveChanges(draft, now), entry].slice(-KEEP_CHANGES) };
+  const recent = [...liveChanges(draft, now), entry].slice(-KEEP_CHANGES);
+  const close = kind !== 'finish' && draft.status === 'dropped' && draft.result?.summary.startsWith(CLOSED)
+    ? draft.ledger.changes?.findLast((old) => old.kind === 'finish' && old.by === SYSTEM_ID) : undefined;
+  draft.ledger = { ...draft.ledger, changes: close && !recent.includes(close) ? [close, ...recent] : recent };
 }

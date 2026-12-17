@@ -1,6 +1,6 @@
 // RPC handlers: tasks (quests and to-dos), the person's "For you" list (todos).
 // tasks.create (to: an agent, 'human', a colleague, 'team' – Autark picks – or 'me'; kind 'quest' or a to-do in a quest),
-// tasks.update (fields, its time, its quest, the plan, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
+// tasks.update (fields, its time, its quest, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
 // *answer*: stored, the person's line posted, its author woken). A task without a chat is chat-free (the origin is
 // runtime-written).
 // Owns: param checks and scope rules. Never: business logic – it delegates to the task service. The owner's

@@ -49,6 +49,7 @@ import { SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { failure } from '../tools/types.ts';
 import type { StructuredRunner } from './types.ts';
+import { serialQueue } from '../../shared/serial.ts';
 
 /** The runtime itself as a routing subject. */
 export function runtimeAgent(now: number): Agent {
@@ -275,7 +276,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
   return ({ purpose, system, effort, schema, history, label = 'call voice' }) => {
     let held: Held | undefined;
     let closed = false;
-    let queue: Promise<unknown> = Promise.resolve();
+    const after = serialQueue();
     const earlier: Array<{ said: string; answered: string }> = []; // the lines so far and what I answered, for a turn that has no kept session
     const keepLines = history?.lines ?? EARLIER_LINES;
     const keepChars = history?.chars ?? EARLIER_CHARS;
@@ -372,11 +373,6 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       const session = await engine.keepOpen({ account: on.account, model: on.model, effort: on.route.effort, system: { stable: system, volatile: '' }, cwd, ...(schema ? { outputSchema: schema } : {}) });
       if (closed || held !== on || on.session) drop(on, session.ref);
       else on.session = session;
-    };
-    const after = <T>(work: () => Promise<T>): Promise<T> => {
-      const next = queue.then(work);
-      queue = next.catch(() => undefined);
-      return next;
     };
     return {
       open(): void {

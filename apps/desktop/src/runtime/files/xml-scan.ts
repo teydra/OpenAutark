@@ -97,6 +97,9 @@ export function attr(attrs: string, name: string): string | undefined {
   return match ? decodeEntities(match[1] ?? match[2] ?? '') : undefined;
 }
 
+/** A tag's relationship id: its `…:id` under whatever prefix the part declares (never the plain, numeric `id`). */
+export const relationshipId = (attrs: string): string | undefined => /\s(?!xmlns:)[^\s=]+:id\s*=\s*["']([^"']*)/.exec(attrs)?.[1];
+
 /** The local name of a tag ('w:p' → 'p'). */
 export function localName(name: string): string {
   const colon = name.indexOf(':');

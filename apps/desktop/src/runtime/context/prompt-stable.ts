@@ -97,9 +97,12 @@ export function blockOptions(services: RuntimeServices, input: { agent: Agent; m
   return { tier: runsHere(services.accounts, input.route.accountId) ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
 }
 
-/** Mode instructions without a leading "# <Mode> mode" heading (the section has its own). */
+/** Mode instructions without a first heading that only repeats the section's own ("# Writing mode"); any other heading is an instruction. */
 function modeBody(mode: ModeInfo): string {
-  return mode.instructions.replace(/\r\n?/g, '\n').replace(/^\s*#\s[^\n]*\n+/, '').trim();
+  const text = mode.instructions.replace(/\r\n?/g, '\n').trim();
+  const title = /^#[ \t]+(.*)/.exec(text);
+  const own = [mode.name, mode.key].flatMap((word) => [word, `${word} mode`]).map((word) => word.toLowerCase());
+  return title && own.includes(title[1].trim().toLowerCase()) ? text.slice(title[0].length).trim() : text;
 }
 
 /** B-049 F5: the mode's one-line description only when it has no instructions (they say the same at length); '' for a mode

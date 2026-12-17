@@ -1,6 +1,5 @@
 // The calendar's client data (src/ui/lib/day-store.ts, B-041 §6; the Tasks page 20.11.2026): local days and midnights
-// in the day's zone (DST included), events applied to the calendar window (the person's and the company's rows that
-// overlap it – never a colleague's or an agent's), the next moment the day clock moves, loadDay gated by the session (no call it may
+// in the day's zone (DST included), the next moment the day clock moves, loadDay gated by the session (no call it may
 // not make), wireDay's one timeout and its calendar sync when the window comes to the front.
 
 import { test } from 'node:test';
@@ -10,9 +9,9 @@ import type { EventMap, EventName } from '../../../src/shared/api/events.ts';
 import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import {
-  calendarWindow, dayClock, dayRange, daySession, loadDay, localDate, nextDayChange, nextMidnight, wireDay, withEvent, withoutEvent,
+  calendarWindow, dayClock, dayRange, daySession, loadDay, localDate, nextDayChange, nextMidnight, wireDay,
 } from '../../../src/ui/lib/day-store.ts';
-import type { CalendarWindow, DayEvents } from '../../../src/ui/lib/day-store.ts';
+import type { DayEvents } from '../../../src/ui/lib/day-store.ts';
 
 const TZ = 'Europe/Berlin';
 const H = 3_600_000;
@@ -35,20 +34,6 @@ test('local days in the day zone: the date, the next midnight across the DST cha
   assert.equal(nextMidnight(D2410 + 24 * H + H, TZ), D2410 + 49 * H);
   assert.deepEqual(dayRange('2026-10-24', TZ), { from: D2410, to: D2410 + 24 * H });
   assert.deepEqual(dayRange('2026-10-24', TZ, 2), { from: D2410, to: D2410 + 49 * H });
-});
-
-test('withEvent / withoutEvent: the person\'s and the company\'s rows that overlap the window, sorted; others leave it', () => {
-  const window: CalendarWindow = { ...dayRange('2026-10-24', TZ), list: list([event('a')]) };
-  const added = withEvent(window, event('b', { startAt: D2410 + 8 * H, endAt: D2410 + 9 * H }));
-  assert.deepEqual(added.list.events.map((entry) => entry.id), ['b', 'a']);
-  assert.equal(withEvent(window, event('x', { startAt: D2410 + 30 * H, endAt: D2410 + 31 * H })), window, 'outside the window: nothing changes');
-  assert.equal(withEvent(window, event('y', { ownerId: 'per_anna0001' })), window, 'a colleague\'s row never enters the owner\'s window');
-  assert.equal(withEvent(window, event('ai', { ownerId: 'ag_mara' })), window, 'the agents\' to-dos are not in the person\'s calendar');
-  assert.deepEqual(withEvent(window, event('all', { ownerId: 'company' })).list.events.map((entry) => entry.id), ['a', 'all'], 'the company calendar\'s are');
-  const moved = withEvent(added, event('b', { startAt: D2410 + 26 * H, endAt: D2410 + 27 * H }));
-  assert.deepEqual(moved.list.events.map((entry) => entry.id), ['a'], 'moved out of the window');
-  assert.deepEqual(withoutEvent(added, 'a').list.events.map((entry) => entry.id), ['b']);
-  assert.equal(withoutEvent(window, 'nope'), window);
 });
 
 test('nextDayChange: the next block start or end, else local midnight', () => {

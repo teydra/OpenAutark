@@ -115,6 +115,13 @@ export function withPinned(rel: string, pinned: boolean): string {
   return [folderOfScope(scope, scopeId), PINNED_DIR, name].join('/');
 }
 
+/** Where a note lies unpinned: in the folder it was pinned from (`folder:`, while it lies in that folder's pinned place), else in its own. */
+export function unpinnedPath(rel: string, entry?: MemoryEntry): string {
+  const folder = entry?.extra?.folder;
+  const from = typeof folder === 'string' ? withPinned(path.posix.join(folder, path.posix.basename(rel)), false) : '';
+  return from && !/^\.\.|\\/.test(from) && withPinned(from, true) === rel ? from : withPinned(rel, false);
+}
+
 /** The entry as a knowledge item (the old API's shape). */
 export function itemOfEntry(entry: MemoryEntry): KnowledgeItem {
   const match = entry.source ? SOURCE.exec(entry.source) : undefined;
@@ -132,6 +139,10 @@ export function itemOfEntry(entry: MemoryEntry): KnowledgeItem {
   };
 }
 
+/** Does a note hold at `now`? From `validFrom` on, until `validTo`. */
+export const holdsAt = (note: { validFrom?: number; validTo?: number }, now: number): boolean =>
+  (note.validFrom === undefined || note.validFrom <= now) && (note.validTo === undefined || now < note.validTo);
+
 /** Would writing `next` change nothing an entry says? */
 export function sameEntry(old: MemoryEntry, next: Omit<MemoryEntry, 'path'>): boolean {
   return old.title === next.title && old.text === next.text.trim() && old.kind === next.kind && JSON.stringify(old.tags ?? []) === JSON.stringify(next.tags ?? [])
@@ -143,7 +154,7 @@ export function formatEntry(entry: Omit<MemoryEntry, 'path'>): string {
   const lines = [`title: ${scalar(entry.title)}`];
   if (entry.description) lines.push(`description: ${scalar(entry.description)}`);
   if (entry.kind) lines.push(`kind: ${entry.kind}`);
-  if (entry.tags?.length) lines.push(`tags: [${entry.tags.map(scalar).join(', ')}]`);
+  if (entry.tags?.length) lines.push(`tags: ${entry.tags.some((tag) => /[,"]/.test(tag)) ? JSON.stringify(entry.tags) : `[${entry.tags.map(scalar).join(', ')}]`}`);
   lines.push(`updated: ${new Date(entry.updated).toISOString()}`);
   if (entry.source) lines.push(`source: ${scalar(entry.source)}`);
   if (entry.validFrom !== undefined) lines.push(`valid-from: ${new Date(entry.validFrom).toISOString()}`);
@@ -248,11 +259,14 @@ export class MemoryTree {
     return read.kind === 'ok' ? read.text : undefined;
   }
 
-  /** Writes the entry; the file's time is `entry.updated`, so its time and its `updated` line tell one story. */
+  /** Writes the entry; the file's time is `entry.updated`, so its time and its `updated` line tell one story. A rewrite within
+   *  one clock tick gets the next millisecond: search tells a changed file by its time. */
   write(rel: string, entry: Omit<MemoryEntry, 'path'>): void {
     const file = this.abs(rel);
+    const before = Math.round(statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0);
     writeAtomic(file, formatEntry(entry), this.writes);
-    try { utimesSync(file, new Date(entry.updated), new Date(entry.updated)); } catch { /* the time stays the write's */ }
+    const stamp = new Date(before >= entry.updated && before - entry.updated < EDIT_SLACK_MS ? before + 1 : entry.updated);
+    try { utimesSync(file, stamp, stamp); } catch { /* the time stays the write's */ }
   }
 
   remove(rel: string): void {
@@ -272,20 +286,29 @@ export class MemoryTree {
     if (moved.kind === 'ok') this.writes?.wrote(target, moved.text);
   }
 
-  /**
-   * The file `title` belongs to in `folder`: the file holding this title. `fresh` (a new item that is no update): another
-   * title or other text on that name takes the next free name, the same title and text is that file again.
-   */
-  slot(folder: string, title: string, fresh?: { text: string }): string {
+  /** The file `title` belongs to in `folder`: the note holding it there or in the place's pinned/, whatever its file is called,
+   *  else the first name free in both. Of two notes with the title none is picked. */
+  slot(folder: string, title: string): string {
     const key = foldText(title);
     const base = slugOf(title);
-    for (let index = 1; index < 1000; index++) {
-      const rel = [folder, `${base}${index === 1 ? '' : `-${index}`}.md`].filter(Boolean).join('/');
-      const entry = this.read(rel);
-      if (!entry) { if (!this.exists(rel)) return rel; continue; }
-      if (foldText(entry.title) === key && (!fresh || entry.text.trim() === fresh.text.trim())) return rel;
+    const at = (n: number) => [folder, `${base}${n === 1 ? '' : `-${n}`}.md`].filter(Boolean).join('/');
+    const taken = new Set<string>(); // lower case: Windows sees one file
+    const held: string[] = [];
+    for (const dir of new Set([folder, path.posix.dirname(withPinned(at(1), true))])) {
+      for (const entry of this.entries(dir)) {
+        taken.add(entry.name.toLowerCase());
+        if (!entry.isFile() || !/^[^._].*\.md$/i.test(entry.name)) continue;
+        const rel = dir ? `${dir}/${entry.name}` : entry.name;
+        const note = this.read(rel);
+        // A topic folder shares the place's pinned/ with others: a note there is the folder's it came from.
+        if (note && foldText(note.title) === key && unpinnedPath(rel, note) === withPinned([folder, entry.name].filter(Boolean).join('/'), false)) held.push(rel);
+      }
     }
-    throw new WorkforceError('conflict', 'Too many memory files with this title in this folder.');
+    if (held.length > 1) throw new WorkforceError('conflict', `Several notes are titled "${title}": ${held.sort().join(', ')}. Rewrite one by path and forget the others. Nothing was changed.`);
+    if (held.length) return held[0];
+    let free = 1;
+    while (taken.has(path.posix.basename(at(free)))) free++;
+    return at(free);
   }
 
   /** The entry files below `folders` (relative; '' = everything), newest first; subfolders included, capped at `max`. */

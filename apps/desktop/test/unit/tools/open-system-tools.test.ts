@@ -27,12 +27,12 @@ test('media.segments: a part goes to a line and back, a line typed by hand count
   const span = partLine({ startMs: 12_000, endMs: 18_500, text: 'He laughs\nat the joke' });
   assert.equal(span, '- 0:12.0–0:18.5 He laughs at the joke');
   const both = partLine({ startMs: 0, endMs: 1000, region: { x: 0.1, y: 0.2, width: 0.33333333, height: 0.5 }, text: 'Logo' });
-  assert.equal(both, '- 0:00.0–0:01.0 [0.1,0.2,0.3333,0.5] Logo');
+  assert.equal(both, '- 0:00.0–0:01.0 [0.1,0.2,0.333333,0.5] Logo');
   const note = ['---', 'title: x', '---', '', 'Marked parts of media:abc.', '', span, both, '- [0.5,0.5,0.1,0.1] Only a region', '- A note without a place'].join('\n');
   const parts = partsIn(note);
   assert.equal(parts.length, 4);
   assert.deepEqual([parts[0].startMs, parts[0].endMs, parts[0].text], [12_000, 18_500, 'He laughs at the joke']);
-  assert.deepEqual(parts[1].region, { x: 0.1, y: 0.2, width: 0.3333, height: 0.5 });
+  assert.deepEqual(parts[1].region, { x: 0.1, y: 0.2, width: 0.333333, height: 0.5 });
   assert.deepEqual([parts[2].startMs, parts[2].region?.x, parts[2].text], [undefined, 0.5, 'Only a region']);
   assert.equal(parts[3].text, 'A note without a place');
 });

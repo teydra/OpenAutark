@@ -204,6 +204,8 @@ final class TodoButton {
     private boolean appFront;
     private boolean dodging;
     private boolean dodgeTouched;
+    /** An app's popup lies over the resting place (popupsChanged). */
+    private boolean popup;
     /** The last pull found the bubble parked (✕ or the icon): its way back in parks it again (goBack). */
     private boolean pulledParked;
     private final Runnable dodgeStep = this::settleDodge;
@@ -653,12 +655,39 @@ final class TodoButton {
     private void settleDodge() {
         main.removeCallbacks(dodgeStep);
         if (root == null || params == null || closed) return;
-        boolean want = DotDodge.docks(appFront, dodging || look != Look.PANEL, engaged(), dodgeTouched);
+        boolean want = DotDodge.docks(appFront, dodging || look != Look.PANEL, engaged(), dodgeTouched, popup);
         if (want == dodging) { if (appFront) main.postDelayed(dodgeStep, DotDodge.POLL_MS); return; }
         dodging = want; // show() hides the window while dodging
         show(want || place.getBoolean("tab", false) ? Look.TAB : Look.DOT);
         BubblePull.changed(service); // the header icon shows the bubble in or out
         if (appFront) main.postDelayed(dodgeStep, DotDodge.POLL_MS);
+    }
+
+    /** The windows on the screen changed (main thread): the resting button steps aside while an app's popup (the copy menu,
+     *  a dropdown: a child window) lies over its place. Only window frames are looked at, nothing in them. */
+    void popupsChanged() {
+        boolean now = popupOverPlace();
+        if (now == popup) return;
+        popup = now;
+        settleDodge();
+    }
+
+    private boolean popupOverPlace() {
+        if (root == null || look == Look.PANEL) return false;
+        int[] screen = screen();
+        boolean asTab = place.getBoolean("tab", false);
+        int w = dp(asTab ? TAB_W_DP : DOT_DP), h = dp(asTab ? TAB_H_DP : DOT_DP);
+        int x = asTab ? TodoPlace.sideX(place.getBoolean("left", false), w, screen[0])
+                : TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), w, screen[0]);
+        int y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), h, screen[1]);
+        android.graphics.Rect at = new android.graphics.Rect();
+        for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
+            if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || window.getParent() == null) continue;
+            window.getBoundsInScreen(at);
+            // a popup, not a second full page: that would keep the button away for good
+            if (at.height() < screen[1] / 2 && at.intersects(x, y, x + w, y + h)) return true;
+        }
+        return false;
     }
 
     /** A window laid out in screen coordinates: the status bar, the navigation bar and a cutout move nothing. */
@@ -685,6 +714,7 @@ final class TodoButton {
         root = null;
         params = null;
         dodging = false;
+        popup = false;
         main.removeCallbacks(dodgeStep);
         BubblePull.changed(service);
     }

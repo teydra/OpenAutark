@@ -84,7 +84,7 @@ test('creating a task sends nothing into any chat: a failing chat send cannot to
   const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_tom'], createdBy: HUMAN_ID });
   const send = h.chats.send.bind(h.chats);
   (h.chats as unknown as { send: ChatService['send'] }).send = () => { throw new Error('delivery down'); };
-  const task = h.tasks.create({ conversationId: chat.id, title: 'Prepare', plan: ['One', 'Two'], createdBy: HUMAN_ID, assigneeId: 'ag_tom' });
+  const task = h.tasks.create({ conversationId: chat.id, title: 'Prepare', createdBy: HUMAN_ID, assigneeId: 'ag_tom' });
   (h.chats as unknown as { send: ChatService['send'] }).send = send;
   assert.ok(h.tasks.get(task.id), 'it stands');
   assert.equal(h.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks_fts WHERE tasks_fts MATCH 'Prepare'")!.n, 1, 'and is found');

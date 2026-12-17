@@ -8,13 +8,12 @@
 // User modes never live in <workspace>: every agent writes files there (files.write, CLI engines'
 // own tools), and a mode is part of every prompt, its tool mask and routing – so only the
 // modes.save tool and the owner RPC reach them. A data folder inside the workspace turns
-// user modes off. A user file must pass save()'s rules, else it is skipped (the built-in stays).
+// user modes off. A user file must pass save()'s rules, else it is skipped (the built-in stays, save() leaves the file alone).
 // Owns: parsing/validation of mode files, save/remove of user modes and an mtime-validated cache over both folders.
-// Never: decides routing itself – a mode only *declares* skills, tools, category, workspace, verifier and the tier it
-// prefers (minTier; qualifiedTier is read and kept for older files); the router and the tools read those
-// declarations. Never writes into <resources>.
+// Never: decides routing itself – a mode only *declares* skills, tools, category, workspace and verifier, which the router
+// and the tools read; it names no model tier (an older file's minTier or qualifiedTier is ignored). Never writes into <resources>.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock, Logger, ModeService } from '../contracts.ts';
 import type { ModeInfo, ModeSaveInput, ModeSaveResult } from '../../shared/model/knowledge.ts';
@@ -43,15 +42,11 @@ export const GENERAL_MODE: ModeInfo = {
 };
 
 export const MODE_WORKSPACES = ['video', 'web', 'computer', 'browser', 'docs'] as const;
-export const MODE_TIERS = ['any', 'strong', 'frontier'] as const;
-export const MODE_QUALIFIED_TIERS = ['strong', 'frontier'] as const;
 /** Routing categories a mode may declare (the internal helper categories are not kinds of work). */
 export const MODE_CATEGORIES: readonly string[] = CATEGORIES.filter((category) => !['cheap-chat', 'decision', 'embeddings'].includes(category));
 export const LIMITS = { name: 60, description: 500, instructions: 20_000, verifier: 500, items: 40 } as const;
 
 const WORKSPACES: ReadonlySet<string> = new Set(MODE_WORKSPACES);
-const TIERS: ReadonlySet<string> = new Set(MODE_TIERS);
-const QUALIFIED_TIERS: ReadonlySet<string> = new Set(MODE_QUALIFIED_TIERS);
 const KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const TOOL_PATTERN = /^!?[a-z*][a-z0-9_.*-]{0,63}$/; // '!' excludes (tools/registry.ts matchesPatterns)
 const CACHE_MS = 3000;
@@ -72,7 +67,6 @@ export interface ModeServiceOptions {
 
 interface Loaded {
   at: number;
-  signature: string;
   modes: Map<string, ModeInfo>;
   files: Map<string, string>; // user mode key → its file
 }
@@ -99,8 +93,13 @@ export class ModeLibrary implements ModeService {
   save(input: ModeSaveInput): ModeSaveResult {
     if (!this.userDir) throw new WorkforceError('unavailable', 'This runtime keeps no modes of its own (no data folder outside the workspace).');
     const key = modeKey(input.key, 'key');
+    this.cache = undefined; // left-out fields keep what the files say now, not what the 3 s cache held
     const loaded = this.load();
     const from = input.from === undefined ? undefined : modeKey(input.from, 'from');
+    for (const name of [key, from ?? key]) { // a file that did not load is someone's text: not written over, not copied around
+      const own = path.join(this.userDir, `${name}.md`);
+      if (!loaded.files.has(name) && existsSync(own)) throw new WorkforceError('conflict', `'${name}' has a file that does not load as a mode – repair or delete ${own} first.`);
+    }
     const base = from ? loaded.modes.get(from) : loaded.modes.get(key);
     if (from && !base) throw new WorkforceError('not_found', `Mode '${from}' not found.`);
     const mode = validated(key, input, base);
@@ -137,16 +136,11 @@ export class ModeLibrary implements ModeService {
     return roots;
   }
 
-  /** Cheap signature: every mode file's folder, name, mtime and size. Re-checked at most every CACHE_MS. */
+  /** The mode files are few and small: after CACHE_MS they are simply read again, so a restore that keeps name, size and time also takes effect. */
   private load(): Loaded {
     const now = this.options.clock.now();
     if (this.cache && now - this.cache.at < CACHE_MS) return this.cache;
-    const files = this.roots().flatMap((root) => listMarkdown(root.dir).map((file) => ({ ...file, root })));
-    const signature = files.map((file) => `${file.root.source}:${file.name}@${file.mtime}:${file.size}`).join('|');
-    if (this.cache && this.cache.signature === signature) {
-      this.cache.at = now;
-      return this.cache;
-    }
+    const files = this.roots().flatMap((root) => listMarkdown(root.dir).map((name) => ({ name, root })));
     const modes = new Map<string, ModeInfo>([['general', { ...GENERAL_MODE, source: 'builtin' }]]);
     const userFiles = new Map<string, string>();
     const builtins = new Set(['general']); // built-in files come first, so this is complete before any user file
@@ -154,7 +148,7 @@ export class ModeLibrary implements ModeService {
       const file = path.join(root.dir, name);
       try {
         const fileKey = name.replace(/\.md$/i, '');
-        const text = readFileSync(file, 'utf8');
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)); // not UTF-8: skipped, never read with U+FFFD
         if (root.source === 'builtin') {
           const parsed = parseMode(fileKey, text);
           builtins.add(parsed.key);
@@ -168,7 +162,7 @@ export class ModeLibrary implements ModeService {
         this.options.log?.warn('mode file skipped', { file: name, source: root.source, error: String(error) });
       }
     }
-    this.cache = { at: now, signature, modes, files: userFiles };
+    this.cache = { at: now, modes, files: userFiles };
     return this.cache;
   }
 
@@ -214,8 +208,6 @@ function userInput(fileKey: string, text: string): ModeSaveInput {
     key, name: str('name'), description: str('description'), instructions: body,
     skills: list('skills'), tools: list('tools'), category: str('category'), verifier: str('verifier'),
     workspace: str('workspace') as ModeSaveInput['workspace'],
-    minTier: str('minTier', 'min_tier') as ModeSaveInput['minTier'],
-    qualifiedTier: str('qualifiedTier', 'qualified_tier') as ModeSaveInput['qualifiedTier'],
   };
 }
 
@@ -227,8 +219,6 @@ export function parseMode(fileKey: string, text: string): ModeInfo {
   const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
   const tools = stringList(data.tools);
   const workspace = str(data.workspace);
-  const minTier = str(data.minTier ?? data.min_tier);
-  const qualifiedTier = str(data.qualifiedTier ?? data.qualified_tier);
   return {
     key,
     name: str(data.name) ?? key.charAt(0).toUpperCase() + key.slice(1),
@@ -238,8 +228,6 @@ export function parseMode(fileKey: string, text: string): ModeInfo {
     category: str(data.category) ?? (key === 'general' ? 'chat' : key),
     workspace: workspace && WORKSPACES.has(workspace) ? workspace as ModeInfo['workspace'] : undefined,
     verifier: str(data.verifier),
-    minTier: minTier && TIERS.has(minTier) ? minTier as ModeInfo['minTier'] : undefined,
-    ...(qualifiedTier && QUALIFIED_TIERS.has(qualifiedTier) ? { qualifiedTier: qualifiedTier as ModeInfo['qualifiedTier'] } : {}),
     instructions: body,
   };
 }
@@ -287,8 +275,6 @@ function validated(key: string, input: ModeSaveInput, base: ModeInfo | undefined
   const tools = input.tools === undefined ? base?.tools ?? ['*'] : entries(input.tools, 'tools', TOOL_PATTERN);
   const verifier = input.verifier === undefined ? base?.verifier : line(input.verifier, 'verifier', LIMITS.verifier) || undefined;
   const workspace = input.workspace === undefined ? base?.workspace : input.workspace === '' ? undefined : oneOf(input.workspace, 'workspace', MODE_WORKSPACES);
-  const qualified = input.qualifiedTier === undefined ? base?.qualifiedTier : input.qualifiedTier === '' ? undefined : oneOf(input.qualifiedTier, 'qualifiedTier', MODE_QUALIFIED_TIERS);
-  const minTier = input.minTier === undefined ? base?.minTier : oneOf(input.minTier, 'minTier', MODE_TIERS);
   return {
     key, name, description,
     skills: input.skills === undefined ? base?.skills ?? [] : entries(input.skills, 'skills', KEY),
@@ -296,8 +282,6 @@ function validated(key: string, input: ModeSaveInput, base: ModeInfo | undefined
     category: input.category === undefined ? base?.category ?? 'chat' : oneOf(input.category, 'category', MODE_CATEGORIES),
     ...(workspace ? { workspace } : {}),
     ...(verifier ? { verifier } : {}),
-    ...(minTier ? { minTier } : {}),
-    ...(qualified ? { qualifiedTier: qualified } : {}),
     instructions,
   };
 }
@@ -307,21 +291,18 @@ function serialize(mode: ModeInfo): string {
   const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
   const list = (field: string, values: readonly string[]) => (values.length ? [`${field}:`, ...values.map((value) => `  - ${quote(value)}`)] : [`${field}: []`]);
   const head = [
-    `key: ${mode.key}`, `name: ${quote(mode.name)}`, `description: ${quote(mode.description)}`,
+    `key: ${quote(mode.key)}`, `name: ${quote(mode.name)}`,`description: ${quote(mode.description)}`,
     ...list('skills', mode.skills), ...list('tools', mode.tools), `category: ${mode.category}`,
     ...(mode.workspace ? [`workspace: ${mode.workspace}`] : []),
     ...(mode.verifier ? [`verifier: ${quote(mode.verifier)}`] : []),
-    ...(mode.minTier ? [`minTier: ${mode.minTier}`] : []),
-    ...(mode.qualifiedTier ? [`qualifiedTier: ${mode.qualifiedTier}`] : []),
   ];
   return `---\n${head.join('\n')}\n---\n\n${mode.instructions}\n`;
 }
 
-function listMarkdown(dir: string): Array<{ name: string; mtime: number; size: number }> {
+function listMarkdown(dir: string): string[] {
   try {
     if (!existsSync(dir)) return [];
-    return readdirSync(dir).filter(name => /\.md$/i.test(name) && !name.startsWith('_')).sort()
-      .map(name => { const stat = statSync(path.join(dir, name)); return { name, mtime: stat.mtimeMs, size: stat.size }; });
+    return readdirSync(dir).filter(name => /\.md$/i.test(name) && !name.startsWith('_')).sort();
   } catch {
     return [];
   }

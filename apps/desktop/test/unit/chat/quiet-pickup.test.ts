@@ -154,3 +154,27 @@ test('round 3: quietPickupLine – only a person\'s final quiet text or answer t
   assert.equal(quietPickupLine({ ...line, state: 'streaming' }), false);
   assert.equal(quietPickupLine({ ...line, kind: 'status' }), false);
 });
+
+test('a busy room does not cancel a waiting pickup: hundreds of quiet lines for another agent', () => {
+  const h = setup();
+  const group = h.chat(['ag_tom', 'ag_mara']);
+  h.quiet(group.id, 'Review later');
+  assert.deepEqual(h.pickUp('ag_tom', QUIET_DELAY_MS), [group.id]);
+  h.clock.advance(1000);
+  for (let i = 0; i < 500; i++) h.quiet(group.id, `@Mara only ${i}`);
+  h.pickUp();
+  assert.equal(h.wakes.hasKey('ag_tom', quietWakeKey(group.id)), true, 'Tom has not read his line: the pickup stays');
+});
+
+test('a busy room does not cancel a waiting pickup: three chats with newer quiet lines come first', () => {
+  const h = setup();
+  const chats = [h.chat(), h.chat(), h.chat(), h.chat()];
+  h.quiet(chats[0].id, 'Review later');
+  assert.deepEqual(h.pickUp('ag_tom', QUIET_DELAY_MS), [chats[0].id]);
+  h.clock.advance(1000);
+  for (const [index, chat] of chats.entries()) { h.quiet(chat.id, `note ${index}`); h.clock.advance(1000); }
+  assert.deepEqual(h.pickUp('ag_tom', QUIET_DELAY_MS), [chats[3].id, chats[2].id, chats[1].id]);
+  assert.equal(h.wakes.hasKey('ag_tom', quietWakeKey(chats[0].id)), true, 'the fourth chat keeps its waiting pickup');
+  assert.deepEqual(h.pickUp(), [chats[3].id, chats[2].id, chats[1].id], 'done: the three newest run now');
+  assert.deepEqual(h.pickUp(), [chats[0].id], 'then the fourth with its newer line');
+});

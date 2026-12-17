@@ -44,7 +44,7 @@ import { newEntryId } from './entry-id.ts';
 import { generatePassword } from './password.ts';
 import { registrableDomain } from './hosts.ts';
 export { generatePassword };
-export { domainAllowed, hostOf, registrableDomain, secretHostRank, secretWebHost } from './hosts.ts';
+export { hostOf, registrableDomain, secretHostRank, secretWebHost } from './hosts.ts';
 
 /** A code with less time left than this is not filled: the next window's code is (after one wait). */
 const MIN_CODE_MS = 3000;

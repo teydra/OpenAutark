@@ -9,7 +9,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { PlanItem } from '../../../src/shared/model/task-plan.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { coerce, validate } from '../../../src/runtime/tools/validate.ts';
 import { onlyMeLine } from '../../../src/runtime/tasks/service.ts';
@@ -61,9 +60,9 @@ function own(s: Setup, door: Door, fields: Partial<Task> & { title: string }): T
   return s.r.tasks.create({ ...fields, ...who } as never);
 }
 
-/** A row's fields in their one form: priority an index, plan points, `DEP`/`QUEST` for the door's own step and quest. */
+/** A row's fields in their one form: priority an index, `DEP`/`QUEST` for the door's own step and quest. */
 type Fields = { title?: string; notes?: string; doneWhen?: string; at?: [words: string, epoch: (now: number) => number];
-  minutes?: number; priority?: number; plan?: PlanItem[]; dependsOn?: string[]; parentId?: string };
+  minutes?: number; priority?: number; dependsOn?: string[]; parentId?: string };
 type Refs = { DEP: string; QUEST: string };
 const ref = (refs: Refs, name: string) => refs[name as keyof Refs] ?? name;
 
@@ -71,8 +70,8 @@ type Door = { name: 'tool' | 'owner' | 'person'; keys: Array<keyof Fields>;
   create(s: Setup, f: Fields, refs: Refs): Promise<Outcome>; update(s: Setup, id: string, f: Fields, refs: Refs): Promise<Outcome> };
 
 function rpcFields(f: Fields, refs: Refs, now: number) {
-  const { at, plan, dependsOn, parentId, ...rest } = f;
-  return { ...rest, ...(at ? { at: at[1](now) } : {}), ...(plan ? { plan: plan.map(({ text, done }) => (done ? `✓ ${text}` : text)) } : {}), // writePlan would cut the 21st
+  const { at, dependsOn, parentId, ...rest } = f;
+  return { ...rest, ...(at ? { at: at[1](now) } : {}),
     ...(dependsOn ? { dependsOn: dependsOn.map((name) => ref(refs, name)) } : {}), ...(parentId ? { parentId: ref(refs, parentId) } : {}) };
 }
 function toolFields(f: Fields, refs: Refs) {
@@ -82,13 +81,13 @@ function toolFields(f: Fields, refs: Refs) {
 }
 
 const DOORS: Door[] = [
-  { name: 'tool', keys: ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'plan', 'dependsOn', 'parentId'],
+  { name: 'tool', keys: ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'dependsOn', 'parentId'],
     create: (s, f, refs) => tool(s, 'tasks.add', toolFields(f, refs)),
     update: (s, id, f, refs) => tool(s, 'tasks.update', { id, ...toolFields(f, refs) }) },
-  { name: 'owner', keys: ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'plan', 'dependsOn', 'parentId'],
+  { name: 'owner', keys: ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'dependsOn', 'parentId'],
     create: (s, f, refs) => rpc(s.r.owner, 'tasks.create', rpcFields(f, refs, s.r.clock.now())),
     update: (s, id, f, refs) => rpc(s.r.owner, 'tasks.update', { id, patch: rpcFields(f, refs, s.r.clock.now()) }) },
-  { name: 'person', keys: ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'plan', 'parentId'], // no dependsOn at a person's door
+  { name: 'person', keys: ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'parentId'], // no dependsOn at a person's door
     create: (s, f, refs) => rpc(s.anna.client, 'tasks.create', rpcFields(f, refs, s.r.clock.now())),
     update: (s, id, f, refs) => rpc(s.anna.client, 'tasks.update', { id, patch: rpcFields(f, refs, s.r.clock.now()) }) },
 ];
@@ -98,19 +97,19 @@ function stored(s: Setup, id: string, refs: Refs) {
   const task = s.r.tasks.get(id)!;
   const name = (value: string) => (value === refs.DEP ? 'DEP' : value === refs.QUEST ? 'QUEST' : value);
   return { title: task.title, notes: task.notes, doneWhen: task.doneWhen ?? null, at: task.at ?? null, minutes: task.minutes ?? null,
-    priority: task.priority, plan: task.ledger.plan ?? [], dependsOn: (task.dependsOn ?? []).map(name), parentId: task.parentId ? name(task.parentId) : null };
+    priority: task.priority, dependsOn: (task.dependsOn ?? []).map(name), parentId: task.parentId ? name(task.parentId) : null };
 }
 
 const NOW = Date.parse('2026-10-17T09:00:00Z'); // the harness clock
-const NONE = { notes: '', doneWhen: null, at: null, minutes: null, priority: 0, plan: [], dependsOn: [], parentId: null };
+const NONE = { notes: '', doneWhen: null, at: null, minutes: null, priority: 0, dependsOn: [], parentId: null };
 const MANY = Array.from({ length: 21 }, (_, i) => `tsk_${String(i).padStart(12, '0')}`);
 type Row = { name: string; fields: Fields; expect: 'refused' | Omit<ReturnType<typeof stored>, 'priority'> & { priority: number } };
 
 const CREATES: Row[] = [
   { name: 'all fields', fields: { title: 'Write the launch post', notes: 'Draft first', doneWhen: 'The post is out', minutes: 45, priority: 2,
-    plan: [{ text: 'Outline', done: true }, { text: 'Draft', done: false }], dependsOn: ['DEP'], parentId: 'QUEST' },
+    dependsOn: ['DEP'], parentId: 'QUEST' },
   expect: { ...NONE, title: 'Write the launch post', notes: 'Draft first', doneWhen: 'The post is out', minutes: 45, priority: 2,
-    plan: ['✓ Outline', 'Draft'], dependsOn: ['DEP'], parentId: 'QUEST' } },
+    dependsOn: ['DEP'], parentId: 'QUEST' } },
   { name: '"tomorrow 9:00"', fields: { title: 'Call the printer', at: ['tomorrow 9:00', () => Date.parse('2026-10-18T09:00:00Z')] },
     expect: { ...NONE, title: 'Call the printer', at: Date.parse('2026-10-18T09:00:00Z') } },
   { name: '"+3h"', fields: { title: 'Call the printer', at: ['+3h', (now) => now + 3 * HOUR] }, expect: { ...NONE, title: 'Call the printer', at: NOW + 3 * HOUR } },
@@ -128,17 +127,16 @@ const BASE = { title: 'Base', notes: 'Old notes', doneWhen: 'Old outcome', minut
 const BEFORE = { ...NONE, ...BASE };
 const UPDATES: Row[] = [
   { name: 'every field', fields: { title: 'Renamed', notes: 'New notes', doneWhen: 'New outcome', minutes: 30, priority: 1,
-    plan: [{ text: 'Check', done: false }], dependsOn: ['DEP'], parentId: 'QUEST', at: ['in 2d', (now) => now + 48 * HOUR] },
-  expect: { ...BEFORE, title: 'Renamed', notes: 'New notes', doneWhen: 'New outcome', minutes: 30, priority: 1, plan: ['Check'],
+    dependsOn: ['DEP'], parentId: 'QUEST', at: ['in 2d', (now) => now + 48 * HOUR] },
+  expect: { ...BEFORE, title: 'Renamed', notes: 'New notes', doneWhen: 'New outcome', minutes: 30, priority: 1,
     dependsOn: ['DEP'], parentId: 'QUEST', at: NOW + 48 * HOUR } },
   { name: '"tomorrow 9:00"', fields: { at: ['tomorrow 9:00', () => Date.parse('2026-10-18T09:00:00Z')] }, expect: { ...BEFORE, at: Date.parse('2026-10-18T09:00:00Z') } },
   { name: 'a blank outcome clears it, empty notes clear them', fields: { doneWhen: '  ', notes: '' }, expect: { ...BEFORE, doneWhen: null, notes: '' } },
   { name: 'a title trimmed', fields: { title: ' Renamed  ' }, expect: { ...BEFORE, title: 'Renamed' } },
-  { name: 'into a quest, plan points', fields: { parentId: 'QUEST', plan: [{ text: 'Check', done: true }] }, expect: { ...BEFORE, parentId: 'QUEST', plan: ['✓ Check'] } },
+  { name: 'into a quest', fields: { parentId: 'QUEST' }, expect: { ...BEFORE, parentId: 'QUEST' } },
   { name: 'a blank title', fields: { title: '   ' }, expect: 'refused' },
   { name: 'a title of two lines', fields: { title: 'Re\nnamed' }, expect: 'refused' },
   { name: '21 steps before it', fields: { dependsOn: MANY }, expect: 'refused' },
-  { name: '21 plan points', fields: { plan: Array.from({ length: 21 }, (_, i) => ({ text: `Point ${i}`, done: false })) }, expect: 'refused' },
 ];
 
 /** The door's own step and quest, made as its caller's. */
@@ -147,7 +145,7 @@ function refsFor(s: Setup, door: Door): Refs {
 }
 
 /** How many rows each door ran: a person's door takes no dependsOn, every other row runs at all three. */
-const RAN = { create: { tool: 11, owner: 11, person: 9 }, update: { tool: 9, owner: 9, person: 7 } };
+const RAN = { create: { tool: 11, owner: 11, person: 9 }, update: { tool: 8, owner: 8, person: 6 } };
 
 for (const [kind, rows] of [['create', CREATES], ['update', UPDATES]] as const) {
   test(`${kind}: the same fields through the agent's tool, the owner's RPC and a person's RPC store the same task or are refused by all`, async () => {

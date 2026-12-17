@@ -24,9 +24,7 @@ export function shouldForward(message: Message, updated: boolean): boolean {
   if (message.kind !== 'text' || message.silent || message.state !== 'final') return false;
   if (message.authorKind === 'external' || message.authorKind === 'system' || message.meta.via === 'bridge') return false;
   if (!message.body.trim() && !message.attachments.length) return false;
-  if (message.authorKind === 'human') return !updated; // edits are not sent again
-  // Agents: a streamed answer when it is finished, or a message posted final at once (chat.send).
-  return updated ? message.editedAt === undefined : true;
+  return !updated; // edits and other changes are not sent again (a finished stream is no update: service.ts listen)
 }
 
 /** "<author>: <text>" as plain-text chunks for the messenger. */
@@ -67,20 +65,18 @@ export class SerialQueues {
   }
 }
 
-/** Sends the chunks in order; waits retry_after on 429 (bounded), throws any other failure. */
-export async function sendChunks(
-  api: TelegramApi, target: { token: string; chatId: string }, chunks: string[], options: { sleep: Sleep; signal: AbortSignal },
+/** Sends one chunk while its link is active; waits retry_after on 429 (bounded), throws any other failure. */
+export async function sendChunk(
+  api: TelegramApi, target: { token: string; chatId: string }, chunk: string, options: { sleep: Sleep; signal: AbortSignal; active: () => boolean },
 ): Promise<void> {
-  for (const chunk of chunks) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await api.sendMessage(target.token, target.chatId, chunk, options.signal);
-        break;
-      } catch (error) {
-        const limited = error instanceof TelegramError && error.kind === 'rate_limited';
-        if (!limited || attempt >= MAX_RATE_ATTEMPTS || options.signal.aborted) throw error;
-        await options.sleep(error.retryAfterMs ?? 1000, options.signal);
-      }
+  for (let attempt = 1; options.active(); attempt++) {
+    try {
+      await api.sendMessage(target.token, target.chatId, chunk, options.signal);
+      return;
+    } catch (error) {
+      const limited = error instanceof TelegramError && error.kind === 'rate_limited';
+      if (!limited || attempt >= MAX_RATE_ATTEMPTS || options.signal.aborted) throw error;
+      await options.sleep(error.retryAfterMs ?? 1000, options.signal);
     }
   }
 }

@@ -14,7 +14,6 @@ import { createEngineRunner } from '../../../src/runtime/decision/engine-runner.
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { attemptCost, listPrice, tokenPrice } from '../../../src/runtime/models/pricing.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
-import { firstUsage } from '../../../src/runtime/agents/turn-cost.ts';
 import { mergeAttempts } from '../../../src/runtime/agents/turn.ts';
 import type { Engine, EngineEvent, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
@@ -172,11 +171,11 @@ test('pricing: the cached part counts at the prior’s cached price, else at a t
   }
 });
 
-test('a failover turn: the attempts\' cached parts add up, and the first attempt\'s is the total minus the last one\'s', () => {
+test('a failover turn: the attempts\' cached parts add up, and the final attempt keeps its own', () => {
   const attempt = (usage: AttemptResult['usage']): AttemptResult => ({ result: { text: '', stop: 'done' }, streamed: '', reasoning: '', toolCalls: 0, usage, ms: 1 });
   const merged = mergeAttempts(attempt({ inputTokens: 3000, outputTokens: 10, cachedInputTokens: 1000 }), attempt({ inputTokens: 5000, outputTokens: 20, cachedInputTokens: 4000 }));
   assert.deepEqual(merged.usage, { inputTokens: 8000, outputTokens: 30, cachedInputTokens: 5000 });
-  assert.deepEqual(firstUsage(merged.usage, merged.lastUsage!), { inputTokens: 3000, outputTokens: 10, cachedInputTokens: 1000 });
+  assert.deepEqual(merged.lastUsage, { inputTokens: 5000, outputTokens: 20, cachedInputTokens: 4000 });
   assert.deepEqual(addCache({ cacheReadTokens: 5 }, {}), { cacheReadTokens: 5 }, 'only what one of them reports');
   assert.deepEqual(addCache({}, {}), {});
 });

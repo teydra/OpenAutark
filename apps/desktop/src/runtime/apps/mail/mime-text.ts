@@ -96,8 +96,11 @@ export function headerParams(value: string): { value: string; params: Record<str
 
 export interface MailAddress { name?: string; address: string }
 
-/** An address list header ("A <a@x>, \"B, C\" <b@y>, c@z (C)") – groups flattened, names decoded. */
-export function parseAddressList(value: string | undefined): MailAddress[] {
+/**
+ * An address list header ("A <a@x>, \"B, C\" <b@y>, c@z (C)") – groups flattened, names decoded. Incoming mail is read
+ * tolerantly; `strict` (what we send to) keeps every item that is no address, so the caller can refuse the list.
+ */
+export function parseAddressList(value: string | undefined, strict = false): MailAddress[] {
   if (!value) return [];
   const items: string[] = [];
   let cur = '';
@@ -113,7 +116,7 @@ export function parseAddressList(value: string | undefined): MailAddress[] {
     else if (!quoted && ch === '(') paren++;
     else if (!quoted && ch === ')') paren = Math.max(0, paren - 1);
     if (!quoted && !angle && !paren && (ch === ',' || ch === ';')) { items.push(cur); cur = ''; continue; }
-    if (!quoted && !angle && !paren && ch === ':') { cur = ''; continue; } // group name
+    if (!quoted && !angle && !paren && ch === ':' && !(strict && cur.includes('@'))) { cur = ''; continue; } // group name
     cur += ch;
   }
   items.push(cur);
@@ -127,12 +130,14 @@ export function parseAddressList(value: string | undefined): MailAddress[] {
     if (angled) {
       address = angled[2].trim();
       name = angled[1].trim().replace(/^"|"$/g, '').replace(/\\(.)/g, '$1').trim();
+      // An unquoted "<" or another address before the brackets is a second recipient that the name would swallow.
+      if (strict && name !== address && /[<@]/.test(angled[1].replace(/"(\\.|[^"\\])*"/g, ''))) address = '';
     } else {
       const m = /^([^\s()]+)\s*(?:\((.*)\))?$/.exec(text);
       address = m ? m[1] : text;
       name = m?.[2]?.trim();
     }
-    if (!address.includes('@')) continue;
+    if (!strict && !address.includes('@')) continue;
     out.push(name ? { name: decodeWords(name), address } : { address });
   }
   return out;

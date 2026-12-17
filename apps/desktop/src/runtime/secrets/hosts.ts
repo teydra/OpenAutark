@@ -1,4 +1,4 @@
-// Owns: host parsing, registrable domains and source matching for the secret catalog.
+// Owns: host parsing, registrable domains and source ranking for the secret catalog.
 // These helpers describe provenance and never authorize use of a secret.
 
 /** Second-level labels under which registrations sit one level deeper (example.co.uk). */
@@ -66,35 +66,4 @@ export function secretWebHost(value: string): string | undefined {
     if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) return undefined;
     return url.hostname.replace(/\.$/, '') || undefined;
   } catch { return undefined; }
-}
-
-/**
- * One domain rule as the person may type it: an optional "*." (subdomains only), then a host or
- * URL. `exact`: it named a www host ("www.bank.example" is that site, not every subdomain).
- */
-function ruleOf(entry: string): { host: string; wildcard: boolean; exact: boolean } | undefined {
-  const raw = entry.trim().toLowerCase();
-  const wildcard = raw.startsWith('*.');
-  const full = urlHost(wildcard ? raw.slice(2) : raw);
-  if (!full) return undefined;
-  const bare = withoutWww(full);
-  const host = wildcard || !bare.includes('.') ? full : bare;
-  return { host, wildcard, exact: host !== full };
-}
-
-/**
- * `example.com` matches example.com and *.example.com; `*.x.com` matches subdomains only;
- * `www.x.com` matches www.x.com and x.com. Both sides are read as hosts (see ruleOf), so rules
- * stored with a scheme, path or www work like the person meant them.
- */
-export function domainAllowed(domain: string, allowed: string[]): boolean {
-  const full = urlHost(domain);
-  if (!full) return false;
-  const bare = withoutWww(full);
-  return allowed.some((entry) => {
-    const rule = ruleOf(entry);
-    if (!rule) return false;
-    if (rule.wildcard) return full.endsWith(`.${rule.host}`);
-    return bare === rule.host || full === rule.host || (!rule.exact && bare.endsWith(`.${rule.host}`));
-  });
 }

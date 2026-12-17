@@ -79,6 +79,8 @@ export const JOURNAL_CHARS = 2_000;
 
 export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> } & Partial<VisionServices>, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
+  const texts: string[] = []; // every text part, redacted and uncut
+  const file = `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`;
   const here = deviceOf(deps.numbers); // the copy lies on this PC
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
@@ -86,11 +88,12 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
     if (part.type === 'image') { content.push(deps.paths && deps.log ? await visionPart(deps as VisionServices, part) : part); continue; }
     if (part.type !== 'text') { content.push(part); continue; }
     let value = safeRedact(deps.secrets, part.text);
+    texts.push(value);
     const whole = WHOLE.has(output);
     if (value.length > (whole ? WHOLE_CHARS + LABEL_CHARS : MAX_TEXT_CHARS)) {
       let stored: string | undefined;
       try {
-        const ref = await deps.files.put(new TextEncoder().encode(value), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain');
+        const ref = await deps.files.put(new TextEncoder().encode(value), file, 'text/plain');
         blobIds.push(ref.id);
         try { stored = deps.files.path(ref.id); } catch { stored = undefined; }
       } catch { /* not stored: the note says so */ }
@@ -98,6 +101,11 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
       else value = cutText(value, stored, here);
     }
     content.push({ type: 'text', text: value });
+  }
+  // Research 47 F (16.12.2026): a restore reads the stored copies in place of the whole answer, so small text beside a cut
+  // part was lost. A mixed answer is stored once more, complete and in order, and that one copy is the one to restore.
+  if (blobIds.length && texts.length > blobIds.length) {
+    try { blobIds.splice(0, blobIds.length, (await deps.files.put(new TextEncoder().encode(texts.join('\n')), file, 'text/plain')).id); } catch { /* the parts' own copies stay */ }
   }
   const structured = output.structured === undefined ? undefined : redactDeep(deps.secrets, output.structured);
   return { output: { ...output, content, structured }, blobIds };

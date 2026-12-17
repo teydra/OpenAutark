@@ -30,16 +30,17 @@ export interface Table {
 }
 
 /** Splits `text` into records; stops after `limit` records (the rest only counted when `count`). */
-function records(text: string, separator: string, limit: number): { rows: string[][]; total: number } {
+function records(text: string, separator: string, limit: number): { rows: string[][]; total: number; width: number } {
   const rows: string[][] = [];
   let total = 0;
+  let width = 0; // cells in the widest record, kept or not
   let row: string[] = [];
   let cell = '';
   let quoted = false;
   let started = false; // the record has any character (a blank line is no record)
   const push = () => {
     row.push(cell);
-    if (started) { total++; if (rows.length < limit) rows.push(row); }
+    if (started) { total++; width = Math.max(width, row.length); if (rows.length < limit) rows.push(row); }
     row = []; cell = ''; started = false;
   };
   for (let i = 0; i < text.length; i++) {
@@ -58,7 +59,7 @@ function records(text: string, separator: string, limit: number): { rows: string
     } else { cell += char; started = true; }
   }
   if (started || row.length) push();
-  return { rows, total };
+  return { rows, total, width };
 }
 
 /** The separator that splits the first lines into the same number of cells (more than one), most of them. */
@@ -69,7 +70,7 @@ export function separatorOf(text: string, name = ''): ',' | ';' | '\t' {
   let bestScore = 0;
   for (const separator of [',', ';', '\t'] as const) {
     const { rows } = records(head, separator, 20);
-    const lines = rows.length > 1 ? rows.slice(0, -1) : rows; // the last may be cut by the slice
+    const lines = rows.length > 1 && head.length < text.length ? rows.slice(0, -1) : rows; // the last is cut only when the slice is
     const width = lines[0]?.length ?? 0;
     if (width < 2) continue;
     const even = lines.filter((row) => row.length === width).length;
@@ -86,8 +87,7 @@ const NUMBER = /^[-+]?(?:\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?\s*
 export function parseTable(text: string, name = ''): Table {
   const body = text.startsWith('﻿') ? text.slice(1) : text;
   const separator = separatorOf(body, name);
-  const { rows, total } = records(body, separator, TABLE_MAX_ROWS + 1);
-  const columns = Math.max(0, ...rows.map((row) => row.length));
+  const { rows, total, width: columns } = records(body, separator, TABLE_MAX_ROWS + 1);
   const width = Math.min(columns, TABLE_MAX_COLUMNS);
   const fit = (row: string[]) => Array.from({ length: width }, (_, i) => row[i] ?? '');
   const header = fit(rows[0] ?? []);

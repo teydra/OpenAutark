@@ -10,7 +10,7 @@
 
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import type { ModelInfo } from '../../../shared/model/providers.ts';
-import { parseMediaRef, spanText } from '../../../shared/text/media-ref.ts';
+import { parseMediaRef, regionPixels, spanText } from '../../../shared/text/media-ref.ts';
 import { MediaLibrary } from '../../media/library.ts';
 import { kindOf } from '../../media/probe.ts';
 import { MediaRepo } from '../../media/repo.ts';
@@ -83,10 +83,7 @@ export function referencedPart(value: string, info: Pick<MediaInfo, 'width' | 'h
   if (ref.startMs !== undefined && ref.endMs !== undefined) Object.assign(out, { span: spanText(ref.startMs, ref.endMs), start: ref.startMs / 1000, end: ref.endMs / 1000 });
   if (ref.region) {
     out.region = ref.region;
-    if (info.width && info.height) {
-      const r = ref.region;
-      out.regionPx = { x: Math.round(r.x * info.width), y: Math.round(r.y * info.height), width: Math.max(1, Math.round(r.width * info.width)), height: Math.max(1, Math.round(r.height * info.height)) };
-    }
+    if (info.width && info.height) out.regionPx = regionPixels(ref.region, { width: info.width, height: info.height });
   }
   return out;
 }

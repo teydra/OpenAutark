@@ -13,7 +13,8 @@ import { shownConversationId } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { hostOf } from './browser-model.ts';
-import { isRegion, regionBox, regionPixels, regionPoint, type RegionBox, type RegionPoint } from './region.ts';
+import { regionPixels } from '../../shared/text/media-ref.ts';
+import { isRegion, regionBox, regionPoint, type RegionBox, type RegionPoint } from './region.ts';
 import { putIntoDraft } from './send-page.ts';
 
 interface RegionAsk { src: string; name: string; address?: string }

@@ -88,6 +88,8 @@ export interface AddLineResult {
   tasks: TaskView[];
   /** The titles of the lines that did not stand (the others did; send those again). */
   failed: string[];
+  /** The files went on the first line's to-do and it did not stand: they reached no task, so the sender keeps them for the retry. */
+  keepFiles?: true;
 }
 
 declare module '../api/methods.ts' {

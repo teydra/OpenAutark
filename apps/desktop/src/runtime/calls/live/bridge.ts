@@ -28,6 +28,7 @@ import { liveCallEnd } from '../call-end.ts';
 import type { ChatOpener } from '../../decision/engine-runner.ts';
 import { renderEndBlock, renderSection, renderSteer, type DeltaView } from './delta-render.ts';
 import type { CallLive, LiveEntry, LoggedLine } from './hub.ts';
+import { durationClock } from '../../../shared/text/media-ref.ts';
 
 /** Quiet after a final person line before it goes to the running turns (coalesced). */
 export const UTTERANCE_QUIET_MS = 700;
@@ -178,7 +179,7 @@ export class Bridge {
     const delta = this.delta(entry, agentId, 'next', undefined, true);
     const record = entry.state.people.find((person) => person.state === 'in');
     return renderSection(delta, {
-      ...this.view(entry, agentId), role, chatTitle: this.title(entry), elapsed: elapsed(now - entry.state.startedAt),
+      ...this.view(entry, agentId), role, chatTitle: this.title(entry), elapsed: durationClock(now - entry.state.startedAt),
       ...(entry.state.voice ? { engine: ENGINE_LABEL[entry.state.voice.engine] ?? entry.state.voice.engine } : {}), devices: record?.devices ?? [],
       shares: this.deps.shares(entry.state.callId),
     });
@@ -335,12 +336,4 @@ function outsideLast(entry: LiveEntry): boolean {
     if (who === 'person' || who === 'caller' || who === 'app') return who !== 'person';
   }
   return false;
-}
-
-function elapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const sec = String(total % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }

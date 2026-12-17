@@ -52,6 +52,178 @@ test('a save writes what was typed on the stamp it was made on, and the dirty ma
   assert.equal(f.text, 'two');
 });
 
+test('undoing the whole edit after a notice follows the disk again (round 63 G)', async () => {
+  for (const outside of ['outside', null]) { // a change, and a deletion
+    const f = disk('base');
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit('mine');
+    f.change(outside ?? '');
+    if (outside === null) f.text = null;
+    await doc.poll();
+    assert.equal(doc.state.value.changed, true);
+    doc.edit('base'); // back to the saved text: nothing of mine is left
+    assert.equal(doc.state.value.dirty, false);
+    await doc.poll();
+    assert.equal(doc.state.value.changed, false, 'no notice without a draft');
+    if (outside === null) assert.equal(doc.state.value.phase, 'missing');
+    else assert.equal(doc.text, 'outside', 'the field follows the disk');
+  }
+  const f = disk('base'); // typing again before the look comes back keeps the new text
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  doc.edit('mine');
+  f.change('outside');
+  await doc.poll();
+  doc.edit('base');
+  const look = doc.poll();
+  doc.edit('newer');
+  await look;
+  assert.equal(doc.text, 'newer');
+  assert.equal(doc.state.value.dirty, true);
+});
+
+// Round 63 C: Reload discards the draft present at the click, not what is typed while the read is on its way.
+test('typing while a Reload is on its way is kept; a Reload with no typing in between still takes the disk', async () => {
+  for (const typed of ['new typing', 'mine', null]) { // new text, back to the draft's own text (still typing), nothing
+    const f = disk('base');
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit('mine');
+    f.change('outside');
+    await doc.poll(); // the notice is up
+    const first = f.read;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    f.read = async (path, since) => { const read = await first(path, since); await gate; return read; };
+    const reload = doc.load();
+    if (typed !== null) doc.edit(typed);
+    answer();
+    await reload;
+    if (typed === null) {
+      assert.equal(doc.text, 'outside');
+      assert.equal(doc.state.value.dirty, false);
+    } else {
+      assert.equal(doc.text, typed, 'the newer typing stays');
+      assert.equal(doc.state.value.dirty, true);
+      assert.equal(doc.state.value.changed, true, 'the notice stays: Reload can be pressed again');
+    }
+  }
+  const f = disk('base'); // a cleared field is typing too
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  f.change('outside');
+  const reload = doc.load();
+  doc.edit('');
+  await reload;
+  assert.equal(doc.text, '');
+});
+
+// Round 63 F: a Ctrl+S while a save is outstanding is one more save on the stamp it returns, not nothing.
+test('a second save during a save writes the newer text on the returned stamp, once, and never after a failure', async () => {
+  const f = disk('base');
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  const write = f.write;
+  let answer!: () => void;
+  const gate = new Promise<void>((resolve) => { answer = resolve; });
+  f.write = async (path, text, base) => { const written = await write(path, text, base); if (text === 'first') await gate; return written; };
+  doc.edit('first');
+  const one = doc.save();
+  doc.edit('second');
+  const two = doc.save();
+  const three = doc.save(); // repeats coalesce
+  answer();
+  await Promise.all([one, two, three]);
+  assert.deepEqual(f.writes, [{ text: 'first', base: '1' }, { text: 'second', base: '2' }]);
+  assert.equal(f.text, 'second');
+  assert.equal(doc.state.value.dirty, false);
+
+  const g = disk('base'); // typing alone asks for nothing; same text again is no second write
+  const other = new FileDoc('p', g);
+  await other.load();
+  const gwrite = g.write;
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  g.write = async (path, text, base) => { const written = await gwrite(path, text, base); await hold; return written; };
+  other.edit('first');
+  const a = other.save();
+  other.edit('second');
+  const b = other.save();
+  other.edit('first'); // back to the text being saved
+  release();
+  await Promise.all([a, b]);
+  assert.equal(g.writes.length, 1, 'nothing left to write');
+  const h = disk('base'); // a conflict on the first attempt is no automatic overwrite
+  const third = new FileDoc('p', h);
+  await third.load();
+  third.edit('first');
+  h.change('theirs');
+  const c = third.save();
+  third.edit('second');
+  const d = third.save();
+  await Promise.all([c, d]);
+  assert.equal(h.text, 'theirs');
+  assert.equal(third.state.value.changed, true);
+});
+
+test('round 63 E: a save keeps the line ends of the lines it did not change', async () => {
+  const save = async (start: string, edit: (text: string) => string) => {
+    const f = disk(start);
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit(edit(doc.text));
+    await doc.save();
+    return f.text;
+  };
+  assert.equal(await save('one\ntwo\nthree\r\nfour\r', (t) => 'ONE' + t.slice(3)), 'ONE\ntwo\nthree\r\nfour\r', 'mixed, a word edit');
+  assert.equal(await save('a\rb\rc', (t) => t.replace('b', 'B')), 'a\rB\rc', 'CR only, no last line end');
+  assert.equal(await save('a\nb\n', (t) => t + 'c\n'), 'a\nb\nc\n', 'LF');
+  assert.equal(await save('a\r\nb\r\n', (t) => t.replace('a\n', 'a\nnew\n')), 'a\r\nnew\r\nb\r\n', 'an inserted line takes the ends around it');
+  assert.equal(await save('a\r\nb', (t) => t + '\nc'), 'a\r\nb\r\nc', 'no last line end, then more lines');
+  assert.equal(await save('a\nb\r\n', (t) => t + 'c'), 'a\nb\r\nc', 'a line added after the end');
+  assert.equal(await save('single', (t) => t + '\nmore'), 'single\nmore', 'no line end anywhere: LF');
+  const f = disk('x\ny\r\n');
+  const doc = new FileDoc('p', f);
+  await doc.load();
+  doc.edit('X\ny\n');
+  await doc.save();
+  doc.edit('X\nY\n');
+  await doc.save();
+  assert.equal(f.text, 'X\nY\r\n', 'a second save');
+});
+
+test('round 63 H: a folder where a path was missing is followed; a draft in Create mode stays', async () => {
+  const f = disk(null);
+  let folder = false;
+  const calls = { ...f, read: async (at: string, since?: string): Promise<PathRead> => (folder ? { path: at, state: 'folder', size: 0, stamp: '' } : f.read(at, since)) };
+  const doc = new FileDoc('p', calls);
+  await doc.load();
+  assert.equal(doc.state.value.phase, 'missing');
+  folder = true;
+  assert.equal(await doc.poll(), true);
+  assert.equal(doc.state.value.phase, 'folder');
+  const revision = doc.state.value.revision;
+  assert.equal(await doc.poll(), false, 'a folder that stays a folder is not news');
+  assert.equal(doc.state.value.revision, revision);
+  folder = false;
+  const made = new FileDoc('p', calls);
+  await made.load();
+  made.create();
+  made.edit('typed');
+  folder = true;
+  await made.poll();
+  assert.equal(made.state.value.phase, 'text');
+  assert.equal(made.text, 'typed');
+  const empty = new FileDoc('p', calls);
+  folder = false;
+  await empty.load();
+  empty.create();
+  folder = true;
+  await empty.poll();
+  assert.equal(empty.state.value.phase, 'text', 'Create mode stays');
+});
+
 test('CR LF line ends are shown as LF and written back', async () => {
   const f = disk('a\r\nb\r\n');
   const doc = new FileDoc('p', f);
@@ -115,6 +287,35 @@ test('a save that meets a newer file becomes the notice instead of overwriting',
   assert.equal(doc.state.value.dirty, true);
   await doc.save();
   assert.equal(f.text, 'mine');
+});
+
+// Round 63 D: a look that was on its way across a completed save must not roll the field back to what it read.
+test('an old look that answers after a completed save is dropped; the next look still follows a real change', async () => {
+  for (const stale of ['different', 'matching']) {
+    const f = disk('base');
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit('mine');
+    f.change('outside');
+    await doc.poll(); // the notice is up
+    const first = f.read;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    f.change('intermediate');
+    const old = await first('p', '2'); // what the held look will deliver
+    f.read = async () => { await gate; return stale === 'matching' ? { ...old, stamp: '3' } : old; };
+    const look = doc.poll();
+    f.read = first;
+    await doc.save(); // over the notice: disk has 'mine'
+    answer();
+    await look;
+    assert.equal(f.text, 'mine');
+    assert.equal(doc.text, 'mine', `${stale}: the field keeps the saved text`);
+    assert.equal(doc.state.value.followed, false);
+    f.change('really new');
+    assert.equal(await doc.poll(), true, 'the next look follows a genuine change');
+    assert.equal(doc.text, 'really new');
+  }
 });
 
 test('a missing file is the not-found page with its similar paths; Create makes it a new one a save creates, also empty; a failed save keeps the text and says why', async () => {

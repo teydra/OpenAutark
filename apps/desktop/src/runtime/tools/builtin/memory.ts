@@ -3,9 +3,13 @@
 // Owns: the wording and the folder name's normal form. Never: a second place a note is kept.
 
 import type { ToolDef } from '../types.ts';
+import type { RuntimeServices } from '../../contracts.ts';
 import { failure, json } from '../types.ts';
 import { appId, websiteId } from '../../knowledge/scope-id.ts';
 import { memoryId } from '../../knowledge/memory-tree.ts';
+import { profileZone } from '../../context/time.ts';
+import { isLocalDate } from '../../../shared/model/calendar.ts';
+import { wallTime } from '../../../shared/text/when.ts';
 import { clip, defineTool, internal } from './util.ts';
 
 /** A folder as stored: a website's host or an app's process name normalised, no slash at either end. */
@@ -15,6 +19,13 @@ function placeOf(folder: string): string {
   if (!area) return clean;
   const id = area[1] === 'websites' ? websiteId(area[2]) : appId(area[2]);
   return `company/${area[1]}/${id ?? area[2]}${area[3]}`;
+}
+
+/** The instant `validTo` names: a bare date is its midnight in the person's zone; NaN when it is no ISO date of a real day. */
+function instantOf(value: string, services: RuntimeServices): number {
+  const day = /^\d{4}-\d{2}-\d{2}(?=$|[T ])/i.exec(value)?.[0];
+  if (!isLocalDate(day)) return NaN; // Date.parse alone turns 31 February into 2 March
+  return value === day ? wallTime(day, 0, profileZone(services)) : Date.parse(value);
 }
 
 const PATH = { type: 'string', minLength: 1, maxLength: 512 } as const;
@@ -43,12 +54,12 @@ const write = defineTool<WriteArgs>({
   needs: {},
   describe: (args) => internal(`Write memory "${clip(args.title, 60)}"`),
   async run(args, ctx) {
-    const validTo = args.validTo === undefined ? undefined : Date.parse(args.validTo);
+    const validTo = args.validTo === undefined ? undefined : instantOf(args.validTo, ctx.services);
     if (Number.isNaN(validTo)) return failure(`validTo "${clip(args.validTo ?? '', 40)}" is no date, e.g. 2026-12-31.`);
     try {
       const written = ctx.services.knowledge.memoryWrite({
         ...(args.path ? { path: args.path } : { folder: placeOf(args.folder ?? `agents/${ctx.agent.id}`) }),
-        title: args.title, text: args.text, description: args.description, tags: args.tags, validTo,
+        title: args.title, text: args.text, description: args.description, tags: args.tags, validTo, pinned: args.pinned,
         source: args.source ?? `run:${ctx.runId}`, by: ctx.agent.id,
       });
       const path = args.pinned === undefined ? written.path : ctx.services.knowledge.pin(memoryId(written.path), args.pinned).id.replace(/:/g, '/');

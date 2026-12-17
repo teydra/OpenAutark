@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { COMPANY_CALENDAR } from '../../../src/shared/model/calendar.ts';
+import { wallTime } from '../../../src/shared/text/when.ts';
 import { ANNA, at, MIN, TZ, world } from './fixture.ts';
 
 const code = (run: () => unknown) => { try { run(); return 'ok'; } catch (error) { return (error as { code?: string }).code ?? String(error); } };
@@ -91,6 +92,29 @@ test("a slot click with kind 'event': an event with its title; 'auto' is a to-do
   assert.deepEqual([all.task, all.event.kind, all.event.ownerId], [undefined, 'event', 'company'], 'a company entry is an event, never one person\'s to-do');
 });
 
+test('a slot click keeps an appointment title up to the edit limit; a longer first line is cut and kept whole in the notes', async () => {
+  const w = world({ now: '08:00' });
+  const title = `${'X'.repeat(120)} FINAL`;
+  const kept = await w.calendar.add({ text: `${title}\nBring the file`, startAt: at('10:00'), kind: 'event' }, HUMAN_ID);
+  assert.deepEqual([kept.event.title, kept.event.notes], [title, 'Bring the file'], 'a title that fits the edit limit stays whole');
+  const long = `${'Y'.repeat(250)} END`;
+  const cut = await w.calendar.add({ text: long, startAt: at('11:00'), kind: 'event' }, HUMAN_ID);
+  assert.deepEqual([cut.event.title?.length, cut.event.notes], [200, long], 'the overflow is not lost: the whole line is in the notes');
+});
+
+test('a new all-day to-do comes back all day in the profile zone, even when the process zone differs', async () => {
+  const w = world({ now: '08:00' });
+  const zone = 'Pacific/Auckland'; // far from any machine's own zone
+  w.settings.profile.timezone = zone;
+  const midnight = wallTime('2026-10-27', 0, zone);
+  const { event, task } = await w.calendar.add({ text: 'All day', startAt: midnight, allDay: true }, HUMAN_ID);
+  assert.equal(event.allDay, true, 'the answer is all day like the listing');
+  assert.equal(event.endAt, wallTime('2026-10-28', 0, zone), 'it spans the profile-zone day');
+  assert.equal(w.calendar.list(HUMAN_ID, midnight, midnight + 3_600_000).events.find((row) => row.id === task?.id)?.allDay, true);
+  const timed = await w.calendar.add({ text: 'Midnight call', startAt: midnight, endAt: midnight + 30 * MIN }, HUMAN_ID);
+  assert.equal(timed.event.allDay, undefined, 'a timed midnight to-do stays timed');
+});
+
 test("an agent's event is refused over an appointment or a to-do the person placed; agents give to-dos through their task tools", async () => {
   const w = world({ now: '08:00' });
   w.row({ title: 'Meeting', startAt: at('10:00'), endAt: at('11:00') });
@@ -137,6 +161,19 @@ test('busy: timed appointments and open to-dos with a time – not all-day rows,
   const done = w.todo('Done early', { at: at('07:00') });
   w.tasks.finish(done.id, { status: 'done', summary: 'ok' }, HUMAN_ID);
   assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00'), at('23:59')), [{ startAt: at('10:00'), endAt: at('11:00') }, { startAt: at('12:00'), endAt: at('13:00') }]);
+});
+
+test('moving a day-only to-do to another day keeps it all-day and not busy; a timed midnight to-do keeps its length and blocks time', () => {
+  const w = world({ now: '08:00' });
+  const day = w.todo('Call', { at: at('00:00', '2026-10-28') });
+  const row = w.calendar.repo.get(day.id)!;
+  const moved = w.calendar.move(day.id, at('00:00', '2026-10-29'), at('00:00', '2026-10-30'), row.rev, HUMAN_ID);
+  assert.deepEqual([moved.allDay, w.tasks.get(day.id)!.minutes], [true, undefined]);
+  assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00', '2026-10-29'), at('23:59', '2026-10-29')), []);
+  const timed = w.todo('Midnight', { at: at('00:00', '2026-10-28'), minutes: 30 });
+  const next = w.calendar.move(timed.id, at('00:00', '2026-10-29'), at('00:30', '2026-10-29'), w.calendar.repo.get(timed.id)!.rev, HUMAN_ID);
+  assert.deepEqual([next.allDay, w.tasks.get(timed.id)!.minutes], [undefined, 30]);
+  assert.deepEqual(w.calendar.busy(HUMAN_ID, at('00:00', '2026-10-29'), at('23:59', '2026-10-29')), [{ startAt: at('00:00', '2026-10-29'), endAt: at('00:30', '2026-10-29') }]);
 });
 
 test('a day without a time is an all-day row of that day – the Google mirror writes it so – and blocks no hour; 00:00 with minutes is a time', () => {

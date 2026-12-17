@@ -129,8 +129,8 @@ export function replyRecipients(original: ParsedMail, own: string, all: boolean)
   const seen = new Set<string>([me]);
   const keep = (list: MailAddress[]) => list.filter((a) => { const k = a.address.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   const primary = original.replyTo.length ? original.replyTo : original.from;
-  const fromMe = primary.every((a) => a.address.toLowerCase() === me);
-  // Replying to one's own sent mail goes to its recipients.
+  // Replying to one's own sent mail goes to its recipients – only when From says it is mine and no Reply-To points elsewhere.
+  const fromMe = original.from.length > 0 && [...original.from, ...primary].every((a) => a.address.toLowerCase() === me);
   const to = keep(fromMe ? original.to : primary);
   const cc = all ? keep([...(fromMe ? [] : original.to), ...original.cc]) : [];
   return { to, cc };
