@@ -31,7 +31,7 @@ test('two linked runtimes share agents, tasks and chats; an agent runs on its ho
   t.after(() => a.stop());
   const b = await startRuntime({ env: B_ENV });
   t.after(() => b.stop());
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
 
   const aId = (await a.client.call('remote.state')).self.deviceId;
@@ -71,7 +71,7 @@ test('an employee\'s PC gets her chat in her ids and her reply goes back to the 
   t.after(() => a.stop());
   const e = await startRuntime({ env: B_ENV });
   t.after(() => e.stop());
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
 
   const lena = await a.client.call('people.save', { name: 'Lena' });

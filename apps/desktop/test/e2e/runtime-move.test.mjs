@@ -109,7 +109,7 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
 
   await startA();
   await startB();
-  const peer = await until(() => live.a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => live.a.client.call('remote.state').then(() => live.a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no address for the peer listener'); return; }
   const aId = (await live.a.client.call('remote.state')).self.deviceId;
   const bId = (await live.b.client.call('remote.state')).self.deviceId;

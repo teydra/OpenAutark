@@ -35,7 +35,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   t.after(() => a.stop());
   const e = await startRuntime({ env: E_ENV, firstRun: true }); // Momo's new profile: no IDs until it joined
   t.after(() => e.stop());
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
   await a.client.call('settings.update', { profile: { company: 'Dojo', name: 'Kim' } });
   const aSelf = (await a.client.call('remote.state')).self;

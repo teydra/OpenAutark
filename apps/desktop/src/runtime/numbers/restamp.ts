@@ -31,6 +31,11 @@ function textColumns(db: Db): Array<{ table: string; columns: string[] }> {
 }
 
 const quoted = (name: string) => `"${name.replace(/"/g, '""')}"`;
+/**
+ * The change list (devices/sync/feed.ts): its TEMP triggers note a moved row under its new id while it moves, so its own
+ * line can meet that one on (kind, id) – one line per thing stays (17.12.2026: joining by an ID failed with UNIQUE).
+ */
+const update = (table: string) => (table === 'feed' ? 'UPDATE OR REPLACE' : 'UPDATE');
 
 /**
  * Rewrites every stamp that is a row's id and whose user (`users`: from → to) or device (`devices`) number moved, with every
@@ -62,13 +67,13 @@ export function restamp(db: Db, users: ReadonlyMap<number, number>, devices: Rea
     for (const name of names) {
       const col = quoted(name);
       const near = needles.map((needle) => `instr(${col}, '${needle}') > 0`).join(' OR ');
-      changed += db.run(`UPDATE ${quoted(table)} SET ${col} = wf_restamp_mark(${col}) WHERE (${near}) AND wf_restamp_mark(${col}) <> ${col}`).changes;
+      changed += db.run(`${update(table)} ${quoted(table)} SET ${col} = wf_restamp_mark(${col}) WHERE (${near}) AND wf_restamp_mark(${col}) <> ${col}`).changes;
     }
   }
   for (const { table, columns: names } of columns) {
     for (const name of names) {
       const col = quoted(name);
-      db.run(`UPDATE ${quoted(table)} SET ${col} = wf_restamp_unmark(${col}) WHERE instr(${col}, '~') > 0 AND wf_restamp_unmark(${col}) <> ${col}`);
+      db.run(`${update(table)} ${quoted(table)} SET ${col} = wf_restamp_unmark(${col}) WHERE instr(${col}, '~') > 0 AND wf_restamp_unmark(${col}) <> ${col}`);
     }
   }
   return { changed, moved };
