@@ -1,5 +1,5 @@
 // Owns: the local, read-only view of sibling personal events.
-// A view, not a copy. Only a local desktop request gets this overlay. No task,
+// A view, not a copy. Only the desktop and its user's secure phone get this overlay. No task,
 // company event, hidden calendar, source address or login crosses company boundaries.
 import { Db } from '../db/database.ts';
 import { isSeat } from '../devices/sync/home.ts';

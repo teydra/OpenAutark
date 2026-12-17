@@ -24,6 +24,14 @@ export const MAX_LIST_RANGE_MS = 62 * DAY_MS;
 /** The longest row a person adds or moves to (an all-day event of a few days stays possible). */
 const MAX_SPAN_MS = 14 * DAY_MS;
 
+// Device scope alone is not proof: two different CEOs also have that scope in one company.
+function ownCalendar({ scope, services }: HandlerContext): boolean {
+  if (scope.kind === 'owner') return scope.desktop === true;
+  if (scope.kind !== 'device' || !scope.secure) return false;
+  const phone = services.numbers?.deviceByRef(scope.deviceId);
+  return phone?.kind === 'phone' && phone.removedAt === undefined && phone.user === services.numbers?.self()?.user;
+}
+
 function calendarOf(ctx: HandlerContext): CalendarService {
   const service = ctx.services.calendar;
   if (!service) throw new WorkforceError('unavailable', 'The calendar is not available yet.', { details: { service: 'calendar' } });
@@ -70,7 +78,7 @@ export function register(table: HandlerTable): void {
     const to = num(o, 'to', { min: 0 });
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
     const list = calendarOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID, from, to);
-    return ctx.scope.kind === 'owner' && ctx.scope.desktop && !isSeat(ctx.services.db, 'ever') ? personalCalendar(ctx.services.host.app, list, from, to) : list;
+    return ownCalendar(ctx) && !isSeat(ctx.services.db, 'ever') ? personalCalendar(ctx.services.host.app, list, from, to) : list;
   });
 
   table.add('calendar.add', { agent: 'open', person: 'member', params: {

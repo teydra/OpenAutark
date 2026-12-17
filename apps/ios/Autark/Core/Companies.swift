@@ -1,9 +1,9 @@
-// Owns: the companies this phone is paired with – one record per company {id, name, avatar, port, relay, seed, deviceId, pcs, company?,
+// Owns: the companies this phone is paired with – one record per company {id, name, avatar, person, logo, port, relay, seed, deviceId, pcs, company?,
 // companyKey?} plus the current one; identity-sync P5: `company` is what the grant or a re-enrolment gave (Membership: certificate,
 // row, company key's public half, name, Company ID) and `companyKey` the company's private key, kept next to the device seed and
 // exactly like it (the keychain); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin
 // (and its own web storage); a new pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's
-// record; the list the page shows ({id, name, avatar?, current, pc?} – the company's own name when the page gave none; never a key).
+// record; the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // identity-sync P8: a phone has no token – the link names it; an old record's token goes at the next save. Ported from Companies.java
 // (without the 0.3.x migration, which has no iOS counterpart). The records live in a string store: the keychain in the app, a
 // dictionary in the host tests.
@@ -71,6 +71,8 @@ public final class Companies {
             var updated = record(id: Json.str(old, "id")!, port: Json.num(old, "port", Companies.firstPort), paired: paired)
             updated["name"] = old["name"]
             updated["avatar"] = old["avatar"]
+            updated["person"] = old["person"]
+            updated["logo"] = old["logo"]
             list[index] = updated
             current = Json.str(old, "id")
         } else {
@@ -107,12 +109,17 @@ public final class Companies {
         save()
     }
 
-    /// The current company's card from its page: name (≤ 80 chars) and a small data:image picture (≤ 16 KB, else none).
-    public func setCard(name: String?, avatar: String?) {
+    /// The current page supplies its company and person, each with a small local picture.
+    public func setCard(name: String?, avatar: String?, person: String? = nil, logo: String? = nil) {
         guard let id = current, let index = list.firstIndex(where: { Json.str($0, "id") == id }) else { return }
-        let clean = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        list[index]["name"] = String(clean.prefix(80))
-        if let avatar = avatar, avatar.hasPrefix("data:image/"), avatar.utf16.count <= Companies.avatarLimit { list[index]["avatar"] = avatar } else { list[index]["avatar"] = NSNull() }
+        for (field, value) in [("name", name), ("person", person)] {
+            list[index][field] = String((value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        }
+        for (field, value) in [("avatar", avatar), ("logo", logo)] {
+            if let image = value, image.hasPrefix("data:image/"), image.utf16.count <= Companies.avatarLimit {
+                list[index][field] = image
+            } else { list[index][field] = NSNull() }
+        }
         save()
     }
 
@@ -125,7 +132,7 @@ public final class Companies {
         return current
     }
 
-    /// What the page shows: [{id, name, avatar?, current, pc?}] – pc (the device the page is on) only on the current one.
+    /// What the page shows: [{id, name, avatar?, person?, logo?, current, pc?}] – pc (the device the page is on) only on the current one.
     public func listJson(pcName: String?) -> String {
         var out = [Any]()
         for row in list {
@@ -135,7 +142,7 @@ public final class Companies {
             let rowPcs = pcs(row)
             if name.isEmpty { name = !own.isEmpty ? own : (rowPcs.isEmpty ? "Company" : rowPcs[0].name) }
             var item: JSONObject = ["id": id, "name": name]
-            if let avatar = row["avatar"] as? String { item["avatar"] = avatar }
+            for field in ["avatar", "person", "logo"] { item[field] = row[field] as? String }
             item["current"] = id == current
             if id == current, let pcName = pcName, !pcName.isEmpty { item["pc"] = pcName }
             out.append(item)

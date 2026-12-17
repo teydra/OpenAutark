@@ -295,13 +295,16 @@ final class CompaniesTests: XCTestCase {
     func testPairingAgainWithAKnownPcReplacesThatCompanysKeys() {
         let c = Companies(store: MemoryStore())
         c.add(paired("a"))
-        c.setCard(name: "Teydra Lab", avatar: "data:image/png;base64,AAAA")
+        c.setCard(name: "Teydra Lab", avatar: "data:image/png;base64,AAAA", person: " Sam ", logo: "data:image/png;base64,BBBB")
         let again = paired("a")
         XCTAssertEqual(c.add(again), "c1")
         XCTAssertEqual(c.count, 1)
         XCTAssertEqual(c.currentPaired?.seed, again.seed)
         let list = try! Json.parse(c.listJson(pcName: "PC")) as! [Any]
         XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Teydra Lab", "name and picture stay")
+        XCTAssertEqual(Json.str(list[0] as! JSONObject, "person"), "Sam")
+        XCTAssertEqual(Json.str(list[0] as! JSONObject, "avatar"), "data:image/png;base64,AAAA")
+        XCTAssertEqual(Json.str(list[0] as! JSONObject, "logo"), "data:image/png;base64,BBBB")
     }
 
     func testTheCompanyIsKeptWithItsKeyBesideTheSeedAndPairingAgainWithItReplacesTheRecord() throws {

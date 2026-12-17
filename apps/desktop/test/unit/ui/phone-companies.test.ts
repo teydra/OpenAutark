@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { addCompany, parseCompanies, parseStatus, statusLine, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { addCompany, keepCompanyCard, parseCompanies, parseStatus, statusLine, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
 
@@ -14,23 +15,37 @@ test('the list: ids required, names trimmed (the id when empty), current only wh
   const list = parseCompanies({
     t: 'companies',
     list: [
-      { id: 'c1', name: '  Teydra Lab ', avatar: JPEG, current: true, pc: 'Office PC' },
+      { id: 'c1', name: '  Teydra Lab ', person: ' Sam ', logo: JPEG, avatar: JPEG, current: true, pc: 'Office PC' },
       { id: 'c2', name: '', current: 'yes', avatar: 'https://example.com/x.png' },
       { name: 'no id' },
       null,
       'c3',
-      { id: 'c4', name: 'Script', avatar: 'data:text/html;base64,PHNjcmlwdD4=' },
+      { id: 'c4', name: 'Script', logo: 'https://example.com/logo.png', avatar: 'data:text/html;base64,PHNjcmlwdD4=' },
       { id: 'c5', name: 'Big', avatar: `data:image/png;base64,${'A'.repeat(40_000)}` },
     ],
   });
   assert.deepEqual(list, [
-    { id: 'c1', name: 'Teydra Lab', current: true, avatar: JPEG, pc: 'Office PC' },
+    { id: 'c1', name: 'Teydra Lab', current: true, person: 'Sam', logo: JPEG, avatar: JPEG, pc: 'Office PC' },
     { id: 'c2', name: 'c2', current: false },
     { id: 'c4', name: 'Script', current: false },
     { id: 'c5', name: 'Big', current: false },
   ]);
   assert.deepEqual(parseCompanies({ t: 'companies' }), []);
   assert.deepEqual(parseCompanies({ t: 'companies', list: 'x' }), []);
+});
+
+test('the card requests the two pictures independently and keeps both names when the files are unavailable', async (t) => {
+  const ids: string[] = [];
+  t.mock.method(rpc, 'call', async (method: string, { id }: { id: string }) => {
+    ids.push(method + ':' + id);
+    throw new Error('offline');
+  });
+  const sent: string[] = [];
+  adoptPort({ postMessage: (data: string) => sent.push(data), close: () => undefined, onmessage: null } as unknown as MessagePort);
+  t.after(resetNativePort);
+  await keepCompanyCard({ name: 'Sam', company: 'Studio', avatarFileId: 'face', logoFileId: 'brand' });
+  assert.deepEqual(ids, ['files.read:face', 'files.read:brand']);
+  assert.deepEqual(JSON.parse(sent[0]!), { t: 'card', name: 'Studio', person: 'Sam' });
 });
 
 test('status and the one status line', () => {

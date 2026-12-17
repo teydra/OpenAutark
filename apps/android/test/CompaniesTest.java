@@ -62,7 +62,7 @@ public final class CompaniesTest {
 
         // Pairing again with a PC that c1 already has replaces c1's keys and keeps its id, port and card.
         check(companies.setCurrent("c1"));
-        companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA");
+        companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA", " Sam ", "data:image/png;base64,BBBB");
         companies.setCurrent("c2");
         String again = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed1b", "dev_1b", Arrays.asList(c, a)));
         equal("c1", again);
@@ -71,12 +71,16 @@ public final class CompaniesTest {
         equal("seed1b", companies.current().seed);
         check(companies.listJson(null).contains("\"name\":\"Teydra Lab\""));
 
+        check(companies.listJson(null).contains("\"person\":\"Sam\""));
+        check(companies.listJson(null).contains("\"avatar\":\"data:image/jpeg;base64,AAAA\""));
+        check(companies.listJson(null).contains("\"logo\":\"data:image/png;base64,BBBB\""));
+
         // Cards: name is trimmed and capped; a picture over 16 KB or not data:image is dropped.
-        companies.setCard("  Long  ", "https://evil.test/x.png");
+        companies.setCard("  Long  ", "https://evil.test/x.png", null, "https://evil.test/y.png");
         check(!companies.listJson(null).contains("evil.test"));
-        companies.setCard("Big", "data:image/png;base64," + repeat('A', Companies.AVATAR_LIMIT));
+        companies.setCard("Big", "data:image/png;base64," + repeat('A', Companies.AVATAR_LIMIT), null, null);
         check(!companies.listJson(null).contains("data:image/png"));
-        companies.setCard(repeat('n', 100), null);
+        companies.setCard(repeat('n', 100), null, null, null);
         check(companies.listJson(null).contains("\"name\":\"" + repeat('n', 80) + "\""));
 
         // PCs grow for the company whose connection reported them; empty lists change nothing.
@@ -126,7 +130,7 @@ public final class CompaniesTest {
                 + new PhoneConnection.Paired("wss://relay.test", "s", "d", Arrays.asList(a)).pcsJson() + "}]");
         kept.put("current", "c1");
         Companies keeping = new Companies(kept, new MapStore());
-        keeping.setCard("Kept", null);
+        keeping.setCard("Kept", null, null, null);
         check(keeping.current() != null && "d".equals(keeping.current().deviceId) && !kept.get("list").contains("tok-old"), "an old record's token goes at the next save");
         membership();
         System.out.println(assertions + " company list assertions passed.");

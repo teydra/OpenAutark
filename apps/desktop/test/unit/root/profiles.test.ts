@@ -8,6 +8,8 @@ import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
+import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
 import { personalCalendar } from '../../../src/runtime/calendar/personal.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-profiles-'));
@@ -72,7 +74,7 @@ test('choose an existing profile or a separate one before startup; reject empty 
   assert.equal(localProfile(second)?.name, 'Jamie');
 });
 
-test('personal calendar shows only visible events of the same local person, read-only and once', () => {
+test('personal calendar shows only visible events of the same local person, read-only and once on desktop and the same user’s phone', async (t) => {
   const { app, other, entries } = fixture('calendar');
   profileLogins(app);
   const separate = other(createForProfile(app, entries(), { company: 'Private', name: 'Jamie' }));
@@ -96,6 +98,24 @@ test('personal calendar shows only visible events of the same local person, read
   const list = personalCalendar(app, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7);
   assert.deepEqual(list.events.map((event) => event.title), ['Personal', 'Local']);
   assert(list.events.every((event) => event.readOnly && event.notes?.includes('Company 2') && event.sourceId === 'local'));
+
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(() => { stopCalendar(f.services); f.cleanup(); });
+  Object.assign(f.services.host, { app });
+  Object.assign(f.services, { numbers: {
+    self: () => ({ user: 1, device: 1 }),
+    deviceByRef: (id: string) => id === 'unknown' ? undefined : { kind: 'phone', user: id === 'mine' ? 1 : 2 },
+  } });
+  createCalendar(f.services);
+  const read = async (deviceId: string, secure = true) => {
+    const phone = new TestClient(f.server, { kind: 'device', deviceId, secure });
+    const result = await phone.call<typeof list>('calendar.list', { from: 0, to: 7 });
+    return result.events.map(({ title, readOnly }) => [title, readOnly]);
+  };
+  assert.deepEqual(await read('mine'), [['Personal', true], ['Local', true]]);
+  assert.deepEqual(await read('another-ceo'), []);
+  assert.deepEqual(await read('unknown'), []);
+  assert.deepEqual(await read('mine', false), []);
 });
 
 test('Connect binds the chosen local profile before join starts, without a company name or a live profile swap', async () => {
