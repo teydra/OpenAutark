@@ -81,7 +81,8 @@ function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, 
 
 /** Opens one hit of the search (or a skill by its bare name) for `agentId`. */
 export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agentId: string, id: string, page?: number): Opened {
-  const [prefix, ...rest] = id.split(':');
+  const [first, ...rest] = id.split(':');
+  const prefix = rest.length ? first : ''; // a reserved word is a prefix only with its colon: a skill may be named chat
   const value = rest.join(':');
   if (prefix === 'secret') {
     const entry = catalogEntries(services).find((item) => item.id === value) ?? gone();
