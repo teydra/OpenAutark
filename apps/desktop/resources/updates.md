@@ -7,16 +7,80 @@ here before it ships (the release check looks for it).
 
 ## 0.3.65
 - Open by design: the app on your PC answers one plain local API (the runtime.json token, POST /rpc, rpc.methods, /ws events), the same door its own window uses; docs/OPEN_API.md shows it in five minutes. Scripts and other apps read and drive Autark through it, no connector needed.
-- Telegram bridge and external agents are gone (runtime bridges, connectors, wf sender, their skills and texts); a migration drops old bridge rows. An agent builds a channel it needs as a small script on the open API. Nothing else to repair.
-- The hosted iPhone web app is gone: the iPhone uses the native app (TestFlight); openautark.com/app/ points to the iPhone download page.
-- Free talker voice and the local reading voice are gone (speech recognition stays); no local speech model is downloaded on a PC by itself.
 - Context of an agent shows in the chat's side panel on PC and phone, as one synced snapshot read as sections; it opens directly from the agent's profile. The latest dispatch and model travel as one owner-only feed value; current runs and tab positions ride feed.changed (the separate live command protocol is gone).
 - Users: existing users show as rows with a New user field (new company, connect, my profile), no dropdown. A phone pairs with a local profile in one My ID approval.
 - A profile without a picture and a company without a logo get one hidden line for the agent to find, crop and set one; the company logo is set apart from the person's picture (Settings › General).
 - Meetings: revocable guest links at openautark.com/meet/ with encrypted chat and opt-in host audio.
 - Members' personal calendars and their Only me tasks travel through separate per-user areas; an Only me task no longer reaches room members.
 - Android bubble: Camera and Screenshot in reach; Auto call lets the spoken words pick the chat.
-- Defect rounds 71-85: tasks and due days, calendar and ICS, mail, browser, computer and phone control, Office documents, memory and skills, mentions, tool inputs and failed-call counting each got their own fixes. Nothing from an older version has to be repaired.
+- Chat list and search: the preview line and the search hits show what the message really says, and a task
+  card in the overview no longer cuts off.
+- Tasks: times, due dates and scheduling are right again – a date in words, a repeat and an overdue mark
+  now agree with each other.
+- Calendar: Microsoft Graph, ICS files and repeating events read the same way, so an event no longer
+  shifts or disappears.
+- Voice conversations: what you say reaches the chat you said it in, a name of yours never ends up in the
+  speech hints, and what is spoken aloud matches what is written.
+- Office attachments: Word, Excel and PowerPoint files are read the way they look – a sheet's real cells, a
+  slide's real text, and a long document says where it was cut instead of ending silently.
+- Finding a source: a search finds the note it should, opens the one it names, and tells you when a hit was
+  left out instead of showing a shorter list without a word.
+- Mail: folders with special characters, attachments and long threads are read and saved correctly, and a
+  message that could not be stored says so.
+- Phone (Android): a typing command is checked whole before anything is sent, a cut-off screen reading no
+  longer counts as complete, taps stay inside the screen, and a long press is marked as one.
+- The agent's own browser: a click no longer goes through after you took over, a tab that could not be closed
+  keeps the working tab, two reports downloaded at once stay two files, and a changed page order is shown
+  instead of being reported as "no change".
+- Connected calendars: an appointment keeps the time its calendar gives it. A Google event without an
+  offset is read in its own time zone, Arizona and other Windows zones land right, an impossible clock time
+  is refused instead of invented, a series that ends on a date runs to the end of that local day, a day a
+  zone skips takes no slot, a later cancellation wins over an earlier move, and a meeting link with a long
+  room name stays whole.
+- Cards, tables and forms in a message now say exactly what the agent wrote: an amount keeps its size and
+  its currency ($1.5k stays 1,500 and CHF stays CHF), a missing value leaves its cell blank instead of
+  shifting the next one, a long order number keeps every digit, a percentage shows its real share, a step
+  keeps its detail, and a code example inside task notes stays one block.
+- Working your PC for you: a shortcut is pressed as written - "Ctrl+ß" is no longer silently turned into
+  Save, and "Ctrl + +" really sends the plus. A click lands on a one-pixel divider instead of beside it, two
+  folders whose names differ only by a double space stay two, a button called "Save As" is logged as "Save
+  As" and a path ending in a backslash keeps its line in the journal. A half-opened list no longer passes as
+  closed and an element that vanished no longer passes as unselected, a wait returns the window you named,
+  and after a wait that failed the remaining steps are not pressed anyway.
+- **What a tool gives back, and the advice after a failed try, is right:** a search text with an emoji in it
+  is measured in characters, not in bytes, so it no longer counts as too long, and a whole number field no
+  longer quietly turns 2.5 into 2. A long result is cut between characters, never through an emoji, and when
+  the cut falls inside one very long line the note says from which character the stored file can be read on.
+  Three failed tries that only look alike – different arguments, or the same tool in three different
+  companies – are no longer treated as the same call, while three real repeats still get their warning, and a
+  call refused outright now counts as a try as well. A result that was only an image comes back as
+  "no longer available" instead of an empty success, and a reply split into hundreds of pieces arrives whole.
+- **What the AI remembers, finds and can do:** saving a note now succeeds even when the search for similar
+  notes fails, and rewriting a note found by search updates that note instead of leaving a second copy
+  behind. A note whose name carries an accent typed the other way is the same note, and only a note really
+  kept in a `pinned` folder is carried in the prompt every turn. A search whose rare word matches nothing
+  tries the whole question once more instead of coming back empty, and a short pinned note keeps its line
+  breaks and indentation in the prompt. A skill named like a reserved word – a skill called "chat" – opens
+  by that bare name, and asking for a single file of a skill that has no folder says so instead of silently
+  giving the whole skill. In a skill's header a comment after a value no longer becomes part of it, so
+  `always: true # every turn` really means every turn, and a list written under a commented key is read.
+- **Tasks keep their time, their order and their word:** a daily, weekly or monthly to-do keeps its clock
+  time across the change to summer time, and a to-do waiting on other to-dos is no longer woken early by its
+  own time. A paused to-do stays paused when new prerequisites come in, and a prerequisite that has not
+  synced to this PC yet is still waited for. When the last to-do of a quest is dropped, the report says some
+  were dropped instead of "every to-do is done", and it names who really finished a to-do. A check counts as
+  verified only with a real reference, a finished round of a recurring check leaves a line in its thread, an
+  ask titled "Überweisung" finds itself again, and a quest with the same title no longer swallows a new to-do.
+- **Chats, mentions and hiring find the right one:** a voice room is never taken over as your 1:1, and an
+  old untitled 1:1 is found behind any number of newer topics. A colleague named in full is found before a
+  guess from an id, and two spellings of your own name count as one person. A mention stops at the name even
+  in rare scripts, and the longest fitting name wins. A restored agent keeps its person manager and always
+  gets a valid name, and a hire with blank instructions or a fenced example keeps the template's text.
+- **Gone on purpose, so the rest is simpler:** the hosted iPhone web app and the mobile website (the native
+  iPhone app stays), the Telegram bridge and external agents, and the free talker voice and the local reading voice (speech recognition stays). Nothing on
+  a PC has to be repaired: a company that used a Telegram bridge loses that bridge and its stored token on
+  the update; set the chat up directly instead.
+
 ## 0.3.64
 - A long defect hunt (rounds 27-70) closed several hundred small faults; nothing from an older version has to be repaired unless a point below says so.
 - Sending: a failed or refused line comes back as typed (with its files, time choice and dictation marks); dictation, recordings and uploads that are cancelled stay cancelled; lost audio is never treated as silence; lines go out in Send order.
