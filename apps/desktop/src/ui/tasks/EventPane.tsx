@@ -20,6 +20,8 @@ function Form(props: { draft: Draft; zone: string }) {
   const { row } = draft;
   const start = row ? wallOf(row.startAt, zone) : { date: draft.date!, minutes: draft.minute! };
   const end = row ? wallOf(row.endAt, zone).minutes : Math.min(start.minutes + (row ? DEFAULT_MINUTES : 60), 24 * 60 - 1);
+  // whole days between the entry's start date and end date (0 for a new entry)
+  const spanDays = row ? Math.round((Date.parse(wallOf(row.endAt, zone).date) - Date.parse(start.date)) / DAY_MS) : 0;
   const [title, setTitle] = useState(row?.title ?? '');
   const [notes, setNotes] = useState(row?.notes ?? '');
   const [date, setDate] = useState(start.date);
@@ -43,8 +45,12 @@ function Form(props: { draft: Draft; zone: string }) {
     const a = minuteOf(from);
     const b = minuteOf(to);
     if (a === undefined || b === undefined) return undefined;
-    // an end at or before the start is on the next day
-    return { startAt: wallTime(date, a, zone), endAt: wallTime(b > a ? date : addDays(date, 1), b, zone) };
+    if (row && !row.allDay && date === start.date && a === start.minutes && b === end) return { startAt: row.startAt, endAt: row.endAt };
+    const startAt = wallTime(date, a, zone);
+    // the end keeps the days the entry spans; an end at or before the start is on the next day
+    let endAt = wallTime(addDays(date, spanDays), b, zone);
+    if (endAt <= startAt) endAt = wallTime(addDays(date, spanDays + 1), b, zone);
+    return { startAt, endAt };
   };
 
   const save = async (event: Event) => {
@@ -66,25 +72,25 @@ function Form(props: { draft: Draft; zone: string }) {
         <h3>{row ? (source?.label ?? (company ? 'Company calendar' : 'My calendar')) : 'New entry'}</h3>
         <IconButton icon="x" size="small" label="Close" onClick={close} />
       </div>
-      <input type="text" class="event-title" aria-label="Title" placeholder="Title" value={title} disabled={readOnly} autoFocus={!row}
+      <input type="text" class="event-title" aria-label="Title" placeholder="Title" value={title} disabled={readOnly} readOnly={busy} autoFocus={!row}
         onInput={(event) => setTitle(event.currentTarget.value)} />
       <div class="event-when">
-        <input type="date" aria-label="Date" value={date} disabled={readOnly} onInput={(event) => setDate(event.currentTarget.value)} />
-        {!allDay && <input type="time" aria-label="From" value={from} disabled={readOnly} onInput={(event) => setFrom(event.currentTarget.value)} />}
-        {!allDay && <input type="time" aria-label="To" value={to} disabled={readOnly} onInput={(event) => setTo(event.currentTarget.value)} />}
-        <label><input type="checkbox" checked={allDay} disabled={readOnly} onChange={(event) => setAllDay(event.currentTarget.checked)} />All day</label>
+        <input type="date" aria-label="Date" value={date} disabled={readOnly} readOnly={busy} onInput={(event) => setDate(event.currentTarget.value)} />
+        {!allDay && <input type="time" aria-label="From" value={from} disabled={readOnly} readOnly={busy} onInput={(event) => setFrom(event.currentTarget.value)} />}
+        {!allDay && <input type="time" aria-label="To" value={to} disabled={readOnly} readOnly={busy} onInput={(event) => setTo(event.currentTarget.value)} />}
+        <label><input type="checkbox" checked={allDay} disabled={readOnly || busy} onChange={(event) => setAllDay(event.currentTarget.checked)} />All day</label>
       </div>
       {!row && (
         <div class="event-kind">
-          <label><input type="radio" name="kind" checked={kind === 'event'} onChange={() => setKind('event')} />Appointment</label>
-          <label><input type="radio" name="kind" checked={kind === 'todo'} onChange={() => setKind('todo')} />To-do</label>
-          {kind === 'event' && <label><input type="checkbox" checked={company} onChange={(event) => setCompany(event.currentTarget.checked)} />Company calendar</label>}
+          <label><input type="radio" name="kind" checked={kind === 'event'} disabled={busy} onChange={() => setKind('event')} />Appointment</label>
+          <label><input type="radio" name="kind" checked={kind === 'todo'} disabled={busy} onChange={() => setKind('todo')} />To-do</label>
+          {kind === 'event' && <label><input type="checkbox" checked={company} disabled={busy} onChange={(event) => setCompany(event.currentTarget.checked)} />Company calendar</label>}
         </div>
       )}
       {row?.meeting?.location && <p class="event-fact">{row.meeting.location}</p>}
       {row?.meeting?.joinUrl && <p class="event-fact"><a href={row.meeting.joinUrl} target="_blank" rel="noreferrer">Join the meeting</a></p>}
       {row?.meeting?.attendees?.length ? <p class="event-fact">{row.meeting.attendees.join(', ')}</p> : null}
-      {(!readOnly || notes) && <textarea aria-label="Notes" placeholder="Notes" rows={4} value={notes} disabled={readOnly} onInput={(event) => setNotes(event.currentTarget.value)} />}
+      {(!readOnly || notes) && <textarea aria-label="Notes" placeholder="Notes" rows={4} value={notes} disabled={readOnly} readOnly={busy} onInput={(event) => setNotes(event.currentTarget.value)} />}
       {!readOnly && (
         <div class="event-actions">
           <button type="submit" class="facts-act" disabled={busy || !title.trim() || !span()}>Save</button>
