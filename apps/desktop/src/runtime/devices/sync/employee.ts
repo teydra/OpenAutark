@@ -16,7 +16,7 @@
 // 21.11.2026 (owner: "natürlich sieht man alle anderen Agenten"): every agent of the company reaches that PC without its
 // setup, and a chat the person starts there with company agents goes to the company once (startedWith), so those agents
 // answer it; then it is the company's like one that came from it.
-// B-078 (D20): on a PC that is only the person's seat there (seatAt), their own open to-dos ("Only me" ones too – it hides nothing) travel to
+// B-078 (D20): on a PC that is only the person's seat there (seatAt), their shared open to-dos travel to
 // the company too, as tasks assigned to them there,
 // and a status change of their task runs the task service's path on the CEO's PC (heldStatus, moveStatus), as from
 // their phone: the follow-ups and wakes happen there.
@@ -143,7 +143,7 @@ export function fromEmployer(db: Db, agentId: string, strict = false): boolean {
   try { return cameFrom(db, `agents/${agentId}`) !== undefined; } catch (error) { if (strict) throw error; return false; }
 }
 
-/** A to-do of the person's own on their PC that their company sees too: open (an "Only me" one too). */
+/** A to-do of the person's own on their PC that their company sees too: open and shared. */
 const ownOpen = (row: Wire) => !['done', 'dropped', 'cancelled'].includes(String(row.status));
 
 /**
@@ -165,7 +165,7 @@ export function seatAt(db: Db, peer: string, now = Date.now()): boolean {
 
 /**
  * On an employee's PC: whether a changed row goes back to `peer` – this person's own line in a chat from there, their
- * change of a task from there that is theirs, or (D20, seat PCs only) a to-do of their own, open ("Only me" too): once
+ * change of a task from there that is theirs, or (D20, seat PCs only) a shared open to-do of their own: once
  * it went there, its later changes (done) follow it.
  */
 export function goesBack(item: Unit, peer: string, db: Db, now = Date.now()): boolean {
@@ -193,7 +193,7 @@ export function goesBack(item: Unit, peer: string, db: Db, now = Date.now()): bo
   const origin = cameFrom(db, `tasks/${item.id}`);
   if (origin) return origin === peer;
   // Their own to-do (only from a seat PC): open, or done after it went there once.
-  if (!seatAt(db, peer, now)) return false;
+  if (row.private || !seatAt(db, peer, now)) return false;
   const kv = new KvRepo(db);
   const sent = kv.get<string>(OWN, `tasks/${item.id}`);
   if (sent !== peer && !ownOpen(row)) return false;
@@ -293,11 +293,11 @@ export function takenFrom(item: Unit, personId: string, db: Db, from?: string): 
       && (!here || (here.author_id === author && here.conversation_id === chat && here.kind === 'text'));
   }
   // A task stays theirs on both sides; an update never moves its chat, parent or maker (TaskRepo.save). A new one is a
-  // to-do of their own, open ("Only me" too, D20) – whoever made it on their PC (mostly an agent there, theirMaker).
+  // shared open to-do of their own – whoever made it on their PC (mostly an agent there, theirMaker).
   const theirs = (task: Wire | undefined) => task?.assignee_kind === 'human' && task.assignee_id === personId;
   if (item.t !== 'tasks' || !theirs(row)) return false;
   const here = db.get<Wire>('SELECT assignee_kind, assignee_id FROM tasks WHERE id = ?', [item.id]);
-  return here ? theirs(here) : ownOpen(row);
+  return here ? theirs(here) : !row.private && ownOpen(row);
 }
 
 /**
