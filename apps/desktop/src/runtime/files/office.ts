@@ -5,8 +5,8 @@
 // lists, tables as `| a | b |` rows, text boxes once (fallback copies skipped), footnotes/endnotes;
 // Excel sheets in workbook order (`# <sheet>`) with shared/inline strings, numbers and booleans per
 // row; PowerPoint slides in presentation order (`# Slide n: <title>`) with their text and notes.
-// Deleted/moved-away tracked changes and field codes are left out. Legacy binary files (.doc/.xls/
-// .ppt) and OpenDocument files are not read.
+// Deleted/moved-away tracked changes (also whole table rows) and field codes are left out; merged
+// cells keep their columns. Legacy binary files (.doc/.xls/.ppt) and OpenDocument files are not read.
 // Owns: the kinds, the Word rules and the dispatch (limits, package and output lines:
 // office-package.ts; Excel: office-sheets.ts; PowerPoint: office-slides.ts). Never: runs macros or
 // embedded objects, follows external relationships, or throws for a damaged document (it yields '').
@@ -59,11 +59,17 @@ function headingStyles(xml: string | undefined): Map<string, number> {
 
 interface Para { text: string; level: number; list: boolean }
 
+// mc:Fallback copies, moved-away text, field codes, the old properties of a tracked cell or row change
+const SKIPPED = new Set(['mc:Fallback', 'w:moveFrom', 'w:instrText', 'w:tcPrChange', 'w:trPrChange']);
+const count = (attrs: string) => Math.max(0, parseInt(attr(attrs, 'w:val') ?? '', 10) || 0);
+
 function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): void {
   const paras: Para[] = [];
   const cellStack: string[][] = [];
-  const rowStack: string[][] = [];
-  let skip = 0; // mc:Fallback copies, moved-away text, field codes
+  const spans: number[] = []; // grid columns of each open cell
+  const rowStack: (string[] | null)[] = []; // null: the row was deleted
+  let rowProps = false;
+  let skip = 0;
   let inText = false;
   let inTabs = false;
   const emit = (line: string) => { if (cellStack.length) cellStack[cellStack.length - 1].push(line); else out.push(line); };
@@ -74,7 +80,7 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
     }
     const name = token.name;
     if (token.kind === 'open') {
-      if (name === 'mc:Fallback' || name === 'w:moveFrom' || name === 'w:instrText') { if (!token.empty) skip++; continue; }
+      if (SKIPPED.has(name)) { if (!token.empty) skip++; continue; }
       const para = paras[paras.length - 1];
       if (name === 'w:p' && !token.empty) paras.push({ text: '', level: 0, list: false });
       else if (name === 'w:p') emit('');
@@ -86,11 +92,16 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
       else if (name === 'w:outlineLvl' && para) { const level = Number(attr(token.attrs, 'w:val')); if (level >= 0 && level < 6) para.level = level + 1; }
       else if (name === 'w:numPr' && para) para.list = true;
       else if (name === 'w:tr' && !token.empty) rowStack.push([]);
-      else if (name === 'w:tc' && !token.empty) cellStack.push([]);
+      else if (name === 'w:tc' && !token.empty) { cellStack.push([]); spans.push(1); }
+      else if (name === 'w:gridSpan' && spans.length && !skip) spans[spans.length - 1] = count(token.attrs) || 1;
+      else if (name === 'w:trPr') rowProps = !token.empty;
+      else if (name === 'w:del' && rowProps && rowStack.length) rowStack[rowStack.length - 1] = null;
+      else if (name === 'w:gridBefore' && rowProps && !skip) rowStack[rowStack.length - 1]?.push(...Array<string>(Math.min(count(token.attrs), OFFICE_LIMITS.columns)).fill(''));
       continue;
     }
-    if (name === 'mc:Fallback' || name === 'w:moveFrom' || name === 'w:instrText') { skip = Math.max(0, skip - 1); continue; }
+    if (SKIPPED.has(name)) { skip = Math.max(0, skip - 1); continue; }
     if (name === 'w:t') inText = false;
+    else if (name === 'w:trPr') rowProps = false;
     else if (name === 'w:tabs') inTabs = false;
     else if (name === 'w:p') {
       const para = paras.pop();
@@ -98,8 +109,12 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
       const text = para.text.split('\n').map((part) => part.trim()).filter(Boolean).join('\n'); // = /\s*\n\s*/ → '\n', then trim – linear
       emit(!text ? '' : para.level ? `${'#'.repeat(para.level)} ${text.replace(/\n/g, ' ')}` : para.list ? `- ${text}` : text);
     } else if (name === 'w:tc') {
-      const cell = cellStack.pop() ?? [];
-      rowStack[rowStack.length - 1]?.push(cell.filter(Boolean).join(' ').replace(/\|/g, '/'));
+      const text = (cellStack.pop() ?? []).filter(Boolean).join(' ').replace(/\|/g, '/');
+      const span = spans.pop() ?? 1;
+      const row = rowStack[rowStack.length - 1];
+      // A merged cell keeps its columns; a span past the padded width is named instead.
+      const wide = span > 1 && (row?.length ?? 0) + span > OFFICE_LIMITS.columns;
+      row?.push(wide ? `${text} [spans ${span} columns]` : text, ...Array<string>(wide ? 0 : span - 1).fill(''));
     } else if (name === 'w:tr') {
       const row = rowStack.pop() ?? [];
       if (row.some(Boolean)) emit(cells(row));
