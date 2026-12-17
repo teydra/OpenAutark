@@ -71,7 +71,7 @@ test('a short first line and one line far past the cap: the first 4,000 and last
   const long = `Status: 200\n${'y'.repeat(100_000)}`;
   const { output } = await finalizeOutput({ content: [{ type: 'text', text: long }] }, { secrets, files: store() }, 'shell.exec');
   const shown = textOf(output);
-  const note = /\[output truncated: (\d+) chars, (\d+) left out here between the first (\d+) and the last (\d+); all (\d+) lines are stored – files\.read path: "[^"]+", fromLine: (\d+), or context\.restore of this call\] …\n/.exec(shown); // no number here yet: no device part
+  const note = /\[output truncated: (\d+) chars, (\d+) left out here between the first (\d+) and the last (\d+); all (\d+) lines are stored – files\.read path: "[^"]+", fromLine: (\d+), or context\.restore of this call; the cut is inside line 2, so use the shell to read the stored path from character offset 4000\] …\n/.exec(shown); // no number here yet: no device part
   assert.ok(note, shown.slice(-300));
   assert.deepEqual(note!.slice(1, 5).map(Number), [long.length, long.length - 6_000, 4_000, 2_000], 'not just "Status: 200"');
   assert.ok(shown.startsWith(long.slice(0, 4_000)) && shown.endsWith(long.slice(-2_000)));
