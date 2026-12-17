@@ -31,6 +31,7 @@ import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
 import { draftFor, flushDraft, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
+import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { noteSavedKeys } from './message-keys.ts';
 
@@ -232,9 +233,10 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   const empty = !now.text.trim() && !now.attachments.length && !now.secrets?.length;
   const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
   const notSent = notSentText(error) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
-  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
-  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], notSent });
-  if (empty && line.speech) markDictated(line.conversationId);
+  const level = line.body === line.text.trim() && line.as !== 'silent' ? line.as : line.level; // the level it went out at – unless the text itself (a /command) carries it
+  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
+  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], marks: joinMarks(now.marks, line.marks, now.text ? now.text.length + 2 : 0), notSent });
+  if (line.speech) markDictated(line.conversationId);
   flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
   waiting.delete(line.id);
   leave(line.conversationId, line.id);
