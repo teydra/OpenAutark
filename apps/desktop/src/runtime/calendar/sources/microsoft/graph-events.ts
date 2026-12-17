@@ -62,7 +62,7 @@ export function meetingOf(event: GraphEvent): MeetingInfo | undefined {
   const place = event.location?.displayName?.trim();
   if (place) meeting.location = clip(place, MEETING_LIMITS.location);
   const link = (event.onlineMeeting?.joinUrl ?? event.onlineMeetingUrl ?? '').trim();
-  if (/^https:\/\//i.test(link)) meeting.joinUrl = clip(link, MEETING_LIMITS.joinUrl);
+  if (/^https:\/\//i.test(link) && link.length <= MEETING_LIMITS.joinUrl) meeting.joinUrl = link; // a target is whole or none – never clipped
   else {
     const written = firstMeetingUrl(place) ?? firstMeetingUrl(event.bodyPreview); // a Zoom or Jitsi link in the place or the start of the notes
     if (written && written.length <= MEETING_LIMITS.joinUrl) meeting.joinUrl = written;
@@ -131,7 +131,7 @@ export function eventBody(given: MeetingInput, zone: string, meetingProvider?: s
     isAllDay: Boolean(input.allDay),
     start: { dateTime: start, timeZone: 'UTC' },
     end: { dateTime: end, timeZone: 'UTC' },
-    ...(input.location === undefined ? {} : { location: { displayName: clip(input.location.trim(), MEETING_LIMITS.location) } }), // left out: the calendar keeps its own place
+    ...(input.location === undefined ? {} : { location: { displayName: input.location.trim() } }), // left out: the calendar keeps its own place; whole – cleanMeeting capped the words, and the link in it must stay complete
   };
   if (input.attendees) body.attendees = input.attendees.slice(0, MEETING_LIMITS.attendees).map((address) => ({ emailAddress: { address }, type: 'required' }));
   if (input.online && !isOnlineUrl(input.online) && !hasLink) {
