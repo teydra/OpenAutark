@@ -11,7 +11,7 @@ import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName } from '../lib/store.ts';
 import { Spinner } from '../lib/ui.tsx';
-import { NotesSync, type NotesState } from './notes-sync.ts';
+import { NotesSync, notesListener, type NotesState } from './notes-sync.ts';
 import '../../shared/api/methods-notes.ts'; // the notes.* method shapes (module augmentation)
 
 function statusLine(state: NotesState): string {
@@ -42,7 +42,7 @@ export function NotesView(props: { conversationId: string }) {
   useEffect(() => {
     if (!can('notes.get')) return;
     void sync.load();
-    const offEvent = rpc.on('notes.updated', (event) => { if (event.conversationId === conversationId) sync.changed(event.version); });
+    const offEvent = rpc.on('notes.updated', notesListener(sync, conversationId));
     const offOpen = rpc.onOpen(() => void sync.load());
     return () => { offEvent(); offOpen(); void sync.flush(); }; // leaving the tab saves what was typed
   }, [sync]);

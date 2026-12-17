@@ -6,7 +6,7 @@
 // for a person, "you are in it" (F13: or, as a CEO, it is a company chat – people/access.ts chatAccess).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { ChatNotes, NotesMeta } from '../../shared/model/notes.ts';
+import { NOTES_MAX_CHARS, type ChatNotes, type NotesMeta } from '../../shared/model/notes.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { chatAccess } from '../people/access.ts';
@@ -32,23 +32,32 @@ export function notesMeta(s: Pick<Services, 'db'>, conversationId: string): Note
   return { ...rest, size: text.length };
 }
 
-/** Replaces the text (last write wins). */
+/**
+ * Replaces the text (last write wins) – the one validation point of every write (owner, person, agent, append):
+ * text with an incomplete UTF-16 pair (SQLite would store U+FFFD instead) or longer than NOTES_MAX_CHARS (the whole
+ * assembled document, appends included) is refused before anything is written; reading a longer one still works.
+ * The version is counted by the statement itself from the stored row, never from the optional lookup above.
+ */
 export function saveNotes(s: Services, conversationId: string, text: string, by: string): ChatNotes {
+  if (!text.isWellFormed()) throw new WorkforceError('bad_request', 'The notes text is not well-formed: it ends or contains half of an emoji or other character.', { details: { param: 'text' } });
+  if (text.length > NOTES_MAX_CHARS) throw new WorkforceError('bad_request', `The notes text is too long: at most ${NOTES_MAX_CHARS} characters.`, { details: { param: 'text' } });
   const now = s.clock.now();
-  const version = notesVersion(s.db, conversationId) + 1;
-  s.db.run(
-    `INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, version = excluded.version, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-    [conversationId, text, version, now, by],
+  const row = s.db.get<{ version: number }>(
+    `INSERT INTO chat_notes (conversation_id, text, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?)
+     ON CONFLICT(conversation_id) DO UPDATE SET text = excluded.text, version = chat_notes.version + 1, updated_at = excluded.updated_at, updated_by = excluded.updated_by
+     RETURNING version`,
+    [conversationId, text, now, by],
   );
+  const version = Number(row?.version);
   s.bus.emit('notes.updated', { conversationId, version, updatedAt: now });
   return { conversationId, text, version, updatedAt: now, updatedBy: by };
 }
 
-/** Adds text at the end (a blank line between). */
+/** Adds text at the end (a blank line between, a final newline); blank lines before the addition and spaces after it go, its indentation stays. */
 export function appendNotes(s: Services, conversationId: string, addition: string, by: string): ChatNotes {
   const current = getNotes(s, conversationId).text.trimEnd();
-  return saveNotes(s, conversationId, current ? `${current}\n\n${addition.trim()}\n` : `${addition.trim()}\n`, by);
+  const added = `${addition.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd()}\n`;
+  return saveNotes(s, conversationId, current ? `${current}\n\n${added}` : added, by);
 }
 
 /** The chat exists (else not_found). */
