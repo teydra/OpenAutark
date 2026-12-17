@@ -1,6 +1,6 @@
 // Umzug 21.11.2026 (owner: an agent lives on one PC at a time): what this PC does when an
-// agent's PC changes – whoever changed it (agents.update device, the person in the app, a synced agents row, a takeover
-// here – devices/sync/takeover.ts, attached by startMoves).
+// agent's PC changes – whoever changed it (agents.update device, the person in the app, a synced agents row).
+// 17.12.2026 (owner): nothing moves an agent by itself – not a PC out of reach, not a quit; it stays on its PC and its wakes wait there.
 // - It left this PC: its work here stops at once like the person's Stop – the main-lane turn and its call in flight are
 //   cut (review M5), except the agent's own agents.update device call, whose turn ends right after it returns – with a
 //   continue-wake, and its parts stop (dispatcher.leave); then its wakes go to its new PC (which first takes what this one
@@ -11,19 +11,17 @@
 //   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
 // - It came here: its native sessions here are stale (the next turn starts fresh from its chats, tasks and memory – the
 //   working context of a session stays on the PC it ran on), and it reads one line – the move line, or, when the PC it came from
-//   is out of reach (a takeover), the takeover line only (review L5). When the PC it came from is one of mine and online,
+//   is out of reach, a line saying so (review L5). When the PC it came from is one of mine and online,
 //   this PC asks it once for the hand-over (peer method agents.handover, 'ceo' links – and, Konrad 26.11.2026, an employee's
 //   PC the company moved the agent to): that PC answers when its leave is done – the turn ended, the parts stopped – and
 //   hands over the notes that still waited for the agent there (review L4). Meanwhile the agent is `arriving` (the
 //   dispatcher starts nothing for it, its wakes wait); no answer within HANDOVER_MS or a dropped link: it goes on with what
 //   is here (one info line). Then the wakes that waited here run.
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
-//   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival, back,
+//   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival,
 //   branch – different kinds stand together); never a wake of its own.
-// - handOverAtQuit: before this PC stops for the person or the system, what runs here moves to its next home at once
-//   (devices.bye), so nobody waits out the takeover.
 // - moveRefused: the one reason a move is refused (the tool and the app): that PC of mine cannot be reached now.
-// Owns: these reactions, the hand-over request and answer, the quit's moves and the move line. Never: otherwise decides
+// Owns: these reactions, the hand-over request and answer and the move line. Never: otherwise decides
 // where an agent runs (its row does), dials a PC that is not online or logs what it did.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -34,10 +32,9 @@ import { clockText, profileZone } from '../context/time.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
-import { homeElsewhere, isCeoPc, linkOf, liveHomes, nextHome, selfId } from '../devices/sync/home.ts';
+import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId, watchAwayFrom } from '../devices/sync/home.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
-import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
 import { splitsOf, stopForMove, takeSplits, type SplitsWire } from '../splits/handover.ts';
 
@@ -58,8 +55,6 @@ export const LEAVE_WAIT_MS = 30_000;
 export const HANDOVER_METHOD = 'agents.handover';
 /** How long the new PC waits for the hand-over's answer before it goes on with what is here (a dead link). */
 export const HANDOVER_MS = 60_000;
-/** The longest a quit waits for the agents it hands over to have left (main's goodbye step waits longer: main/shutdown.ts BYE_STEP_MS). */
-export const QUIT_HANDOVER_MS = 5_000;
 /** The continue-wake's note of a turn a move stopped. */
 export const CUT_NOTE = 'My last turn was stopped when I moved to another PC – a call in flight may have been cut; I check what it did and go on.';
 /** At most this many waiting notes travel in a hand-over answer, each at most NOTE_CHARS long. */
@@ -74,7 +69,7 @@ const stateOf = (s: RuntimeServices) => {
   return value;
 };
 
-/** Whether `agentId`'s record is still on its way from this PC (its wakes wait – takeover.ts handOverTargets). */
+/** Whether `agentId`'s record is still on its way from this PC (its wakes wait – sync/wakes.ts). */
 export function isLeaving(s: RuntimeServices, agentId: string): boolean {
   return state.get(s)?.leaving.has(agentId) ?? false;
 }
@@ -91,11 +86,18 @@ export function movingMyself(s: RuntimeServices, agentId: string, runId: string)
   return () => { if (own.get(agentId) === runId) own.delete(agentId); };
 }
 
-/**
- * The kinds of move line: an arrival here (moved, or gone on after a takeover) and the old PC being back. A newer line replaces
- * the older of its kind; lines of different kinds stand together.
- */
-export type MoveLine = 'arrival' | 'back';
+/** The kinds of move line: an arrival here. A newer line replaces the older of its kind. */
+export type MoveLine = 'arrival';
+
+/** The agent's due wakes are announced again: the dispatcher or sync/wakes.ts handOver takes them where it runs now. */
+function announceWakes(s: RuntimeServices, agentId: string): void {
+  try {
+    const wakes = s.wakes.claim(agentId);
+    if (wakes.length) s.wakes.release(wakes.map((wake) => wake.id), s.clock.now(), true);
+  } catch (error) {
+    s.log.warn('wakes not announced again', { agentId, error: String(error) });
+  }
+}
 
 /** The move lines still waiting for `agentId` here, by kind (kv). */
 const linesOf = (kv: KvRepo, agentId: string): Partial<Record<MoveLine, string>> => {
@@ -171,29 +173,6 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
   return done;
 }
 
-/**
- * Before this PC stops for the person or the system (devices.bye; never for an update – it is back in seconds): every
- * agent that runs here moves to the home that would take it over (devices/sync/home.ts nextHome), now instead of after
- * TAKEOVER_MS; the move itself is the usual one (leaveHere). With no other home online an agent stays. Waits at most
- * QUIT_HANDOVER_MS; never throws.
- */
-export async function handOverAtQuit(s: RuntimeServices): Promise<void> {
-  try {
-    const self = selfId(s.db);
-    for (const agent of s.org.list()) {
-      try {
-        const to = homeElsewhere(s, agent.id) ? undefined : nextHome(s, agent.id, self);
-        if (to) s.org.update(agent.id, { deviceId: to }, { by: 'system', reason: 'quit' });
-      } catch (error) {
-        s.log.warn('agent not handed over', { agentId: agent.id, error: String(error) });
-      }
-    }
-    await within(Promise.all(stateOf(s).leaves.values()), QUIT_HANDOVER_MS, []);
-  } catch (error) {
-    s.log.warn('agents not handed over', { error: String(error) });
-  }
-}
-
 /** The notes of a hand-over answer that may be kept: strings, at most NOTES of NOTE_CHARS each. */
 const notesIn = (answer: unknown): string[] => {
   const notes = (answer as { notes?: unknown } | undefined)?.notes;
@@ -211,7 +190,7 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     const reachable = (ceo || kind === 'employer') && s.devices.online(from);
     const since = `Since ${clockText(s.clock.now(), profileZone(s))} I run on ${pcName(s, selfId(s.db))}, moved from ${pcName(s, from)}`;
     const line = (came: boolean) => (came ? `${since}; my chats, tasks and memory are here.`
-      : kind && !ceo ? `${since}; what I did on ${pcName(s, from)} stays there.` : goneLine(s, from));
+      : kind && !ceo ? `${since}; what I did on ${pcName(s, from)} stays there.` : `${since}; ${pcName(s, from)} cannot be reached now – what I did there arrives once it is back.`);
     if (ceo || !reachable) noteMove(s, agentId, line(reachable), 'arrival');
     s.log.info('agent moved here', { agentId, from });
     if (reachable) {
@@ -262,11 +241,10 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
 }
 
 /**
- * Watches every agent's PC (agent.upserted – a tool, the app, a synced row, a takeover) and reacts when it left this PC or
- * came here; answers agents.handover on `mesh` (my own PCs only) and attaches the takeover. Returns the off switch.
- * `timers`: the takeover's re-check timer (tests).
+ * Watches every agent's PC (agent.upserted – a tool, the app, a synced row) and reacts when it left this PC or
+ * came here; answers agents.handover on `mesh` (my own PCs only). Returns the off switch.
  */
-export function startMoves(s: RuntimeServices, options: { mesh?: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void }; timers?: TakeoverDeps['timers'] } = {}): () => void {
+export function startMoves(s: RuntimeServices, options: { mesh?: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void } } = {}): () => void {
   const seen = new Map<string, { device: string; here: boolean }>();
   const look = (agent: Agent) => {
     const self = selfId(s.db);
@@ -284,7 +262,6 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
     else void arriveHere(s, agent.id, before.device);
   });
   options.mesh?.register(HANDOVER_METHOD, (params, from) => serveHandover(s, params, from), ['ceo', 'employee']); // 26.11.2026: an employee's PC an agent moved to
-  const takeover = new Takeover(s, { note: (id, text) => noteMove(s, id, text, 'back'), leaving: (id) => isLeaving(s, id), ...(options.timers ? { timers: options.timers } : {}) });
-  const offTakeover = takeover.attach();
-  return () => { off(); offTakeover(); };
+  watchAwayFrom(s.db, s.clock.now()); // since when a PC out of reach counts as gone (the person's to-do rings, home.ts isGone)
+  return off;
 }

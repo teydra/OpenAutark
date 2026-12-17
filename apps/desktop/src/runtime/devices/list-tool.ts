@@ -20,8 +20,8 @@
 // link id; an app phone by its number too, an ADB phone by its serial; each linked device with its user's number.
 // identity-sync P9 (30.11.2026): a device set to communication only says so (`commOnly` – no tools, no agents there), and
 // each PC names its agents as the legend does ("2 Lukas"): `agents` run there now (it holds their lease – the device an
-// agent's row names, agent-homes.ts), `homeFor` are at home there (one of those PCs goes on with an agent while the one it
-// runs on is off); `oneHome` names the agents at home on one PC only while the company has more than one.
+// agent's row names, agent-homes.ts), `homeFor` are at home there (their files and sign-ins are kept there; an agent moves
+// only when moved).
 // Owns: devices.list. Never: stores anything.
 
 import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
@@ -35,7 +35,6 @@ import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality, pingLink } from './link-quality.ts';
 import { outdatedText } from './floor.ts';
 import { agentPlaces, type AgentPlace } from './agent-homes.ts';
-import { isCeoPc } from './sync/home.ts';
 import { wakeSafeCaps } from './wake.ts';
 
 /** A connection as the list says it: round trip, slow, a PC's clock offset (its clock minus mine) – the time of the sample left out. */
@@ -97,9 +96,6 @@ export function devicesList(link?: DeviceLink): ToolDef {
         ...(phone.use ? { phoneUse: phone.use === 'away' ? 'not connected right now' : phone.use } : {}),
         ...linkOf(linkQuality(phone.id)),
       }));
-      const ceoPc = (id: string) => { try { return isCeoPc(ctx.services.db, id); } catch { return false; } };
-      const homesFree = pcs.filter((device) => !device.commOnly && (device.self || device.id === self.id || ceoPc(device.id))).length; // the PCs an agent can be at home on
-      const oneHome = homesFree > 1 ? named((place) => place.homes.length === 1) : [];
       return json({
         youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
         ...(link ? { ...link.remote.ids(), ...meetingOf(link) } : {}),
@@ -121,7 +117,6 @@ export function devicesList(link?: DeviceLink): ToolDef {
           };
         }),
         ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: without serial on the Autark app phone, another one with its serial; a phone on a PC other than ${self.name} with device: that PC.` } : {}),
-        ...(oneHome.length ? { oneHome: `${oneHome.join(', ')} ${oneHome.length === 1 ? 'is' : 'are'} at home on one PC only: while it is off, ${oneHome.length === 1 ? 'it waits' : 'they wait'} – agents.update homes [] puts one at home on all of the person's PCs (or I ask the person).` } : {}),
       });
     },
   });

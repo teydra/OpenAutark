@@ -1,22 +1,18 @@
-// The agent's lease (identity-sync P6c; devices/sync/takeover.ts, home.ts goesOn, agents/move.ts), on the rig's devices:
-// with its holder out of reach here for a minute, the online PC with the smallest id among those the agent is at home on
-// (home.ts homesOf: the ones its row names, none = all of the person's own PCs) writes itself as the agent's PC through the org service (the row travels), logs one line and the agent reads
-// one line – with a wake due or nothing due, and no "settled" gate (the record merges by id, sync-ledger.test.ts); not under
-// a minute, not on a PC that is none of the homes its row names; a PC that said goodbye for an update is given its install's time; the stored lists from before go once, when every own PC runs the version and its rows are here (bridge/homes-follow.ts); a PC holding the wake that is not the smallest hands it to
-// that one, which takes her (review H3); her task times are handled where the lease is. The
-// old PC learns the new holder from the row when it is back and ends what it runs; the agent hears once that it stays.
+// The agent's lease (identity-sync P6c; devices/sync/home.ts, agents/move.ts), on the rig's devices. 17.12.2026 (owner): no
+// takeover – an agent whose PC is out of reach, however long, stays on it; its wakes wait, no other PC writes itself as its PC.
+// A move by command (agents.update device, the app's "Works on") travels with the row; the PC it names stores itself as none.
 // Owns: these assertions only. Never: real timers, network or engines.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { agent, FakeTimers } from '../chat/harness.ts';
+import { agent } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
-import { connectionVersion } from '../../../src/runtime/store/run-initiator.ts';
-import { homeElsewhere, TAKEOVER_MS } from '../../../src/runtime/devices/sync/home.ts';
-import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
+import { GONE_MS, homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
+import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -27,7 +23,7 @@ import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const MARA = 'ag_mara';
 
-/** A fake PC with the real org (its agents rows travel), a log, a dispatcher whose leave is recorded, and the moves on fake timers. */
+/** A fake PC with the real org (its agents rows travel), a log, a dispatcher whose leave is recorded, and the moves. */
 function pcOf(net: Net, id: string, home: string, extra: Partial<Agent> = {}) {
   const pc = makePc(net, id);
   pc.h.services.org = new Org({ db: pc.h.db, bus: pc.h.bus, clock: pc.h.clock, templatesDir: path.join(RESOURCES, 'agents') });
@@ -36,268 +32,53 @@ function pcOf(net: Net, id: string, home: string, extra: Partial<Agent> = {}) {
   const left: string[] = [];
   pc.h.services.dispatcher = { ...pc.h.services.dispatcher, leave: async (agentId: string) => { left.push(agentId); return true; } } as RuntimeServices['dispatcher'];
   new AgentRepo(pc.h.db).save(agent(MARA, 'Mara', { ...(home === id ? {} : { deviceId: home }), ...extra }));
-  const timers = new FakeTimers();
-  return Object.assign(pc, { log, left, timers, start: () => startMoves(pc.h.services, { timers }) });
+  return Object.assign(pc, { log, left, start: () => startMoves(pc.h.services) });
 }
 
-const taken = (pc: Pc & { log: MemoryLogger }) => pc.log.entries.filter((entry) => entry.message === 'agent lease taken');
-/** Mara is at home on these PCs. */
-const HOMES = { homes: ['dev_h', 'dev_b', 'dev_c'] };
-/** `ms` pass on `pc`. */
-const pass = (pc: Pc, ms: number) => pc.h.clock.advance(ms);
 /** `id` is out of reach for `pc`: the mesh says so (device.upserted offline). */
 const offline = (net: Net, pc: Pc, id: string) => { net.pcs.delete(id); const repo = new DevicesRepo(pc.h.db); repo.patch(id, { status: 'offline', lastSeenAt: pc.h.clock.now() }); pc.h.bus.emit('device.upserted', { ...repo.get(id)!, status: 'offline' }); };
-const away = (net: Net, id: string) => net.pcs.delete(id);
 
-test('takeover: after a minute out of reach with a due wake, the smallest online PC she is at home on goes on with her; not before', async () => {
+test('no takeover: her PC out of reach for long, a wake due on another PC she is at home on – she stays on her PC, the wake waits', async () => {
   const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_c'] });
-  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_c'] });
+  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_h', 'dev_c'] });
+  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_h', 'dev_c'] });
   link(h, c);
   const offs = [h.start(), c.start()];
-  away(net, 'dev_h');
+  offline(net, c, 'dev_h');
   c.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'the weekly report' });
   await settle();
-  assert.equal(c.h.wakes.pending(MARA), 1, 'it waits here');
-  pass(c, TAKEOVER_MS - 1_000);
-  c.timers.fire();
-  assert.equal(taken(c).length, 0, 'under a minute: nobody takes it');
-  assert.equal(homeElsewhere(c.h.services, MARA), 'dev_h');
-
-  pass(c, 1_000);
-  c.timers.fire();
-  await settle();
-  assert.equal(homeElsewhere(c.h.services, MARA), undefined, 'it runs here now');
-  assert.deepEqual(taken(c).map((entry) => entry.data), [{ agentId: MARA, from: 'dev_h' }]);
-  assert.equal(c.h.wakes.pending(MARA), 1, 'its wake runs here');
-  assert.equal(c.timers.pending.length, 0, 'nothing waits any more: no timer');
-  const notes = takeRepairNotes(c.h.services, MARA, 'main');
-  assert.equal(notes.length, 1, 'one line, the arrival\'s replaced');
-  assert.match(notes[0], /^My PC dev_h has not been reachable since \d\d:\d\d, so I go on on dev_c; what I wrote there meanwhile arrives once it is back\. Files and programs that only dev_h has are out of reach until it is back\.$/);
-  assert.deepEqual(c.h.services.org.get(MARA)?.homes, ['dev_c', 'dev_h'], 'the PC she left stays one of her homes');
+  for (let i = 0; i < 10; i++) { c.h.clock.advance(GONE_MS); c.h.bus.emit('device.upserted', { ...new DevicesRepo(c.h.db).get('dev_h')!, status: 'offline' }); await settle(); }
+  assert.equal(homeElsewhere(c.h.services, MARA), 'dev_h', 'she still runs on H');
+  assert.equal(c.h.services.org.get(MARA)?.deviceId, 'dev_h', 'C never wrote itself as her PC');
+  assert.equal(c.h.wakes.pending(MARA), 1, 'the wake waits for H');
+  assert.deepEqual(c.left, [], 'nothing left C');
+  assert.deepEqual(takeRepairNotes(c.h.services, MARA, 'main'), [], 'no move line on C');
+  assert.equal(c.log.entries.filter((entry) => /lease|takeover/.test(entry.message)).length, 0, 'no takeover logged');
   for (const off of offs) off();
 });
 
-test('local takeover clears queued attribution before publishing the lease, without discarding the wake', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_c'] });
-  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_c'] });
-  link(h, c);
-  const off = c.start();
-  try {
-    away(net, 'dev_h');
-    c.h.wakes.wake({ agentId: MARA, reason: 'message', conversationId: 'test-chat' },
-      { memberId: 'per_1a2b3c4d', messageId: 'test-message', messageSeq: 1, contentHash: 'a'.repeat(64),
-        dbVersion: c.h.db.tx(() => connectionVersion(c.h.db)) });
-    await settle();
-    const evidenceCount = () => c.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM temp.wake_initiator')?.n;
-    assert.equal(evidenceCount(), 1, 'this wake has local evidence that never crossed a device');
-    const org = c.h.services.org as Org;
-    const update = org.update.bind(org);
-    let atLeaseUpdate: number | undefined;
-    org.update = (...args) => {
-      if (args[0] === MARA && args[2]?.reason === 'takeover') atLeaseUpdate = evidenceCount();
-      return update(...args);
-    };
-
-    pass(c, TAKEOVER_MS);
-    c.timers.fire();
-    await settle();
-    assert.equal(homeElsewhere(c.h.services, MARA), undefined);
-    assert.equal(atLeaseUpdate, 0, 'evidence was already cleared when the new lease was published');
-    assert.equal(c.h.wakes.pending(MARA), 1, 'the wake itself still runs here');
-    const claimed = c.h.wakes.claim(MARA);
-    assert.equal(claimed.length, 1);
-    assert.equal(c.h.wakes.takeRunInitiator(claimed.map(wake => wake.id), () => true), undefined);
-  } finally { off(); }
-});
-
-test('08.12.2026: an agent whose row names no homes (made while the company had one PC) goes on on the other own PC a minute after hers is gone; one at home on that PC only waits', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h');
-  const c = pcOf(net, 'dev_c', 'dev_h');
-  for (const pc of [h, c]) new AgentRepo(pc.h.db).save(agent('ag_tom', 'Tom', { ...(pc.id === 'dev_h' ? {} : { deviceId: 'dev_h' }), homes: ['dev_h'] }));
-  link(h, c);
-  const off = c.start();
-  offline(net, c, 'dev_h');
-  assert.equal(c.timers.only()?.ms, 15_000, 'looked at every 15 s');
-  pass(c, 59_000);
-  c.timers.fire();
-  assert.equal(taken(c).length, 0, 'under a minute: nobody takes anyone');
-  pass(c, 1_000);
-  c.timers.fire();
-  await settle();
-  assert.deepEqual(taken(c).map((entry) => entry.data), [{ agentId: MARA, from: 'dev_h' }], 'dev_c goes on with her, and only with her');
-  assert.equal(homeElsewhere(c.h.services, MARA), undefined);
-  assert.equal(c.h.services.org.get(MARA)?.homes, undefined, 'still no list: the links say where she is at home');
-  assert.equal(homeElsewhere(c.h.services, 'ag_tom'), 'dev_h', 'a list that is named holds');
-  off();
-});
-
-test('#423: a PC that said goodbye for an update is not gone while it installs – its agents wait for it, up to the update grace; after any other goodbye a minute is enough', async () => {
+test('a move by command while her PC is out of reach: agents.update device on C moves her there at once, she reads that H cannot be reached, her wake runs on C', async () => {
   const net = new Net();
   const h = pcOf(net, 'dev_h', 'dev_h');
   const c = pcOf(net, 'dev_c', 'dev_h');
   link(h, c);
   const off = c.start();
-  new DevicesRepo(c.h.db).patch('dev_h', { away: { reason: 'update', at: c.h.clock.now() } }); // device.bye, then the link closes
   offline(net, c, 'dev_h');
-  pass(c, 90_000);
-  c.timers.fire();
-  assert.equal(taken(c).length, 0, '90 s into an install: nobody takes her');
-  pass(c, UPDATE_GRACE_MS - 90_000 - 1_000);
-  c.timers.fire();
-  assert.equal(taken(c).length, 0, 'still within the grace');
-  pass(c, 1_000);
-  c.timers.fire(); // the look is still armed after the first minute
+  c.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'the weekly report' });
   await settle();
-  assert.equal(taken(c).length, 1, 'the update did not bring its PC back: she goes on here');
+  const lead = agent('ag_lead', 'Lead');
+  new AgentRepo(c.h.db).save(lead);
+  const list = c.h.services.devices.list; // the rig's list has no PC numbers: each PC gets its number on the net
+  c.h.services.devices.list = () => list().map((device) => ({ ...device, n: net.devices.get(device.id)?.n }));
+  const update = agentTools.find((tool) => tool.name === 'agents.update')!;
+  const ctx = { agent: lead, services: c.h.services, runId: 'run_c', mode: 'manager', signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
+  const out = await update.run({ agentId: MARA, device: c.device.n } as never, ctx);
+  assert.match(JSON.stringify(out.content), /\\"ok\\":true/, JSON.stringify(out.content));
+  await settle();
+  assert.equal(homeElsewhere(c.h.services, MARA), undefined, 'she runs on C now');
+  assert.equal(c.h.wakes.pending(MARA), 1, 'her waiting wake runs here');
+  assert.match(takeRepairNotes(c.h.services, MARA, 'main').join('\n'), /moved from .+; .+ cannot be reached now – what I did there arrives once it is back\./);
   off();
-
-  const net2 = new Net();
-  const h2 = pcOf(net2, 'dev_h', 'dev_h');
-  const c2 = pcOf(net2, 'dev_c', 'dev_h');
-  link(h2, c2);
-  const off2 = c2.start();
-  new DevicesRepo(c2.h.db).patch('dev_h', { away: { reason: 'quit', at: c2.h.clock.now() } });
-  offline(net2, c2, 'dev_h');
-  pass(c2, TAKEOVER_MS);
-  c2.timers.fire();
-  await settle();
-  assert.equal(taken(c2).length, 1, 'a quit is no update');
-  off2();
-});
-
-/** What `pc` hears from its linked PC `id` about the version it runs (device.caps). */
-const runs = (pc: Pc, id: string, version: string) => { const repo = new DevicesRepo(pc.h.db); repo.patch(id, { caps: { version } }); pc.h.bus.emit('device.upserted', { ...repo.get(id)!, status: 'online' }); };
-const cleared = (pc: Pc & { log: MemoryLogger }) => pc.log.entries.filter((entry) => entry.message === 'stored homes cleared').map((entry) => entry.data);
-
-test('the lease goes after a minute with nothing due – no "settled" gate; her task times follow it', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', HOMES);
-  const c = pcOf(net, 'dev_c', 'dev_h', HOMES);
-  link(h, c);
-  const offs = [h.start(), c.start()];
-  c.h.tasks.create({ title: 'Daily report', assigneeKind: 'agent', assigneeId: MARA, createdBy: 'human', at: c.h.clock.now() + 1_000 });
-  await settle();
-  const due = () => { c.h.ring(); return c.h.wakeRows().filter((row) => row.agent_id === MARA && row.reason === 'schedule').length; };
-  pass(c, 1_000);
-  assert.equal(due(), 0, 'its time came: H holds her lease, so it is handled there, not here');
-  offline(net, c, 'dev_h'); // she was at work there when the contact broke: the record merges later (kinds/record.ts)
-  pass(c, TAKEOVER_MS - 1_000);
-  c.timers.fire();
-  assert.equal(taken(c).length, 0, 'under a minute: nobody takes it');
-  pass(c, 1_000);
-  c.timers.fire();
-  await settle();
-  assert.deepEqual(taken(c).map((entry) => entry.data), [{ agentId: MARA, from: 'dev_h' }], 'C, the smallest online home, holds her lease now');
-  assert.equal(homeElsewhere(c.h.services, MARA), undefined);
-  assert.equal(due(), 1, 'her task time is handled where the lease is');
-  assert.equal(c.timers.pending.length, 0, 'nothing more to look at');
-  for (const off of offs) off();
-});
-test('part 2: a PC she is not at home on never takes her, even with her whole record', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_h', 'dev_x'] });
-  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_h', 'dev_x'] });
-  link(h, c);
-  const off = c.start();
-  away(net, 'dev_h');
-  pass(c, TAKEOVER_MS * 2);
-  c.h.wakes.wake({ agentId: MARA, reason: 'manual' });
-  await settle();
-  assert.equal(taken(c).length, 0);
-  assert.equal(c.h.wakes.pending(MARA), 1);
-  assert.equal(c.timers.pending.length, 0);
-  off();
-});
-
-test('identity-sync P9: a communication-only home never takes the lease – B is one, so C goes on with her', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', HOMES);
-  const b = pcOf(net, 'dev_b', 'dev_h', HOMES);
-  const c = pcOf(net, 'dev_c', 'dev_h', HOMES);
-  link(h, b); link(h, c); link(b, c);
-  for (const pc of [b, c]) pc.h.db.run(`UPDATE devices SET comm_only = 1 WHERE id = 'dev_b'`); // the flag travels with the devices list
-  const offs = [b.start(), c.start()];
-  away(net, 'dev_h');
-  c.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'the person wrote on C' });
-  await settle();
-  pass(b, TAKEOVER_MS);
-  pass(c, TAKEOVER_MS);
-  c.timers.fire();
-  await settle();
-  assert.equal(taken(b).length, 0, 'B has the smaller id, but no agent runs on a communication-only device – C hands it nothing');
-  assert.deepEqual(taken(c).map((entry) => entry.data), [{ agentId: MARA, from: 'dev_h' }], 'C, the smallest home that may run her, goes on');
-  assert.equal(c.h.wakes.pending(MARA), 1, 'her wake runs on C');
-  for (const off of offs) off();
-});
-
-test('takeover (review H3): the wake sits on C, B has the smaller id – C hands it to B, which goes on with her; never when her PC is her only home', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', HOMES);
-  const b = pcOf(net, 'dev_b', 'dev_h', HOMES);
-  const c = pcOf(net, 'dev_c', 'dev_h', HOMES);
-  link(h, b); link(h, c); link(b, c);
-  const offs = [b.start(), c.start()];
-  away(net, 'dev_h');
-  c.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'the person wrote on C' });
-  await settle();
-  assert.equal(c.h.wakes.pending(MARA), 1, 'under a minute it waits on C');
-  pass(b, TAKEOVER_MS);
-  pass(c, TAKEOVER_MS);
-  c.timers.fire();
-  await settle();
-  assert.equal(taken(c).length, 0, 'C does not take her: B has the smaller id and is online');
-  assert.equal(c.h.wakes.pending(MARA), 0, 'C handed the wake to B');
-  assert.deepEqual(taken(b).map((entry) => entry.data), [{ agentId: MARA, from: 'dev_h' }], 'B goes on with her');
-  assert.ok(b.h.wakeRows().some((wake) => wake.agent_id === MARA && wake.note === 'the person wrote on C'), 'with the wake');
-  assert.equal(homeElsewhere(b.h.services, MARA), undefined);
-  assert.equal(homeElsewhere(c.h.services, MARA), 'dev_b', 'the row reached C');
-  assert.equal(c.timers.pending.length, 0, 'C waits for nothing any more');
-  for (const off of offs) off();
-
-  const net2 = new Net(); // her row names her PC only
-  const h2 = pcOf(net2, 'dev_h', 'dev_h', { homes: ['dev_h'] });
-  const c2 = pcOf(net2, 'dev_c', 'dev_h', { homes: ['dev_h'] });
-  link(h2, c2);
-  const off2 = c2.start();
-  away(net2, 'dev_h');
-  pass(c2, TAKEOVER_MS * 2);
-  c2.h.wakes.wake({ agentId: MARA, reason: 'manual' });
-  await settle();
-  assert.equal(taken(c2).length, 0, 'at home on no other PC: she waits for her PC');
-  assert.equal(c2.h.wakes.pending(MARA), 1);
-  assert.equal(c2.timers.pending.length, 0, 'and nothing looks again');
-  off2();
-});
-
-test('the old PC back: it learns the new PC from the row and ends what it runs; the agent hears once that it stays', async () => {
-  const net = new Net();
-  const h = pcOf(net, 'dev_h', 'dev_h', HOMES);
-  const c = pcOf(net, 'dev_c', 'dev_h', HOMES);
-  link(h, c);
-  const offs = [h.start(), c.start()];
-  away(net, 'dev_h');
-  pass(c, TAKEOVER_MS);
-  c.h.wakes.wake({ agentId: MARA, reason: 'manual' });
-  await settle();
-  assert.equal(taken(c).length, 1);
-
-  net.pcs.set('dev_h', h); // back
-  assert.ok(await c.sync.catchUp('dev_h', undefined));
-  await settle();
-  assert.equal(homeElsewhere(h.h.services, MARA), 'dev_c', 'H knows she runs on C now');
-  assert.deepEqual(h.left, [MARA], 'H ends what it runs of her');
-  const record = new DevicesRepo(c.h.db).get('dev_h')!;
-  c.h.bus.emit('device.upserted', { ...record, status: 'online' });
-  const notes = takeRepairNotes(c.h.services, MARA, 'main');
-  assert.equal(notes.length, 2, 'the takeover line and the back line stand together (two kinds)');
-  assert.match(notes[0], /^My PC dev_h has not been reachable since/);
-  assert.equal(notes[1], 'dev_h is reachable again; I stay on dev_c.');
-  c.h.bus.emit('device.upserted', { ...record, status: 'online' });
-  assert.deepEqual(takeRepairNotes(c.h.services, MARA, 'main'), [], 'once');
-  for (const off of offs) off();
 });
 
 test('one spelling for "this PC": an agents row that names this PC\'s own id is stored without one', async () => {

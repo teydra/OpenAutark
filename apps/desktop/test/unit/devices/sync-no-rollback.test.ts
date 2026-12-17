@@ -38,10 +38,10 @@ test('a PC that comes back with an old copy never rolls back what the other PC c
   a.h.chats.markRead(chat.id, 'human', last.seq);
   a.h.services.org.update('ag_tom', { name: 'Tom Render' });
 
-  b.h.clock.set(apart + 120_000); // later by the clock, on its old copy: B's start-up passes – twice on the task – and its takeover write
+  b.h.clock.set(apart + 120_000); // later by the clock, on its old copy: B's start-up passes – twice on the task – and a move to B
   b.h.tasks.update(task.id, { notes: 'Follow-up sent' }, 'system');
   b.h.tasks.update(task.id, { notes: 'Follow-up sent again' }, 'system');
-  b.h.services.org.update('ag_tom', { deviceId: undefined }, { by: 'system', reason: 'takeover' }); // takeover.ts: B writes itself as Tom's PC
+  b.h.services.org.update('ag_tom', { deviceId: undefined }, { by: 'agent', reason: 'move' }); // agents.update device on B: B writes itself as Tom's PC
   await settle();
 
   net.up = true; // B links up
