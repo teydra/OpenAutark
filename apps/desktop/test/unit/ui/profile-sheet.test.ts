@@ -315,14 +315,10 @@ test('desktop join links only the chosen profile or a new name, never a company 
     page.act(() => page.render(page.h(page.ProfileForm, { mode: 'join', entries }), root));
     const form = root.byClass('local-profile')[0]!;
     assert.doesNotMatch(form.textContent, /Company name|Your name/);
-    const select = form.byClass('input')[0]!;
-    assert.equal(select.childNodes.length, 3, 'two distinct profiles and one create option');
-    fire(Object.assign(select, { value: choice }), 'change');
-    if (!choice) {
-      fire(form, 'submit');
-      assert.match(form.textContent, /Your name/);
-      fire(Object.assign(form.byClass('input')[1]!, { value: 'Robin' }), 'input');
-    }
+    assert.equal(form.byClass('user-pick-row').length, 2, 'the two distinct users are shown as rows, no dropdown');
+    assert.match(form.textContent, /New user/);
+    if (choice) fire(form.byClass('user-pick-row')[1]!, 'click');
+    else fire(Object.assign(form.byClass('input')[0]!, { value: 'Robin' }), 'input');
     assert.equal(calls.length, 0, 'selection alone never links a profile');
     fire(form, 'submit');
     assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', choice
