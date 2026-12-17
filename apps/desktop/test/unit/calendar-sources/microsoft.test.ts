@@ -214,6 +214,20 @@ test('a join URL in online goes into the place only; no online meeting is asked 
     'https://teams.microsoft.com/l/meetup-join/n', 'a native link comes first');
 });
 
+test('a join link is never cut: the place carries a long link whole, and a Join target is whole or none', async () => {
+  const { w, source } = await connected();
+  const long = `https://zoom.us/j/123456789?pwd=${'a'.repeat(210)}`;
+  const times = { startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') };
+  const entry = await w.provider.put(source, { title: 'Zoom call', ...times, location: 'Room 4', online: long });
+  const [sent] = w.fake.bodies('POST', '/me/events');
+  assert.deepEqual([(sent.location as { displayName: string }).displayName, entry.meeting?.joinUrl], [`Room 4 · ${long}`, long], 'sent and read back whole');
+  const at = { id: 'x', start: { dateTime: '2026-11-04T08:00:00.0000000' } };
+  const teams = 'https://teams.microsoft.com/l/meetup-join/';
+  assert.equal(occurrenceOf({ ...at, onlineMeeting: { joinUrl: teams + 'x'.repeat(900) } }, 'Europe/Vienna')!.meeting?.joinUrl, teams + 'x'.repeat(900), 'a link within the cap stays');
+  assert.equal(occurrenceOf({ ...at, onlineMeeting: { joinUrl: teams + 'x'.repeat(1000) } }, 'Europe/Vienna')!.meeting?.joinUrl, undefined, 'too long: no Join, never a cut one');
+  assert.equal(occurrenceOf({ ...at, onlineMeeting: { joinUrl: teams + 'x'.repeat(1000) }, location: { displayName: long } }, 'Europe/Vienna')!.meeting?.joinUrl, long, 'another link of the entry takes over');
+});
+
 test('cancel with a reason uses /cancel with the comment when people are invited; else the plain delete', async () => {
   const { w, source } = await connected();
   const { fake, provider } = w;
