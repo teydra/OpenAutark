@@ -40,6 +40,7 @@ export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
 /** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s); buildValue refuses longer recordings. */
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
+const ANDROID_NODE_MAX = 1500; // the app stops walking here (ScreenTree.java): a reply this long may be cut, however few rows render
 
 /** What the phone says when phone use is not on yet (it shows the enable notification itself). */
 export const PHONE_USE_OFF = 'Phone use is off on this phone. The app showed the person a notification "Let the AI use this phone"; one tap opens Android\'s Accessibility settings (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). I try again once it is on.';
@@ -201,10 +202,11 @@ export class AppPhones implements PhoneDriver {
     const args = { ...(step?.passive ? { passive: true } : {}), ...(step?.bubble ? { bubble: true } : {}) };
     const tree = await this.ask(device, 'ui_tree', args, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
     if (step?.bubble && tree?.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
-    const nodes = Array.isArray(tree?.nodes) ? tree.nodes.slice(0, 3000).map(safeNode) : [];
+    const sent = Array.isArray(tree?.nodes) ? tree.nodes : [];
+    const nodes = sent.slice(0, 3000).map(safeNode);
     const rendered = renderDump(nodes);
     const screen = tree?.screen && num(tree.screen.width) ? { width: num(tree.screen.width), height: num(tree.screen.height) } : screenOf(nodes);
-    return { serial: device, text: rendered.text, count: rendered.count, truncated: rendered.truncated, nodes, ...(screen ? { screen } : {}) };
+    return { serial: device, text: rendered.text, count: rendered.count, truncated: rendered.truncated || sent.length >= ANDROID_NODE_MAX, nodes, ...(screen ? { screen } : {}) };
   }
 
   /** With `bubble` a step of its own: an app that does not know it touches nothing, never the app under the bubble. */
@@ -398,7 +400,8 @@ export class AppPhones implements PhoneDriver {
   }
 }
 
-const str = (value: unknown, max = 300) => (typeof value === 'string' && value ? value.slice(0, max) : undefined);
+/** Text cut to `max`; a pair half left at the end (cut here or already on the phone) goes. */
+const str = (value: unknown, max = 300) => (typeof value === 'string' ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
 const flag = (value: unknown) => (typeof value === 'boolean' ? value : undefined);
 
 /** One node of the phone's tree (apps/android phoneuse/ScreenTree) as uiautomator.ts renders it: order and parents checked. */
