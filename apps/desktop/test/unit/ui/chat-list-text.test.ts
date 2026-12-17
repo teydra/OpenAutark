@@ -74,6 +74,17 @@ test('markRanges: every query word (2+ characters, any case), merged and in orde
   assert.deepEqual(markRanges('', 'launch'), []);
 });
 
+test('markRanges: marks the real word when lowercasing changes length, and a combining mark continues its word', () => {
+  const marked = (text: string, query: string) => markRanges(text, query).map(([a, b]) => text.slice(a, b));
+  assert.deepEqual(marked('\u0130zmir Launch!', 'launch'), ['Launch'], 'a dotted capital I before the hit');
+  assert.deepEqual(marked('\u0130\u0130 Launch and \u0130 launch', 'launch'), ['Launch', 'launch'], 'repeated expansions');
+  assert.deepEqual(marked('\u0130zmir Launch!', 'zmir'), ['zmir'], 'an inside-only hit after the expansion is marked at its own letters');
+  assert.deepEqual(marked('\u0130zmir', 'i\u0307z'), ['\u0130z'], 'the expanded character itself is marked whole');
+  assert.deepEqual(marked('Cafe\u0301plan Plan', 'plan'), ['Plan'], 'combining accent: no word start inside');
+  assert.deepEqual(marked('Caf\u00e9plan Plan', 'plan'), ['Plan'], 'precomposed accent: same');
+  assert.deepEqual(marked('Cafe\u0301plan', 'plan'), ['plan'], 'no word-start hit: the inside hit stays');
+});
+
 test('hitSnippet: a long message shows its first match near the start of the hit, never only its opening', () => {
   const body = 'Done the task. [20:07] Sam Keller: [task task_1m5zc5amjjs0kb0df] Approve the date \\· Ava: we can launch on Monday';
   const text = hitSnippet(body, 'launch', 'fallback');
