@@ -68,9 +68,13 @@ export function cachedResult(services: RuntimeServices, result: JournalEntry): T
  *  blob for the context ledger (runs/journal.ts). */
 export function journalResult(services: RuntimeServices, runId: string, name: string, callId: string, idemKey: string, output: ToolOutput, blobIds: string[]): void {
   const textValue = outputText(output);
-  const compactOutput: ToolOutput = textValue.length > 4000
-    ? { content: [{ type: 'text', text: textValue }], isError: output.isError, effect: output.effect }
-    : { content: output.content.filter((part) => part.type === 'text'), isError: output.isError, effect: output.effect };
+  const texts = output.content.filter((part) => part.type === 'text');
+  // One text part when the text is long or the parts too many for the run journal's array cap (runs/journal.ts); an
+  // image-only result keeps no output at all, so a replay is withheld (registry.ts) instead of an empty success.
+  const compactOutput: ToolOutput | undefined = output.content.length && !texts.length ? undefined : {
+    content: textValue.length > 4000 || texts.length > 100 ? [{ type: 'text', text: textValue }] : texts,
+    isError: output.isError, effect: output.effect,
+  };
   safeItem(services, runId, {
     kind: 'tool_result', name,
     data: { callId, ok: !output.isError, preview: preview(services.secrets, textValue, 600), blobIds, output: compactOutput },
