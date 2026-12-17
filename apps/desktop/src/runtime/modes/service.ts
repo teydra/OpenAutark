@@ -137,12 +137,12 @@ export class ModeLibrary implements ModeService {
     return roots;
   }
 
-  /** Cheap signature: every mode file's folder, name, mtime and size. Re-checked at most every CACHE_MS. */
+  /** Cheap signature: every mode file's folder, name and revision. Re-checked at most every CACHE_MS. */
   private load(): Loaded {
     const now = this.options.clock.now();
     if (this.cache && now - this.cache.at < CACHE_MS) return this.cache;
     const files = this.roots().flatMap((root) => listMarkdown(root.dir).map((file) => ({ ...file, root })));
-    const signature = files.map((file) => `${file.root.source}:${file.name}@${file.mtime}:${file.size}`).join('|');
+    const signature = files.map((file) => `${file.root.source}:${file.name}@${file.rev}`).join('|');
     if (this.cache && this.cache.signature === signature) {
       this.cache.at = now;
       return this.cache;
@@ -297,7 +297,7 @@ function serialize(mode: ModeInfo): string {
   const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
   const list = (field: string, values: readonly string[]) => (values.length ? [`${field}:`, ...values.map((value) => `  - ${quote(value)}`)] : [`${field}: []`]);
   const head = [
-    `key: ${mode.key}`, `name: ${quote(mode.name)}`, `description: ${quote(mode.description)}`,
+    `key: ${quote(mode.key)}`, `name: ${quote(mode.name)}`,`description: ${quote(mode.description)}`,
     ...list('skills', mode.skills), ...list('tools', mode.tools), `category: ${mode.category}`,
     ...(mode.workspace ? [`workspace: ${mode.workspace}`] : []),
     ...(mode.verifier ? [`verifier: ${quote(mode.verifier)}`] : []),
@@ -305,11 +305,12 @@ function serialize(mode: ModeInfo): string {
   return `---\n${head.join('\n')}\n---\n\n${mode.instructions}\n`;
 }
 
-function listMarkdown(dir: string): Array<{ name: string; mtime: number; size: number }> {
+function listMarkdown(dir: string): Array<{ name: string; rev: string }> {
   try {
     if (!existsSync(dir)) return [];
+    // A restore can keep mtime and size; the change time (ctime) moves with every write.
     return readdirSync(dir).filter(name => /\.md$/i.test(name) && !name.startsWith('_')).sort()
-      .map(name => { const stat = statSync(path.join(dir, name)); return { name, mtime: stat.mtimeMs, size: stat.size }; });
+      .map(name => { const stat = statSync(path.join(dir, name)); return { name, rev: `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` }; });
   } catch {
     return [];
   }
