@@ -92,7 +92,7 @@ export function pathAt(src: string): { raw: string; lead: string; written: strin
       end = on;
       continue;
     }
-    if (END.test(ch)) break;
+    if (END.test(ch) || ch === '[' && /^\[[^\]\n]*\]\(/.test(src.slice(end))) break; // a link right after it is its own
     end++;
   }
   if (/[<>?|]/.test(src[end] ?? '') || src[end] === '*' && (/[\\/]/.test(src[end - 1]!) || /[\p{L}\p{N}_.]/u.test(src[end + 1] ?? ''))) {

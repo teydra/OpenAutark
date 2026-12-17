@@ -88,7 +88,7 @@ export const pathRenderer: RendererObject = {
     } finally { inLabel--; }
   },
   codespan(token) {
-    const path = inLabel ? undefined : pathIn(token.text, true);
+    const path = inLabel || /[\r\n]/.test(token.raw) ? undefined : pathIn(token.text, true); // marked folds a line break into a space
     return path ? chip(path, named(path)) : false;
   },
 };
