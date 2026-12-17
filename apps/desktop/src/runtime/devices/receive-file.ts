@@ -1,7 +1,7 @@
 // The peer method 'files.put' – the receiving side of devices.send_file (send-file.ts), the root send:<id> of the one
 // file engine (devices/files/roots.ts): a file or a whole folder from a linked PC, one piece of at most 1 MiB at a time,
 // each following the last one (files/engine.ts appendPiece). Umzug 21.11.2026 (PCSEC): a transfer starts with `begin`,
-// which passes this PC's `security.otherPcs` for the sending agent (other-pcs.ts), picks the place (landing.ts) and
+// which is refused while agents are off here for a file an agent sends (comm-only.ts refuseAgentsOff), picks the place (landing.ts) and
 // refuses with the numbers when the announced size does not fit the free space there. A file grows as `.<id>.part` and
 // takes its free name at its last piece; a folder grows as the working folder `.<id>.partdir` and takes its free name at
 // `done` – the root's rule 'never overwrite' (files/writer.ts placeFile, placeFolder), and a partial one never looks
@@ -18,8 +18,8 @@ import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { decodeBase64 } from '../rpc/uploads.ts';
-import { fingerprintOf } from '../security/policy.ts';
-import { gateOtherPcs } from './other-pcs.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { refuseAgentsOff } from './comm-only.ts';
 import { appendPiece, hashFile, placeFile, placeFolder } from './files/index.ts';
 import { clean, freeBytes, landing, sizeText } from './landing.ts';
 
@@ -108,7 +108,7 @@ export async function receivePiece(services: RuntimeServices, params: unknown, f
   const id = p.id;
   let from = 'linked PC';
   try { from = services.devices.list().find((device) => device.id === fromDeviceId)?.name ?? from; } catch { /* unnamed */ }
-  if (p.begin !== undefined) return begin(services, id, readBegin(p.begin), from, signal);
+  if (p.begin !== undefined) return begin(services, id, readBegin(p.begin), from);
   if (p.abort === true) { await discard(services, id); await rm(path.join(inboxOf(services, from), `.${id}.part`), { force: true }); return { ok: true }; }
   const transfer = openOf(services).map.get(id);
   if (!transfer) return ended(services, id, p);
@@ -151,11 +151,8 @@ async function step(services: RuntimeServices, id: string, transfer: Transfer, p
   }
 }
 
-async function begin(services: RuntimeServices, id: string, ask: Begin, from: string, signal?: AbortSignal): Promise<Answer> {
-  await gateOtherPcs(services, {
-    agentId: ask.agentId, agentName: ask.agentName, summary: `Receive the ${ask.folder ? 'folder' : 'file'} ${ask.name}`,
-    fingerprint: fingerprintOf('files.put', { name: ask.name, folder: ask.folder, from: ask.from ?? null, at: ask.at ?? null }), chatId: ask.chatId, taskId: ask.taskId, signal,
-  }, from);
+async function begin(services: RuntimeServices, id: string, ask: Begin, from: string): Promise<Answer> {
+  if (ask.agentId !== HUMAN_ID) refuseAgentsOff(services.db); // an agent's file (or one naming no one); the person's always lands
   const place = await landing(services, ask, from);
   if (ask.size !== undefined) {
     const free = await freeBytes(place.dir);

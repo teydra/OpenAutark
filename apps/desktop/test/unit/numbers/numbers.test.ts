@@ -185,7 +185,7 @@ test('the legend names active users and present devices, this device marked, cap
   db.run(`UPDATE devices SET comm_only = 1 WHERE id = 'dev_phone2'`);
   assert.equal(numbers.legend(), [
     'Users: 1 Noah (CEO) · 2 Manager (AI, Role) · 3 Ida (AI, Role) · 5 Anna (Sales)',
-    'Devices: 1 Tower (this device) · 2 Anna PC (of Anna) · 3 Notebook · 4 Galaxy (phone) · 5 Pixel (phone, communication only)',
+    'Devices: 1 Tower (this device) · 2 Anna PC (of Anna) · 3 Notebook · 4 Galaxy (phone) · 5 Pixel (phone, agents off)',
   ].join('\n'));
   const many: UserEntry[] = Array.from({ length: LEGEND_USERS + 3 }, (_, i) => ({ n: i + 1, ref: `r${i}`, kind: 'ai', name: `A${i}`, role: 'member', status: 'active' }));
   assert.match(legendText(many, []), / · \+3 more \(people\.list, agents\.list\)$/);

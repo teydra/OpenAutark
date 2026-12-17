@@ -20,7 +20,7 @@ import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { feedbackOf, otherPcsOf, SECURITY_DIR, SECURITY_LABELS, siteListed, siteOf, webDomainsOf, type ApprovalPlace, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
+import { feedbackOf, SECURITY_DIR, SECURITY_LABELS, siteListed, siteOf, webDomainsOf, type ApprovalPlace, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { AGENT_CORE_DIR } from '../../shared/model/agent-core.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { AUDIO_PORT_SECRET } from '../../shared/model/call.ts';
@@ -172,10 +172,6 @@ export function decide(settings: SecuritySettings, places: Places, input: CheckI
       if (settings.web !== 'chosen') return result('ask');
       if (input.web) return result('open'); // a search, or a step in a tab already open
       return result(input.site && siteListed(webDomainsOf(settings), input.site) ? 'open' : 'ask');
-    }
-    case 'otherPcs': { // Umzug 21.11.2026: 'no' is refused before the gate with its own text (devices/other-pcs.ts)
-      const value = otherPcsOf(settings);
-      return result(value === 'yes' ? 'open' : value === 'ask' ? 'ask' : 'closed');
     }
     case 'feedback': {
       const value = feedbackOf(settings);

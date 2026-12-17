@@ -1,5 +1,5 @@
-// Umzug 21.11.2026, PCSEC round 2 (review R2): H1 – the file-tab path methods ('files.path') pass this PC's otherPcs
-// for every caller but the person, like tools.call and files.put; H2 – an approval to-do answered on another of the
+// Umzug 21.11.2026, PCSEC round 2 (review R2): H1 – the file-tab path methods ('files.path') are refused while this PC
+// has agents off (17.12.2026, its device switch) for every caller but the person, like tools.call and files.put; H2 – an approval to-do answered on another of the
 // person's PCs reaches the PC that holds the request (its client id apr:<id> travels; the answer goes there over
 // 'security.answer'; the holder applies it and wakes the agent; with linked PCs but none online it says so; no holder:
 // dropped); L6 – a refusal that travels back names the receiving PC.
@@ -48,21 +48,17 @@ function pc(id: 'dev_a' | 'dev_b', security: Partial<SecuritySettings> = {}) {
   return { ...h, services, settings, sec, net };
 }
 
-test('H1: a file-tab request from another PC passes otherPcs – no refuses, ask asks, the person passes', async () => {
-  const a = pc('dev_a', { otherPcs: 'no' });
+test('H1 (17.12.2026): agents off on Tower – a file-tab request from another PC is refused for every caller but the person', async () => {
+  const a = pc('dev_a');
+  a.db.run('UPDATE devices SET comm_only = 1 WHERE id = ?', ['dev_a']);
   const paths = new RemotePaths(a.services, {} as never, { read: async () => ({ text: 'x' }), write: async () => ({}), list: async () => ({ entries: [] }) });
   const file = path.join(root, 'dev_a', 'Workforce', 'note.md');
   for (const by of [{ agentId: 'ag_far', agentName: 'Lena' }, {}]) {
-    await assert.rejects(paths.serve({ op: 'read', path: file, by }, 'dev_b'), /Tower takes no calls from agents on other PCs/);
+    await assert.rejects(paths.serve({ op: 'read', path: file, by }, 'dev_b'), /Agents may not work on this device, Tower \(\d+\): its switch "Agents may work on this device" is off/);
   }
-  await assert.rejects(paths.serve({ op: 'root', by: { agentId: 'ag_far' } }, 'dev_b'), /Tower takes no calls/, 'root too');
+  await assert.rejects(paths.serve({ op: 'root', by: { agentId: 'ag_far' } }, 'dev_b'), /Agents may not work on this device/, 'root too');
   assert.deepEqual(await paths.serve({ op: 'read', path: file, by: { person: true } }, 'dev_b'), { text: 'x' }, 'the person\'s own request');
-  a.settings.update({ security: { otherPcs: 'ask' } } as never);
-  await assert.rejects(paths.serve({ op: 'write', path: file, by: { agentId: 'ag_far', agentName: 'Lena' } }, 'dev_b'), /Calls from agents on other PCs is closed on Tower, so the app asked Mia/);
-  const [request] = a.sec.requests();
-  assert.equal(request.capability, 'otherPcs');
-  assert.equal(request.summary, `From Laptop: Change ${file}`);
-  assert.equal(request.agentName, 'Lena (Laptop)');
+  assert.deepEqual(a.sec.requests(), [], 'nothing asked');
 });
 
 test('H2: an approval to-do keeps its client id apr:<id> between PCs; every other client id stays home', () => {

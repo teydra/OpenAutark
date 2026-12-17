@@ -150,8 +150,9 @@ export class AppPhones implements PhoneDriver {
 
   async devices(): Promise<PhoneDevice[]> {
     const names = new Map(this.deps.devices().map((device) => [device.id, device.name]));
+    const off = new Set(this.deps.devices().filter((device) => device.commOnly).map((device) => device.id)); // agents off there: ADB on its cable is refused too (drivers.ts appsFor)
     return [...this.attached].map(([serial, entry]) => ({
-      serial, state: entry.ready ? 'device' : 'phone use off', model: entry.model ?? names.get(serial), transport: 'autark-app',
+      serial, state: off.has(serial) ? 'agents off' : entry.ready ? 'device' : 'phone use off', model: entry.model ?? names.get(serial), transport: 'autark-app',
     }));
   }
 
@@ -320,6 +321,8 @@ export class AppPhones implements PhoneDriver {
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
+    const off = this.deps.devices().find((device) => device.id === deviceId && device.commOnly);
+    if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: its switch "Agents may work on this device" is off. ${NOT_SENT}`));
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {

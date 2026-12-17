@@ -33,7 +33,7 @@ export interface DeviceEntry {
   name: string;
   /** The device's Ed25519 public key (base64url) – link trust is "this key is in my list and not removed" (§3.2). */
   key: string;
-  /** Communication only: no tools, no computer use, no agent runs there (§3.2). */
+  /** Agents off: its switch "Agents may work on this device" is off – nothing runs there for an agent (devices/comm-only.ts). */
   commOnly: boolean;
   /** The device that accepted it (its number), none for the first device of a company. */
   addedBy?: number;
@@ -101,7 +101,7 @@ export interface Numbers {
    * on (entries.ts), and every stamp it made before is re-stamped onto it. Then as `take`, in the same transaction.
    */
   join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered;
-  /** P5: communication only on or off for device `n` (runtime/company checks first that no agent has it as a home). */
+  /** Agents off (true) or on for device `n` – its switch "Agents may work on this device" (runtime/company setCommOnly). */
   setCommOnly(n: number, on: boolean): void;
   /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
   legend(): string;

@@ -113,7 +113,7 @@ test('no person form anywhere: a person is named by their own device, title, rol
   assert.match(code('team/PersonView.tsx'), /label="Reports to"/, 'the org picker and the role stay on the person page');
 });
 
-test('the device list: Remove only on a CEO\'s device, Communication only per device with the runtime\'s refusal in the row', () => {
+test('the device list: Remove only on a CEO\'s device, Agents off per device with the runtime\'s refusal in the row', () => {
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   assert.match(group, /const removable = !device\.self && props\.ceo && can\('devices\.revoke'\);/);

@@ -60,7 +60,6 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
   setup: 'Settings, other agents\' instructions, shared skills, themes',
   team: 'Hiring, changing and archiving agents',
   money: 'Stored cards and the pay or order buttons the app recognises',
-  otherPcs: 'Tools and files that agents on other PCs use on this PC',
   feedback: 'An agent reports what fails in Autark, sometimes with a screenshot (private parts blacked out); only the maker reads it. No = nothing is sent. Your Feedback button is separate.',
 };
 
@@ -101,7 +100,7 @@ export function switchChoices(key: RowKey): readonly Choice[] {
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
   // 25.11.2026: searching stays open; a site not on the list asks ("Allow once" is one call), "Always: this site" adds it
   if (key === 'web') return [{ value: 'yes', label: 'All sites' }, { value: 'chosen', label: 'Chosen sites' }, { value: 'ask', label: 'Ask' }];
-  return key === 'otherPcs' || key === 'feedback' ? YES_ASK_NO : YES_ASK;
+  return key === 'feedback' ? YES_ASK_NO : YES_ASK;
 }
 
 /** The value's word ("Ask", "Chosen folders"), for a read-only row and the Changes group. */
@@ -172,7 +171,7 @@ export function switchMode(current: SecuritySettings, to: SecurityMode): Securit
   const open = securityDefaults('trust');
   const untouched = SECURITY_SWITCHES.every((key) => TRUST_SWITCHES.includes(key) || current[key] === open[key])
     && !current.readFolders.length && !current.writeFolders.length && !current.computerApps.length && !current.webDomains?.length;
-  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}), ...(current.feedback ? { feedback: current.feedback } : {}) } : { ...current, mode: 'secure' }; // otherPcs: both modes
+  return untouched ? { ...securityDefaults('secure'), ...(current.feedback ? { feedback: current.feedback } : {}) } : { ...current, mode: 'secure' }; // feedback: both modes
 }
 
 /** The first run's write: that mode's defaults, unless the company already is in that mode (Set up again keeps it). */

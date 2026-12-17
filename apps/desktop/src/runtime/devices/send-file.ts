@@ -24,7 +24,7 @@ import { WAIT_MS } from '../security/approvals.ts';
 import { MAX_FILES, PIECE, pushPieces } from './files/index.ts';
 import { afterDrop, type Progress, type Put, type PutAnswer } from './send-resume.ts';
 
-/** `begin` may wait for the person's answer there (security.otherPcs ask). */
+/** `begin` on a PC with an Autark before 0.3.66 may wait for the person's answer there (its old security.otherPcs ask). */
 const BEGIN_MS = WAIT_MS + 30_000;
 
 const { open, readdir, stat } = rawFs; // an .asar archive is sent as the file it is (task 3.4.11)

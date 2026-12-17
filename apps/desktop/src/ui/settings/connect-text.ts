@@ -200,9 +200,9 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   return line('PC', whose, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
 }
 
-/** P5: the word on a device row that is set to communication only (devices.commOnly), and its menu items. */
-export const COMM_ONLY = 'Communication only';
-export const COMM_ONLY_OFF = 'Allow tools and agents';
+/** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
+export const COMM_ONLY = 'Agents off';
+export const COMM_ONLY_OFF = 'Let agents work here';
 
 /**
  * G (22.11.2026): a device row's connection now – "45 ms", "1.2 s", "Slow connection · 450 ms" (runtime/devices/

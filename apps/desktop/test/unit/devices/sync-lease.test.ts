@@ -212,7 +212,7 @@ test('part 2: a PC she is not at home on never takes her, even with her whole re
   off();
 });
 
-test('identity-sync P9: a communication-only home never takes the lease – B is one, so C goes on with her', async () => {
+test('identity-sync P9: a home with agents off never takes the lease – B is one, so C goes on with her', async () => {
   const net = new Net();
   const h = pcOf(net, 'dev_h', 'dev_h', HOMES);
   const b = pcOf(net, 'dev_b', 'dev_h', HOMES);
@@ -227,7 +227,7 @@ test('identity-sync P9: a communication-only home never takes the lease – B is
   pass(c, TAKEOVER_MS);
   c.timers.fire();
   await settle();
-  assert.equal(taken(b).length, 0, 'B has the smaller id, but no agent runs on a communication-only device – C hands it nothing');
+  assert.equal(taken(b).length, 0, 'B has the smaller id, but no agent runs on a device with agents off – C hands it nothing');
   assert.deepEqual(taken(c).map((entry) => entry.data), [{ agentId: MARA, from: 'dev_h' }], 'C, the smallest home that may run her, goes on');
   assert.equal(c.h.wakes.pending(MARA), 1, 'her wake runs on C');
   for (const off of offs) off();

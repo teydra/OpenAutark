@@ -4,8 +4,8 @@
 // 'security.answer' (Umzug 21.11.2026: an approval request answered on another of my PCs, security/answer-relay.ts)
 // and 'computer.preview' (the live screen image). A call from a linked PC goes through the registry's guest door
 // (Einfach-Runde 2, point 24: tools/registry.ts callAsGuest, tools/guest.ts) – mode, arguments, idempotency and journal as
-// for a call of this PC's own agent, after this PC's `security.otherPcs` (Umzug 21.11.2026: yes / ask / no, other-pcs.ts)
-// and this PC's security gate for that agent (Sicher-Runde 19.11.2026);
+// for a call of this PC's own agent, refused while this PC's switch "Agents may work on this device" is off (comm-only.ts)
+// and after this PC's security gate for that agent (Sicher-Runde 19.11.2026);
 // computer.* tools show in the activity pill and end at the person's Stop (computer/activity.ts). localCaps: what this PC
 // offers, with the app version it runs (F25).
 // Owns: the device tool list and the executor side of a remote call. Never: executes a tool that is
@@ -104,7 +104,7 @@ function parseCall(params: unknown): GuestCall {
 }
 
 /** Runs a linked PC's call here ('tools.call') through the registry's guest door (tools/guest.ts): like a call of this
- *  PC's own agent – mode, arguments, idempotency, journal –, after security.otherPcs and this PC's gate for that agent;
+ *  PC's own agent – mode, arguments, idempotency, journal –, only with agents on here and after this PC's gate for that agent;
  *  values of this PC's secrets never go back in the output. */
 export async function runRemoteTool(services: RuntimeServices, params: unknown, fromDeviceId: string, signal: AbortSignal): Promise<ToolOutput> {
   const call = parseCall(params);
