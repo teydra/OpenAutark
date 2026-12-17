@@ -276,7 +276,7 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   await page.getByRole('button', { name: 'Add to message' }).click();
   await page.locator('.panel-view.paint-dialog').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
   await until('the draft', async () => (await page.locator('.composer-input').inputValue()).includes(`${address}/Beta`));
-  await page.locator('.composer-attachments').getByText('-region.png').waitFor();
+  await page.locator('.composer-attachments .composer-thumb img[alt$="-region.png"]').waitFor(); // a picture is a thumbnail now (Attachments.tsx ComposerThumb)
   await shot('08-region-in-composer');
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('composer-input')), true, 'the keyboard is in the message field');
   await page.locator('.composer-input').fill('');

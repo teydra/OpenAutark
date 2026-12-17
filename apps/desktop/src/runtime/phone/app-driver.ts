@@ -169,10 +169,7 @@ export class AppPhones implements PhoneDriver {
     if (step?.bubble && shot.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const width = num(shot.width);
     const screen = { width: num(shot.screen?.width) || width, height: num(shot.screen?.height) || num(shot.height) };
-    return {
-      serial: device, data: Buffer.from(shot.data, 'base64'), mime: typeof shot.mime === 'string' ? shot.mime : 'image/jpeg',
-      width, height: num(shot.height), scale: width ? screen.width / width : 1, screen,
-    };
+    return { serial: device, data: Buffer.from(shot.data, 'base64'), mime: typeof shot.mime === 'string' ? shot.mime : 'image/jpeg', width, height: num(shot.height), scale: width ? screen.width / width : 1, screen };
   }
 
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
@@ -286,11 +283,8 @@ export class AppPhones implements PhoneDriver {
     const device = this.pick(serial);
     const end = Math.max(0, ...strokes.map((stroke) => stroke.t + stroke.d));
     if (!strokes.length || strokes.length > MAX_STROKES || end > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${REPLAY_MAX_MS / 1000} s. Nothing was touched.`);
-    const args = {
-      strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
-      expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) },
-      durationMs: end,
-    };
+    const args = { strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
+      expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) }, durationMs: end };
     await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000)).catch((error: unknown) => {
       if (error instanceof WorkforceError && /^Unknown step gesture\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was touched.');
       throw error;
@@ -315,10 +309,8 @@ export class AppPhones implements PhoneDriver {
   // ---------------------------------------------------------------- internals
 
   private pick(serial: string | undefined): string {
-    if (serial) {
-      if (!this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now. ${NOT_SENT}`);
-      return serial;
-    }
+    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now. ${NOT_SENT}`);
+    if (serial) return serial;
     const all = this.serials();
     if (all.length === 1) return all[0];
     if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass serial.`);
@@ -448,8 +440,7 @@ export function recordingOf(raw: Record<string, unknown> | undefined): RawRecord
   return {
     screen: { w: num(screen.width), h: num(screen.height), ...(Number.isInteger(screen.rotation) ? { rotation: screen.rotation as number } : {}), ...(num(screen.density) ? { density: num(screen.density) } : {}) },
     app: str(raw?.pkg, 200) ?? '', locked: raw?.locked === true, elements, strokes,
-    clickables: (Array.isArray(raw?.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(boxOf).filter((b): b is Box => Boolean(b)),
-    changed: raw?.changed === true,
+    clickables: (Array.isArray(raw?.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(boxOf).filter((b): b is Box => Boolean(b)), changed: raw?.changed === true,
   };
 }
 
