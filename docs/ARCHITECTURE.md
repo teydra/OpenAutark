@@ -2152,7 +2152,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
   (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
   entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
-  (`wakes.ts`, `sync.wakes`) – never ahead of the line they are for. A row written without its event (an import, a
+  (`wakes.ts`, as `{ wakes }` on `feed.changed`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
   **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,
   `lists.ts` → `numbers.take`): of two entries with one number the earlier keeps it, the other moves and its stamps are
@@ -2173,7 +2173,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in calls of their own, half as many each; one that failed alone twice is held out for that device (named once) and
   answered as failed – every claim to it stays below its stamp, so it comes again after a restart or as soon as it changes.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.file` (pieces), `sync.live`; listeners
+  start-up reconcile, §4.1; mesh methods `feed.pull`, `feed.changed` (pull poke, live snapshots, handed-over wakes), `sync.lists`, `sync.file` (pieces); listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – identity-sync P6: every
   unit's newest change is in the index and every device's vector says what it holds, so whatever a device lacks goes at its
   next link-up; a unit a device could not apply goes again after a pause (`engine.retry`, `againIn(PACE.send)`, five rounds)
