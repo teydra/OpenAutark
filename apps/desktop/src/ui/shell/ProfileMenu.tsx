@@ -68,7 +68,7 @@ function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => 
     return {
       label: companyMenuName(company.label, company.folder),
       ...(line ? { description: line } : {}),
-      lead: <span class="profile-pair"><Badge name={company.label} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
+      lead: <span class="profile-pair"><Badge name={company.label} photo={company.logo} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
       more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) },

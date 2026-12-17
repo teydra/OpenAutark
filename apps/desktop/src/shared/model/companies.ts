@@ -87,6 +87,8 @@ export interface CompanyEntry {
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** 16.11.2026: only where the others' facts were asked – whether this other company runs now. */
   running?: boolean;
+  /** CEO 17.12.2026: the company's logo as a data URL (runtime/root/companies.ts withLogos) – only in the profile menu's list. */
+  logo?: string;
   /** B-078: only on the current entry – how this start was asked for (`--start=`; its first run opens that way). */
   start?: CompanyStart;
 }
