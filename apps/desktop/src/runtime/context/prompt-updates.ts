@@ -1,19 +1,12 @@
-// Owns: following each text's standard (KI-Texte 02.12.2026: the app's own or a newer one from the feed on GitHub,
-// texts/service.ts) and one review request per edited copy when the standard under it changed – the one place for "a
-// default changed under an edited copy". It runs at the runtime's start (an app update) and after every look at the feed
-// that brought texts (compose/services.ts). An untouched copy simply follows: the standard is what the prompt reads, so a
-// running agent gets the changed lines in its next turn (agents/volatile-delta.ts) and a fold or a new session reads it whole.
-// An edited copy stays as it is, and whoever owns it hears it once, with the changed lines of the standard (owner: "dann
-// bekommt sie … welche Zeilen sich in dem Systemprompt geändert haben"), and decides: take the new standard, adapt the copy,
-// or keep it:
-// - a company copy (<data>/prompts/<name>.md, <data>/security/<mode>/<topic>.md) → the team's reviewer (its manager, else
-//   the top agent; B-080: on the PC it runs on – at home on another PC, that PC offers it); a Secure text is the person's,
-//   so the reviewer only tells them;
-// - an agent's own copy (<data>/agents/<id>/prompts/<name>.md, <data>/agents/<id>/security/trust/<topic>.md) and an agent's
-//   own "# How I work" on top of its SYSTEM.md (it stands instead of the standard) → that agent, on its own PC.
-// Both texts are also kept whole under <data>/prompts/updates (a synced folder) for a long change.
-// State: kv 'prompt-defaults', key = the standard's path ("prompts/standard.md"), value { text, offered?, pendingFrom? } – the
-// standard last seen, the one already offered for review, and where a change not yet offered started (bare prompt names before KI-Texte).
+// Owns: following each text's standard (the app's own or a newer one from the feed, texts/service.ts) and one review
+// request per edited copy when the standard under it changed. Runs at the runtime's start and after every feed look that
+// brought texts (compose/services.ts). An untouched copy simply follows (agents/volatile-delta.ts carries the changed
+// lines). An edited copy stays; its owner hears once, with the standard's changed lines, and decides:
+// - a company copy (<data>/prompts/<name>.md, <data>/security/<mode>/<topic>.md) → the team's reviewer (its manager,
+//   else the top agent, on its own PC); a Secure text is the person's, so the reviewer only tells them;
+// - an agent's own copy (<data>/agents/<id>/prompts|security/trust/…) or own "# How I work" → that agent, on its PC.
+// Both texts are kept whole under <data>/prompts/updates (a synced folder).
+// State: kv 'prompt-defaults', key = the standard's path, value { text, offered?, pendingFrom? }.
 // Never: overwrites an edited copy, calls a model directly, or puts custom text or secret values in references.
 
 import { createHash } from 'node:crypto';

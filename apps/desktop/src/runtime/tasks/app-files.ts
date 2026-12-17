@@ -1,21 +1,12 @@
-// Files an agent's mini-app to-do hands back (X03): the host stores the frame's wf.upload Blob
-// (files.uploadChunk) and registers it with blocks.file for that one ```app todo=true block – kv
-// 'app_files', key `<messageId>:<blockIndex>`, value {ids, bytes}. A kv value naming a file counts
-// as a use (files/references.ts), so registered takes stay until they are released.
-// The to-do's answer attaches only these files (tasks/answer-files.ts): the ones its data names,
-// or all of them when it names none. Answering or declining the to-do (tasks/human.ts), cancelling
-// or removing it – an agent's cancel, its message deleted, the to-do removed (tasks/lifecycle.ts) –
-// or deleting its chat (chat/lifecycle.ts, chat/reclaim.ts chatAppTakes) releases the entry and
-// queues the takes it did not hand back for the blob clean-up (files/cleanup.ts keeps a file that
-// anything else uses). A refused file stored in the last two minutes is queued too (the host just
-// stored it for nothing) – never an older one, so blocks.file cannot queue arbitrary stored files.
-// When an agent's open mini-app to-do refuses such a file for its type or size, its bytes count
-// against the block's 300 MB, so an app cannot loop refused uploads past the cap; the refusal's
-// details carry the block's totals, so the host stops before storing the next one.
-// Owns: the registry, its checks (shared/blocks/app-files.ts, on the stored file's sniffed type)
-// and the release. Never: reads bytes, accepts a file for a block the person or a bridge wrote,
-// for a finished to-do or beyond the block's limits, cuts short a hold another queue entry set,
-// keeps a refused file's id (a kv value naming it would count as a use), or counts as consent.
+// Files an agent's mini-app to-do hands back: the host stores the frame's wf.upload Blob and registers it with
+// blocks.file for that one ```app todo=true block – kv 'app_files', key `<messageId>:<blockIndex>`, value {ids, bytes};
+// a kv value naming a file counts as a use (files/references.ts). The answer attaches only these files
+// (tasks/answer-files.ts). Answering, declining, cancelling or removing the to-do, or deleting its chat, releases the
+// entry and queues the takes not handed back for clean-up (files/cleanup.ts). A refused file is queued only when stored
+// in the last two minutes, and its bytes count against the block's 300 MB so refused uploads cannot loop past the cap.
+// Owns: the registry, its checks (shared/blocks/app-files.ts) and the release. Never: reads bytes, accepts a file for a
+// block the person or a bridge wrote, for a finished to-do or beyond the limits, keeps a refused file's id, or counts as
+// consent.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';

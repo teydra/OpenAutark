@@ -1,19 +1,12 @@
-// The one task door (owner 29.11.2026: whatever a person sends as a task – typed in the Tasks page's line, said into the
-// floating to-do button, said into the Android bubble – goes through ONE door that does what the Tasks page's line does
-// on Enter; no second logic anywhere, so a later change of the task system reaches every input by itself): tasks.addLine.
-// It runs the shared line rule (shared/model/task-line.ts: the time phrases in the person's zone, the one they picked or
-// the only clock time, one to-do per non-empty line, the used phrase leaving the title; a calendar slot's time for every
-// line) and makes each line through tasks/quick.ts quickCreate (a function, no RPC door of its own),
-// the files on the first to-do only. Line n has the clientId `${clientId}:${n}`, so a retried send answers the first
-// to-dos and makes nothing twice. A line that did not stand is reported by its title in `failed`; when none stood, the
-// first error is thrown (a send that failed whole is a failed call). Files with no words make one to-do (its title is the
-// file's name – quickCreate).
-// Einfach-Runde 29.11.2026: one task door (tasks.addLine).
-// Rebuild tasks P7: every door names itself (`from`) and gets the same rule – the Android bubble 'phone' and the float bar
-// 'float' as the task's origin, the chat's /todo its chat (`{ chat }`, one the caller reads); a line without one was typed.
-// Who gets the task is the door's own default (quickCreate's), never a second rule here.
-// Owns: the line → to-dos step, the per-line ids and what a line's source gives it. Never: finds times or splits lines
-// itself (shared/model/task-line.ts), checks who may call it (the handlers do) or creates a task other than through quickCreate.
+// The one task door (tasks.addLine): whatever a person sends as a task – the Tasks page's line, the floating to-do
+// button, the Android bubble, a chat's /todo – goes through here, so a change of the task system reaches every input.
+// It runs the shared line rule (shared/model/task-line.ts: time phrases in the person's zone, one to-do per non-empty
+// line) and makes each line through tasks/quick.ts quickCreate, files on the first to-do only. Line n has clientId
+// `${clientId}:${n}`, so a retry makes nothing twice. A line that did not stand is reported in `failed`; when none stood
+// the first error is thrown. Files with no words make one to-do named after the file. Every door names itself (`from`:
+// 'phone', 'float', or `{ chat }`); who gets the task is quickCreate's default.
+// Never: finds times or splits lines itself, checks who may call it (the handlers do) or creates a task other than
+// through quickCreate.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
