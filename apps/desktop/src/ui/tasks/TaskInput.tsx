@@ -6,9 +6,8 @@
 // Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
-import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
+import { drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
@@ -22,7 +21,7 @@ import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';
 
 /** The typed text in pieces, the found phrases marked (`used` the one that counts). */
-function Marks(props: { text: string; phrases: readonly TimePhrase[]; used: TimePhrase | undefined; mirror: { current: HTMLDivElement | null } }) {
+function Marks(props: { text: string; phrases: readonly KeyedPhrase[]; used: KeyedPhrase | undefined; mirror: { current: HTMLDivElement | null } }) {
   const parts = [];
   let at = 0;
   for (const phrase of props.phrases) {
@@ -46,7 +45,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const mic = useFieldDictation(micKey, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
   const now = todoClock.value;
   const zone = dayZone.value;
-  const phrases = findTimes(text, Date.now(), zone);
+  const phrases = timesOf(text, Date.now(), zone);
   const used = usedPhrase(phrases, line.choice.value);
   useLayoutEffect(() => {
     const el = field.current;
@@ -107,7 +106,7 @@ export function TaskInput(props: { scope: PageScope }) {
           </span>
         )}
         {phrases.filter((phrase) => phrase !== used).map((phrase) => (
-          <button key={phraseKey(phrase) + phrase.start} type="button" class="task-chip open" title="Use this time"
+          <button key={phrase.key} type="button" class="task-chip open" title="Use this time"
             onClick={() => { line.choice.value = pick(line.choice.peek(), phrase); }}>
             {phraseText(phrase, now, zone)}
           </button>
