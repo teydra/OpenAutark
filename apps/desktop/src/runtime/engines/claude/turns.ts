@@ -148,7 +148,8 @@ export class ClaudeTurns {
     const starting = this.starting.get(input.runId) ?? [];
     this.starting.delete(input.runId); // from here a line goes into stdin on its own
     for (const { taken } of starting) if (taken) ready.push(taken);
-    const first = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [...content, ...starting.map(({ text }) => ({ type: 'text', text }))] } })}\n`;
+    const user = { type: 'user', message: { role: 'user', content: [...content, ...starting.map(({ text }) => ({ type: 'text', text }))] } };
+    const first = `${JSON.stringify(user)}\n`;
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
     let lines = 0;
@@ -205,6 +206,7 @@ export class ClaudeTurns {
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
       stdin?.on('error', () => {});
+      if (stdin) input.onRequest?.('engine', { system: input.system.stable, stdin: user });
       stdin?.write(first);
       if (input.signal.aborted) onAbort();
       await finished;
