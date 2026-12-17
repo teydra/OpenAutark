@@ -9,10 +9,15 @@
 
 import type { FileHandle } from 'node:fs/promises';
 import { WorkforceError } from '../shared/errors.ts';
-import { PREVIEW_LIMITS, previewSpec } from '../shared/model/video-preview.ts';
-import type { VideoPreview } from '../shared/model/video-preview.ts';
-import { PREVIEW_CSP, PREVIEW_HTML } from './media-preview-page.ts';
+import { PREVIEW_LIMITS, previewSpec, type VideoPreview } from '../shared/model/video-preview.ts';
 import { body, hiddenJob, jobRoute, parseJson, readBody, status, streamBlob, type HiddenJob } from './hidden-jobs.ts';
+
+// The page script (src/ui/preview/page.ts, built with mediabunny into app/media-preview-page.js by scripts/build.mjs)
+// reads the job's video from its own origin, converts it with the browser's own codecs (WebCodecs) and posts the copy
+// back in pieces. The page reaches nothing but its own origin: no network, no frames, no inline script, workers only
+// from its own blobs (mediabunny merges the colour and alpha of a WebM in one).
+const PREVIEW_HTML = '<!doctype html><html><head><meta charset="utf-8"><title>preview</title></head><body><script src="/page.js"></script></body></html>';
+export const PREVIEW_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 const HOST = 'media-preview';
 export const PREVIEW_ORIGIN = `wf-file://${HOST}`;

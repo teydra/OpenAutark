@@ -16,8 +16,7 @@ import { PREVIEW_LIMITS } from '../../../src/shared/model/video-preview.ts';
 import { MediaPreview } from '../../../src/main/media-preview.ts';
 import { HIDDEN_IDLE_MS, type HiddenWindow, type Serve } from '../../../src/main/hidden-jobs.ts';
 import type { MediaPreviewDeps } from '../../../src/main/media-preview.ts';
-import { PREVIEW_ORIGIN } from '../../../src/main/media-preview-routes.ts';
-import { PREVIEW_CSP } from '../../../src/main/media-preview-page.ts';
+import { PREVIEW_CSP, PREVIEW_ORIGIN } from '../../../src/main/media-preview-routes.ts';
 import { blobPath } from '../../../src/main/protocols/rules.ts';
 import { tempDir } from '../store/helpers.ts';
 
