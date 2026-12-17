@@ -23,22 +23,22 @@ test('the offers say which voices the person never switched on; one fallback lin
   assert.equal(offerOf(on, 'codex-live').off, undefined);
   assert.equal(offerOf(on, 'gpt-live').off, true, 'realtime voice is off');
   assert.equal(offerOf(on, 'gpt-realtime').off, true);
-  const noPlan = engineCandidates(input({ accounts: [{ ...plan, planVoice: undefined } as Account] })).map((candidate) => candidate.offer);
-  assert.equal(offerOf(noPlan, 'codex-live').off, true, 'no plan turned on for calls');
+  const noPlan = engineCandidates(input({ accounts: [] })).map((candidate) => candidate.offer);
+  assert.equal(offerOf(noPlan, 'codex-live').off, true, 'no plan login');
   const held = engineCandidates(input({ held: () => 'limit until 10 Dec 08:38' })).map((candidate) => candidate.offer);
   assert.equal(offerOf(held, 'codex-live').off, undefined, 'a plan at its limit is switched on – it only cannot run now');
   assert.equal(fallbackLine('codex-live', undefined, 'limit until 10 Dec 08:38.'), 'ChatGPT Live didn\'t connect: limit until 10 Dec 08:38 – connect an account to call.');
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
 });
 
-test('expectedLive: the live voice the person expects – picked, Auto\'s live pick, or the first one switched on', () => {
+test('expectedLive: the live voice the person expects – picked, else the first that runs, else the first there is', () => {
   const on = engineCandidates(input());
-  assert.equal(expectedLive(on), 'codex-live', 'Auto picks it');
+  assert.equal(expectedLive(on), 'codex-live', 'nothing picked: the first that runs');
   const held = engineCandidates(input({ held: () => 'limit until 10 Dec 08:38' }));
-  assert.equal(expectedLive(held, 'auto'), 'codex-live', 'switched on but at its limit: still expected (its why is said)');
+  assert.equal(expectedLive(held), 'codex-live', 'a plan at its limit: still expected (its why is said)');
   const never = engineCandidates(input({ accounts: [] }));
-  assert.equal(expectedLive(never, 'auto'), undefined, 'nothing switched on: no live voice is expected');
-  assert.equal(expectedLive(never, 'codex-live'), 'codex-live', 'picked by name while its switch is off: its why says which switch');
+  assert.equal(expectedLive(never), undefined, 'no plan login and nothing picked: no live voice is expected');
+  assert.equal(expectedLive(never, 'codex-live'), 'codex-live', 'picked by name without a plan login: its why says what is missing');
   assert.equal(expectedLive(on, 'gpt-realtime'), undefined, 'a socket voice is not this device\'s media leg');
 });
 

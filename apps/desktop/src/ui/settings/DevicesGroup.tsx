@@ -3,7 +3,7 @@
 // "This phone" (a phone or browser only): install, notifications, shared files, forget.
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window).
-// "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Communication only, Wake, Remove.
+// "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Wake, Remove.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.

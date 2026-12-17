@@ -1,7 +1,7 @@
 // Umzug 21.11.2026 (PCSEC, CONTRACT point 6): devices.send_file takes a folder (walked, its layout and empty folders
 // kept, pieces of 1 MiB) and an optional `at` on the receiving PC; without `at` it lands in the same folder there when
 // that folder exists, else in inbox/<sending PC>/; a taken name gets " (2)" (folders too); an `at` that is no folder
-// there goes to the inbox and says so; a folder stopped halfway leaves nothing; this PC's otherPcs no refuses a file;
+// there goes to the inbox and says so; a folder stopped halfway leaves nothing; a PC with agents off refuses an agent's file;
 // a folder this PC's rules keep closed to the agent sends it to the inbox with the reason.
 // Owns: these assertions only. Never: a real mesh – both "PCs" share one temp disk, the sender's folders mirrored.
 
@@ -14,13 +14,23 @@ import { sendFile } from '../../../src/runtime/devices/send-file.ts';
 import { dropIdle, receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { clean, localAbsolute } from '../../../src/runtime/devices/landing.ts';
 import { placeFile } from '../../../src/runtime/devices/files/index.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
+import { memoryDb } from './fakes.ts';
 
 type Out = { ok?: boolean; path?: string; files?: number; bytes?: number; note?: string; linksNotFollowed?: number };
 const outOf = (output: unknown): Out => JSON.parse((output as { content: Array<{ text: string }> }).content[0].text) as Out;
 
+/** Tower's devices list with its switch "Agents may work on this device" off. */
+function towerOff() {
+  const db = memoryDb();
+  new DevicesRepo(db).upsert({ id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'fp_tower', addresses: [], caps: {}, status: 'online', self: true });
+  db.run('UPDATE devices SET comm_only = 1 WHERE id = ?', ['dev_tower']);
+  return db;
+}
+
 /** "Here" sends to "Tower"; a sender path below `here` reads as the same path below `mirror` on Tower (absent until made). */
-function pcs(t: { after(fn: () => void): void }, security?: Partial<SecuritySettings> & { check?: string }) {
+function pcs(t: { after(fn: () => void): void }, security?: Partial<SecuritySettings> & { check?: string }, agentsOff = false) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-folder-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const here = path.join(dir, 'here');
@@ -32,6 +42,7 @@ function pcs(t: { after(fn: () => void): void }, security?: Partial<SecuritySett
     paths: { workspace: path.join(there, 'workspace') },
     devices: { self: () => ({ id: 'dev_tower', name: 'Tower' }), list: () => [{ id: 'dev_me', name: 'Notebook' }] },
     ...(security ? { security: { current: () => ({ ...securityDefaults('secure'), ...security }), check: () => security.check ?? 'open', gate: async () => ({ ok: true }) } } : {}),
+    ...(agentsOff ? { db: towerOff() } : {}),
   } as never;
   const calls: Array<Record<string, unknown>> = [];
   let stopAfter = Infinity;
@@ -118,10 +129,10 @@ test('a folder stopped halfway leaves nothing behind on Tower', async (t) => {
   assert.deepEqual(readdirSync(pc.inbox), []);
 });
 
-test('Tower\'s rules: otherPcs no refuses the file; a folder closed to the agent there sends it to the inbox with the reason', async (t) => {
-  const refused = pcs(t, { otherPcs: 'no' });
+test('Tower\'s rules: agents off there refuses an agent\'s file; a folder closed to the agent there sends it to the inbox with the reason', async (t) => {
+  const refused = pcs(t, {}, true);
   writeFileSync(path.join(refused.here, 'x.txt'), 'x');
-  await assert.rejects(refused.send({ path: path.join(refused.here, 'x.txt') }), /Tower takes no calls from agents on other PCs/);
+  await assert.rejects(refused.send({ path: path.join(refused.here, 'x.txt') }), /Agents may not work on this device, Tower \(\d+\): its switch "Agents may work on this device" is off/);
   assert.equal(existsSync(refused.inbox), false);
   const closed = pcs(t, { check: 'ask' });
   mkdirSync(path.join(closed.here, 'Private'));

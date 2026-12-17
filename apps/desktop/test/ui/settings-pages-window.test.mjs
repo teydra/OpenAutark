@@ -6,7 +6,7 @@
 //     a value; with a list taller than the view a lower row's Edit brings the form into view; a .env through Choose file… (its
 //     plain setting skipped) and a dropped file go in (the drop tints, nothing moves); no value is ever on the page; every
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
-//   * Security: the library switch, and its change in the history behind "Show history";
+//   * Skills & memory: the library switch, and its change in the Security history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
 //   * Feedback: the page without a report list; Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
@@ -28,7 +28,8 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
+// CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
+const PAGES = ['General', 'Security', 'Devices', 'About', 'Profile', 'Calendar', 'Feedback', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -133,7 +134,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await band.locator('.secret-band-line.ok', { hasText: 'Copied chrome://password-manager/settings' }).waitFor({ timeout: 5_000 });
   assert.deepEqual(await page.evaluate(() => window.copied), ['chrome://password-manager/settings']);
   // A pasted .env splits into rows; Add stores each with the kind its name suggests.
-  await expectStable(page, steady, () => pasteInto(band.getByRole('textbox', { name: 'Name 1', exact: true }), 'SHOP_API_KEY=key-never-shown\nSHOP_TOKEN="token-never-shown"\n# a note\nSHOP_PASS=pass-never-shown'));
+  await expectStable(page, ['.settings-top'], () => pasteInto(band.getByRole('textbox', { name: 'Name 1', exact: true }), 'SHOP_API_KEY=key-never-shown\nSHOP_TOKEN="token-never-shown"\n# a note\nSHOP_PASS=pass-never-shown'));
   await until(async () => (await band.locator('.secret-kv-row').count()) === 4, 'three rows and the empty one');
   assert.deepEqual(await band.locator('.secret-kv-row input').evaluateAll((inputs) => inputs.map((input) => input.value)), ['SHOP_API_KEY', 'SHOP_TOKEN', 'SHOP_PASS', '']);
   await shot('settings-secrets-rows');
@@ -144,7 +145,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await band.locator('.secret-band-line.ok').waitFor({ timeout: 10_000 });
   assert.equal(await band.locator('.secret-kv-row').count(), 1, 'the band is empty again');
   // A login, then its edit (an empty input keeps the password, a username is changed), then a card – all in the band.
-  await expectStable(page, steady, () => band.getByRole('button', { name: 'Login, card or fields…', exact: true }).click());
+  await expectStable(page, ['.settings-top'], () => band.getByRole('button', { name: 'Login, card or fields…', exact: true }).click()); // the band grows with its rows; the page top stays
   await band.locator('#secret-name').fill('Shop login');
   await band.locator('#secret-purpose').fill('The shop, for orders');
   await pick(band, 'Type', 'Login');
@@ -283,14 +284,15 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await appRow.waitFor({ state: 'detached', timeout: 20_000 });
 
   // Feedback: its own page – no list of reports (every device sends its own; Einfach-Runde 29.11.2026).
-  // 17.11.2026 Security: sharing in the public library has its switch (on by default); off lands in settings.json and
-  // in the Changes group, with the person named.
-  await open('security');
+  // 17.11.2026: sharing in the public library has its switch (on by default; since 17.12.2026 on Skills & memory, the
+  // company's); off lands in settings.json and in Security's Changes group, with the person named.
+  await open('skills');
   const librarySwitch = page.getByRole('switch', { name: 'Share in the public library' });
   assert.equal(await librarySwitch.getAttribute('aria-checked'), 'true', 'sharing is on by default');
   const librarySetting = async () => (await rpc.call('settings.get')).library?.publish;
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === false, 'library.publish false');
+  await open('security');
   // 02.12.2026: Changes rests collapsed; the history shows once asked for.
   assert.equal(await page.locator('.sec-change').count(), 0, 'the history rests collapsed');
   await page.getByRole('button', { name: 'Show history', exact: true }).click();
@@ -300,6 +302,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await libraryChange.waitFor({ timeout: 15_000 });
   assert.match(await libraryChange.textContent(), /Changed by: Person · /);
   await shot('settings-security-library-off');
+  await open('skills');
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === true, 'library.publish true again');
 

@@ -1,4 +1,5 @@
-// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): company name, your picture and (17.12.2026) the company logo,
+// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it), in the group "This device" (CEO
+// 17.12.2026; the picture, name and usage count are Settings › Profile, the company name and logo the header, CompanyHead.tsx):
 // appearance (the theme, on the PC's window only – a phone follows its own light/dark; finer looks are <data>/theme.css;
 // 21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts),
 // notifications (the sound – to-dos, blockers and important
@@ -10,36 +11,27 @@
 // keys stay in settings.json for the AI. Every row is a view on settings.json. A securely paired owner phone
 // also edits profile and day, and (owner 12.11.2026) the PC's own start at login, marked as changing the PC (the automatic
 // update download sits in About, beside the version, on every device); colleagues and plain-LAN devices do not.
-// 16.11.2026: last, the companies on this PC like accounts – export, import, leave, delete (CompaniesGroup.tsx).
 // 28.11.2026: inside the Android app, Behavior also shows the phone's own "Include phone audio" (lib/phone-audio.ts – the
 // app keeps it, not settings.json).
 // 01.12.2026: in the Windows app, Behavior says when the desktop broker is not set up and offers it (BrokerRow.tsx).
 // task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
 // 08.12.2026: Behavior says when a Linux PC runs Autark without Chromium's sandbox, with the command (SandboxRow.tsx).
 // 08.12.2026: on a Wayland PC, Behavior says in one line that there is no floating bubble (main/bubble-owner.ts).
-// 10.12.2026: Behavior has "Count my use anonymously" – settings.usage.count, one value for every device (usage-count.ts).
+// 17.12.2026: last, "Connect other apps (Audio Port)" of this PC (CallVoice.tsx AudioPortGroup, placed by Settings.tsx).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
-import type { ComponentChildren } from 'preact';
-import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
-import { CompanyLogo, HumanAvatar } from '../lib/avatar.tsx';
-import { pickFiles } from '../lib/field/pick-files.ts';
-import { uploadFile } from '../lib/files.ts';
+import type { NotificationSettings, Preferences } from '../../shared/model/system.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { setHotword, useHotword } from '../lib/hotword.ts';
-import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
-import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
+import { canEditOwnerSettings } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { BrokerRow } from './BrokerRow.tsx';
 import { SandboxRow } from './SandboxRow.tsx';
 import { bashRowView } from './bash-view.ts';
-import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
-import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
-import { paceChoices } from './pace-options.ts';
-import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
+import { act, Group, PxField, Row, Segmented, Toggle } from './controls.tsx';
 
 const START_HINT = 'Agents keep working in the background';
 /** 16.12.2026: "Wake this PC for scheduled work" says what stands in its way – the start task, or Windows' wake timers. */
@@ -53,16 +45,11 @@ const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: '
 export function GeneralPage() {
   const value = settings.value;
   if (!value) return null;
-  const profile = value.profile;
   const prefs = value.preferences;
   const notes = value.notifications;
-  const setProfile = (patch: Partial<Profile>) => act(() => updateSettings({ profile: patch }), 'Could not save');
   const setPrefs = (patch: Partial<Preferences>) => act(() => updateSettings({ preferences: patch }), 'Could not save');
   const setNotes = (patch: Partial<NotificationSettings>) => act(() => updateSettings({ notifications: patch }), 'Could not save');
   const locked = !canEditOwnerSettings();
-  const photoUpload = canUploadOwnerPhoto();
-  const lockNote = settingsLockNote();
-  const person = isPersonSession();
   const installed = systemInfo.value?.packaged === true; // the launcher registers only in the installed app
   const pcOs = bridge ? os : systemInfo.value?.platform === 'win32' ? 'windows' : 'other'; // the PC's, not this phone's
   const start = pcOs === 'windows' ? 'Start with Windows' : 'Start at login';
@@ -72,30 +59,8 @@ export function GeneralPage() {
   const wake = useHotword();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
-  // CEO 17.12.2026: the person's picture and the company's logo are two files (profile.avatarFileId, profile.logoFileId)
-  const pick = (key: 'avatarFileId' | 'logoFileId') => {
-    if (!canUploadOwnerPhoto()) return;
-    void pickFiles({ accept: 'image/*' }).then(([file]) => {
-      if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { [key]: ref.fileId } }); }, 'Could not upload picture');
-    });
-  };
-  const uploadHint = !locked && !photoUpload ? 'Uploading a picture needs file access on this device' : undefined;
-  const picture = (key: 'avatarFileId' | 'logoFileId', face: ComponentChildren) => (
-    <div class="set-inline">
-      {face}
-      {photoUpload && <button type="button" class="button secondary small" onClick={() => pick(key)}>Change</button>}
-      {!locked && <button type="button" class="button ghost small" disabled={!profile[key]} onClick={() => void setProfile({ [key]: CLEAR })}>Remove</button>}
-    </div>
-  );
-
   return (
     <>
-      <Group title="Company" hint={locked ? (person ? 'Set by the organisation owner' : lockNote) : undefined}>
-        <Row label="Your picture" hint={uploadHint}>{picture('avatarFileId', <HumanAvatar size={36} />)}</Row>
-        <Row label="Company logo" hint={uploadHint}>{picture('logoFileId', <CompanyLogo size={36} />)}</Row>
-        <Row label="Company"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => { if (company.trim()) void setProfile({ company: company.trim() }); }} /></Row>
-      </Group>
-
       <Group title="Appearance">
         {bridge && ( // feedback 16.11.2026 F15: a phone follows its own light/dark (lib/theme.ts), so the setting is the PCs'
           <Row label="Theme" hint="Ask your AI for other looks" reserve>
@@ -136,17 +101,6 @@ export function GeneralPage() {
             <Toggle label="Wake this PC for scheduled work" checked={prefs.wakeForWork !== false} onChange={(wakeForWork) => void setPrefs({ wakeForWork })} />
           </Row>
         )}
-        {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Delays new turns; running ones continue')}>
-            <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
-          </Row>
-        )}
-        <Row label="Pointer speed" hint={locked ? lockNote : onPc('Like you = your recorded mouse speed')}>
-          <Segmented label="Pointer speed" {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
-        </Row>
-        <Row label={COUNT_LABEL} hint={locked ? lockNote : onPc(COUNT_HINT)}>
-          <Toggle label={COUNT_LABEL} checked={value.usage?.count !== false} disabled={locked} onChange={(count) => { if (!locked) void act(() => updateSettings({ usage: { count } }), 'Could not save'); }} />
-        </Row>
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
             <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
@@ -167,8 +121,6 @@ export function GeneralPage() {
         <BrokerRow />
         {bash && <Row label={bash.label} hint={bash.hint} />}
       </Group>
-
-      <CompaniesGroup />
     </>
   );
 }

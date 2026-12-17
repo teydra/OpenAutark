@@ -17,7 +17,7 @@ import type { KeyObject } from 'node:crypto';
 import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
 import { checkWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
-import { againIn, PACE } from '../../shared/flow/again.ts';
+import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 
 /** The part of a `ws` WebSocket the helper uses. */
@@ -142,7 +142,7 @@ export class Sleeper {
 
   private again(): void {
     if (this.ended || this.retry !== undefined) return;
-    const delay = againIn(this.attempt + 1, PACE.link);
+    const delay = jittered(againIn(this.attempt + 1, PACE.link));
     this.attempt++;
     this.retry = this.timers.set(() => { this.retry = undefined; this.connect(); }, delay);
   }

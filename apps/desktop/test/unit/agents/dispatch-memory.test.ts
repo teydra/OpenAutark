@@ -4,22 +4,21 @@ import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import type { SplitService } from '../../../src/runtime/contracts.ts';
-import { TurnMemoryGate, startHeadroom } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { CRITICAL_BYTES, TurnMemoryGate } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { MemoryReadings, parseVmStat } from '../../../src/runtime/system/memory-reading.ts';
 import { SplitWaits } from '../../../src/runtime/splits/wait.ts';
 import type { Split } from '../../../src/shared/model/splits.ts';
 
 const MIB = 1024 ** 2;
-const headroom = startHeadroom(12 * 1024 * MIB);
+const GIB = 1024 ** 3;
 
 function fixture(free: number, waitingForSplit = (_id: string) => false) {
   let now = 0;
-  let enabled = true;
   let check: (() => void) | undefined;
   const reports: string[] = [];
   const started: string[] = [];
   const gate = new TurnMemoryGate({
-    free: () => free, now: () => now, headroom, enabled: () => enabled, waitingForSplit,
+    free: () => free, now: () => now, waitingForSplit,
     schedule: (next) => {
       assert.equal(check, undefined, 'only one memory recheck is armed');
       check = next;
@@ -34,19 +33,33 @@ function fixture(free: number, waitingForSplit = (_id: string) => false) {
       }),
     tick: (ms = 3000) => { now += ms; check?.(); },
     makeFree: (bytes: number) => { free = bytes; },
-    disable: () => { enabled = false; },
     scheduled: () => Boolean(check),
     reports, started,
   };
 }
 
-test('memory target leaves at least 1.5 GiB, or 15% on larger PCs', () => {
-  assert.equal(startHeadroom(8 * 1024 * MIB), 1536 * MIB);
-  assert.equal(headroom, Math.ceil(12 * 1024 * MIB * 0.15));
+test('17.12.2026: one threshold, 1 GiB – merely low memory holds nothing; below it turns wait and resume within one 3 s re-check', async () => {
+  assert.equal(CRITICAL_BYTES, GIB);
+  const f = fixture(2 * GIB); // the old target (15 % of RAM, at least 1.5 GiB) held here on most PCs
+  const a = await f.run('a');
+  const b = await f.run('b');
+  assert.deepEqual(f.started, ['a', 'b'], 'low but not critical: both start at once');
+  a!(); b!();
+  f.makeFree(CRITICAL_BYTES - MIB); // critical
+  const c = await f.run('c'); // one turn always runs
+  const d = f.run('d');
+  f.tick(60_000);
+  await Promise.resolve();
+  assert.deepEqual(f.started, ['a', 'b', 'c'], 'held below the threshold, with no timeout that starts it anyway');
+  f.makeFree(CRITICAL_BYTES + 400 * MIB); // memory is back
+  f.tick(); // the next re-check, 3 s later
+  (await d)!();
+  assert.deepEqual(f.started, ['a', 'b', 'c', 'd'], 'started at the first re-check after memory came back');
+  c!();
 });
 
 test('enough RAM starts turns immediately, with a debit for recent starts', async () => {
-  const f = fixture(headroom + 350 * MIB);
+  const f = fixture(CRITICAL_BYTES + 350 * MIB);
   const a = await f.run('a');
   const b = await f.run('b');
   const c = f.run('c');
@@ -68,7 +81,7 @@ test('low memory holds extra turns without a timeout, then drains in order when 
   await Promise.resolve();
   assert.deepEqual(f.started, ['a']);
   assert.deepEqual(f.reports, ['b', 'c']);
-  f.makeFree(headroom + 350 * MIB);
+  f.makeFree(4 * GIB);
   f.tick();
   const [endB, endC] = await Promise.all([b, c]);
   assert.deepEqual(f.started, ['a', 'b', 'c']);
@@ -129,18 +142,6 @@ test('queued cancellation takes no permit and clears the recheck', async () => {
   assert.deepEqual(f.started, ['active']);
 });
 
-test('turning the setting off drains existing waiters, without stopping work', async () => {
-  const f = fixture(0);
-  const end = await f.run('active');
-  const pending = f.run('pending');
-  assert.deepEqual(f.started, ['active']);
-  f.disable();
-  f.tick();
-  (await pending)!();
-  assert.deepEqual(f.started, ['active', 'pending']);
-  end!();
-});
-
 test('the dispatcher delays main and split executors; stopping a waiting split starts no work', async () => {
   const h = setup();
   h.org.add(agent('ag_tom', 'Tom'));
@@ -158,7 +159,7 @@ test('the dispatcher delays main and split executors; stopping a waiting split s
     services: () => h.services, executor: h.executor,
     memoryGate: { acquire: ({ signal }, report) => {
       waits.push(signal);
-      report({ freeMiB: 1, reservedMiB: 0, targetMiB: headroom / MIB });
+      report({ freeMiB: 1, reservedMiB: 0, targetMiB: CRITICAL_BYTES / MIB });
       return release.promise;
     } },
   });
@@ -199,8 +200,8 @@ const VM_STAT = [
 test('macOS: free, inactive and speculative pages count as available memory, not only the free ones', () => {
   const available = parseVmStat(VM_STAT);
   assert.equal(available, (15168 + 101500 + 3000) * 16384);
-  assert.ok(available! >= startHeadroom(8 * 1024 * MIB), 'a Mac with ~1.8 GiB reclaimable memory starts its turn at once');
-  assert.ok(15168 * 16384 < startHeadroom(8 * 1024 * MIB), 'the free pages alone were below the target');
+  assert.ok(available! >= CRITICAL_BYTES, 'a Mac with ~1.8 GiB reclaimable memory starts its turn at once');
+  assert.ok(15168 * 16384 < CRITICAL_BYTES, 'the free pages alone were below the threshold');
 });
 
 test('vm_stat output in another format is not trusted', () => {

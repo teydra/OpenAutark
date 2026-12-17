@@ -46,11 +46,11 @@ test('removing devices, roles, managers and a new Company ID: a CEO user\'s devi
   assert.match(mayLead(numbers, anaPc)!, /CEO/);
 });
 
-test('who shows a request: a Company ID every device, a My ID that person\'s and the CEOs\' devices; the relation follows the users', async () => {
+test('who shows a request: a Company ID every device, a My ID only that person\'s devices; the relation follows the users', async () => {
   const { numbers, ana, ben, ceo, anaPc, benPc } = await lists();
   assert.ok(mayShow(numbers, benPc, { kind: 'company' }));
   assert.ok(mayShow(numbers, anaPc, { kind: 'personal', user: ana.n }));
-  assert.ok(mayShow(numbers, ceo, { kind: 'personal', user: ana.n }));
+  assert.equal(mayShow(numbers, ceo, { kind: 'personal', user: ana.n }), false, 'CEO 17.12.2026: a My ID join is confirmed by that person\'s devices only');
   assert.equal(mayShow(numbers, benPc, { kind: 'personal', user: ana.n }), false);
   assert.deepEqual(relationOf(numbers, 1, 1), {}, 'my own device');
   assert.deepEqual(relationOf(numbers, 1, ana.n), { personId: ana.ref }, 'a member\'s device on a CEO\'s');

@@ -16,7 +16,7 @@ import { dropSide, isDragged, navDrag, navMenu, navOrder, onNavKey } from './rai
 import { UpdateButton } from './UpdateButton.tsx';
 import { QuotaRail } from './QuotaRail.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
-import { desktopBubble } from './DesktopBubbleHandle.tsx';
+import { DesktopBubbleHandle, desktopBubble } from './DesktopBubbleHandle.tsx';
 import { SidebarToggle } from './WindowBar.tsx';
 import { useEffect } from 'preact/hooks';
 import { missedBadge, watchCalls } from '../calls/calls-list-store.ts';
@@ -59,10 +59,14 @@ function RailItem(props: { id: RailKey }) {
 
 export function Rail() {
   useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []); // 3.1.91: the Calls badge
+  // CEO 17.12.2026 ("so versetzt … ganz in der Ecke"): the bubble's Autark icon sits in the window's top left corner, the
+  // sidebar toggle in the sidebar's row (Sidebar.tsx), or at the rail's top while the sidebar is closed.
+  const bubble = desktopBubble.value.available;
   return (
     <nav class="rail" aria-label="Main">
-      <div class="rail-header">{(!desktopBubble.value.available || !preferences.value.sidebarOpen) && <SidebarToggle />}</div>
+      <div class="rail-header">{bubble ? <DesktopBubbleHandle /> : <SidebarToggle />}</div>
       <div class="rail-top">
+        {bubble && !preferences.value.sidebarOpen && <SidebarToggle />}
         {navOrder.value.map((id) => <RailItem key={id} id={id} />)}
       </div>
       <div class="rail-bottom">

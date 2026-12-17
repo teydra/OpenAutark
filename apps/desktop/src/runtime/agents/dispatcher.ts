@@ -64,7 +64,7 @@ export class DispatcherImpl implements Dispatcher {
     this.accounts = new AccountGate(deps.services, (agentIds) => { for (const id of agentIds) this.pump(id); this.lanes.fire(); }, deps.timers, () => this.live.emit());
     this.lanes = new SplitLanes({
       services: deps.services, runs: this.runs,
-      gate: () => (this.halted ? 'refused' : !this.started || this.paused ? 'busy' : 'ok'),
+      gate: () => (this.halted ? 'refused' : !this.started || this.paused || commOnlyHere(deps.services().db) ? 'busy' : 'ok'), // P9: no split turn on a communication-only device
       hold: (agentId) => { this.held.add(agentId); },
       accounts: (agentId) => this.accounts.allows(agentId),
     });

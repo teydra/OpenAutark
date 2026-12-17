@@ -105,7 +105,8 @@ export class RemoteService {
       cert: () => deps.company.cert(),
       company: () => deps.companyName(),
       person: (user) => numbers()?.user(user)?.name ?? '',
-      mayAccept: (decider, forUser) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser) : 'This device has no numbers yet.'; },
+      people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
+      mayAccept: (decider, forUser, own) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
       link: async (accepted) => {
         const grant = await this.link(accepted);
         return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : grant;
@@ -193,10 +194,9 @@ export class RemoteService {
   confirm(): Promise<RemoteOutgoing> { return this.joiner.confirm(); }
   cancel(): void { this.joiner.cancel(); }
 
-  /**
-   * A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there.
-   * `personId` (an existing person picked here) becomes that person's user number before anything travels.
-   */
+  /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
+  joinAs(name: string): Promise<RemoteOutgoing> { return this.joiner.joinAs(name); }
+
   /** The requests waiting here; a phone's with this company's older rows of the same phone that Accept could end (main 9b75c069). */
   private incomingHere(): RemoteIncoming[] {
     return this.target.incoming().map((row) => {
@@ -228,17 +228,14 @@ export class RemoteService {
     return this.link({ kind: 'personal', user, info });
   }
 
-  decide(id: string, accept: boolean, naming: Naming & { personId?: string } = {}): void | Promise<void> {
+  /** A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there. */
+  decide(id: string, accept: boolean, naming: Naming = {}): void | Promise<void> {
     if (naming.accountLink) {
       const row = this.target.incoming().find((request) => request.id === id);
       if (!row?.accountPhone || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
     }
-    const { personId, ...rest } = naming;
-    const user = personId !== undefined ? this.deps.numbers()?.userOf(personId)?.n : rest.user;
-    if (personId !== undefined && user === undefined) throw new WorkforceError('not_found', 'That person has no number here yet.');
-    const named: Naming = { ...rest, ...(user !== undefined ? { user } : {}) };
-    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...named });
-    this.target.decide(id, accept, named);
+    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(naming.replace ? { replace: true } : {}) });
+    this.target.decide(id, accept, naming);
   }
 
   /** A new Company ID (a CEO's device; runtime/company): the old key's certificates stop proving anything. */

@@ -1,7 +1,7 @@
 // The retry rule of the device mesh (devices/mesh.ts): one pending timer slot per linked PC with its reason, armed only by
 // `after` – a link closed, a dial failed or was refused, or the PC was just linked (the inviter waits for the joiner's dial).
-// - Both sides retry (backoff againIn, PACE.link): the smaller deviceId at 1, 2, 4, 8, 16, 30 s, the larger one step behind
-//   at 2, 4, 8, 16, 30 s, so the smaller id's dial usually links first and that link ends the other's pending timer; if both
+// - Both sides retry (backoff againIn, PACE.link, each wait ±20 % – jittered): the smaller deviceId at 1, 2, 4, 8, 16, 30 s,
+//   the larger one step behind at 2, 4, 8, 16, 30 s, so the smaller id's dial usually links first and that link ends the other's pending timer; if both
 //   dial at once, the mesh keeps one link (mesh.ts attach). 16.12.2026: before, only the smaller id retried – a PC whose
 //   dials could not reach the other (or that never saw the close) left the link down until a restart.
 // - Link-up race (B-084): a PC linked moments ago may dial the other before that one stored it; its 4003 then means "not
@@ -12,7 +12,7 @@
 // timer after `cancel`/`clear` (after `clear` – the mesh closed – nothing is armed again).
 
 import type { Timers } from '../flow/timers.ts';
-import { againIn, PACE } from '../../shared/flow/again.ts';
+import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 
 /** A refusal this soon after the row was stored is the race, not an unlink. */
 export const EARLY_REFUSAL_MS = 10_000;
@@ -37,9 +37,13 @@ export class MeshRetries {
   private readonly timers: Timers;
   private readonly run: (deviceId: string) => void;
 
-  constructor(timers: Timers, run: (deviceId: string) => void) {
+  private readonly random?: () => number;
+
+  /** `random` spreads each wait ±20 % (jittered); tests fix it. */
+  constructor(timers: Timers, run: (deviceId: string) => void, random?: () => number) {
     this.timers = timers;
     this.run = run;
+    this.random = random;
   }
 
   /** The one way a retry is armed; returns what comes next ("in 2 s", or why none comes). A pending timer stands. */
@@ -55,12 +59,13 @@ export class MeshRetries {
       this.raced.add(pairing);
       ms = RACE_RETRY_MS; next = 0;
     } else {
-      ms = againIn(slot.step + (facts.smaller ? 1 : 2), PACE.link); // the larger id one step behind
+      // the larger id one step behind; ±20 % so both PCs (and every PC after a drop) do not dial on the same beat
+      ms = jittered(againIn(slot.step + (facts.smaller ? 1 : 2), PACE.link), this.random);
     }
     slot.reason = reason;
     slot.handle = this.timers.set(() => { slot.handle = undefined; slot.step = next; this.run(deviceId); }, ms);
     this.slots.set(deviceId, slot);
-    return `in ${ms / 1000} s`;
+    return `in ${Math.round(ms / 100) / 10} s`;
   }
 
   /** A link attached, the PC was unlinked or redialed now: its slot goes, the backoff starts over. */

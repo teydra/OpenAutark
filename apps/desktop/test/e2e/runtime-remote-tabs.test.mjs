@@ -35,7 +35,7 @@ test('a tab opened on A shows on B as A\'s remote tab; closing it on B closes it
   t.after(() => a.stop());
   const b = await startRuntime({ env: B_ENV });
   t.after(() => b.stop());
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
 
   const aId = (await a.client.call('remote.state')).self.deviceId;

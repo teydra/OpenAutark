@@ -45,6 +45,38 @@ $wakeReferences = @('System.dll', 'System.Core.dll', 'System.Numerics.dll') | Fo
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 "/out:$wakeOut" $wakeReferences $wakeSource
 if ($LASTEXITCODE -ne 0) { throw "csc failed for AutarkWakeHelper.exe with exit code $LASTEXITCODE" }
 
+# 17.12.2026 (0.3.66): this csc (C# 5) has no /deterministic: every build wrote its own PE time stamp, module id (MVID) and
+# <PrivateImplementationDetails>{guid} name, so every app update shipped a broker with a new hash and Windows asked for
+# administrator rights again (Stanislaus: "Jedes Mal beim Update ... den Desktop-Broker wieder akzeptieren"). These three
+# are set to fixed values: the same sources give the same bytes, and the broker is only updated when its code changed.
+function Set-Reproducible([string]$file) {
+  $b = [IO.File]::ReadAllBytes($file)
+  $pe = [BitConverter]::ToInt32($b, 0x3c)
+  [Array]::Clear($b, $pe + 8, 4)                                   # COFF TimeDateStamp
+  $opt = $pe + 24; $sections = $opt + [BitConverter]::ToUInt16($b, $pe + 20); $count = [BitConverter]::ToUInt16($b, $pe + 6)
+  $magic = [BitConverter]::ToUInt16($b, $opt); $dirs = $opt + $(if ($magic -eq 0x20b) { 112 } else { 96 })
+  $offset = { param($rva) for ($s = 0; $s -lt $count; $s++) { $h = $sections + 40 * $s; $va = [BitConverter]::ToInt32($b, $h + 12)
+      if ($rva -ge $va -and $rva -lt $va + [BitConverter]::ToInt32($b, $h + 8)) { return $rva - $va + [BitConverter]::ToInt32($b, $h + 20) } }
+    throw 'RVA outside every section' }
+  $cli = & $offset ([BitConverter]::ToInt32($b, $dirs + 14 * 8))
+  $root = & $offset ([BitConverter]::ToInt32($b, $cli + 8))
+  $at = $root + 16 + [BitConverter]::ToInt32($b, $root + 12) + 2
+  $streams = [BitConverter]::ToUInt16($b, $at); $at += 2
+  for ($i = 0; $i -lt $streams; $i++) {
+    $start = $root + [BitConverter]::ToInt32($b, $at); $at += 8; $name = ''
+    while ($b[$at] -ne 0) { $name += [char]$b[$at]; $at++ }
+    $at = ($at + 4) -band -bnot 3
+    if ($name -eq '#GUID') { [Array]::Clear($b, $start, 16) }      # the MVID (Module row 1)
+  }
+  $ascii = [Text.Encoding]::ASCII
+  $mark = $ascii.GetBytes('<PrivateImplementationDetails>{')
+  $at = $ascii.GetString($b).IndexOf($ascii.GetString($mark))
+  if ($at -ge 0) { $zero = $ascii.GetBytes('00000000-0000-0000-0000-000000000000'); [Array]::Copy($zero, 0, $b, $at + $mark.Length, $zero.Length) }
+  [IO.File]::WriteAllBytes($file, $b)
+}
+Set-Reproducible $out
+Set-Reproducible $wakeOut
+
 foreach ($file in @($helper, (Join-Path $here 'Broker.cs'), (Join-Path $here 'Worker.cs'), (Join-Path $here 'SignIn.cs'), (Join-Path $here 'Waker.cs'), (Join-Path $here 'ShellJob.cs'), $out, $wakeSource, $wakeOut)) {
   '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant(), (Split-Path -Leaf $file)
 }

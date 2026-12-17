@@ -4,8 +4,8 @@
 // part even under pressure, one split at a time (split turns cannot themselves wait this way).
 // 08.12.2026 (Stanislaus: "das muss wirklich darum voll kämpfen, dass die Agenten weiterarbeiten können"; 07.12.2026 turns
 // waited 53 agent-hours, up to 90 min each, and the app died at 18:36 with Windows' commit charge used up):
-// - short memory is available RAM below the headroom, Windows' commit still available below commitHeadroom, or the
-//   system's own pressure signal on Linux/macOS (system/memory-reading.ts);
+// - short memory is critical memory only (17.12.2026, no switch): available RAM or Windows' commit still available below
+//   CRITICAL_BYTES, or the system's own critical signal on Linux/macOS (system/memory-reading.ts); merely low memory holds nothing;
 // - before any turn waits, Autark frees its own memory (relieve: idle engine processes, hidden browser tabs –
 //   agents/memory-relief.ts), at most every RELIEF_MS, and checks the queue again the moment that is done;
 // - a waiting turn starts by itself as soon as memory is back (re-check every RECHECK_MS, never a timeout that drops it);
@@ -17,7 +17,6 @@
 // A turn a person waits on goes before the others, whatever holds the queue.
 // Owns: deciding when the next dispatched turn may start (this PC's memory, Autark's own lateness), and asking for relief.
 // Never: selects engines, caps engine memory, stops a running turn or closes another program.
-import { totalmem } from 'node:os';
 import { MemoryReadings, appText, type HeavyApp } from '../system/memory-reading.ts';
 
 const MIB = 1024 ** 2;
@@ -37,19 +36,14 @@ const BUSY_START_MS = 30;
 /** A turn held because Autark is busy starts after this long anyway, one per recheck. */
 export const BUSY_MAX_MS = 4 * 60_000;
 
-export function startHeadroom(totalBytes: number): number {
-  return Math.max(1536 * MIB, Math.ceil(totalBytes * 0.15));
-}
-
 /**
- * Windows: below this much commit still available no further turn starts – 10 % of the commit LIMIT (RAM plus page file, not
- * physical RAM), at least 1 GiB. An allocation Windows refuses kills programs although RAM looks free
- * (system/memory-reading.ts), and running engines and tools still grow after the last start. 08.12.2026: 1 GiB on
- * teydra-server held only at 96 % (peak 96.7 %).
+ * The one threshold: a further turn waits only while less than this is left – of available RAM, and on Windows of the commit
+ * still available – after the starts of the last START_WINDOW_MS. 17.12.2026 (Stanislaus: agents waited far too long, all the
+ * time): the old targets held at 15 % of RAM (4.8 GB on a 32 GB PC) and 10 % of the commit limit – memory that was merely low.
+ * 1 GiB is critical: a cold engine takes 300–420 MiB, running ones still grow, and when Windows' commit runs out it refuses
+ * allocations and programs die (07.12.2026, 98.9 %); a 1 GiB commit floor held teydra-server at a peak of 96.7 % (08.12.2026).
  */
-export function commitHeadroom(limitBytes: number): number {
-  return Math.max(1024 * MIB, Math.ceil(limitBytes * 0.1));
-}
+export const CRITICAL_BYTES = 1024 * MIB;
 
 /** While memory is short Autark frees its own (agents/memory-relief.ts) at most this often. */
 export const RELIEF_MS = 60_000;
@@ -59,14 +53,10 @@ export const LONG_WAIT_MS = 5 * 60_000;
 export interface MemoryDeps {
   free: () => number;
   now: () => number;
-  headroom: number;
-  enabled: () => boolean;
   waitingForSplit: (splitId: string) => boolean;
   schedule: (check: () => void) => () => void;
   /** Windows: commit still available in bytes (cached reading); undefined elsewhere or unknown. */
   commit?: () => number | undefined;
-  /** Windows: the commit limit in bytes, from the same reading as commit(); commitHeadroom(limit) stays free. */
-  commitLimit?: () => number | undefined;
   /** Windows: the share of the commit limit in use, 0..1 (the status line). */
   commitUsed?: () => number | undefined;
   /** Linux/macOS: the system already reclaims hard (PSI, macOS critical level). */
@@ -93,18 +83,14 @@ export interface SystemTurnMemoryOptions {
   lag?: MemoryDeps['lag'];
 }
 
-export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit: MemoryDeps['waitingForSplit'], options: SystemTurnMemoryOptions = {}): MemoryDeps {
-  const total = totalmem();
+export function systemTurnMemory(waitingForSplit: MemoryDeps['waitingForSplit'], options: SystemTurnMemoryOptions = {}): MemoryDeps {
   const { readings = new MemoryReadings({ platform: process.platform, now: () => performance.now() }), ...rest } = options;
   return {
     free: () => readings.available(),
     commit: () => readings.commit(),
-    commitLimit: () => readings.commitLimit(),
     commitUsed: () => readings.commitUsed(),
     pressured: () => readings.pressured(),
     now: () => performance.now(),
-    headroom: startHeadroom(total),
-    enabled,
     waitingForSplit,
     schedule: (check) => {
       const timer = setTimeout(check, RECHECK_MS);
@@ -175,7 +161,7 @@ interface Waiter {
   told: number;
 }
 
-interface Reading { free: number; commit?: number; commitLimit?: number; pressured: boolean }
+interface Reading { free: number; commit?: number; pressured: boolean }
 
 export class TurnMemoryGate {
   private readonly queue = new Set<Waiter>();
@@ -235,21 +221,21 @@ export class TurnMemoryGate {
 
   private read(): Reading {
     let commit: number | undefined;
-    let commitLimit: number | undefined;
     let pressured = false;
-    try { commit = this.deps.commit?.(); commitLimit = this.deps.commitLimit?.(); } catch { commit = undefined; }
+    try { commit = this.deps.commit?.(); } catch { commit = undefined; }
     try { pressured = this.deps.pressured?.() === true; } catch { pressured = false; }
-    this.last = { free: this.deps.free(), ...(commit !== undefined ? { commit, commitLimit } : {}), pressured };
+    this.last = { free: this.deps.free(), ...(commit !== undefined ? { commit } : {}), pressured };
     return this.last;
   }
 
   /**
-   * Why one more start on top of `reserved` does not fit, or undefined when it does: RAM, Windows commit or the system's own
-   * pressure signal. The one place the thresholds are compared – the live line and STATUS.md read its answer (WaitNote.short).
+   * Why one more start on top of `reserved` would make memory critical, or undefined when it fits: RAM or Windows commit below
+   * CRITICAL_BYTES, or the system's own critical signal. The one place the threshold is compared – the live line and STATUS.md
+   * read its answer (WaitNote.short).
    */
   private short(reading: Reading, reserved: number): MemoryShort | undefined {
-    if (reading.commit !== undefined && reading.commit - reserved < commitHeadroom(reading.commitLimit ?? 0)) return 'commit';
-    if (reading.free - reserved < this.deps.headroom) return 'ram';
+    if (reading.commit !== undefined && reading.commit - reserved < CRITICAL_BYTES) return 'commit';
+    if (reading.free - reserved < CRITICAL_BYTES) return 'ram';
     return reading.pressured ? 'pressure' : undefined;
   }
 
@@ -291,10 +277,9 @@ export class TurnMemoryGate {
     this.stopCheck?.();
     this.stopCheck = undefined;
     if (!this.queue.size) { this.longTold = false; return; }
-    const enabled = this.deps.enabled();
     const now = this.deps.now();
-    const reading = enabled ? this.read() : undefined;
-    const cost = reading?.commit !== undefined ? START_COST : RAM_START_COST;
+    const reading = this.read();
+    const cost = reading.commit !== undefined ? START_COST : RAM_START_COST;
     let reserved = 0;
     let starts = 0;
     let splitActive = false;
@@ -302,13 +287,13 @@ export class TurnMemoryGate {
       if (now - active.startedAt < START_WINDOW_MS) { reserved += cost; starts += 1; }
       splitActive ||= active.split;
     }
-    if (reading && this.short(reading, reserved)) this.relieve(now);
+    if (this.short(reading, reserved)) this.relieve(now);
     while (this.queue.size) {
       let next = this.head();
       if (!next) break;
-      let held = Boolean(reading && this.active.size && this.short(reading, reserved));
+      let held = Boolean(this.active.size && this.short(reading, reserved));
       let overdue = false;
-      if (reading && !held && !this.forPerson(next.turn) && this.busy(starts)) {
+      if (!held && !this.forPerson(next.turn) && this.busy(starts)) {
         // Waited long enough: it starts anyway, one per recheck so they do not all arrive at once.
         overdue = now - next.at >= BUSY_MAX_MS && (this.overdueAt === undefined || now - this.overdueAt >= RECHECK_MS);
         held = !overdue;
@@ -332,11 +317,11 @@ export class TurnMemoryGate {
     }
     if (!this.queue.size) { this.longTold = false; this.lastShort = undefined; return; }
     this.stopCheck = this.deps.schedule(() => this.drain());
-    this.lastShort = reading ? this.short(reading, reserved) ?? (this.busy(starts) ? 'busy' : undefined) : undefined;
+    this.lastShort = this.short(reading, reserved) ?? (this.busy(starts) ? 'busy' : undefined);
     const note: WaitNote = {
-      freeMiB: Math.round((reading?.free ?? 0) / MIB), reservedMiB: reserved / MIB, targetMiB: Math.round(this.deps.headroom / MIB),
-      ...(reading?.commit !== undefined ? { commitFreeMiB: Math.round(reading.commit / MIB) } : {}),
-      ...(reading?.pressured ? { pressured: true as const } : {}),
+      freeMiB: Math.round(reading.free / MIB), reservedMiB: reserved / MIB, targetMiB: CRITICAL_BYTES / MIB,
+      ...(reading.commit !== undefined ? { commitFreeMiB: Math.round(reading.commit / MIB) } : {}),
+      ...(reading.pressured ? { pressured: true as const } : {}),
       ...(this.lastShort ? { short: this.lastShort } : {}),
       ...(this.lastShort === 'busy' ? { lagMs: this.lag(), atWork: this.active.size } : {}),
     };

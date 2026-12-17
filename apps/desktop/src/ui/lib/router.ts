@@ -34,7 +34,11 @@ export type Route =
 export type RouteView = Route['view'];
 
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = ['general', 'team', 'models', 'calendar', 'secrets', 'security', 'apps', 'skills', 'devices', 'feedback', 'about'] as const;
+export const SETTINGS_PAGES = [
+  'general', 'security', 'devices', 'about', // this device
+  'profile', 'calendar', 'feedback', // this user
+  'team', 'models', 'skills', 'secrets', 'apps', // this company
+] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
@@ -46,8 +50,8 @@ const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
   knowledge: 'skills', memory: 'skills',
   permissions: 'security', access: 'security', // owner 16.11.2026: Settings › Security holds the PC access
   remote: 'devices', phone: 'devices', android: 'devices',
-  calls: 'models', 'audio-port': 'apps',
-  profile: 'general', appearance: 'general', notifications: 'general', customize: 'general',
+  calls: 'models', 'audio-port': 'general', library: 'skills',
+  appearance: 'general', notifications: 'general', customize: 'general',
   advanced: 'about', updates: 'about', privacy: 'about', backup: 'about',
 };
 

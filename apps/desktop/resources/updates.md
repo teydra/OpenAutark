@@ -5,6 +5,18 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.66
+- Links that hold: a PC joining a company by its ID no longer fails with "UNIQUE constraint failed: feed.kind, feed.id"; link retries spread ±20% so many devices do not knock at once; a sync pull the other side refuses waits 1 min, doubling up to 30 min, instead of asking again every 30 s. 0.3.65 and 0.3.66 PCs still hand wakes to each other.
+- Agents never move to another PC by themselves: the automatic takeover after 60 s offline is gone. An agent whose PC is off waits for it; only "Works on" (agents.update device) moves it. Check: an agent that moved on its own before the update still works on the PC it moved to – if its person wants it back, set Works on.
+- One device switch, "Agents may work on this device" (Settings › Security, under the mode; on by default), replaces the security setting for other PCs (yes/ask/no). Off: no agent runs anything on or reaches into that device, phones paired over ADB included; the person still can. The old otherPcs value is no longer read.
+- Settings in three groups – this device, this user, this company – with the company's logo and name on top; a new Profile page holds picture, name and Count my use. Removed: Pointer speed, the Company rows in General and the Companies group (Export, Import and "Delete from this device" stay in the profile menu).
+- Companies are no longer numbered "Company 2", "Company 3": a company without its own name reads "Unnamed company" and is told apart by its logo and id. Tools that reach another company name it by its folder.
+- Memory wait: turns pause only when free memory is critical (below 1 GiB, or the system says so) and go on within 3 s; the "Wait when memory is low" switch is gone.
+- Calls: one voice choice in Settings and the call sheet, no "Auto" and no per-account plan-voice switch; with a ChatGPT plan login it starts on codex-live. An old "auto" is dropped on the update.
+- Desktop bubble drags every time, its X puts it away (Ctrl+Alt+N brings it back) and it follows the app's light or dark design; the Autark icon sits flush in the window corner.
+- Look: a warm paper light theme apart from System light, engine tiles with each engine's logo, attached pictures as small thumbnails in the composer, Secrets rows that grow with their content.
+- Nothing on a PC has to be repaired after this update.
+
 ## 0.3.65
 - Open by design: the app on your PC answers one plain local API (the runtime.json token, POST /rpc, rpc.methods, /ws events), the same door its own window uses; docs/OPEN_API.md shows it in five minutes. Scripts and other apps read and drive Autark through it, no connector needed.
 - Context of an agent shows in the chat's side panel on PC and phone, as one synced snapshot read as sections; it opens directly from the agent's profile. The latest dispatch and model travel as one owner-only feed value; current runs and tab positions ride feed.changed (the separate live command protocol is gone).

@@ -1,17 +1,12 @@
-// What a company on this PC offers, as rules both places use (16.11.2026 Settings › General › Companies; 20.11.2026 the
-// profile menu's ⋯ beside each company – owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da austreten kann
-// ... wie Account-Einstellung"): whether taking it off this PC is a Leave (others keep it: an employee's company or one
-// with linked PCs) or a Delete, the line under its name, and the ⋯ menu's rows – for the company open here its account
-// pages (Profile, Devices, Models & sign-ins: Settings pages that exist), then Export… and Leave or Delete for any.
-// Owns: these rules. Never: calls the runtime, opens a page or asks the person (settings/CompaniesGroup.tsx and
-// shell/ProfileMenu.tsx do).
+// What a company on this PC offers in the profile menu's ⋯ beside it (20.11.2026 – owner: "ein Drei-Punkte-Menü ... neben
+// der Firma ... wie Account-Einstellung"): the line under its name and the menu's rows – for the company open here its
+// account pages (Company, Devices, Models & sign-ins: Settings pages that exist), then Export… and, for any (CEO
+// 17.12.2026: no Leave or Delete by role), one "Delete from this device": it goes from this device only, others keep it.
+// Owns: these rules. Never: calls the runtime, opens a page or asks the person (shell/ProfileMenu.tsx does).
 
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-
-/** The others keep it – an employee's company or one with linked PCs: Leave, else Delete. */
-export const leaves = (entry: CompanyEntry): boolean => entry.role === 'employee' || (entry.linkedPcs?.length ?? 0) > 0;
 
 /** The line under the name: the folder, "this one" or whether it runs, the role and the linked PCs. */
 export function companyLine(entry: CompanyEntry, showFolder = true): string {
@@ -21,12 +16,12 @@ export function companyLine(entry: CompanyEntry, showFolder = true): string {
 }
 
 /** One row of a company's ⋯ menu; `action` names what the caller does with it. */
-export type CompanyAction = 'profile' | 'devices' | 'models' | 'export' | 'leave' | 'delete';
+export type CompanyAction = 'profile' | 'devices' | 'models' | 'export' | 'delete';
 export interface CompanyRow { action: CompanyAction; label: string; description?: string; disabled?: boolean; danger?: boolean }
 
 /**
  * A company's ⋯ menu: the open one's account pages first (its Settings live in this window), Export… where a folder can be
- * picked (another company exports itself while it runs), then Leave or Delete – off for the only company on this PC.
+ * picked (another company exports itself while it runs), then "Delete from this device" – off for the only company on this PC.
  */
 export function companyMenu(entry: CompanyEntry, options: { only: boolean; canExport: boolean }): CompanyRow[] {
   const rows: CompanyRow[] = entry.current ? [
@@ -35,11 +30,6 @@ export function companyMenu(entry: CompanyEntry, options: { only: boolean; canEx
     { action: 'models', label: 'Models & sign-ins', description: 'The plans and keys the agents use' },
   ] : [];
   if (options.canExport) rows.push({ action: 'export', label: 'Export…', description: 'A copy to open in Autark elsewhere', disabled: !entry.current && entry.running === false });
-  const keeper = entry.role === 'employee' ? 'the firm keeps it' : 'your linked PCs keep it';
-  rows.push(options.only
-    ? { action: leaves(entry) ? 'leave' : 'delete', label: leaves(entry) ? 'Leave' : 'Delete', description: 'The only company on this PC', disabled: true, danger: true }
-    : leaves(entry)
-      ? { action: 'leave', label: 'Leave', description: `This PC leaves, ${keeper}`, danger: true }
-      : { action: 'delete', label: 'Delete', description: 'From this PC, to the recycle bin', danger: true });
+  rows.push({ action: 'delete', label: 'Delete from this device', description: options.only ? 'The only company on this PC' : 'Other devices keep it', disabled: options.only, danger: true });
   return rows;
 }

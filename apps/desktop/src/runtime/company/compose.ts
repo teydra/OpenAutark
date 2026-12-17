@@ -1,7 +1,6 @@
 // The company island put together for the runtime (identity-sync P5, 30.11.2026; called once by devices/connect.ts): the
 // door with this device's identity, the numbers island and the mesh; the mesh's company hooks (my rows in my hellos, trust
-// by a signed row – company/trust.ts); what a removal does here (a PC's links end, a phone's tokens and row go); and
-// which agents are at home on a device (communication only is refused while there are any).
+// by a signed row – company/trust.ts); and what a removal does here (a PC's links end, a phone's tokens and row go).
 // Owns: this wiring. Never: business logic.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -9,7 +8,6 @@ import '../contracts/numbers.ts'; // RuntimeServices.numbers
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { atHomeOn } from '../devices/agent-homes.ts';
 import { Company } from './index.ts';
 import { admitByRow } from './trust.ts';
 
@@ -40,7 +38,6 @@ export function createCompany(input: CompanyInput): Company {
       if (!record) return;
       if (record.kind === 'pc') mesh.revoke(record.id); else input.removePhone(record.id);
     },
-    homesOn: (ref) => atHomeOn(s, ref), // P9: the agents it runs (one without a device runs here) and those at home there
   });
   mesh.setCompany({
     rows: () => company.state.rows(),

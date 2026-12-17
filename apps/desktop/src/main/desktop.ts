@@ -25,7 +25,7 @@ import {
   powerSaveBlocker, protocol, safeStorage, screen, session, shell, utilityProcess,
 } from 'electron';
 import type { MessagePortMain } from 'electron';
-import { IPC } from '../shared/api/desktop.ts';
+import { IPC, type BubbleHandleState } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
@@ -109,14 +109,14 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
   let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
-  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile, company)}` : productName);
+  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile)}` : productName);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
     onReadyChange: () => updates?.reevaluate(),
     onLoaded: () => {
       renderer.send(IPC.runtimeStatus, link.status);
       if (updates) renderer.send(IPC.updateState, updates.state());
-      retitle(); startFloat(); // the page's <title> replaced the window's; 18.11.: the float bar after the main page (it is the first window)
+      retitle(); startFloat(); renderer.send(IPC.bubbleState, bubbleState()); // the page's <title> replaced the window's; 18.11.: the float bar after the main page (it is the first window); CEO 17.12.2026: a company waiting for the lock shows the icon too (the page asked before the lock was there)
     },
   });
 
@@ -394,7 +394,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     clipboardWrite: text => clipboard.writeText(text),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
-    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState: () => ({ available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
+    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState, // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
   }));
 
@@ -434,7 +434,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   }
   // CEO 15.12.2026: the icon shows in every company; a click or pull on it here, while another company has the bubble, brings it here
   let bubbleWanted = false;
-  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; }
+  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; } function bubbleState(): BubbleHandleState { return { available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }; } // the rail icon; Settings' Wayland line
   function closeFloat(): void { floatBar?.close(); floatBar = null; tray.setBubble(false); renderer.send(IPC.bubbleState, { available: true, out: false }); }
   function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); if (bubbleWanted) { bubbleWanted = false; floatBar.bar.setHidden(false); } } if (options.background) startFloat();
   // ---------------------------------------------------------------- go

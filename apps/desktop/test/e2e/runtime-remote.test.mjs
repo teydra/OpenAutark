@@ -62,7 +62,7 @@ test('two runtimes connect with a My ID; the target\'s person accepts with the s
   const b = await startRuntime({ env: B_ENV });
   t.after(() => b.stop());
   for (const runtime of [a, b]) await runtime.client.call('events.subscribe', { topics: ['system', 'tasks'] });
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
 
   const aState = await a.client.call('remote.state');

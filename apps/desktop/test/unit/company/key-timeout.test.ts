@@ -197,7 +197,7 @@ test('5.1.7 pairing: a search for the Company ID loads the stored key again on a
   await world.ask(b, before, 'Bea');
   const row = a.remote.state().incoming[0];
   assert.ok(row, 'the request shows on the device that had to load its key again');
-  a.remote.decide(row.id, true, { name: 'Beta laptop' });
+  a.remote.decide(row.id, true);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   assert.equal(b.company.ids().companyId, before, 'the new device holds the stored company key');

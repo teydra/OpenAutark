@@ -11,17 +11,17 @@
 // is dead counts as offline then, instead of holding the answer until the keepalive cuts it.
 // Chat sweep 16.11.2026 (owner 06.11.: put the work on the idle notebook): each online PC of mine says its load – free
 // memory and turns at work, this PC's own and the one its ping answered (load.ts) – so an idle one shows.
-// Umzug 21.11.2026 (PCSEC): each PC keeps its own security; per PC its mode (`security`) and `otherPcs` (what calls from
-// agents on its other PCs get there) – this PC's from its settings, an online PC's from its ping (none from older PCs).
+// Umzug 21.11.2026 (PCSEC): each PC keeps its own security; per PC its mode (`security`) – this PC's from its settings,
+// an online PC's from its ping (none from older PCs).
 // Fest round 22.11.2026 (G): each PC and phone with how good its connection is now (`link`: round trip, `slow`, a PC's
 // clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink). identity-sync P2 (30.11.2026): a PC
 // below the version floor is not pinged and says so with its version (`outdated`, devices/floor.ts) – it links only for its update.
 // identity-sync P4 (30.11.2026): each device by its number (`n`, the one the legend and the tools' `device` take), never by its
 // link id; an app phone by its number too, an ADB phone by its serial; each linked device with its user's number.
-// identity-sync P9 (30.11.2026): a device set to communication only says so (`commOnly` – no tools, no agents there), and
+// identity-sync P9 (30.11.2026): a device whose switch "Agents may work on this device" is off says so (`agentsOff`), and
 // each PC names its agents as the legend does ("2 Lukas"): `agents` run there now (it holds their lease – the device an
-// agent's row names, agent-homes.ts), `homeFor` are at home there (one of those PCs goes on with an agent while the one it
-// runs on is off); `oneHome` names the agents at home on one PC only while the company has more than one.
+// agent's row names, agent-homes.ts), `homeFor` are at home there (their files and sign-ins are kept there; an agent moves
+// only when moved).
 // Owns: devices.list. Never: stores anything.
 
 import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
@@ -35,7 +35,6 @@ import { linkedPhones } from '../phone/linked.ts';
 import { linkQuality, pingLink } from './link-quality.ts';
 import { outdatedText } from './floor.ts';
 import { agentPlaces, type AgentPlace } from './agent-homes.ts';
-import { isCeoPc } from './sync/home.ts';
 import { wakeSafeCaps } from './wake.ts';
 
 /** A connection as the list says it: round trip, slow, a PC's clock offset (its clock minus mine) – the time of the sample left out. */
@@ -58,7 +57,7 @@ function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting
   return { meetingServer: 'connecting', ...(state.error ? { meetingServerError: state.error } : {}) };
 }
 
-const DESCRIPTION = "Lists this PC and the linked PCs: state, capabilities, load (free memory, agent turns at work), security (each PC's own mode, otherPcs), link (round trip, slow, clock offset), agents running there, homeFor (at home there), commOnly (no tools or agents); the linked phones. Tools with device: <number> run on any of the PCs; without it on my home device, else this PC.";
+const DESCRIPTION = "Lists this PC and the linked PCs: state, capabilities, load (free memory, agent turns at work), security (each PC's own mode), link (round trip, slow, clock offset), agents running there, homeFor (at home there), agentsOff (the person switched agents off there: nothing runs there for me); the linked phones. Tools with device: <number> run on any of the PCs; without it on my home device, else this PC.";
 /** Said only where devices.connect is registered. */
 const LINK_HINT = " The company's ID, my own ID and the meeting server come with it; a new PC types one of the two IDs to link (devices.connect).";
 
@@ -87,19 +86,16 @@ export function devicesList(link?: DeviceLink): ToolDef {
         const device = ctx.services.numbers?.deviceByRef(ref);
         return device ? { n: device.n, user: device.user } : {};
       };
-      const flagged = new Set(service.list().filter((device) => device.commOnly).map((device) => device.id)); // P9: communication only
+      const flagged = new Set(service.list().filter((device) => device.commOnly).map((device) => device.id)); // P9: agents off there
       const places = agentPlaces(ctx.services); // P9: where each agent runs (its lease) and is at home
       const named = (pick: (place: AgentPlace) => boolean) => places.filter(pick).map((place) => place.label);
       const phones = linkedPhones(ctx.services).map((phone) => ({
         ...(phone.via === 'app' ? phoneNumbers(phone.id) : { serial: phone.id }), name: phone.name, via: phone.via === 'app' ? 'Autark app' : 'ADB',
-        ...(flagged.has(phone.id) ? { commOnly: true } : {}),
+        ...(flagged.has(phone.id) ? { agentsOff: true } : {}),
         ...(phone.pc ? { pc: phone.pc } : { pc: self.name }),
         ...(phone.use ? { phoneUse: phone.use === 'away' ? 'not connected right now' : phone.use } : {}),
         ...linkOf(linkQuality(phone.id)),
       }));
-      const ceoPc = (id: string) => { try { return isCeoPc(ctx.services.db, id); } catch { return false; } };
-      const homesFree = pcs.filter((device) => !device.commOnly && (device.self || device.id === self.id || ceoPc(device.id))).length; // the PCs an agent can be at home on
-      const oneHome = homesFree > 1 ? named((place) => place.homes.length === 1) : [];
       return json({
         youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
         ...(link ? { ...link.remote.ids(), ...meetingOf(link) } : {}),
@@ -107,13 +103,13 @@ export function devicesList(link?: DeviceLink): ToolDef {
         devices: pcs.map((device) => {
           const thisPc = device.self || device.id === self.id;
           const online = thisPc || answered.has(device.id);
-          const { security, otherPcs, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
+          const { security, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
           const agents = named((place) => place.runsOn === device.id);
           const homeFor = named((place) => place.homes.includes(device.id));
           return {
-            n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), ...(device.commOnly ? { commOnly: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps),
+            n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), ...(device.commOnly ? { agentsOff: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps),
             ...(agents.length ? { agents } : {}), ...(homeFor.length ? { homeFor } : {}),
-            ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
+            ...('runs' in load ? { load } : {}), ...(security ? { security } : {}),
             ...(device.user !== undefined ? { user: device.user } : {}),
             ...(device.outdated ? { outdated: outdatedText(device.name, device.outdated.version) } : {}), // identity-sync P2 (floor.ts)
             ...(thisPc || !online ? {} : linkOf(linkQuality(device.id))),
@@ -121,7 +117,6 @@ export function devicesList(link?: DeviceLink): ToolDef {
           };
         }),
         ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: without serial on the Autark app phone, another one with its serial; a phone on a PC other than ${self.name} with device: that PC.` } : {}),
-        ...(oneHome.length ? { oneHome: `${oneHome.join(', ')} ${oneHome.length === 1 ? 'is' : 'are'} at home on one PC only: while it is off, ${oneHome.length === 1 ? 'it waits' : 'they wait'} – agents.update homes [] puts one at home on all of the person's PCs (or I ask the person).` } : {}),
       });
     },
   });

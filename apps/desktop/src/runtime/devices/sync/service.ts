@@ -1,7 +1,7 @@
 // The sync between linked devices, put together once by the runtime's composition root (main.ts): each device keeps one
 // change list and the others pull it (feed.ts, pull.ts) – `feed.pull` and `feed.changed` on the mesh, `feed.pull` by RPC for
 // a phone or browser (rpc/handlers/receipts.ts). Beside it: the numbers lists (sync.lists), the wakes for agents that run
-// elsewhere (sync.wakes), the pieces of files ('sync.file'), another PC's paths, live runs, the side pane's positions.
+// elsewhere (on feed.changed), the pieces of files ('sync.file'), another PC's paths, live runs, the side pane's positions.
 // Owns: this wiring. Never: decides who may have what (access.ts) or logs content.
 
 import type { RuntimeServices } from '../../contracts.ts';

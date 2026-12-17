@@ -11,7 +11,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
-import { againIn, PACE } from '../../../shared/flow/again.ts';
+import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
@@ -28,6 +28,16 @@ import { needsSwitch } from './switch.ts';
 import { TABLE } from './tables.ts';
 
 export const PULL_METHOD = 'feed.pull';
+
+/**
+ * The wait before a broken pull goes again: a dropped link the link pace (1 s doubling to 30 s), spread ±20 %; a refusal
+ * of the other device (a 'forbidden' answer – live 17.12.2026: "That device placed this one in the company, but it may
+ * not place this device." 921 times, every 30 s) the work pace, 1 min doubling to 30 min – it does not change by asking.
+ */
+export function pullAgainIn(tries: number, error?: unknown, random?: () => number): number {
+  const refused = error instanceof WorkforceError && error.code === 'forbidden';
+  return jittered(againIn(tries, refused ? PACE.work : PACE.link), random);
+}
 export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
 /** Lines of one answer at most, and its size (the channel takes frames up to 8 MiB). */
 export const PAGE = 500;
@@ -354,7 +364,7 @@ export class DeviceSync {
         return true;
       } catch (error) {
         this.s.log.info('sync not complete', { peer: id, error: errorText(error) });
-        this.later(id);
+        this.later(id, error);
         return false;
       } finally {
         this.pulls.delete(id);
@@ -389,7 +399,7 @@ export class DeviceSync {
   }
 
   /** A broken or refused run goes again after a growing pause while the device is online. */
-  private later(id: string): void {
+  private later(id: string, error?: unknown): void {
     if (this.timers.has(id) || !this.s.devices.online(id)) return;
     const tries = (this.tries.get(id) ?? 0) + 1;
     this.tries.set(id, tries);
@@ -397,7 +407,7 @@ export class DeviceSync {
       this.timers.delete(id);
       if (!this.s.devices.online(id)) return;
       if (this.notices.linked.has(id)) void this.pull(id); else this.online(id);
-    }, againIn(tries, PACE.link));
+    }, pullAgainIn(tries, error));
     (timer as { unref?: () => void }).unref?.();
     this.timers.set(id, timer);
   }

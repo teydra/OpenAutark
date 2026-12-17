@@ -162,7 +162,7 @@ test('a file search and a web search say what they look for', () => {
 });
 
 test('every switch has a sentence, never "undefined"', () => {
-  for (const capability of ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', 'otherPcs', 'feedback'] as const) {
+  for (const capability of ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', 'feedback'] as const) {
     const text = plainSentence({ capability });
     assert.ok(text.startsWith('I want to ') && text.endsWith('.') && !text.includes('undefined'), text);
   }

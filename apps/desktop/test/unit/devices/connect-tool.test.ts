@@ -96,7 +96,7 @@ test('devices.list: the company ID, my own ID and the meeting server in one word
   assert.equal((await read({ status: 'connecting', peersOnline: 0, relayed: [] })).meetingServer, 'connecting');
   const { tools } = rig();
   assert.match(tools.get('devices.list')!.description, /The company's ID, my own ID and the meeting server come with it; a new PC types one of the two IDs to link \(devices\.connect\)\./);
-  assert.ok(tools.get('devices.list')!.description.length < 500);
+  assert.ok(tools.get('devices.list')!.description.length < 600); // with agentsOff (5addbbbdd) and the link hint
   const plain = new Map(deviceTools(stubs).map((tool) => [tool.name, tool]));
   const { ctx } = rig();
   assert.equal('companyId' in ((await plain.get('devices.list')!.run({}, ctx)).structured as object), false, 'without the pairing flow: nothing claimed');

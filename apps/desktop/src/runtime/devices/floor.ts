@@ -2,7 +2,7 @@
 // through sync, files, tools and the interface ("no extra logic for people on an old version – then they simply update").
 // Hello and welcome carry the link protocol (handshake.ts LINK_PROTOCOL; none sent = 1). A linked PC below LINK_FLOOR
 // still completes the handshake – it cannot do otherwise – but its link is an update-only link (mesh.ts): it does not
-// count as online (no sync, no tools, no takeover through it), only the methods registered with `floor` pass in either
+// count as online (no sync, no tools), only the methods registered with `floor` pass in either
 // direction – ping, device.caps (so its own updater sees this PC's newer version and checks at once), device.addresses,
 // device.bye and system.update (an update can still be asked for from here) – and every other call either way is
 // refused with the text below. Settings › Devices, devices.list and STATUS.md name the PC and its version

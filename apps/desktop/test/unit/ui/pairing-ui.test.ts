@@ -88,19 +88,17 @@ test('the codes: Company ID and My ID, each with its QR on show and Copy; no but
   assert.match(code('styles/remote.css'), /\.remote-qr\b[^{]*\{[^}]*(width|height)/, 'the QR box reserves its size before the image loads');
 });
 
-// CEO 16.12.2026 (task 2.1.28): a new member picks an account or makes a new person with one click – no typed name
-// on either side, and no person form in the Accept step (title, role and manager are set later in Team).
-test('a device asking here: its code big, Decline at once, Accept by clicking an account or "New person" – no field anywhere', () => {
+// CEO 17.12.2026: the accepting side only accepts or declines; the joining device picks whom it joins as – one of the
+// company's people or a new person (connect-rows.tsx JoinAs, remote.joinAs). Title, role and manager are set later in Team.
+test('a device asking here: its code big, Decline at once, Accept without picking anyone – the joining side picks', () => {
   const incoming = code('settings/connect-incoming.tsx');
   assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: false \}\)/);
-  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, name, \.\.\.who, \.\.\.\(ends \? \{ replace: true \} : \{\}\) \}\)/);
-  assert.doesNotMatch(incoming, /<input (?!type="checkbox")|PersonFields|newPersonOf|Segmented|Select/, 'no name, no person form, no picker – only buttons and the replace checkbox');
-  assert.match(incoming, /const company = request\.kind === 'company';/);
-  assert.match(incoming, /const name = request\.name\.trim\(\);/, 'the device keeps the name it gave');
-  assert.match(incoming, /const fresh = \{ name: \(request\.proposedName \?\? ''\)\.trim\(\) \|\| name, managerId: 'human' \};/, 'a new person is named by the joining device, else by its device name');
-  assert.match(incoming, /onClick=\{\(\) => void accept\(\{ personId: entry\.id \}\)\}/, 'one click per account');
-  assert.match(incoming, /onClick=\{\(\) => void accept\(\{ newPerson: fresh \}\)\}/);
-  assert.match(incoming, /person\.status !== 'revoked' && !person\.fromEmployer/);
+  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, \.\.\.who, \.\.\.\(ends \? \{ replace: true \} : \{\}\) \}\)/);
+  assert.doesNotMatch(incoming, /<input (?!type="checkbox")|PersonFields|newPersonOf|Segmented|Select|personId|newPerson/, 'no name, no person pick – only Accept and the replace checkbox');
+  assert.match(incoming, /const as = \(request\.proposedName \?\? ''\)\.trim\(\) \|\| request\.name\.trim\(\);/, 'the person the joining device named, else its device name');
+  const rows = code('settings/connect-rows.tsx');
+  assert.match(rows, /rpc\.call\('remote\.joinAs', \{ name: name\.trim\(\) \}\)/, 'the joining device picks a person or names a new one');
+  assert.match(rows, /props\.out\.people \?\? \[\]\)\.map/, 'the company\'s people as buttons');
   // main 9b75c069: a phone that joins again offers to end its older rows – ticked by default, only when there are some
   assert.match(incoming, /const \[replace, setReplace\] = useState\(true\);/);
   assert.match(incoming, /\{shown\.length > 0 && \(/);
@@ -113,7 +111,7 @@ test('no person form anywhere: a person is named by their own device, title, rol
   assert.match(code('team/PersonView.tsx'), /label="Reports to"/, 'the org picker and the role stay on the person page');
 });
 
-test('the device list: Remove only on a CEO\'s device, Communication only per device with the runtime\'s refusal in the row', () => {
+test('the device list: Remove only on a CEO\'s device, Agents off per device with the runtime\'s refusal in the row', () => {
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   assert.match(group, /const removable = !device\.self && props\.ceo && can\('devices\.revoke'\);/);

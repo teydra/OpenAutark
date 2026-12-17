@@ -34,7 +34,7 @@ async function waiting() {
 test('takeover: another PC of the person went on with the agent and it is online – the line goes at once', async () => {
   const { h, live, lena, lines } = await waiting();
   live.add('dev_linux');
-  lena.deviceId = 'dev_linux'; // the lease moved (sync/home.ts goesOn), the row says so
+  lena.deviceId = 'dev_linux'; // the lease moved (a move), the row says so
   h.bus.emit('agent.upserted', lena);
   assert.deepEqual(lines(), []);
   await h.dispatcher.stop();

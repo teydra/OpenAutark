@@ -243,10 +243,6 @@ export class WakeQueueImpl implements WakeQueue {
     return source && verify(source) ? source : undefined;
   }
 
-  discardRunInitiators(agentId: string): void {
-    this.withEvidence(() => this.db.run('DELETE FROM temp.wake_initiator WHERE id IN (SELECT id FROM wakes WHERE agent_id = ?)', [agentId]));
-  }
-
   private initiator(id: string): WakeInitiatorEvidence | undefined {
     return this.withEvidence(() => {
       const source = this.db.get<ClaimedWakeInitiator>(`SELECT ${EVIDENCE} FROM temp.wake_initiator WHERE id = ?`, [id]);

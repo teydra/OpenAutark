@@ -1,7 +1,7 @@
 // Sicher-Runde 19.11.2026 (D2): devices.bye (src/runtime/rpc/handlers/devices.ts) answers main's own link only – it says
 // goodbye through the mesh, writes <data>/wake.json fresh when an own PC is linked and a meeting server is set (the helper
-// may start after the person's quit) and removes it otherwise; devices.wake goes to the mesh's wake. 08.12.2026: before the
-// goodbye of a quit, the agents that run here move to another home that is online (agents/move.ts handOverAtQuit).
+// may start after the person's quit) and removes it otherwise; devices.wake goes to the mesh's wake. 17.12.2026 (owner): a quit
+// moves nobody – the agents that run here stay on this PC and wait for it.
 // Owns: these assertions only. Never: network or a real helper.
 
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
-import { agent, FakeTimers } from '../chat/harness.ts';
+import { agent } from '../chat/harness.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
 test("devices.bye: main's link only; goodbye, then the helper's file – written with an own PC linked, removed without", async (t) => {
@@ -53,7 +53,7 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.deepEqual(woken, ['dev_tower0000001']);
 });
 
-test('devices.bye on a quit moves the agents that run here to another home that is online, and waits for that before the goodbye – not for an update, not with none online', async (t) => {
+test('devices.bye moves nobody: a quit, an update and a session end leave the agents on this PC, another PC online or not', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const s = f.services;
@@ -67,7 +67,7 @@ test('devices.bye on a quit moves the agents that run here to another home that 
   const left: string[] = [];
   s.dispatcher.leave = async (agentId: string) => { await new Promise((resolve) => setTimeout(resolve, 20)); left.push(agentId); return true; };
   new AgentRepo(s.db).save(agent('ag_mara', 'Mara'));
-  t.after(startMoves(s, { timers: new FakeTimers() }));
+  t.after(startMoves(s));
   const atBye: Array<[string | undefined, number]> = [];
   (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, bye: async () => { atBye.push([s.org.get('ag_mara')?.deviceId, left.length]); } };
   const main = new TestClient(f.server, { kind: 'owner', main: true });
@@ -75,8 +75,7 @@ test('devices.bye on a quit moves the agents that run here to another home that 
   await main.call('devices.bye', { reason: 'quit' });
   online.add('dev_b');
   await main.call('devices.bye', { reason: 'update' });
-  assert.equal(s.org.get('ag_mara')?.deviceId, undefined, 'no other home online, then an update: she stays');
   await main.call('devices.bye', { reason: 'session-end' });
-  assert.equal(s.org.get('ag_mara')?.deviceId, 'dev_b');
-  assert.deepEqual(atBye, [[undefined, 0], [undefined, 0], ['dev_b', 1]], 'moved and gone from here when the goodbye goes');
+  assert.equal(s.org.get('ag_mara')?.deviceId, undefined, 'she stays here, also with dev_b online');
+  assert.deepEqual(atBye, [[undefined, 0], [undefined, 0], [undefined, 0]], 'nothing left this PC');
 });

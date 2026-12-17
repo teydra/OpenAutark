@@ -278,7 +278,7 @@ is everything that is sent:
 - **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. An
   Android emulator never counts – it is a test device. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
-- **One switch, "Count my use anonymously":** on by default, in Settings › General on a PC and in the Android app. It is
+- **One switch, "Count my use anonymously":** on by default, in Settings › Profile on a PC and in the Android app. It is
   one value for all your devices (`usage.count` in `settings.json`, which your PCs share, and the phone follows it): off on
   one device is off on all of them, and an 'off' you chose on the phone earlier is carried over to your PCs once. Off sends
   nothing and the small file above is dropped. Versions 0.3.29 to 0.3.48 had no switch on a PC. The environment variable

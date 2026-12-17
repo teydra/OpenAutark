@@ -40,7 +40,7 @@ const STUBS: Record<string, string> = {
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',
   'lib/dialog.tsx': empty('choose'),
-  'lib/icons.tsx': empty('Icon'),
+  'lib/icons.tsx': empty('Icon', 'EngineIcon'),
   'lib/toasts.ts': empty('pushToast'),
   'lib/platform.ts': empty('openExternal'),
   'lib/limits.ts': empty('quotaLabel'),

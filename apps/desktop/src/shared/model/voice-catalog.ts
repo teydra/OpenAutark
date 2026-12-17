@@ -40,23 +40,22 @@ export function catalogVoice(name: string | undefined): CatalogVoice | undefined
   return known ? VOICE_CATALOG.find((entry) => entry.id.toLowerCase() === known) : undefined;
 }
 
-/** The catalog provider an account's calls speak with, if any: a ChatGPT login whose owner allowed live voice, an OpenAI key or compatible server, a Gemini key. */
-export function voiceProviderOf(account: { provider: string; enabled?: boolean; planVoice?: true }): VoiceProvider | undefined {
+/** The catalog provider an account's calls speak with, if any: a ChatGPT login, an OpenAI key or compatible server, a Gemini key. */
+export function voiceProviderOf(account: { provider: string; enabled?: boolean }): VoiceProvider | undefined {
   if (account.enabled === false) return undefined;
-  if (account.provider === 'openai' || account.provider === 'compatible') return 'openai';
-  if (account.provider === 'codex') return account.planVoice ? 'openai' : undefined;
+  if (account.provider === 'openai' || account.provider === 'compatible' || account.provider === 'codex') return 'openai';
   return account.provider === 'google' ? 'google' : undefined;
 }
 
 /** The providers of the company's call routes now, in the catalog's order; with none connected yet, OpenAI's (the plan voice and the key most companies start with). */
-export function companyVoiceProviders(accounts: ReadonlyArray<{ provider: string; enabled?: boolean; planVoice?: true }>): VoiceProvider[] {
+export function companyVoiceProviders(accounts: ReadonlyArray<{ provider: string; enabled?: boolean }>): VoiceProvider[] {
   const found = new Set(accounts.map(voiceProviderOf));
   const providers = (['openai', 'google'] as const).filter((provider) => found.has(provider));
   return providers.length ? providers : ['openai'];
 }
 
 /** The voices offered to the company: those of its providers' routes. */
-export function offeredVoices(accounts: ReadonlyArray<{ provider: string; enabled?: boolean; planVoice?: true }>): CatalogVoice[] {
+export function offeredVoices(accounts: ReadonlyArray<{ provider: string; enabled?: boolean }>): CatalogVoice[] {
   const providers = companyVoiceProviders(accounts);
   return VOICE_CATALOG.filter((entry) => providers.includes(entry.provider));
 }

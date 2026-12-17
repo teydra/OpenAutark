@@ -31,7 +31,7 @@ test('two linked runtimes share agents, tasks and chats; an agent runs on its ho
   t.after(() => a.stop());
   const b = await startRuntime({ env: B_ENV });
   t.after(() => b.stop());
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
 
   const aId = (await a.client.call('remote.state')).self.deviceId;
@@ -71,14 +71,15 @@ test('an employee\'s PC gets her chat in her ids and her reply goes back to the 
   t.after(() => a.stop());
   const e = await startRuntime({ env: B_ENV });
   t.after(() => e.stop());
-  const peer = await until(() => a.client.call('system.info').then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
+  const peer = await until(() => a.client.call('remote.state').then(() => a.client.call('system.info')).then((info) => info.peer), (state) => state?.status === 'open', 'A to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
 
   const lena = await a.client.call('people.save', { name: 'Lena' });
   const eId = (await e.client.call('remote.state')).self.deviceId;
-  await e.client.call('remote.connect', { code: (await a.client.call('remote.state')).self.companyId }); // Eine-ID: the company ID makes her PC a new member
+  // the company ID, joining as Lena: her PC is the person Lena's (CEO 17.12.2026: the joining side picks)
+  await e.client.call('remote.connect', { code: (await a.client.call('remote.state')).self.companyId, name: 'Lena' });
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  await a.client.call('remote.decide', { id: incoming[0].id, accept: true, personId: lena.id });
+  await a.client.call('remote.decide', { id: incoming[0].id, accept: true });
   await until(() => a.client.call('devices.list').then((list) => list.find((device) => device.id === eId)?.status), (status) => status === 'online', 'A to list her PC online');
 
   const chat = await a.client.call('chats.create', { title: 'With Lena', agentIds: [], people: [lena.id] });

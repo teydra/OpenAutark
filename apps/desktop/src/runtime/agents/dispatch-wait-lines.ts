@@ -4,7 +4,7 @@
 // The open lines are kept in kv ('away-lines', one per agent and chat, the message's id), so a restart still finds them.
 // One rule ends them: settleAway re-checks every stored line against what is true now – the agent is still there, still on
 // the PC the line names, and that PC is still out of reach – and takes or rewrites the rest. The dispatcher calls it at its
-// start and on every agent and device change, so no case (takeover by a third PC, archived agent, removed PC, a move to
+// start and on every agent and device change, so no case (a move by a third PC, archived agent, removed PC, a move to
 // another offline PC, a link up before the start) needs code of its own.
 // Owns: which chats get the home-PC waiting line, and taking it away again. Never: claims, moves or drops a wake, or dials a PC.
 

@@ -81,3 +81,8 @@ Autark is open source: <https://github.com/teydra/OpenAutark>. The RPC methods l
 `apps/desktop/src/runtime/rpc/handlers/` (one file per area), their params in
 `apps/desktop/src/shared/api/methods-*.ts`, the door in `apps/desktop/src/runtime/http/rpc.ts`
 and `http/ws.ts`. `docs/MAP.md` maps the rest.
+
+## Chat bridges
+
+There is no built-in Telegram or other chat bridge. Build one on this API: read events from /ws and send messages with POST /rpc using the runtime.json token.
+

@@ -17,6 +17,7 @@ import { idTime } from '../../../src/runtime/numbers/ensure.ts';
 import { legendText } from '../../../src/runtime/numbers/legend.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 import { isStamp } from '../../../src/shared/stamp.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { SEED, T, clock, company, first, second } from './rig.ts';
 
@@ -160,6 +161,19 @@ test('take: two devices that numbered apart reach the same lists; the loser re-s
   assert.equal(atNotebook.next(), '1.7.3', 'the counter goes on');
 });
 
+test('a move with the change list watching (a PC joining by an ID): its lines follow the ids, no clash with the lines the triggers note', () => {
+  const notebook = company({ ...SEED, self: second });
+  new Feed(notebook, clock.now).watch(); // as at runtime: TEMP triggers note every row change while restamp moves ids
+  const atNotebook = createNumbers({ db: notebook, clock });
+  const chat = atNotebook.next();
+  notebook.run(`INSERT INTO conversations (id, title, created_by, settings, created_at, updated_at) VALUES (?, 'Plan', 'human', '{}', ?, ?)`, [chat, T, T]);
+  notebook.run(`INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, created_at) VALUES (?, ?, 1, 'human', 'human', 'hi', ?)`, [atNotebook.next(), chat, T]);
+  const moved = atNotebook.take({ users: [], devices: [{ n: 3, user: 1, kind: 'pc', name: 'Older', key: 'key_older', commOnly: false, addedAt: 0, ref: 'dev_older' }] });
+  assert.deepEqual(moved.devices, [[3, 6]]);
+  const lines = notebook.all<{ kind: string; id: string }>(`SELECT kind, id FROM feed WHERE kind IN ('conversations', 'messages') ORDER BY kind`).map((line) => `${line.kind} ${line.id}`);
+  assert.deepEqual(lines, ['conversations 1.6.1', 'messages 1.6.2'], 'one line per row, under its new id');
+});
+
 test('put (P6: one entry that won by the version order): the local holder of its number moves to the next free one and is announced; a PC move re-stamps', () => {
   const db = company(SEED);
   const heard: string[] = [];
@@ -185,7 +199,7 @@ test('the legend names active users and present devices, this device marked, cap
   db.run(`UPDATE devices SET comm_only = 1 WHERE id = 'dev_phone2'`);
   assert.equal(numbers.legend(), [
     'Users: 1 Noah (CEO) · 2 Manager (AI, Role) · 3 Ida (AI, Role) · 5 Anna (Sales)',
-    'Devices: 1 Tower (this device) · 2 Anna PC (of Anna) · 3 Notebook · 4 Galaxy (phone) · 5 Pixel (phone, communication only)',
+    'Devices: 1 Tower (this device) · 2 Anna PC (of Anna) · 3 Notebook · 4 Galaxy (phone) · 5 Pixel (phone, agents off)',
   ].join('\n'));
   const many: UserEntry[] = Array.from({ length: LEGEND_USERS + 3 }, (_, i) => ({ n: i + 1, ref: `r${i}`, kind: 'ai', name: `A${i}`, role: 'member', status: 'active' }));
   assert.match(legendText(many, []), / · \+3 more \(people\.list, agents\.list\)$/);

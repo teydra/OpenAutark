@@ -131,7 +131,7 @@ export function validateSettings(s: Settings): void {
   intIn(ui.workspaceWidth, 'preferences.workspaceWidth');
   if (ui.relistCodexOnQuickRestart !== undefined) boolean(ui.relistCodexOnQuickRestart, 'preferences.relistCodexOnQuickRestart');
   if (ui.wakeForWork !== undefined) boolean(ui.wakeForWork, 'preferences.wakeForWork');
-  for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'keepPcAwake', 'memoryAwareTurns'] as const) boolean(ui[key], `preferences.${key}`);
+  for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'keepPcAwake'] as const) boolean(ui[key], `preferences.${key}`);
   if (ui.navOrder !== undefined && (!Array.isArray(ui.navOrder) || ui.navOrder.length > NAV_ORDER_MAX || ui.navOrder.some((key) => typeof key !== 'string' || !NAV_KEY.test(key)))) {
     bad('preferences.navOrder', `a list of up to ${NAV_ORDER_MAX} destination keys such as "tasks"`);
   }
@@ -154,7 +154,8 @@ export function validateSettings(s: Settings): void {
 
   const v = s.voice;
   oneOf(v.realtime, 'voice.realtime');
-  if (v.engine !== undefined) oneOf(v.engine, 'voice.engine'); // Calls rebuilt 07.12.2026
+  if ((v.engine as string) === 'auto') delete v.engine; // older files and phones: Auto is gone (17.12.2026), unset = not picked yet
+  if (v.engine !== undefined) oneOf(v.engine, 'voice.engine');
   const stt = v.localStt; // B-047 D14: '' = none
   if (stt !== undefined && stt !== '' && (typeof stt !== 'string' || !localSpeechModel(stt, 'stt'))) bad('voice.localStt', `'' or one of ${localSpeechIds('stt').join(', ')}`);
   if (!Array.isArray(v.vocabulary) || v.vocabulary.length > MAX_WORDS) bad('voice.vocabulary', `a list of up to ${MAX_WORDS} terms`);

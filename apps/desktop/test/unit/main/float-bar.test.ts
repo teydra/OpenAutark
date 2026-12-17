@@ -163,7 +163,7 @@ test("the panel's × while a take is heard (unhear): its words go nowhere, the t
   assert.equal((await bar.act({ act: 'hear', wav: Buffer.alloc(2000).toString('base64') })).text, 'Please fix the header', 'the next take is heard again');
   assert.deepEqual(readAction({ act: 'unhear' }), { act: 'unhear' });
   const page = floatPage();
-  assert.match(page, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'close' \}\); \};/, 'the × cancels a running take first');
+  assert.match(page, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'hide' \}\); \};/, 'the × cancels a running take first, else puts the bubble away');
   assert.match(page, /if \(rec\) await micToggle\(\); else if \(hearing\) await hearing\.done;/, 'Send takes the words along');
 });
 
@@ -480,6 +480,20 @@ test('the dot has a × that puts the bubble away (act hide)', async () => {
   const r = rig();
   await r.bar.act({ act: 'hide' });
   assert.equal(r.visible(), false);
+  const panel = rig(); // CEO 17.12.2026: the panel's × puts it away too, not only back to the dot
+  await panel.bar.act({ act: 'open' });
+  await panel.bar.act({ act: 'hide' });
+  assert.equal(panel.visible(), false);
+});
+
+test('a press that rests, then moves, drags (CEO 17.12.2026: "manchmal nicht bewegen"); panel and pill drag from their free space', () => {
+  const html = floatPage();
+  assert.match(html, /if \(holding\) \{ holding = false; onHold\.cancel\(\); \}/, 'moving ends the hold');
+  assert.match(html, /addEventListener\('lostpointercapture'/, 'a lost capture ends the drag');
+  assert.match(html, /draggable\(\$\('panel'\)/);
+  assert.match(html, /draggable\(\$\('pill'\)/);
+  assert.match(html, /closest\('button, textarea, img, #quick, #hide'\)/, 'controls never start a drag');
+  assert.match(html, /prefers-color-scheme: dark/, 'the app\'s light and dark tokens');
 });
 
 test('the rail icon: a pull near the screen edge stays inside the work area', () => {

@@ -1,6 +1,7 @@
 // RPC handlers: pairing devices to the company (Settings › Devices; identity-sync §3.4, P5 30.11.2026) – this device's
-// codes and requests, "Enter a code" (a Company ID or My ID), deciding requests waiting here or on another device (Accept
-// picks the account or makes a new person – CEO 16.12.2026: no typed name), the codes' QR, and a new Company ID (a CEO's device).
+// codes and requests, "Enter a code" (a Company ID or My ID) and whom this device joins as (remote.joinAs), deciding
+// requests waiting here or on another device (accept or decline only – CEO 17.12.2026: the joining side picks its person),
+// the codes' QR, and a new Company ID (a CEO's device).
 // The owner and the owner's phone on a secure transport, so Settings › Devices on the phone is the device's.
 // Whether other devices may ask at all is settings.devices.findable (settings.json).
 // Owns: param checks. Never: request logic, or returning keys or session secrets.
@@ -37,6 +38,13 @@ export function register(table: HandlerTable): void {
     const name = optText(o, 'name', { max: 200, allowEmpty: true })?.trim();
     return remoteOf(ctx).connect({ code: text(o, 'code', { max: 200 }), ...(name ? { name } : {}) });
   });
+  table.add('remote.joinAs', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Owner: whom this device joins as (a Company ID request) – one of the company\'s people it lists, or a new person\'s name.',
+    properties: { name: NAME },
+    required: ['name'],
+    additionalProperties: false,
+  } }, (params, ctx) => remoteOf(ctx).joinAs(text(input(params), 'name', { max: 200 })));
   table.add('remote.confirm', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'An agent\'s request (status \'confirm\'): the person\'s yes; the request goes on.',
@@ -58,14 +66,10 @@ export function register(table: HandlerTable): void {
   });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one (`newPerson`: name, title, managerId, role); a phone that pairs again may end its older rows (`replace`).',
+    description: 'Owner: accept or decline a request waiting here or on another device (`via`) – the joining device names its person itself; a phone that pairs again may end its older rows (`replace`).',
     properties: {
       id: { type: 'string', maxLength: 40 },
       accept: { type: 'boolean' },
-      name: { type: ['string', 'null'], maxLength: 60 },
-      user: { type: ['integer', 'null'], minimum: 1 },
-      personId: { type: ['string', 'null'], maxLength: 80 },
-      newPerson: { type: ['object', 'null'] },
       folders: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
       replace: { type: ['boolean', 'null'] },
     },
@@ -73,7 +77,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const { folders, ...decision } = params;
-    const { id, accept, ...naming } = readDecide(decision, true);
+    const { id, accept, ...naming } = readDecide(decision);
     if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
     await remoteOf(ctx).decide(id, accept, folders?.length ? { ...naming, accountLink: linkProfile(ctx.services.host.app, folders, (id) => ctx.services.host.openCompany!({ id })) } : naming);
     return { ok: true as const };

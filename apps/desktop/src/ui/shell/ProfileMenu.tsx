@@ -8,9 +8,10 @@
 // current one ticked; a pick lets the app switch), "Add a company" (the app's scanner screens) and Settings. "Forget
 // this phone" lives in Settings › Devices now. 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
 // austreten kann ... wie Account-Einstellung"): each company row has its ⋯ (MenuItem.more, its slot always there); it
-// opens that company's menu in the same place, like the "+": the open one's account pages, Export…, Leave or Delete
-// (settings/company-actions.ts; the questions and calls of Settings › General › Companies). The list carries each
-// company's facts (role, linked PCs), so Leave and Delete read as there.
+// opens that company's menu in the same place, like the "+": the open one's account pages, Export… and (CEO 17.12.2026)
+// one "Delete from this device" (settings/company-actions.ts) – one question, then companies.remove: its folder here goes
+// to the recycle bin once it has stopped, other devices keep it. Export… writes it into a picked folder (companies.export:
+// a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
 // Owns: the bubble and menu. Never: edits the profile itself (the AI or Settings does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
@@ -27,10 +28,11 @@ import { go } from '../lib/router.ts';
 import { shortcutHint } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
+import { confirm } from '../lib/dialog.tsx';
 import { openFeedback } from '../feedback/feedback.ts';
-import { DeleteDialog, exportCompany, importCompany, leaveCompany } from '../settings/CompaniesGroup.tsx';
-import { companyLine, companyMenu } from '../settings/company-actions.ts';
+import { act } from '../settings/controls.tsx';
+import { companyLine, companyMenu, plural } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
 import { inNativeApp } from '../pwa/native.ts';
@@ -59,16 +61,16 @@ const addItems = (create: () => void): MenuItem[] => [
   { label: 'Import a company', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 
-/** The companies (the current one ticked; shared names get an ordinal – companyDetail), each with its ⋯; none where there is no list (a test profile, the PWA). */
+/** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */
 function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => void): MenuSection[] {
   if (!list.length) return [];
   return [{ items: list.map((company) => {
     const account = company.profile;
-    const line = account?.name ? profileLine(account) : companyDetail(company, list);
+    const line = account?.name ? profileLine(account) : companyDetail(company);
     return {
       label: companyMenuName(company.label, company.folder),
       ...(line ? { description: line } : {}),
-      lead: <span class="profile-pair"><Badge name={company.label} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
+      lead: <span class="profile-pair"><Badge name={company.label} photo={company.logo} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
       more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) },
@@ -76,14 +78,45 @@ function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => 
   }) }];
 }
 
-/** What a row of a company's ⋯ menu does: an account page of Settings, or the company's Export… / Leave / Delete. */
-function companyAction(entry: CompanyEntry, action: CompanyAction, remove: (entry: CompanyEntry) => void): void {
-  if (action === 'profile') go.settings('general');
+/** "+" › Import a company: a picked export (or backup folder) becomes a new company here; its window opens. */
+async function importCompany(): Promise<void> {
+  const pick = bridge?.files.pickFolder;
+  const path = pick && await act(() => pick('restore'), 'Could not choose a folder');
+  if (path) await act(() => rpc.call('companies.import', { path }), 'Could not import the company');
+}
+
+/** Export…: the company into a new folder inside a picked one. */
+async function exportCompany(entry: CompanyEntry): Promise<void> {
+  const pick = bridge?.files.pickFolder;
+  const dir = pick && await act(() => pick('backup'), 'Could not choose a folder');
+  const done = dir && await act(() => rpc.call('companies.export', { id: entry.id, dir }), 'Could not export the company');
+  if (done) {
+    pushToast({
+      title: `${entry.label} exported`, body: `${done.path} – secrets.csv holds ${plural(done.secrets, 'secret')} readable: keep the folder private`,
+      action: { label: 'Show', run: () => void act(() => rpc.call('files.openPath', { path: done.path }), 'Could not open it') },
+    }, 12_000);
+  }
+}
+
+/** Delete from this device: one question, then companies.remove; a company that does not run is removed without telling linked devices. */
+async function deleteCompany(entry: CompanyEntry): Promise<void> {
+  const body = 'Its agents, chats, tasks and files on this device go to the recycle bin. Other devices that have it keep it – to keep a copy, use Export… first.'
+    + (entry.id === null ? ' Its workspace folder in your user folder stays.' : '')
+    + (entry.current ? ' This window closes and another company opens.' : '')
+    + (entry.running === false ? ' It does not run, so linked devices are not told – open it first to leave them cleanly.' : '');
+  if (!await confirm({ title: `Delete ${entry.label} from this device?`, body, confirmLabel: 'Delete', danger: true })) return;
+  if (!await act(() => rpc.call('companies.remove', { id: entry.id }), 'Could not remove the company')) return;
+  pushToast({ title: `${entry.label} is being removed`, body: 'Its folder goes to the recycle bin once it has stopped.' });
+  loadCompanies();
+}
+
+/** What a row of a company's ⋯ menu does: an account page of Settings, Export… or Delete from this device. */
+function companyAction(entry: CompanyEntry, action: CompanyAction): void {
+  if (action === 'profile') go.settings('team');
   else if (action === 'devices') go.settings('devices');
   else if (action === 'models') go.settings('models');
   else if (action === 'export') void exportCompany(entry);
-  else if (action === 'leave') void leaveCompany(entry).then((gone) => { if (gone) loadCompanies(); });
-  else remove(entry); // Delete: its two questions
+  else void deleteCompany(entry);
 }
 
 const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', description: 'Scan or type another company\'s code', onSelect: () => { addCompany(); } };
@@ -92,11 +125,9 @@ const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', descriptio
 function phoneSections(list: PhoneCompany[]): MenuSection[] {
   const rows: MenuItem[] = list.map((company) => {
     const label = companyMenuName(company.name);
-    const same = list.filter((other) => companyMenuName(other.name) === label && other.person === company.person);
-    const ordinal = same.length > 1 ? String(same.indexOf(company) + 1) : undefined;
     return {
       label,
-      description: [company.person, ordinal].filter(Boolean).join(' · ') || undefined,
+      description: company.person || undefined,
       lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },
@@ -112,7 +143,6 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const ADD_ITEMS = addItems(() => showForm('new'));
   const [adding, setAdding] = useState(false);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
-  const [deleting, setDeleting] = useState<CompanyEntry | null>(null);
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
   const canAdd = companies.value.length > 0;
@@ -164,9 +194,8 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
       />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
-        sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action, setDeleting) })) }] : []} />
+        sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
-      <DeleteDialog entry={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); loadCompanies(); }} />
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={280} class="profile-menu" label="Add a company" sections={[{ items: ADD_ITEMS }]} />
     </>
   );

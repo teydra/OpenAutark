@@ -200,7 +200,7 @@ const agents: Table = {
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
     // Umzug 21.11.2026: one spelling for "this PC" – a row naming this PC's own id is stored without one (NULL = this PC).
     const here = row.device_id !== null && row.device_id !== undefined && row.device_id === selfId(s.db);
-    // 3.4.24 (10.12.2026: agents lost portraits, voices, names, settings): a lease-only write (takeover, quit, move – Org.edit keeps updated_at)
+    // 3.4.24 (10.12.2026: agents lost portraits, voices, names, settings): a lease-only write (a move – Org.edit keeps updated_at)
     // never wins the profile. When the row here has the newer profile, only device_id and homes come from the incoming row, and the merge goes back ('kept').
     // Edge: with a missing manager or space in the same row, `true` wins and the kept part does not go back until the agent's next edit (returning 'kept' would send manager_id: null back).
     const local = s.db.get<Row>('SELECT * FROM agents WHERE id = ?', [sqlValue(row.id)]);

@@ -121,8 +121,8 @@ logins that all its companies share (§6). Every `CompanyEntry` carries its `fol
 lists the companies (the label from the profile's company or name, the folder under a name another company shares),
 "New company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
-first window runs the normal first run. **Leave, delete, export, import** (16.11.2026; Settings › General › Companies,
-`ui/settings/CompaniesGroup.tsx`, desktop window only, facts from `companies.list {facts: true}`): `companies.remove
+first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
+`ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
 {id|null}` → host op `company.remove` → `main/company-remove.ts` writes the mark `company-removed.json` first (from then
 the company is never listed, opened, woken or started; `--company=` of a removed or missing folder quits), a running
 company quits on a loopback request, and the sweep – after its runtime ended – takes its start at sign-in off and moves
@@ -287,10 +287,11 @@ watcher's ring and morning-pass timers §4.3).
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
   At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
-  there is no fixed global slot count. The dispatcher holds additional main/split turns while available RAM is below
-  the greater of 1.5 GiB and 15% of system RAM (with a short reserve for recent starts). One turn still starts when none
-  runs, and a parent waiting for parts can start one needed part at a time under pressure. No running work is stopped.
-  General › Wait when memory is low can turn off admission on this PC. Low disk space is information in the agent's
+  there is no fixed global slot count. The dispatcher holds additional main/split turns only while memory is critical:
+  available RAM or (Windows) commit still available below 1 GiB (`CRITICAL_BYTES`, with a short reserve for recent starts),
+  or the system's own critical signal (Linux PSI, macOS). Held turns are re-checked every 3 s and start as soon as memory
+  is back. One turn still starts when none runs, and a parent waiting for parts can start one needed part at a time under
+  pressure. No running work is stopped, and there is no switch to turn this off. Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).
@@ -1935,12 +1936,15 @@ the Umzug round (21.11.2026):** the section is one of the local sections that ne
 `LOCAL_SECTIONS`: devices, pwa, security; a PC before this version that still sends it is ignored), so each PC has its
 own mode – Settings › Security heads "This PC – <name>". An agent works under the rules of the PC its call runs on; a
 moved agent reads the new PC's rules in its prompt. The topic texts below stay company-wide (they travel as files).
-**`security.otherPcs`** (both modes, `yes` | `ask` | `no`, no schema default – absent = yes, so the first start never
-reads it as a disk edit, `keepSecurity`): what agents on other PCs get here. `devices/other-pcs.ts gateOtherPcs` is the
-one check for every way in – a forwarded `tools.call` (`devices/tools.ts` → `registry.callAsGuest`, `tools/guest.ts`), incoming files
-(`files.put`), remote paths (`devices/sync/paths.ts RemotePaths.gate`); the person never, an agent that runs on this PC
-passes; `no` refuses naming the PC, `ask` is an approval request of capability `otherPcs`; one fact line in the prompt
-only when it is not yes. Gate texts name the PC ("… is closed on Tower"); the approval to-do names it too, and an answer
+**The device switch "Agents may work on this device"** (17.12.2026; replaces `security.otherPcs`, an old key is dropped as
+unknown): one switch per device, on by default, under the mode (`ui/settings/agents-here.tsx`). Off, no agent runs
+anything on or reaches into that device – no shell, screen, files or phone steps; the person still puts things in (chats,
+side panels). It is the synced device row's flag (`devices.commOnly`, true = off; person only), so every device knows it
+and the prompt's legend says "agents off" in one word. `devices/comm-only.ts` is the one check every door asks: each tool
+call (`tools/placement.ts` place → `toolRefusal`, a call a linked PC forwards too – `registry.callAsGuest`), incoming files
+from an agent (`devices/receive-file.ts`), remote paths (`devices/sync/paths.ts RemotePaths.gate`), an app phone's steps
+(`phone/app-driver.ts ask`, `phone/drivers.ts appsFor`), turns (`agents/dispatcher.ts`) and homes (`org/service.ts`).
+Its texts name the device ("Agents may not work on this device, Tower (2): … Nothing ran here."). An approval answer
 given on another PC reaches the PC that holds the request (`client_id` of an app-made `apr:` to-do travels, soft;
 `security/answer-relay.ts`, peer `security.answer`, CEO links only, first answer wins).
 * **Trust AI** (`mode:'trust'`) is the open system of before: no gate except the three switches `money`, `publish`,
@@ -2026,8 +2030,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`rules.ts`): any device adds a member and a device for a new user or its own user (Accept) and renames itself; roles,
   managers of existing users and **removals** are taken only from a CEO user's device. Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
-  fingerprints. **Communication only** (`devices.commOnly`): no tools, computer use, agent moves or runs on that device;
-  settable only while no agent has it as a home.
+  fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
+  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there.
 * **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device types a code (`join.ts`), finds a device of that
   company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
   state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device
@@ -2112,7 +2116,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   own agent (a remote `shell.exec` has no 120 s RPC timeout; its own limits bound it); the journal names the PC.
   `devices.list` shows the PCs, their capabilities, `homeDevice`, `employeeOf` and – for this PC and each own online
   PC – `load` {freeMemoryMb, runs} (`devices/load.ts`, carried by pings to `ceo` links only) and each PC's `security`
-  mode and `otherPcs` switch (§7.6, carried with the load), so an agent can put heavy work on an idle PC or move itself
+  mode (§7.6, carried with the load) and `agentsOff` where its switch is off, so an agent can put heavy work on an idle PC or move itself
   there with its record (`agents.update device`, below). Agents can hire an agent with its
   home on another PC (`agents.create device`).
 * **The version-vector sync** (rebuild identity-sync §3.5, P6a, 30.11.2026; `runtime/devices/sync/` – `engine.ts`,
@@ -2152,7 +2156,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
   (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
   entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
-  (`wakes.ts`, `sync.wakes`) – never ahead of the line they are for. A row written without its event (an import, a
+  (`wakes.ts`, as `{ wakes }` on `feed.changed`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
   **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,
   `lists.ts` → `numbers.take`): of two entries with one number the earlier keeps it, the other moves and its stamps are
@@ -2173,7 +2177,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in calls of their own, half as many each; one that failed alone twice is held out for that device (named once) and
   answered as failed – every claim to it stays below its stamp, so it comes again after a restart or as soon as it changes.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.file` (pieces), `sync.live`; listeners
+  start-up reconcile, §4.1; mesh methods `feed.pull`, `feed.changed` (pull poke, live snapshots, handed-over wakes), `sync.lists`, `sync.file` (pieces); listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – identity-sync P6: every
   unit's newest change is in the index and every device's vector says what it holds, so whatever a device lacks goes at its
   next link-up; a unit a device could not apply goes again after a pause (`engine.retry`, `againIn(PACE.send)`, five rounds)

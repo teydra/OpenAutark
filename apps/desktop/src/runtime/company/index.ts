@@ -50,8 +50,6 @@ export interface CompanyDeps {
   };
   /** A removal reached this device: the removed device's links end here, its tokens go (devices/connect.ts). */
   removeHere(key: string, at: number): void;
-  /** The agents at home on a device (by its row id) – communication only is refused while there are any. */
-  homesOn?(deviceRef: string): string[];
 }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
@@ -186,13 +184,12 @@ export class Company {
     return this.keys.companyId()!;
   }
 
-  /** Communication only for the device with row id `ref` (§3.2): refused while an agent is at home there. */
+  /** The device switch "Agents may work on this device" for row id `ref` (`on`: agents off there; 17.12.2026). It always
+   *  takes: agents at home there wait until it is on again, and STATUS.md names them. */
   setCommOnly(ref: string, on: boolean): void {
     const numbers = this.deps.numbers();
     const device = numbers?.devices().find((entry) => entry.ref === ref);
     if (!numbers || !device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
-    const homes = on ? this.deps.homesOn?.(ref) ?? [] : [];
-    if (homes.length) throw new WorkforceError('conflict', `${homes.join(', ')} ${homes.length === 1 ? 'is' : 'are'} at home on ${device.name} – give ${homes.length === 1 ? 'that agent' : 'them'} another home first.`);
     numbers.setCommOnly(device.n, on);
     this.changed();
   }

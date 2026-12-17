@@ -114,9 +114,11 @@ export function incomingWords(request: Pick<RemoteIncoming, 'kind' | 'deviceKind
   return { label: `${request.name} asks to join`, hint: hint.filter(Boolean).join(' · ') };
 }
 
-/** A My ID join has nothing to pick, so Accept says what it does: "Adds Pixel 8 as Anna’s device". */
-export function acceptDeviceLine(request: Pick<RemoteIncoming, 'name' | 'user'>): string {
-  return `Adds ${request.name.trim() || 'this device'} as ${request.user?.name.trim() || 'this person'}’s device`;
+/** Accept says what it does: "Adds Pixel 8 as Anna’s device", or for a new person the joining device named (`fresh`): "Adds Pixel 8 for a new person, Anna". */
+export function acceptDeviceLine(request: { name: string; user?: { name: string } | undefined }, fresh?: string): string {
+  const device = request.name.trim() || 'this device';
+  if (!request.user && fresh) return `Adds ${device} for a new person, ${fresh}`;
+  return `Adds ${device} as ${request.user?.name.trim() || 'this person'}’s device`;
 }
 
 // ------------------------------------------------------------------ device rows
@@ -200,9 +202,9 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   return line('PC', whose, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
 }
 
-/** P5: the word on a device row that is set to communication only (devices.commOnly), and its menu items. */
-export const COMM_ONLY = 'Communication only';
-export const COMM_ONLY_OFF = 'Allow tools and agents';
+/** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
+export const COMM_ONLY = 'Agents off';
+export const COMM_ONLY_OFF = 'Let agents work here';
 
 /**
  * G (22.11.2026): a device row's connection now – "45 ms", "1.2 s", "Slow connection · 450 ms" (runtime/devices/

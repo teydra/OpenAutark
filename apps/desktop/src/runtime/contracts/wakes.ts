@@ -47,8 +47,6 @@ export interface WakeQueue {
   wake(request: WakeRequest, evidence?: WakeInitiatorEvidence): void;
   /** Consume all selected claims, including riders. Only a single unmerged wake can supply evidence. */
   takeRunInitiator?(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): ClaimedWakeInitiator | undefined;
-  /** Clear all local attribution for an agent before publishing a takeover lease. Leaves wakes unchanged. */
-  discardRunInitiators(agentId: string): void;
   cancel(agentId: string, filter?: { taskId?: string; conversationId?: string }): void;
   pending(agentId?: string): number;
   // --- additions (A2): the dispatcher's side of the queue

@@ -167,15 +167,15 @@ test('sideband redial: none after a proper close (1000), none after the call end
   assert.deepEqual(closes(hungUp.log), ['closed:']);
 });
 
-test('a ChatGPT account turned off or signed out is still the voice the call should run on, with its reason; never switched on is not', () => {
-  const plan = (extra: Partial<Account> = {}) => ({ id: 'acc_plan', provider: 'codex', auth: 'cli', planVoice: true, enabled: true, state: 'ok', home: '/h', priority: 1, ...extra }) as Account;
+test('a ChatGPT account turned off or signed out is still the voice the call should run on, with its reason; no plan login is not', () => {
+  const plan = (extra: Partial<Account> = {}) => ({ id: 'acc_plan', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', home: '/h', priority: 1, ...extra }) as Account;
   const choose = (accounts: Account[]) => {
     const candidates = engineCandidates({ accounts, realtime: 'off', mayBill: () => false, liveOn: () => 0 });
-    const expected = expectedLive(candidates, 'auto');
+    const expected = expectedLive(candidates);
     return expected && candidates.find((candidate) => candidate.offer.id === expected)!.offer.why;
   };
   assert.equal(choose([plan({ enabled: false })]), 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.');
   assert.equal(choose([plan({ state: 'needs_login' })]), 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.');
-  assert.equal(choose([plan({ planVoice: undefined })]), undefined);
+  assert.equal(choose([plan({ home: undefined })]), undefined);
   assert.equal(choose([]), undefined);
 });

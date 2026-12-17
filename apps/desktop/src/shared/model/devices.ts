@@ -83,7 +83,7 @@ export interface Device {
   user?: number;
   /** That user's name as the numbers island names them (the legend's) – read when the row goes out (devices/mesh.ts view), never stored. */
   userName?: string;
-  /** P4: communication only – no tools, no computer use, no agent runs there (identity-sync §3.2). */
+  /** Agents off: the device's switch "Agents may work on this device" is off – nothing runs there for an agent (17.12.2026). */
   commOnly?: boolean;
   name: string; // "Laptop Küche"
   kind: DeviceKind;

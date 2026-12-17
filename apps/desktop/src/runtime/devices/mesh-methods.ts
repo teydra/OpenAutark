@@ -2,7 +2,7 @@
 // with the link kinds it is open to and whether a linked PC below the version floor reaches it (devices/floor.ts: the
 // update-only methods – ping, device.caps, device.addresses, device.bye, system.update). Link kinds (sync/home.ts): an
 // employee's PC (`personId`) reaches only methods registered for 'employee' (ping, caps, addresses, bye, the version-vector
-// sync's sync.have/units/seen/wakes – it decides by user, sync/access.ts – and what a module opens with `register(m, h, kinds)`, e.g. device.sibling, calendar.ask);
+// sync's feed.pull/feed.changed/sync.lists – it decides by user, sync/access.ts – and what a module opens with `register(m, h, kinds)`, e.g. device.sibling, calendar.ask);
 // my own PCs and an employer reach every other method. The floor rule serves both directions: what this PC answers on a
 // link, and what it sends there (mesh.ts call).
 // Owns: the registry and that rule. Never: sends, links, or decides a link's kind or floor.

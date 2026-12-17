@@ -1,7 +1,7 @@
 // STATUS.md's Devices part (identity-sync P9, 30.11.2026): one line per other device of the company, by its number – its
 // link state and since when: linked, waiting (off or out of reach – what is for it waits), outdated (below the version
 // floor, it links only for its update – devices/floor.ts) or removed (shown for REMOVED_SHOWN_MS after the removal) – so
-// the AI knows from the page which device is there (devices.list pings now). And one line per communication-only device an
+// the AI knows from the page which device is there (devices.list pings now). And one line per device with agents off that an
 // agent still runs on: no turn starts for it there (agents/dispatcher.ts), so a person or an agent gives it another home.
 // A PC's "since" is its link's: devices/mesh.ts writes lastSeenAt when the link comes up and when it closes. A phone's
 // state is its phone link's (phone/linked.ts), waiting since it was last seen. A colleague's device (not linked until P6),
@@ -39,7 +39,7 @@ export interface DeviceFact {
   via?: string;
 }
 
-/** A communication-only device (as "3 Pixel") and the agents that still run there. */
+/** A device with agents off (as "3 Pixel") and the agents that still run there. */
 export interface CommOnlyHome { device: string; agents: string[] }
 
 /** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, and the lines this PC could not read for it (asked for again at each pull). */
@@ -51,7 +51,7 @@ const at = (ms: number): string => `${new Date(ms).toISOString().slice(5, 16).re
 const since = (fact: DeviceFact): string => (fact.since !== undefined ? ` since ${at(fact.since)}` : '');
 const numbered = (n: number | undefined, name: string): string => `${n !== undefined ? `${n} ` : ''}${name}`;
 
-/** The Devices lines: each device in number order, then each communication-only device an agent still runs on. */
+/** The Devices lines: each device in number order, then each device with agents off that an agent still runs on. */
 export function deviceLines(devices: readonly DeviceFact[], homes: readonly CommOnlyHome[] = []): StatusLine[] {
   const out = devices.map((fact) => {
     const name = `${numbered(fact.n, fact.name)}${fact.kind === 'phone' ? ' (phone)' : ''}`;
@@ -68,7 +68,7 @@ export function deviceLines(devices: readonly DeviceFact[], homes: readonly Comm
   });
   for (const home of homes) {
     const one = home.agents.length === 1;
-    out.push(line('needs you', `${home.device} is communication only, yet ${home.agents.join(', ')} ${one ? 'runs' : 'run'} there – no turn starts for ${one ? 'it' : 'them'}; agents.update device moves ${one ? 'it' : 'them'} to another PC, or the person allows tools and agents there (Settings › Devices)`));
+    out.push(line('needs you', `${home.device} has agents off, yet ${home.agents.join(', ')} ${one ? 'runs' : 'run'} there – no turn starts for ${one ? 'it' : 'them'}; agents.update device moves ${one ? 'it' : 'them'} to another PC, or the person turns "Agents may work on this device" on there`));
   }
   return out;
 }
@@ -119,7 +119,7 @@ export function deviceFacts(s: RuntimeServices, now: number): DeviceFact[] {
   return out.sort((a, b) => (a.n ?? Number.MAX_SAFE_INTEGER) - (b.n ?? Number.MAX_SAFE_INTEGER));
 }
 
-/** The communication-only devices (this one too) an agent still runs on, with those agents ([] when there are none). */
+/** The devices with agents off (this one too) an agent still runs on, with those agents ([] when there are none). */
 export function commOnlyHomes(s: RuntimeServices): CommOnlyHome[] {
   const flagged = new Map(new DevicesRepo(s.db).list().filter((record) => record.commOnly).map((record) => [record.id, numbered(record.n, cleanLabel(record.name))]));
   if (!flagged.size) return [];

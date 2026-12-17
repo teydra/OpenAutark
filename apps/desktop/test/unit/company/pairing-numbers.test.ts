@@ -33,7 +33,7 @@ test('real numbers – a Company ID join: the new person is a user with the next
   const { world, a } = await companyOf();
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
-  a.remote.decide(a.remote.state().incoming[0].id, true, { name: 'Beta laptop' });
+  a.remote.decide(a.remote.state().incoming[0].id, true);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   const bea = a.numbers.users().find((user) => user.name === 'Bea')!;
@@ -71,10 +71,10 @@ test("real numbers – a member's device accepts a new member's PC (Company ID):
   a.remote.decide(a.remote.state().incoming[0].id, true);
   await settle(20);
   assert.deepEqual(b.numbers.self(), { user: 2, device: 2 }, "Beta is Bea's – a member's device");
-  a.off = true; // Charlie finds only Bea's device, which accepts and names the new member
+  a.off = true; // Charlie finds only Bea's device, which accepts; Charlie named the new member
   const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
-  await world.ask(c, companyId);
-  await b.remote.decide(b.remote.state().incoming[0].id, true, { newPerson: { name: 'Cid' } });
+  await world.ask(c, companyId, 'Cid');
+  await b.remote.decide(b.remote.state().incoming[0].id, true);
   await settle(20);
   assert.equal(c.remote.state().outgoing?.status, 'accepted', c.remote.state().outgoing?.reason);
   const cid = b.numbers.users().find((user) => user.name === 'Cid')!;
@@ -102,7 +102,7 @@ test('real numbers – a third device accepted by the second is taken by the fir
   a.off = true;
   const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
   await world.ask(c, companyId, 'Cid');
-  b.remote.decide(b.remote.state().incoming[0].id, true, { newPerson: { name: 'Cid' } });
+  b.remote.decide(b.remote.state().incoming[0].id, true);
   await settle(20);
   assert.equal(c.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(c.numbers.self(), { user: 2, device: 3 });

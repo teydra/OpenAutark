@@ -2,7 +2,7 @@
 // decided once, on the device where it was written; the due wakes of an agent whose turns run elsewhere (home.ts) go there
 // that device first takes what this one has new, so a wake never overtakes the line it is for. A device this one does not know the home of gets them through every online CEO
 // device (one that knows it passes them on). No device online: they wait, and go once a device they are for was caught up
-// with (core.onPulled) – or to the device that goes on with the agent (takeover.ts). A wake that arrives is stored for
+// with (core.onPulled) – no other device takes the agent over meanwhile. A wake that arrives is stored for
 // an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is dropped. A
 // member's device sends no wakes (the company's device delivers their line itself, pull.ts).
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
@@ -12,28 +12,31 @@ import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
-import { handOverTargets } from './takeover.ts';
+import { isLeaving } from '../../agents/move.ts';
 import type { DeviceSync } from './pull.ts';
 
+/** The wire name stays as in 0.3.65 (link protocol unchanged): wakes go on it; feed.changed with wakes is taken too. */
 export const WAKES_METHOD = 'sync.wakes';
 
 const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
 
 export class WakeHandOver {
   private readonly s: RuntimeServices;
-  private readonly core: Pick<DeviceSync, 'pull'>;
+  private readonly core: Pick<DeviceSync, 'pull' | 'notices'>;
   /** Agents whose wakes are on their way, and those whose hand-over failed (again when a device they go to is reached). */
   private readonly moving = new Set<string>();
   private readonly holding = new Set<string>();
 
-  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull'>) {
+  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull' | 'notices'>) {
     this.s = s;
     this.core = core;
   }
 
-  /** Listens to the due wakes; returns the off switch. */
+  /** Listens to the due wakes and takes the ones handed over here (feed.changed); returns the off switch. */
   attach(): () => void {
-    return this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
+    this.core.notices.wakes = (params, from) => this.receive(params, from);
+    const off = this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
+    return () => { off(); this.core.notices.wakes = undefined; };
   }
 
   /** `peer` is reachable: the wakes that wait for it go now. Without `peer`: every waiting wake. */
@@ -48,9 +51,8 @@ export class WakeHandOver {
     const home = homeElsewhere(this.s, agentId);
     if (!home || onEmployeePc(this.s.db, home)) { this.holding.delete(agentId); if (home) this.s.wakes.done(this.s.wakes.claim(agentId).map((wake) => wake.id)); return; } // it runs here now – or on a member's device, whose own lines wake it there
     const known = links(this.s.db).filter(({ link }) => link.kind === 'ceo');
-    const found = (known.some(({ record }) => record.id === home) ? [home] : known.map(({ record }) => record.id)).filter((id) => this.s.devices.online(id));
-    const targets = handOverTargets(this.s, agentId, found);
-    if (!targets || (linkedUp !== undefined && !targets.includes(linkedUp))) return;
+    const targets = (known.some(({ record }) => record.id === home) ? [home] : known.map(({ record }) => record.id)).filter((id) => this.s.devices.online(id));
+    if (isLeaving(this.s, agentId) || !targets.length || (linkedUp !== undefined && !targets.includes(linkedUp))) return;
     this.holding.delete(agentId);
     const wakes = this.s.wakes.claim(agentId);
     if (!wakes.length) return;
@@ -69,14 +71,14 @@ export class WakeHandOver {
     try { await this.s.devices.call(peer, WAKES_METHOD, { wakes }); return true; } catch { return false; }
   }
 
-  /** 'sync.wakes' from another device (see the header). */
-  async receive(params: unknown, from: string): Promise<{ ok: true }> {
+  /** Wakes on feed.changed from another device (see the header). */
+  async receive(params: unknown, from: string): Promise<{ ok: true; wakes?: true }> {
     if (!isCeoPc(this.s.db, from)) return { ok: true };
     // The rows these wakes name come first; when they cannot, the sender keeps the wakes and sends them again.
     if (!await this.core.pull(from)) throw new WorkforceError('unavailable', 'The rows of these wakes are not here yet.');
     const wakes = (params as { wakes?: unknown } | undefined)?.wakes;
     for (const wake of Array.isArray(wakes) ? wakes : []) this.wakeHere(wake, from);
-    return { ok: true };
+    return { ok: true, wakes: true };
   }
 
   private wakeHere(raw: unknown, from: string): void {

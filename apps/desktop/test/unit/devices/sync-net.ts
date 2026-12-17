@@ -153,8 +153,8 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   const wakes = new WakeHandOver(h.services, core);
   handlers.set(PULL_METHOD, async (params, from) => core.serve(params, from));
   handlers.set(CHANGED_METHOD, async (params, from) => core.notices.changed(params, from));
-  handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set(LISTS_METHOD, async (params, from) => receiveLists(core, params, from));
+  handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
   const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => wakes.resume(peer))];
   const sync = {

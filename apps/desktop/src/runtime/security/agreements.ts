@@ -5,12 +5,11 @@
 // means (the app holds it and asks; work goes on with what is open; no way around), a fact line per switch in the order
 // of SECURITY_SWITCHES with that topic's note below it, then the general and bot-check texts. The runtime holds the
 // switches closed (runtime/security/policy.ts); these lines are the facts, the agent hears them before it meets the gate.
-// Umzug 21.11.2026 (PCSEC): in both modes one more fact line where `otherPcs` is not yes (what calls from agents on
-// the person's other PCs get on this PC). Deterministic: the same settings, texts and folder give the same bytes.
+// Deterministic: the same settings, texts and folder give the same bytes.
 // Owns: these words. Never: reads files or settings itself (the caller passes them), decides a call.
 
 import {
-  feedbackOf, otherPcsOf, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, TRUST_TOPICS,
+  feedbackOf, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, TRUST_TOPICS,
   type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 
@@ -42,15 +41,8 @@ const EACH: Readonly<Record<SecuritySwitch, string>> = {
   computer: 'each app I operate', phone: 'each use of it', message: 'each message', publish: 'each post',
   accounts: 'each sign-in, new account or use of a stored password',
   setup: 'each change to the settings, other agents\' instructions, shared skills, modes, prompts or the theme',
-  team: 'each hire, change or archive of an agent', money: 'each payment it can see (stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself)', otherPcs: 'each one runs here', feedback: 'each report to Autark\'s maker',
+  team: 'each hire, change or archive of an agent', money: 'each payment it can see (stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself)', feedback: 'each report to Autark\'s maker',
 };
-
-/** The fact line of `otherPcs` when it is not yes ('' then). */
-function otherPcsFact(security: SecuritySettings, name: string): string {
-  const value = otherPcsOf(security);
-  if (value === 'yes') return '';
-  return `- Calls from agents on other PCs: ${value === 'ask' ? `the app asks ${name} before ${EACH.otherPcs}` : 'this PC refuses them'}.`;
-}
 
 /** The company's own folders as policy.ts ownFolders() has them (FX1 M4: what is open, truthfully). */
 const OWN: Readonly<Record<'read' | 'write', string>> = {
@@ -112,8 +104,6 @@ export function agreementsSection(input: AgreementsInput): string {
     const feedback = feedbackOf(security);
     if (feedback === 'ask') lines.push(`- ${SECURITY_LABELS.feedback}: the app asks ${name} before ${EACH.feedback}.`);
     if (feedback === 'no') lines.push(`- ${SECURITY_LABELS.feedback}: off – nothing goes to Autark's maker from here, by no other way either.`);
-    const others = otherPcsFact(security, name);
-    if (others) lines.push(others);
     for (const topic of TRUST_TOPICS) {
       const text = input.text('trust', topic).trim();
       if (text) lines.push('', heading('trust', topic, name), text);
@@ -126,8 +116,6 @@ export function agreementsSection(input: AgreementsInput): string {
     const note = input.text('secure', key).trim();
     if (note) lines.push(under(note));
   }
-  const others = otherPcsFact(security, name);
-  if (others) lines.push(others);
   for (const topic of SECURE_EXTRA_TOPICS) {
     const text = input.text('secure', topic).trim();
     if (text) lines.push('', heading('secure', topic, name), text);

@@ -1,15 +1,14 @@
 // The person's switches on one account (AccountService.update; split out of service.ts at its line limit, calls P4b
 // 07.12.2026): plan credits (B-083), extra usage past a plan's limit (17.11.2026), a plan login kept on this PC
-// (17.11.2026), and "Live voice with my ChatGPT plan" (Account.planVoice, calls rebuilt P4b – a Codex plan login only;
-// runtime/calls/voice/codex-live.ts; unofficial, on by default since 09.12.2026 – migration 134 – an off stays off; the column stays on its PC, devices/sync/tables.ts),
-// Credit-only approval is separate (#504).
+// (17.11.2026). Credit-only approval is separate (#504). The ChatGPT plan voice has no switch of its own since 17.12.2026 –
+// the one voice choice (settings.voice.engine) decides.
 // Owns: which account may carry which switch. Never: the person-only checks (rpc/handlers/providers.ts) or saving.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
-export interface AccountSwitches { credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }
+export interface AccountSwitches { credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean }
 
 /** Applies the switches in `patch` to `next` (a copy of `account`); throws for one the account cannot carry. */
 export function applySwitches(account: Account, next: Account, patch: AccountSwitches): void {
@@ -29,9 +28,4 @@ export function applySwitches(account: Account, next: Account, patch: AccountSwi
     if (account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a plan login can stay on this PC.');
     if (patch.thisPcOnly) next.thisPcOnly = true; else delete next.thisPcOnly;
   }
-  // calls speak with ChatGPT Live on this plan: a Codex plan login only – its auth.json is the ChatGPT login
-  if (patch.planVoice === true) {
-    if (account.provider !== 'codex' || account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a ChatGPT plan login can speak in calls.');
-    next.planVoice = true;
-  } else if (patch.planVoice === false) delete next.planVoice;
 }

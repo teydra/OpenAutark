@@ -9,6 +9,8 @@
 // app phone it may be, of this model, and one ADB phone of the model), so it shows the bubble, obeys Pause and ✕, and no ADB
 // uiautomator session unbinds the app's accessibility service; else ADB for steps other than screenshots.
 // Maintenance also refuses unknown app models, even with Phone use on. Screenshots also account for disconnected apps.
+// 17.12.2026: an app phone whose device switch "Agents may work on this device" is off takes no step, over the app (app-driver.ts ask)
+// or over ADB (appsFor) – also while its app is not attached (AppPhones.offModels), with or without a serial.
 // Wireless pairing (pair, connect, disconnect, discover) stays ADB's. Maintenance (phone.status, phone.logcat …) asks an app phone
 // named or implied for status and Autark's own log over the link; the rest needs an ADB serial (app-maintenance.ts).
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
@@ -44,6 +46,7 @@ const mayMatch = (appKey: string, adbKey: string): boolean => !appKey || !adbKey
 
 /** The refusal of the one rule; `on`: connected app phones of that model that do have phone use on. */
 const useOff = (on: readonly string[]): string => `Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone.${on.length ? ` ${on.join(', ')} ${on.length > 1 ? 'have' : 'has'} it on: pass that serial if it is the phone you mean.` : ''} No command was sent.`;
+const AGENTS_OFF = 'A matching Autark app phone has agents off: its switch "Agents may work on this device" is off. No command was sent.';
 const UNMATCHED = 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.';
 
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
@@ -52,12 +55,14 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
    *  phone may be – those of its model and those with no model reported – all with phone use on (none: ADB's) – else it throws. */
   const appsFor = async (device: PhoneDevice): Promise<Array<{ phone: PhoneDevice; key: string }>> => {
-    if (!app.serials().length) return [];
     const key = modelKey(device.model);
+    // A paired phone with agents off whose app is not attached may be this one too (its model unknown: any).
+    for (const model of app.offModels()) if (mayMatch(modelKey(model), key)) throw new WorkforceError('forbidden', AGENTS_OFF);
+    if (!app.serials().length) return [];
     if (!key) throw new WorkforceError('unavailable', UNMATCHED);
     // The reported hardware model, never the linked device's name, which the person can change.
     const known = (await app.devices()).map((phone) => ({ phone, key: modelKey(app.hardwareModel?.(phone.serial)) }));
@@ -66,6 +71,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       throw new WorkforceError('unavailable', UNMATCHED);
     }
     const may = known.filter((item) => mayMatch(item.key, key));
+    if (may.some(({ phone }) => phone.state === 'agents off')) throw new WorkforceError('forbidden', AGENTS_OFF);
     if (may.some(({ phone }) => phone.state !== 'device')) throw new WorkforceError('unavailable', useOff(may.filter(({ phone }) => phone.state === 'device').map(({ phone }) => phone.serial)));
     return may;
   };
@@ -83,9 +89,10 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
   const viaApp = (serial: string | undefined) => (serial ? app.has(serial) : app.serials().length > 0);
   const route = async (serial: string | undefined): Promise<{ driver: PhoneDriver; serial: string | undefined }> => {
     if (viaApp(serial)) return { driver: app, serial };
-    if (serial && app.serials().length) {
+    // Checked with no app attached or no serial too, while a paired phone has agents off.
+    if (app.serials().length || [...app.offModels()].length) {
       const listed = await adb.devices();
-      const device = listed.find((item) => item.serial === serial);
+      const device = serial ? listed.find((item) => item.serial === serial) : pickAdbDevice(listed);
       const match = device?.state === 'device' && await appOf(device, listed, 'step');
       if (match) return { driver: app, serial: match };
     }

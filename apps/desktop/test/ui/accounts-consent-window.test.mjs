@@ -123,7 +123,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   const fits = async (label) => {
     // A window resize lands over a few frames (the OS size, then the shell's own narrow layout); measure once it has settled,
     // not mid-resize – a real overflow still fails below.
-    await page.waitForFunction(`(${probe})().page <= 1 && (${probe})().outside.length === 0`, undefined, { timeout: 5_000 }).catch(() => undefined);
+    for (const end = Date.now() + 5_000; Date.now() < end; await page.waitForTimeout(100)) { const now = await page.evaluate(probe); if (now.page <= 1 && !now.outside.length) break; } // no string predicate: the CSP forbids eval
     const fit = await page.evaluate(probe);
     assert.ok(fit.page <= 1, `no horizontal page scroll at ${label}: ${JSON.stringify(fit)}`);
     assert.deepEqual(fit.outside, [], `every control lies inside the window at ${label}`);

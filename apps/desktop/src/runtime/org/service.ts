@@ -304,7 +304,7 @@ export class Org implements OrgService {
       spaceExists: (spaceId) => this.spaceBook.get(spaceId) !== undefined,
       checkManager: (managerId) => this.checkManager(id, managerId),
     });
-    // 3.4.24: updated_at means "the profile last changed". A lease-only patch (takeover, quit, move, homes) is no profile change and keeps it,
+    // 3.4.24: updated_at means "the profile last changed". A lease-only patch (a move, homes) is no profile change and keeps it,
     // so the sync never lets such a write win a profile (devices/sync/tables.ts). Monotonic per row, like sync/local.ts: a slow clock cannot go back.
     const leaseOnly = Object.keys(patch).every((key) => key === 'deviceId' || key === 'homes');
     next.updatedAt = leaseOnly ? agent.updatedAt : Math.max(this.deps.clock.now(), agent.updatedAt + 1);

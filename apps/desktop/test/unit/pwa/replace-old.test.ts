@@ -91,7 +91,7 @@ test('the Accept row shows the older rows of the picked person', () => {
 
 test('the one pairing flow carries the tick: remote.decide takes replace, never on by default', () => {
   const id = 'rr_0123456789abcdef';
-  assert.equal(readDecide({ id, accept: true, replace: true }, true).replace, true);
-  assert.equal(readDecide({ id, accept: true }, true).replace, undefined);
-  assert.equal(readDecide({ id, accept: true, replace: false }, true).replace, undefined);
+  assert.equal(readDecide({ id, accept: true, replace: true }).replace, true);
+  assert.equal(readDecide({ id, accept: true }).replace, undefined);
+  assert.equal(readDecide({ id, accept: true, replace: false }).replace, undefined);
 });

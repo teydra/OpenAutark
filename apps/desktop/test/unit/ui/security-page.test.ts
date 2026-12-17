@@ -23,9 +23,10 @@ function files(dir: string): string[] {
   });
 }
 
-test('the Security page: after Secrets, a shield, settings.json behind it, the same place in the router', () => {
+test('the Security page: the device group, after General, a shield, settings.json behind it, the same place in the router', () => {
   const ids = SECTIONS.map((section) => section.id);
-  assert.equal(ids.indexOf('security'), ids.indexOf('secrets') + 1);
+  assert.equal(ids.indexOf('security'), ids.indexOf('general') + 1);
+  assert.equal(SECTIONS.find((section) => section.id === 'security')?.scope, 'device', 'CEO 17.12.2026: calls and who uses this PC are per device');
   assert.deepEqual([...SETTINGS_PAGES], ids, 'the router holds the same list in the same order');
   const page = SECTIONS.find((section) => section.id === 'security')!;
   assert.equal(page.title, 'Security');
@@ -55,12 +56,15 @@ test('the page is a view on settings.json and the topic files: the mode behind t
   assert.match(read('settings/Settings.tsx'), /security: SecurityPage,/);
 });
 
-test('Umzug 21.11.2026: the head names this PC and says each PC keeps its own mode; otherPcs sits under the mode in both modes', () => {
+test('the head names this PC and says each PC keeps its own mode; the device switch "Agents may work on this device" sits under the mode', () => {
   const page = read('settings/SecurityPage.tsx');
   assert.ok(page.includes("title={pc ? `This PC – ${pc}` : 'This PC'}"));
   assert.match(page, /hint="Each of your PCs keeps its own security mode/);
-  assert.match(page, /<ModeRow [^>]*\/>\s*<SwitchRow mode=\{security\.mode\} name="otherPcs"/, 'one fixed place in the head, whatever the mode');
-  assert.ok(read('settings/security-switches.tsx').includes('otherPcsOf(settings)'), 'absent reads Yes');
+  assert.match(page, /<ModeRow [^>]*\/>\s*<AgentsHere \/>/, 'one fixed place in the head, whatever the mode');
+  const row = read('settings/agents-here.tsx');
+  assert.match(row, /'Agents may work on this device'/);
+  assert.match(row, /rpc\.call\('devices\.commOnly', \{ id: self\.id, on: !value \}\)/, 'on = agents may work: the flag is its opposite');
+  for (const file of files(SRC)) assert.doesNotMatch(readFileSync(file, 'utf8'), /otherPcs/, `${path.relative(SRC, file)}: the old per-PC option is gone`);
 });
 
 test('no UI reads profile.pcAccess or profile.forEveryAgent any more (one name: the security mode)', () => {

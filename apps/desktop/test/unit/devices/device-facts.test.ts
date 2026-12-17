@@ -1,9 +1,9 @@
 // identity-sync P9 (30.11.2026) – what the AI knows about the devices:
 // - STATUS.md has one line per other device of the company by its number – linked, waiting, outdated or removed, since when
 //   (UTC, never relative) – without a colleague's device, a browser or a PC still pairing, a removal for a week; and a
-//   communication-only device an agent still runs on is "needs you" with that agent (root/status-devices.ts);
+//   device with agents off an agent still runs on is "needs you" with that agent (root/status-devices.ts);
 // - devices.list names each PC's agents as the legend does: those that run there (the lease – the device the agent's row
-//   names), those at home there, communication only, and the agents at home on one PC only (devices/list-tool.ts).
+//   names), those at home there and agents off (devices/list-tool.ts).
 // Owns: these assertions only. Never: a network, real timers or engines.
 
 import { test } from 'node:test';
@@ -75,7 +75,7 @@ test('STATUS.md: one line per device by number – linked, waiting, outdated, re
   assert.deepEqual(deviceFacts(held, T).find((fact) => fact.name === 'Pixel'), { n: 5, name: 'Pixel', kind: 'phone', state: 'linked' });
 });
 
-test('STATUS.md: a communication-only device an agent still runs on needs a person or an agent; the prompt line names it', () => {
+test('STATUS.md: a device with agents off an agent still runs on needs a person or an agent; the prompt line names it', () => {
   const { db, org, services, manager } = rig();
   const lukas = org.create({ name: 'Lukas', role: 'Research', createdBy: 'human' });
   org.update(lukas.id, { deviceId: 'dev_n' });
@@ -84,7 +84,7 @@ test('STATUS.md: a communication-only device an agent still runs on needs a pers
   const n = (id: string) => services.numbers!.userOf(id)!.n;
   assert.deepEqual(commOnlyHomes(services), [{ device: '1 Tower', agents: [`${n(manager.id)} Manager`] }, { device: '2 Notebook', agents: [`${n(lukas.id)} Lukas`] }].sort((a, b) => a.device.localeCompare(b.device)));
   const [line] = deviceLines([], [{ device: '2 Notebook', agents: ['3 Lukas'] }]);
-  assert.deepEqual(line, { word: 'needs you', part: 'Devices', reason: '2 Notebook is communication only, yet 3 Lukas runs there – no turn starts for it; agents.update device moves it to another PC, or the person allows tools and agents there (Settings › Devices)' });
+  assert.deepEqual(line, { word: 'needs you', part: 'Devices', reason: '2 Notebook has agents off, yet 3 Lukas runs there – no turn starts for it; agents.update device moves it to another PC, or the person turns "Agents may work on this device" on there' });
   const file = '/d/STATUS.md';
   assert.equal(systemLine({ commOnlyHomes: [{ device: '2 Notebook', agents: ['3 Lukas'] }], problems: [] }, file), `System: needs you – Devices: ${line.reason.slice(0, 160 - 'needs you – Devices: '.length - 1)}… (details: ${file})`);
   assert.match(statusText({ devices: [{ n: 2, name: 'Notebook', kind: 'pc', state: 'linked', since: T }], problems: [] }), /^ok – Devices: 2 Notebook: linked since 11-30 09:00 UTC$/m);
@@ -96,14 +96,14 @@ test('STATUS.md: a communication-only device an agent still runs on needs a pers
 const ctxOf = (services: RuntimeServices, agentId: string) =>
   ({ agent: services.org.get(agentId)!, services, runId: 'run_1', mode: 'general', signal: new AbortController().signal, status: () => undefined }) as unknown as ToolContext;
 
-test('devices.list: each PC\'s agents (they run there), the agents at home there, communication only, and who is at home on one PC only', async () => {
+test('devices.list: each PC\'s agents (they run there), the agents at home there, and agents off', async () => {
   const { db, org, services, manager } = rig();
   const lukas = org.create({ name: 'Lukas', role: 'Research', createdBy: 'human' });
   org.update(lukas.id, { deviceId: 'dev_n', homes: ['dev_n', 'dev_t'] });
   db.run("UPDATE devices SET comm_only = 1 WHERE id = 'dev_p'");
   const n = (id: string) => services.numbers!.userOf(id)!.n;
   const out = (await devicesList().run({}, ctxOf(services, manager.id))).structured as {
-    devices: Array<{ n: number; name: string; commOnly?: true; agents?: string[]; homeFor?: string[] }>; phones?: Array<{ n?: number; commOnly?: true }>; oneHome?: string;
+    devices: Array<{ n: number; name: string; agentsOff?: true; agents?: string[]; homeFor?: string[] }>; phones?: Array<{ n?: number; agentsOff?: true }>;
   };
   const by = new Map(out.devices.map((device) => [device.name, device]));
   assert.deepEqual(by.get('Tower')!.agents, [`${n(manager.id)} Manager`], 'the Manager runs here: no device in its row');
@@ -112,14 +112,10 @@ test('devices.list: each PC\'s agents (they run there), the agents at home there
   assert.deepEqual(by.get('Notebook')!.homeFor, [`${n(manager.id)} Manager`, `${n(lukas.id)} Lukas`], 'the Manager names no homes: all of the person\'s PCs');
   assert.deepEqual(by.get('Attic')!.homeFor, [`${n(manager.id)} Manager`]);
   assert.equal('agents' in by.get('Attic')!, false);
-  assert.equal(out.oneHome, undefined);
-  org.update(manager.id, { homes: ['dev_t'] });
-  const named = (await devicesList().run({}, ctxOf(services, manager.id))).structured as { oneHome?: string };
-  assert.equal(named.oneHome, `${n(manager.id)} Manager is at home on one PC only: while it is off, it waits – agents.update homes [] puts one at home on all of the person's PCs (or I ask the person).`);
-  assert.deepEqual(out.phones?.map((phone) => [phone.n, phone.commOnly]), [[5, true]]);
-  assert.match(devicesList().description, /agents running there, homeFor \(at home there\), commOnly \(no tools or agents\)/);
+  assert.deepEqual(out.phones?.map((phone) => [phone.n, phone.agentsOff]), [[5, true]]);
+  assert.match(devicesList().description, /agents running there, homeFor \(at home there\), agentsOff \(the person switched agents off there/);
 
   db.run("UPDATE devices SET comm_only = 1 WHERE id = 'dev_a'");
-  const after = (await devicesList().run({}, ctxOf(services, manager.id))).structured as { devices: Array<{ name: string; commOnly?: true }> };
-  assert.equal(after.devices.find((device) => device.name === 'Attic')!.commOnly, true);
+  const after = (await devicesList().run({}, ctxOf(services, manager.id))).structured as { devices: Array<{ name: string; agentsOff?: true }> };
+  assert.equal(after.devices.find((device) => device.name === 'Attic')!.agentsOff, true);
 });

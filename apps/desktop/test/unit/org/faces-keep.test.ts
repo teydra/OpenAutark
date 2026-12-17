@@ -26,14 +26,14 @@ function rig() {
   return { h, org, dev, manager, row, arrive };
 }
 
-test('a lease-only patch (takeover, quit, move) keeps updated_at; every profile edit moves it', () => {
+test('a lease-only patch (a move, homes) keeps updated_at; every profile edit moves it', () => {
   const { h, org, dev, row } = rig();
   h.clock.advance(1000);
   org.update(dev.id, { role: 'Writer' });
   const profile = Number(row(dev.id).updated_at);
   assert.equal(profile, h.clock.now());
   h.clock.advance(5000);
-  org.update(dev.id, { deviceId: undefined, homes: [] }, { by: 'system', reason: 'takeover' });
+  org.update(dev.id, { deviceId: undefined, homes: [] }, { by: 'system', reason: 'move' });
   org.update(dev.id, { homes: [] }, { by: 'system', reason: 'move' });
   assert.equal(Number(row(dev.id).updated_at), profile, 'a lease write is no profile change');
   h.clock.advance(1000);

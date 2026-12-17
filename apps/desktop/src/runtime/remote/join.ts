@@ -6,8 +6,9 @@
 // (≤ 55 s, sent again while open). Accepted: the grant opens with the session key only (shared/company/proofs.ts) and
 // grant.ts applies it – this device holds the company key, its certificate and row, the lists – and dials the company's
 // devices. A network failure is retried on the link pace until the request expired on both sides; giving up tells the
-// other device (remoteCancel). A Company ID join proposes this device's person's name (`name` – the profile's, never typed
-// for the join: CEO 16.12.2026 – sent once as remoteName, MAC'd; the accepting side picks an account or makes a new person).
+// other device (remoteCancel). A Company ID join names whom this device joins as (CEO 17.12.2026): the profile's name
+// first, then one of the company's people (remote1's `people`) or a new name (`joinAs`) – sent as remoteName, MAC'd; the
+// accepting side only accepts or declines.
 // An agent's request (devices.connect) stops at 'confirm' until the person here says yes (`confirm`) or cancels.
 // Several devices found are asked in order until one answers (a stale entry does not end the search).
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key, or
@@ -167,6 +168,17 @@ export class RemoteJoiner {
     return this.deps.post(out.address, body, { timeoutMs: 3_000 }).catch(() => undefined);
   }
 
+  /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
+  async joinAs(name: string): Promise<RemoteOutgoing> {
+    const out = this.current;
+    const label = plainLabel(name, 80);
+    if (!out || out.view.kind !== 'company' || !label) throw new WorkforceError('not_found', 'No request of this device asks a company by its Company ID.');
+    out.view = { ...out.view, myName: label };
+    this.deps.changed();
+    if (out.view.status === 'waiting') await this.sendName(out);
+    return out.view;
+  }
+
   private async sendName(out: Outgoing): Promise<void> {
     const name = out.view.myName ?? '';
     await this.call(out.address, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
@@ -207,8 +219,9 @@ export class RemoteJoiner {
     const companyName = plainLabel(reply.company, 80);
     const person = kind === 'personal' ? plainLabel(reply.person, 80) : '';
     const myName = kind === 'company' ? plainLabel(name, 80) : '';
+    const people = kind === 'company' && Array.isArray(reply.people) ? reply.people.map((entry) => plainLabel(entry, 80)).filter(Boolean).slice(0, 200) : [];
     const view: RemoteOutgoing = {
-      id: `ro_${randomBytes(8).toString('hex')}`, typed: code, kind, ...(companyName ? { company: companyName } : {}), ...(person ? { person } : {}), ...(myName ? { myName } : {}),
+      id: `ro_${randomBytes(8).toString('hex')}`, typed: code, kind, ...(companyName ? { company: companyName } : {}), ...(person ? { person } : {}), ...(myName ? { myName } : {}), ...(people.length ? { people } : {}),
       deviceId: info.id, name: labelOf(info.name), fingerprint: fingerprintOf(fromB64url(info.pub)), code: '', status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS,
     };
     return {
@@ -271,7 +284,8 @@ export class RemoteJoiner {
     try {
       await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined);
     } catch (error) {
-      return this.end(out, 'failed', error instanceof WorkforceError ? error.message : 'This device could not take the company\'s answer.');
+      this.deps.log.warn('company answer not applied', { error: errorText(error), stack: (error as Error)?.stack?.slice(0, 600) });
+      return this.end(out, 'failed', `This device could not take the company's answer: ${errorText(error)}`);
     }
     this.end(out, 'accepted');
   }

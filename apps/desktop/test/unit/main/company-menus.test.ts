@@ -1,4 +1,4 @@
-// Companies side by side (src/main/company-menus.ts): the companies' menu names (shared names numbered, an unnamed one
+// Companies side by side (src/main/company-menus.ts): the companies' menu names (shared names as they are, an unnamed one
 // as the profile menu shows it), the Windows jump list's category with each company's start command (quoted where a path
 // has spaces; entries the person removed stay out), the dock and tray items, and the refresh: Windows writes the jump
 // list, macOS the dock menu, every platform the tray; one company alone clears them; the same list twice writes nothing
@@ -18,11 +18,13 @@ const A = entry(null, 'Company A', true);
 const B = entry('company-2', 'Company B');
 const command = (args: string[]): [string, string[]] => ['C:\\Program Files\\Autark\\Autark.exe', args];
 
-test('menu names: the company name, shared names numbered in list order, an unnamed one as "Unnamed company"', () => {
+test('menu names: the company name as it is, shared names not numbered (each entry opens by its id), an unnamed one as "Unnamed company"', () => {
   assert.deepEqual(menuCompanies([A, B]), [
     { id: null, title: 'Company A', current: true }, { id: 'company-2', title: 'Company B', current: false },
   ]);
-  assert.deepEqual(menuCompanies([A, entry('company-2', 'Company A'), entry('company-3', 'company-3')]).map((c) => c.title), ['Company A 1', 'Company A 2', 'Unnamed company']);
+  assert.deepEqual(menuCompanies([A, entry('company-2', 'Company A'), entry('company-3', 'company-3')]), [
+    { id: null, title: 'Company A', current: true }, { id: 'company-2', title: 'Company A', current: false }, { id: 'company-3', title: 'Unnamed company', current: false },
+  ], 'CEO 17.12.2026: two of one name stay two, told apart by id');
 });
 
 test('Windows arguments are quoted only where they need it', () => {

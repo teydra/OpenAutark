@@ -8,8 +8,7 @@
 // stands for the person's name). One file per text field.
 // Umzug 21.11.2026 (PCSEC): the section belongs to this PC – each of the person's PCs keeps its own mode and switches
 // (devices/sync/settings.ts LOCAL_SECTIONS), and an agent works under the rules of the PC its tool call runs on.
-// `otherPcs` (both modes): what a call from an agent on another PC (the person's own or an employer's) gets here – yes as today, ask = the
-// app asks the person first, no = refused. Absent = yes (files and the kept copy of a version before it hold none).
+// Whether agents may work on this PC at all is no key here but the device's own switch (runtime/devices/comm-only.ts).
 // Owns: these shapes, the ids, the defaults per mode and which texts need a double confirm. Never: reads files, decides a
 // call (runtime/security/policy.ts) or holds a text.
 
@@ -29,9 +28,6 @@ export type AppScope = 'yes' | 'chosen' | 'ask';
  * choosing) – the app asks before the first visit to any other site and an "always" adds it to the list –, 'ask' each time.
  */
 export type WebScope = 'yes' | 'chosen' | 'ask';
-/** Calls from agents on other PCs (the person's own, and a firm's PC this one joined as an employee): 'yes' run like this PC's own agents' calls, 'ask' each time, 'no' refused. */
-export type OtherPcs = 'yes' | 'ask' | 'no';
-export const OTHER_PCS: readonly OtherPcs[] = ['yes', 'ask', 'no'];
 /**
  * Who uses this PC (KI-Texte 02.12.2026, owner: "ob der PC der KI komplett gehört oder ob … der auch dem Menschen [gehört]"):
  * 'shared' = the person works on it too, their files and apps are theirs (the default); 'team' = it is the AI team's own
@@ -78,8 +74,6 @@ export interface SecuritySettings {
   team: Allow;
   /** Spending money. Trust mode only – in Secure mode it is closed whatever this says. */
   money: Allow;
-  /** Calls from agents on other PCs, in both modes (absent = 'yes'; read it with otherPcsOf). */
-  otherPcs?: OtherPcs;
   /** Who uses this PC, in both modes (absent = 'shared'; read it with pcUseOf). */
   pcUse?: PcUse;
   /** Agents' feedback to Autark's maker, Trust AI mode only (absent = as `message` says; read it with feedbackOf). */
@@ -108,13 +102,8 @@ export function topicVariant(settings: Pick<SecuritySettings, 'pcUse'> | undefin
 
 /** The switches of a mode in the order Settings › Security shows them (each has its topic text). */
 export const SECURITY_SWITCHES = ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money'] as const;
-/** Every switch the gate knows: a mode's switches, `otherPcs` (both modes) and `feedback` (Trust AI mode) – the two without a topic text, shown in the page's head. */
-export type SecuritySwitch = typeof SECURITY_SWITCHES[number] | 'otherPcs' | 'feedback';
-
-/** What calls from agents on other PCs get here. */
-export function otherPcsOf(settings: Pick<SecuritySettings, 'otherPcs'> | undefined): OtherPcs {
-  return settings?.otherPcs ?? 'yes';
-}
+/** Every switch the gate knows: a mode's switches and `feedback` (Trust AI mode; no topic text, shown in the page's head). */
+export type SecuritySwitch = typeof SECURITY_SWITCHES[number] | 'feedback';
 
 /** The sites open when web is 'chosen' (absent: none). */
 export function webDomainsOf(settings: Pick<SecuritySettings, 'webDomains'> | undefined): string[] {
@@ -187,7 +176,6 @@ export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch | '
   setup: 'Autark\'s own setup',
   team: 'Hiring and changing agents',
   money: 'Spending money',
-  otherPcs: 'Calls from agents on other PCs',
   pcUse: 'Who uses this PC',
   feedback: 'Feedback from agents to Autark\'s maker',
 };
@@ -218,7 +206,7 @@ export function securityDefaults(mode: SecurityMode): SecuritySettings {
 }
 
 /**
- * What a switch says in the mode in force: Trust mode reads only TRUST_SWITCHES and otherPcs (everything else
+ * What a switch says in the mode in force: Trust mode reads only TRUST_SWITCHES and feedback (everything else
  * 'yes'/'all'); Secure mode reads them all and money is always 'ask'-and-refused (runtime/security/policy.ts refuses it
  * without asking).
  */
@@ -226,7 +214,6 @@ export function effective(settings: SecuritySettings): SecuritySettings {
   if (settings.mode === 'secure') return settings;
   const open = securityDefaults('trust');
   for (const key of TRUST_SWITCHES) (open as unknown as Record<string, unknown>)[key] = settings[key];
-  if (settings.otherPcs) open.otherPcs = settings.otherPcs;
   open.feedback = feedbackOf(settings);
   return open;
 }

@@ -116,7 +116,7 @@ async function cardPicture(id?: string, fit = false): Promise<string | undefined
 /** Keep only small local pictures on the phone, never a file reference across companies. */
 export async function keepCompanyCard(profile: Pick<Profile, 'name' | 'company' | 'avatarFileId' | 'logoFileId'> | undefined): Promise<boolean> {
   const [avatar, logo] = await Promise.all([cardPicture(profile?.avatarFileId), cardPicture(profile?.logoFileId, true)]);
-  return sendNative({ t: 'card', name: companyLabel(profile, null), person: profile?.name, avatar, logo });
+  return sendNative({ t: 'card', name: companyLabel(profile), person: profile?.name, avatar, logo });
 }
 
 /** The colour an element shows: its own background, else the nearest painted ancestor's. */

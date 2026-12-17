@@ -53,7 +53,7 @@ test('the company is offered the voices of its own call routes; with none connec
   assert.deepEqual(offeredVoices([key('google')]).map((entry) => entry.id), voiceIds('google'), 'only Google\'s list');
   assert.deepEqual(offeredVoices([key('openai')]).map((entry) => entry.id), voiceIds('openai'));
   assert.deepEqual(offeredVoices([{ provider: 'google', enabled: false }]).map((entry) => entry.provider), voiceIds('openai').map(() => 'openai'), 'a switched-off account is no route');
-  assert.ok(offeredVoices([{ provider: 'codex', enabled: true, planVoice: true }]).every((entry) => entry.provider === 'openai'));
+  assert.ok(offeredVoices([{ provider: 'codex', enabled: true }]).every((entry) => entry.provider === 'openai'));
   assert.equal(offeredVoices([key('google'), key('openai')]).length, VOICE_CATALOG.length);
 });
 

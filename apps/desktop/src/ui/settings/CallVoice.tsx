@@ -1,23 +1,26 @@
-// Owns: the call voice in Models and Audio Port in Apps. Never: when a call may ring.
+// Owns: the call voice in Models and Audio Port in General. Never: when a call may ring.
 import { useEffect, useState } from 'preact/hooks';
 import { talksLive, useValue, voiceDefault } from '../../shared/model/models-uses.ts';
 import { servesModel } from '../../shared/model/providers.ts';
 import type { VoiceEngineId } from '../../shared/model/call-live.ts';
-import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, models, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { ActionButton, Group, Note, Row, Select, Toggle, act, type Option } from './controls.tsx';
 
-type Choice = Option<string> & { engine: 'auto' | VoiceEngineId };
-const ENGINES: Choice[] = [
-  { value: 'auto', engine: 'auto', label: 'Auto', hint: 'The first that can run: your ChatGPT plan (if switched on for calls), then an API key engine' },
-  { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Unofficial – may stop working; OpenAI does not offer this officially' },
-  { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' },
-];
+type Choice = Option<string> & { engine: VoiceEngineId };
+const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit. Unofficial – OpenAI does not offer this; it may stop working any day' };
+const GPT_LIVE: Choice = { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' };
+
+/**
+ * The call voice: one plain choice, no Auto (the CEO, 17.12.2026) – what calls use now. Offered: the engines this company has a
+ * login or key for. Nothing picked yet: the first of them shows; a ChatGPT plan sets it (shared/model/voice-choice.ts), a pick sticks.
+ */
 export function CallVoice() {
-  const options = [...ENGINES];
+  const options: Choice[] = [];
+  if (accounts.value.some((account) => account.provider === 'codex')) options.push(PLAN);
+  if (accounts.value.some((account) => account.provider === 'openai' && account.auth !== 'cli')) options.push(GPT_LIVE);
   // The socket engines share routing.voice. Set the model and engine together, including on a PC with both keys.
   for (const account of accounts.value) {
     const { provider } = account;
@@ -30,26 +33,22 @@ export function CallVoice() {
       });
     }
   }
-  const engine = settings.value?.voice?.engine ?? 'auto';
+  const engine = settings.value?.voice?.engine;
   const route = useValue(settings.value?.routing, 'voice');
   const socket = engine === 'gemini-live' || engine === 'gpt-realtime';
-  const current = socket && route.includes(':') ? route : engine;
-  if (!options.some((one) => one.value === current)) options.push({ value: current, engine, label: current, disabled: true });
+  const current = engine ? (socket && route.includes(':') ? route : engine) : options[0]?.value;
+  if (engine && current && !options.some((one) => one.value === current)) options.push({ value: current, engine, label: current, disabled: true });
   const choose = (value: string) => updateSettings({
     voice: { engine: options.find((one) => one.value === value)!.engine, realtime: 'auto' },
     routing: { voice: value.includes(':') ? value : 'auto' },
   });
   return (
       <Group title="Calling" id="settings-calling">
-        <Row label="Voice" hint={options.find((option) => option.value === current)?.hint}>
-          <Select label="Voice for calls" value={current} options={options} onChange={(value) => void act(() => choose(value), 'Could not save')} />
-        </Row>
-        {accounts.value.filter(canPlanVoice).map((account) => (
-          <Row key={account.id} label={PLAN_VOICE_LABEL} hint={planVoiceOffLine(account) ?? [account.email, PLAN_VOICE_HINT].filter(Boolean).join(' · ')}>
-            <Toggle label={planVoiceSwitchName(account)} checked={account.planVoice === true}
-              onChange={(planVoice) => void act(() => rpc.call('accounts.update', { id: account.id, planVoice }), 'Could not save')} />
-          </Row>
-        ))}
+        {current
+          ? <Row label="Voice" hint={options.find((option) => option.value === current)?.hint}>
+              <Select label="Voice for calls" value={current} options={options} onChange={(value) => void act(() => choose(value), 'Could not save')} />
+            </Row>
+          : <Row label="Voice" hint="No voice yet – add a ChatGPT plan or an OpenAI or Google API key above" />}
       </Group>
   );
 }

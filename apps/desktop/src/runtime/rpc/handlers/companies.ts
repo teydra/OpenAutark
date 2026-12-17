@@ -4,7 +4,7 @@
 // companies.tool runs one agent tool here for an agent of another company on this PC (tools/builtin/companies.ts) – only
 // for that runtime over loopback with this company's owner token, never a phone or browser. The others are about this PC
 // and the owner's phones reach them over a secure transport (Einfach-Runde 2: the rules apply to everyone).
-// 16.11.2026: companies.list with facts (each other company's own, for Settings › General › Companies), companies.remove
+// 16.11.2026: companies.list with facts (each other company's own, for the profile menu), companies.remove
 // (main takes it off this PC: main/company-remove.ts), companies.export (this one here, another one by itself over
 // loopback) and companies.import (portability/company.ts). 20.11.2026 (owner: "austreten"): the company taken off is this
 // one (its folder is this runtime's data folder – from its window, or main asking it over loopback after writing the
@@ -18,7 +18,7 @@ import '../../../shared/model/companies.ts'; // the method shapes (module augmen
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
-import { callCompany, companyFolder, listCompanies, withOtherFacts } from '../../root/companies.ts';
+import { callCompany, companyFolder, listCompanies, withLogos, withOtherFacts } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -69,7 +69,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const { app } = ctx.services.host;
     const entries = withOwnFacts(ctx.services, listCompanies(app));
-    const companies = desktop(ctx) ? profileEntries(app, entries) : entries;
+    const companies = desktop(ctx) ? withLogos(app, profileEntries(app, entries)) : entries; // the logos only for the profile menu, never an agent's answer
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {

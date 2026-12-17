@@ -44,8 +44,6 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
-  /** Queue additional turns while this device is low on available memory (default on). */
-  memoryAwareTurns: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**
@@ -72,8 +70,8 @@ export interface VoiceSettings {
   vocabulary: string[];
   /** 'auto': a chat's voice mode uses Realtime voice when an OpenAI or Google key offers it; 'off': this PC's speech. Default 'off' (it bills per minute). */
   realtime: 'auto' | 'off';
-  /** Calls rebuilt (DESIGN 07.12.2026 §5.2): the call's voice engine – 'auto' (default) picks the first that can run. */
-  engine?: 'auto' | VoiceEngineId;
+  /** The call's voice – one plain choice, no Auto (CEO 17.12.2026). Unset until a ChatGPT plan sets it or the person picks one; a pick sticks (voice-choice.ts). */
+  engine?: VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
 }

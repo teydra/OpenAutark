@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupWakes, isStaleMessageGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { agent } from '../chat/harness.ts';
+import { WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const JONAS = 'ag_jonas';
@@ -82,8 +83,8 @@ test('a line the agent read stays read: the same rows coming again move no mark 
 /** What A held of the chat each time a wake for Jonas arrived there: the lines of others behind his read mark. */
 function wakesOn(a: Pc, chatId: string): string[][] {
   const seen: string[][] = [];
-  const receive = a.handlers.get('sync.wakes')!;
-  a.handlers.set('sync.wakes', async (params, from) => {
+  const receive = a.handlers.get(WAKES_METHOD)!;
+  a.handlers.set(WAKES_METHOD, async (params, from) => {
     const result = await receive(params, from);
     if ((params as { wakes?: unknown[] }).wakes?.length) seen.push(unseen(a, chatId));
     return result;
@@ -144,4 +145,19 @@ test('after a restart a waiting wake goes with the rows that PC lacks; a catch-u
   for (let i = 0; i < 3; i++) await settle();
   assert.deepEqual(arrived, [['while A is gone']]);
   assert.equal(b.h.wakes.pending(JONAS), 0);
+});
+test('wakes go on sync.wakes: a PC that does not take that call does not get them counted, they wait here', async () => {
+  const { a, b, chat } = await apart();
+  const receive = a.handlers.get(WAKES_METHOD)!;
+  a.handlers.delete(WAKES_METHOD); // A answers the call with "unknown method"
+  b.h.wakes.wake({ agentId: JONAS, reason: 'manual', note: 'the weekly report' });
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(a.h.wakes.pending(JONAS), 0, 'nothing woke on A');
+  assert.equal(b.h.wakes.pending(JONAS), 2, 'B keeps both wakes');
+  a.handlers.set(WAKES_METHOD, receive); // A takes it again
+  b.sync.resume('dev_a');
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(b.h.wakes.pending(JONAS), 0);
+  assert.equal(a.h.wakes.pending(JONAS), 2, 'both arrived on the second PC');
+  assert.ok(a.h.chats.messages(chat.id).some((line) => line.body === 'while A is gone'), 'with their line');
 });
