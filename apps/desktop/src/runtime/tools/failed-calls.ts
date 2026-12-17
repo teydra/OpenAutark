@@ -8,13 +8,18 @@ import type { ToolOutput } from './types.ts';
 
 const KEPT = 500; // calls counted at most; beyond it the count starts anew
 
+/** One text for one call's arguments: object keys sorted at every depth, arrays in order, absent or null arguments as {}. */
+const fingerprint = (args: unknown): string =>
+  JSON.stringify(args ?? {}, (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v);
+
 export class FailedCalls {
   private readonly calls = new Map<string, Set<string>>(); // hash of (run, tool, arguments) → the call ids that failed
 
   /** `output`, with one more line from the third failure of this call in this run. */
   note(runId: string, name: string, args: unknown, callId: string, output: ToolOutput): ToolOutput {
     if (!output.isError || !runId) return output;
-    const key = createHash('sha256').update(`${runId}\n${name}\n${JSON.stringify(args ?? null)}`).digest('base64');
+    const key = createHash('sha256').update(`${runId}\n${name}\n${fingerprint(args)}`).digest('base64');
     if (this.calls.size >= KEPT && !this.calls.has(key)) this.calls.clear();
     const ids = this.calls.get(key) ?? new Set<string>();
     this.calls.set(key, ids.add(callId || randomUUID()));
@@ -34,7 +39,7 @@ export class FailedStreak {
   private last?: string;
   private count = 0;
   note(name: string, args: unknown, ok: boolean): string | undefined {
-    const key = createHash('sha256').update(`${name}\n${JSON.stringify(args ?? null)}`).digest('base64');
+    const key = createHash('sha256').update(`${name}\n${fingerprint(args)}`).digest('base64');
     this.count = ok ? 0 : key === this.last ? this.count + 1 : 1;
     this.last = ok ? undefined : key;
     return this.count === 2 ? REPEAT_NUDGE : undefined;
