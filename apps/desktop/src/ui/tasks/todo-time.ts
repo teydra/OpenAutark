@@ -3,13 +3,14 @@
 // differently by time alone – a to-do's time passes (its row says "since …"), a timer comes within 12 h (it leaves
 // "Later"), a day word changes at midnight – for the store's For-you clock, and the "Later" choices every to-do offers
 // (the Timer widget's too): in 10 minutes, in 1 hour, tomorrow at the start of the working day (read across the 04:00
-// day boundary).
+// day boundary, in the person's zone).
 // Owns: these rules. Never: imports the store, rpc or the DOM – callers pass data and the time in.
 
 import type { Task } from '../../shared/model/tasks.ts';
 import { DAY_BOUNDARY_HOUR, clockMinutes } from '../../shared/model/day-settings.ts';
 import { LATER_MS, isRinging, onForYouList, timerAt } from '../../shared/model/todo-later.ts';
-import { time } from '../lib/format.ts';
+import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
+import { clockText } from './when-text.ts';
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -41,24 +42,24 @@ export function nextListChange(list: readonly Listed[], now: number): number | u
 }
 
 /**
- * The start of the person's next working day after `now`: `workStart` ('HH:MM', default 08:00)
- * tomorrow – before DAY_BOUNDARY_HOUR (04:00) the night still belongs to the day before, so
- * "tomorrow" is the coming morning of the same date. Local time.
+ * The start of the person's next working day after `now`: `workStart` ('HH:MM', default 08:00) tomorrow in `zone` (the
+ * person's profile zone) – before DAY_BOUNDARY_HOUR (04:00) the night still belongs to the day before, so "tomorrow" is
+ * the coming morning of the same date; a start less than a minute away (the runtime's least snooze) moves to the next date.
  */
-export function nextMorning(now: number, workStart = '08:00'): number {
+export function nextMorning(now: number, workStart = '08:00', zone?: string): number {
   const minutes = clockMinutes(workStart) ?? 8 * 60;
-  const date = new Date(now);
-  if (date.getHours() >= DAY_BOUNDARY_HOUR) date.setDate(date.getDate() + 1);
-  date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-  return date.getTime();
+  const wall = wallOf(now, zone);
+  const date = wall.minutes >= DAY_BOUNDARY_HOUR * 60 ? addDays(wall.date, 1) : wall.date;
+  const morning = wallTime(date, minutes, zone);
+  return morning < now + MINUTE_MS ? wallTime(addDays(date, 1), minutes, zone) : morning;
 }
 
 /** The "Later" choices (the Timer widget and every to-do's menu): in 10 minutes, in 1 hour, tomorrow at the start of work. */
-export function snoozeChoices(now: number, workStart = '08:00'): Array<{ label: string; until: number }> {
-  const morning = nextMorning(now, workStart);
+export function snoozeChoices(now: number, workStart = '08:00', zone?: string): Array<{ label: string; until: number }> {
+  const morning = nextMorning(now, workStart, zone);
   return [
     { label: 'In 10 minutes', until: now + 10 * MINUTE_MS },
     { label: 'In 1 hour', until: now + HOUR_MS },
-    { label: `Tomorrow ${time(morning)}`, until: morning },
+    { label: `Tomorrow ${clockText(morning, zone)}`, until: morning },
   ];
 }

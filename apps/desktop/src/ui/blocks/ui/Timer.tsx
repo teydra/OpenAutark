@@ -11,6 +11,7 @@ import { parseDuration } from '../../../shared/blocks/coerce.ts';
 import { Button, Icon, Menu } from '../../lib/ui.tsx';
 import { fullDate, relative, time } from '../../lib/format.ts';
 import { settings } from '../../lib/store.ts';
+import { dayZone } from '../../lib/day-store.ts';
 import { daySettingsOf } from '../../../shared/model/day-settings.ts';
 import { snoozeChoices } from '../../tasks/todo-time.ts';
 import { repeatText, repeatWord } from '../../../shared/model/repeat.ts';
@@ -88,7 +89,7 @@ export function Timer(props: AskWidgetProps) {
       </div>
       {props.snooze && (
         <Menu anchor={anchor.current} open={menu} onClose={() => setMenu(false)} placement="bottom-start" width={200} label="Snooze"
-          sections={[{ items: snoozeChoices(Date.now(), daySettingsOf(settings.value ?? undefined).workStart).map((choice) => ({ label: choice.label, icon: 'clock' as const, onSelect: () => void props.snooze!(choice.until) })) }]} />
+          sections={[{ items: snoozeChoices(Date.now(), daySettingsOf(settings.value ?? undefined).workStart, dayZone.value).map((choice) => ({ label: choice.label, icon: 'clock' as const, onSelect: () => void props.snooze!(choice.until) })) }]} />
       )}
     </div>
   );
