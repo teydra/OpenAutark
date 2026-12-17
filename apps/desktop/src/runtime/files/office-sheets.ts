@@ -28,6 +28,11 @@ function sharedStrings(xml: string | undefined): string[] {
   return out;
 }
 
+/** Excel writes a literal `_x0041_` as `_x005F_x0041_`: each `_xHHHH_` is one character, decoded once. */
+function unescapeX(text: string): string {
+  return text.replace(/_x([0-9a-f]{4})_/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+}
+
 /** 'C7' → 2 (zero-based column), undefined without letters. */
 function column(ref: string | undefined): number | undefined {
   const letters = /^([A-Z]{1,3})\d*$/i.exec(ref ?? '')?.[1]?.toUpperCase();
@@ -50,7 +55,10 @@ function sheetText(xml: string, shared: readonly string[], out: Out): void {
     if (token.kind === 'open') {
       if (name === 'row' && !token.empty) { row = []; far = []; }
       else if (name === 'c' && !token.empty) cell = { type: attr(token.attrs, 't'), ref: attr(token.attrs, 'r'), value: '' };
-      else if (name === 'c' && row && !attr(token.attrs, 'r')) row.push(''); // <c/> without an address holds its place
+      else if (name === 'c' && row) { // <c/> holds its place at its own address, like <c></c>
+        const at = column(attr(token.attrs, 'r')) ?? row.length;
+        while (row.length <= at && at < OFFICE_LIMITS.columns) row.push('');
+      }
       else if (name === 'is' && !token.empty) inline = true;
       else if (name === 'rPh' && !token.empty) inline = false; // a phonetic run is not part of the value
       else if (name === 'v' && !token.empty && cell) capture = 'v';
@@ -62,7 +70,7 @@ function sheetText(xml: string, shared: readonly string[], out: Out): void {
     else if (name === 'rPh') inline = true;
     else if (name === 'c' && cell && row) {
       const raw = cell.value.trim();
-      const value = !raw ? '' : cell.type === 's' ? shared[Number(raw)] ?? '' : cell.type === 'b' ? (raw === '1' ? 'TRUE' : 'FALSE') : raw;
+      const value = !raw ? '' : cell.type === 's' ? unescapeX(shared[Number(raw)] ?? '') : cell.type === 'inlineStr' ? unescapeX(raw) : cell.type === 'b' ? (raw === '1' ? 'TRUE' : 'FALSE') : raw;
       const col = column(cell.ref);
       if (col !== undefined && col >= OFFICE_LIMITS.columns) {
         if (value) far.push(`${cell.ref}: ${value.replace(/\s+/g, ' ')}`);

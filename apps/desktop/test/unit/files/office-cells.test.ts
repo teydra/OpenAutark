@@ -32,3 +32,16 @@ test('xlsx: a blank cell stays blank, index 0 and boolean 0 are values', async (
     '|  |  | pending |\n| Region | FALSE |');
   assert.equal(await sheet('<row><c><v>1</v></c><c s="2"/><c><v>3</v></c></row>'), '| 1 |  | 3 |', 'also without addresses');
 });
+
+test('xlsx: an addressed blank cell holds its column whether self-closing or not, and a distant one allocates nothing', async () => {
+  const header = `<row>${inline('A1', 'Paid')}${inline('B1', 'Due')}</row>`;
+  assert.equal(await sheet(`${header}<row r="2"><c r="A2"/><c><v>900</v></c></row>`), '| Paid | Due |\n|  | 900 |');
+  assert.equal(await sheet(`${header}<row r="2"><c r="A2"></c><c><v>900</v></c></row>`), '| Paid | Due |\n|  | 900 |');
+  assert.equal(await sheet(`${header}<row r="2"><c r="C2"/><c r="A2"><v>5</v></c></row>`), '| Paid | Due |\n| 5 |', 'a blank never overwrites or reorders');
+  assert.equal(await sheet('<row><c r="XFD1"/></row>'), '# Revenue','a blank beyond the padded columns is nothing');
+});
+
+test('xlsx: Excel string escapes are decoded once, in shared and inline text, never in numbers', async () => {
+  assert.equal(await sheet(`<row>${inline('A1', 'SKU_x005F_x0041_')}${inline('B1', 'A_x0042_C')}${inline('C1', 'a_x005F_b')}<c r="D1"><v>_x0041_</v></c></row>`),
+    '| SKU_x0041_ | ABC | a_b | _x0041_ |');
+});
