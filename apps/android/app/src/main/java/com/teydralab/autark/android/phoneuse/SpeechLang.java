@@ -1,6 +1,5 @@
 // Owns: which language the PC hears the to-do bubble's speech in (Dictation, BubbleCall: voice.transcribe's hint) – the
-// language of the Autark profile (the person's own, one validated field of the PC's answer) before the phone's – and
-// where the panel sits when the lock screen laid it out too far right  Pure, so a host test pins it. Never: Android
+// language of the Autark profile (the person's own, one validated field of the PC's answer) before the phone's. Pure, so a host test pins it. Never: Android
 // classes, or a profile's free text as the language.
 package com.teydralab.autark.android.phoneuse;
 
@@ -48,15 +47,5 @@ final class SpeechLang {
         if (language.equalsIgnoreCase("de")) return "de-DE";
         if (language.equalsIgnoreCase("en")) return "en-US";
         return language;
-    }
-
-    /**
-     * The window's left edge after the layout: when the panel's right edge ends past the screen's, the window moves left by
-     * the overflow (never past the screen's left edge). `left` is where the window really is (not where we asked for it).
-     */
-    static int shiftInto(int left, int width, int screenWidth) {
-        if (left < 0) return 0;
-        int overflow = left + width - screenWidth;
-        return overflow > 0 ? Math.max(0, left - overflow) : left;
     }
 }

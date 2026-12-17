@@ -6,11 +6,9 @@
 // recording gone). deliver() sends one entry: every file up once in files.uploadChunk pieces (its file id kept in
 // entry.json, so a later try uploads nothing twice), then one tasks.addLine with the entry's client id – Autark answers a
 // repeat with the first to-dos (runtime/tasks/line.ts, tasks/quick.ts byClientId), so a resend after a lost answer makes
-// nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin), which a PC from before
-// P7 refuses: the same send goes once more without it (BubbleChat.olderPc), the entry is not refused for that. A line
+// nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin). A line
 // written into the use bubble (putLine) goes the same way but as one phoneUse.line for the exact run that held the phone when it
-// was written (fields {job, chat}; BubbleChat.holdLine); a PC from before phoneUse.line answers "Unknown method.", so the line goes
-// as the messages.send into `chat` it always was – as does an entry of an older app (fields {chat}). round()
+// was written (fields {job}; BubbleChat.holdLine). round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
@@ -145,9 +143,9 @@ final class Outbox {
     }
 
     /** The use bubble's line for the run `job` that held the phone: kept and sent again like a task, but it goes as one
-     *  phoneUse.line (never a task); `chat` (the person's 1:1 with the agent, may be null) is for a PC that does not know it yet. */
-    synchronized Entry putLine(String place, String job, String chat, String words, long now) throws IOException {
-        return putPlain(place, "line", words, now, null, chat == null ? Json.map("job", job) : Json.map("job", job, "chat", chat));
+     *  phoneUse.line (never a task). */
+    synchronized Entry putLine(String place, String job, String words, long now) throws IOException {
+        return putPlain(place, "line", words, now, null, Json.map("job", job));
     }
 
     /** Queue a diagnostic durably, even when the PC is unreachable. */
@@ -234,20 +232,12 @@ final class Outbox {
     }
 
     /** One entry to Autark: every file up once (its id kept), then one tasks.addLine with the entry's client id, from the
-     *  phone (a PC from before rebuild tasks P7 refuses `from` for good – then the same send once more without it, never the
-     *  entry refused for that); its answer. */
+     *  phone; its answer. */
     Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         if ("line".equals(entry.kind)) {
             String job = Json.str(entry.fields, "job");
-            String chat = Json.str(entry.fields, "chat");
-            if (job != null) {
-                try { return wire.call(BubbleChat.HOLD_LINE, BubbleChat.holdLine(job, entry.text, entry.clientId)); }
-                catch (Refused refused) { // a PC from before phoneUse.line: not_found "Unknown method." – the line goes into the chat as before
-                    if (chat == null || !BubbleChat.unknownMethod(refused.getMessage())) throw refused;
-                }
-            }
-            // goes with the first phone-use minApp ≥ 0.3.49 (one release later): this chat path for an older PC or an entry an older app wrote
-            return wire.call("messages.send", BubbleChat.line(chat, entry.text, entry.clientId));
+            if (job == null) throw new Refused("This line is from an older app."); // an entry of an app before 0.3.49 (chat only)
+            return wire.call(BubbleChat.HOLD_LINE, BubbleChat.holdLine(job, entry.text, entry.clientId));
         }
         if ("log".equals(entry.kind)) {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
@@ -264,12 +254,7 @@ final class Outbox {
             }
             attachments.add(new String[] { item.fileId, item.name });
         }
-        Object result;
-        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments)); }
-        catch (Refused refused) { // bad_request "Invalid parameter "params.from"": the PC does not know `from` yet
-            if (!BubbleChat.olderPc(refused.getMessage())) throw refused;
-            result = wire.call("tasks.addLine", BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments));
-        }
+        Object result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments));
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
         return result;
     }

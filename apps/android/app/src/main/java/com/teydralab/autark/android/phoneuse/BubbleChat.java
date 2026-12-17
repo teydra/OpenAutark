@@ -2,8 +2,7 @@
 // tasks.addLine, the Tasks line's own door (owner: what is typed or said in the bubble and sent is a TASK – exactly what
 // typing it into the Tasks page's input line and pressing Send does, its screenshots attached like that line's + files):
 // addLine builds the params {text, clientId, attachments?, from: "phone"} and assistantId/allFailed read the result {tasks,
-// assistantId?, failed}. Rebuild tasks P7 (30.11.2026): `from` makes the phone the task's origin; a PC from before it
-// refuses the key, and the send goes once more without it (olderPc); the toast names the task and who got it (sentLine:
+// assistantId?, failed}. Rebuild tasks P7 (30.11.2026): `from` makes the phone the task's origin; the toast names the task and who got it (sentLine:
 // its agent owner, else the assistant that sorts it – receiverId; the door's own default, none is picked here). What stays
 // of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the call's chat is the phone's own
 // target (BubbleTarget, task_244tjyzf – ui.state's lastConversationId only seeds it once) and its agent, and one silent
@@ -89,17 +88,6 @@ final class BubbleChat {
         return ("To: ") + (name == null || name.isEmpty() ? "Autark" : name);
     }
 
-    /** messages.send's params: the person's words into their 1:1 with the agent on the phone (the step's `chat`), said to
-     *  come from the phone bubble (`via`), so the agent reads "(from the phone bubble)". */
-    static Map<String, Object> line(String chatId, String words, String clientId) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("conversationId", chatId);
-        params.put("body", words);
-        params.put("clientId", "bubble:" + clientId);
-        params.put("via", FROM);
-        return params;
-    }
-
     // ------------------------------------------------------------------ a send: tasks.addLine
 
     /** Where the bubble's line comes from (tasks.addLine `from`): the phone – the task's origin. */
@@ -127,13 +115,6 @@ final class BubbleChat {
 
     /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
     static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
-        Map<String, Object> params = addLineAsBefore(text, clientId, attachments);
-        params.put("from", FROM);
-        return params;
-    }
-
-    /** The same params without `from`, for a PC from before rebuild tasks P7 (it refuses keys it does not know: olderPc). */
-    static Map<String, Object> addLineAsBefore(String text, String clientId, List<String[]> attachments) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
         params.put("text", words);
@@ -146,6 +127,7 @@ final class BubbleChat {
             files.add(one);
         }
         if (!files.isEmpty()) params.put("attachments", files);
+        params.put("from", FROM);
         return params;
     }
 
@@ -155,16 +137,6 @@ final class BubbleChat {
         String text = words == null ? "" : words.replaceAll("\\s+$", "");
         if (note == null || note.isEmpty()) return text;
         return text.isEmpty() ? note : text + " " + note;
-    }
-
-    /** True when a PC refused a call because it has no such method (a PC from before it: not_found "Unknown method."). */
-    static boolean unknownMethod(String refusal) {
-        return refusal != null && refusal.startsWith("Unknown method");
-    }
-
-    /** True when a PC refused the send only for not knowing `from` (a PC from before rebuild tasks P7: "Invalid parameter "params.from""). */
-    static boolean olderPc(String refusal) {
-        return refusal != null && refusal.contains("\"params.from\"");
     }
 
     /** Who got the task, as an agent id: its owner when that is an agent, else the assistant woken to sort it; null when neither. */
@@ -272,12 +244,5 @@ final class BubbleChat {
         if (clientId != null) params.put("clientId", "bubble:" + clientId);
         params.put("silent", true);
         return params;
-    }
-
-    /** The message id in messages.send's answer, or null (nothing stood in the chat). */
-    static String messageId(Object result) {
-        if (!(result instanceof Map)) return null;
-        Object id = ((Map<?, ?>) result).get("id");
-        return id instanceof String && !((String) id).isEmpty() ? (String) id : null;
     }
 }
