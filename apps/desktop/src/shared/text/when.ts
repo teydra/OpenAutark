@@ -38,6 +38,7 @@ interface Atom {
   evening?: boolean; // "Abend", "tonight", "nachmittags": an open clock in the phrase is p.m.
   at?: number; // an exact moment ("in 20 min")
   approx?: boolean; // a day rounded from a fraction ("in 1,5 Wochen"): no automatic time with a clock
+  fixed?: boolean; // an exact moment that is written out, not a length from now
 }
 
 interface Ctx { now: number; zone?: string; today: string; minutes: number; weekday: number; upper: (index: number) => boolean }
@@ -98,6 +99,7 @@ const RULES: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray, c: Ctx, s: str
   [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})(?!\\d)'), (m, c) => dateOf(m[1], Number(m[2]) - 1, Number(m[3]), c)],
   // An impossible ISO date with its attached clock ("2027-02-29T10:00") is one token that means no time – not a stray clock.
   [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})[t ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(?![\\d:])'), (m) => (isRealIso(m[1], m[2], m[3], m[4], m[5], m[6]) ? undefined : { kind: 'void' })],
+  [pattern('(?<![\\p{N}.-])(\\d{4})-(\\d{2})-(\\d{2})([t ])(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d+))?)?(z|[+-]\\d{2}:?\\d{2})(?![\\p{L}\\p{N}])'), (m) => zonedOf(m)], // the whole "…24T09:00Z" / "…+02:00" is one moment
   [pattern(`${B}(\\d{1,2})(?:\\.|st|nd|rd|th)?\\s+(?:of\\s+)?(${alternation(MONTHS)})${E}\\.?(?:\\s+(\\d{4})(?!\\d))?`), (m, c) => dateOf(m[3], MONTHS[m[2]], Number(m[1]), c)],
   [pattern(`${B}(${alternation(MONTHS)})${E}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`), (m, c) => dateOf(m[3], MONTHS[m[1]], Number(m[2]), c)],
   [pattern(`${B}(?:um|at|gegen|ab)\\s+${HOUR}${TAIL}`), (m, _c, s) => clockOf(m, s)],
@@ -187,7 +189,7 @@ function formatOf(zone: string | undefined): Intl.DateTimeFormat {
   return format;
 }
 
-/** The text lowercased and folded (ä→a, ß→ss, marks dropped, links blanked) with, per folded character, its place in the text. */
+/** The text lowercased and folded (ä→a, ß→ss, marks dropped, links masked) with, per folded character, its place in the text. */
 function fold(text: string): { s: string; from: number[]; to: number[] } {
   let s = '';
   const from: number[] = [];
@@ -200,7 +202,7 @@ function fold(text: string): { s: string; from: number[]; to: number[] } {
     s += folded;
     i += char.length;
   }
-  return { s: s.replace(/https?:\/\/\S+/g, (url) => ' '.repeat(url.length)), from, to };
+  return { s: s.replace(/https?:\/\/\S+/g, (url) => '\uE000'.repeat(url.length)), from, to }; // a link stays one non-space word: no time inside it, no phrase across it
 }
 
 /** Every part a rule reads, earliest first; of two overlapping parts the one that starts first (then the longer) stays. */
@@ -242,7 +244,7 @@ function resolve(group: Atom[], s: string, c: Ctx): { start: number; end: number
   const start = group[0].start;
   let end = group[group.length - 1].end;
   if (group[0].kind === 'void') return undefined;
-  if (group[0].kind === 'exact') return { start, end, at: group[0].at!, allDay: false, fromNow: true };
+  if (group[0].kind === 'exact') return { start, end, at: group[0].at!, allDay: false, ...(group[0].fixed ? {} : { fromNow: true }) };
   const day = group.find((part) => part.dated) ?? group.find((part) => part.kind !== 'clock');
   let clock: Partial<Atom> | undefined = group.find((part) => part.kind === 'clock');
   if (day && !clock) {
@@ -286,6 +288,16 @@ function clockOf(m: RegExpExecArray, s: string): Partial<Atom> | undefined {
   }
   if (!(hour <= 23) || minute > 59) return undefined;
   return { kind: 'clock', minutes: hour * 60 + minute, open: !meridiem && hour >= 1 && hour < 12, evening: g.pt !== undefined && EVENING_IN.test(g.pt) };
+}
+
+/** An ISO timestamp with its own zone as written: that instant; undefined for an impossible one, or for "09:00-10:00" read as an offset. */
+function zonedOf(m: RegExpExecArray): Partial<Atom> | undefined {
+  const [, y, mo, d, sep, h, mi, sec = '0', frac = '', zone] = m;
+  if (!calendarDate(Number(y), Number(mo) - 1, Number(d)) || Number(h) > 23 || Number(mi) > 59 || Number(sec) > 59) return undefined;
+  const digits = zone.replace(':', '');
+  const offset = zone === 'z' ? 0 : (digits[0] === '-' ? -1 : 1) * (Number(digits.slice(1, 3)) * 60 + Number(digits.slice(3)));
+  if (Number(digits.slice(3)) > 59 || (sep === ' ' && zone !== 'z' && m[7] === undefined)) return undefined; // a spaced "09:00-10:00" is a range
+  return { kind: 'exact', fixed: true, at: Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec), Number(frac.padEnd(3, '0').slice(0, 3))) - offset * MIN };
 }
 
 /** "in 20 min" / "in 2 h" are exact; "in 3 Tagen" / "in 2 weeks" are that day. */
