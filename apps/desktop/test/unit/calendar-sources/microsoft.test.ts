@@ -173,8 +173,11 @@ test('put all-day writes the local dates; a change patches the entry and keeps i
   const [patch] = w.fake.bodies('PATCH', `/me/events/${made.externalId}`);
   assert.deepEqual([patch.subject, patch.start.dateTime, patch.isOnlineMeeting], ['Call (moved)', '2026-11-04T09:00:00', undefined], 'its link is not asked for again');
   assert.equal('body' in patch, false, 'no notes given: the body in Outlook stays');
+  assert.deepEqual(['location', 'attendees'].filter((key) => key in patch), [], 'no place or guests given: Outlook keeps its own');
   await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), notes: '' }, row(made.externalId, { meeting: made.meeting }));
   assert.deepEqual(w.fake.bodies('PATCH', `/me/events/${made.externalId}`)[1].body, { contentType: 'text', content: '' }, 'an empty text clears it');
+  await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), location: '' }, row(made.externalId, { meeting: made.meeting }));
+  assert.deepEqual(w.fake.bodies('PATCH', `/me/events/${made.externalId}`)[2].location, { displayName: '' }, 'an empty place clears it');
   assert.deepEqual([changed.externalId, changed.title, changed.startAt, changed.meeting?.joinUrl], [made.externalId, 'Call (moved)', w.vienna('2026-11-04', '10:00'), made.meeting?.joinUrl]);
 });
 
