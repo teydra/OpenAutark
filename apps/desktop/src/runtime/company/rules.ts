@@ -3,8 +3,8 @@
 // - any device of the company may accept a new member and a device for a new user or for its own user, and may rename
 //   itself; adding a device for another existing user, changing roles or managers of existing users, removing devices and
 //   a new Company ID are taken only from a device of a CEO user;
-// - which devices show a pairing request: for a Company ID every device of the company, for a Personal ID that person's
-//   own devices and every CEO user's device;
+// - which devices show a pairing request: for a Company ID every device of the company, for a Personal ID only that
+//   person's own devices (CEO 17.12.2026: a My ID join is confirmed by devices of the same user);
 // - the relation a device row is stored with, from the two users (until P6 replaces the link kinds of devices/sync/home.ts
 //   with access by user): the same user or two CEO users – my own (link kind 'ceo'); a CEO user's device to a member's –
 //   that person's device (`personId`, 'employee'); a member's device to a CEO user's – the company's (`joinedAs`
@@ -44,11 +44,11 @@ export function relationOf(numbers: Numbers, mine: number, theirs: number): Rela
 }
 
 /** A refusal (why not), or undefined: the device with key `decider` may accept a device for `forUser` ('new': a new user). */
-export function mayAccept(numbers: Numbers, decider: string, forUser: number | 'new'): string | undefined {
+export function mayAccept(numbers: Numbers, decider: string, forUser: number | 'new', own = false): string | undefined {
   const user = userOfKey(numbers, decider);
   if (!user) return 'This device is not in the company\'s devices list.';
-  if (forUser === 'new' || forUser === user.n || isCeo(user)) return undefined;
-  return 'Only a device of that person or of a CEO adds a device for an existing person.';
+  if (forUser === 'new' || forUser === user.n || (!own && isCeo(user))) return undefined;
+  return own ? 'Only a device of the person whose My ID was typed confirms it.' : 'Only a device of that person or of a CEO adds a device for an existing person.';
 }
 
 /** A refusal, or undefined: the device with key `by` may remove devices (a CEO user's device). */
@@ -61,9 +61,9 @@ export function mayLead(numbers: Numbers, by: string): string | undefined {
   return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO changes this.';
 }
 
-/** Whether the device with key `key` shows a request for this code: a Company ID everywhere, a Personal ID on that person's and the CEOs' devices. */
+/** Whether the device with key `key` shows a request for this code: a Company ID everywhere, a Personal ID on that person's devices only. */
 export function mayShow(numbers: Numbers, key: string, wanted: { kind: 'company' } | { kind: 'personal'; user: number }): boolean {
   const user = userOfKey(numbers, key);
   if (!user) return false;
-  return wanted.kind === 'company' || wanted.user === user.n || isCeo(user);
+  return wanted.kind === 'company' || wanted.user === user.n; // a My ID join: only that person's devices
 }

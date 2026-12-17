@@ -99,8 +99,10 @@ export interface RemoteOutgoing {
   company?: string;
   /** A My ID join: whose device this becomes (plain ≤ 80). */
   person?: string;
-  /** A Company ID join: the name this side proposes for its person – its profile name, sent on its own, never typed. */
+  /** A Company ID join: whom this side joins as – one of `people`, or a new person's name (remote.joinAs). */
   myName?: string;
+  /** A Company ID join: the company's people this device may join as (plain names ≤ 80). */
+  people?: string[];
   deviceId: string;
   name: string;
   fingerprint: string;
@@ -129,16 +131,14 @@ declare module '../api/methods.ts' {
     'remote.connect': { params: { code: string; name?: string }; result: RemoteOutgoing };
     /** An agent's request (status 'confirm'): the person's yes; the request goes on. */
     'remote.confirm': { params: void; result: RemoteOutgoing };
+    /** Owner: whom this device joins as (a Company ID request) – one of the company's people, or a new person's name. */
+    'remote.joinAs': { params: { name: string }; result: RemoteOutgoing };
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
-    /**
-     * Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a
-     * Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one
-     * (`newPerson`, with their manager).
-     */
     'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object } };
     'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
-    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; name?: string; user?: number; personId?: string; newPerson?: NewPerson }; result: { ok: true } };
+    /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
+    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean }; result: { ok: true } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */

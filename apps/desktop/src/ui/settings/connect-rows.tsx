@@ -4,9 +4,9 @@
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person) – and, while this device's
 // own request runs, that request: the 4-digit code both screens show, Cancel, or Yes / Cancel while an agent's request
 // waits for a person (remote.confirm), then the outcome with Close (remote.cancel). Plus the live-state hooks they read
-// (remote.state / remote.relay, kept current by their events). CEO 16.12.2026 (task 2.1.28): nobody types a name here –
-// the accepting side picks an account or makes a new person with one click (connect-incoming.tsx).
-// Owns: these rows and hooks. Never: shows keys, asks for a typed name, accepts a device, or names a device "the PC".
+// (remote.state / remote.relay, kept current by their events). CEO 17.12.2026: the joining side picks whom it joins as –
+// one of the company's people or a new person (JoinAs, remote.joinAs); the accepting side only accepts or declines.
+// Owns: these rows and hooks. Never: shows keys, accepts a device, or names a device "the PC".
 
 import { useEffect, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
@@ -73,7 +73,28 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
         {line.act === 'confirm' && <Button variant="primary" class="small" busy={busy} onClick={yes}>Yes</Button>}
         <Button variant="ghost" class="small" onClick={end}>{line.act === 'close' ? 'Close' : 'Cancel'}</Button>
       </Row>
+      {props.out.kind === 'company' && (props.out.status === 'waiting' || props.out.status === 'confirm') && <JoinAs out={props.out} />}
     </div>
+  );
+}
+
+/** A Company ID request: whom this device joins as – one of the company's people, or a new person (remote.joinAs). */
+function JoinAs(props: { out: RemoteOutgoing }) {
+  const [typed, setTyped] = useState('');
+  const form = useSubmit();
+  const mine = props.out.myName ?? '';
+  const pick = (name: string) => name.trim() && void form.submit(() => rpc.call('remote.joinAs', { name: name.trim() }));
+  const known = (props.out.people ?? []).some((name) => name.toLowerCase() === mine.toLowerCase());
+  return (
+    <Row class="remote-join-as" label="Join as" hint={form.error ?? (mine ? `${mine}${known ? '' : ' (new person)'}` : 'Pick yourself, or type a new name.')} reserve>
+      {(props.out.people ?? []).map((name) => (
+        <Button key={name} variant={name.toLowerCase() === mine.toLowerCase() ? 'primary' : 'ghost'} class="small" onClick={() => pick(name)}>{name}</Button>
+      ))}
+      <input class="set-input" aria-label="New person" placeholder="New person" value={typed} autoComplete="off"
+        onInput={(event) => { setTyped((event.currentTarget as HTMLInputElement).value); form.clear(); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') pick(typed); }} />
+      <Button variant="ghost" class="small" busy={form.busy} disabled={!typed.trim()} onClick={() => pick(typed)}>Join as new</Button>
+    </Row>
   );
 }
 

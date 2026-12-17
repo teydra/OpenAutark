@@ -34,9 +34,9 @@ export const IDENTITY_FAILED = 'The other device could not prove its identity �
 
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
-/** Accept's naming (remote.decide): the device's name; a Company ID join's person – an existing user or a new person. */
+/** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
 export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
-export interface Naming { accountLink?: AccountLink; name?: string; user?: number; newPerson?: NewPerson; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
+export interface Naming { accountLink?: AccountLink; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
@@ -72,8 +72,10 @@ export interface TargetDeps {
   /** The company's name and – a My ID join – that person's name, told in the answer to remote1. */
   company(): string;
   person(user: number): string;
-  /** May the device with key `decider` (undefined: this one) accept this request as named? A refusal text, else undefined. */
-  mayAccept(decider: string | undefined, forUser: number | 'new'): string | undefined;
+  /** The company's people (humans) a Company ID join may join as; their names go to the joining side in the answer to remote1. */
+  people(): Array<{ n: number; name: string }>;
+  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
+  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
   /** A request is shown: tell the person once (a notification). */
@@ -121,25 +123,21 @@ export class TargetRequests {
   }
 
   /**
-   * A person's answer (remote.decide, here or from another device – `decider` its key): a My ID join takes no person, a
-   * Company ID join needs an existing user or a new person (else the name the new device proposed). The authority rule
-   * decides whether that device may accept it so.
+   * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
+   * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
+   * named – an existing one by that name, else a new person with it (else with the device's name).
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
-    if (personal && (naming.newPerson || (naming.user !== undefined && naming.user !== request.meaning.user))) throw new WorkforceError('bad_request', `${request.label} joins as a device of the person whose My ID was typed.`);
-    const newPerson = personal || naming.user !== undefined ? undefined : naming.newPerson ?? (request.proposedName ? { name: request.proposedName } : undefined);
-    const user = personal ? request.meaning.user : naming.user;
-    if (accept && user === undefined && !newPerson) throw new WorkforceError('bad_request', 'Name the person this device belongs to, or pick them.');
-    const refusal = this.deps.mayAccept(decider, user ?? 'new');
+    const name = request.proposedName ?? request.label;
+    const user = personal ? request.meaning.user : this.deps.people().find((person) => person.name.trim().toLowerCase() === name.toLowerCase())?.n;
+    const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : {}), ...(newPerson ? { newPerson } : {}), ...(naming.replace ? { replace: true } : {}) };
-    const label = plainLabel(naming.name ?? '', 60);
-    if (label) request.info = { ...request.info, name: label };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
     if (until !== request.expiresAt) {
       request.expiresAt = until;
@@ -187,9 +185,10 @@ export class TargetRequests {
     request.timer = this.deps.timers.set(() => this.expire(request), COMMIT_TTL_MS);
     const company = plainLabel(this.deps.company(), 80);
     const person = meaning.kind === 'personal' ? plainLabel(this.deps.person(meaning.user!), 80) : '';
+    const people = meaning.kind === 'company' ? this.deps.people().map((entry) => plainLabel(entry.name, 80)).filter(Boolean).slice(0, 200) : [];
     return {
       ok: true, session: request.session, device: self, eph: b64url(eph.pub), commit, kind: meaning.kind, cert,
-      ...(meaning.user !== undefined ? { user: meaning.user } : {}), ...(company ? { company } : {}), ...(person ? { person } : {}),
+      ...(meaning.user !== undefined ? { user: meaning.user } : {}), ...(company ? { company } : {}), ...(person ? { person } : {}), ...(people.length ? { people } : {}),
     };
   }
 

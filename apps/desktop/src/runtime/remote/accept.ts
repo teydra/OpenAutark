@@ -49,8 +49,9 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const key = deps.company.keys.grant();
   if (!numbers || !self || !key) throw new WorkforceError('unavailable', 'This device has no company key or numbers yet – accept on another device of the company.');
   const { info } = accepted;
-  if (numbers.deviceByKey(info.pub)?.removedAt !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; a removed device does not come back with the same key.');
-  let user = accepted.user;
+  const listed = numbers.deviceByKey(info.pub);
+  if (listed?.removedAt !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; a removed device does not come back with the same key.');
+  let user = listed?.user ?? accepted.user; // a device that joins again takes its old place
   if (user === undefined) {
     if (!accepted.newPerson || !deps.createPerson) throw new WorkforceError('bad_request', 'Name the person this device belongs to.');
     const personId = deps.createPerson(accepted.newPerson);
@@ -69,8 +70,6 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
     phone = { deviceId: added.deviceId };
     ref = added.deviceId;
   }
-  const listed = numbers.deviceByKey(info.pub);
-  if (listed && listed.user !== user) throw new WorkforceError('conflict', `${info.name} is in the devices list as ${numbers.user(listed.user)?.name ?? `user ${listed.user}`}'s device already – remove it in Settings › Devices first.`);
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   deps.linked?.({

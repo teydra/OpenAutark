@@ -51,7 +51,7 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   const [ask] = await until(() => incoming(a), (list) => list.length === 1, 'the seat\'s request on A');
   assert.equal(ask.kind, 'company', 'the company ID makes a new member');
   assert.equal(ask.proposedName, 'Momo');
-  await a.client.call('remote.decide', { id: ask.id, accept: true, newPerson: { name: ask.proposedName } });
+  await a.client.call('remote.decide', { id: ask.id, accept: true });
   await until(() => deviceOf(a, eId).then((device) => device?.status), (status) => status === 'online', 'A to list the seat online');
   const momo = (await a.client.call('people.list')).find((person) => person.name === 'Momo');
   assert.ok(momo, 'Momo is a person of the company');
@@ -78,14 +78,14 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   await a.client.call('messages.send', { conversationId: chat.id, body: 'Hi Momo' });
   await until(() => l.client.call('messages.list', { conversationId: chat.id }).catch(() => []), (list) => list.some((message) => message.body === 'Hi Momo'), 'the CEO\'s line on the laptop', 90_000);
 
-  // N reaches only Momo's seat with the company ID; Momo accepts and names the new member; the company makes the person.
+  // N reaches only Momo's seat with the company ID and names its new member; Momo accepts; the company makes the person.
   const n = await startRuntime({ env: N_ENV, firstRun: true });
   t.after(() => n.stop());
   const nId = (await n.client.call('remote.state')).self.deviceId;
-  await n.client.call('remote.connect', { code: aSelf.companyId });
+  await n.client.call('remote.connect', { code: aSelf.companyId, name: 'Lena' });
   const [join] = await until(() => incoming(e), (list) => list.length === 1, 'N\'s request on Momo\'s seat');
   assert.equal(join.kind, 'company');
-  await e.client.call('remote.decide', { id: join.id, accept: true, newPerson: { name: 'Lena' } });
+  await e.client.call('remote.decide', { id: join.id, accept: true });
   const lena = await until(() => a.client.call('people.list').then((list) => list.find((person) => person.name === 'Lena')), Boolean, 'Lena on A');
   await until(() => deviceOf(a, nId), (device) => device?.personId === lena.id && device.status === 'online', 'A to hold N as Lena\'s PC', 90_000);
   // One company (02.12.2026): the device that accepts stores, numbers and certifies the new device, and the lists reach every

@@ -30,7 +30,7 @@ test('a Company ID join: the new device and the accepting one show the same code
   assert.equal(row.code, mine.code, 'both screens show the same 4 digits');
   assert.equal(row.proposedName, 'Bea', 'the name the new device proposed');
   assert.equal(out.typed, companyId);
-  a.remote.decide(row.id, true, { name: 'Beta laptop' });
+  a.remote.decide(row.id, true);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   assert.equal(b.company.ids().companyId, companyId, 'the new device holds the company key');
@@ -39,7 +39,7 @@ test('a Company ID join: the new device and the accepting one show the same code
   const user = a.numbers.userOf(a.numbers.users().find((entry) => entry.name === 'Bea')!.ref)!;
   assert.equal(cert.user, user.n, 'its certificate names the new person\'s user number');
   assert.equal(b.numbers.self()!.user, user.n);
-  assert.equal(a.repo.get(b.identity.deviceId)?.name, 'Beta laptop', 'Accept named the device');
+  assert.equal(a.repo.get(b.identity.deviceId)?.name, row.name, 'the device keeps the name it gave');
   assert.equal(a.repo.get(b.identity.deviceId)?.personId, user.ref, 'a member\'s device on a CEO\'s device: that person\'s');
   assert.equal(b.repo.get(a.identity.deviceId)?.joinedAs, 'employee', 'the CEO\'s device on a member\'s device: the company\'s');
   assert.ok(a.mesh.online(b.identity.deviceId) && b.mesh.online(a.identity.deviceId), 'the two are linked');
@@ -59,7 +59,6 @@ test('a My ID join: one of that person\'s devices – no person to name, the dev
   const row = a.remote.state().incoming[0];
   assert.equal(row.kind, 'personal');
   assert.deepEqual(row.user, { n: 1, name: "Alpha's owner" });
-  assert.throws(() => a.remote.decide(row.id, true, { newPerson: { name: 'Someone' } }), /person whose My ID/);
   assert.throws(() => a.remote.decide(row.id, true, { accountLink: async () => [] }), /own My ID/, 'a PC request cannot collect phone grants');
   a.remote.decide(row.id, true);
   await settle(20);
@@ -118,11 +117,84 @@ test('a request shows on every device that may accept; the first answer wins and
   const onB = b.remote.state().incoming.find((row) => row.id === onA.id);
   assert.ok(onB?.via, 'Beta shows Alpha\'s request');
   assert.equal(onB!.code, onA.code);
-  await b.remote.decide(onB!.id, true, { newPerson: { name: 'Cid C.' } });
+  await c.remote.joinAs('Cid C.'); // the joining side names its person, a later name replaces the first
+  await settle();
+  await b.remote.decide(onB!.id, true);
   await settle(20);
   assert.equal(c.remote.state().outgoing?.status, 'accepted');
-  assert.equal(a.numbers.users().some((user) => user.name === 'Cid C.'), true, 'the holder made the person Beta named');
+  assert.equal(a.numbers.users().some((user) => user.name === 'Cid C.'), true, 'the holder made the person Charlie named');
   assert.throws(() => a.remote.decide(onA.id, false), /no longer open/);
+});
+
+test('a Company ID join: the new device sees the company\'s people and joins as one of them – the accepting side picks no one', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await world.ask(b, companyId, 'Bea');
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  const bea = b.numbers.self()!.user;
+  b.findable = false;
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  await world.ask(c, companyId, 'Charlie');
+  assert.deepEqual([...(c.remote.state().outgoing?.people ?? [])].sort(), ["Alpha's owner", 'Bea'], 'the company\'s people to join as');
+  await c.remote.joinAs(' bea ');
+  await settle();
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  assert.equal(c.remote.state().outgoing?.status, 'accepted');
+  assert.equal(c.numbers.self()!.user, bea, 'Bea\'s second device');
+  assert.equal(a.numbers.users().filter((user) => user.kind === 'human').length, 2, 'no new person');
+});
+
+test('a My ID join is confirmed only by that person\'s devices – not by a CEO of another person', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await world.ask(b, a.company.ids().companyId!, 'Bea');
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  const beaId = b.company.ids().myId!;
+  b.findable = false; // Alpha holds the request
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  await world.ask(c, beaId);
+  assert.equal(c.remote.state().outgoing?.kind, 'personal');
+  const onA = a.remote.state().incoming[0]!;
+  assert.throws(() => a.remote.decide(onA.id, true), /person whose My ID/, 'the CEO Alpha may not add a device to Bea');
+  const onB = b.remote.state().incoming.find((row) => row.id === onA.id);
+  assert.ok(onB, 'Bea\'s own device shows it');
+  await b.remote.decide(onB.id, true);
+  await settle(20);
+  assert.equal(c.remote.state().outgoing?.status, 'accepted');
+  assert.equal(c.numbers.self()!.user, b.numbers.self()!.user, 'Bea\'s device');
+});
+
+test('a join that failed on the new device after Accept: asking again takes the old place – no conflict, no new person', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  const join = b.numbers.join.bind(b.numbers);
+  b.numbers.join = () => { b.numbers.join = join; throw new Error('disk full'); };
+  await world.ask(b, companyId, 'Bea');
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  const first = b.remote.state().outgoing!;
+  assert.equal(first.status, 'failed');
+  assert.match(first.reason ?? '', /disk full/, 'the joining device shows why');
+  const listed = a.numbers.deviceByKey(b.company.selfKey)!;
+  assert.ok(listed, 'the company side had listed it');
+  await b.remote.cancel();
+  await world.ask(b, companyId, 'Bea again');
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  assert.equal(b.remote.state().outgoing?.status, 'accepted', b.remote.state().outgoing?.reason);
+  assert.deepEqual(b.numbers.self(), { user: listed.user, device: listed.n }, 'the old place');
+  assert.equal(a.numbers.users().filter((user) => user.kind === 'human').length, 2, 'no second person for the same device');
 });
 
 test('a grant opens only with the request\'s session key, and a device in a company refuses to join another', async () => {

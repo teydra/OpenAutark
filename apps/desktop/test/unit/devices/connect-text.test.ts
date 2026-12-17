@@ -94,8 +94,9 @@ test('a device asking here: its kind, whose device it becomes, the device it wai
 });
 
 test('a My ID Accept says what it does, so its box is never empty (2.1.28)', () => {
-  assert.equal(acceptDeviceLine({ name: 'Pixel 8', user: { n: 2, name: 'Anna' } }), 'Adds Pixel 8 as Anna’s device');
+  assert.equal(acceptDeviceLine({ name: 'Pixel 8', user: { name: 'Anna' } }), 'Adds Pixel 8 as Anna’s device');
   assert.equal(acceptDeviceLine({ name: ' ' }), 'Adds this device as this person’s device');
+  assert.equal(acceptDeviceLine({ name: 'Tower' }, 'Lena'), 'Adds Tower for a new person, Lena', 'a Company ID join naming a new person');
 });
 
 test('no join text names one device "the PC" or "your PC"', () => {

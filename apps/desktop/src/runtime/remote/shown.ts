@@ -1,6 +1,6 @@
 // Every device that may accept shows the request (identity-sync §3.4 step 3, P5 30.11.2026; was remote/mirror.ts between
 // the CEO's own PCs): the device holding pairing requests sends each online linked device the ones it may show (a Company
-// ID join: every device of the company; a My ID join: that person's devices and every CEO's – company/rules.ts mayShow)
+// ID join: every device of the company; a My ID join: only that person's devices – company/rules.ts mayShow)
 // whenever its list changes and once when such a link comes up; a receiver keeps each holder's last list until the next
 // one, until that link goes, or until a request's time is up (the holder's remaining time, so the two clocks may differ).
 // Accept or Decline on such a row is 'remote.decide' on the holder, which runs its own decide with the deciding device's
@@ -16,7 +16,7 @@ import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { Bus } from '../bus.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
-import { bad, input, onlyKeys, optBool, optNum, optObj, optOneOf, optText, text } from '../rpc/params.ts';
+import { bad, input, onlyKeys, optBool, text } from '../rpc/params.ts';
 import { DELIVERY_GRACE_MS, MAX_OPEN, REQUEST_TTL_MS, type Naming, type Timers } from './requests.ts';
 
 export const REQUESTS_METHOD = 'remote.requests';
@@ -32,29 +32,17 @@ const REQUEST_ID = /^rr_[0-9a-f]{16}$/;
 export interface Decision extends Naming { id: string; accept: boolean }
 
 /**
- * remote.decide's params, checked. `local`: the RPC – a person may be picked by their id here (`personId`, turned into
- * their user number before it travels); between devices only user numbers travel.
+ * remote.decide's params, checked: accept or decline – the joining side names its person. The naming an older device
+ * still sends (name, user, personId, newPerson) is ignored.
  */
-export function readDecide(params: unknown, local = false): Decision & { personId?: string } {
+export function readDecide(params: unknown): Decision {
   const o = input(params);
-  onlyKeys(o, ['id', 'accept', 'name', 'user', 'newPerson', 'replace', ...(local ? ['personId'] : [])]);
+  onlyKeys(o, ['id', 'accept', 'replace', 'name', 'user', 'personId', 'newPerson']);
   const id = text(o, 'id', { max: 40 });
   if (!REQUEST_ID.test(id)) bad('id', 'a request id');
   const accept = optBool(o, 'accept') ?? bad('accept', 'true or false');
-  const name = optText(o, 'name', { max: 60, allowEmpty: true })?.trim();
-  const user = optNum(o, 'user', { min: 1, max: 1e9 });
-  const personId = local ? optText(o, 'personId', { max: 80 }) : undefined;
-  const fresh = optObj(o, 'newPerson');
-  if ([fresh, user, personId].filter((value) => value !== undefined).length > 1) bad('newPerson', 'one of user, personId or newPerson');
   const replace = optBool(o, 'replace') === true; // a phone's "Replace the old …" (main 9b75c069); never on by default
-  const base = { id, accept, ...(name ? { name } : {}), ...(user !== undefined ? { user } : {}), ...(personId ? { personId } : {}), ...(replace ? { replace } : {}) };
-  if (!fresh) return base;
-  onlyKeys(fresh, ['name', 'title', 'managerId', 'role'], 'newPerson');
-  const person = text(fresh, 'name', { max: 80 }).trim();
-  const title = optText(fresh, 'title', { max: 80, allowEmpty: true })?.trim();
-  const managerId = optText(fresh, 'managerId', { max: 80 });
-  const role = optOneOf(fresh, 'role', ['member', 'ceo'] as const);
-  return { ...base, newPerson: { name: person, ...(title ? { title } : {}), ...(managerId ? { managerId } : {}), ...(role ? { role } : {}) } };
+  return { id, accept, ...(replace ? { replace } : {}) };
 }
 
 export interface ShownMesh {
