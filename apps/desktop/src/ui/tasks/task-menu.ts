@@ -12,6 +12,7 @@ import { askText, confirm } from '../lib/dialog.tsx';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { agents, settings } from '../lib/store.ts';
+import { dayZone } from '../lib/day-store.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { recipientGroups } from './center-model.ts';
@@ -92,7 +93,7 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
   const sections: MenuSection[] = [];
   if (own?.snooze) {
     const workStart = daySettingsOf(settings.value ?? undefined).workStart;
-    sections.push({ title: 'Later', items: snoozeChoices(Date.now(), workStart).map((choice) => ({ label: choice.label, onSelect: () => void later(task, choice.until, choice.label) })) });
+    sections.push({ title: 'Later', items: snoozeChoices(Date.now(), workStart, dayZone.value).map((choice) => ({ label: choice.label, onSelect: () => void later(task, choice.until, choice.label) })) });
   }
   const first: MenuItem[] = [];
   if (own?.decline) first.push({ label: "Can't do…", onSelect: () => { declining.value = task.id; openTask(task.id); } });
