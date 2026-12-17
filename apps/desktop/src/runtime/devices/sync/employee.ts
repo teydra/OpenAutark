@@ -1,25 +1,14 @@
-// What an employee's PC and the CEO's PC say to each other beyond the person's scope (tables.ts `employee`) – the member
-// rules the version-vector sync's access.ts calls (identity-sync P6: what goes back is `goesBack`, what is taken
-// `takenFrom` / `heldStatus` / `theirMaker`, the perspective `asPerson`; the cursor-era "every agent once" went with the cursors).
-// Ids: the CEO's PC speaks to that PC in the person's terms, like the person's phone (people/perspective.ts):
-// there 'human' is the person and the CEO is 'owner'; a task of the person has no assignee id there (it is
-// "mine"). What comes back is mapped to this PC's ids before anything is checked. A message's secret handles
-// (meta.secrets) belong to the owner's vault and are dropped in both directions, as in people/perspective.ts.
-// Back: the employee's PC sends only what its person did in what came from that PC – their own lines in those
-// chats and their changes of the tasks assigned to them (origin marks, kv ns 'sync.origin'). The CEO's PC takes
-// only those rows, checked on its own data like a line from the person's phone (a finished text line of theirs, a
-// chat they are in that is not archived, an edit only of their own text line; the task assigned to the person
-// here and in the row); anything else is left out quietly, so nothing answers it and nothing repeats.
-// Konrad 26.11.2026 (company move, point 2): an agent the company moved to that PC runs there with its setup (SETUP goes
-// along for it alone), and its finished text lines in the company's chats come back like the person's – the CEO's PC takes
-// them only from the PC its row names. A CEO's PC of an older release strips the setup and drops such lines quietly.
-// 21.11.2026 (owner: "natürlich sieht man alle anderen Agenten"): every agent of the company reaches that PC without its
-// setup, and a chat the person starts there with company agents goes to the company once (startedWith), so those agents
-// answer it; then it is the company's like one that came from it.
-// B-078 (D20): on a PC that is only the person's seat there (seatAt), their shared open to-dos travel to
-// the company too, as tasks assigned to them there,
-// and a status change of their task runs the task service's path on the CEO's PC (heldStatus, moveStatus), as from
-// their phone: the follow-ups and wakes happen there.
+// What an employee's PC and the CEO's PC say to each other beyond the person's scope (tables.ts `employee`): the member
+// rules access.ts calls (`goesBack`, `takenFrom`, `heldStatus`, `theirMaker`, `asPerson`).
+// Ids: the CEO's PC speaks to that PC in the person's terms, like the person's phone (people/perspective.ts): there
+// 'human' is the person and the CEO is 'owner'. What comes back is mapped to this PC's ids before anything is checked;
+// a message's secret handles (meta.secrets) are dropped both ways.
+// Back: only what the person did in what came from that PC – their own lines in those chats, their changes of tasks
+// assigned to them (origin marks, kv 'sync.origin') – checked like a line from their phone; anything else is left out
+// quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's. Every
+// company agent reaches that PC without its setup; a chat started there with company agents goes to the company once
+// (startedWith). On a PC that is only the person's seat (seatAt) their shared open to-dos go to the company as tasks
+// assigned to them, and a status change runs the task service there (heldStatus, moveStatus).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';

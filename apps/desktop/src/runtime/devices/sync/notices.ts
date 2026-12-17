@@ -24,8 +24,6 @@ export class FeedNotices {
   private live?: LiveSync;
   private detachLive?: () => void;
   private poking?: ReturnType<typeof setTimeout>;
-  /** Wakes handed over by another device (wakes.ts receive). */
-  wakes?: (params: unknown, from: string) => Promise<unknown>;
 
   constructor(core: DeviceSync, pokeMs = POKE_MS) {
     this.core = core;
@@ -76,8 +74,7 @@ export class FeedNotices {
     void this.core.s.devices.call(id, CHANGED_METHOD, notice ?? {}).catch(() => undefined);
   }
 
-  changed(params: unknown, from: string): { ok: true } | Promise<unknown> {
-    if (params && typeof params === 'object' && 'wakes' in params) return this.wakes ? this.wakes(params, from) : { ok: true };
+  changed(params: unknown, from: string): { ok: true } {
     if (params && typeof params === 'object' && ('runs' in params || 'position' in params)) {
       if (!this.ownPc(from)) throw new WorkforceError('forbidden', 'Live updates are only for your own PCs.');
       if ('runs' in params && Array.isArray(params.runs)) this.live?.receive(params.runs, from);
