@@ -59,7 +59,8 @@ function problemOf(field: Field, value: string | boolean): string | undefined {
   if (typeof value === 'boolean') return undefined;
   const text = value.trim();
   if (!text) return field.required ? 'Required' : undefined;
-  if (field.kind === 'email' && !EMAIL.test(text)) return 'Not an email address';
+  if (field.kind === 'select' && !field.options.includes(text)) return 'Choose an option'; // a default or a restored draft that is no option
+  if (field.kind === 'email' &&!EMAIL.test(text)) return 'Not an email address';
   if (field.kind === 'url' && !URL_RE.test(text)) return 'Not a link (http/https)';
   if (field.kind === 'number' && !Number.isFinite(Number(text.replace(',', '.')))) return 'Not a number';
   return undefined;
@@ -152,7 +153,7 @@ function FieldInput(props: { id: string; field: Field; value: string; disabled: 
     case 'select':
       return (
         <select {...common} class="input w-select" onChange={(event) => props.onInput((event.currentTarget as HTMLSelectElement).value)}>
-          {!field.required || !props.value ? <option value="">–</option> : null}
+          {!field.required || !field.options.includes(props.value) ? <option value="">–</option> : null}
           {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
       );

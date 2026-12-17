@@ -63,7 +63,10 @@ export function noticeButtons(widget: AnswerWidget): string[] | undefined {
   if (widget?.type !== 'choice' || widget.multi === true || !Array.isArray(widget.options)) return undefined;
   const labels = widget.options.map((option) => (option && typeof option === 'object'
     ? strings((option as Record<string, unknown>).label ?? (option as Record<string, unknown>).value)[0] ?? '' : strings(option)[0] ?? ''));
-  return labels.length > 0 && labels.length <= 3 && labels.every(Boolean) ? labels : undefined;
+  // The tap sends the label and the receipt reads it as a value first: a label that is another option's value would read as that option.
+  const values = widget.options.map((option, i) => (option && typeof option === 'object' ? strings((option as Record<string, unknown>).value)[0] : undefined) ?? labels[i]);
+  const mixed = labels.some((label, i) => values.some((value, j) => j !== i && value === label));
+  return labels.length > 0 && labels.length <= 3 && labels.every(Boolean) && !mixed ? labels : undefined;
 }
 
 /** The line on one line (the block's receipt, the to-do's summary): its lines joined with " · ", cut at `max`. */
