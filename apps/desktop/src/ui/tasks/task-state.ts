@@ -6,7 +6,7 @@
 // reads a clock – callers pass the time in.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { needsYou } from '../../shared/model/todo-later.ts';
+import { endOfToday, needsYou } from '../../shared/model/todo-later.ts';
 import { isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
 
 export type TaskState = 'working' | 'needs-you' | 'paused' | 'waiting' | 'open' | 'done' | 'dropped';
@@ -19,18 +19,19 @@ type Part = Pick<Task, 'assigneeKind' | 'assigneeId' | 'status' | 'widget' | 'at
 type Shown = Part & Pick<TaskView, 'waitingOn' | 'running'> & { steps?: readonly Part[] };
 
 /** An unfinished to-do of the viewer that is due now (needsYou). */
-function dueForMe(task: Part, now: number): boolean {
+function dueForMe(task: Part, now: number, dayEnd: number): boolean {
   const mine = task.assigneeKind === 'human' && (task.assigneeId === undefined || task.assigneeId === HUMAN_ID);
-  return mine && task.kind !== 'quest' && (task.status === 'open' || task.status === 'waiting') && needsYou(task, now);
+  return mine && task.kind !== 'quest' && (task.status === 'open' || task.status === 'waiting') && needsYou(task, now, dayEnd);
 }
 
-/** The state of `task` for the viewer at `now` (see the header). */
-export function taskState(task: Shown, now: number): TaskState {
+/** The state of `task` for the viewer at `now`; `zone` is the person's: the day the page's "Later" ends at (see the header). */
+export function taskState(task: Shown, now: number, zone?: string): TaskState {
+  const dayEnd = endOfToday(now, zone);
   if (task.status === 'done') return 'done';
   if (task.status === 'dropped') return 'dropped';
   if (task.running) return 'working';
   if (isPaused(task)) return 'paused';
   if (task.status === 'waiting' && task.waitingOn?.on === 'who' && task.waitingOn.who === HUMAN_ID) return 'needs-you';
-  if (dueForMe(task, now) || (task.steps ?? []).some((part) => dueForMe(part, now))) return 'needs-you';
+  if (dueForMe(task, now, dayEnd) || (task.steps ?? []).some((part) => dueForMe(part, now, dayEnd))) return 'needs-you';
   return task.status === 'waiting' ? 'waiting' : 'open';
 }

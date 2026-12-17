@@ -27,9 +27,9 @@ import { route } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
-import { countNow } from '../../shared/model/todo-later.ts';
+import { countNow, endOfToday } from '../../shared/model/todo-later.ts';
 import { loadPeople, personName } from './people.ts';
-import { loadDay, setDaySession, setDayZone } from './day-store.ts';
+import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isSending, newestStoredSeq } from './chat-order.ts';
@@ -105,7 +105,7 @@ export const todoClock = signal(Date.now());
 /**
  * For-you badge (rail and phone tabs: Tasks): what needs the person now (shared/model/todo-later.ts needsYou), never "Later".
  */
-export const forYouCount = computed(() => countNow(todos.value, todoClock.value));
+export const forYouCount = computed(() => countNow(todos.value, todoClock.value, endOfToday(todoClock.value, dayZone.value)));
 
 // ------------------------------------------------------------------ helpers
 
