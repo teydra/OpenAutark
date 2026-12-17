@@ -10,7 +10,7 @@ import type { Task } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
 import {
-  CALENDAR_MODES, chipOf, DAY_MINUTES, dayEntries, daysOf, headingOf, hhmm, movable, movedTo, snapped, stepped, weekdayOf, type CalendarMode, type Placed,
+  CALENDAR_MODES, chipOf, DAY_MINUTES, dayEntries, daysOf, headingOf, hhmm, MIN_ENTRY_MINUTES, movable, movedTo, snapped, stepped, weekdayOf, type CalendarMode, type Placed,
 } from './calendar-model.ts';
 import { setSourceVisible, sources, watchSources } from './calendar-sources.ts';
 import { openTask } from './jump.ts';
@@ -99,7 +99,7 @@ function Column(props: { view: View; date: string; items: Placed[]; nowMinute?: 
       {props.nowMinute !== undefined && <span class="cal-now" style={{ top: `${px(props.nowMinute)}px` }} />}
       {props.items.map((item) => (
         <Entry key={item.row.id} view={view} row={item.row} time={`${hhmm(item.from)}–${hhmm(item.to % DAY_MINUTES)}`} short={item.to - item.from < 50}
-          style={{ top: `${px(item.from)}px`, height: `${Math.max(px(item.to - item.from), 18)}px`, left: `${(item.lane / item.lanes) * 100}%`, width: `${100 / item.lanes}%` }} />
+          style={{ top: `${px(item.from)}px`, height: `${px(Math.max(item.to - item.from, MIN_ENTRY_MINUTES))}px`, left: `${(item.lane / item.lanes) * 100}%`, width: `${100 / item.lanes}%` }} />
       ))}
     </div>
   );
