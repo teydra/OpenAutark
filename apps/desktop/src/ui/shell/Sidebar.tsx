@@ -8,7 +8,7 @@
 import { updatePreferences } from '../lib/store.ts';
 import { ColumnResize } from './ColumnResize.tsx';
 import { Header } from '../lib/header.tsx';
-import { desktopBubble, desktopBubbleLead } from './DesktopBubbleHandle.tsx';
+import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { SidebarToggle } from './WindowBar.tsx';
 import type { DesktopViews } from './views.ts';
 
@@ -20,12 +20,11 @@ export function Sidebar(props: { view: DesktopViews['side']; width: number; onLi
   const { view } = props;
   const header = view.header();
   const bubble = desktopBubble.value.available;
-  // Owner 01.12.2026: the bubble icon stands top left, left of the title, and the sidebar toggle right beside it
-  // (header.css .has-lead-pair); without the bubble the rail keeps the toggle (Rail.tsx).
+  // CEO 17.12.2026: with the bubble its icon takes the rail's corner (Rail.tsx), so the sidebar toggle leads this row
+  // left of the title; without the bubble the rail keeps the toggle.
   return <>
     <aside class="sidebar" aria-label="Sidebar">
-      <Header key={view.key} {...header} zone="side" lead={bubble ? desktopBubbleLead(<SidebarToggle />) : header.lead}
-        class={bubble ? [header.class, 'has-lead-pair'].filter(Boolean).join(' ') : header.class} />
+      <Header key={view.key} {...header} zone="side" lead={bubble ? { id: 'sidebar-toggle', slot: <SidebarToggle /> } : header.lead} />
       <div class="sidebar-body" key={view.key}>{view.body}</div>
     </aside>
     <ColumnResize label="Resize sidebar" class="sidebar-resize" width={props.width} min={SIDEBAR_MIN} max={SIDEBAR_MAX}

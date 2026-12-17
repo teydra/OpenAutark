@@ -37,49 +37,50 @@ const ICONS: Record<string, string> = {
   end: '<path d="M3 15c5-4.5 13-4.5 18 0l-2.5 2.5-3.5-1.5v-2.5a10 10 0 0 0-6 0V16l-3.5 1.5z"/>',
 };
 
+// CEO 17.12.2026 ("immer noch dieses alte Design"): the app's own tokens (ui/styles/tokens.css, light and dark) – the
+// panel and the pill are the composer's surface, line and round send button; the theme follows the app (nativeTheme).
 const STYLE = `
-:root { color-scheme: dark; }
+:root { color-scheme: light; --surface: #fff; --text: #1a1c1f; --muted: #72767c; --line: #dadcde; --hover: #e9eaec; --field: #f3f3f3; --danger: #c94a4a; --success: #2f9e5f; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --surface: #2b2b2b; --text: #ececec; --muted: #aaa; --line: #454545; --hover: #343434; --field: #343434; --danger: #e07a7a; --success: #6cc08f; } }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; color: #f2f2f2; user-select: none; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.3 "Segoe UI", -apple-system, system-ui, sans-serif; color: var(--text); user-select: none; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-button { all: unset; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #e8e8e8; cursor: pointer; flex: none; }
-button:hover { background: rgba(255,255,255,.12); }
-button:focus-visible { outline: 2px solid #7aa7ff; }
-button.on { color: #ff6b6b; }
-button.go { background: #3d6df2; color: #fff; }
-button.go:hover { background: #4f7bf5; }
+button { all: unset; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--muted); cursor: pointer; flex: none; }
+button:hover { background: var(--hover); color: var(--text); }
+button:focus-visible { outline: 2px solid var(--muted); }
+button.on { color: var(--danger); }
+button.go { background: var(--text); color: var(--surface); }
+button.go:hover { background: var(--text); opacity: .86; }
 #dot { position: fixed; inset: 0; border-radius: 50%; background: ${BUBBLE_BG}; display: grid; place-items: center; cursor: grab; touch-action: none; }
 svg.mark { width: 22px; height: 22px; stroke: none; }
-#dot.done { background: rgba(46,160,90,.92); }
-#dot.rec { background: rgba(200,40,40,.92); box-shadow: 0 0 0 3px rgba(255,90,90,.45); }
+#dot.done { background: var(--success); }
+#dot.rec { background: var(--danger); }
 #dot.busy { opacity: .6; }
-#hide { position: absolute; top: 0; right: 0; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; line-height: 16px; text-align: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
+#hide { position: absolute; top: 0; right: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); color: var(--text); border: 1px solid var(--line); font-size: 13px; line-height: 15px; text-align: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
 #dot:hover #hide { opacity: 1; }
-#tab { position: fixed; inset: 0; border-radius: 6px; background: rgba(28,28,32,.75); border: 1px solid rgba(255,255,255,.18); cursor: pointer; touch-action: none; }
-#tab.live { background: rgba(46,160,90,.92); }
-#pill { position: fixed; inset: 0; border-radius: 22px; background: rgba(24,24,28,.95); border: 1px solid rgba(70,200,120,.6); display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; }
-#who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; cursor: grab; touch-action: none; }
+#tab { position: fixed; inset: 0; border-radius: 6px; background: ${BUBBLE_BG}; cursor: pointer; touch-action: none; }
+#tab.live { background: var(--success); }
+#pill, #panel { position: fixed; inset: 0; background: var(--surface); border: 1px solid var(--line); cursor: grab; touch-action: none; }
+#pill { border-radius: 22px; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; }
+#who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; }
 #who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #3ccf78; animation: pulse 1.6s ease-in-out infinite; }
+.pulse { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
-button.end { background: #d93a3a; color: #fff; border-radius: 50%; }
-button.end:hover { background: #e5484d; }
-#panel { position: fixed; inset: 0; border-radius: 14px; background: rgba(24,24,28,.95); border: 1px solid rgba(255,255,255,.16); padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+button.end { background: var(--danger); color: #fff; }
+button.end:hover { background: var(--danger); opacity: .86; }
+#panel { border-radius: 20px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
 .row { display: flex; align-items: center; gap: 2px; }
-#note { cursor: grab; touch-action: none; padding: 0 4px; }
-#quick { flex: 1; min-height: 0; overflow-y: auto; font-size: 12px; }
+#quick { flex: 1; min-height: 0; overflow-y: auto; font-size: 12px; cursor: default; }
 #quick > div { padding: 1px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#quick .q-head { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #9a9a9a; }
-#quick .q-link { color: #9cc0ff; }
+#quick .q-head { font-size: 11px; color: var(--muted); }
 #quick [data-go] { cursor: pointer; }
-#quick [data-go]:hover { background: rgba(255,255,255,.1); }
-.grow { flex: 1; }
-textarea { all: unset; flex: 1; height: 34px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.08); white-space: pre-wrap; overflow-y: auto; user-select: text; font: inherit; }
-textarea::placeholder { color: #9a9a9a; }
+#quick [data-go]:hover { background: var(--hover); }
+textarea { all: unset; flex: 1; height: 34px; padding: 7px 10px; border-radius: 17px; background: var(--field); white-space: pre-wrap; overflow-y: auto; user-select: text; font: inherit; cursor: text; }
+textarea::placeholder { color: var(--muted); }
 #shots { display: flex; gap: 4px; height: 34px; overflow: hidden; align-items: center; }
-#shots img { height: 32px; width: 52px; object-fit: cover; border-radius: 4px; border: 1px solid rgba(255,255,255,.2); cursor: pointer; }
-#note { font-size: 12px; color: #cfcfcf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-#note.said { color: #ffb4a8; }
+#shots img { height: 32px; width: 52px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); cursor: pointer; }
+#note { font-size: 12px; color: var(--muted); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+#note.said { color: var(--danger); }
 [hidden] { display: none !important; }
 `;
 
@@ -134,7 +135,9 @@ function render(next) {
 }
 window.render = render;
 
-// Drag by screen coordinates: one move in flight, the newest position wins.
+// Drag by screen coordinates: one move in flight, the newest position wins. Anything but a control drags (CEO 17.12.2026:
+// "manchmal nicht bewegen" – a press that rested HOLD_MS became the hold and every move after it was dropped; now moving
+// ends the hold and drags, and the panel and the pill drag from all of their free space, not only from a label).
 function draggable(el, onTap, onHold) {
   let start = null, moving = false, flight = false, next = null, holding = false, timer = 0;
   const pump = async () => {
@@ -144,26 +147,28 @@ function draggable(el, onTap, onHold) {
     flight = false; pump();
   };
   el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target.closest('button, textarea, img, #quick, #hide')) return;
     el.setPointerCapture(e.pointerId);
     start = { sx: e.screenX, sy: e.screenY, ox: e.screenX - window.screenX, oy: e.screenY - window.screenY };
     moving = false; holding = false;
     if (onHold) timer = setTimeout(() => { if (start && !moving) { holding = true; onHold.down(); } }, HOLD_MS);
   });
   el.addEventListener('pointermove', (e) => {
-    if (!start) return;
-    if (holding || (!moving && Math.hypot(e.screenX - start.sx, e.screenY - start.sy) < 5)) return;
+    if (!start || (!moving && Math.hypot(e.screenX - start.sx, e.screenY - start.sy) < 5)) return;
+    if (holding) { holding = false; onHold.cancel(); } // it rested, then moved: a drag, not a quick task
     moving = true; clearTimeout(timer);
     next = { x: e.screenX - start.ox, y: e.screenY - start.oy }; pump();
   });
-  el.addEventListener('pointerup', async () => {
+  const end = async (tap) => {
     if (!start) return;
     clearTimeout(timer);
     const was = moving; start = null; moving = false;
-    if (holding) { holding = false; onHold.up(); return; }
+    if (holding) { holding = false; if (tap) onHold.up(); else onHold.cancel(); return; }
     if (was) { while (flight || next) await new Promise((r) => setTimeout(r, 16)); act({ act: 'moved' }); }
-    else onTap();
-  });
+    else if (tap) onTap();
+  };
+  el.addEventListener('pointerup', () => end(true));
+  el.addEventListener('lostpointercapture', () => end(false)); // capture lost without a release: the drag still ends
 }
 
 // Dictation: 16 kHz mono PCM while the mic is on (the app's one capture, openCapture, and its one WAV writer, pcm16Wav – both
@@ -183,7 +188,7 @@ async function record() {
 let rec = null, hearing = null, takes = 0; // hearing: the stopped take's words on their way ({ n, done })
 function takeState() { // while a take runs the × cancels it
   const on = !!rec || !!hearing, close = $('close');
-  close.title = on ? 'Cancel dictation' : 'Close'; close.setAttribute('aria-label', close.title);
+  close.title = on ? 'Cancel dictation' : 'Put away (Ctrl+Alt+N)'; close.setAttribute('aria-label', close.title);
 }
 async function micToggle() {
   if (rec) {
@@ -237,6 +242,12 @@ async function holdUp() {
   await act({ act: 'quick', wav: await take.stop() });
   $('dot').classList.remove('busy');
 }
+async function holdCancel() { // the hold turned into a drag: its take is thrown away
+  const pending = taking; taking = null;
+  $('dot').classList.remove('rec');
+  const take = pending ? await pending : null;
+  if (take) take.stop().catch(() => {});
+}
 
 async function post(call) {
   if (busy) return;
@@ -248,13 +259,12 @@ async function post(call) {
 
 document.addEventListener('DOMContentLoaded', () => {
   for (const b of document.querySelectorAll('[data-icon]')) b.innerHTML = icon(b.dataset.icon);
-  draggable($('dot'), () => act({ act: 'open' }), { down: holdDown, up: holdUp });
-  $('hide').addEventListener('pointerdown', (e) => e.stopPropagation()); // the × is no drag
+  draggable($('dot'), () => act({ act: 'open' }), { down: holdDown, up: holdUp, cancel: holdCancel });
   $('hide').onclick = (e) => { e.stopPropagation(); act({ act: 'hide' }); };
-  draggable($('note'), () => {}); // the head's label moves the panel, as the grip did
+  draggable($('panel'), () => {});
   $('details').onclick = () => act({ act: 'details' });
   $('tab').addEventListener('click', () => act({ act: 'unfold' }));
-  draggable($('who'), () => act({ act: 'app' }));
+  draggable($('pill'), () => act({ act: 'app' }));
   $('app').onclick = (e) => { e.stopPropagation(); act({ act: 'app' }); };
   $('end').onclick = (e) => { e.stopPropagation(); act({ act: 'hangup' }); };
   document.addEventListener('contextmenu', (e) => { if (e.target !== $('text')) e.preventDefault(); }); // no pop-up menu: the × and the panel
@@ -262,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('mic').onclick = micToggle;
   $('call').onclick = () => post(true);
   $('send').onclick = () => post(false);
-  $('close').onclick = () => { if (!cancelTake()) act({ act: 'close' }); };
+  $('close').onclick = () => { if (!cancelTake()) act({ act: 'hide' }); }; // CEO 17.12.2026: the × puts the bubble away; Escape folds to the dot
   $('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(false); }
   });
@@ -283,9 +293,9 @@ const BODY = `
 <div id="panel" hidden>
   <div class="row">
     <button id="details" data-icon="up" title="${QUICK_WORDS.show}" aria-label="${QUICK_WORDS.show}"></button>
-    <span id="note" class="grow" role="status" title="Drag to move">${QUICK_WORDS.to}</span>
+    <span id="note" role="status">${QUICK_WORDS.to}</span>
     <button id="call" data-icon="call" title="Call" aria-label="Call"></button>
-    <button id="close" data-icon="close" title="Close" aria-label="Close"></button>
+    <button id="close" data-icon="close" title="Put away (Ctrl+Alt+N)" aria-label="Put away"></button>
   </div>
   <div class="row" id="input">
     <button id="shot" data-icon="shot" title="Attach a screenshot" aria-label="Attach a screenshot"></button>
