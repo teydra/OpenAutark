@@ -175,7 +175,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     }
     await this.admit(device, step, 'look');
     const xml = text((await this.run(['-s', device, 'exec-out', 'cat', DUMP_PATH], { timeoutMs: 15_000, maxBytes: 16 * 1024 * 1024 })).stdout);
-    if (!xml.includes('<hierarchy')) throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone returned no UI tree.');
+    if (!/(<\/hierarchy>|<hierarchy[^>]*\/>)\s*$/.test(xml)) throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone returned no UI tree.');
     const nodes = parseDump(xml);
     const screen = screenOf(nodes);
     if (screen) this.sizes.set(device, { ...screen, exact: true });
@@ -204,8 +204,9 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     if (value.length > 2000) throw new WorkforceError('bad_request', 'Type at most 2000 characters at once.');
     const device = await this.pick(serial);
     const lines = value.split(/\r?\n/);
+    const texts = lines.map((line) => (line ? inputText(line) : ''));
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i]) await this.input(device, ['input', 'text', inputText(lines[i])], step);
+      if (texts[i]) await this.input(device, ['input', 'text', texts[i]], step);
       if (i < lines.length - 1) await this.input(device, ['input', 'keyevent', 'KEYCODE_ENTER'], step);
     }
   }
