@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findTimes } from '../../../src/shared/text/when.ts';
-import { lineTodosOf, pick, NO_CHOICE } from '../../../src/shared/model/task-line.ts';
+import { lineTodosOf, pick, timesOf, NO_CHOICE } from '../../../src/shared/model/task-line.ts';
 import { parseWhen } from '../../../src/runtime/tools/builtin/util.ts';
 
 const ZONE = 'Europe/Vienna';
@@ -51,7 +51,7 @@ test('C: a link between a day and a clock keeps both apart and stays in the titl
   const text = 'Check tomorrow https://x.at at 9';
   assert.deepEqual(findTimes(text, NOW, ZONE).map((p) => p.text), ['tomorrow', 'at 9']);
   assert.deepEqual(lineTodosOf(text, NOW, ZONE), [{ title: text }], 'two phrases: none is used until picked');
-  const [day, clock] = findTimes(text, NOW, ZONE);
+  const [day, clock] = timesOf(text, NOW, ZONE);
   assert.equal(lineTodosOf(text, NOW, ZONE, pick(NO_CHOICE, day))[0].title, 'Check https://x.at at 9');
   assert.equal(lineTodosOf(text, NOW, ZONE, pick(NO_CHOICE, clock))[0].title, 'Check tomorrow https://x.at');
 });
