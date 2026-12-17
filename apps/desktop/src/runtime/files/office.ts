@@ -99,7 +99,7 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
       emit(!text ? '' : para.level ? `${'#'.repeat(para.level)} ${text.replace(/\n/g, ' ')}` : para.list ? `- ${text}` : text);
     } else if (name === 'w:tc') {
       const cell = cellStack.pop() ?? [];
-      rowStack[rowStack.length - 1]?.push(cell.filter(Boolean).join(' ').replace(/\|/g, '/'));
+      rowStack[rowStack.length - 1]?.push(cell.filter(Boolean).join(' '));
     } else if (name === 'w:tr') {
       const row = rowStack.pop() ?? [];
       if (row.some(Boolean)) emit(cells(row));

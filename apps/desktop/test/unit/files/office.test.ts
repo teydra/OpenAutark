@@ -33,6 +33,31 @@ test('xlsx: sheets in workbook order, shared and inline strings, booleans, numbe
   assert.ok(!text.includes('ノース'), 'phonetic runs are skipped');
 });
 
+/** `text` wrapped as the one table of a Word document, or as the one sheet of a workbook. */
+const wordTable = (values: string[]) => zip([{ name: 'word/document.xml', data: `<w:document xmlns:w="w"><w:body><w:tbl><w:tr>${values.map((v) => `<w:tc><w:p><w:r><w:t>${v}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr></w:tbl></w:body></w:document>` }]);
+const workbook = (cellsXml: string, shared = '') => zip([
+  { name: 'xl/workbook.xml', data: '<workbook><sheets><sheet name="S" r:id="rId1"/></sheets></workbook>' },
+  { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+  { name: 'xl/sharedStrings.xml', data: `<sst>${shared}</sst>` },
+  { name: 'xl/worksheets/sheet1.xml', data: `<worksheet><sheetData><row>${cellsXml}</row></sheetData></worksheet>` },
+]);
+
+test('xlsx: a name with a pronunciation guide reads the same inline and shared, rich-text runs stay together', async () => {
+  const name = '<r><t>東</t></r><r><t>京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh>';
+  const text = await officeText(workbook(`<c r="A1" t="inlineStr"><is>${name}</is></c><c r="B1" t="s"><v>0</v></c>`, `<si>${name}</si>`), 'xlsx');
+  assert.equal(text, '# S\n| 東京 | 東京 |');
+});
+
+test('tables: identifiers that differ stay different – a literal | is escaped, never rewritten, backslashes stay', async () => {
+  const values = ['A|B', 'A/B', 'A\\|B', 'C:\\x\\'];
+  const row = '| A\\|B | A/B | A\\\\|B | C:\\x\\ |';
+  assert.equal(await officeText(wordTable(values), 'docx'), row);
+  const inline = values.map((v) => `<c t="inlineStr"><is><t>${v}</t></is></c>`).join('');
+  assert.equal(await officeText(workbook(inline), 'xlsx'), `# S\n${row}`);
+  // Lossless: only delimiters are a bare | after a space, so the row reads back exactly.
+  assert.deepEqual(row.slice(2, -2).split(' | ').map((v) => v.replaceAll('\\|', '|')), values);
+});
+
 test('pptx: slides in presentation order with titles, body text and notes; slide numbers and images left out', async () => {
   const text = await officeText(pptx(), 'pptx');
   assert.equal(text, ['# Slide 1: Launch review', 'Goals', 'Risks', '', '# Slide 2: Next steps', 'Hire an editor', 'Notes: Mention the budget'].join('\n'));

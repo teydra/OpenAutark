@@ -49,18 +49,20 @@ function sheetText(xml: string, shared: readonly string[], out: Out): void {
       if (name === 'row' && !token.empty) row = [];
       else if (name === 'c' && !token.empty) cell = { type: attr(token.attrs, 't'), col: column(attr(token.attrs, 'r')), value: '' };
       else if (name === 'is' && !token.empty) inline = true;
+      else if (name === 'rPh' && !token.empty) inline = false; // a phonetic run is not part of the value
       else if (name === 'v' && !token.empty && cell) capture = 'v';
       else if (name === 't' && !token.empty && cell && inline) capture = 't';
       continue;
     }
     if (name === 'v' || name === 't') capture = undefined;
     else if (name === 'is') inline = false;
+    else if (name === 'rPh') inline = true;
     else if (name === 'c' && cell && row) {
       const raw = cell.value.trim();
       const value = cell.type === 's' ? shared[Number(raw)] ?? '' : cell.type === 'b' ? (raw === '1' ? 'TRUE' : 'FALSE') : raw;
       const at = cell.col !== undefined && cell.col < OFFICE_LIMITS.columns ? cell.col : row.length;
       while (row.length < at) row.push('');
-      row[at] = value.replace(/\s+/g, ' ').replace(/\|/g, '/');
+      row[at] = value.replace(/\s+/g, ' ');
       cell = undefined;
     } else if (name === 'row' && row) {
       while (row.length && !row[row.length - 1]) row.pop();
