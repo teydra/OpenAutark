@@ -16,7 +16,7 @@ const footerOf = (html) => html.slice(html.indexOf('<footer'), html.indexOf('</f
 test('the footer on every page links the company, the founder, their channels and the source code', () => {
   const footer = footerOf(privacy(release.fallback));
   const must = [
-    'https://teydralab.com/', 'https://stanislaushees.com/', 'https://stanislaushees.com/projekte/agent-workforce/', 'https://stanislaushees.com/b/1/',
+    'https://teydralab.com/', 'https://stanislaushees.com/', 'https://stanislaushees.com/projekte/autark/', 'https://stanislaushees.com/b/1/',
     'https://github.com/teydra/OpenAutark', 'https://github.com/teydra"',
     'https://www.linkedin.com/company/teydralab-chatbot/', 'https://www.youtube.com/@TeydraLab', 'https://x.com/teydralab', 'https://www.instagram.com/teydralab/', 'https://www.tiktok.com/@teydralab',
     'https://www.linkedin.com/in/stanislaus-hees"', 'https://www.youtube.com/@StanislausHees', 'https://x.com/StanislausHees', 'https://www.instagram.com/stanislaus.hees/', 'https://www.tiktok.com/@stanislaus.hees',
