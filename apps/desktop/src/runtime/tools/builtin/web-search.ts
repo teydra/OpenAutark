@@ -112,11 +112,30 @@ export function bingTarget(href: string): string | undefined {
   return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : undefined;
 }
 
-/** Results of Bing's search page (`<li class="b_algo">` blocks: the h2 link and the first paragraph), in page order. */
+/** The inner html of each `<li>` whose class list holds the token b_algo, up to its own `</li>` (nested lists stay inside); other items are skipped. */
+function bingItems(html: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (const tag of html.matchAll(/<(\/?)li\b([^>]*)>/gi)) {
+    const end = tag.index ?? 0;
+    if (tag[1]) {
+      if (depth && --depth === 0) items.push(html.slice(from, end));
+    } else if ((attr(tag[2], 'class') ?? '').split(/\s+/).includes('b_algo')) {
+      if (depth) items.push(html.slice(from, end)); // an unclosed item ends where the next result starts
+      depth = 1;
+      from = end + tag[0].length;
+    } else if (depth) depth++;
+  }
+  if (depth) items.push(html.slice(from));
+  return items;
+}
+
+/** Results of Bing's search page (`<li class="… b_algo …">` items: the h2 link and the first paragraph of the same item), in page order. */
 export function parseBing(html: string, limit = MAX_LIMIT): SearchResult[] {
   const out: SearchResult[] = [];
   const seen = new Set<string>();
-  for (const block of html.split(/<li\b[^>]*\bclass="b_algo\b[^"]*"[^>]*>/i).slice(1)) {
+  for (const block of bingItems(html)) {
     if (out.length >= limit) break;
     const link = /<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(block);
     if (!link) continue;
