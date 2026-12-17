@@ -139,12 +139,14 @@ export function choiceAfterEdit(before: string, after: string, choice: PhraseCho
     });
   };
   const fresh = places(after, next);
+  const cut = next.length > 0 && old.length - head - tail > next.length - head - tail; // lines went: their pick and × go with them
   const renamed = new Map<string, string>();
   for (const phrase of places(before, old)) {
     const line = phrase.line < head ? phrase.line : phrase.line >= old.length - tail ? phrase.line + next.length - old.length : -1;
     const same = fresh.find((p) => p.line === line && p.place === phrase.place);
     if (same) renamed.set(phrase.key, same.key);
+    else if (cut && line < 0) renamed.set(phrase.key, ''); // '' = gone, its key may now name a surviving line
   }
   const keyOf = (key: string) => renamed.get(key) ?? key;
-  return { picked: choice.picked === null ? null : keyOf(choice.picked), dropped: new Set([...choice.dropped].map(keyOf)) };
+  return { picked: choice.picked === null ? null : keyOf(choice.picked) || null, dropped: new Set([...choice.dropped].map(keyOf).filter(Boolean)) };
 }
