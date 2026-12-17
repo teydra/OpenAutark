@@ -84,6 +84,7 @@ const open = defineTool<{ id: string; file?: string; page?: number }>({
   async run(args, ctx) {
     const id = args.id.trim();
     if (id.startsWith('home:')) return openHome(ctx, id.slice(5), args.file);
+    if (args.file) return failure('file only goes with a home:<name> id; open the skill by its id without file.');
     try {
       const opened = ctx.services.knowledge.open(ctx.agent.id, id, args.page);
       return text(opened.pages > 1 ? `${opened.text}\n\n(page ${opened.page} of ${opened.pages})` : opened.text);
