@@ -129,11 +129,13 @@ export function findTimes(text: string, now: number, zone?: string): TimePhrase[
 export function stripTime(text: string, span: { start: number; end: number }): string {
   const head = text.slice(0, span.start);
   const lead = LEAD.exec(head);
-  return `${lead ? head.slice(0, lead.index) : head} ${text.slice(span.end)}`
-    .replace(/\s+/gu, ' ')
-    .replace(/\s+([,.;:!?])/gu, '$1')
-    .replace(/([,;:])(?:\s*[,;:])+/gu, '$1')
-    .replace(/^[\s,.;:!?–—-]+|[\s,;:–—-]+$/gu, '');
+  let left = (lead ? head.slice(0, lead.index) : head).trimEnd();
+  let right = text.slice(span.end).trimStart();
+  // Only the cut is tidied: separators the phrase left at the text's new edge, or doubled where the two halves meet.
+  if (!left) right = right.replace(/^[,.;:!?–—-]+(?:\s+|$)/u, '');
+  else if (!right) left = left.replace(/[,;:–—-]+$/u, '');
+  else if (/[,;:]$/u.test(left)) right = right.replace(/^(?:[,;:]\s*)+/u, '');
+  return `${left}${/^[,.;:!?]/u.test(right) ? '' : ' '}${right}`.trim();
 }
 
 /** The local date (YYYY-MM-DD), minute of the day and weekday (0 = Sunday) of `at` in `zone` (the process zone without one). */
