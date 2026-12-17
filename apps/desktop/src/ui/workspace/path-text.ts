@@ -44,7 +44,7 @@ export function lanHost(host: string): boolean {
 
 /** The path a `file:` URL names (`file:///C:/a%20b.pdf` → `C:/a b.pdf`, `file://nas/s/x` → `\\nas\s\x`), else undefined. */
 function fromFileUrl(url: string): string | undefined {
-  const match = /^file:(?:\/\/([^/]*))?(\/.*)?$/i.exec(url);
+  const match = /^file:(?:\/\/([^/?#]*))?(\/[^?#]*)?(?:[?#].*)?$/i.exec(url); // a query or fragment (#page=5) is no file name
   if (!match) return undefined;
   let host = match[1] ?? '';
   let rest = match[2] ?? '';
@@ -106,7 +106,7 @@ export function pathAt(src: string): { raw: string; lead: string; written: strin
     written = written.slice(0, -1);
   }
   const path = pathIn(written, false);
-  if (!path || written.length <= start[0].length && !DRIVE.test(written)) return undefined;
+  if (!path || written.length <= start[0].length && !/^(?:[A-Za-z]:|\/)/.test(written)) return undefined; // a drive root or /tmp/ is a folder; `file:/` is a half URL
   return { raw: src.slice(0, from + written.length), lead, written, path };
 }
 
