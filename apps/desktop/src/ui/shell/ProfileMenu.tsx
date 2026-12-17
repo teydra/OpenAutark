@@ -20,6 +20,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import { companyDetail, companyMenuName } from '../../shared/model/companies.ts';
 import { HumanAvatar, IconButton, Menu, paletteIndex } from '../lib/ui.tsx';
+import { CompanyLogo } from '../lib/avatar.tsx';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { avatarInitials } from '../../shared/text/avatar-looks.ts';
 import { isMobile, settings } from '../lib/store.ts';
@@ -140,7 +141,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
     <div class="profile-head-row">
       <button type="button" class="profile-head" onClick={openOwnProfile}>
         <span class="profile-name">{name}</span>
-        {headCompany && <span class="profile-company">{headCompany}</span>}
+        {headCompany && <span class="profile-company"><CompanyLogo size={16} /> {headCompany}</span>}
       </button>
       {desktopCompany?.profile && <button class="button ghost small" onClick={() => { setOpen(false); showForm('edit'); }}>Edit profile</button>}
       {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}

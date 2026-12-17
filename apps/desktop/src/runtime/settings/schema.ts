@@ -114,6 +114,7 @@ export const SECTIONS: readonly SectionDef[] = [
     text('name', 'Your name; agents address you by it', 'text up to 120 characters', { maxLength: 120, default: '' }),
     text('company', 'Your company\'s name (also the name of the company space)', 'text up to 200 characters', { maxLength: 200, default: '' }),
     text('avatarFileId', 'Your picture: the id of a stored file', 'a file id, or null (none)', { maxLength: 80 }),
+    text('logoFileId', 'Your company\'s logo: the id of a stored file (apart from your picture)', 'a file id, or null (none)', { maxLength: 80 }),
     // Owner 18.11.2026: nothing in the app defaults to German, on no PC – profile.language starts English.
     text('language', 'The language the agents speak with you (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: fromPc('timezone') }),
