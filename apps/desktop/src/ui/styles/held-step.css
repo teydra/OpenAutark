@@ -8,4 +8,3 @@
   border: 1.5px solid var(--warn); border-radius: var(--r-lg); background: color-mix(in srgb, var(--warn) 6%, var(--surface));
 }
 .mobile-shell .held-step { width: auto; margin: 0 10px 6px; }
-.held-step .ask-block { margin: 4px 0 0; padding: 0; background: none; } /* one frame: the card's, not a box inside it */

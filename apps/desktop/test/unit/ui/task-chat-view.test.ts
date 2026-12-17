@@ -91,6 +91,12 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.match(card, /\{view\.from\} asks/);
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
   assert.match(card, /<button type="button" class="ask-card-q"[^>]*onClick=\{props\.onOpen\}>\{view\.question\}<Icon name="caret-right"/, 'the question is the one visible way into the task\'s chat (a chevron says so)');
+  // 17.12.2026: the card reads as one card – byline, the question as its title, then the options under it, no second box.
+  assert.ok(card.indexOf('ask-card-by') < card.indexOf('ask-card-q') && card.lastIndexOf('ask-card-q') < card.indexOf('{body}'), 'byline, then the title, then the answers');
+  const css = read('styles/tasks-detail.css');
+  assert.match(css, /\n\.ask-card-q \{[^}]*font-weight: 600/, 'the question is the title: bold');
+  assert.match(css, /\n\.ask-card > \.ask-block \{ padding: 0; background: none; \}/, 'the options sit in the card, not in a box of their own');
+  assert.doesNotMatch(read('styles/held-step.css'), /\.held-step \.ask-block/, 'one rule for the list row and the held step');
   const code = (file: string) => read(file).split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n');
   for (const file of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoWidget.tsx']) assert.doesNotMatch(code(file), /\bbare\b/, `${file}: no bare variant`);
 });

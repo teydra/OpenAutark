@@ -3,6 +3,7 @@
 // Owns: pure string rules shared by runtime (stored previews/titles) and UI (rendering).
 // Never: imports outside src/shared; never invents names (falls back to member names only).
 
+import { linkWords } from './clean.ts';
 import { foldText, matchAt } from './normalize.ts';
 import { specFor, type UiBlock } from '../blocks/catalog.ts';
 import { parseAppInfo, parseUiFence } from '../blocks/parse.ts';
@@ -54,6 +55,24 @@ function uiLine(inner: string): string {
 }
 
 /**
+ * Drops emphasis, strike-through and code markers of one line, nothing else: "5 * 3", "my_file_name", "~$5" and a backslash
+ * escape ("\*", read later by the UI's plainPreview) stay as written.
+ */
+function unmark(line: string): string {
+  return line.split(/(\\[!-/:-@[-`{-~])/)
+    .map((part, index) => index % 2 ? part : part
+      .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, '$2')
+      .replace(/(^|[^\p{L}\p{N}])[*_](?=\S)(.*?\S)[*_](?![\p{L}\p{N}])/gu, '$1$2')
+      .replace(/\*{2,}|`+/g, ''))
+    .join('');
+}
+
+/** A line's words as they show: an image goes, a link is its label (before the line is chosen and cut – a long address must not eat the words after it). */
+function visibleWords(line: string): string {
+  return line.replace(/(?<!\\)!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/(?<!\\)\[[^\]\n]*\]\([^)\n]*\)/g, (link) => linkWords(link));
+}
+
+/**
  * Plain one-line preview of a message body: an ask block reads as its question, other fenced blocks become a short label
  * (their title or type), markdown markers are dropped, the first non-empty line is used.
  */
@@ -69,7 +88,7 @@ export function previewText(body: string, attachments: Array<{ name: string }> =
   });
   const line = withoutFences
     .split(/\r?\n/)
-    .map(part => part.replace(/^\s{0,3}(#{1,6}\s+|[-*+]\s+|>\s?|\d+\.\s+)/, '').replace(/[*_`~]/g, '').trim())
+    .map(part => unmark(visibleWords(part.replace(/^\s{0,3}(#{1,6}\s+|[-*+]\s+|>\s?|\d+\.\s+)/, ''))).trim())
     .find(Boolean);
   if (line) return excerpt(line, max);
   return excerpt(attachments.map(file => file.name).join(', '), max);

@@ -107,7 +107,9 @@ const KEPT = 0xe000;
 export function plainPreview(markdown: string, max = 140): string {
   const text = linkWords(markdown
     .replace(ESCAPED, (_, char: string) => String.fromCharCode(KEPT + char.charCodeAt(0)))
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ') // a fenced example, closed by its own marker (or the end of a draft)
+    .replace(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks: string, code: string) => // inline code stays literal: "`a | b`" keeps its pipe
+      code.replace(/[!-/:-@[-`{-~]/g, (char) => String.fromCharCode(KEPT + char.charCodeAt(0))))
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' '))
     .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|[*+][ \t]+)/gm, '')
     .replace(/(\*\*|__|~~)(?=\S)([\s\S]*?\S)\1/g, '$2')

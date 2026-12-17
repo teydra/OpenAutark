@@ -4,17 +4,29 @@
 // only inside words is marked where it is.
 // Owns: the ranges. Never: markup.
 
-const WORD_CHAR = /[\p{L}\p{N}]/u;
+// A combining mark continues the word it sits on ("Cafe\u0301plan" has no word start before "plan").
+const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
 
 /** [start, end) ranges of the query's words in `text`, merged and sorted. */
 export function markRanges(text: string, query: string): Array<[number, number]> {
   const words = [...new Set(query.toLowerCase().split(/\s+/).filter((word) => word.length >= 2))];
   if (!words.length || !text) return [];
-  const lower = text.toLowerCase();
+  // Lowercasing can change a character's length ("İ" becomes two units): fold character by character and
+  // remember, per folded unit, where its original character starts and ends, so a hit marks the real word.
+  let lower = '';
+  const from: number[] = [];
+  const to: number[] = [];
+  for (let at = 0; at < text.length; ) {
+    const char = String.fromCodePoint(text.codePointAt(at)!);
+    const folded = char.toLowerCase();
+    for (let i = 0; i < folded.length; i++) { from.push(at); to.push(at + char.length); }
+    lower += folded;
+    at += char.length;
+  }
   const found: Array<[number, number]> = [];
   for (const word of words) {
     const all: Array<[number, number]> = [];
-    for (let at = lower.indexOf(word); at !== -1; at = lower.indexOf(word, at + word.length)) all.push([at, at + word.length]);
+    for (let at = lower.indexOf(word); at !== -1; at = lower.indexOf(word, at + word.length)) all.push([from[at], to[at + word.length - 1]]);
     const starts = all.filter(([at]) => at === 0 || !WORD_CHAR.test(text[at - 1]));
     found.push(...(starts.length ? starts : all));
   }
