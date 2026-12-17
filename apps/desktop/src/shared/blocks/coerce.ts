@@ -36,6 +36,8 @@ export function toNumber(value: unknown): number | undefined {
   const match = /^\s*([+-]?[\d.,\s]*\d)\s*([kKmM%]?)\s*$/.exec(value.replace(/[€$£¥]/g, ''));
   if (!match) return undefined;
   let digits = match[1].replace(/\s/g, '');
+  // "1,234,567" / "1.234.567": a separator repeated in groups of three only groups digits.
+  digits = digits.replace(/^([+-]?\d{1,3})(([.,])\d{3}(?:\3\d{3})+)(?!\d)/, (_, head: string, groups: string, sep: string) => head + groups.split(sep).join(''));
   // "1.234,5" (de) vs "1,234.5" (en): the last separator is the decimal point.
   const lastComma = digits.lastIndexOf(',');
   const lastDot = digits.lastIndexOf('.');

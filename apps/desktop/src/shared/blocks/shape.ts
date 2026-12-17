@@ -66,15 +66,15 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
       columns = rawColumns.map((col, i) => isObj(col)
         ? { key: str(col.key) ?? str(col.label) ?? `c${i}`, label: str(col.label) ?? str(col.key) ?? '', ...(str(col.align) ? { align: str(col.align) } : {}) }
         : { key: str(col) ?? `c${i}`, label: str(col) ?? '' });
-    } else {
-      const first = rows.find(isObj);
-      if (first) columns = Object.keys(first).map(key => ({ key, label: key }));
     }
     if (rows.length > LIMITS.tableRows) { warnings.push(`table cut to ${LIMITS.tableRows} rows`); block.truncated = rows.length; rows = rows.slice(0, LIMITS.tableRows); }
+    // Inferred headings: the ordered union of keys over the retained object rows.
+    if (!rawColumns) columns = [...new Set(rows.filter(isObj).flatMap(Object.keys))].map(key => ({ key, label: key }));
     // One shape for renderers: rows as arrays in column order, cells as strings.
+    // Named rows are read by key (the label only when the key is absent), never by position.
     block.rows = rows.map(row => {
       if (Array.isArray(row)) return columns.map((_, i) => cell(row[i]));
-      if (isObj(row)) return columns.map((col, i) => cell(row[col.key as string] ?? row[col.label as string] ?? Object.values(row)[i]));
+      if (isObj(row)) return columns.map(col => cell(col.key as string in row ? row[col.key as string] : row[col.label as string]));
       return [cell(row)];
     });
     if (columns.length === 0 && (block.rows as unknown[][]).length) {
@@ -98,7 +98,7 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
   },
   chart(block, source, warnings) {
     let data = itemsOf(block.data ?? source.points ?? source.series, 'label');
-    if (data.length > LIMITS.chartPoints) { warnings.push(`chart cut to ${LIMITS.chartPoints} points`); data = data.slice(0, LIMITS.chartPoints); }
+    if (data.length > LIMITS.chartPoints) { warnings.push(`chart cut to ${LIMITS.chartPoints} points`); block.truncated = data.length; data =data.slice(0, LIMITS.chartPoints); }
     if (!block.kind) block.kind = 'bar';
     const keys = data.length ? Object.keys(data[0]) : [];
     if (!block.x) block.x = keys.find(k => typeof data[0][k] === 'string') ?? keys[0];
@@ -113,6 +113,15 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
       if (block.kind === 'scatter') { const n = toNumber(d[block.x as string]); if (n !== undefined) out[block.x as string] = n; }
       return out;
     });
+    // A donut shows shares of one series; anything else would draw a wrong share, so it becomes bars.
+    if (block.kind === 'donut') {
+      const rows = block.data as Obj[];
+      const series = Array.isArray(block.y) ? block.y as string[] : [block.y as string];
+      const why = series.length > 1 ? `a donut shows one series, got ${series.length} (${series.join(', ')})`
+        : rows.some(d => Number(d[series[0]]) < 0) ? 'a donut cannot show negative values'
+          : '';
+      if (why) { warnings.push(`${why} – drawn as bars; use a bar chart for before/after or adjustments`); block.kind = 'bar'; }
+    }
   },
   timeline(block, source) {
     block.items = itemsOf(block.items ?? itemsFallback(source), 'title').map(item => {
