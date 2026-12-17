@@ -174,10 +174,10 @@ function safeStringify(value: unknown): string {
 /** Info string after ```app: title="Voice take" todo=true expand permissions="microphone". */
 export function parseAppInfo(info: string): AppAttrs {
   const attrs: AppAttrs = { todo: false, expand: false, permissions: [] };
-  const re = /([A-Za-z_][\w-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g;
+  const re = /([A-Za-z_][\w-]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"']+)))?/g;
   for (let match = re.exec(info); match; match = re.exec(info)) {
     const key = match[1].toLowerCase();
-    const raw = match[2] ?? match[3] ?? match[4];
+    const raw = (match[2] ?? match[3])?.replace(/\\(["'])/g, '$1') ?? match[4]; // \" and \' inside a quoted value
     const flag = raw === undefined ? true : !/^(false|no|0|off)$/i.test(raw);
     if (key === 'title') { if (raw?.trim()) attrs.title = raw.trim().slice(0, 120); } // a blank title is none
     else if (key === 'todo') attrs.todo = flag;
@@ -219,8 +219,11 @@ export function appHtmlOf(body: string, index: number): string | undefined {
   return undefined;
 }
 
-/** A code part as it was written. */
-const fenced = (lang: string, text: string): string => `\`\`\`${lang}\n${text}\n\`\`\``;
+/** A code part as it was written; its fence is longer than any backtick run inside. */
+const fenced = (lang: string, text: string): string => {
+  const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map(run => run.length + 1)));
+  return `${fence}${lang}\n${text}\n${fence}`;
+};
 
 /** A part's readable text: Markdown and code as written; blocks and diagrams none. */
 const prose = (part: Part): string => (part.kind === 'markdown' ? part.text.trim() : part.kind === 'code' ? fenced(part.lang, part.text) : '');
