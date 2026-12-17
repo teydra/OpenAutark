@@ -45,6 +45,31 @@ test('limits: at most TABLE_MAX_ROWS rows and TABLE_MAX_COLUMNS columns drawn, t
   assert.deepEqual(parseTable('').header, [], 'an empty file has no header');
 });
 
+test('separator: a complete short sample is judged with its last record, a cut sample without it (round 63 I)', () => {
+  const head = 'Name;"City, State, ZIP";Cost';
+  for (const text of [`${head}\nAda;Vienna;12\n`, `${head}\nAda;Vienna;12`]) {
+    const table = parseTable(text, 'report.csv');
+    assert.equal(table.separator, ';');
+    assert.deepEqual(table.header, ['Name', 'City, State, ZIP', 'Cost']);
+    assert.deepEqual(table.rows[0], ['Ada', 'Vienna', '12']);
+  }
+  assert.equal(separatorOf('Name,"a;b;c",Cost\nAda,Vienna,12\n'), ',', 'the opposite delimiter inside a quoted comma export');
+  assert.equal(separatorOf('a;b\n1;2\n', 'x.tsv'), '\t');
+  const cut = `a;b;c\n${'1;2;3\n'.repeat(4000)}1;2`; // longer than the 16 KiB sample: its last line is cut
+  assert.equal(separatorOf(cut), ';');
+});
+
+test('columns: the widest record counts even past the row limit (round 63 J)', () => {
+  const late = parseTable(`a,b\n${'1,2\n'.repeat(TABLE_MAX_ROWS)}${Array(65).fill('3').join(',')}`);
+  assert.equal(late.total, TABLE_MAX_ROWS + 1);
+  assert.equal(late.rows.length, TABLE_MAX_ROWS);
+  assert.equal(late.columns, 65);
+  assert.equal(late.header.length, 60, 'the drawn width stays at the column limit');
+  const quoted = parseTable(`a,b\n${'1,2\n'.repeat(TABLE_MAX_ROWS)}"x,y","p,q",1,2`);
+  assert.equal(quoted.columns, 4, 'quoted separators are no cells');
+  assert.equal(parseTable('a,b\n1,2\n').columns, 2);
+});
+
 test('the file tab: a CSV opens as its table read page, Edit / Read switches like Markdown', () => {
   const view = readFileSync(new URL('../../../src/ui/workspace/FileView.tsx', import.meta.url), 'utf8');
   assert.match(view, /const table = isTable\(path\);/);
