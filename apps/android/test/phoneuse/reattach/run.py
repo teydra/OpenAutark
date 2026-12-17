@@ -112,7 +112,7 @@ stubs = {
             UseError(String code, String message) { super(message); this.code = code; }
         }
         interface Step { Object run(); }
-        Step beginStep(Object owner, String op, Object args, String job, String by, String chat) {
+        Step beginStep(Object owner, String op, Object args, String job, String by) {
             steps++;
             if (!"status".equals(op)) throw new AssertionError(op);
             return () -> "synthetic status";

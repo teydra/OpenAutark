@@ -24,7 +24,6 @@ public final class UseLineTest {
         send();
         gone();
         legacy();
-        olderPc();
         stack();
         heard();
         asked();
@@ -34,7 +33,7 @@ public final class UseLineTest {
     private static void send() throws Exception {
         File root = Files.createTempDirectory("line").toFile();
         String here = "http://127.0.0.1:47920";
-        Outbox.Entry saved = new Outbox(root).putLine(here, "run_a", "ch_agent_a", "take the second link", 5L);
+        Outbox.Entry saved = new Outbox(root).putLine(here, "run_a", "take the second link", 5L);
         Outbox restarted = new Outbox(root); // a dead link and a restarted service lose nothing
         check(restarted.entries().get(0).clientId.equals(saved.clientId) && "run_a".equals(restarted.entries().get(0).fields.get("job")), "the line survives a restart with its holder and its id");
         check(restarted.round((method, params) -> { throw new Outbox.Waiting(); }, here).waiting && restarted.size() == 1, "an unsent line waits");
@@ -62,8 +61,6 @@ public final class UseLineTest {
         check("words".equals(hold.get("text")) && "cid".equals(hold.get("id")) && "run_a".equals(hold.get("job")), "the text goes trimmed");
         check(((String) BubbleChat.holdLine("run_a", "x".repeat(42_442), "id").get("text")).length() == 42_442, "a long dictated line goes whole (12.12.2026): the PC's one limit decides, not a cut here");
         check("To: Agent A".equals(BubbleChat.destination("Agent A")), "the empty field names who reads");
-        Map<String, Object> longest = BubbleChat.line("ch_a", "x".repeat(200_000), "id");
-        check(((String) longest.get("body")).length() == 200_000, "the words go whole: a PC that takes less refuses, and the words come back into the field");
     }
 
     /** The wire as TodoButton.wire builds it: a refused code is final only where Outbox.forGood(method, code) says so. */
@@ -79,7 +76,7 @@ public final class UseLineTest {
         String here = "http://127.0.0.1:47920";
         File root = Files.createTempDirectory("line-gone").toFile();
         Outbox outbox = new Outbox(root);
-        outbox.putLine(here, "run_a", "ch_agent_a", "too late", 5L);
+        outbox.putLine(here, "run_a", "too late", 5L);
         List<String> calls = new ArrayList<>();
         Outbox.Round round = outbox.round(answering("not_found", calls), here);
         check(calls.equals(List.of("phoneUse.line")) && !round.waiting && round.refused.size() == 1 && outbox.isEmpty(), "not_found on phoneUse.line is final: the entry leaves");
@@ -88,7 +85,7 @@ public final class UseLineTest {
         for (String code : new String[] { "rate_limited", "conflict", "unavailable", null }) check(!Outbox.forGood("phoneUse.line", code), "other codes wait: " + code);
         check(!Outbox.forGood("messages.send", "not_found") && !Outbox.forGood("tasks.addLine", "not_found") && !Outbox.forGood("files.uploadChunk", "not_found") && !Outbox.forGood("not_found"), "not_found is final nowhere else");
         // Not final: the same line waits for its next round.
-        outbox.putLine(here, "run_a", "ch_agent_a", "wait", 6L);
+        outbox.putLine(here, "run_a", "wait", 6L);
         round = outbox.round(answering("unavailable", calls), here);
         check(round.waiting && round.refused.isEmpty() && outbox.size() == 1, "a passing refusal waits");
         // The wire's own rule: not_found for another method still waits (a chat line of an older app, a task).
@@ -98,7 +95,7 @@ public final class UseLineTest {
         check(round.waiting && round.refused.isEmpty() && other.size() == 1, "not_found on tasks.addLine still waits");
     }
 
-    /** An entry written by an older app (fields {chat}) is still readable and still goes as the messages.send it was written for. */
+    /** An entry of an app before 0.3.49 (fields {chat}, no job) is refused, not lost silently; a finished run is final. */
     private static void legacy() throws Exception {
         String here = "http://127.0.0.1:47920";
         File root = Files.createTempDirectory("line-legacy").toFile();
@@ -106,51 +103,13 @@ public final class UseLineTest {
         check(dir.mkdirs(), "a folder");
         Files.write(new File(dir, "entry.json").toPath(), Json.write(Json.map("place", here, "clientId", "cid-old", "text", "old words", "at", 1,
                 "files", new ArrayList<>(), "kind", "line", "fields", Json.map("chat", "ch_agent_a"))).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        File neither = new File(root, "e2-neither");
-        check(neither.mkdirs(), "a folder");
-        Files.write(new File(neither, "entry.json").toPath(), Json.write(Json.map("place", here, "clientId", "cid-none", "text", "x", "at", 2,
-                "files", new ArrayList<>(), "kind", "line", "fields", Json.map("other", "x"))).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         Outbox outbox = new Outbox(root);
-        check(outbox.size() == 1 && "ch_agent_a".equals(outbox.entries().get(0).fields.get("chat")), "the chat entry is readable; one with neither chat nor job is no entry");
         List<String> calls = new ArrayList<>();
-        Outbox.Round round = outbox.round((method, params) -> {
-            calls.add(method);
-            check("ch_agent_a".equals(params.get("conversationId")) && "old words".equals(params.get("body")) && "bubble:cid-old".equals(params.get("clientId")) && "phone".equals(params.get("via")), "as before");
-            return Json.map();
-        }, here);
-        check(calls.equals(List.of("messages.send")) && round.sent.size() == 1 && outbox.isEmpty(), "an older app's line goes as messages.send");
-    }
-
-    /** 3.4.13: a typed line is one phoneUse.line for its run; a PC from before it ("Unknown method.") gets the same words as the messages.send into `chat`. */
-    private static void olderPc() throws Exception {
-        final class Pc implements Outbox.Wire {
-            final String lineAnswer;
-            final List<String> calls = new ArrayList<>();
-            final List<Object> chats = new ArrayList<>();
-            Pc(String lineAnswer) { this.lineAnswer = lineAnswer; }
-            @Override public Object call(String method, Map<String, Object> params) throws Outbox.Waiting, Outbox.Refused {
-                calls.add(method);
-                if (method.equals("phoneUse.line") && lineAnswer != null) throw new Outbox.Refused(lineAnswer);
-                if (method.equals("messages.send")) chats.add(params.get("conversationId"));
-                return null;
-            }
-        }
-        String here = "http://127.0.0.1:47920";
-        Outbox outbox = new Outbox(Files.createTempDirectory("line-older").toFile());
-        outbox.putLine(here, "run_1", "ch_1to1", "hello", 1);
-        Pc current = new Pc(null);
-        check(outbox.round(current, here).sent.size() == 1 && current.calls.equals(List.of("phoneUse.line")), "a new PC gets one phoneUse.line and no chat line: " + current.calls);
-        outbox.putLine(here, "run_1", "ch_1to1", "hello", 2);
-        Pc older = new Pc("Unknown method.");
-        Outbox.Round viaChat = outbox.round(older, here);
-        check(older.calls.equals(List.of("phoneUse.line", "messages.send")) && older.chats.equals(List.of("ch_1to1")) && viaChat.sent.size() == 1 && outbox.isEmpty(), "an older PC: the line goes into the 1:1 chat instead: " + older.calls);
-        outbox.putLine(here, "run_1", "ch_1to1", "hello", 3);
-        Pc finished = new Pc("The AI that was using the phone is finished, so the line did not go to it.");
-        Outbox.Round refused = outbox.round(finished, here);
-        check(finished.calls.equals(List.of("phoneUse.line")) && refused.refused.size() == 1 && outbox.isEmpty(), "a run that is finished is final: no chat line, the bubble says not sent: " + finished.calls);
-        outbox.putLine(here, "run_1", null, "hello", 4);
-        Pc noChat = new Pc("Unknown method.");
-        check(outbox.round(noChat, here).refused.size() == 1 && noChat.calls.equals(List.of("phoneUse.line")), "an older PC without a known 1:1: refused, not lost silently");
+        Outbox.Round round = outbox.round((method, params) -> { calls.add(method); return null; }, here);
+        check(calls.isEmpty() && round.refused.size() == 1 && outbox.isEmpty(), "an older app's chat line is refused, nothing sent");
+        outbox.putLine(here, "run_1", "hello", 3);
+        round = outbox.round((method, params) -> { calls.add(method); throw new Outbox.Refused("The AI that was using the phone is finished."); }, here);
+        check(calls.equals(List.of("phoneUse.line")) && round.refused.size() == 1 && outbox.isEmpty(), "a finished run is final: " + calls);
     }
 
     private static String shown(UseStack stack) {

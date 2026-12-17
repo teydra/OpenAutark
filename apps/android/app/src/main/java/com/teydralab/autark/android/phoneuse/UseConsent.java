@@ -33,5 +33,4 @@ public final class UseConsent {
 
     static void agree(Context context) { preferences(context).edit().putInt(KEY, VERSION).apply(); }
 
-    static void revoke(Context context) { preferences(context).edit().remove(KEY).apply(); }
 }
