@@ -33,6 +33,10 @@ export class NotesSync {
   readonly state = signal<NotesState>({ loaded: false, text: '', version: 0, dirty: false, saving: false });
   private timer: ReturnType<typeof setTimeout> | undefined;
   private saving: Promise<void> | undefined;
+  private reads = 0; // reads started
+  private landed = 0; // the newest read whose reply was applied
+  private writes = 0; // local edits and finished saves: each makes a read in flight stale
+  private readError = false; // the shown error comes from a read, so a later read may clear it
   private readonly calls: NotesCalls;
   private readonly delay: number;
 
@@ -41,20 +45,32 @@ export class NotesSync {
     this.delay = delay;
   }
 
-  /** Loads the current notes; typed text that waits is kept (its save wins). */
+  /**
+   * Loads the current notes; typed text that waits is kept (its save wins). A reply is dropped, text and
+   * failure alike, when a local edit or save happened after the read started or a newer read already
+   * landed – it describes a document that is gone.
+   */
   async load(): Promise<void> {
+    const read = ++this.reads, writes = this.writes;
+    const stale = () => this.writes !== writes || read < this.landed;
     try {
       const notes = await this.calls.get();
       const now = this.state.peek();
-      if (now.dirty || now.saving) return;
-      this.state.value = { loaded: true, text: notes.text, version: notes.version, updatedBy: notes.updatedBy, updatedAt: notes.updatedAt, dirty: false, saving: false };
+      if (stale() || now.dirty || now.saving) return;
+      this.landed = read;
+      this.state.value = { loaded: true, text: notes.text, version: notes.version, updatedBy: notes.updatedBy, updatedAt: notes.updatedAt, dirty: false, saving: false, error: this.readError ? undefined : now.error };
+      this.readError = false;
     } catch (error) {
+      if (stale()) return;
+      this.readError = true;
       this.state.value = { ...this.state.peek(), error: this.calls.errorText(error) };
     }
   }
 
   edit(text: string): void {
+    this.writes++;
     this.state.value = { ...this.state.peek(), text, dirty: true, error: undefined };
+    this.readError = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => { this.timer = undefined; void this.save(); }, this.delay);
   }
@@ -83,6 +99,7 @@ export class NotesSync {
       this.state.value = { ...now, saving: true };
       try {
         const saved = await this.calls.save(now.text);
+        this.writes++;
         const after = this.state.peek();
         const dirty = after.text !== now.text;
         this.state.value = { ...after, version: saved.version, updatedBy: saved.updatedBy, updatedAt: saved.updatedAt, saving: false, dirty, error: undefined };
