@@ -10,8 +10,6 @@ import { go } from '../lib/router.ts';
 import { agents, upsertChat } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 
-export const connectCalendarRequest = (): string => 'Connect a calendar to my Tasks page (Google Calendar or a calendar link): ';
-
 /** The request under whatever the person had already typed there (a draft is never overwritten). */
 export function withRequest(existing: string, request: string): string {
   return existing.trim() ? `${existing.trimEnd()}\n${request}` : request;
