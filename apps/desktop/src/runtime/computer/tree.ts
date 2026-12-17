@@ -93,8 +93,14 @@ export class RefTable {
   }
 }
 
-function quote(value: string): string {
-  return `"${value.replace(/\s+/g, ' ').replace(/"/g, '\\"')}"`;
+/** Labels fold whitespace runs; a field value keeps its literal spaces (one space per line break or tab) so two different paths never read alike. */
+function quote(value: string, literal = false): string {
+  return `"${(literal ? value.replace(/\r\n|[^\S ]/g, ' ') : value.replace(/\s+/g, ' ')).replace(/"/g, '\\"')}"`;
+}
+
+/** Center of a span, kept inside its own pixels (a one-pixel divider at x=100 shows 100, not 101). */
+function center(start: number, size: number): number {
+  return Math.min(Math.round(start + size / 2), start + size - 1);
 }
 
 /** True when a node is worth a line of its own. The root (index 0) is always kept. */
@@ -113,7 +119,7 @@ export function nodeLine(node: UiNode, ref: string): string {
   if (node.aid && node.aid !== node.name) parts.push(`#${node.aid.slice(0, 80)}`);
   if (node.value !== undefined && node.value !== '') {
     const secret = typeof node.value === 'string' && TYPED.has(node.role) && (isSecretLabel(node.name) || isSecretLabel(node.aid));
-    parts.push(`= ${typeof node.value === 'number' ? node.value : quote(secret ? fieldMask(String(node.value)) : String(node.value).slice(0, 300))}`);
+    parts.push(`= ${typeof node.value === 'number' ? node.value : quote(secret ? fieldMask(String(node.value)) : String(node.value).slice(0, 300), true)}`);
   }
   if (node.toggle) parts.push(`[${node.toggle}]`);
   if (node.expand && node.expand !== 'leafnode') parts.push(`[${node.expand}]`);
@@ -124,7 +130,7 @@ export function nodeLine(node: UiNode, ref: string): string {
   const actions = (node.patterns ?? []).filter((pattern) => pattern !== 'value' || node.value === undefined);
   if (actions.length) parts.push(`(${actions.join(',')})`);
   if (node.rect && node.rect[2] > 0 && node.rect[3] > 0 && !node.offscreen) {
-    parts.push(`@${Math.round(node.rect[0] + node.rect[2] / 2)},${Math.round(node.rect[1] + node.rect[3] / 2)}`);
+    parts.push(`@${center(node.rect[0], node.rect[2])},${center(node.rect[1], node.rect[3])}`);
   }
   return parts.join(' ');
 }
