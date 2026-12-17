@@ -434,8 +434,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   }
   // CEO 15.12.2026: the icon shows in every company; a click or pull on it here, while another company has the bubble, brings it here
   let bubbleWanted = false;
-  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; }
-  function bubbleState(): BubbleHandleState { return { available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }; } // the rail icon; Settings' Wayland line
+  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; } function bubbleState(): BubbleHandleState { return { available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }; } // the rail icon; Settings' Wayland line
   function closeFloat(): void { floatBar?.close(); floatBar = null; tray.setBubble(false); renderer.send(IPC.bubbleState, { available: true, out: false }); }
   function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); if (bubbleWanted) { bubbleWanted = false; floatBar.bar.setHidden(false); } } if (options.background) startFloat();
   // ---------------------------------------------------------------- go
