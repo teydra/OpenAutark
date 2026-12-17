@@ -27,7 +27,7 @@ import type { Db } from '../db/database.ts';
 import { type Settings, type SettingsPatch } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { ROOT_SETTINGS } from '../root/layout.ts';
-import { TextDoc, canonical, readText, writeAtomic, type TextProblem, type TextRead } from '../root/text-doc.ts';
+import { TextDoc, canonical, readText, statFile, writeAtomic, type TextProblem, type TextRead } from '../root/text-doc.ts';
 import type { RootWatcher } from '../root/watcher.ts';
 import { defaultSettings, type SystemEnvironment } from './defaults.ts';
 import { SETTINGS_SCHEMA_FILE, parseText, schemaText, settingsText, type PcDefaults } from './schema.ts';
@@ -239,8 +239,13 @@ export class SettingsStore implements SettingsService {
     const text = settingsText(settings, this.pc, this.rejected, why);
     const read = doc.safeCheck();
     if (read.kind === 'ok' && read.text === canonical(text)) { this.seen = readKey(read); return; } // it already says this
+    const refusal = this.refusal(text, read);
+    if (refusal) { // the file stays as it is: an explicit save says why, an automatic write waits
+      this.deps.log?.warn('settings.json not written', { reason: refusal });
+      if (strict) throw new WorkforceError('unavailable', `The settings could not be saved: ${refusal}`);
+      return;
+    }
     try {
-      if (this.unusable && read.kind !== 'missing') doc.keepRejected('copy');
       doc.write(text);
     } catch (error) {
       this.deps.log?.warn('settings.json not written', { error: String(error) });
@@ -249,6 +254,14 @@ export class SettingsStore implements SettingsService {
     }
     this.seen = `text:${canonical(text)}`;
     this.unusable = false;
+  }
+
+  /** Why `text` must not be written now (undefined: it may): it would pass the size limit, or the file holds text that cannot be used and its copy aside failed. */
+  private refusal(text: string, read: TextRead): string | undefined {
+    if (Buffer.byteLength(text) > SETTINGS_FILE_MAX_BYTES) return 'settings.json would be larger than 1 MiB with its comments and formatting. Remove some of its content and save again.';
+    if (!this.unusable || read.kind === 'missing' || this.doc!.keepRejected('copy')) return undefined;
+    const real = (() => { try { return statFile(this.doc!.file)?.isFile(); } catch { return true; } })(); // a link or folder holds nothing to keep
+    return real ? 'settings.json holds text Autark cannot read and a copy to settings.rejected.json failed, so it stays as it is. Fix it there or free settings.rejected.json and save again.' : undefined;
   }
 
   /** settings.schema.json beside the file, written when missing or out of date (once per start; a failure is logged). */
