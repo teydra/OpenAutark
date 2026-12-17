@@ -7,7 +7,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
-import { snapshotChanges } from '../../../src/runtime/browser/diff.ts';
+import { changeList } from '../../../src/shared/text/change-list.ts';
 import { findLines } from '../../../src/runtime/browser/inspect.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { cleanupB055, scriptBrowser, textOf, toolCtx } from './b055-fakes.ts';
@@ -115,13 +115,13 @@ test('act: a change list against the last snapshot; full and a new page give the
 });
 
 test('diff: unchanged, most changed and hash-only address changes', () => {
-  const base = { urlBefore: 'https://a.test/x', url: 'https://a.test/x', title: 'A', titleBefore: 'A' };
-  assert.match(snapshotChanges({ ...base, before: FORM, after: FORM }).text, /No change in the page since my last snapshot/);
-  const most = snapshotChanges({ ...base, before: FORM, after: ['- a "1"', '- b "2"', '- c "3"', '- d "4"', '- e "5"', '- f "6"', '- g "7"'].join('\n') });
+  const look = (text: string, url = 'https://a.test/x', title = 'A') => ({ lines: text.split('\n'), url, title });
+  assert.match(changeList(look(FORM), look(FORM)).text, /No change in the page since my last snapshot/);
+  const most = changeList(look(FORM), look(['- a "1"', '- b "2"', '- c "3"', '- d "4"', '- e "5"', '- f "6"', '- g "7"'].join('\n')));
   assert.equal(most.full, true);
   assert.match(most.text, /^Most of the page changed:/);
-  const hash = snapshotChanges({ ...base, url: 'https://a.test/x#part', before: FORM, after: `${FORM}\n- text: more`, title: 'B' });
+  const hash = changeList(look(FORM), look(`${FORM}\n- text: more`, 'https://a.test/x#part', 'B'));
   assert.equal(hash.full, false);
   assert.match(hash.text, /^Title now "B"\.\nAddress now https:\/\/a\.test\/x#part\./);
-  assert.equal(snapshotChanges({ ...base, after: FORM }).full, true, 'no earlier snapshot: the whole one');
+  assert.equal(changeList(undefined, look(FORM)).full, true, 'no earlier snapshot: the whole one');
 });

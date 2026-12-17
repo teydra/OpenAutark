@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fromUtf8, readUpTo } from '../../src/shared/bytes.ts';
-import { lineDiff } from '../../src/shared/text/line-diff.ts';
+import { lineDiff } from '../../src/shared/text/change-list.ts';
 import { isInside } from '../../src/runtime/system/paths.ts';
 
 test('readUpTo: the whole body up to the cap, the first bytes and a cancel beyond it, a failed read thrown', async () => {

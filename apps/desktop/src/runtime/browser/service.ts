@@ -3,7 +3,7 @@
 // off-screen (launch.ts); the person watches it live (view.ts), can show the real window and take it over
 // (takeover.ts: while that flag is on, every agent step answers that the person has it).
 // Owns: through sessions.ts the browsers' lifetime; act-and-verify (steps answer with a change list against the
-// agent's last snapshot of the tab, diff.ts), screenshots, page text, tabs, and the runtime-only reads for the vault
+// agent's last snapshot of the tab, shared/text/change-list.ts), screenshots, page text, tabs, and the runtime-only reads for the vault
 // (one field's value, the 2FA setup keys a page shows). Password field values never show in a snapshot. A batch
 // moves like a hand to each pointed step unless the caller passes another motion (motion.ts).
 // Never: touches the person's own browser profile or opens non-http(s) pages.
@@ -18,7 +18,7 @@ import { hiddenBoxes, hiddenValues, hostOf, locate, maskPasswords, normaliseUrl,
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
-import { snapshotChanges } from './diff.ts';
+import { changeList } from '../../shared/text/change-list.ts';
 import { isChallengeAnswer, isHumanCheck } from './human-check.ts';
 import { runSteps, type BatchStep, type StepOptions } from './batch.ts';
 import type { BatchOutcome, Mark, PageState, Reviewed, TabInfo } from './states.ts';
@@ -126,7 +126,7 @@ export class BrowserService {
 
   /** What the agent last saw of `page` – before steps; review() compares against it. */
   mark(session: Session, page: PageLike): Mark {
-    return { url: page.url(), text: session.texts.get(page), look: session.looks.get(page), pages: new Set(session.context.pages()) };
+    return { url: page.url(), look: session.looks.get(page), pages: new Set(session.context.pages()) };
   }
 
   /** After steps: settles, follows a tab the steps opened (or the one left when it closed), snapshots and lists the changes. */
@@ -153,10 +153,9 @@ export class BrowserService {
         ...(next === page ? {} : { newTab: true as const }) };
     }
     const same = next === page;
-    const changes = snapshotChanges({
-      before: same ? before.text : undefined, after: state.snapshot, urlBefore: before.look?.url ?? before.url, url: state.url, titleBefore: before.look?.title, title: state.title, full,
-    });
-    return { ...state, changed: !same || state.url !== before.url || state.snapshot !== before.text, urlChanged: state.url !== before.url, changes, ...(same ? {} : { newTab: true as const }) };
+    const list = changeList(full || !same ? undefined : before.look, { lines: state.snapshot.split('\n'), url: state.url, title: state.title });
+    const changes = list.full ? { ...list, text: [list.text, state.snapshot].filter(Boolean).join('\n') } : list;
+    return { ...state, changed: !same || state.url !== before.url || state.snapshot !== before.look?.text, urlChanged: state.url !== before.url, changes, ...(same ? {} : { newTab: true as const }) };
   }
 
   /** The session and tab of an agent's call (refused while the person has the browser; counts as use). */
@@ -267,8 +266,7 @@ export class BrowserService {
     const text = maskPasswords(snapshot.text, values); // BEFUND §6: card, code and password fields in every frame
     const url = page.url();
     const title = await safeTitle(page);
-    session.texts.set(page, text);
-    session.looks.set(page, { url, title });
+    session.looks.set(page, { lines: text.split('\n'), text, url, title });
     const state: PageState = { tab: this.pool.idOf(session, page), url, title, snapshot: text, truncated: snapshot.truncated };
     if (isHumanCheck(state)) state.humanCheck = true;
     return state;

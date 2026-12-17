@@ -2,14 +2,13 @@
 // Accessibility.getFullAXTree) as indented text lines in the style agents know from Playwright
 // ("- button "Sign in" [ref=s123]"), refs = "s" + the node's backendDOMNodeId. Generic wrappers and
 // text-box noise are left out, states follow the role, links carry their address (secret query values
-// hidden), password and other secret field values never appear. Also: find (matching lines) and the
-// change list between two looks (added/removed lines, address, title, a dialog).
-// Owns: the text format, the masking and the diff. Never: talks to a page (pure; driver.ts feeds it).
+// hidden), password and other secret field values never appear. Also: find (matching lines); the change list between
+// two looks is shared with the agent's own browser (shared/text/change-list.ts).
+// Owns: the text format and the masking. Never: talks to a page (pure; driver.ts feeds it).
 
 import { SIDE_TEXT_MAX } from '../../shared/model/side-browser.ts';
 import { maskUrl as maskSecrets } from '../../shared/secrets/secret-names.ts';
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
-import { lineDiff } from '../../shared/text/line-diff.ts';
 import { oneLine as one } from '../../shared/text/step-label.ts';
 
 export interface AXValue { type?: string; value?: unknown }
@@ -183,40 +182,3 @@ export function findLines(lines: readonly string[], query: string, max = 40): { 
   return { lines: hits.slice(0, max), more: Math.max(0, hits.length - max) };
 }
 
-/** Added and removed lines, indentation ignored. */
-export const diffLines = (before: readonly string[], after: readonly string[]) => lineDiff(before.map((line) => line.trim()), after.map((line) => line.trim()));
-
-export interface Look { lines: string[]; url: string; title: string; doc: number }
-
-const CHANGE_LINES = 80;
-
-/**
- * What changed between an agent's last look and now. `full` when there was no earlier look on this
- * document or almost everything changed (the caller then hands over the whole snapshot).
- */
-export function changeList(before: Look | undefined, after: Look, dialog?: string): { text: string; full: boolean } {
-  const head: string[] = [];
-  if (dialog) head.push(`Dialog: ${dialog} – press Enter to accept or Escape to dismiss it.`);
-  if (!before || before.doc !== after.doc) {
-    if (before && before.url !== after.url) head.unshift(`Address: ${maskUrl(after.url)} (was ${maskUrl(before.url)})`);
-    return { text: head.join('\n'), full: true };
-  }
-  if (before.url !== after.url) head.push(`Address: ${maskUrl(after.url)} (was ${maskUrl(before.url)})`);
-  if (before.title !== after.title) head.push(`Title: ${quote(after.title)}`);
-  const { added, removed } = diffLines(before.lines, after.lines);
-  const changed = added.length + removed.length;
-  if (changed > 40 && changed > 0.6 * Math.max(before.lines.length, after.lines.length)) return { text: head.join('\n'), full: true };
-  const body: string[] = [];
-  let room = CHANGE_LINES;
-  const list = (label: string, items: string[]) => {
-    if (!items.length) return;
-    body.push(`${label}:`);
-    for (const item of items.slice(0, room)) body.push(item);
-    if (items.length > room) body.push(`… ${items.length - room} more (take a full snapshot)`);
-    room = Math.max(0, room - items.length);
-  };
-  list('Added', added);
-  list('Removed', removed);
-  if (!head.length && !body.length) return { text: 'No visible changes.', full: false };
-  return { text: [...head, ...body].join('\n'), full: false };
-}

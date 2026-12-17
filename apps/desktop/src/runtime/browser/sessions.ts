@@ -2,7 +2,7 @@
 // progress is shared) from <data>/browser-profiles/<agentId> with the off-screen window of launch.ts, closed after
 // 10 min without use (not while the person has the real window on the screen), on request or at shutdown. Tab ids
 // (t1, t2 …), the active tab, downloads into <workspace>/downloads/<agentId>, each tab's console and network log
-// (devtools.ts), and the agent's last look per tab (the change lists of diff.ts). Umzug 21.11.2026: profileHooks – what
+// (devtools.ts), and the agent's last look per tab (the change lists of shared/text/change-list.ts). Umzug 21.11.2026: profileHooks – what
 // keeps an agent's sign-ins the same on its other homes (devices/sync/kinds/browser.ts) hears a profile right after it
 // opened (before its first page) and right before it is closed here. 25.11.2026: in Secure mode with the web on 'chosen'
 // each session's context and its pages carry the navigation guard (nav-guard.ts) from the first step after it turned on;
@@ -15,6 +15,7 @@ import type { Logger, Paths } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { detectChannel, profileDir, type BrowserChannel } from './channel.ts';
 import type { ContextLike, PageLike } from './page.ts';
+import type { PageLook } from './states.ts';
 import { defaultLauncher, launchError, launchOptions, type Launcher } from './launch.ts';
 import { saveDownload } from './downloads.ts';
 import { PageLog } from './devtools.ts';
@@ -30,8 +31,7 @@ export interface Session extends GuardState {
   timer?: ReturnType<typeof setTimeout>;
   downloads: string[];
   /** The last snapshot the agent saw of a tab, with its address and title (refs are per page). */
-  texts: WeakMap<PageLike, string>;
-  looks: WeakMap<PageLike, { url: string; title: string }>;
+  looks: WeakMap<PageLike, PageLook>;
   logs: WeakMap<PageLike, PageLog>;
   hidden: HiddenFields;
   /** The person brought the window onto the screen (Show window): no idle close then. */
@@ -145,7 +145,6 @@ export class BrowserSessions {
     return {
       context: session.context, active: activePage(session, pages), tabs: pages.map((page) => ({ page, tab: this.idOf(session, page) })), shown: session.shown === true,
       steer: (page) => {
-        session.texts.delete(page);
         session.looks.delete(page);
         session.active = page;
         this.touch(session);
@@ -244,7 +243,7 @@ export class BrowserSessions {
       throw launchError(message, channel);
     }
     context.setDefaultTimeout(this.deps.actionTimeoutMs ?? 10_000);
-    const session: Session = { agentId, context, ids: new WeakMap(), nextTab: 1, downloads: [], texts: new WeakMap(), looks: new WeakMap(), logs: new WeakMap(), hidden: new HiddenFields(), usedAt: Date.now() };
+    const session: Session = { agentId, context, ids: new WeakMap(), nextTab: 1, downloads: [], looks: new WeakMap(), logs: new WeakMap(), hidden: new HiddenFields(), usedAt: Date.now() };
     if (context.exposeBinding && context.addInitScript) {
       const binding = '__wfObserveHiddenFields';
       try {
