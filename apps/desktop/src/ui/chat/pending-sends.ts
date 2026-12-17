@@ -230,8 +230,9 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   }
   const now = draftFor(line.conversationId).peek();
   const empty = !now.text.trim() && !now.attachments.length && !now.secrets?.length;
-  const notSent = notSentText(error); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
-  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: line.replyTo, marks: line.marks, attachments: files, notSent });
+  const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
+  const notSent = notSentText(error) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
+  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
   else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], notSent });
   if (empty && line.speech) markDictated(line.conversationId);
   flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)

@@ -242,6 +242,16 @@ export function clearDraft(conversationId: string): void {
   persist(conversationId);
 }
 
+/**
+ * The chat outbox holds the sent line: the saved draft is emptied – unless the field holds newer text (its own save is pending). A reply
+ * picked or cancelled meanwhile replaced the empty draft but is no change of what was saved: the field's reply stays, the sent text goes.
+ */
+export function clearSent(conversationId: string, empty: Draft): void {
+  const now = draftFor(conversationId).peek();
+  if (now === empty) clearDraft(conversationId);
+  else if (!timers.has(conversationId) && !now.text && !now.attachments.length && !now.secrets?.length) persist(conversationId);
+}
+
 /** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
 export function emptyDraft(conversationId: string): Draft {
   untouched.delete(conversationId);
