@@ -106,7 +106,7 @@ test('Sara\'s sequence: tasks.add in a chat turn, then a held command – the as
   registry.register(tool('shell.exec', 'write_system', { needs: { gate: 'commands' }, describe: () => ({ summary: 'Run: ls ~/Documents', external: false }) }));
   const { services: _s, ...base } = ctxFor(h);
 
-  await registry.call('tasks.add', { title: 'List my Documents', plan: [{ text: 'List the folder', done: false }] }, base, 'call_1');
+  await registry.call('tasks.add', { title: 'List my Documents' }, base, 'call_1');
   const [work] = h.tasks.list({ assigneeId: 'ag_tom', status: ['open'] });
   assert.equal(work.title, 'List my Documents');
   const held = registry.call('shell.exec', { command: 'ls Documents' }, base, 'call_2');
