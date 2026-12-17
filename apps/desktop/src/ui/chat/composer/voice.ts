@@ -133,6 +133,8 @@ let take: 'take' | 'recording' | null = null;
  */
 const targets = new Map<string, { before: string; at: DictationTarget | null }>();
 let carets = 0;
+/** The start that is opening the microphone now (null: none); a Cancel clears it, so that start no longer counts. */
+let startTicket: symbol | null = null;
 
 /**
  * Starts dictation into `conversationId`'s draft. `at`: the field's caret/selection now (read in
@@ -142,6 +144,8 @@ let carets = 0;
 export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
   // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
   if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
+  const mine = Symbol(conversationId); // this start: a cancelled one's late end touches neither the spinner nor the next start's target
+  startTicket = mine;
   dictationStarting.value = conversationId;
   try {
     page?.stopAll(); // one microphone at a time
@@ -164,10 +168,10 @@ export async function startDictation(conversationId: string, at?: DictationTarge
     take = kind;
     dictating.value = conversationId;
   } catch (error) {
-    if (dictating.peek() !== conversationId) targets.delete(conversationId);
-    if (!(error instanceof DictationCancelled)) toastError(error, 'Microphone unavailable');
+    if (startTicket === mine && dictating.peek() !== conversationId) targets.delete(conversationId);
+    if (startTicket === mine && !(error instanceof DictationCancelled)) toastError(error, 'Microphone unavailable');
   } finally {
-    if (dictationStarting.peek() === conversationId) dictationStarting.value = null;
+    if (startTicket === mine) { startTicket = null; dictationStarting.value = null; }
   }
 }
 
@@ -281,6 +285,7 @@ function track(conversationId: string, take: Promise<boolean>): Promise<boolean>
  * draft then stays for the person to see.
  */
 export function settleTake(conversationId: string): Promise<boolean> {
+  if (dictationStarting.peek() === conversationId) return Promise.resolve(false); // the microphone is still opening: the old draft does not go; the person sends again
   if (dictating.peek() === conversationId) return dictateIntoDraft();
   return takes.get(conversationId) ?? Promise.resolve(!transcribing.peek().has(conversationId));
 }
@@ -302,6 +307,8 @@ export async function cancelDictation(): Promise<void> {
   if (conversationId) targets.delete(conversationId);
   dictating.value = null;
   take = null;
+  startTicket = null;
+  dictationStarting.value = null; // freed at once: the next start may open its own microphone
   dictation.cancel(); // a start still opening the microphone gives up, too
 }
 
