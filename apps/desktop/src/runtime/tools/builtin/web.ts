@@ -106,7 +106,13 @@ export async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSign
   }
   const reader = response.body?.getReader();
   const { bytes, over } = reader ? await readUpTo(reader, MAX_BYTES) : { bytes: new Uint8Array(0), over: false };
-  return { response, raw: new TextDecoder().decode(bytes), capped: over, ...(held ? { held } : {}) };
+  return { response, raw: decodeBody(bytes, response.headers.get('content-type') ?? ''), capped: over, ...(held ? { held } : {}) };
+}
+
+/** The bytes as text in the charset the response declares (quoted or not); no label or one this runtime does not know: UTF-8. */
+function decodeBody(bytes: Uint8Array, type: string): string {
+  const label = /charset\s*=\s*["']?([^\s"';]+)/i.exec(type)?.[1];
+  try { return new TextDecoder(label ?? 'utf-8').decode(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
 /** An XML feed's CDATA is its text, not markup: kept as escaped characters, so htmlToText shows it literally. */
@@ -262,7 +268,8 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
         const moved = secret && response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
         const type = response.headers.get('content-type') ?? '';
         const body = mask(bodyText(mask(raw), type)); // before clipping
-        const clipped = body.length > max ? `${body.slice(0, max)}\n… [${body.length - max} more chars]` : body;
+        const cut = max - (/[\ud800-\udbff]/.test(body[max - 1] ?? '') ? 1 : 0); // never between the halves of a surrogate pair
+        const clipped = body.length > max ? `${body.slice(0, cut)}\n… [${body.length - cut} more chars]` : body;
         const redirect = moved ? `\n[redirect to ${moved.slice(0, 500)} not followed: the request carries a stored secret]`
           : held ? `\n[redirect to ${held.slice(0, 500)} not followed: Secure mode has not opened that site to me yet – I fetch it directly, and the app asks the person first]` : '';
         if (!secret && botCheck(response.status, response.headers, raw)) why = `the direct fetch got HTTP ${response.status}, a bot check`;
