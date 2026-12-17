@@ -1,21 +1,11 @@
-// Per-chat composer drafts: text + attachments + the message level (B-050 K4: normal or
-// important – in memory only, back to normal once sent), kept across navigation and
-// persisted through ui.saveDraft (debounced 600 ms; flushed on chat switch/unload). Einfach-Runde 29.11.2026: a save the PC
-// has not answered is an entry of the page's outbox ('draft:<chat>', one per chat, the latest – lib/outbox.ts): it goes again after every
-// (re)connect with the draft as it is then (an attached take the runtime's blob clean-up waits for must reach the drafts
-// table), and after a reload the entry is the field again (startDraftSaves) – so an emptied field (a Send) can never come back
-// from an older save of the PC, and nothing has to compare saved drafts with waiting lines. A Send hands this very Draft
-// object on to the chat outbox as the line (composer/send.ts, chat/pending-sends.ts). C6: the
-// message a draft replies to (`replyTo`, set with setReply) is kept in memory only, too – through
-// edits and an emptied field, until the reply is sent or cancelled; a refused send gives it back (chat/pending-sends.ts).
-// B-054: a key starting with 'local:' (the quick composer's tasks/quick-post.ts QUICK_DRAFT_KEY) is no chat, so
-// its draft is kept in memory only and never sent to ui.saveDraft.
-// B-082: a draft starts with its saved files (ui.state draftFiles: a kept take survives a reload) and holds the hidden
-// marks of its dictated text in memory only (draft-marks.ts; after a reload the text is just plain): a text change
-// without new marks moves them along.
-// Einfach-Runde 2 (30.11.2026, point 16): the Signal<Draft> here is the only place a draft lives on the page. The saved drafts
-// (the PC's ui.state at every load, this device's copy at start) go straight into it (seedDrafts – a field changed here wins),
-// the chat list's "Draft: …" preview reads it (draftText) and the device copy keeps it (heldDrafts); there is no store copy.
+// Per-chat composer drafts: text, attachments, the message level and the reply (both in memory only), kept across
+// navigation and saved through ui.saveDraft (debounced 600 ms; flushed on chat switch/unload). A save the PC has not
+// answered is the chat's entry in the page's outbox ('draft:<chat>', lib/outbox.ts): it goes again after every (re)connect,
+// and after a reload it is the field again (startDraftSaves), so an emptied field never comes back from an older save.
+// A Send hands this very Draft to the chat outbox (composer/send.ts, chat/pending-sends.ts). A 'local:' key (the quick
+// composer) is kept in memory only. Dictated text keeps its hidden marks in memory (draft-marks.ts); a text change moves them.
+// The Signal<Draft> here is the only place a draft lives on the page: saved drafts seed it (seedDrafts – a field changed
+// here wins), the chat list's preview reads it (draftText) and the device copy keeps it (heldDrafts).
 // Owns: the draft map and persistence. Never: sends messages, or repeats a save the runtime refused.
 
 import { signal } from '@preact/signals';

@@ -1,18 +1,10 @@
-// The texts of running work. `doingText` is the one text for what a running run does now – its step, else its note
-// (a bare tool name reads as what the agent does, format.ts workNote), a fold's "Folding its context", "Working" while it
-// says nothing yet, "Waits for you: allow a step" while its task's permission ask is open (24.1.16) – for the live bar,
-// the header, the chat row, Team and the Work page alike. The chat header's live line
-// (ChatHeader.tsx, LiveLine.tsx, the chat list row): who works in this chat and what, from the chat's running runs
-// (lib/working.ts runsIn; a split part carries `split`, so a group folds into one entry), the same in every window and on
-// the phone, in three lengths for the sub line's widths (chat.css) – the full line, a narrow window's line and a
-// phone's line. A width picks the length, never a state, so a call starting never changes the text.
-// 20.11.2026: the line opens the chat's live bar lines (LiveBar.tsx, the one place with steps, Stop and task); a live run's
-// model line ("Opus 5.5 · High", modelLine – the short model name) is the bar line's title and the live block's byline.
-// B-083: the turn's temperature follows it when it has one ("Opus 5.5 · High · T 0.3", withTemperature) – "T ≈0.3" with a
-// title where the model samples at its own setting and the value is carried as the agent's stance.
-// 22.11.2026: a context fold's run says "Folding its context" instead of its step (doingOf; its steps stay in the ▾ list).
-// F20/F21: which run a live bar line's Stop ends (barStopRun). 20.11.2026: the bar keeps its height for a click inside
-// its open lines (keptHeight) – the bar grows upward from the composer, so whatever opened there moved the rows above it.
+// The texts of running work. `doingText` is the one text for what a run does now – its step, else its note, "Folding its
+// context", "Working", or "Waits for you: allow a step" – for the live bar, header, chat row, Team and Work page alike.
+// The chat header's live line: who works in this chat and what (lib/working.ts runsIn; a split's parts fold into one
+// entry), in three lengths picked by width only (full, narrow window, phone), so a starting call never changes the text.
+// The line opens the chat's live bar (LiveBar.tsx); a run's model line ("Opus 5.5 · High", plus " · T 0.3" with a
+// temperature, "T ≈0.3" when it is only the agent's stance) is the bar line's title. barStopRun picks which run a bar
+// line's Stop ends; keptHeight keeps the bar's height for a click inside its open lines.
 // Owns: the texts, those Stop rules and when the bar keeps its height. Never: markup, widths or a name or model the rows do not give.
 
 import type { Effort } from '../../shared/model/providers.ts';

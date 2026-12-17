@@ -1,26 +1,11 @@
 // Voice conversation and dictation – one path on the desktop window and the phone.
-//   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts VoiceSessions): up to three
-//              chats talk over one microphone, the chat started or focused last listens; opening a talking chat
-//              makes it the listening one, End ends that chat's conversation. The status line lists them
-//              (shell/StatusLine.tsx); the chat header's call cell starts and ends it (call/CallHeader.tsx).
-//   dictation: lib/dictation.ts (recorded, uploaded, voice.transcribe – the runtime picks who hears it), editable
-//              text into the draft (the profile language as the hint; a chat's next take waits for its text).
-//              Where nothing can hear right now (dictationNote) the take is attached as audio with the note as
-//              the hint. B-082: the pieces' text goes in once with its marks hidden beside it (draft-marks.ts); a piece
-//              whose hearing failed becomes an audio chip (play, "Transcribe again" = retryTake, delete), one held
-//              while the link is down too (take-store.ts; uploaded when it is back); a take without words adds
-//              nothing and says "Nothing heard" (take-outcome.ts). A field that cannot take an attachment
-//              (the Tasks page: stopDictation({ attach: false })) gets a
-//              lasting toast with "Transcribe again" instead (offerRetry). Send while recording or transcribing (feedback
-//              FCMWNZ0H, 20.11.2026, an empty field too) stops the take, waits for its text and sends it (settleTake); it does
-//              not send a take that came back as a recording, failed or was cancelled (the composer's + turned × cancels). D13: the text goes where the caret or
-//              selection was when the mic was pressed (startDictation's target; a field that was not focused
-//              appends), edits while recording move that place along (dictation-insert.ts) and the composer gets the
-//              caret after the words (dictationCaret). A dictated draft is sent marked as spoken (draft-speech.ts).
-//              Dictation and conversation share the one microphone: a dictation ends every conversation first.
-// 04.12.2026: the chat on screen is shownConversationId – an open task's room listens like any chat.
-// Owns: which conversation and take run and their state signals. Never: audio processing (lib/dictation.ts,
-// conversation-audio.ts) or the conversation loop (shared/voice/conversation.ts).
+//   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
+//              microphone; the chat started, focused or on screen last listens.
+//   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
+//              caret was at the mic press (dictation-insert.ts), its marks hidden beside it (draft-marks.ts). Unheard
+//              pieces become audio chips ("Transcribe again"), or a toast in a field without chips (offerRetry).
+//              Send while dictating waits for the take's text (settleTake). A dictation ends every conversation.
+// Owns: which conversation and take run and their state signals. Never: audio processing or the conversation loop.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
