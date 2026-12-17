@@ -166,6 +166,19 @@ export function formatEntry(entry: Omit<MemoryEntry, 'path'>): string {
   return `---\n${lines.join('\n')}\n---\n\n${entry.text.trim()}\n`;
 }
 
+/** The first real Markdown heading of any level (`#123` is none, a line inside a ``` or ~~~ fence is none). */
+export function firstHeading(body: string): string | undefined {
+  let fence = '';
+  for (const line of body.split(/\r?\n/)) {
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) { if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = ''; continue; }
+    if (mark) { fence = mark[1]; continue; }
+    const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1];
+    if (heading) return heading;
+  }
+  return undefined;
+}
+
 /** A file's entry; `mtime` = the file's own time (a direct edit counts as a change). */
 export function parseEntry(rel: string, raw: string, mtime: number): MemoryEntry {
   const { data, body } = parseFrontMatter(raw);
@@ -173,7 +186,7 @@ export function parseEntry(rel: string, raw: string, mtime: number): MemoryEntry
   const kind = text(data.kind);
   const tags = stringList(data.tags);
   const confidence = typeof data.confidence === 'number' ? data.confidence : undefined;
-  const heading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim();
+  const heading = firstHeading(body);
   const description = (typeof data.description === 'string' ? data.description.replace(/\s+/g, ' ').trim() : '') || undefined; // a string only; anything else stays in extra
   const extra = Object.fromEntries(Object.entries(data).filter(([key]) => !KNOWN_KEYS.has(key) && !(key === 'description' && typeof data.description === 'string')));
   const validFrom = time(data['valid-from']);
