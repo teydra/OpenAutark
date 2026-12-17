@@ -14,6 +14,11 @@
 
 **Free and open source (Apache-2.0).** No Autark subscription. Use your ChatGPT plan through Codex, a paid Claude plan through Claude Code, your own API keys or a local model. Your AI provider may charge for access or usage. [Model and pricing FAQ](https://openautark.com/faq/).
 
+**Open by design.** We build Autark on purpose so that anyone can read it out, drive it and extend it. The app on
+your PC answers one plain local API – the same calls and events its own window uses – so a script or your own app can
+read chats, tasks and memory, start work and listen to what happens. No connector, no extra service:
+[the open API in five minutes](docs/OPEN_API.md).
+
 [Install and pair a device](#installing) · [Security and permissions](#security-two-modes) · [What leaves your PC](#network-connections) · [Discord](https://discord.gg/2MXxH8c3ee)
 
 If Autark helps you, a star helps others find it.

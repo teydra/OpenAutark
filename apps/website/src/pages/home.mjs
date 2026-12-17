@@ -1,5 +1,5 @@
 // Owns: the start page, kept short on purpose: the promise with ONE download button
-// that finds the visitor's own platform, the way it works in three steps, then the shared footer.
+// that finds the visitor's own platform, the way it works in three steps, "open by design" (CEO wish), then the footer.
 // Never: facts of its own, a platform list (that lives on /download/ only), or the long story; the details
 // live on /product/, /how-it-works/, /access/, /compare/, /faq/ and /about/.
 import { site, maker } from '../config.mjs';
@@ -71,6 +71,17 @@ export default function home(rel) {
       </article>
     </div>
     <p data-reveal style="margin-top:36px"><a class="link" href="${root}how-it-works/">How it works in detail${icon('arrow')}</a></p>
+  </div>
+</section>
+
+<section class="section" id="open">
+  <div class="wrap">
+    <div class="head head--split">
+      <div><span class="eyebrow" data-reveal>Open by design</span>
+      <h2 class="h2" data-reveal style="margin-top:22px">Read it, drive it, <em>build on it.</em></h2></div>
+      <p class="lead" data-reveal style="--d:1">We build ${site.name} on purpose so that anyone can take it further. The app on your PC answers one plain local API, the same one its own window uses: read chats, tasks and memory, start work, listen to events, or write your own app on top. No connector, no extra service, and the whole source code is on GitHub.</p>
+    </div>
+    <p data-reveal><a class="link" href="https://github.com/teydra/OpenAutark/blob/main/docs/OPEN_API.md">The open API in five minutes${icon('arrow')}</a></p>
   </div>
 </section>`,
   });
