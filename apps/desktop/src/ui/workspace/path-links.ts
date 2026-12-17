@@ -62,6 +62,8 @@ export const pathTokenizer: TokenizerObject = {
 const escape = (text: string): string => text.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string));
 
 let inLabel = 0; // > 0 while a link's label renders: a path there belongs to that link
+/** True while a link's label renders (a task id there stays text too). */
+export const inLink = (): boolean => inLabel > 0;
 
 /** The chip: `label` in an anchor without href; the icon (file or folder) comes from markdown.css. */
 function chip(path: string, label: string): string {
@@ -88,7 +90,7 @@ export const pathRenderer: RendererObject = {
     } finally { inLabel--; }
   },
   codespan(token) {
-    const path = inLabel ? undefined : pathIn(token.text, true);
+    const path = inLabel || /[\r\n]/.test(token.raw) ? undefined : pathIn(token.text, true); // marked folds a line break into a space
     return path ? chip(path, named(path)) : false;
   },
 };
