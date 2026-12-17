@@ -31,7 +31,7 @@ type Side = Pick<Peer, 'device' | 'user'>;
 /** Kinds whose origin a person's devices pass on to each other (employee.ts markOrigin). */
 const ORIGIN_KINDS = new Set(['conversations', 'tasks', 'agents', 'accounts']);
 /** Kinds only CEO users' PCs exchange (the company's secrets and setup). */
-const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'push', 'vapid']);
+const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'model_request', 'push', 'vapid']);
 /** Kinds only an agent's homes exchange: its home project and its browser sign-ins (key '<agent>…'). */
 const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 

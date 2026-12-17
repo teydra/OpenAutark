@@ -62,6 +62,7 @@ export interface EventMap {
    *  note alone is no agent.upserted. */
   'agent.upserted': Agent;
   'agent.removed': { id: string };
+  'agent.request': { id: string };
   /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks
    *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
   'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
@@ -149,6 +150,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'calendar.removed':
       return 'tasks';
     case 'agent.upserted':
+    case 'agent.request':
     case 'agent.removed':
     case 'agent.activity':
     case 'space.upserted':
