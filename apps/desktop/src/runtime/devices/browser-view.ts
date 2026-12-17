@@ -17,23 +17,19 @@ import { SIDE_PART_BYTES } from '../../shared/model/side-view.ts';
 import { PULL_DEFAULT_BYTES, type BrowserPull } from '../../shared/model/browser.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { browserViewOf } from '../browser/view.ts';
-import { OWNER_CALLER, pullsOf } from '../browser/view-pull.ts';
+import { pullsOf } from '../browser/view-pull.ts';
 import { inputOf, pullOf, steerOf, tabOf, takeoverOf } from '../browser/input-wire.ts';
 import { reach } from '../pane/shares.ts';
 import { callPc } from '../pane/relay.ts';
 import { input as paramsOf, onlyKeys, id, num, type Obj } from '../rpc/params.ts';
-import { PANE_LINKS, slotOf, type PaneMesh } from './side-view.ts';
+import { PANE_LINKS, slotOf, viaOf, type PaneMesh } from './side-view.ts';
 import { homeElsewhere } from './sync/home.ts';
 
 export const BROWSER_METHODS = ['browser.pull', 'browser.pullPart', 'browser.input', 'browser.navigate', 'browser.takeover'] as const;
 export type BrowserMethod = typeof BROWSER_METHODS[number];
-const VIA = /^[A-Za-z0-9_.:@-]{1,128}$/;
-
 /** The caller key here: the linked PC (with the person it calls for, slotOf) and its caller there ('…/owner' keeps the owner's frame gap). */
 export function forwardedCaller(from: string, o: Obj): string {
-  const via = o.via === undefined || o.via === null ? OWNER_CALLER : o.via;
-  if (typeof via !== 'string' || !VIA.test(via)) throw new WorkforceError('bad_request', 'via must be a caller id.', { details: { param: 'via' } });
-  return `${from}/${via}`;
+  return `${from}/${viaOf(o)}`;
 }
 
 /** The PC an agent's browser runs on when that is another of the person's PCs; undefined: this one. */
