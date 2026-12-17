@@ -39,7 +39,7 @@ import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: file
 import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
 import { searchRefusal } from '../../files/shell-searches.ts';
 import { refusalOf } from '../../files/delete-zones.ts';
-import { keepOld, undoTask } from '../../files/undo.ts';
+import { undoTask, writeKeeping } from '../../files/undo.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
 import { isInside } from '../../system/paths.ts';
@@ -293,10 +293,10 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         data = await host.printPdf(printPage(args.content, path.basename(file).replace(/\.pdf$/i, '')));
       }
       return inTurn(await readPath(ctx, args.path), async () => {
-        let kept: string | undefined; // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
-        try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
         await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' });
+        // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
+        const kept = await writeKeeping(ctx.services.paths.data, ctx.taskId, file, () => refusalOf(file, zonesFor(ctx)),
+          () => writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' }));
         const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
         return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
       });
@@ -343,9 +343,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
           after = parts.map((part, j) => (j % 2 ? next : part)).join('');
           replaced += found;
         }
-        let kept: string | undefined; // the version before, for files.undo – as files.write
-        try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
-        await writeFile(file, after, 'utf8');
+        const kept = await writeKeeping(ctx.services.paths.data, ctx.taskId, file, () => refusalOf(file, zonesFor(ctx)), () => writeFile(file, after, 'utf8')); // as files.write
         return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
       });
     },
