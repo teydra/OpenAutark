@@ -54,8 +54,7 @@ export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb =
       if (plans.some((entry) => entry.provider === login.value)) list.push({ value: login.value, label: loginName(login) });
     }
     if (use === 'stt' && dictation) list.push({ value: PLAN_DICTATION, label: PLAN_DICTATION_NAME, note: dictation.label });
-    if (use === 'stt' || use === 'tts') list.push(...offers.filter((offer) => offer.purpose === use).map(offerChoice));
-    if (use === 'tts' || use === 'speech') list.push({ value: USE_LOCAL, label: 'This PC\'s voice' });
+    if (use === 'stt') list.push(...offers.map(offerChoice));
     if (use === 'voice') list.push({ value: USE_LOCAL, label: 'This PC: hears with Speech to text, speaks with Text to speech' });
     const served = modelsFor(use, models);
     list.push(...served.slice(0, LISTED).map((model) => modelChoice(model, accounts, totalMb)));

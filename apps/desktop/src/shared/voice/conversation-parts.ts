@@ -41,8 +41,6 @@ export interface VoiceSessionsDeps {
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
   /** Read `text` aloud, then call spokenDone(micId). */
   speak(micId: string, text: string): void;
-  /** `text` is spoken after what is read now (device-speech.ts ahead). */
-  ahead?(text: string): void;
   /** Stop reading now. */
   silence(): void;
   newId(): string;
@@ -190,7 +188,7 @@ export const FIRST_CLAUSE_MIN = 8;
  * KI-Runde 17.11.2026: the leading part of a text whose last sentence is finished ('' while none is) – what the call voice
  * can already say while it still writes the rest (conversation.ts, runtime/calls/voice-text.ts). Call speed 27.11.2026
  * (Konrad: the first piece from the first comma): while no sentence is finished yet, the part up to the first comma is
- * the first piece – a short first piece is heard ~2 s sooner from the local voice; every later piece ends at a sentence
+ * the first piece – a short first piece is heard ~2 s sooner; every later piece ends at a sentence
  * end as before. The part only ever grows while the text grows (the reader reads on past what it already has).
  */
 export function sentencesDone(text: string): string {

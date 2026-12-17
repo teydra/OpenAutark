@@ -94,7 +94,7 @@ test('Groq on the compatible engine: whisper serves speech to text, its chat mod
   assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'groq:llama-3.3-70b-versatile');
 });
 
-test('review: a Groq key adds no Orpheus voice and no safety classifier – media.speak keeps the local voice, chat never lands on a guard model', async () => {
+test('review: a Groq key adds no Orpheus voice and no safety classifier – chat never lands on a guard model', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_groq', 'groq'), false);
   h.engine('compatible').lists.set('groq', [
@@ -103,7 +103,7 @@ test('review: a Groq key adds no Orpheus voice and no safety classifier – medi
   ]);
   await h.catalog.refresh({ force: true });
   assert.deepEqual(h.catalog.list().map((model) => model.id).sort(), ['groq:openai/gpt-oss-120b', 'groq:whisper-large-v3-turbo']);
-  assert.equal(functionStatus(h.services, 'tts').choice, undefined, 'no speech model: media.speak uses the local voice');
+  assert.equal(functionStatus(h.services, 'tts').choice, undefined, 'no speech model chosen');
   assert.equal(functionStatus(h.services, 'stt').choice?.modelId, 'groq:whisper-large-v3-turbo');
   assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'groq:openai/gpt-oss-120b');
   assert.deepEqual(sanitizeListing([listed('meta-llama/llama-guard-4-12b'), listed('orpheus_tts'), listed('llama-3.3-70b')], 10).map((model) => model.model), ['llama-3.3-70b']);

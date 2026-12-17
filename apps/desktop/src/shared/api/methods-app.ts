@@ -3,7 +3,7 @@
 // Merged into Methods by module augmentation (split from methods.ts by area, 23.10.).
 // Owns: these method shapes. Never: behaviour.
 
-import type { LocalSpeechModels, LocalSpeechPull, SpokenAudio } from '../model/local-speech-models.ts';
+import type { LocalSpeechModels, LocalSpeechPull } from '../model/local-speech-models.ts';
 import type { SpanMark } from '../voice/marks.ts';
 
 declare module '../api/methods.ts' {
@@ -27,8 +27,6 @@ declare module '../api/methods.ts' {
     'voice.localModels': { params: void; result: LocalSpeechModels };
     /** B-047 D14, owner: downloads a local speech model (sha256-checked) and chooses it; progress arrives as `voice.pull`. */
     'voice.pullLocal': { params: { id: string }; result: { ok: true } };
-    /** B-047 D14: one line spoken by the chosen local voice (`voice`: the speaker number) – base64 PCM16 mono. */
-    'voice.speak': { params: { text: string; voice?: string; language?: string }; result: SpokenAudio };
   }
 }
 

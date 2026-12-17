@@ -6,7 +6,7 @@
 // Owns: the interface shapes only. Never: implementations.
 
 import type { ClientScope } from '../../shared/api/protocol.ts';
-import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
+import type { LocalSpeechModels } from '../../shared/model/local-speech-models.ts';
 import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts';
 import type { ModelPolicy } from '../../shared/model/providers.ts';
 import type { ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
@@ -77,7 +77,6 @@ export interface VoiceApi {
   /** Local speech (voice/local/service.ts through the Transcriber). */
   localModels(): LocalSpeechModels;
   pullLocal(id: string): Promise<{ ok: true }>;
-  speak(input: { text: string; voice?: string; language?: string }): Promise<SpokenAudio>;
 }
 
 export interface PolicyApi {

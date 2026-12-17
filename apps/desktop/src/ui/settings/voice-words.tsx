@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { VoiceSettings } from '../../shared/model/system.ts';
 import { withWords, WORD_CHARS } from '../../shared/voice/vocabulary.ts';
-import { phoneVoice, pickReadingVoice, readingVoice, systemVoicePicked } from '../chat/composer/device-speech.ts';
+import { phoneVoice, pickReadingVoice, readingVoice } from '../chat/composer/device-speech.ts';
 import { can } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Button, Dialog, DialogActions } from '../lib/ui.tsx';
@@ -34,7 +34,7 @@ export function ReadingVoiceRow() {
   const current = settings.value;
   if (!current?.voice) return null;
   const picked = readingVoice();
-  const name = systemVoicePicked(picked) ? picked! : ''; // a speaker number belongs to the PC's voice: "Default" here
+  const name = picked ?? '';
   const reading = voiceChoice(voices, current.profile.language, name);
   const options: Array<Option<string>> = [{ value: '', label: 'Default' }, ...reading.offered.map((entry) => ({ value: entry.name, label: entry.name }))];
   if (name && !options.some((option) => option.value === name)) options.push({ value: name, label: name });

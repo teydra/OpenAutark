@@ -25,7 +25,7 @@ const sol = { id: 'codex:gpt-6.1-sol', provider: 'codex', model: 'gpt-6.1-sol', 
 function services(input: { data: string; functions?: Record<string, string>; voice?: Record<string, unknown>; installed?: string[]; tools?: string[]; engine?: boolean }): { s: RuntimeServices; updates: unknown[] } {
   let settings = {
     routing: { ...input.functions, allowPaidFallback: false },
-    voice: { recognizer: 'auto', localStt: '', localTts: '', ...input.voice },
+    voice: { recognizer: 'auto', localStt: '', ...input.voice },
     profile: { language: 'de' },
     permissions: { mode: 'standard', grants: { browser: false, computerUse: true } },
   };
@@ -65,7 +65,7 @@ test('read from the services: a Codex plan sees images and makes them, nothing e
   assert.deepEqual([a['use-web'].state, a['use-web'].note], ['ready', undefined]);
   // Computer use exists on Windows only (abilities/facts.ts pc); elsewhere it reads "Not available here".
   assert.equal(a['use-pc'].note, process.platform === 'win32' ? undefined : 'Not available here', 'computer use is granted where it exists');
-  assert.equal(a.speak.state, 'ready', 'the local voice downloads itself on first use');
+  assert.equal(a.speak.state, 'off', 'no speech model, no voice to make speech with');
   assert.deepEqual([a['make-video'].state, a['make-video'].action?.target], ['off', 'fal']);
 });
 
@@ -83,7 +83,6 @@ test('review fix: the chosen downloaded model with an engine that cannot load (a
   assert.notEqual(a['hear-speech'].state, 'ready');
   assert.match(a['hear-speech'].note ?? '', /Canary 180M Flash cannot run on this PC/);
   assert.equal(a['hear-sounds'].state, 'off', 'the sound tagger needs the same engine');
-  assert.notEqual(a.speak.source, 'Local voice on this PC', 'nor does the local voice speak');
 });
 
 test('voice.removeLocal: deletes the folder, unchooses the model, refuses while it unpacks', async (t) => {

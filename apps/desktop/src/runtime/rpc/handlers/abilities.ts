@@ -2,7 +2,7 @@
 // (shared/model/abilities.ts; computed by runtime/abilities/status.ts from runtime/abilities/facts.ts – no network,
 // no model load). Tier 'settings' (read-only; a device that may change settings may see what they turn on).
 // B-058 (T7): voice.removeLocal – deletes a downloaded local speech model (runtime/abilities/remove-model.ts);
-// tier 'settings' like the choice it clears (voice.localStt / localTts): a removal is undone by downloading
+// tier 'settings' like the choice it clears (voice.localStt): a removal is undone by downloading
 // again, and only voice.pullLocal – which fetches from the internet – stays with the owner.
 // Owns: these registrations and their scopes. Never: the ability rules (runtime/abilities/**).
 
@@ -32,7 +32,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const id = text(o, 'id', { max: 80 });
-    if (!localSpeechIds('stt').includes(id) && !localSpeechIds('tts').includes(id)) bad('id', 'a local speech model id from voice.localModels');
+    if (!localSpeechIds('stt').includes(id)) bad('id', 'a local speech model id from voice.localModels');
     return removeLocalModel(ctx.services, id);
   });
 }

@@ -22,7 +22,7 @@ function SpeechModelRow(props: { model: LocalSpeechModel }) {
   const pull = speechPulls.value[model.id];
   const view = speechRowView({
     model, offer: offered?.models.find((offer) => offer.id === model.id), engine: offered?.engine, pull,
-    chosen: (model.purpose === 'stt' ? voice?.localStt : voice?.localTts) === model.id,
+    chosen: voice?.localStt === model.id,
   });
   const remove = async () => {
     if (!(await confirm({ title: `Remove ${model.label}?`, body: 'Its files leave this PC. The AI can download it again.', confirmLabel: 'Remove', danger: true }))) return;

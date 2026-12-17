@@ -52,7 +52,7 @@ const FUNCTION_NAMES: ReadonlyArray<[ModelFunction, RegExp]> = [
 ];
 /** B-058 review: listed models the app can neither chat with nor serve a function through – dropped from listings: Groq's
  *  Orpheus voices (own voice ids, WAV only, ≤ 200 characters, English/Arabic; the compatible speech call sends none of that, so
- *  a Groq key for free transcription would take media.speak from the local voice and fail) and safety classifiers (labels, not turns).
+ *  a Groq key for free transcription would be picked for media.speak and fail) and safety classifiers (labels, not turns).
  *  B-058 T6 review: the Gemini API's Lyria RealTime (a websocket stream, not a song – media/providers/gemini.ts refuses it) and
  *  Gemini Transcribe (its own API: Google's OpenAI layer has no /audio/transcriptions, so as the stt choice it took dictation and
  *  agent transcription from the local model's fallback and from Gemini's listening models, and failed with HTTP 404). */

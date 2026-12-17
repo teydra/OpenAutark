@@ -111,7 +111,7 @@ test('a chosen image model that cannot serve: the plan stands in, the choice is 
   assert.deepEqual([image.kind, image.accountId, image.gone], ['plan', 'acc_codex', 'openai:gpt-image-gone']);
 });
 
-test('routesFor: a value naming the free route takes it first, whatever else is connected', () => {
+test('routesFor: a value naming the plan takes it first, whatever else is connected', () => {
   const account = { id: 'acc_plan', provider: 'codex', enabled: true, state: 'ok', auth: 'cli', plan: 'plus', limits: { readAt: Date.now(), windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } };
   const services = {
     settings: { get: () => ({ routing: { image: 'codex', tts: 'local', allowPaidFallback: false } }) },
@@ -120,7 +120,7 @@ test('routesFor: a value naming the free route takes it first, whatever else is 
     stt: { localModels: () => ({ engine: { ready: true }, models: [] }) },
   } as unknown as RuntimeServices;
   assert.equal(routesFor(services, 'image').first?.via, 'plan');
-  assert.equal(routesFor(services, 'speech').first?.via, 'local');
+  assert.equal(routesFor(services, 'speech').first, undefined, 'a \local\ voice of an older version reads as auto: no speech model, no voice');
   assert.equal(functionStatus(services, 'tts').off, false);
 });
 

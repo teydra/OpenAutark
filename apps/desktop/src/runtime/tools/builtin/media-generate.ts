@@ -1,7 +1,6 @@
 // Media generation tools (MM3, split out of media.ts; B-058 G11/G12): media.image and media.speak on the one
 // generation flow (media-generate-flow.ts). media.image runs on the image model in Settings, else on the
-// person's ChatGPT plan (one Codex image, no key needed); media.speak on the speech model in Settings, else in
-// the local voice (Supertonic 3, downloaded on first use, WAV). generationTools also carries media.music,
+// person's ChatGPT plan (one Codex image, no key needed); media.speak on the speech model in Settings. generationTools also carries media.music,
 // media.sound and media.video (media-generate-av.ts) into media.ts's list.
 // Owns: these two tools' arguments, descriptions and stored descriptions. Never: the flow's rules (booking,
 // storage – media-generate-flow.ts).
@@ -46,8 +45,8 @@ const speak = generationTool<SpeakArgs>({
     type: 'object',
     properties: {
       text: { type: 'string', minLength: 1, maxLength: GENERATE_LIMITS.speechChars },
-      voice: { type: 'string', maxLength: 40, description: 'Default my voice; the local voice takes 0–9.' },
-      format: { type: 'string', enum: [...SPEECH_FORMATS], description: 'The local voice makes wav.' },
+      voice: { type: 'string', maxLength: 40, description: 'Default my voice.' },
+      format: { type: 'string', enum: [...SPEECH_FORMATS] },
       language: { type: 'string', maxLength: 8, description: "ISO code; default the text's." },
       name: NAME,
     },

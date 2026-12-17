@@ -59,7 +59,7 @@ function listener(s: Services): Named | undefined {
   return account ? { model: model.name, via: account.label } : undefined;
 }
 
-function makeFact(s: Services, kind: GenerationKind, offers: readonly LocalSpeechOffer[]): MakeFact {
+function makeFact(s: Services, kind: GenerationKind): MakeFact {
   if (quiet(() => functionStatus(s, FUNCTION_OF[kind], USE_OF[kind]).off, false)) return { via: 'none', off: true };
   const first = quiet(() => routesFor(s, kind).first, undefined);
   if (first?.via === 'model') {
@@ -67,12 +67,7 @@ function makeFact(s: Services, kind: GenerationKind, offers: readonly LocalSpeec
     return { via: 'model', named: shown };
   }
   if (first?.via === 'plan') return { via: 'plan', source: loginName(first.login) };
-  if (first?.via === 'local') {
-    const voices = offers.filter((offer) => offer.purpose === 'tts');
-    const installed = voices.find((offer) => offer.installed);
-    const fetch = voices.find((offer) => offer.recommended) ?? voices[0];
-    return installed ? { via: 'local', installed: true } : { via: 'local', installed: false, ...(fetch ? { id: fetch.id, downloadMb: fetch.downloadMb } : {}) };
-  }
+
   return { via: 'none', off: false, ...noQuotaOf(s, kind) };
 }
 
@@ -100,7 +95,7 @@ export function abilityFacts(s: Services): AbilityFacts {
   const recommended = sttOffers.find((offer) => offer.recommended && !offer.installed);
   const stt = quiet(() => functionStatus(s, 'stt'), undefined);
   const media = quiet(() => s.host.media, undefined);
-  const make = Object.fromEntries(GENERATION_KINDS.map((kind) => [kind, makeFact(s, kind, offers)])) as Record<GenerationKind, MakeFact>;
+  const make = Object.fromEntries(GENERATION_KINDS.map((kind) => [kind, makeFact(s, kind)])) as Record<GenerationKind, MakeFact>;
   const hears = listener(s);
   const login = quiet(() => hearingLogin(s), undefined);
   const sees = visionModel(s);

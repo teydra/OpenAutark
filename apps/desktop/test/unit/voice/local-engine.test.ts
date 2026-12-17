@@ -1,9 +1,9 @@
 // B-047 D14 local speech engine (src/runtime/voice/local/engine.ts, addon.ts) with a fake addon: one lazy
 // load per model even for parallel calls, calls in turn, idle unload that really lets go of the native
 // model (regression: the idle timer's closure kept it alive, 411 MB stayed resident), the memory gate (idle
-// models of the other purpose go first, then a clear refusal), Canary's language switch, VAD utterances and
-// quiet cuts, words with times and token probabilities, punctuation spacing, the voice's speaker and
-// language, and the user-safe error when Windows blocks the native files (Smart App Control).
+// models of other ids go first, then a clear refusal), Canary's language switch, VAD utterances and
+// quiet cuts, words with times and token probabilities, punctuation spacing, the recognizer configs and the user-safe error when Windows
+// blocks the native files (Smart App Control).
 // Owns: these assertions only. Never: the real addon or a model file.
 
 import { test } from 'node:test';
@@ -17,14 +17,12 @@ import { fakeAddon, installFake, quietLog, tempData, type FakeResult } from './l
 
 const CANARY = localSpeechModel('canary-180m-flash-int8', 'stt')!;
 const PARAKEET = localSpeechModel('parakeet-tdt-0.6b-v3-int8', 'stt')!;
-const VOICE = localSpeechModel('supertonic-3-int8', 'tts')!;
 const second = (seconds: number, value = 0.1) => ({ samples: new Float32Array(Math.round(16_000 * seconds)).fill(value), sampleRate: 16_000 });
 
 function engine(options: { free?: () => number; idleMs?: number; result?: FakeResult; vad?: boolean } = {}) {
   const data = tempData();
   installFake(data.dir, CANARY);
   installFake(data.dir, PARAKEET);
-  installFake(data.dir, VOICE);
   if (options.vad) installFake(data.dir, SILERO_VAD);
   const fake = fakeAddon({ result: options.result });
   let collected = 0;
@@ -64,9 +62,9 @@ test('memory gate: idle models of other ids go first; a small model always loads
   let free = 4_000;
   const t = engine({ free: () => free });
   try {
-    await t.speech.synthesize(VOICE, 'Hallo', { language: 'de' });
-    assert.deepEqual(t.speech.resident(), [VOICE.id]);
-    free = 1_000; // less than Parakeet's 1100 MB: the idle voice is unloaded before Parakeet loads
+    await t.speech.transcribe(CANARY, second(1), 'de');
+    assert.deepEqual(t.speech.resident(), [CANARY.id]);
+    free = 1_000; // less than Parakeet's 1100 MB: the idle Canary is unloaded before Parakeet loads
     await t.speech.transcribe(PARAKEET, second(1), 'de');
     assert.deepEqual(t.speech.resident(), [PARAKEET.id]);
     assert.equal(t.collected(), 1);
@@ -113,7 +111,7 @@ test('with Silero VAD (B-058 G5): a short take goes whole with its silence trimm
     assert.deepEqual(silence, { text: '', segments: [], words: [] });
     const resampled = await t.speech.transcribe(CANARY, { samples: new Float32Array(48_000).fill(0.2), sampleRate: 48_000 }, 'de');
     assert.equal(resampled.text, 'part 16000', '48 kHz arrives at the recognizer as 16 kHz');
-    await assert.rejects(t.speech.transcribe(VOICE, second(1), 'de'), /is no speech-to-text model/);
+    await assert.rejects(t.speech.transcribe(SILERO_VAD, second(1), 'de'), /is no speech-to-text model/);
   } finally { t.data.done(); }
 });
 
@@ -149,14 +147,9 @@ test('words from tokens: word starts, pieces, punctuation, times and the weakest
   assert.equal(tidy('Bonjour , ça va ?', 'fr'), 'Bonjour, ça va ?', 'French keeps its space before ?');
 });
 
-test('the voice: speaker clamped to the model, language and steps passed; recognizer configs per kind', async () => {
+test('recognizer configs per kind', () => {
   const t = engine();
   try {
-    const audio = await t.speech.synthesize(VOICE, 'Guten Morgen.', { sid: 42, language: 'de' });
-    assert.equal(audio.sampleRate, 44_100);
-    const request = t.fake.state.tts[0].requests[0];
-    assert.equal(request.sid, 9, 'ten speakers: 0 … 9');
-    assert.deepEqual(request.config.extra, { lang: 'de' });
     const transducer = recognizerConfig(PARAKEET, '/m', 2, 'de') as { modelConfig: { modelType: string; transducer: { joiner: string } } };
     assert.equal(transducer.modelConfig.modelType, 'nemo_transducer');
     assert.match(transducer.modelConfig.transducer.joiner, /joiner\.int8\.onnx$/);

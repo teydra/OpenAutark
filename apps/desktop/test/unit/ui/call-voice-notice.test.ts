@@ -1,4 +1,4 @@
-// Konrad 27.11.2026 (the local voice's licence, OpenRAIL-M, asks for a clear notice that its speech is machine-generated):
+// Konrad 27.11.2026 (the call voice is machine-generated and says so):
 // "AI voice (machine-generated)" stands for as long as a call shows – on the call card (ui/chat/call/CallCard.tsx, the same
 // card in the Android app's page), in every ring notice (the PC's OS notice and the phones' push body: shared/model/call.ts
 // ringBody; the window's status line: call-notices.ts) and in the Android app's own notices (CallNotice's header line,

@@ -75,7 +75,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
       },
       now: () => clock,
     },
-    speech: { speak: (text, done) => { speaking.push({ text, done }); }, cancel: () => log.push('speech cancelled'), warm: () => log.push('voice warmed') },
+    speech: { speak: (text, done) => { speaking.push({ text, done }); }, cancel: () => log.push('speech cancelled') },
     wakeLock: async () => { log.push('wake lock'); return { release: () => log.push('wake lock released') }; },
     onHide: (listener) => { hide.push(listener); return () => log.push('hide listener removed'); },
     microphoneProblem: () => options.microphone,
@@ -284,12 +284,12 @@ test('replies are read with the reading voice and the profile language, one line
   });
   try {
     let done = 0;
-    browserSpeech(() => ({ voice: { ttsVoice: 'Anna' }, language: 'de' })).speak('Ask Teydra about it.', () => { done += 1; });
+    browserSpeech(() => ({ voice: 'Anna', language: 'de' })).speak('Ask Teydra about it.', () => { done += 1; });
     assert.equal(spoken[0].text, 'Ask Teydra about it.');
     assert.equal(spoken[0].voice, anna);
     assert.equal(spoken[0].lang, 'de-DE');
     // Another reader of this page (another chat) waits for its turn: nothing is cut.
-    browserSpeech(() => ({ voice: { ttsVoice: 'Missing' }, language: 'en-GB' })).speak('Hello', () => { done += 1; });
+    browserSpeech(() => ({ voice: 'Missing', language: 'en-GB' })).speak('Hello', () => { done += 1; });
     assert.equal(spoken.length, 1, 'one line at a time on this device');
     spoken[0].onerror?.({ error: 'interrupted' }); // cut by the system, not by its reader
     assert.equal(done, 1, 'a line cut by someone else counts as finished: its reader goes on');
@@ -323,12 +323,4 @@ test('"Start conversation": only with the methods this connection may call and a
     delete (globalThis as Record<string, unknown>).AudioContext;
     if (navigatorBefore) Object.defineProperty(globalThis, 'navigator', navigatorBefore);
   }
-});
-
-// Free voice (08.12.2026): the voice's model loads when the call starts, not with the first sentence of the first answer.
-test('starting a conversation warms the voice once; a second chat on the open microphone does not', async () => {
-  const t = setup();
-  await t.conversation.start('ch_a');
-  await t.conversation.start('ch_b');
-  assert.equal(t.log.filter((entry) => entry === 'voice warmed').length, 1);
 });

@@ -25,8 +25,6 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': `export const Icon = (props) => 'icon-' + props.name + ' ';`,
   'chat/call/mute.ts': `import { signal } from '@preact/signals'; export const callMuted = signal(false); export const setCallMuted = () => {};`,
   'chat/composer/device-speech.ts': `import { signal } from '@preact/signals'; export const CANNOT_SPEAK = 'cannot speak'; export const cannotSpeak = signal(false);`,
-  'settings/speech-models.ts': `import { signal } from '@preact/signals'; export const speechPulls = signal({});`,
-  'settings/speech-models-text.ts': 'export const voiceLoadingLine = () => undefined;',
   'chat/call/realtime-call.ts': `import { signal } from '@preact/signals'; export const liveMiss = signal(null); export const legConnecting = () => globalThis.legIsConnecting === true; export const realtimeChat = signal(globalThis.realtimeIs ? 'c1' : null); export const realtimePhase = signal(globalThis.realtimeIs ?? 'connecting');`,
   'chat/call/call-link.ts': `import { signal } from '@preact/signals'; export const callLinkLost = signal(globalThis.linkIsLost === true);`,
   'calls/AddSheet.tsx': part('AddSheet'),

@@ -13,7 +13,7 @@ function fresh(extra: Partial<AbilityFacts> = {}): AbilityFacts {
   return {
     engine: true, sttRecommended: FC, hostDecodes: true, hostFrames: true, tagger: false,
     web: { tools: true }, pc: { tools: true },
-    make: { image: { via: 'none', off: false }, speech: { via: 'local', installed: false, id: 'supertonic-3-int8', downloadMb: 129 }, music: { via: 'none', off: false }, sound: { via: 'none', off: false }, video: { via: 'none', off: false } },
+    make: { image: { via: 'none', off: false }, speech: { via: 'none', off: false }, music: { via: 'none', off: false }, sound: { via: 'none', off: false }, video: { via: 'none', off: false } },
     ...extra,
   };
 }
@@ -37,8 +37,7 @@ test('a fresh PC: every ability in order, speech one download away, keys named f
   assert.equal(a['see-video'].state, 'off');
   assert.deepEqual([a['use-web'].state, a['use-web'].note], ['ready', undefined]);
   assert.deepEqual([a['use-pc'].state, a['use-pc'].note], ['ready', undefined]);
-  assert.equal(a.speak.state, 'ready');
-  assert.deepEqual(a.speak.action, { kind: 'download-model', label: 'Download', target: 'supertonic-3-int8' });
+  assert.deepEqual([a.speak.state, a.speak.action?.target], ['off', 'elevenlabs']);
   assert.deepEqual(a['make-images'].action, { kind: 'ai', label: 'Set up with AI', target: 'fal' });
   assert.match(a['make-images'].note!, /ChatGPT plan/);
   assert.deepEqual([a['make-music'].state, a['make-music'].action?.target], ['off', 'elevenlabs']);
@@ -86,15 +85,15 @@ test('seeing and hearing: a vision model makes images and video ready; video say
   assert.equal(byId(abilityList(fresh({ web: { tools: false } })))['use-web'].state, 'off');
 });
 
-test('making media: the model, the ChatGPT plan, the downloaded voice, a function turned off', () => {
+test('making media: the model, the ChatGPT plan, the named voice, a function turned off', () => {
   const make = {
-    image: { via: 'plan' as const, source: 'GPT Image on the ChatGPT plan' }, speech: { via: 'local' as const, installed: true },
+    image: { via: 'plan' as const, source: 'GPT Image on the ChatGPT plan' }, speech: { via: 'model' as const, named: { model: 'GPT Speech', via: 'OpenAI' } },
     music: { via: 'model' as const, named: { model: 'Eleven Music v2.5', via: 'ElevenLabs' } },
     sound: { via: 'none' as const, off: true }, video: { via: 'model' as const, named: { model: 'MiniMax H3 Max Turbo', via: 'fal.ai' } },
   };
   const a = byId(abilityList(fresh({ make })));
   assert.deepEqual([a['make-images'].state, a['make-images'].source], ['ready', 'GPT Image on the ChatGPT plan']);
-  assert.deepEqual([a.speak.state, a.speak.source, a.speak.action], ['ready', 'Local voice on this PC', undefined]);
+  assert.deepEqual([a.speak.state, a.speak.source, a.speak.action], ['ready', 'GPT Speech · OpenAI', undefined]);
   assert.equal(a['make-music'].source, 'Eleven Music v2.5 · ElevenLabs');
   assert.deepEqual([a['make-sounds'].state, a['make-sounds'].action], ['off', { kind: 'ai', label: 'Set up with AI', target: 'routing' }]);
   assert.equal(a['make-video'].state, 'ready');

@@ -158,8 +158,6 @@ test('B-058 G3: the recognition language never silently translates', () => {
   assert.equal(modelLanguage(CANARY, ['it'], 'de-AT'), 'de', 'the OS language when the person\'s is not spoken');
   assert.equal(modelLanguage(CANARY, ['it'], 'ja-JP'), 'en', 'else the model\'s first language');
   assert.equal(modelLanguage(CANARY, [undefined, undefined], 'de-AT'), 'de', 'agent hearing without a hint: the OS language');
-  const voice = localSpeechModel('supertonic-3-int8', 'tts')!;
-  assert.equal(modelLanguage(voice, ['en'], 'de-AT'), 'en', 'a voice reads the reply in its own language');
   const german = localSpeechModel('fastconformer-de-int8', 'stt')!;
   assert.equal(modelLanguage(german, ['en'], 'en-US'), 'de', 'a German-only model hears German');
   assert.deepEqual([speechLanguage('de', 'de-AT'), speechLanguage('en', 'de-AT'), speechLanguage('en', 'en-GB'), speechLanguage('fr', 'de-AT'), speechLanguage(undefined, 'de-AT'), speechLanguage(undefined, undefined)], ['de', 'de', 'en', 'fr', 'de', 'en']);

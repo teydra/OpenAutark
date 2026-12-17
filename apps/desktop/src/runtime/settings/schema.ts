@@ -12,7 +12,7 @@ import { ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
-import { DEFAULT_TTS_STEPS, SPEAKER_NUMBER, TTS_STEPS, localSpeechIds } from '../../shared/model/local-speech-models.ts';
+import { localSpeechIds } from '../../shared/model/local-speech-models.ts';
 import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse } from '../../shared/model/models-uses.ts';
 import { KEY_HANDLE, PROVIDER_ID, PROVIDER_PROTOCOLS, providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
@@ -86,7 +86,6 @@ export const PATTERNS = {
   googleClientId: '^[A-Za-z0-9._-]{1,200}$',
   microsoftClientId: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   navKey: '^[a-z][a-z0-9-]{0,39}$',
-  speaker: SPEAKER_NUMBER.source,
   stun: '^stun:([A-Za-z0-9.-]{1,253}|\\[[0-9A-Fa-f:.]{2,45}\\])(:[0-9]{1,5})?$',
 } as const;
 
@@ -97,11 +96,11 @@ const num = (key: string, about: string, min: number, max: number, allowed?: str
 const text = (key: string, about: string, allowed: string, more: Partial<KeyDef> = {}): KeyDef => ({ key, about, type: 'string', allowed, ...more });
 const clock = (key: string, about: string, value: string): KeyDef => text(key, about, '"HH:MM"', { pattern: PATTERNS.clock, default: value });
 const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
-/** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", tts, speech and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
+/** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", stt and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
 const useKey = (use: ModelUse): KeyDef => {
   const names = use === 'decision' ? 'the tool app.status names that model' : 'wf call models.uses names that model';
   const auto = use === 'speech' ? '"auto" (speaks with what Text to speech takes)' : `"auto" (the app takes what is connected; ${names})`;
-  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'tts' || use === 'speech' ? ', or "local" (this PC)' : '';
+  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'stt' ? ', or "local" (this PC\'s speech-to-text model)' : '';
   return text(use, `${USE_LABELS[use]} – ${USE_ABOUT[use].charAt(0).toLowerCase()}${USE_ABOUT[use].slice(1)}`,
     use === 'work'
       ? `"auto" (the app takes what your plans, API keys and local servers offer; ${names}), a model "<connection>:<model>" (a connection of the section providers, also with a name its server does not list; wf call models.list lists the rest), or a plan such as "codex" (its best model for each turn)`
@@ -156,17 +155,12 @@ export const SECTIONS: readonly SectionDef[] = [
       options: ['todo', 'blocker', 'important', 'done', 'reply'], default: ['todo', 'blocker', 'important'] },
   ] },
   { key: 'voice', title: 'Voice – how the app hears and speaks', keys: [
-    text('ttsVoice', 'The speaker of this PC\'s voice that reads answers aloud', 'a speaker number such as "3", or null (the first speaker). A system voice is not a setting: choose it in Settings › Models on the device that speaks it', { pattern: PATTERNS.speaker }),
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
     flag('talker', 'A call without a real-time model: the Decisions model answers each spoken line at once while the agent works (false: the agent itself answers every line)', true),
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
-    choice('localTts', 'This PC\'s text-to-speech model, the voice every device reads with ("" = none chosen: a downloaded one, else the PC fetches its default voice when the disk has room; meanwhile each device\'s own voice)', ['', ...localSpeechIds('tts')], ''),
-    // Call speed 27.11.2026: no stored default – an unset key follows DEFAULT_TTS_STEPS, so changing that one line reaches every PC
-    { key: 'localTtsSteps', about: 'Steps this PC\'s voice takes for each sentence it reads aloud: 3 speaks about a second sooner, 6 sounds finer', type: 'integer',
-      options: TTS_STEPS, min: TTS_STEPS[0], max: TTS_STEPS[TTS_STEPS.length - 1], allowed: `only ${TTS_STEPS.join(' or ')}; null = the app's default, now ${DEFAULT_TTS_STEPS}` },
   ] },
   { key: 'routing', title: 'Models', keys: [
     ...MODEL_USES.map((use) => useKey(use)),
