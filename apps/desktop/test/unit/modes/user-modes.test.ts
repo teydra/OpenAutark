@@ -220,6 +220,40 @@ test('save validates the given fields, keeps the left-out ones, copies from, rep
   } finally { f.cleanup(); }
 });
 
+test('a partial save or a copy keeps what was just edited in the file, not what the 3 s cache held', () => {
+  const f = rig();
+  try {
+    f.modes.save(NEW_MODE);
+    const file = path.join(f.data, 'modes', 'cooking.md');
+    const edit = (from: string, to: string) => writeFileSync(file, readFileSync(file, 'utf8').replace(from, to));
+    edit('You plan meals.', 'You plan vegan meals.');
+    assert.equal(f.modes.save({ key: 'cooking', name: 'Kitchen' }).mode.instructions, 'You plan vegan meals.');
+    edit('You plan vegan meals.', 'You plan cheap meals.');
+    assert.equal(f.modes.save({ key: 'baking', from: 'cooking' }).mode.instructions, 'You plan cheap meals.');
+    edit('You plan cheap meals.', 'You plan quick meals.');
+    assert.equal(f.modes.save({ key: 'cooking', description: 'Dinners' }).mode.instructions, 'You plan quick meals.');
+  } finally { f.cleanup(); }
+});
+
+test('a user file that does not load is never written over nor copied around: save names it and keeps its bytes', () => {
+  const f = rig();
+  try {
+    const utf16 = Buffer.from('\ufeff---\nname: Ours\ndescription: Ours\n---\nUse EUR.', 'utf16le');
+    for (const key of ['drafts', 'video']) { // a mode of its own, and a replacement of a built-in
+      const file = path.join(f.data, 'modes', `${key}.md`);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, utf16);
+      for (const input of [{ ...NEW_MODE, key }, { key: `${key}-copy`, from: key }]) {
+        assert.throws(() => f.modes.save(input), (error: Error & { code?: string }) => error.code === 'conflict' && error.message.includes(`${key}.md`), JSON.stringify(input));
+      }
+      assert.ok(readFileSync(file).equals(utf16), `${key}: the person's bytes stay`);
+      assert.ok(!existsSync(path.join(f.data, 'modes', `${key}-copy.md`)));
+      writeFileSync(file, '---\nname: Ours\ndescription: Ours\n---\nUse EUR.'); // repaired
+      assert.equal(f.modes.save({ key, name: 'Mended' }).mode.instructions, 'Use EUR.');
+    }
+  } finally { f.cleanup(); }
+});
+
 test('remove deletes user modes only; deleting a replacement brings the built-in back; onChange follows saves and removes', () => {
   const f = rig();
   try {
