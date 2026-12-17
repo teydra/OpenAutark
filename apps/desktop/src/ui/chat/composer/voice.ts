@@ -202,6 +202,8 @@ export function cancelTranscribing(conversationId: string): void {
   if (!awaited.delete(conversationId)) return;
   targets.delete(conversationId);
   setTranscribing(conversationId, false);
+  takes.get(conversationId)?.cut(); // a Send waiting for this take is over now (false: it sends nothing); the next one asks again
+  takes.delete(conversationId);
 }
 
 function setTranscribing(conversationId: string, on: boolean): void {
@@ -259,9 +261,10 @@ export function dictateIntoDraft(): Promise<boolean> {
 }
 
 async function takeIntoDraft(conversationId: string): Promise<boolean> {
+  const own = targets.get(conversationId); // this take's place: a cancelled one's late end must not delete the next take's
   const result = await stopDictation();
   if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) });
-  else targets.delete(conversationId);
+  else if (targets.get(conversationId) === own) targets.delete(conversationId);
   const list = draftFor(conversationId).peek().attachments;
   const chips = (result.kept ?? []).map(uploadedChip).filter((chip) => !list.some((entry) => entry.fileId === chip.fileId));
   if (chips.length) updateDraft(conversationId, { attachments: [...list, ...chips] });
@@ -269,13 +272,17 @@ async function takeIntoDraft(conversationId: string): Promise<boolean> {
 }
 
 /** Feedback FCMWNZ0H/FCMWNSOZ (20.11.2026): per chat, the take on its way into the draft (true: its words are in). */
-const takes = new Map<string, Promise<boolean>>();
+const takes = new Map<string, { done: Promise<boolean>; cut: () => void }>();
 
+/** The take as a Send waits for it: `cut` (the cancel) ends the waiting as false, whenever the recognizer answers. */
 function track(conversationId: string, take: Promise<boolean>): Promise<boolean> {
-  takes.set(conversationId, take);
-  const forget = () => { if (takes.get(conversationId) === take) takes.delete(conversationId); };
-  take.then(forget, forget);
-  return take;
+  let cut = () => undefined as void;
+  const done = new Promise<boolean>((resolve, reject) => { cut = () => resolve(false); take.then(resolve, reject); });
+  const entry = { done, cut };
+  takes.set(conversationId, entry);
+  const forget = () => { if (takes.get(conversationId) === entry) takes.delete(conversationId); };
+  done.then(forget, forget);
+  return done;
 }
 
 /**
@@ -287,7 +294,7 @@ function track(conversationId: string, take: Promise<boolean>): Promise<boolean>
 export function settleTake(conversationId: string): Promise<boolean> {
   if (dictationStarting.peek() === conversationId) return Promise.resolve(false); // the microphone is still opening: the old draft does not go; the person sends again
   if (dictating.peek() === conversationId) return dictateIntoDraft();
-  return takes.get(conversationId) ?? Promise.resolve(!transcribing.peek().has(conversationId));
+  return takes.get(conversationId)?.done ?? Promise.resolve(!transcribing.peek().has(conversationId));
 }
 
 /** What the + turned × does now (composer/PlusCancel.tsx): its label and the cancel. */
