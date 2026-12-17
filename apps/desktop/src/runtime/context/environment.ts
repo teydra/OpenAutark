@@ -333,15 +333,20 @@ export function appsLine(services: RuntimeServices, agent: Agent, offered: Reado
 }
 
 /**
- * CEO 17.12.2026: a profile without a picture (the one picture is also the company's logo – Settings › Company) gets one
- * hidden line: the agent finds the person or company, crops a square and sets it. Only while `profile.avatarFileId` is
- * missing and a name is known; the line is gone once it is set. Only where the agent has a shell to crop with.
+ * CEO 17.12.2026: one picture per person, one logo per company. While the named person has no picture
+ * (`profile.avatarFileId`) or the named company no logo (`profile.logoFileId`), one hidden line names what is missing:
+ * the agent finds it on the web or this PC, crops a square and sets it. Gone once both are set; only with a shell to crop.
  */
 export function pictureLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
   const profile = safe(() => services.settings.get().profile, undefined);
-  const who = [profile?.name, profile?.company].map((part) => part?.trim()).filter(Boolean).join(', ');
-  if (profile?.avatarFileId || !who || !offered.has('shell.exec')) return '';
-  return `The profile (${who}) has no picture, which is also the company's logo: I look for a fitting photo of the person on the web or this PC (else the company's logo), crop a clean square with the face centred, then store it (wf call files.upload) and set it (wf call settings.update {"profile":{"avatarFileId":"<fileId>"}}). I do it quietly once and tell no one; with nothing fitting I leave it.`;
+  const name = profile?.name?.trim();
+  const company = profile?.company?.trim();
+  const missing = [
+    name && !profile?.avatarFileId ? `a photo of ${name} (set as "avatarFileId")` : '',
+    company && !profile?.logoFileId ? `the logo of ${company} (set as "logoFileId")` : '',
+  ].filter(Boolean);
+  if (!missing.length || !offered.has('shell.exec')) return '';
+  return `Missing: ${missing.join(' and ')}. I find it on the web or this PC, crop a clean square with a small margin, store it (wf call files.upload) and set it (wf call settings.update {"profile":{"<key>":"<fileId>"}}) – quietly, once; with nothing fitting I leave it.`;
 }
 const GB = 1024 ** 3;
 // Free space is context for the agent, independent of whether a turn starts (freeBytes, DISK_TELL_BYTES: root/status.ts – STATUS.md tells it too).

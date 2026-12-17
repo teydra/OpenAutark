@@ -84,6 +84,13 @@ export function HumanAvatar(props: { size?: number; onClick?: (event: MouseEvent
   return <Avatar name={self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} class="human" />;
 }
 
+/** CEO 17.12.2026: the company's own logo (profile.logoFileId), a rounded square; its first letter while it has none. */
+export function CompanyLogo(props: { size?: number }) {
+  const profile = settings.value?.profile;
+  const name = profile?.company?.trim() || 'Company';
+  return <Avatar name={name} avatar={profile?.logoFileId ? { kind: 'image', value: profile.logoFileId } : undefined} size={props.size} agent class="company-logo" />;
+}
+
 /** Agent members of a chat (active only). */
 export function agentMembers(chat: ConversationSummary): string[] {
   return chat.members.filter((member) => member.kind === 'agent' && !member.leftAt).map((member) => member.memberId);
