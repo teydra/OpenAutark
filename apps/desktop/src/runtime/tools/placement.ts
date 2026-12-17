@@ -9,8 +9,8 @@
 // B-075 (owner 04.11.2026: an agent could not reach "Company 2"): any call may carry `company` – another company on this
 // PC by its name or folder from companies.list (tools.call declares it beside the target's arguments; no tool schema
 // grows) – and then runs in that company's runtime (registry.ts forwards it, its effect journaled as external; it refuses
-// there where the person is an employee: builtin/companies.ts). identity-sync P9 (30.11.2026): no call runs on a device
-// that is communication only – another PC or this one (devices/comm-only.ts).
+// there where the person is an employee: builtin/companies.ts). No call runs on a device whose switch "Agents may work
+// on this device" is off – another PC or this one, a call a linked PC forwards here too (devices/comm-only.ts).
 // Owns: these rules and texts. Never: runs a tool, forwards a call to a revoked, unknown or non-PC device, or names a
 // company that is not in this PC's company folders.
 
@@ -56,8 +56,8 @@ export function resolveDevice(services: RuntimeServices, value: unknown): Device
 
 /**
  * Where a tool runs: a remote tool's `device` argument (stripped from the input the tool sees) or the context's default
- * (the agent's home device); every other tool here. Sets ctx.deviceId; `target` is set only for another PC. identity-sync
- * P9: refused when that device – another PC or this one – is communication only (devices/comm-only.ts names it).
+ * (the agent's home device); every other tool here. Sets ctx.deviceId; `target` is set only for another PC. Refused
+ * when that device – another PC or this one – has agents off (devices/comm-only.ts names it).
  */
 export function place(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): { input: Record<string, unknown>; target?: DeviceTarget } | { error: string } {
   const placed = placeOn(services, tool, args, ctx);

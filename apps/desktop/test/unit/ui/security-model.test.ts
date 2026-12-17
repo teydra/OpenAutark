@@ -91,7 +91,7 @@ test('the choices per switch, the values\' words and the lists', () => {
   assert.deepEqual(switchChoices('read').map((choice) => choice.label), ['Everywhere', 'Chosen folders']);
   assert.deepEqual(switchChoices('computer').map((choice) => choice.value), ['yes', 'chosen', 'ask']);
   assert.deepEqual(switchChoices('money').map((choice) => choice.label), ['Yes', 'Ask']);
-  assert.deepEqual(switchChoices('otherPcs').map((choice) => choice.label), ['Yes', 'Ask', 'No'], 'Umzug 21.11.2026: calls from agents on other PCs');
+  assert.deepEqual(switchChoices('feedback').map((choice) => choice.label), ['Yes', 'Ask', 'No']);
   assert.equal(choiceLabel('computer', 'chosen'), 'Chosen apps');
   assert.deepEqual([listKey('read'), listKey('write'), listKey('computer'), listKey('web'), listKey('commands')], ['readFolders', 'writeFolders', 'computerApps', 'webDomains', undefined]);
   // 25.11.2026: the web switch – all sites, the chosen ones (a new one asks once), or ask each time
@@ -119,7 +119,7 @@ test('a mode switch keeps the person\'s values; a company only ever in Trust AI 
   const trust = securityDefaults('trust');
   assert.deepEqual(switchMode(trust, 'secure'), securityDefaults('secure'), 'never "Secure" with everything open');
   assert.deepEqual(switchMode({ ...trust, money: 'ask' }, 'secure'), securityDefaults('secure'), 'a Trust switch alone keeps it untouched');
-  assert.deepEqual(switchMode({ ...trust, otherPcs: 'no' }, 'secure'), { ...securityDefaults('secure'), otherPcs: 'no' }, 'otherPcs counts in both modes and stays');
+  assert.deepEqual(switchMode({ ...trust, feedback: 'no' }, 'secure'), { ...securityDefaults('secure'), feedback: 'no' }, 'feedback counts in both modes and stays');
   const own = { ...securityDefaults('secure'), read: 'all' as const, readFolders: ['D:\\Work'] };
   const back = switchMode(own, 'trust');
   assert.deepEqual(back, { ...own, mode: 'trust' }, 'Secure values wait for the way back');

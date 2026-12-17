@@ -44,11 +44,11 @@ export const SECTIONS: readonly SectionInfo[] = [
     'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
     'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
     'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'calls', 'other pcs',
-    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', // 02.12.2026: pcUse row, Changes group
+    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', 'agents may work on this device', 'agents off', // 02.12.2026: pcUse row, Changes group
   ] },
   { id: 'devices', title: 'Devices', icon: 'monitor', scope: 'device', file: SETTINGS_FILE, requires: [], keywords: [
     'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
-    'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'communication only', 'wake',
+    'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
     'device name', 'add a colleague',
   ] },
   { id: 'about', title: 'About', icon: 'info', scope: 'device', file: SETTINGS_FILE, requires: [], keywords: [

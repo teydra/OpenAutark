@@ -1,6 +1,6 @@
 // The legend the AI hears once in its prompt (identity-sync §3.1): who user n and device n are, so a stamp `1.3.58`, a
 // tool's `device: 3` and a line "on device 3" read as-is – "Users: 1 Noah (CEO) · 2 Manager (AI) · … Devices: 1 Noah's PC
-// (this device) · 3 Pixel (phone, communication only) …". Active users and present devices only, capped; the rest are
+// (this device) · 3 Pixel (phone, agents off) …" – agents off: that device's switch "Agents may work on this device" is off. Active users and present devices only, capped; the rest are
 // named by people.list, agents.list and devices.list.
 // Owns: that text. Never: reads storage (the door hands in the entries).
 
@@ -23,7 +23,7 @@ function deviceText(device: DeviceEntry, self: number | undefined, owner: number
     ...(device.n === self ? ['this device'] : []),
     ...(device.kind === 'pc' ? [] : [device.kind]),
     ...(device.user !== owner && names.has(device.user) ? [`of ${names.get(device.user)}`] : []),
-    ...(device.commOnly ? ['communication only'] : []),
+    ...(device.commOnly ? ['agents off'] : []),
   ];
   return `${device.n} ${clip(device.name)}${said.length ? ` (${said.join(', ')})` : ''}`;
 }

@@ -9,6 +9,8 @@
 // app phone it may be, of this model, and one ADB phone of the model), so it shows the bubble, obeys Pause and ✕, and no ADB
 // uiautomator session unbinds the app's accessibility service; else ADB for steps other than screenshots.
 // Maintenance also refuses unknown app models, even with Phone use on. Screenshots also account for disconnected apps.
+// 17.12.2026: an app phone whose device switch "Agents may work on this device" is off takes no step, over the app (app-driver.ts ask)
+// or over ADB (appsFor).
 // Wireless pairing (pair, connect, disconnect, discover) stays ADB's. Maintenance (phone.status, phone.logcat …) asks an app phone
 // named or implied for status and Autark's own log over the link; the rest needs an ADB serial (app-maintenance.ts).
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
@@ -44,6 +46,7 @@ const mayMatch = (appKey: string, adbKey: string): boolean => !appKey || !adbKey
 
 /** The refusal of the one rule; `on`: connected app phones of that model that do have phone use on. */
 const useOff = (on: readonly string[]): string => `Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone.${on.length ? ` ${on.join(', ')} ${on.length > 1 ? 'have' : 'has'} it on: pass that serial if it is the phone you mean.` : ''} No command was sent.`;
+const AGENTS_OFF = 'A matching Autark app phone has agents off: its switch "Agents may work on this device" is off. No command was sent.';
 const UNMATCHED = 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.';
 
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
@@ -66,6 +69,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       throw new WorkforceError('unavailable', UNMATCHED);
     }
     const may = known.filter((item) => mayMatch(item.key, key));
+    if (may.some(({ phone }) => phone.state === 'agents off')) throw new WorkforceError('forbidden', AGENTS_OFF);
     if (may.some(({ phone }) => phone.state !== 'device')) throw new WorkforceError('unavailable', useOff(may.filter(({ phone }) => phone.state === 'device').map(({ phone }) => phone.serial)));
     return may;
   };

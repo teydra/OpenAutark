@@ -115,7 +115,7 @@ export function liveHomes(db: RuntimeServices['db'], homes: readonly string[]): 
   return [...new Set(homes)].filter((id) => { const record = id === self ? undefined : repo.get(id); return !record || linkOf(record)?.kind === 'ceo'; });
 }
 
-/** The ids of the person's own PCs: this one and the 'ceo' links, none communication only (P9: no agent runs there). */
+/** The ids of the person's own PCs: this one and the 'ceo' links, none with agents off (no agent runs there). */
 export function ownPcIds(db: RuntimeServices['db']): string[] {
   const own = links(db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.id).sort();
   return [selfId(db), ...own].filter((id) => id && !commOnlyDevice(db, id));

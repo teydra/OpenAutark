@@ -81,7 +81,6 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
   setup: () => 'I want to change a setting of Autark.',
   team: () => 'I want to add or change an agent in your team.',
   money: (_s, name) => name ? `I want to pay for something on ${name}.` : 'I want to pay for something.',
-  otherPcs: (_s, _name, text) => text ? `I want to do something on this PC, asked from ${text}.` : 'I want to do something on this PC, asked from another PC.',
   feedback: () => 'I want to send a report to the maker of Autark.',
 };
 

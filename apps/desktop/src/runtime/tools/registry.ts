@@ -268,7 +268,7 @@ export class Registry implements ToolRegistry {
     const report = (on: boolean) => { if (callId && !guest) { try { this.options.onCall?.({ agentId: ctx.agent.id, runId: ctx.runId, callId }, on); } catch { /* bookkeeping only */ } } }; // a guest's call is no turn here
     report(true);
     refusal = 'forbidden'; // from here a refusal is a gate's
-    const unwelcome = guest && await guestGate(services, tool, input, asked, ctx, guest); // point 24: what a guest passes first (tools/guest.ts)
+    const unwelcome = guest && guestGate(ctx); // point 24: what a guest passes first (tools/guest.ts)
     if (unwelcome) return refuse(unwelcome);
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that

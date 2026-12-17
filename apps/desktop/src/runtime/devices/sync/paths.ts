@@ -14,9 +14,8 @@
 // answer –, a call naming neither passes only what is open, the person's passes as it is.
 // 20.11.2026: a network path (`\\host\share\…`) asked by an agent or a script is refused here until the person confirmed
 // that host on this PC (files/net-hosts.ts); the person's own request was asked on the PC it came from.
-// Umzug 21.11.2026 (PCSEC H1): before that, every request but the person's passes this PC's `security.otherPcs`
-// (other-pcs.ts gateOtherPcs – the one check for every way an agent on another PC reaches this PC: tools.call,
-// files.put and these paths; a request naming no agent counts as refused under ask and no).
+// 17.12.2026: before that, every request but the person's is refused while agents are off on this PC (comm-only.ts
+// refuseAgentsOff – with tools.call and files.put the ways an agent on another PC reaches this PC).
 // 21.11.2026 (pane between people, shared/model/pane.ts): an employee's PC or the company's PC (for its CEO, or `for` the
 // colleague whose call it passes on, pane/relay.ts) gets a path only when it lies in a path shared with that person
 // (pane/shares.ts reach, key 'path:<abs>'; resolved here first, never 'root'); the CEO's own PCs as before. A PC that is
@@ -40,7 +39,7 @@ import { WAIT_MS } from '../../security/approvals.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { DevicesRepo } from '../repo.ts';
 import { isCeoPc, linkOf } from './home.ts';
-import { gateOtherPcs } from '../other-pcs.ts';
+import { refuseAgentsOff } from '../comm-only.ts';
 import { reach } from '../../pane/shares.ts';
 import { callPc } from '../../pane/relay.ts';
 /** How a stored file's row comes along (the version-vector sync: engine.ts unitOf, apply.ts receiveUnits). */
@@ -123,10 +122,7 @@ export class RemotePaths {
     const pc = new DevicesRepo(this.s.db).get(from)?.name ?? 'a linked PC';
     const agentId = typeof caller.agentId === 'string' && caller.agentId ? caller.agentId : undefined;
     const named = typeof caller.agentName === 'string' ? caller.agentName.slice(0, 60) : undefined;
-    await gateOtherPcs(this.s, { // Umzug H1: what calls from agents on other PCs get here
-      agentId, agentName: named ? `${named} (${pc})` : undefined, fingerprint: `${fingerprint}:otherPcs`,
-      summary: op === 'root' ? 'Look at its folders' : `${capability === 'write' ? 'Change' : 'Read'} ${target ?? 'a file'}`,
-    }, pc);
+    refuseAgentsOff(this.s.db); // 17.12.2026: no agent reaches into a device whose switch "Agents may work on this device" is off
     if (!security || op === 'root' || !target) return; // a request without a path is refused by its operation
     if (agentId && agentId !== HUMAN_ID && agentId !== SYSTEM_ID) {
       let known: string | undefined;

@@ -14,7 +14,7 @@
 // - what it may run: from a linked PC only a remote tool, never tools.find / tools.call, and only here – a `device` that
 //   names this PC is dropped, one naming another PC is refused (it never travels on);
 // - its gate: first what only a guest passes – it names one of its agents, never the person or the system
-//   (security/tool-gate.ts gateForwarded), and a linked PC's call security.otherPcs (devices/other-pcs.ts) –, then the
+//   (security/tool-gate.ts gateForwarded; a device with agents off refused it before, in place – devices/comm-only.ts) –, then the
 //   gate every call passes, for that agent with this runtime's settings (tool-gate.ts gateToolCall, in the registry);
 // - what goes back: redacted and never cut (the caller cuts a long output and keeps it on its own PC, outputs.ts), and
 //   from another company without its structured part (its text parts carry the same, masked).
@@ -29,8 +29,7 @@ import type { ActionDescription, Guest, GuestCall, ToolContext, ToolDef, ToolOut
 import { DEVICE_ARG } from './types.ts';
 import { META_TOOLS } from './core-sets.ts';
 import { resolveDevice, safeSelfId } from './placement.ts';
-import { gateForwarded, needFingerprint } from '../security/tool-gate.ts';
-import { gateOtherPcs } from '../devices/other-pcs.ts';
+import { gateForwarded } from '../security/tool-gate.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 
 const NAME_MAX = 60;
@@ -86,17 +85,8 @@ export function admit(services: RuntimeServices, tool: ToolDef | undefined, call
 }
 
 /** What a guest passes before the gate every call passes (see the file header): my refusal, or undefined. */
-export async function guestGate(services: RuntimeServices, tool: ToolDef, input: Record<string, unknown>, action: ActionDescription, ctx: ToolContext, guest: Guest): Promise<string | undefined> {
-  try {
-    gateForwarded(ctx.agent.id);
-    if (guest.kind === 'pc') {
-      await gateOtherPcs(services, {
-        agentId: ctx.agent.id, agentName: ctx.agent.name, summary: action.summary, fingerprint: needFingerprint(tool, { capability: 'otherPcs' }, input),
-        chatId: ctx.conversationId, taskId: ctx.taskId, signal: ctx.signal,
-      }, guest.name);
-    }
-    return undefined;
-  } catch (error) { return toErrorData(error).message; }
+export function guestGate(ctx: ToolContext): string | undefined {
+  try { gateForwarded(ctx.agent.id); return undefined; } catch (error) { return toErrorData(error).message; }
 }
 
 /** A receiver's one way in: the registry's guest door (a registry without one, a test's fake, takes no guest calls). */

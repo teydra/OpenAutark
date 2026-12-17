@@ -20,7 +20,7 @@ declare module '../api/methods.ts' {
      * linked device and the meeting server; its links end at once). A browser without a key: its token ends here.
      */
     'devices.revoke': { params: { id: string }; result: { ok: true } };
-    /** P5: communication only for a device – no tools, no computer use, no agent runs there; refused while an agent is at home there. */
+    /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
     /**
      * Sicher-Runde 19.11.2026: main's own link only, right before a deliberate stop – this PC tells its linked PCs why it goes

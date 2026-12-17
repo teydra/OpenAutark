@@ -1,6 +1,5 @@
 // Where each agent runs and is at home, by device (identity-sync P9, 30.11.2026) – the one read behind devices.list (each
-// PC's agents), STATUS.md (an agent at home on a communication-only device) and communication only (refused while an agent
-// is at home on the device). An agent runs on one device at a time: the device its row names (devices/sync/home.ts
+// PC's agents) and STATUS.md (an agent at home on a device with agents off). An agent runs on one device at a time: the device its row names (devices/sync/home.ts
 // homeElsewhere; none = this device) – the agent's lease of identity-sync §3.5 (P6c keeps it in that same field); it is at
 // home there and on its homes (sync/home.ts homesOf: one of them goes on with it while the one it runs on is off).
 // Owns: that read and how an agent is named in it ("2 Lukas": its user number from the legend, then its name).
@@ -34,12 +33,4 @@ export function agentPlaces(s: Reads): AgentPlace[] {
   } catch {
     return [];
   }
-}
-
-/**
- * The labels of the agents that hold on to the device with row id `ref` – what refuses making it communication only: it
- * runs them, or their row names it. One that names no homes follows the person's PCs and needs nothing changed first.
- */
-export function atHomeOn(s: Reads, ref: string): string[] {
-  return agentPlaces(s).filter((place) => place.runsOn === ref || place.agent.homes?.includes(ref)).map((place) => place.label);
 }
