@@ -8,6 +8,12 @@
 .activity-context h3 { display: flex; align-items: center; gap: 12px; }
 .activity-context h3 > span { flex: 1 1 auto; }
 .activity-context .profile-raw { max-height: 70vh; overflow: auto; }
+/* The context's sections (team/ContextView.tsx) – also in the chat side panel (chat/ChatContext.tsx). */
+.activity-context > small { display: block; margin-bottom: 8px; color: var(--muted); }
+.context-section { margin: 0 0 8px; }
+.context-section > summary { padding: 4px 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.chat-context { padding: 8px 12px; }
+.chat-context > select { width: 100%; margin-bottom: 8px; }
 
 .log-list { margin: 0; padding: 0; list-style: none; }
 .log-earlier { margin: 6px 0 0; }

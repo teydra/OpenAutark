@@ -1,5 +1,5 @@
 // The right-click menus of the team (lib/context-menu.tsx): one builder per object, used by the team list's rows and the
-// agent page. Agent: Message · Browser · Open in side panel · Pause / Resume · Archive (archived: Restore). Person:
+// agent page. Agent: Message · Context (beside its 1:1) · Browser · Open in side panel · Pause / Resume · Archive (archived: Restore). Person:
 // Message · Remove access – for someone who never joined "Remove" instead (people.remove: they leave for good).
 // Everything else about them is edited on their page.
 // Owns: which items an agent or a person offers, and removing a person. Never: draws a menu.
@@ -15,7 +15,7 @@ import { can } from '../lib/session.ts';
 import { allAgents, isMobile, upsertById } from '../lib/store.ts';
 import { dropPerson, upsertPerson } from '../lib/people.ts';
 import { toastError } from '../lib/toasts.ts';
-import { directReachable, openDirect } from '../chat/direct.ts';
+import { directReachable, openContext, openDirect } from '../chat/direct.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
 
 /** The agent whose own browser the agent page shows instead of its profile (set by "Browser"). */
@@ -49,6 +49,7 @@ export function agentMenu(agent: Agent): MenuSection[] {
   return [
     { items: [
       ...(directReachable() ? [{ label: 'Message', onSelect: () => void openDirect(agent.id) }] : []),
+      ...(can('agents.context') ? [{ label: 'Context', onSelect: () => openContext(agent.id) }] : []),
       { label: browserShown ? 'Profile' : 'Browser', onSelect: () => { agentBrowser.value = browserShown ? null : agent.id; if (!browserShown) go.agent(agent.id); } },
       ...(!isMobile.value ? [{ label: 'Open in side panel', onSelect: () => openAgentBrowser(agent.id) }] : []),
     ] },

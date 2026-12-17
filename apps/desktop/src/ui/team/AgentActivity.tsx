@@ -1,20 +1,19 @@
 // An agent's Activity page (#/team/<agentId>/activity): what it does now and what it did, newest first – the latest turn
 // is the first thing on the page, no scrolling to the end of a chat – and the context it is sent, to read and copy.
 // Two areas in the page, no pop-up: "Steps" (each turn: a line with its time, trigger, chat and model, then its journaled steps
-// as the compact step lines of run-steps.tsx, newest first, and how it ended) and "Context" (the latest redacted dispatch).
+// as the compact step lines of run-steps.tsx, newest first, and how it ended) and "Context" (team/ContextView.tsx, also in the chat side panel).
 // Live: the newest turns come over `runs:<agentId>` (counted, run-items.tsx holdRunsTopic); "Show earlier" reads the page before.
 // Owns: this page, its paging and live merge. Never: renders a step itself (run-steps.tsx), decides what the runtime journals.
 
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
-import { useModelRequest } from './use-model-request.ts';
+import { ContextView } from './ContextView.tsx';
 import '../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import { RUN_STATUS_LABELS, durationText, tokenLine, triggerLabel } from '../../shared/text/run-notes.ts';
 import { Button, EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { rpc, errorText } from '../lib/rpc.ts';
-import { CopyButton } from '../blocks/CodeBlock.tsx';
 import { back, go, navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, isMobile } from '../lib/store.ts';
@@ -135,23 +134,6 @@ function Steps({ agentId }: { agentId: string }) {
   );
 }
 
-function Context({ agentId }: { agentId: string }) {
-  const view = useModelRequest(agentId);
-  if (!view) return <div class="run-loading"><Spinner size={16} /></div>;
-  const part = view.part;
-  if (!part) return <p class="profile-preview">{view.error ?? 'No request recorded yet.'}</p>;
-  return (
-    <section class="activity-context profile-text">
-      <h3>
-        <span>{part.modelName || part.model} · {part.engine} · {fullDate(part.at)}</span>
-        <CopyButton key={part.at} text={part.text} />
-      </h3>
-      <small>{part.boundary === 'http' ? 'Provider request' : 'Engine input, not the provider’s private request'} · redacted{part.cut && ' · end only'}</small>
-      <pre class="profile-raw">{part.text}</pre>
-    </section>
-  );
-}
-
 /** One line on top: what the agent does right now, or that it is free. */
 function Now({ agentId }: { agentId: string }) {
   const run = ownRun(agentId);
@@ -180,7 +162,7 @@ export function AgentActivity(props: { agentId: string; context: boolean }) {
               <button type="button" role="tab" aria-selected={tab === 'steps'} class="activity-tab" onClick={() => setTab('steps')}>Steps</button>
               <button type="button" role="tab" aria-selected={tab === 'context'} class="activity-tab" onClick={() => setTab('context')}>Context</button>
             </div>}
-            {tab === 'context' ? <Context agentId={agent.id} /> : <Steps agentId={agent.id} />}
+            {tab === 'context' ? <ContextView agentId={agent.id} /> : <Steps agentId={agent.id} />}
           </>}
         </div>
       </div>
