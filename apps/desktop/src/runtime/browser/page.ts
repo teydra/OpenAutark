@@ -133,7 +133,7 @@ export function locate(page: PageLike, target: BrowserTarget): LocatorLike {
   } else if (target.role) {
     const role = target.role.toLowerCase();
     if (!ROLES.has(role)) throw new WorkforceError('bad_request', `Unknown ARIA role "${target.role}".`);
-    locator = page.getByRole(role, target.name ? { name: target.name, exact: target.exact } : undefined);
+    locator = page.getByRole(role, target.name !== undefined ? { name: target.name, exact: target.exact } : undefined);
   } else if (target.label) {
     locator = page.getByLabel(target.label, { exact: target.exact });
   } else if (target.placeholder) {
@@ -269,7 +269,8 @@ export async function snapshotText(page: PageLike, maxChars = 24_000): Promise<{
   const raw = await page.ariaSnapshot({ mode: 'ai', timeout: 15_000 });
   if (raw.length <= maxChars) return { text: raw, truncated: false };
   const cut = raw.lastIndexOf('\n', maxChars);
-  return { text: `${raw.slice(0, cut > 0 ? cut : maxChars)}\n… (snapshot truncated: ${raw.length - maxChars} more characters – use browser.extract or act on what is visible, then snapshot again)`, truncated: true };
+  const end = cut > 0 ? cut : maxChars;
+  return { text: `${raw.slice(0, end)}\n… (snapshot truncated: ${raw.length - end} more characters – use browser.extract or act on what is visible, then snapshot again)`, truncated: true };
 }
 
 /** Normalises what an agent typed into a navigable http(s) URL. */
