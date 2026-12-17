@@ -26,6 +26,7 @@ import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
 import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground } from './command.ts';
 import { searchTool } from './files-search.ts';
@@ -49,6 +50,8 @@ const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
 export const LIST_ENTRIES = 500;
 const outside = () => new WorkforceError('forbidden', 'Path is outside the folder.');
 const notUtf8 = (file: string) => `${file} is not UTF-8 text (an older code page such as Windows-1252, UTF-16 or binary). I read and change it with a shell command that keeps its encoding – files.write would lose its characters.`;
+/** 17.12.2026: changes of one file (its real path) take turns, read to write – two together kept only the later one. */
+const inTurn = keyedQueue();
 
 /** 16.12.2026: where old would match if spaces at the start and end of each line did not count – those real lines, numbered. Never applied. */
 function nearMatch(body: string, old: string): string {
@@ -287,12 +290,14 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         if (!host.printPdf) return failure('No PDF was written: this Autark runs without its window, so it cannot print here. An agent on a PC with the desktop app can make the PDF; otherwise I hand over .docx or .md and say so.');
         data = await host.printPdf(printPage(args.content, path.basename(file).replace(/\.pdf$/i, '')));
       }
-      let kept: string | undefined; // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
-      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' });
-      const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
-      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
+      return inTurn(await readPath(ctx, args.path), async () => {
+        let kept: string | undefined; // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
+        try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' });
+        const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
+        return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
+      });
     },
   });
 
@@ -314,30 +319,31 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       const changes = args.edits ?? [{ old: args.old!, new: args.new!, all: args.all }];
       if (changes.some((change) => typeof change.old !== 'string' || typeof change.new !== 'string')) return failure('No change: I give old and new, or edits.');
       const file = resolvePath(ctx, args.path);
-      const raw = await readFile(file).catch(() => undefined);
-      if (!raw) return failure(await missText(ctx, args.path, file));
-      const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
-      if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${notUtf8(file)}`);
-      const crlf = before.includes('\r\n');
-      let after = before;
-      let replaced = 0;
-      for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
-        const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
-        if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
-        const spell = (value: string) => crlf ? value.replace(/\r?\n/g, '\r\n') : value; // a CRLF file gets CRLF in every new line
-        const next = spell(change.new);
-        const parts = cut(after, change.old);
-        const found = parts.length >> 1;
-        if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
-        const lf = after.replace(/\r\n/g, '\n'), want = change.old.replace(/\r\n/g, '\n');
-        if (!change.all && lf.indexOf(want) !== lf.lastIndexOf(want)) return failure(`No change: ${which}old was found ${found > 1 ? `${found} times` : 'at two overlapping places'} in ${file}. I give a longer old that appears once, or all: true.`); // two starts, also overlapping ones
-        after = parts.map((part, j) => (j % 2 ? next : part)).join('');
-        replaced += found;
-      }
-      let kept: string | undefined; // the version before, for files.undo – as files.write
-      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
-      await writeFile(file, after, 'utf8');
-      return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
+      return inTurn(await readPath(ctx, args.path), async () => {
+        const raw = await readFile(file).catch(() => undefined);
+        if (!raw) return failure(await missText(ctx, args.path, file));
+        const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
+        if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${notUtf8(file)}`);
+        const eol = before.includes('\r\n') ? '\r\n' : before.includes('\n') ? '\n' : undefined; // new lines end as the file's do
+        let after = before;
+        let replaced = 0;
+        for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
+          const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
+          if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
+          const next = eol ? change.new.replace(/\r?\n/g, eol) : change.new;
+          const parts = cut(after, change.old);
+          const found = parts.length >> 1;
+          if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
+          const lf = after.replace(/\r\n/g, '\n'), want = change.old.replace(/\r\n/g, '\n');
+          if (!change.all && lf.indexOf(want) !== lf.lastIndexOf(want)) return failure(`No change: ${which}old was found ${found > 1 ? `${found} times` : 'at two overlapping places'} in ${file}. I give a longer old that appears once, or all: true.`); // two starts, also overlapping ones
+          after = parts.map((part, j) => (j % 2 ? next : part)).join('');
+          replaced += found;
+        }
+        let kept: string | undefined; // the version before, for files.undo – as files.write
+        try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
+        await writeFile(file, after, 'utf8');
+        return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
+      });
     },
   });
 
