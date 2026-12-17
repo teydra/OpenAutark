@@ -14,7 +14,7 @@ import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../sha
 import { rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
-import { act, Note, Row, Segmented, useBusy } from './controls.tsx';
+import { Note, Row, Segmented, useBusy } from './controls.tsx';
 import {
   confirmText, lockedState, LOCK_WORD, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
 } from './security-model.ts';
@@ -77,7 +77,7 @@ export function TopicField(props: {
   const critical = needsDoubleConfirm(mode, topic);
   const lock = useDoubleConfirm(critical);
   const [draft, setDraft] = useState(text?.text ?? '');
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const dropped = useRef(false); // Escape: leave without saving
@@ -85,12 +85,8 @@ export function TopicField(props: {
   useEffect(() => { if (!box.current?.contains(document.activeElement)) setDraft(text?.text ?? ''); }, [text?.text]);
   useEffect(() => { if (critical && lock.state === 'open') area.current?.focus(); }, [lock.state]);
 
-  const write = (value: string | null) => {
-    setBusy(true);
-    void act(() => rpc.call('security.saveTopic', { mode, topic, text: value }), 'Could not save the text')
-      .then((saved) => { if (saved) { props.onSaved(saved); setDraft(saved.text); } else setDraft(text?.text ?? ''); })
-      .finally(() => setBusy(false));
-  };
+  const write = (value: string | null) => void run(() => rpc.call('security.saveTopic', { mode, topic, text: value }), 'Could not save the text')
+    .then((saved) => { if (saved) { props.onSaved(saved); setDraft(saved.text); } else setDraft(text?.text ?? ''); });
   const leave = () => {
     if (text && props.editable && lock.state === 'open' && !dropped.current) {
       const value = topicWrite(text, draft, props.plain ?? false);
