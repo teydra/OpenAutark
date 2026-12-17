@@ -320,20 +320,32 @@ export async function cancelDictation(): Promise<void> {
  */
 export async function retryTake(conversationId: string, attachment: Attachment, at?: DictationTarget): Promise<void> {
   if (heldKey(attachment.fileId)) { flushHeld(); pushToast({ title: 'Not uploaded yet', body: 'The recording uploads once the connection is back.' }); return; }
-  if (dictating.peek() === conversationId || transcribing.peek().has(conversationId)) return;
+  if (dictating.peek() === conversationId || dictationStarting.peek() === conversationId || transcribing.peek().has(conversationId)) return; // a starting microphone keeps its target; the chip stays for later
   await track(conversationId, hearAgain(conversationId, attachment, at));
+}
+
+/** The chat's running retry (chat → the chip being heard again). */
+const retrying = new Map<string, string>();
+
+/** The chip `fileId` was removed: its retry is retired at once (spinner gone, late words dropped, a waiting Send not sent). */
+export function dropRetry(conversationId: string, fileId: string): void {
+  if (retrying.get(conversationId) !== fileId) return;
+  retrying.delete(conversationId);
+  cancelTranscribing(conversationId);
 }
 
 /** retryTake's hearing; true when the words replaced the chip (a Send waiting for it sends them). */
 async function hearAgain(conversationId: string, attachment: Attachment, at?: DictationTarget): Promise<boolean> {
   const ticket = Symbol(conversationId);
   awaited.set(conversationId, ticket);
+  retrying.set(conversationId, attachment.fileId);
   setTranscribing(conversationId, true);
   targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
   const cancelled = () => awaited.get(conversationId) !== ticket; // the × (cancelTranscribing): the late words go nowhere
   try {
     const heard = await dictation.hear(attachment.fileId, { language: settings.peek()?.profile.language, chatId: conversationId });
     if (cancelled()) return false;
+    if (!draftFor(conversationId).peek().attachments.some((entry) => entry.fileId === attachment.fileId)) { targets.delete(conversationId); return false; } // its chip was removed: nobody wants the words
     if (!heard.text.trim()) { targets.delete(conversationId); pushToast({ title: 'Nothing heard in the recording' }); return false; }
     insertTake(conversationId, heard);
     updateDraft(conversationId, { attachments: draftFor(conversationId).peek().attachments.filter((entry) => entry.fileId !== attachment.fileId) });
@@ -344,7 +356,7 @@ async function hearAgain(conversationId: string, attachment: Attachment, at?: Di
     toastError(error, 'Dictation not transcribed');
     return false;
   } finally {
-    if (!cancelled()) { awaited.delete(conversationId); setTranscribing(conversationId, false); }
+    if (!cancelled()) { awaited.delete(conversationId); retrying.delete(conversationId); setTranscribing(conversationId, false); }
   }
 }
 
