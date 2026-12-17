@@ -19,7 +19,7 @@ import { toastError } from '../lib/toasts.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
-import { directReachable, openDirect } from '../chat/direct.ts';
+import { directReachable, openContext, openDirect } from '../chat/direct.ts';
 import { switchRequest } from './agent-model.ts';
 import { useModelRequest } from './use-model-request.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
@@ -65,7 +65,7 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
           <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
             <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
           </button>
-          {can('agents.context') && <button type="button" class="profile-row" onClick={() => go.context(agent.id)}>
+          {can('agents.context') && <button type="button" class="profile-row" onClick={() => openContext(agent.id)}>
             <span>Context</span><Icon name="caret-right" size={14} class="profile-end" />
           </button>}
           <Team agent={agent} editable={editable} />
