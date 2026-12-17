@@ -62,12 +62,16 @@ export function TaskInput(props: { scope: PageScope }) {
     if (said) line.text.value = joinSaid(line.text.peek(), said);
     if (!line.text.peek().trim() && !line.files.peek().length) { giving.current = false; return; }
     setBusy(true);
-    const sent = await sendLine(line.text.peek(), line.choice.peek(), line.files.peek());
+    const [given0, files0] = [line.text.peek(), line.files.peek()];
+    const sent = await sendLine(given0, line.choice.peek(), files0);
     if (sent) {
       const others = sent.tasks.filter((task) => !isMine(task));
       setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
+      const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()]; // a view switch may have let a new draft start meanwhile
       clearLine(line);
-      if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
+      line.text.value = [...sent.failed, ...(typed === given0 ? [] : [typed])].join('\n'); // what did not stand stays to try again, before the new words
+      if (typed !== given0) line.choice.value = choice;
+      if (files !== files0) line.files.value = files;
     }
     giving.current = false;
     setBusy(false);
