@@ -251,6 +251,6 @@ export interface LocalSpeechPull {
   done: number;
   total: number;
   error?: string;
-  /** B-058 G1: the runtime fetches this model by itself (no click: the notice band shows it). */
+  /** The runtime fetches this model on its own behalf (the audio tagger on demand): the notice band shows it. */
   auto?: boolean;
 }

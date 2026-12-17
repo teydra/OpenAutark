@@ -122,7 +122,7 @@ test('pull: a failure is the last event and a clear error; the setting stays; un
   } finally { t.data.done(); }
 });
 
-test('B-058: the audio tagger is downloaded but never chosen; an automatic pull says so in its events and keeps a choice made meanwhile', async () => {
+test('B-058: the audio tagger is downloaded but never chosen; a pull keeps a choice made meanwhile', async () => {
   const t = setup();
   try {
     assert.deepEqual(await t.local.pull(AUDIO_TAGGER.id), { ok: true });
@@ -130,9 +130,8 @@ test('B-058: the audio tagger is downloaded but never chosen; an automatic pull 
     assert.deepEqual(t.updates, [], 'no setting names the tagger');
     assert.equal(t.events.at(-1)?.state, 'done');
     assert.ok(t.events.every((event) => event.auto === undefined));
-    await t.local.pull(CANARY.id, { auto: true, choose: () => false });
+    await t.local.pull(CANARY.id, { choose: () => false });
     assert.deepEqual(t.updates, [], 'the person chose meanwhile: the setting stays');
-    assert.ok(t.events.filter((event) => event.id === CANARY.id).every((event) => event.auto === true));
     assert.ok(t.local.installed(CANARY));
   } finally { t.data.done(); }
 });

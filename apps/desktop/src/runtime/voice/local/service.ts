@@ -8,10 +8,10 @@
 // Chromium) – every common compressed format. A WAV/PCM over hear-any.ts WHOLE_BYTES is read by span, never
 // whole; a decode hears the first 20 minutes and says `partial` when the recording goes on.
 // B-058 G3: the language a model runs in never silently translates (modelLanguage, speechLanguage).
-// B-058 G1: pull(id, { auto }) is also the runtime's own download (auto.ts); the tagger (purpose 'tagging',
-// AUDIO_TAGGER) is downloaded like the others but never chosen as a setting.
+// The tagger (purpose 'tagging', AUDIO_TAGGER) is downloaded like the others but never chosen as a setting.
+// 17.12.2026 (CEO): on a PC no speech-to-text model downloads by itself – only the person (Settings) or an AI pulls one.
 // 17.12.2026: the local reading voice is cut; this is speech recognition only.
-// ensureTurn fetches the conversation page's turn models (Silero VAD, Smart Turn, 9 MB) on every PC.
+// ensureTurn fetches the conversation page's turn models (Silero VAD, Smart Turn, 9 MB) when a call starts (Transcriber.warm).
 // Owns: these rules, the pull jobs and their events, the language choice per model. Never: decodes
 // compressed audio itself, sends audio anywhere, or changes a setting other than localStt.
 
@@ -28,7 +28,7 @@ import { LocalSpeechEngine } from './engine.ts';
 import { decodeRecording, localFormat, localTranscript, type LocalTranscript } from './hear.ts';
 import { isInstalled } from './store.ts';
 
-const WHERE = 'ask the AI to download one';
+const WHERE = 'download one in Settings › Models › Speech models on this PC, or ask the AI to';
 export interface LocalSpeechDeps {
   services: () => RuntimeServices;
   engine?: LocalSpeechEngine;
@@ -145,24 +145,23 @@ export class LocalSpeech {
 
   /**
    * voice.pullLocal: downloads `id` (and Silero VAD with a speech-to-text model), then chooses it; the audio
-   * tagger (B-058) is only downloaded. `auto`: the runtime's own download (G1, auto.ts) – its events say so;
-   * `choose`: asked once it is there – false keeps the settings as they are (the person chose meanwhile).
+   * tagger (B-058) is only downloaded. `choose`: asked once it is there – false keeps the settings as they are (the person chose meanwhile).
    */
-  pull(id: string, options: { auto?: boolean; choose?: () => boolean } = {}): Promise<{ ok: true }> {
+  pull(id: string, options: { choose?: () => boolean } = {}): Promise<{ ok: true }> {
     const model = localSpeechModel(id);
     if (!model || model.purpose === 'vad') return Promise.reject(new WorkforceError('bad_request', `Unknown local speech model: ${id}.`));
     const running = this.pulls.get(model.id);
     if (running) return running;
-    const job = this.run(model, options.auto === true, options.choose).finally(() => this.pulls.delete(model.id));
+    const job = this.run(model, options.choose).finally(() => this.pulls.delete(model.id));
     this.pulls.set(model.id, job);
     return job;
   }
 
-  private async run(model: LocalSpeechModel, auto: boolean, choose?: () => boolean): Promise<{ ok: true }> {
+  private async run(model: LocalSpeechModel, choose?: () => boolean): Promise<{ ok: true }> {
     const s = this.deps.services();
     const parts = [...(model.purpose === 'stt' ? [SILERO_VAD, SMART_TURN].filter((part) => !this.installed(part)) : []), model];
     const total = parts.reduce((sum, part) => sum + part.download.bytes, 0);
-    const emit = (progress: Omit<LocalSpeechPull, 'id' | 'total'>) => s.bus.emit('voice.pull', { id: model.id, total, ...progress, ...(auto ? { auto: true } : {}) });
+    const emit = (progress: Omit<LocalSpeechPull, 'id' | 'total'>) => s.bus.emit('voice.pull', { id: model.id, total, ...progress });
     emit({ state: 'downloading', done: 0 });
     let base = 0;
     try {
@@ -183,14 +182,14 @@ export class LocalSpeech {
       throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', message);
     }
     if (model.purpose === 'stt' && (choose?.() ?? true)) s.settings.update({ voice: { localStt: model.id } });
-    s.log.info('local speech model installed', { model: model.id, auto });
+    s.log.info('local speech model installed', { model: model.id });
     emit({ state: 'done', done: total });
     return { ok: true };
   }
 
   /**
    * B-082 / VOICE 19.11.2026: the conversation page's turn models (Silero VAD 0.6 MB, Smart Turn 8.7 MB), each when
-   * missing – on every PC, also one that hears through a service and never pulled a recognizer (its pages decided by the
+   * missing, at a call's start (17.12.2026: no longer at the runtime's start) – on every PC, also one that hears through a service and never pulled a recognizer (its pages decided by the
    * level fallback alone); quiet, one log line per failure.
    */
   async ensureTurn(): Promise<void> {

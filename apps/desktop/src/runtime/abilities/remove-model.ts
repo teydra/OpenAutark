@@ -1,8 +1,7 @@
 // B-058 (T7, Settings › Models › "Speech models on this PC", Remove): deletes one downloaded local speech model (speech to text)
 // from this PC – its folder under <data>/models/speech (voice/local/store.ts) and a partial download left
 // beside it. A model that is chosen is unchosen first (voice.localStt → ''), so dictation
-// moves on at once and the automatic download (voice/local/auto.ts) remembers the removal as the
-// person's own and does not fetch it again. Silero VAD stays (every speech-to-text model shares it, 1 MB).
+// moves on at once; nothing downloads it again by itself. Silero VAD stays (every speech-to-text model shares it, 1 MB).
 // A model that is still unpacking is refused (its download is running). A resident model keeps answering
 // from memory until the engine unloads it (sherpa reads the files whole; nothing stays open).
 // Owns: this removal. Never: removes the audio tagger or the VAD, downloads, or touches other settings.

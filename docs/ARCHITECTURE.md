@@ -2565,8 +2565,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   as stored – WAV or Ogg – and nothing else; the log lines carry its bytes and format), then this PC's local model (sherpa-onnx: FastConformer,
   Canary, Parakeet – `voice/local/*`) → the `routing.functions.stt` endpoint (learned words as prompt) → a free
   listening model (`listen-transcribe.ts`) → a "not set up yet" text. Long recordings are cut at quiet moments
-  (`transcribe-endpoint.ts`). The recommended local model downloads by itself at the first start
-  (`voice/local/auto.ts`). Learned words are the plain list `voice.vocabulary` in `settings.json`. The person
+  (`transcribe-endpoint.ts`). On a PC no local model downloads by itself (17.12.2026): the person picks one in Settings › Models or an AI pulls it
+  (`voice.pullLocal`). Learned words are the plain list `voice.vocabulary` in `settings.json`. The person
   (Settings › Voice), the main AI (skill `app-settings`) and the subconscious (`voice.words`, §5.4) add to it; the
   transcription endpoint, realtime voice and the call talker use it; this PC's local models and the listening fallback
   do not. Local speech
@@ -2783,7 +2783,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Every joined microphone feeds the call, and only the device that heard the newest line reads the reply.
     * Only the holder PC writes the row; join and leave travel as quiet chat notes.
     * Only the holder PC's talker answers; a guest PC relays lines (`meta.call.relay`).
-  * Voice: Silero + Smart Turn are fetched on every PC (`ensureTurn`). The PC's local voice reads for every device
+  * Voice: Silero + Smart Turn are fetched on every PC when a call first starts (`ensureTurn` from `Transcriber.warm`). The PC's local voice reads for every device
     without a choice and is fetched once with ≥ 3 GB to spare. A sentence > 1.5 s late goes to the device voice.
     sherpa audio is copied out of external buffers, which Electron refuses (`voice/local/engine.ts`, `addon.ts`). The
     phone voice prefers Google's engine and its best offline voice.

@@ -115,7 +115,6 @@ import { createDecisionHub } from './decisions.ts';
 import { dialPeer } from './peer-dial.ts';
 import { Transcriber } from '../voice/transcribe.ts';
 import { LocalSpeech } from '../voice/local/service.ts';
-import { LocalSpeechAuto } from '../voice/local/auto.ts'; // B-058 G1
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
 import '../contracts/numbers.ts';
@@ -340,7 +339,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
   s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
-  new LocalSpeechAuto({ services, local: localSpeech }).start(); // B-058 G1: the recommended local speech model downloads by itself once (voice/local/auto.ts)
 
   const tools = new Registry({
     services,
