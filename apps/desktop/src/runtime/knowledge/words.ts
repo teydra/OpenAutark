@@ -80,14 +80,17 @@ export class WordIndex {
     if (!this.rows.size) return [];
     const words = queryTerms(text);
     const rare = this.size < COMMON_FROM ? words : words.filter((word) => spelled(word).every((form) => this.df(form) <= this.size / 2));
-    const terms = new Set((rare.length ? rare : words).flatMap(spelled).map(stem));
-    if (!terms.size) return [];
-    const match = [...terms].map((term) => `"${term.replace(/"/g, '')}"*`).join(' OR ');
-    let rows: Array<{ id: string; s: number }>;
-    try {
-      rows = this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 0.0, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]);
-    } catch { return []; }
-    const kept = rows.filter((row) => keep(row.id));
+    const rowsOf = (list: string[]): Array<{ id: string; s: number }> => {
+      const terms = new Set(list.flatMap(spelled).map(stem));
+      if (!terms.size) return [];
+      const match = [...terms].map((term) => `"${term.replace(/"/g, '')}"*`).join(' OR ');
+      try {
+        return this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 0.0, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]).filter((row) => keep(row.id));
+      } catch { return []; }
+    };
+    // The rare words found nothing to keep: the common ones may still (one word that matches nothing must not hide them).
+    let kept = rowsOf(rare);
+    if (!kept.length && rare.length < words.length) kept = rowsOf(words);
     const best = kept.length ? -kept[0].s : 0;
     return kept.map((row) => ({ id: row.id, score: weigh(row.id, best > 0 ? Number((-row.s / best).toFixed(3)) : 1) }))
       .sort((a, b) => b.score - a.score).slice(0, Math.max(1, limit));
