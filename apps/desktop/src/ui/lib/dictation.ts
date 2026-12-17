@@ -322,6 +322,7 @@ export class Dictation {
       }
     }
     const stored = await this.storedOf(piece);
+    if (take.cancelled) return; // the upload took its time: a take cancelled meanwhile asks nothing (a normal Stop is no cancel)
     if (!('ref' in stored)) {
       piece.error = 'error' in stored ? stored.error : new Error('The connection is down: the recording uploads once it is back.');
       this.tell(take, { ms: piece.lengthMs, error: errorText(piece.error) });

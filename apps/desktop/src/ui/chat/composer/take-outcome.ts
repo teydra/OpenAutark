@@ -9,7 +9,7 @@ import type { Attachment } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
 import { dictation, dictationNote, type KeptPiece } from '../../lib/dictation.ts';
 import { toAttachment } from '../../lib/files.ts';
-import { heldAttachment, type HeldTake } from '../../lib/take-store.ts';
+import { heldAttachment, takeStore, type HeldTake } from '../../lib/take-store.ts';
 import { pushToast } from '../../lib/toasts.ts';
 
 /**
@@ -41,10 +41,14 @@ export function keptOutcome(base: DictationOutcome, pieces: KeptPiece[], attach:
   return { ...outcome, kept: pieces.map(keptAttachment), ...(error ? { error } : {}) };
 }
 
-/** Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. */
-export async function recordingOnly(): Promise<DictationOutcome> {
+/** Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. `cancelled`: the person cancelled meanwhile – nothing is attached or said, and held pieces are dropped. */
+export async function recordingOnly(cancelled: () => boolean): Promise<DictationOutcome> {
   const hint = dictationNote();
   const { kept: pieces, lost } = await dictation.keep();
+  if (cancelled()) {
+    for (const piece of pieces) if (piece.held) void takeStore.drop(piece.held.key);
+    return { failed: true };
+  }
   const kept = pieces.map(keptAttachment);
   if (lost) sayLost(); else if (!kept.length) sayNothingHeard();
   if (!kept.length) return lost ? { lost } : {};

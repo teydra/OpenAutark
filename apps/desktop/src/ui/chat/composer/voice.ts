@@ -225,7 +225,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   setTranscribing(conversationId, true);
   const cancelled = () => awaited.get(conversationId) !== ticket; // cancelTranscribing: failed, so Send leaves the draft alone
   try {
-    if (kind === 'recording') return attach ? await recordingOnly() : dropRecording();
+    if (kind === 'recording') return attach ? await recordingOnly(cancelled) : dropRecording();
     const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId }); // the language: a hint
     if (cancelled()) return { failed: true };
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
