@@ -197,6 +197,12 @@ test('firstMeetingUrl: the first link of a known meeting host in free text, trai
   const old = 'https://us02web.zoom.us/j/12345?pwd=hidden';
   assert.deepEqual(withJoinLink({ online: link, location: `Room 1 · ${old}` }), { online: link, location: `Room 1 · ${link}` }, 'a changed link takes the old one\'s place: one link, the new one');
   assert.deepEqual(withJoinLink({ online: link, location: old }), { online: link, location: link });
+  const room = 'https://meet.jit.si/Board';
+  assert.equal(firstMeetingUrl(`${room}(West)`), `${room}(West)`, 'a bracket pair inside the link stays');
+  assert.equal(firstMeetingUrl(`Join (${room}(West)).`), `${room}(West)`, 'a closing bracket without a partner in the link ends it');
+  assert.equal(firstMeetingUrl(`Join (${room}).`), room);
+  const literal = `${room}?k=a$&b=2$$c`;
+  assert.deepEqual(withJoinLink({ online: literal, location: `Hall ${room}Old` }), { online: literal, location: `Hall ${literal}` }, '$ in a new link is written as it is');
   for (const online of ['any', 'meet', 'teams', undefined]) {
     const plain = { online, location: 'Room 1' };
     assert.equal(withJoinLink(plain), plain, `${online}: not a URL, the same entry`);
