@@ -99,8 +99,9 @@ function check(value: unknown, schema: Schema, path: string, errors: string[], s
   }
 
   if (typeof value === 'string') {
-    if (schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${where}: too short (min ${schema.minLength})`);
-    if (schema.maxLength !== undefined && value.length > schema.maxLength) errors.push(`${where}: too long (max ${schema.maxLength})`);
+    const length = [...value].length; // Unicode code points, not UTF-16 units
+    if (schema.minLength !== undefined && length < schema.minLength) errors.push(`${where}: too short (min ${schema.minLength})`);
+    if (schema.maxLength !== undefined && length > schema.maxLength) errors.push(`${where}: too long (max ${schema.maxLength})`);
   }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) errors.push(`${where}: must be a finite number`);
@@ -163,7 +164,7 @@ export function coerce(value: unknown, schema: JsonSchema): unknown {
     const text = value.trim();
     if (!types.includes('string') && (types.includes('integer') || types.includes('number')) && NUMERIC.test(text)) {
       const number = Number(text);
-      if (Number.isFinite(number) && (types.includes('number') || Number.isInteger(number))) return number;
+      if (Number.isFinite(number) && (types.includes('number') || !/\.\d*[1-9]/.test(text))) return number; // integer-only: no nonzero fraction digit
     }
     if (s.enum && !s.enum.includes(value)) return s.enum.find((option) => typeof option === 'string' && option.toLowerCase() === text.toLowerCase()) ?? value;
     return value;
