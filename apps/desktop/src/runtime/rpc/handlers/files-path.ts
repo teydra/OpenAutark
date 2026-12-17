@@ -84,9 +84,21 @@ async function readAt(target: string, since: string | undefined): Promise<PathRe
   return content === undefined ? { ...facts, state: 'binary' } : { ...facts, state: 'text', text: content };
 }
 
-async function writeAt(o: Obj): Promise<PathWritten> {
+/** The tail of each path's queue of saves: the stamp check, the replacement and the new stamp are one step per path. */
+const saving = new Map<string, Promise<unknown>>();
+
+function writeAt(o: Obj): Promise<PathWritten> {
   onlyKeys(o, ['path', 'text', 'base']);
   const target = absolutePath(o);
+  const key = process.platform === 'win32' ? target.toLowerCase() : target;
+  const turn = (saving.get(key) ?? Promise.resolve()).then(() => writeNow(o, target));
+  const tail = turn.catch(() => undefined);
+  saving.set(key, tail);
+  void tail.then(() => { if (saving.get(key) === tail) saving.delete(key); });
+  return turn;
+}
+
+async function writeNow(o: Obj, target: string): Promise<PathWritten> {
   const content = o.text;
   if (typeof content !== 'string') bad('text', 'a string');
   if (content.length > WRITE_MAX_CHARS) bad('text', `at most ${WRITE_MAX_CHARS} characters`);

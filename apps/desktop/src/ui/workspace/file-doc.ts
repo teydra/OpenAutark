@@ -62,6 +62,8 @@ export class FileDoc {
   /** The stamp last seen on disk. */
   private seen: string | undefined;
   private looking = false;
+  /** Counts the saves and loads that settled: a look that started before one of them is out of date. */
+  private epoch = 0;
   /** create() was asked: a missing file is an empty text, not the not-found page. */
   private making = false;
 
@@ -77,6 +79,7 @@ export class FileDoc {
 
   private take(read: PathRead, followed: boolean): void {
     this.seen = read.stamp;
+    this.epoch++;
     const revision = this.state.peek().revision + 1;
     const facts = { size: read.size, dirty: false, changed: false, followed, error: undefined, revision };
     if (read.state === 'text' || read.state === 'missing') {
@@ -125,6 +128,7 @@ export class FileDoc {
     this.set({ saving: true, error: undefined, followed: false });
     try {
       const written = await this.calls.write(this.path, disk, now.changed ? undefined : this.base);
+      this.epoch++;
       this.saved = text;
       this.base = this.seen = written.stamp;
       this.set({ saving: false, size: written.size, dirty: this.text !== text, fresh: false, changed: false });
@@ -138,10 +142,11 @@ export class FileDoc {
   async poll(): Promise<boolean> {
     if (this.looking || this.state.peek().saving || this.state.peek().phase === 'loading') return false;
     this.looking = true;
+    const epoch = this.epoch;
     try {
       const read = await this.calls.read(this.path, this.seen);
       const now = this.state.peek();
-      if (read.state === 'same' || read.stamp === this.seen || now.saving) return false; // the stamp: this look crossed our own save
+      if (read.state === 'same' || read.stamp === this.seen || now.saving || epoch !== this.epoch) return false; // this look crossed a save or a newer load
       if (now.dirty) { this.seen = read.stamp; this.set({ changed: true }); }
       else this.take(read, true);
       return true;

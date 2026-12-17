@@ -117,6 +117,35 @@ test('a save that meets a newer file becomes the notice instead of overwriting',
   assert.equal(f.text, 'mine');
 });
 
+// Round 63 D: a look that was on its way across a completed save must not roll the field back to what it read.
+test('an old look that answers after a completed save is dropped; the next look still follows a real change', async () => {
+  for (const stale of ['different', 'matching']) {
+    const f = disk('base');
+    const doc = new FileDoc('p', f);
+    await doc.load();
+    doc.edit('mine');
+    f.change('outside');
+    await doc.poll(); // the notice is up
+    const first = f.read;
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    f.change('intermediate');
+    const old = await first('p', '2'); // what the held look will deliver
+    f.read = async () => { await gate; return stale === 'matching' ? { ...old, stamp: '3' } : old; };
+    const look = doc.poll();
+    f.read = first;
+    await doc.save(); // over the notice: disk has 'mine'
+    answer();
+    await look;
+    assert.equal(f.text, 'mine');
+    assert.equal(doc.text, 'mine', `${stale}: the field keeps the saved text`);
+    assert.equal(doc.state.value.followed, false);
+    f.change('really new');
+    assert.equal(await doc.poll(), true, 'the next look follows a genuine change');
+    assert.equal(doc.text, 'really new');
+  }
+});
+
 test('a missing file is the not-found page with its similar paths; Create makes it a new one a save creates, also empty; a failed save keeps the text and says why', async () => {
   const f = disk(null);
   const near = [{ name: 'q', path: '/q', folder: false }, { name: 'a', path: '/a', folder: true }];
