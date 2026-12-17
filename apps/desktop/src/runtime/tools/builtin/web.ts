@@ -109,8 +109,15 @@ export async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSign
   return { response, raw: new TextDecoder().decode(bytes), capped: over, ...(held ? { held } : {}) };
 }
 
-/** A body as text: HTML or XML through htmlToText, anything else as it is. */
-export const bodyText = (raw: string, type: string): string => (/html|xml/i.test(type) || /^\s*</.test(raw) ? htmlToText(raw) : raw);
+/** An XML feed's CDATA is its text, not markup: kept as escaped characters, so htmlToText shows it literally. */
+const cdataAsText = (xml: string): string => xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_m, data: string) => data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+
+/** A body as text by its declared type: text/plain as written, XML with its CDATA kept, HTML through htmlToText; no type: guessed. */
+export function bodyText(raw: string, type: string): string {
+  if (/^\s*text\/plain\b/i.test(type)) return raw;
+  if (/xml/i.test(type) && !/html/i.test(type)) return htmlToText(cdataAsText(raw));
+  return /html/i.test(type) || /^\s*</.test(raw) ? htmlToText(raw) : raw;
+}
 
 /**
  * 3.4.53: a page read for `agentId` outside a tool call (a page watch, watch/page.ts) on the same path as web.fetch: the web
