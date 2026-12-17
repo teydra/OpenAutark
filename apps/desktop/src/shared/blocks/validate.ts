@@ -57,12 +57,12 @@ export function validateBlock(input: unknown, opts: { nested?: boolean } = {}): 
   const spec = specFor(resolved) as BlockSpec;
   applyAliasDefaults(rawType.trim().toLowerCase(), spec.type, source);
   const ask = spec.kind === 'ask';
-  if (ask && opts.nested) return { ok: false, error: `${spec.type} cannot be nested inside tabs`, type: spec.type, ask: true };
+  if (opts.nested && (ask || spec.type === 'tabs')) return { ok: false, error: `${spec.type} cannot be nested inside tabs`, type: spec.type, ask };
 
   const block: UiBlock = { type: spec.type };
   for (const key of COMMON_PROPS) {
     const value = str(source[key]);
-    if (value) block[key] = key === 'id' ? slug(value) : value;
+    if (value) block[key] = key === 'id' ? blockId(value) : value;
   }
   if (ask) {
     // B-078 D9: "todo" only when written (catalog.ts becomesTodo decides the list); "important" true or nothing.
@@ -112,6 +112,14 @@ export function validateBlock(input: unknown, opts: { nested?: boolean } = {}): 
     }
   }
   return { ok: true, block, warnings };
+}
+
+/** An id with no ASCII letter or digit (東京) keeps its own stable identity: "block-" plus a hash of the text. */
+function blockId(value: string): string {
+  if (/[a-z0-9]/i.test(value)) return slug(value);
+  let hash = 5381;
+  for (const char of value) hash = (Math.imul(hash, 33) + char.codePointAt(0)!) >>> 0;
+  return `block-${hash.toString(36)}`;
 }
 
 function isMissing(value: unknown): boolean {
