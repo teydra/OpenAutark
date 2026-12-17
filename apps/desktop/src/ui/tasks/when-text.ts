@@ -60,7 +60,11 @@ export function whenOf(task: { at?: number; minutes?: number; status?: string; a
   let text = dayWord(date, today);
   if (!dayOnly) {
     text += ` ${clockText(task.at, zone)}`;
-    if ((task.minutes ?? 0) >= 30) text += `–${clockText(task.at + task.minutes! * 60_000, zone)}`;
+    if ((task.minutes ?? 0) >= 30) {
+      const end = task.at + task.minutes! * 60_000;
+      const endDate = wallOf(end, zone).date;
+      text += `–${endDate === date ? '' : `${dayWord(endDate, today)} `}${clockText(end, zone)}`;
+    }
   }
   return { text, late: false };
 }
@@ -76,12 +80,14 @@ export function doneText(completedAt: number, now: number, zone?: string): strin
   return `done ${momentText(completedAt, now, zone)}`;
 }
 
-/** A moment that passed: "09:05" today, "Mon 21:23" this week, else "11 Jan". */
+/** A moment that passed: "09:05" today, "Mon 21:23" this week, else "11 Jan" ("11 Jan 2025" from another year). */
 export function momentText(at: number, now: number, zone?: string): string {
   const date = wallOf(at, zone).date;
-  const days = daysBetween(date, wallOf(now, zone).date);
+  const today = wallOf(now, zone).date;
+  const days = daysBetween(date, today);
   if (days === 0) return clockText(at, zone);
-  return days > 0 && days < 7 ? `${WEEKDAYS[weekdayOf(date)]} ${clockText(at, zone)}` : dateText(date).slice(4);
+  if (days > 0 && days < 7) return `${WEEKDAYS[weekdayOf(date)]} ${clockText(at, zone)}`;
+  return dateText(date).slice(4) + (date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`);
 }
 
 /** Dictated words after the typed text: one space between (a typed line break stays: each line is its own task); either may be empty. */
