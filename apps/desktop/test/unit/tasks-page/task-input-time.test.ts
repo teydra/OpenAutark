@@ -126,3 +126,10 @@ test('E: an explicit × on the remaining time is kept after the picked line is d
   chipX()!.props.onClick();
   assert.deepEqual(timed(), [false]);
 });
+
+test('J: a line inserted above keeps the picked second 09:00 on Shop', () => {
+  start('Call 09:00\nShop 09:00');
+  buttons()[1]!.props.onClick();
+  type('Pay 09:00\nCall 09:00\nShop 09:00');
+  assert.deepEqual(todos().filter((t) => t.at !== undefined).map((t) => t.title), ['Shop']);
+});

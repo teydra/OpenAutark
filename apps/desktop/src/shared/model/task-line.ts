@@ -119,3 +119,32 @@ export function choiceAfter(text: string, failed: readonly string[], choice: Phr
   }
   return { picked: renamed.get(choice.picked ?? '') ?? null, dropped: new Set([...choice.dropped].flatMap((key) => renamed.get(key) ?? [])) };
 }
+
+/** The choice after typing changed `before` into `after`: a pick or × keeps its own line when lines were inserted above it or
+ *  deleted ("09:00#2" is Shop until a "Pay 09:00" goes in above, then "09:00#3"). Lines that stand the same at the start or the
+ *  end of the text are the same lines; a phrase in a line that changed keeps its key. */
+export function choiceAfterEdit(before: string, after: string, choice: PhraseChoice, now: number, zone?: string): PhraseChoice {
+  if (choice.picked === null && !choice.dropped.size) return choice;
+  const [old, next] = [linesOf(before), linesOf(after)];
+  let head = 0;
+  while (head < old.length && head < next.length && old[head]!.line === next[head]!.line) head++;
+  let tail = 0;
+  while (tail < old.length - head && tail < next.length - head && old.at(-1 - tail)!.line === next.at(-1 - tail)!.line) tail++;
+  const places = (text: string, rows: ReturnType<typeof linesOf>) => {
+    const seen = new Map<number, number>();
+    return timesOf(text, now, zone).map((phrase) => {
+      const line = rows.findLastIndex((row) => row.start <= phrase.start);
+      seen.set(line, (seen.get(line) ?? 0) + 1);
+      return { key: phrase.key, line, place: seen.get(line) };
+    });
+  };
+  const fresh = places(after, next);
+  const renamed = new Map<string, string>();
+  for (const phrase of places(before, old)) {
+    const line = phrase.line < head ? phrase.line : phrase.line >= old.length - tail ? phrase.line + next.length - old.length : -1;
+    const same = fresh.find((p) => p.line === line && p.place === phrase.place);
+    if (same) renamed.set(phrase.key, same.key);
+  }
+  const keyOf = (key: string) => renamed.get(key) ?? key;
+  return { picked: choice.picked === null ? null : keyOf(choice.picked), dropped: new Set([...choice.dropped].map(keyOf)) };
+}

@@ -7,7 +7,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
-import { choiceAfter, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
+import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
@@ -97,7 +97,12 @@ export function TaskInput(props: { scope: PageScope }) {
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
           <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={LINE_TEXT_MAX} disabled={busy}
             placeholder={mic.active ? 'Listening…' : 'What should be done?'} aria-label="New task"
-            onInput={(event) => { setGiven(''); line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
+            onInput={(event) => {
+              const value = (event.currentTarget as HTMLTextAreaElement).value;
+              setGiven('');
+              line.choice.value = choiceAfterEdit(line.text.peek(), value, line.choice.peek(), Date.now(), zone); // a pick follows its line
+              line.text.value = value;
+            }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>

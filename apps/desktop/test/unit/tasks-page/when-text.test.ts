@@ -60,5 +60,6 @@ test('agent work shows no time (it starts now); a found phrase is said as its ch
   assert.equal(whenOf({ at: MIDNIGHT + 15 * H, minutes: 60, assigneeKind: 'agent' }, NOW, TZ), undefined, 'an agent\'s invented date is never shown');
   assert.equal(whenOf({ at: MIDNIGHT + 15 * H, minutes: 60, assigneeKind: 'human' }, NOW, TZ)?.text, 'Today 15:00–16:00');
   assert.equal(phraseText({ at: MIDNIGHT + 34 * H, text: 'morgen um 10' }, NOW, TZ), 'Tomorrow 10:00');
-  assert.equal(phraseText({ at: MIDNIGHT + 24 * H, text: 'morgen' }, NOW, TZ), 'Tomorrow', 'a day alone');
+  assert.equal(phraseText({ at: MIDNIGHT + 24 * H, text: 'morgen', allDay: true }, NOW, TZ), 'Tomorrow', 'a day alone');
+  assert.equal(phraseText({ at: MIDNIGHT + 24 * H, text: 'morgen 00:00', allDay: false }, NOW, TZ), 'Tomorrow 00:00', 'I: a clock time at midnight is a time, with no invented end');
 });
