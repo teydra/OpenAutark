@@ -560,7 +560,7 @@ public final class TodoTest {
         check(!menu.contains("this::shoot") && !menu.contains("this::takePhoto")
                 && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
-        check(pasted.contains("BubblePick.clipboard(") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
+        check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service,") && audio.contains("post.attach(item)") && audio.contains("TodoPost.Item.AUDIO"));
@@ -586,7 +586,7 @@ public final class TodoTest {
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
-        check(button.contains("BubblePick.photo(service, dp(THUMB_DP), pickResult())") && button.contains("BubblePick.files(service, dp(THUMB_DP), pickResult())"));
+        check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
         check(pick.contains("at.width = SIZE;") && pick.contains("MediaStore.ACTION_IMAGE_CAPTURE") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
                 && pick.contains("requestPermissions(new String[] { Manifest.permission.CAMERA }") && pick.contains("TodoPost.FILE_MAX_BYTES"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));

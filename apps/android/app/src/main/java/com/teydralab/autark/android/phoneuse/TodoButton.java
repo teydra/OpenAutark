@@ -2057,28 +2057,19 @@ final class TodoButton {
     /** A taller panel stays whole on the screen, and its send button where it was (keepSend). */
     private void keepWhole() { keepSend(); }
 
-    /** Photo: the camera app gets the screen (the panel folds to the dot) and the panel comes back with the photo. */
-    private void takePhoto() {
-        if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
-        collapse();
-        BubblePick.photo(service, dp(THUMB_DP), pickResult());
-    }
+    /** Photo (the camera app), File (Android's picker, several at once) or Paste (the clipboard, an explicit action): the
+     *  panel folds to the dot and comes back with them; a result from before Forget never attaches to a new company. */
+    private interface Picker { void pick(android.content.Context context, int thumb, BubblePick.Done done); }
 
-    /** File: Android's picker (several at once); the panel comes back with them. */
-    private void pickFiles() {
-        if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
-        collapse();
-        BubblePick.files(service, dp(THUMB_DP), pickResult());
-    }
+    private void takePhoto() { pick(BubblePick::photo); }
+    private void pickFiles() { pick(BubblePick::files); }
+    private void pastePicture() { pick(BubblePick::clipboard); }
 
-    /** Paste is an explicit action. Do not let a result from before Forget attach to a new company. */
-    private void pastePicture() {
+    private void pick(Picker picker) {
         if (busy) return;
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
-        BubblePick.clipboard(service, dp(THUMB_DP), pickResult());
+        picker.pick(service, dp(THUMB_DP), pickResult());
     }
 
     private BubblePick.Done pickResult() {
