@@ -54,11 +54,13 @@ export function TaskInput(props: { scope: PageScope }) {
     fitHeight(el, 160);
   }, [text]);
 
+  const giving = useRef(false); // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
   const submit = async () => {
-    if (busy || uploads > 0) return;
+    if (busy || uploads > 0 || giving.current) return;
+    giving.current = true;
     const said = await mic.settle();
     if (said) line.text.value = joinSaid(line.text.peek(), said);
-    if (!line.text.peek().trim() && !line.files.peek().length) return;
+    if (!line.text.peek().trim() && !line.files.peek().length) { giving.current = false; return; }
     setBusy(true);
     const sent = await sendLine(line.text.peek(), line.choice.peek(), line.files.peek());
     if (sent) {
@@ -67,6 +69,7 @@ export function TaskInput(props: { scope: PageScope }) {
       clearLine(line);
       if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
     }
+    giving.current = false;
     setBusy(false);
     field.current?.focus();
   };

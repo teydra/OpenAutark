@@ -83,9 +83,10 @@ export function momentText(at: number, now: number, zone?: string): string {
   return days > 0 && days < 7 ? `${WEEKDAYS[weekdayOf(date)]} ${clockText(at, zone)}` : dateText(date).slice(4);
 }
 
-/** Dictated words after the typed text: one space between; either may be empty. */
+/** Dictated words after the typed text: one space between (a typed line break stays: each line is its own task); either may be empty. */
 export function joinSaid(text: string, said: string): string {
   const head = text.trimEnd();
   const tail = said.trim();
-  return head && tail ? `${head} ${tail}` : head || tail;
+  const gap = text.slice(head.length);
+  return head && tail ? `${head}${gap.includes('\n') ? gap : ' '}${tail}` : head || tail;
 }
