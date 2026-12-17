@@ -53,7 +53,9 @@ export function decodeEntities(value: string): string {
   });
 }
 
-const plain = (html: string): string => decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+/** Markup's tags → a space: a tag starts with a letter, "/", "!" or "?" – "<" before a space or digit is a comparison and stays. */
+export const stripTags = (html: string): string => html.replace(/<[/!?]?[a-z][^<>]*>|<[!?][^<>]*>/gi, ' ');
+const plain = (html: string): string => decodeEntities(stripTags(html)).replace(/\s+/g, ' ').trim();
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const attr = (attrs: string, name: string): string | undefined => new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, 'i').exec(attrs)?.[2];
 
@@ -159,9 +161,9 @@ export function parseProviderJson(kind: ProviderKind, body: unknown, limit = MAX
     const item = (raw ?? {}) as Record<string, unknown>;
     const url = typeof item.url === 'string' ? item.url : '';
     if (!/^https?:\/\//i.test(url)) continue;
-    // First non-empty field (Keenable answers with an empty, deprecated description next to the snippet).
-    const text = [item.description, item.content, item.snippet].find((field): field is string => typeof field === 'string' && field !== '') ?? '';
-    out.push({ title: clip(plain(typeof item.title === 'string' ? item.title : url), 200) || url, url, snippet: clip(plain(text), SNIPPET_CHARS) });
+    // First field with readable text (Keenable answers with an empty, deprecated description next to the snippet).
+    const text = [item.description, item.content, item.snippet].map((field) => (typeof field === 'string' ? plain(field) : '')).find(Boolean) ?? '';
+    out.push({ title: clip(plain(typeof item.title === 'string' ? item.title : url), 200) || url, url, snippet: clip(text, SNIPPET_CHARS) });
   }
   return out;
 }

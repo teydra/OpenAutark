@@ -28,7 +28,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import { defineTool } from './util.ts';
 import { siteListed, siteOf } from '../../../shared/model/security-settings.ts';
-import { decodeEntities, webSearchTool, type SearchFetch } from './web-search.ts';
+import { decodeEntities, stripTags, webSearchTool, type SearchFetch } from './web-search.ts';
 import type { BrowserRead } from '../../browser/read-page.ts';
 import type { SecurityService } from '../../security/service.ts';
 import { readUpTo } from '../../../shared/bytes.ts';
@@ -152,9 +152,8 @@ export function htmlToText(html: string): string {
     })
     .replace(/<h([1-6])[^>]*>/gi, (_m, level: string) => `\n\n${'#'.repeat(Number(level))} `)
     .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article)[^>]*>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '\n- ')
-    .replace(/<[^>]+>/g, ' ');
-  value = decodeEntities(value);
+    .replace(/<li[^>]*>/gi, '\n- ');
+  value = decodeEntities(stripTags(value));
   return value.replace(/[ \t\f\v\r]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
