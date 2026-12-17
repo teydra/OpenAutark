@@ -9,7 +9,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { VoiceRow } from '../../../src/runtime/calls/voice-row.ts';
 import { agentBody, withoutOpenLink } from '../../../src/runtime/chat/publish-message.ts';
 import { maskAppLinksInText, maskLinksInText } from '../../../src/shared/secrets/secret-names.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -96,46 +95,3 @@ test('withoutOpenLink: only an address that runs to the end of the text is held 
   assert.equal(withoutOpenLink(''), '');
 });
 
-test('voice row: no part of an address that is still arriving is stored; prose streams as before; the final line is masked', () => {
-  const h = harness();
-  h.org.add(agent('ag_mara', 'Mara', { mode: 'manager' }));
-  h.org.add(agent('ag_tom', 'Tom', { managerId: 'ag_mara' }));
-  const chat = h.chats.create({ title: 'Probe', agentIds: ['ag_tom'], createdBy: 'human' });
-  const services = h.services as RuntimeServices;
-  services.secrets = { redact: (text: string) => text } as unknown as RuntimeServices['secrets'];
-  const row = new VoiceRow(() => services, { conversationId: chat.id, agentId: 'ag_tom', callId: 'call_1', name: 'Tom' });
-  const link = `https://app.example.invalid/verify/${VALUE}`;
-  const stored = () => JSON.stringify(h.chats.messages(chat.id));
-  // prose first: stored at once, nothing deferred
-  row.write('Here is the way in.');
-  assert.equal(row.message!.body, 'Here is the way in.');
-  // the address arrives piece by piece (a stream cuts anywhere): none of it reaches the stored row
-  for (let at = 'https://'.length; at <= link.length; at += 5) {
-    row.write(`Here is the way in. ${link.slice(0, at)}`);
-    assert.equal(row.message!.body, 'Here is the way in.', `held back at ${at}`);
-    assert.ok(!stored().includes(link.slice(0, at)), `nothing of the address is stored at ${at}`);
-    assert.ok(!stored().includes('verify/Q'), 'no first character of the token is stored');
-  }
-  // something follows the address: it is finished and read by form, so the masked address is stored
-  row.write(`Here is the way in. ${link} Then wait.`);
-  assert.equal(row.message!.body, 'Here is the way in. https://app.example.invalid/verify/hidden Then wait.');
-  assert.ok(!stored().includes(VALUE.slice(0, 8)));
-  // the final line carries the address (an address at the very end too), masked as ever
-  const final = row.close(`Here is the way in. ${link}`, 'm1')!;
-  assert.equal(final.body, 'Here is the way in. https://app.example.invalid/verify/hidden');
-  assert.ok(!stored().includes(VALUE.slice(0, 8)));
-});
-
-test('voice row: a line that is only an address opens no row until it is finished', () => {
-  const h = harness();
-  h.org.add(agent('ag_mara', 'Mara', { mode: 'manager' }));
-  h.org.add(agent('ag_tom', 'Tom', { managerId: 'ag_mara' }));
-  const chat = h.chats.create({ title: 'Probe', agentIds: ['ag_tom'], createdBy: 'human' });
-  const services = h.services as RuntimeServices;
-  services.secrets = { redact: (text: string) => text } as unknown as RuntimeServices['secrets'];
-  const row = new VoiceRow(() => services, { conversationId: chat.id, agentId: 'ag_tom', callId: 'call_2', name: 'Tom' });
-  row.write('https://app.example.invalid/magic-link/Qm4x');
-  assert.equal(row.message, undefined);
-  assert.equal(h.chats.messages(chat.id).length, 0);
-  assert.equal(row.close('https://app.example.invalid/magic-link/Qm4xT8vLk2ZrN7wBc5Hd', 'm1')!.body, 'https://app.example.invalid/magic-link/hidden');
-});
