@@ -120,20 +120,26 @@ export class SettingsStore implements SettingsService {
 
   update(patch: SettingsPatch): Settings {
     checkPatchShape(patch);
+    let taken = false;
     if (this.doc) {
       this.deps.root?.ensure();
-      if (this.cache && this.changedOnDisk()) this.cache = this.load(); // an edit on disk not handed over yet comes first
+      taken = !!this.cache && this.take(); // an edit on disk not handed over yet comes first (read fresh: a copy can keep size and time)
     }
-    const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
-    validateSettings(next);
-    settled(next, this.pc);
-    const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
-    if (this.doc) this.write(next, true, rejected);
-    this.rejected = rejected; // only once the file says so: a failed save keeps what is held
-    this.cache = next;
-    this.applied(next);
-    this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
-    this.setNotice(undefined);
+    try {
+      const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
+      validateSettings(next);
+      settled(next, this.pc);
+      const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
+      if (this.doc) this.write(next, true, rejected);
+      this.rejected = rejected; // only once the file says so: a failed save keeps what is held
+      this.cache = next;
+      this.applied(next);
+      this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
+      this.setNotice(undefined);
+    } catch (error) {
+      if (taken) this.deps.bus.emit('settings.updated', this.get()); // the patch failed, the edit it took over is in force: say so
+      throw error;
+    }
     const result = this.get();
     this.deps.bus.emit('settings.updated', result);
     return result;
@@ -141,18 +147,19 @@ export class SettingsStore implements SettingsService {
 
   /** The watcher saw settings.json change: the edit is taken over and announced (nothing when it says the same). */
   fromDisk(): void {
-    if (!this.doc || !this.changedOnDisk(true)) return;
-    const before = this.cache;
-    this.cache = this.load();
-    if (before && sameSettings(before, this.cache)) return;
-    this.deps.bus.emit('settings.updated', this.get());
+    if (this.take()) this.deps.bus.emit('settings.updated', this.get());
   }
 
   // ---------------------------------------------------------------- internals
 
-  private changedOnDisk(fresh = false): boolean {
-    if (fresh) this.doc!.forget();
-    return readKey(this.doc!.safeCheck()) !== this.seen;
+  /** Takes over an edit of the file read fresh; true when it changed what is in force (the caller announces it). */
+  private take(): boolean {
+    if (!this.doc) return false;
+    this.doc.forget();
+    if (readKey(this.doc.safeCheck()) === this.seen) return false;
+    const before = this.cache;
+    this.cache = this.load();
+    return !before || !sameSettings(before, this.cache);
   }
 
   private load(): Settings {
