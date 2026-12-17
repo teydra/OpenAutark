@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { excerpt } from '../../../src/shared/text/chat-names.ts';
 import { plainPreview } from '../../../src/ui/lib/format.ts';
 import { markRanges } from '../../../src/ui/lib/mark-ranges.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
@@ -94,4 +95,21 @@ test('hitSnippet: a long message shows its first match near the start of the hit
   assert.equal(hitSnippet('launch it', 'launch', 'fallback'), 'launch it', 'an early match: the text from its start');
   assert.equal(hitSnippet('Ünïcode', 'unicode', '…Ünïcode…'), '…Ünïcode…', 'no visible match: the runtime snippet');
   assert.ok(hitSnippet(`${'word '.repeat(80)}launch`, 'launch', '').length <= 160);
+});
+
+test('hitSnippet: a code-only hit shows its code, and clipping never ends in half an emoji', () => {
+  const hit = (body: string, query: string): string => hitSnippet(body, query, excerpt(body, 200, query));
+  assert.equal(hit('```txt\nFalcon\n```', 'falcon'), 'Falcon', 'code only: the code, without its fence lines');
+  assert.equal(hit('~~~\nfalcon heavy\n~~~', 'falcon'), 'falcon heavy');
+  assert.equal(hit('Falcon is next\n```\nx\n```', 'falcon'), 'Falcon is next', 'prose with a match: unchanged');
+  const code = hit(`\`\`\`\n${'x '.repeat(200)}Falcon\n\`\`\``, 'falcon');
+  assert.ok(code.includes('Falcon') && code.length <= 160, 'a long code hit stays bounded and starts near the word');
+  const split = hitSnippet(`Launch ${'x'.repeat(151)}\u{1f4ca} today`, 'launch', '');
+  assert.ok(split.isWellFormed() && split.length <= 160 && split.endsWith('…') && !split.includes('\u{1f4ca}'), 'a pair at the cut is dropped whole');
+  const fits = hitSnippet(`Launch ${'x'.repeat(150)}\u{1f4ca}`, 'launch', '');
+  assert.equal(fits.length, 159, 'an emoji that fits exactly stays');
+  assert.ok(fits.endsWith('\u{1f4ca}') && fits.isWellFormed());
+  const late = hitSnippet(`${'word '.repeat(40)}launch ${'y'.repeat(140)}\u{1f4ca}${'z'.repeat(20)}`, 'launch', '');
+  assert.ok(late.startsWith('…') && late.isWellFormed() && late.length <= 160, 'the shorter window after a leading ellipsis');
+  assert.ok(hitSnippet('nothing', 'zzz', `${'a'.repeat(158)}\u{1f4ca}b`).isWellFormed(), 'the runtime snippet is clipped the same way');
 });
