@@ -9,6 +9,7 @@
 // Owns: these pure rules. Never: reads a clock, the store or the database – callers pass data and the time in.
 
 import { HUMAN_ID } from '../ids.ts';
+import { addDays, wallOf, wallTime } from '../text/when.ts';
 import type { Task } from './tasks.ts';
 
 /** A timer further ahead than this waits under "Later". */
@@ -18,8 +19,9 @@ type Listed = Pick<Task, 'assigneeKind' | 'status' | 'widget' | 'at'>;
 /** A listed to-do with who wrote it (a missing author counts as someone else) and its id (for approval pairs). */
 type Counted = Listed & { createdBy?: string; id?: string; assigneeId?: string; kind?: Task['kind'] };
 
-/** The first instant of the local day after the one `now` is in (this process's zone): where "today" ends. */
-export function endOfToday(now: number): number {
+/** The first instant of the day after the one `now` is in – in `zone` (the person's), else this process's zone: where "today" ends. */
+export function endOfToday(now: number, zone?: string): number {
+  if (zone) return wallTime(addDays(wallOf(now, zone).date, 1), 0, zone);
   const date = new Date(now);
   date.setHours(24, 0, 0, 0);
   return date.getTime();

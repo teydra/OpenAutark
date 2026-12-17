@@ -29,7 +29,7 @@ import type { Topic } from '../../shared/api/protocol.ts';
 import { navigate, roomOpensTask, type Route } from './router.ts';
 import { dismissToastsWhere, toastNotification, toastStartNotice } from './toasts.ts';
 import { wirePeople } from './people.ts';
-import { wireDay } from './day-store.ts';
+import { dayClock, wireDay } from './day-store.ts';
 import { wireSplits } from '../splits/split-model.ts';
 import { readsLocal } from './local-store.ts';
 
@@ -85,7 +85,7 @@ function wireTodoClock(): void {
     if (next !== undefined) timer = setTimeout(tick, Math.min(next - now + 25, MAX_CLOCK_DELAY));
   };
   effect(() => {
-    void todos.value; // re-read at every change of the list
+    void todos.value; void dayClock.value; // re-read at every change of the list and at the profile's midnight (day-store.ts)
     tick();
   });
 }
