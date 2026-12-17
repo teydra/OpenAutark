@@ -141,7 +141,7 @@ export const maker = {
   companyUrl: 'https://teydralab.com/',
   founder: 'Stanislaus Hees',
   founderUrl: 'https://stanislaushees.com/',
-  founderProject: 'https://stanislaushees.com/projekte/agent-workforce/',
+  founderProject: 'https://stanislaushees.com/projekte/autark/',
   location: 'Austria',
   // The family Autark grew up in. Only the About page tells that story; nav, footer and home stay on Autark.
   umbrella: 'Meta Jarvis',
