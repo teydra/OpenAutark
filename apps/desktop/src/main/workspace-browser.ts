@@ -4,7 +4,7 @@
 // space shows one tab on its slot (workspace-shown.ts): the pane and a chat's area show pages at the same time.
 // <data>/side-tabs.json keeps the spaces; main owns it and re-reads it when an AI or an editor changes it (workspace-tabs.ts).
 // Memory: a page hidden 20 min goes (workspace-discard.ts), at most MAX_LIVE stay loaded and memory relief takes those
-// out of sight (workspace-saver.ts); a tab not loaded loads when shown or used. A page an agent uses unseen lives on the
+// out of sight (workspace-discard.ts); a tab not loaded loads when shown or used. A page an agent uses unseen lives on the
 // host (workspace-host.ts), and so does one the person watches from another PC or a phone (B-076) – also when its
 // slot's window is minimized or hidden – until that watch ends (sideRelease). A site's prefers-color-scheme follows the app's theme (workspace-chrome.ts colorScheme).
 // Find, sound, zoom, history, DevTools, focus and page shortcuts: workspace-chrome.ts; permissions and downloads:
@@ -25,8 +25,7 @@ import { MAX_TABS, PersonalTabs, watchTabsFile } from './workspace-tabs.ts';
 import { WorkspaceSession } from './workspace-session.ts';
 import { CHROME_ACTIONS, TabChrome, colorScheme, type ChromeCommand } from './workspace-chrome.ts';
 import { browserCommand, tabId } from './workspace-commands.ts';
-import { DiscardTimer, discardAfter } from './workspace-discard.ts';
-import { LiveTabs } from './workspace-saver.ts';
+import { DiscardTimer, LiveTabs, discardAfter } from './workspace-discard.ts';
 import { faviconData } from './workspace-favicon.ts';
 import { attachPageMenu } from './workspace-page-menu.ts';
 import { ClosedTabs } from './workspace-tab-memory.ts';
@@ -130,7 +129,7 @@ export class WorkspaceBrowser {
     return true;
   }
 
-  /** 08.12.2026 memory relief (host op 'memory.relieve'): the pages out of sight go now (workspace-saver.ts); how many went. */
+  /** 08.12.2026 memory relief (host op 'memory.relieve'): the pages out of sight go now (workspace-discard.ts); how many went. */
   relieve(): number { return this.live.relieve(); }
 
   /** A tab's view leaves its window and its page closes. */
