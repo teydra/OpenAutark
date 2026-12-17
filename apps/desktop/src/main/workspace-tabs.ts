@@ -255,15 +255,17 @@ export class PersonalTabs {
     const next = readSpaces(text);
     if (!next) return undefined;
     const before = new Set(this.ids());
+    const shared = new Map(Object.values(readSpaces(this.lastSaved) ?? {}).flatMap((space) => space.tabs.filter(isWeb).map((tab) => [tab.id, tab.url] as const))); // the last version both sides saw
+    const mine = Object.entries(this.spaces).flatMap(([key, space]) => space.tabs.filter((tab) => isWeb(tab) && !shared.has(tab.id)).map((tab) => ({ key, tab }))); // opened here since: the writer never saw them
     const navigate: TabsReload['navigate'] = [];
     this.spaces = withoutPages(next, (id) => this.gone.has(id)); // a stale copy still listing a tab closed here: it stays closed (the next save writes the file without it)
     for (const tab of this.webs()) {
       const url = tab.url!;
-      if (!before.has(tab.id) || this.restored.has(tab.id)) this.restored.set(tab.id, url);
-      else if (this.known.get(tab.id) !== url) navigate.push({ id: tab.id, url });
-      this.known.set(tab.id, url);
+      if (!before.has(tab.id) || this.restored.has(tab.id)) { this.restored.set(tab.id, url); this.known.set(tab.id, url); }
+      else if (url !== shared.get(tab.id) && this.known.get(tab.id) !== url) { navigate.push({ id: tab.id, url }); this.known.set(tab.id, url); } // an address the writer changed; one only moved here stays (the next save writes it)
       before.delete(tab.id);
     }
+    for (const { key, tab } of mine) if (before.delete(tab.id)) ((this.spaces[key] ??= { tabs: [] }).tabs).push(tab);
     const closed = [...before];
     for (const id of closed) { this.restored.delete(id); this.known.delete(id); }
     this.lastSaved = text;
