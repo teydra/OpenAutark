@@ -75,7 +75,7 @@ export class Tagger {
          WHERE m.conversation_id = ? AND m.seq > ? AND m.kind IN ('text', 'answer') AND m.state = 'final' AND m.body != '' ORDER BY m.seq LIMIT ?`,
         [conversationId, tagged, BATCH]);
       if (lines.length < TAG_FROM) return 0;
-      const prompt = lines.map((line) => `#${line.seq} ${line.name ?? (line.author_kind === 'human' ? 'Person' : line.author_kind)}: ${line.body.replace(/\s+/g, ' ').slice(0, LINE_CHARS)}`).join('\n');
+      const prompt = lines.map((line) => `#${line.seq} ${line.name ?? (line.author_kind === 'human' ? 'Person' : line.author_kind)}: ${line.body.replace(/\s+/g, ' ').slice(0, LINE_CHARS).replace(/[\uD800-\uDBFF]$/, '')}`).join('\n');
       const reply = await runner({ purpose: 'memory-tags', system: SYSTEM, prompt, schema: SCHEMA, signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(TAG_MS)]), deadlineMs: TAG_MS });
       const first = lines[0].seq;
       const last = lines[lines.length - 1].seq;
@@ -85,6 +85,8 @@ export class Tagger {
         .sort((a, b) => a.from - b.from); // ascending: writing cut short skips no line
       // All or nothing: the file names say how far is tagged, so a line left out here would never be tagged.
       if (!lines.every((line) => ranges.some((range) => line.seq >= range.from && line.seq <= range.to))) throw new Error('the reply left lines out');
+      // Two notes for one range would write one file twice and report both.
+      if (new Set(ranges.map((range) => `${range.from}-${range.to}`)).size !== ranges.length) throw new Error('the reply repeats a range');
       for (const { from, to, title, summary, tags } of ranges) {
         s.knowledge.memoryWrite({
           path: `${folder}/${String(from).padStart(6, '0')}-${String(to).padStart(6, '0')}.md`, title,
