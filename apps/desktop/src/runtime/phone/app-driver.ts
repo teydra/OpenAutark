@@ -97,6 +97,12 @@ export class AppPhones implements PhoneDriver {
       if (!this.attached.has(id) && !this.disconnected.has(id)) yield undefined;
     }
   }
+  /** Paired phones with agents off whose app is not attached, by their last hardware model (unknown: undefined): ADB on their cable is refused too (drivers.ts appsFor). */
+  *offModels(): Iterable<string | undefined> {
+    for (const { id, kind, self, status, revokedAt, commOnly } of this.deps.devices()) {
+      if (kind === 'phone' && commOnly && !self && status !== 'revoked' && revokedAt == null && !this.attached.has(id)) yield this.disconnected.get(id);
+    }
+  }
 
   private readonly attached = new Map<string, Attached>();
   /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */

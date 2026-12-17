@@ -206,6 +206,30 @@ test('drivers: without a serial a step goes to the attached app phone even while
   assert.deepEqual(adbCalls, ['tap 192.168.1.20:5555', 'tap undefined'], 'without an app phone the step goes to ADB');
 });
 
+test('17.12.2026: a paired phone with agents off whose app is not attached refuses ADB steps and maintenance, with or without a serial', async () => {
+  const { bus } = recordingBus();
+  const phone = { id: 'dev_phone0000001', name: 'Pixel 8', kind: 'phone', commOnly: true };
+  const phones = new AppPhones({ bus, devices: () => [phone as never] });
+  const adbCalls: string[] = [];
+  const adb = {
+    available: async () => true,
+    devices: async () => [{ serial: 'R5CT1234', state: 'device', model: 'Pixel 8' }] as never[],
+    tap: async (serial: string | undefined) => { adbCalls.push(`tap ${serial}`); },
+    runMaintenance: async (serial: string | undefined, _op: unknown, _signal: AbortSignal, check: (s: string | undefined, d?: never) => Promise<void>) => {
+      await check(serial, { serial: 'R5CT1234', state: 'device', model: 'Pixel 8' } as never); adbCalls.push('maintain');
+    },
+    attached: () => ['R5CT1234'], installed: () => true,
+  } as unknown as Parameters<typeof mergedPhones>[0];
+  const merged = mergedPhones(adb, phones);
+  await assert.rejects(merged.tap('R5CT1234', 1, 1), { code: 'forbidden', message: /agents off/ });
+  await assert.rejects(merged.tap(undefined, 1, 1), { code: 'forbidden', message: /agents off/ });
+  await assert.rejects(merged.maintenance!('R5CT1234', { kind: 'status' } as never, new AbortController().signal), { code: 'forbidden' });
+  assert.deepEqual(adbCalls, [], 'no ADB command was sent');
+  phone.commOnly = false;
+  await merged.tap('R5CT1234', 1, 1);
+  assert.deepEqual(adbCalls, ['tap R5CT1234'], 'agents on again: ADB takes it');
+});
+
 test('KI-Runde 17.11.2026: here() names the phones on this PC – app phones by device id, ADB phones as the driver last saw them', () => {
   const { bus, phones } = rig();
   let seen: string[] = [];
