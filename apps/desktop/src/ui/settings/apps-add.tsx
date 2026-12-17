@@ -204,6 +204,7 @@ function MailForm(props: { onClose: () => void }) {
         <Button variant="secondary" busy={form.busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('google')}>Sign in with Google</Button>
         <Button variant="secondary" busy={form.busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('microsoft')}>Sign in with Microsoft</Button>
       </div>
+      <p class="muted apps-mail-note">Signing in lets Autark read, send and manage this mailbox over IMAP/SMTP, from this computer. No mail is copied to us; a mail an agent reads goes to the AI provider you connected. <a href="https://teydralab.com/privacy/#google-user-data" target="_blank" rel="noopener">Privacy</a></p>
       {input('password', 'apps-mail-password', 'Or a password (iCloud, Yahoo and Gmail need an app password)', { type: 'password' })}
       <div class="apps-mail-servers">
         <div>{input('imapHost', 'apps-mail-imap', 'IMAP server (optional)', { placeholder: 'found from the address' })}</div>
