@@ -1,17 +1,12 @@
-// The person's word on the rest of the old data (product wish 05.12.2026: the AI works on it only if it makes sense for this
-// user and after asking – it never runs a task the user did not want). When the takeover (takeover.ts) left something
-// behind, the app – not an agent, so the answer wakes nobody – gives the person ONE to-do: a choice "Yes, let my AI try
-// carefully" / "No, leave it", with what was taken over, what was not and where the report lies. Code reads the answer
-// (the 'task.upserted' hook, and once at every start for an answer given while this PC was off): only the value 'yes'
-// gives the Manager one task with the report and the rules for going carefully. A no, a decline or a removed to-do ends it
-// – the marker records it and nothing more happens. Until a yes no agent task exists, so no agent can act on it.
-// 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): when this app can open the set-aside folder now (one rule:
-// host/aside-profile.ts openableAside), the to-do offers a third choice – bring all of it back. Code never swaps by itself:
-// the newer folder may hold work only the person can weigh. Their choice stages main's one-use token and Autark restarts;
-// the start swaps the folders (main/old-profile.ts bringBackOld). A to-do answered before this choice existed gets it once
-// more as its own question (`restoreOffered` in the folder's note); a swap the start refused is told there in one line.
-// Owns: the question, the reading of its answer and the Manager's task. Never: gives that task without a yes, asks twice,
-// or gives it twice (client ids; the marker), or brings a folder back without the person's choice.
+// The person's word on the rest of the old data: the AI works on it only after asking. When the takeover (takeover.ts)
+// left something behind, the app – not an agent, so the answer wakes nobody – gives the person ONE to-do: "Yes, let my
+// AI try carefully" / "No, leave it", with what was and was not taken over and where the report lies. Code reads the
+// answer (the 'task.upserted' hook, and once at every start): only 'yes' gives the Manager one task with the report and
+// the rules for going carefully; a no, a decline or a removed to-do ends it in the marker. When the set-aside profile
+// folder can be opened (host/aside-profile.ts openableAside), a third choice brings all of it back: main's one-use token
+// and a restart, the start swaps the folders (main/old-profile.ts bringBackOld). An older answer gets that choice once
+// as its own question (`restoreOffered`); a swap the start refused is told there in one line.
+// Never: gives the Manager's task without a yes, asks or gives twice, or brings a folder back without the person's choice.
 
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';

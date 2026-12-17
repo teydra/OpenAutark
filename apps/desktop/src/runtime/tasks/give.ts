@@ -1,18 +1,14 @@
 // Giving work – the one act behind tasks.add/update {for}, the composer, a person's device, a routine, an archived
 // agent's successor and the watcher's owner pick:
 //  - receiverOf: who a word names – "me", "team", an agent (id or name), the person, or a colleague;
-//  - pickOwner ("team"): one router decision (resources/prompts/router.md) among the active agents and the colleagues
-//    the giver may give to, each as a card (router/context.ts), with the task's own pictures and documents. A sure pick
-//    carries its one-line why into the handoff line and ledger.routed. "none" → the lead of the task's space, else the
-//    personal manager, with what is unclear in the line. No answer is asked once more, then the same manager places it
-//    (no ledger.routed). No model or fewer than two agents → the same rules without a line; no agent → the giver keeps
-//    it or it lands on the person's list. A paused agent is no choice;
-//  - "team" is stored at once as a 'team' row; the watcher places it (placeTask) – the one way to the router's owner;
-//  - a routed task that later leaves its pick is logged ('routed task given on');
-//  - giveTask: colleague rules, owner, "given by", the giver's note as "From <name>: …", the effort, a quiet line in its
-//    room, the receiver told at once (tell) – an agent by a wake on the task, the person by a notification, a
-//    colleague by a push; nothing moves into a chat. The chain of givers is kept (ledger.givers); each hears the end.
-// Owns: those. Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
+//  - "team" is stored as a 'team' row; the watcher places it (placeTask) by one router decision (pickOwner,
+//    resources/prompts/router.md) among active, unpaused agents and allowed colleagues. A sure pick carries its why into
+//    the handoff line and ledger.routed; "none" or a second missing answer → the space lead, else the personal manager.
+//    No model or under two agents → same rules, no line; no agent → the giver keeps it or the person's list gets it;
+//  - giveTask: colleague rules, owner, "given by", the note as "From <name>: …", effort, a quiet line in its room, the
+//    receiver told at once (agent: a wake; person: a notification; colleague: a push). The givers chain (ledger.givers)
+//    each hear the end; a routed task given on is logged.
+// Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
