@@ -1,6 +1,7 @@
 // Owns: building the static site into dist/ (pages, platform pages, file redirects, crawler files, hosting config).
 // Never: page copy (src/pages, src/data) or names and links (src/config.mjs). No dependencies: `node build.mjs`.
 // Set SITE_URL to build for another address (base '/autark/' or '/'); the website release snapshot is versioned here, with no network fetch.
+import { stripTypeScriptTypes } from 'node:module';
 import { mkdir, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -38,6 +39,17 @@ for (const os of ['windows', 'mac', 'macZip', 'linux', 'linuxDeb', 'android']) r
 await mkdir(dist, { recursive: true });
 for (const e of await readdir(dist)) if (e !== '.vercel') await rm(join(dist, e), { recursive: true, force: true });
 if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { recursive: true });
+
+// The guest page uses exactly the desktop link core and WebRTC implementation. No remote scripts.
+// Copy only the browser-safe modules it imports, not a desktop bundle or company RPC client.
+for (const module of [
+  'shared/bytes', 'shared/home-address', 'shared/flow/again', 'shared/model/call', 'shared/model/relay',
+  'shared/link/crypto', 'shared/link/seal', 'shared/link/tunnel',
+  'ui/chat/call/people-audio', 'ui/chat/call/people-media', 'ui/meeting/guest-link',
+]) {
+  const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
+  await out('meet/' + module + '.js', stripTypeScriptTypes(source).replaceAll(".ts'", ".js'"));
+}
 
 const fontsCss = (await readFile(join(root, 'src/assets/fonts.css'), 'utf8')).replaceAll('url(./fonts/', 'url(../fonts/');
 // The stylesheet is split by area; joined in this order (the cascade) it is still one request.
@@ -237,8 +249,9 @@ await outRoot('vercel.json', JSON.stringify({
     { source: `${BASE}assets/(.*)`, headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }] },
     { source: `${BASE}(llms.txt|llms-full.txt)`, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }] },
     { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
-    // No camera, microphone or location.
-    { source: '/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
+    // Only the guest page can request microphone access.
+    { source: '/meet/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' }] },
+    { source: '/((?!meet/).*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
   ],
 }, null, 2));
 
