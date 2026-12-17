@@ -40,12 +40,19 @@ export function niceStep(range: number, ticks = 4): number {
   return nice * power;
 }
 
-export function formatNumber(value: number): string {
+/** `step` is an axis tick step: its size sets the decimals, so a scale of 0.002 reads 0.002, not 0. A bare value keeps 3 significant digits below 1. */
+export function formatNumber(value: number, step?: number): string {
   const abs = Math.abs(value);
   if (abs >= 1e9) return `${+(value / 1e9).toFixed(1)}B`;
   if (abs >= 1e6) return `${+(value / 1e6).toFixed(1)}M`;
   if (abs >= 1e4) return `${+(value / 1e3).toFixed(1)}k`;
-  return `${+value.toFixed(abs < 1 && abs > 0 ? 2 : 1)}`;
+  if (step && step < 1) return `${+value.toFixed(Math.min(8, 1 - Math.floor(Math.log10(step))))}`;
+  return `${+(abs < 1 && abs > 0 ? value.toPrecision(3) : value.toFixed(1))}`;
+}
+
+/** The "2,000 of 2,001 points" note of a chart cut at the point limit (`original` is the block's `truncated`, as on a table); none otherwise. */
+export function pointsNote(shown: number, original: unknown): string | undefined {
+  return typeof original === 'number' && original > shown ? `${shown.toLocaleString('en-US')} of ${original.toLocaleString('en-US')} points` : undefined;
 }
 
 const has = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -84,7 +91,7 @@ export function buildChart(input: ChartInput, unit = ''): ChartModel {
   const stack = (i: number, v: number) => { const ends = v < 0 ? lo : hi; const from = ends[i]; ends[i] += v; return from; };
   const dom = domain(values);
   const yOf = (v: number) => plot.bottom - ((v - dom.min) / (dom.max - dom.min)) * (plot.bottom - plot.top);
-  for (let v = dom.min; v <= dom.max + dom.step / 2; v += dom.step) model.grid.push({ y: yOf(v), label: formatNumber(v) + unit });
+  for (let v = dom.min; v <= dom.max + dom.step / 2; v += dom.step) model.grid.push({ y: yOf(v), label: formatNumber(v, dom.step) + unit });
   model.legend = y.length > 1 ? y.map((label, series) => ({ label, series })) : [];
 
   if (input.kind === 'scatter') {

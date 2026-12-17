@@ -98,7 +98,7 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
   },
   chart(block, source, warnings) {
     let data = itemsOf(block.data ?? source.points ?? source.series, 'label');
-    if (data.length > LIMITS.chartPoints) { warnings.push(`chart cut to ${LIMITS.chartPoints} points`); data = data.slice(0, LIMITS.chartPoints); }
+    if (data.length > LIMITS.chartPoints) { warnings.push(`chart cut to ${LIMITS.chartPoints} points`); block.truncated = data.length; data =data.slice(0, LIMITS.chartPoints); }
     if (!block.kind) block.kind = 'bar';
     const keys = data.length ? Object.keys(data[0]) : [];
     if (!block.x) block.x = keys.find(k => typeof data[0][k] === 'string') ?? keys[0];
