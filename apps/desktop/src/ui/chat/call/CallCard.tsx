@@ -1,22 +1,11 @@
-// B-085 (owner 08.11.: the fork's call look, but "weiterarbeiten und den Chat sehen"): the call card – a compact dark
-// card that floats at one fixed spot of the chat column while this device talks in the chat (call.css: over the top
-// of the messages, left; in a narrow column and on the phone at their foot, clear of the status lines). It is an
-// overlay of fixed size: it never pushes, resizes or
-// covers anything but the messages under it; the messages and the composer stay usable. CallHeader.tsx mounts it from
-// the call cell and it lays itself into the chat column of that cell's chat view (a portal), so it shows only in the
-// chat whose call runs and goes with the call.
-// Content: the agent's face with the speaking ring (realtime voice: the live levels of levels.ts, written on the DOM on
-// a short interval – no re-render; the voice conversation: its phase), the name, status + clock ("Listening · 1:23",
-// call-card-model.ts), the call's newest line as the caption, Mute (mute.ts: realtime voice sends silence, the voice
-// conversation's capture – composer/conversation-audio.ts – drops muted blocks) and the
-// red Hang up (the call cell's End). Team-Call 21.11.2026: while the card shows, with several people in the call the status line
-// names who is in (their audio runs from the shell, people-call.ts – not from this card) ("… · Dominik and Momo").
-// Konrad 27.11.2026: its foot line says "AI voice (machine-generated)" for as long as the card shows.
-// 3.1.96: while this device found no voice for a line (device-speech.ts cannotSpeak) the status says so first, once – not per line.
-// Link down (call-link.ts): the status says "Connection lost" without a clock and the ring rests – the card never claims a running call it cannot know.
-// Calls v3 (08.12.2026): when the call's live state is known the global call bar shows it (calls/CallPill.tsx) and this card
-// draws nothing; it stays for a call without one (a runtime that sends no live state). Showing a screen or camera lives in
-// the global bar (calls/AudioPicker.tsx).
+// The call card: a compact dark overlay of fixed size at one spot of the chat column while this device talks in the chat
+// (call.css); it never pushes or resizes anything and covers only the messages under it. CallHeader.tsx mounts it into
+// the chat column of its chat view (a portal).
+// Content: the agent's face with the speaking ring (live levels of levels.ts written on the DOM – no re-render), the name,
+// status + clock ("Listening · 1:23", call-card-model.ts), the newest line as the caption, Mute (mute.ts) and the red Hang up.
+// With several people the status names who is in; the foot says "AI voice (machine-generated)"; with no voice for a line
+// (device-speech.ts cannotSpeak) the status says so once. Link down (call-link.ts): "Connection lost", no clock, the ring rests.
+// When the call's live state is known the global call bar shows it (calls/CallPill.tsx) and this card draws nothing.
 // Owns: the card's markup, its clock and its level loop. Never: starts or ends audio itself, or decides a call's state.
 
 import { createPortal } from 'preact/compat';

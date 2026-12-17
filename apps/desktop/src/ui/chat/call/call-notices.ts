@@ -1,19 +1,15 @@
-// B-081: an agent's call and a call on another device in the status line (shell/StatusLine.tsx registers it; an overlay
-// line – nothing in the frame moves). One signal fed by the 'calls.live' event (topic chats) and loaded again after every
-// (re)connect – no polling –, and a pure provider:
-//   ringing:  "<Agent> calls · AI voice (machine-generated) · <why>"  [Accept] (opens the chat and answers, CallHeader.tsx answerCall) [Decline]
-//   running elsewhere (not talking on this device): "Sound on <device> · <name>: <last line>"  [Join]
-//   (owner 19.11.2026: Join brings this device in – CallHeader.tsx answerCall with join – and opens the call's chat first
-//   when another one is open, so its call card shows; 3.1.182: Join is the only button – the person's own join brings
-//   the call's voice here, runtime/calls/call-attach.ts, and the device it left shows this line again)
-//   Team-Call 21.11.2026 – another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
-// While a call rings here a ring tone plays: the soft bell phrase of shared/model/ringtone.ts (the same samples the Android
-// app plays) looped once on the audio timeline for the
-// ring's remaining time (no JS interval); it stops when the ring leaves the list or this device talks in that chat. The
-// only timer is one armed for the ring's end, so the line goes even before the runtime's next list.
-// It rings whatever the chat's notification level says: the call is the agent's own decision.
-// Team-Call 21.11.2026: registering also starts people audio (people-call.ts watchPeopleAudio) for the calls this window talks in.
-// 04.12.2026: the chat on screen is shownConversationId – an open task's room counts as open like any chat.
+// An agent's call and a call on another device in the status line (shell/StatusLine.tsx registers it; an overlay line).
+// One signal fed by the 'calls.live' event and loaded again after every (re)connect – no polling –, and a pure provider:
+//   ringing:  "<Agent> calls · AI voice (machine-generated) · <why>"  [Accept] (CallHeader.tsx answerCall) [Decline]
+//   running elsewhere: "Sound on <device> · <name>: <last line>"  [Join] – Join brings this device in (answerCall with join)
+//   and opens the call's chat first, so its call card shows; the person's own join brings the call's voice here
+//   (runtime/calls/call-attach.ts) and the device it left shows this line again.
+//   another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
+// While a call rings here the ring tone plays (shared/model/ringtone.ts, the Android app's samples) for the ring's remaining
+// time (looped on the audio timeline, no JS interval), whatever the chat's notification level says; it stops when the ring
+// leaves the list or this device talks in that chat. The one timer is armed for the ring's end, so the line goes even before
+// the runtime's next list.
+// Registering also starts people audio (people-call.ts watchPeopleAudio). The chat on screen is shownConversationId.
 // Owns: that signal, the provider, the tone. Never: decides a call's state (runtime/calls/ring.ts) or starts audio input.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';

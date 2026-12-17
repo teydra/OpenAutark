@@ -1,14 +1,12 @@
-// What the hub hears of a call (DESIGN calls §5.1, §5.3): two doors, one per call and never both –
-//  - voiceSink: the events of the call's voice session (LiveVoiceEvents, handed to VoiceCalls by hub.attachVoice – P4):
-//    partial and final transcripts, what the voice said and how much the person heard, hand-overs, voice tools, usage;
-//  - tapMessages: the call's chat rows while no session is attached – today's voice paths (the talker, the realtime
-//    session) store every line there: the person's live lines (meta.call, a device participant), the voice's rows
-//    (meta.call.voice, taken when final) and the agents' own posts in the call's chat. A line the person types in the
-//    call's chat (no meta.call) is no call line; after a stop it is a resume (§5.5).
-// A WebRTC voice (ChatGPT Live, GPT-Live) runs between the device and the provider, so nothing else writes its lines:
-// voiceSink stores them as the call's quiet chat rows – a caller's or another app's words as system rows, never as the
-// person's. The socket engines and the talker store their own. While the call has a floor (calls/floor, F1) the sink also
-// tells it the person's speech start and the voice's answer – started, its deltas, done, the session's end.
+// What the hub hears of a call: two doors, one per call and never both –
+//  - voiceSink: the events of the call's voice session (hub.attachVoice): partial and final transcripts, what the voice said
+//    and how much the person heard, hand-overs, voice tools, usage;
+//  - tapMessages: the call's chat rows while no session is attached: the person's live lines (meta.call), the voice's rows
+//    (meta.call.voice, taken when final) and the agents' posts. A typed line (no meta.call) is no call line; after a stop it
+//    is a resume.
+// A WebRTC voice runs between the device and the provider, so voiceSink stores its lines as the call's quiet chat rows – a
+// caller's or another app's words as system rows, never as the person's. With a floor the sink also tells it the person's
+// speech start and the voice's answer (started, deltas, done, the session's end).
 // Owns: turning those into hub lines and a WebRTC voice's rows. Never: what follows from a line (hub.ts parts).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';

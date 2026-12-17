@@ -1,14 +1,10 @@
-// How this device comes to talk in a chat's call – one path for starting and answering it, and joining it:
-// Calls rebuilt P4b: when Auto's engine runs on WebRTC (calls.engines) the call starts on this device's media leg
-// (realtime-call.ts startLive); else, with settings.voice.realtime 'auto', realtime voice; when either cannot start, or ends
-// by itself, the chat's voice conversation takes over (composer/voice.ts startVoice). A part that ends because another
-// device took the call (TAKEN_OVER) ends quietly: no fallback, no error.
-// 3.1.182 (owner 10.12.2026: no "Move call here" – every device just joins): Join is the one way into a running call. The
-// runtime's answer says what this device carries: it holds the call's audio (no `joined` – the person's own call came here
-// with its voice, runtime/calls/call-attach.ts, or this device held it already) → it talks like any start, so a live voice
-// stays live; a microphone that fails here shows its error and the call stays – the device it came from is out already, so
-// ending it would end it for everyone. Beside another person's device (`joined`) it talks with the voice conversation, never
-// a second voice of the call; when that cannot start, it leaves again. The same rule in a 1:1, a group and a room.
+// How this device comes to talk in a chat's call – one path for starting, answering and joining it: when Auto's engine runs on
+// WebRTC the call starts on this device's media leg (realtime-call.ts startLive); else, with settings.voice.realtime 'auto',
+// realtime voice; when either cannot start, or ends by itself, the chat's voice conversation takes over (composer/voice.ts).
+// A part that ends because another device took the call (TAKEN_OVER) ends quietly.
+// Join is the one way into a running call. When this device now holds the call's audio (no `joined`), it talks like any
+// start; a microphone that fails here shows its error and the call stays. Beside another person's device (`joined`) it talks
+// with the voice conversation, never a second voice of the call; when that cannot start, it leaves again.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
