@@ -25,7 +25,8 @@ import { siteOfUrl } from '../../shared/model/security-settings.ts';
 import type { PageOpener } from '../../shared/api/workspace-browser.ts';
 import { SideError, type ContentsLike } from './cdp.ts';
 import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } from './read.ts';
-import { changeList, findLines, maskUrl, type Look } from './snapshot.ts';
+import { findLines, maskUrl } from './snapshot.ts';
+import { changeList, type Look } from '../../shared/text/change-list.ts';
 import { describeStep, newStepGroup, release, runStep, type StepContext } from './steps.ts';
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
@@ -36,6 +37,8 @@ import type { TabGuardHooks } from '../workspace-guard.ts';
 export const PERSON_PRIORITY_MS = 2000;
 const LOAD_MS = 15_000;
 const LOOKS_MAX = 64;
+/** Addresses in a change list, secret query values hidden. */
+const show = (url: string): string => maskUrl(url);
 const BUSY = 'The person is using this tab right now – wait a moment, then try again.';
 /** 25.11.2026: the calls that move or change a tab – Secure mode's guard goes on with them (guard.ts). */
 const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval']);
@@ -216,7 +219,7 @@ export class SideDriver {
         const { look, human } = await takeLook(tab);
         const before = this.looks.get(key);
         this.remember(key, look);
-        const diff = call.full ? { text: '', full: true } : changeList(before, look);
+        const diff = call.full ? { text: '', full: true } : changeList(before, look, show);
         return { ok: true, ...this.where(tab), ...(diff.full ? { text: [diff.text, look.lines.join('\n')].filter(Boolean).join('\n') } : { changes: diff.text }), ...(human ? { humanCheck: true } : {}) };
       }
       case 'find': {
@@ -380,7 +383,7 @@ export class SideDriver {
     if (done === 0) return result;
     const { look, human } = await takeLook(tab).catch(() => ({ look: undefined, human: false }));
     if (!look) return result;
-    const diff = changeList(this.looks.get(key), look);
+    const diff = changeList(this.looks.get(key), look, show);
     this.remember(key, look);
     if (diff.full) { if (diff.text) result.changes = diff.text; result.text = look.lines.join('\n'); } else result.changes = diff.text;
     if (human) result.humanCheck = true;

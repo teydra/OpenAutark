@@ -39,7 +39,7 @@ test('click by ref: the mouse glides there in real mouseMoved steps, then presse
   assert.equal(dbg.named('Runtime.addBinding')[0]!.params.executionContextName, 'workforce-side', 'the binding exists only in that world');
 
   const out = await driver.call({ action: 'act', agent, motion: 'glide', steps: [{ action: 'click', ref: 's24' }] }); // glide: the default is a hand (side-driver-cursor.test.ts)
-  assert.deepEqual([out.ok, out.done, out.changes], [true, 1, 'No visible changes.']);
+  assert.deepEqual([out.ok, out.done, out.changes], [true, 1, 'No change in the page since my last snapshot of this tab.']);
   const mouse = dbg.named('Input.dispatchMouseEvent');
   const moves = mouse.filter((call) => call.params.type === 'mouseMoved');
   assert.ok(moves.length >= 10, `a glide is many small moves (${moves.length})`);
@@ -128,10 +128,10 @@ test('after an act: what changed since the agent’s last look; later looks are 
   const paid: AXNode = { nodeId: '90', role: { value: 'dialog' }, name: { value: 'Paid' }, backendDOMNodeId: 90 };
   dbg.handlers['Input.dispatchMouseEvent'] = (p) => { if (p.type === 'mouseReleased') state.tree = checkoutTree([paid]); return {}; };
   const out = await driver.call({ action: 'act', agent, steps: [{ action: 'click', ref: 's24' }] });
-  assert.equal(out.changes, 'Added:\n- dialog "Paid" [ref=s90]');
+  assert.equal(out.changes, 'New dialog: dialog "Paid" [ref=s90]\nChanges since my last snapshot of this tab (+1 −0 lines; browser.snapshot shows all):\n+ dialog "Paid" [ref=s90]');
   assert.equal(out.text, undefined, 'no whole snapshot when little changed');
   const again = await driver.call({ action: 'snapshot', agent });
-  assert.equal(again.changes, 'No visible changes.');
+  assert.equal(again.changes, 'No change in the page since my last snapshot of this tab.');
   const full = await driver.call({ action: 'snapshot', agent, full: true });
   assert.match(full.text!, /- dialog "Paid" \[ref=s90\]/);
   const other = await driver.call({ action: 'snapshot', agent: { id: 'ag_bob', name: 'Bob' } });
@@ -287,7 +287,7 @@ test('open in the current tab, and a click that navigates: both wait for the new
   assert.equal(out.ok, true, out.error);
   assert.ok(Date.now() - started >= 25, 'it waited for the document');
   assert.equal(out.url, 'https://shop.example/paid');
-  assert.match(out.changes!, /^Address: https:\/\/shop\.example\/paid \(was https:\/\/shop\.example\/terms\)$/);
+  assert.match(out.changes!, /^New page \(was https:\/\/shop\.example\/terms\):$/);
   assert.match(out.text!, /- button "Pay"/, 'another document: the whole snapshot');
 });
 

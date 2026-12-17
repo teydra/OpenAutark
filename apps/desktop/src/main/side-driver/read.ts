@@ -9,7 +9,8 @@ import { SIDE_TEXT_MAX, type SideBrowserCall, type SideBrowserResult } from '../
 import { SideError } from './cdp.ts';
 import { isChallengeUrl } from './page-script.ts';
 import { coveredPicture, electronBitmap, paintOver, type FromBitmap } from './redact.ts';
-import { snapshotLines, type AXNode, type Look, type Snapshot } from './snapshot.ts';
+import { snapshotLines, type AXNode, type Snapshot } from './snapshot.ts';
+import type { Look } from '../../shared/text/change-list.ts';
 import type { SideTab } from './tab.ts';
 
 const AX_MS = 20_000;
