@@ -10,13 +10,13 @@
 // (always on; README › What Autark counts). 04.12.2026: the library's hint names GitHub – no server of ours.
 // Owns: these two groups. Never: writes the log.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import { SECURITY_LOG_MAX, SECURITY_LOG_TEXT, type SecurityChange } from '../../shared/model/security-log.ts';
 import { fullDate, logTime } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
 import { updateSettings } from '../lib/store.ts';
-import { act, ActionButton, Group, Note, Row, Toggle } from './controls.tsx';
+import { act, ActionButton, Group, Note, Row, Toggle, useAsync } from './controls.tsx';
 import { changeOrigin, changeValues, fieldName, opensToTexts } from './security-model.ts';
 
 export function LibraryGroup(props: { share: boolean; locked: boolean; lockNote: string }) {
@@ -78,14 +78,9 @@ function ChangeRow(props: { change: SecurityChange }) {
 
 export function ChangesGroup(props: { token: string; topics: Partial<Record<string, TopicText>> | null | undefined }) {
   const [open, setOpen] = useState(false); // collapsed until asked: the log is not even loaded before
-  const [changes, setChanges] = useState<SecurityChange[] | null | undefined>(undefined);
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    if (!open) return undefined;
-    let live = true;
-    rpc.call('settings.securityLog').then((list) => { if (live) setChanges(list); }, () => { if (live) setChanges(null); });
-    return () => { live = false; };
-  }, [open, props.token, props.topics]);
+  const log = useAsync(async () => (open ? rpc.call('settings.securityLog') : undefined), [open, props.token, props.topics]);
+  const changes: SecurityChange[] | null | undefined = log.error ? null : log.data;
   if (!open) {
     return (
       <Group title="Changes" hint="Who changed which security setting or text, and when">

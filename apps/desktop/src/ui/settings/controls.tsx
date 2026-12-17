@@ -320,12 +320,12 @@ export async function act<T>(run: () => Promise<T>, failTitle = 'Action failed')
   }
 }
 
-/** Busy flag around an async action (disables buttons while running). */
-export function useBusy(): [boolean, <T>(run: () => Promise<T>) => Promise<T | undefined>] {
+/** Busy flag around an async action (disables buttons while running); a failure is a toast titled `failTitle`. */
+export function useBusy(): [boolean, <T>(run: () => Promise<T>, failTitle?: string) => Promise<T | undefined>] {
   const [busy, setBusy] = useState(false);
-  const run = useCallback(async <T,>(fn: () => Promise<T>) => {
+  const run = useCallback(async <T,>(fn: () => Promise<T>, failTitle?: string) => {
     setBusy(true);
-    try { return await act(fn); } finally { setBusy(false); }
+    try { return await act(fn, failTitle); } finally { setBusy(false); }
   }, []);
   return [busy, run];
 }

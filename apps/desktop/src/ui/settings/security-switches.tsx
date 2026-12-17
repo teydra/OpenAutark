@@ -17,7 +17,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { updateSettings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
-import { act, Note, Row, Segmented } from './controls.tsx';
+import { act, Note, Row, Segmented, useBusy } from './controls.tsx';
 import { LockButton, leftBox, useDoubleConfirm } from './security-fields.tsx';
 import {
   addTo, choiceLabel, cleanApp, cleanFolder, cleanSite, confirmText, listInForce, listKey, MONEY_CLOSED, MONEY_CLOSED_HINT, type RowKey, switchChoices, switchHint,
@@ -87,15 +87,11 @@ export function ScopeList(props: { name: SecuritySwitch; settings: SecuritySetti
 }
 
 function PickFolder(props: { add: (path: string) => boolean }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const pick = async () => {
     const choose = bridge?.files.pickFolder;
-    if (!choose) return;
-    setBusy(true);
-    try {
-      const path = await act(() => choose('security'), 'Could not choose a folder');
-      if (path) props.add(path);
-    } finally { setBusy(false); }
+    const path = choose && await run(() => choose('security'), 'Could not choose a folder');
+    if (path) props.add(path);
   };
   return <Button variant="ghost" class="small sec-add" busy={busy} onClick={() => void pick()}>Add folder…</Button>;
 }

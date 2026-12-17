@@ -14,7 +14,7 @@ import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../sha
 import { rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
-import { act, Note, Row, Segmented } from './controls.tsx';
+import { act, Note, Row, Segmented, useBusy } from './controls.tsx';
 import {
   confirmText, lockedState, LOCK_WORD, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
 } from './security-model.ts';
@@ -43,12 +43,10 @@ export const leftBox = (event: FocusEvent, box: HTMLElement | null): boolean => 
 /** The mode row: Trust AI | Secure, read-only until Edit and "Yes, change it"; the reserved two lines say what the mode means. */
 export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote: string }) {
   const lock = useDoubleConfirm(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const choose = (to: SecurityMode) => {
-    if (lock.state !== 'open' || busy || to === props.mode) return;
-    setBusy(true);
-    void act(() => setSecurityMode(to), 'Could not change the mode').finally(() => { setBusy(false); lock.lock(); });
+    if (lock.state === 'open' && !busy) void run(() => setSecurityMode(to), 'Could not change the mode').finally(lock.lock);
   };
   const hint = !props.editable ? props.lockNote : lock.state === 'confirm' ? confirmText(props.mode, 'mode') : MODE_TEXT[props.mode];
   return (
