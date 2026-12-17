@@ -59,8 +59,8 @@ function headingStyles(xml: string | undefined): Map<string, number> {
 
 interface Para { text: string; level: number; list: boolean }
 
-// mc:Fallback copies, moved-away text, field codes, the old properties of a tracked cell or row change
-const SKIPPED = new Set(['mc:Fallback', 'w:moveFrom', 'w:instrText', 'w:tcPrChange', 'w:trPrChange']);
+// mc:Fallback copies, moved-away text, field codes, the old properties of a tracked paragraph, cell or row change
+const SKIPPED = new Set(['mc:Fallback', 'w:moveFrom', 'w:instrText', 'w:pPrChange', 'w:tcPrChange', 'w:trPrChange']);
 const count = (attrs: string) => Math.max(0, parseInt(attr(attrs, 'w:val') ?? '', 10) || 0);
 
 function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): void {
@@ -88,9 +88,10 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
       else if (name === 'w:tabs') inTabs = !token.empty;
       else if (name === 'w:tab' && !inTabs && para && !skip) para.text += '\t';
       else if ((name === 'w:br' || name === 'w:cr') && para && !skip) para.text += '\n';
-      else if (name === 'w:pStyle' && para) para.level = styles.get(attr(token.attrs, 'w:val') ?? '') ?? para.level;
-      else if (name === 'w:outlineLvl' && para) { const level = Number(attr(token.attrs, 'w:val')); if (level >= 0 && level < 6) para.level = level + 1; }
-      else if (name === 'w:numPr' && para) para.list = true;
+      else if (name === 'w:noBreakHyphen' && para && !skip) para.text += '\u2011';
+      else if (name === 'w:pStyle' && para && !skip) para.level = styles.get(attr(token.attrs, 'w:val') ?? '') ?? para.level;
+      else if (name === 'w:outlineLvl' && para && !skip) { const level = Number(attr(token.attrs, 'w:val')); if (level >= 0 && level < 6) para.level = level + 1; }
+      else if (name === 'w:numPr' && para && !skip) para.list = true;
       else if (name === 'w:tr' && !token.empty) rowStack.push([]);
       else if (name === 'w:tc' && !token.empty) { cellStack.push([]); spans.push(1); }
       else if (name === 'w:gridSpan' && spans.length && !skip) spans[spans.length - 1] = count(token.attrs) || 1;
