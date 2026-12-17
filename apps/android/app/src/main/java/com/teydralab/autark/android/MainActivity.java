@@ -626,7 +626,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         }
     }
 
-    @Override public void card(String name, String avatar) { companies.setCard(name, avatar); sendCompanies(); }
+    @Override public void card(String name, String avatar, String person, String logo) { companies.setCard(name, avatar, person, logo); sendCompanies(); }
 
     @Override public void switchCompany(String id) { if (!id.equals(companies.currentId())) switchTo(id); }
 

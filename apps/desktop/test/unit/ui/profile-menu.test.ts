@@ -52,10 +52,8 @@ test('B-084 the phone sheet inside the Android app and the native iPhone app: ph
   assert.match(source, /const phone = inNativeApp\(\);/, 'the page is the app\'s own: no path for an app without the port');
   assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'the desktop path is unchanged');
   assert.match(source, /return \[\{ items: \[\.\.\.rows, ADD_COMPANY\] \}, \{ items: items\(\) \}\];/, 'companies, Add a company, then Settings');
-  assert.match(source, /lead: <CompanyPic company=\{company\} \/>/, 'each company with its picture');
+  assert.match(source, /lead: <span class="profile-pair"><Badge name=\{label\} photo=\{company\.logo\} square \/><Badge name=\{company\.person .*?photo=\{company\.avatar\}/, 'square logo and round personal photo');
   assert.match(source, /checked: company\.current,\n\s*onSelect: \(\) => \{ if \(!company\.current\) switchCompany\(company\.id\); \}/, 'the current one ticked; a pick lets the app switch');
-  assert.match(source, /\{avatar \? <img src=\{avatar\} alt="" \/> : <span>\{avatarInitials\(companyMenuName\(name\)\)\}<\/span>\}/, 'the card photo, else initials');
-  assert.match(source, /data-color=\{paletteIndex\(id\)\}/, 'on a colour from the id');
   assert.match(source, /const ADD_COMPANY: MenuItem = \{ label: 'Add a company', icon: 'plus', description: 'Scan or type another company\\'s code', onSelect: \(\) => \{ addCompany\(\); \} \};/);
   assert.match(source, /<span class="profile-status">\{statusLine\(companyMenuName\(current\?\.name \?\? profile\?\.company\), phoneStatus\.value\)\}<\/span>/, 'the status line is words only: there is no PC picker (owner 27.11.2026)');
   assert.doesNotMatch(source, /showPcs/);

@@ -19,10 +19,9 @@ import { useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import { companyDetail, companyMenuName } from '../../shared/model/companies.ts';
-import { HumanAvatar, IconButton, Menu, paletteIndex } from '../lib/ui.tsx';
+import { HumanAvatar, IconButton, Menu } from '../lib/ui.tsx';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
-import { avatarInitials } from '../../shared/text/avatar-looks.ts';
 import { isMobile, settings } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { shortcutHint } from '../lib/hotkeys.ts';
@@ -87,27 +86,22 @@ function companyAction(entry: CompanyEntry, action: CompanyAction, remove: (entr
   else remove(entry); // Delete: its two questions
 }
 
-/** A phone company's 24 px picture: its card photo, else its initials on a colour from its id. */
-function CompanyPic(props: { company: PhoneCompany }) {
-  const { avatar, id, name } = props.company;
-  return (
-    <span class="avatar company-pic" data-color={paletteIndex(id)} aria-hidden="true">
-      {avatar ? <img src={avatar} alt="" /> : <span>{avatarInitials(companyMenuName(name))}</span>}
-    </span>
-  );
-}
-
 const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', description: 'Scan or type another company\'s code', onSelect: () => { addCompany(); } };
 
 /** The phone sheet's sections: the paired companies with "Add a company" under them, then Settings. */
 function phoneSections(list: PhoneCompany[]): MenuSection[] {
-  const rows: MenuItem[] = list.map((company) => ({
-    label: companyMenuName(company.name),
-    description: list.filter((other) => companyMenuName(other.name) === companyMenuName(company.name)).length > 1 ? `${list.filter((other) => companyMenuName(other.name) === companyMenuName(company.name)).findIndex((other) => other.id === company.id) + 1}` : undefined,
-    lead: <CompanyPic company={company} />,
-    checked: company.current,
-    onSelect: () => { if (!company.current) switchCompany(company.id); },
-  }));
+  const rows: MenuItem[] = list.map((company) => {
+    const label = companyMenuName(company.name);
+    const same = list.filter((other) => companyMenuName(other.name) === label && other.person === company.person);
+    const ordinal = same.length > 1 ? String(same.indexOf(company) + 1) : undefined;
+    return {
+      label,
+      description: [company.person, ordinal].filter(Boolean).join(' · ') || undefined,
+      lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
+      checked: company.current,
+      onSelect: () => { if (!company.current) switchCompany(company.id); },
+    };
+  });
   return [{ items: [...rows, ADD_COMPANY] }, { items: items() }];
 }
 

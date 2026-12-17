@@ -462,7 +462,7 @@ final class AppModel: ObservableObject {
             bottomColor = Color(argb: bottom)
             bridge.webView.underPageBackgroundColor = UIColor(argb: top)
         case "haptic": UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case "card": companies.setCard(name: Json.str(message, "name"), avatar: Json.str(message, "avatar")); pushCompanies()
+        case "card": companies.setCard(name: Json.str(message, "name"), avatar: Json.str(message, "avatar"), person: Json.str(message, "person"), logo: Json.str(message, "logo")); pushCompanies()
         case "switch": if let id = Json.str(message, "id") { switchCompany(id) }
         case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
         case "forget": askForget = true
