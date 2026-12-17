@@ -21,7 +21,8 @@ import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
-import { openAsksNote } from './open-asks.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+
 
 export const DELTA_LIMIT = 60;
 /** How far back chat lines reach, counted from the newest one. */
@@ -101,7 +102,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // shows it again with the text (a native session would otherwise never receive it).
   if (freshLines.pendingSeq !== undefined) lastSeq = Math.min(lastSeq, freshLines.pendingSeq - 1);
   const newLines = skippedNote ? [skippedNote, ...freshLines.lines] : freshLines.lines;
-  // a person's new line may answer an open question of mine here without being a reply to it (context/open-asks.ts)
+  // a person's new line may answer an open question of mine here without being a reply to it (openAsksNote)
   const asks = visible.some((message) => isHumanActor(message.authorId)) ? openAsksNote(services, agent.id, conversationId) : '';
   if (asks) newLines.push(asks);
 
@@ -113,4 +114,25 @@ export function unseenAttachments(services: RuntimeServices, input: { agentId: s
   return services.chats.messages(input.conversationId, { limit: DELTA_LIMIT })
     .filter((message) => message.seq > input.sinceSeq && message.authorId !== input.agentId)
     .flatMap((message) => message.attachments);
+}
+
+// My open asks in this chat under a person's new line: a typed line closes an ask in code only as a direct reply, so the turn names them and I decide.
+/** At most this many asks are named, the newest. */
+const MAX_ASKS = 3;
+
+/** One line per open ask of `agentId` anchored in this chat (its ask block or its line in the task's room); '' when none. */
+export function openAsksNote(services: Pick<RuntimeServices, 'db'>, agentId: string, conversationId: string): string {
+  let rows: Array<{ id: string; title: string }>;
+  try {
+    rows = services.db.all<{ id: string; title: string }>(
+      `SELECT t.id, t.title FROM tasks t JOIN messages m ON m.id = t.message_id
+        WHERE m.conversation_id = ? AND t.created_by = ? AND t.assignee_kind = 'human' AND t.status IN ('open', 'waiting')
+          AND t.widget IS NOT NULL AND COALESCE(json_extract(t.widget, '$.type'), '') NOT IN ('timer', 'app')
+        ORDER BY t.created_at DESC LIMIT ${MAX_ASKS}`,
+      [conversationId, agentId],
+    );
+  } catch {
+    return '';
+  }
+  return rows.map((row) => `(An open question of mine in this chat: "${excerpt(row.title, 120)}" (${row.id}) – if the line above answers it, I close it with tasks.update and that answer.)`).join('\n');
 }

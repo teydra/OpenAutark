@@ -39,7 +39,6 @@ import { excerpt, previewText } from '../../shared/text/chat-names.ts';
 import { stampText } from './time.ts';
 import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
-import { quote, speechNotes } from './speech-notes.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
@@ -53,6 +52,8 @@ import { hasMarks, markedForAgent, MARKS_LEGEND } from '../../shared/voice/marks
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
 import { durationClock } from '../../shared/text/media-ref.ts';
+import { callRunning } from '../calls/call-log.ts';
+
 
 
 export const BODY_CAP = 6000;
@@ -397,4 +398,36 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
   }
   const max = options.maxImages ?? 8;
   return { lines, images: images.length > max ? images.slice(-max) : images, pendingSeq };
+}
+
+/** The part of context/render.ts RenderContext the notes read. */
+export interface SpeechContext {
+  services: RuntimeServices;
+  agentId: string;
+}
+
+/** `"text"` on one line, at most 120 characters, its double quotes as single ones. */
+export const quote = (text: string) => `"${text.replace(/\s+/g, ' ').replace(/"/g, "'").trim().slice(0, 120)}"`;
+
+/**
+ * A call line: `(said in the live call of this chat, from Pixel – answer briefly; it is read aloud)` while that call runs;
+ * `(said in a call of this chat that has ended, from Pixel)` once it is over – nothing is read aloud then. `running`:
+ * whether the call still runs (undefined where nobody looked).
+ */
+function callNote(message: Pick<Message, 'meta'>, running: boolean): string | undefined {
+  const call = message.meta.call;
+  if (!call || typeof call.name !== 'string') return undefined;
+  const from = call.name.replace(/[\u0000-\u001f\u007f-\u009f()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return running
+    ? `(said in the live call of this chat${from ? `, from ${from}` : ''} – answer briefly; it is read aloud)`
+    : `(said in a call of this chat that has ended${from ? `, from ${from}` : ''})`;
+}
+
+/** The notes under the body of the person's message (the call line); none for others. */
+export function speechNotes(ctx: SpeechContext, message: Pick<Message, 'authorKind' | 'body' | 'conversationId' | 'meta'>): string[] {
+  if (message.authorKind !== 'human') return [];
+  const id = message.meta.call?.id;
+  const running = id ? callRunning(ctx.services, message.conversationId, id) : false;
+  const call = callNote(message, running);
+  return call ? [call] : [];
 }

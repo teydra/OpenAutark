@@ -20,10 +20,10 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { OLD_DATA_ORIGIN, type OldProfileNote } from '../../shared/model/old-profile.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
-import { followTodos, saidYes as consentYes } from '../tasks/consent-answer.ts';
 import { SCHEMA_VERSION } from '../db/migrate.ts';
 import { leftOver } from './report.ts';
 import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
+
 
 export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>
   & { host?: Partial<Pick<RuntimeServices['host'], 'repairBringBack'>> };
@@ -137,9 +137,6 @@ export function askConsent(s: Services): TaskView | undefined {
   return todo;
 }
 
-/** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no (tasks/consent-answer.ts). */
-export const saidYes = (answer: unknown): boolean => consentYes(answer, YES);
-
 /**
  * Bridge (remove once 0.3.38 is more than 3 months old, with restoreOffered): a to-do answered – or never needed – before
  * this choice existed gets it once more as its own question, only while the folder can be opened; a swap the start refused
@@ -222,7 +219,7 @@ export function settleConsent(s: Services): void {
 
 /** main.ts: after the start steps – take over (once), ask (once), and follow the answer. Returns the stop. */
 export function startOldData(s: Services & TakeoverServices): () => void {
-  // A finished or removed to-do: is it one of the two questions'? (after the event – tasks/consent-answer.ts)
+  // A finished or removed to-do: is it one of the two questions'? (after the event – saidYes)
   const off = followTodos(s, (id, view) => {
     if (view && !isFinished(view.status)) return;
     const t = readMarker(s.paths.data);
@@ -234,4 +231,28 @@ export function startOldData(s: Services & TakeoverServices): () => void {
   }, START_DELAY_MS);
   timer.unref?.();
   return () => { clearTimeout(timer); off(); };
+}
+
+/** True only for the person's single choice of the option value `yes`; a decline, words or several picks are no. */
+export function saidYes(answer: unknown): boolean {
+  if (!answer || typeof answer !== 'object') return false;
+  const a = answer as Record<string, unknown>;
+  if (a.declined) return false;
+  const said = Array.isArray(a.choices) ? a.choices : [a.choice ?? a.value];
+  return said.length === 1 && said[0] === YES;
+}
+
+/**
+ * Calls `on` for every to-do change – an upsert with its view, a removal with its id alone – after the event, never inside
+ * the change that emitted it (an answer finishes its to-do in a transaction). Returns the stop.
+ */
+export function followTodos(s: Partial<Pick<RuntimeServices, 'bus'>> & Pick<RuntimeServices, 'log'>, on: (id: string, view?: TaskView) => void): () => void {
+  const later = (id: string, view?: TaskView) => setImmediate(() => {
+    try { on(id, view); } catch (error) { s.log.warn('a to-do answer was not read', { error: error instanceof Error ? error.message : String(error) }); }
+  });
+  const offs = [
+    s.bus?.on('task.upserted', (view) => later(view.id, view)),
+    s.bus?.on('task.removed', ({ id }) => later(id)),
+  ];
+  return () => { for (const off of offs) off?.(); };
 }

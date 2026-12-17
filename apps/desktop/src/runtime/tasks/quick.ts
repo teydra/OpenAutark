@@ -27,7 +27,7 @@ import { checkMayGive } from '../people/task-rules.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
-import { restNotes } from './todo-draft.ts';
+
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
@@ -115,4 +115,16 @@ async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }
     ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}),
   };
   return tasks.createTo(own, 'team', { ...options, team: input.target.id });
+}
+
+// A quick task's notes hold only what the title does not – the lines after a whole first line, else the whole text.
+/**
+ * B-078 (owner 06.11.: "mehrere Textfelder, die richtig riesig sind pro Task"): a quick task's notes hold only what
+ * the title does not – the lines after a whole first line, else (a cut first line) the whole text.
+ */
+export function restNotes(text: string, title: string): string {
+  const trimmed = text.trim();
+  const [first, ...rest] = trimmed.split(/\r?\n/);
+  if (excerpt(first.trim(), Infinity) !== title) return trimmed;
+  return rest.join('\n').trim();
 }

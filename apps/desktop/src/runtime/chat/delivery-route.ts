@@ -15,7 +15,7 @@
 // Running agents of a group also hear a person's un-quiet line at their next step (hearAll → dispatcher.hear); an agent
 // that answers only when @mentioned hears only its mentions. A discussion of agents without a person's line, task
 // progress or work between the lines ends in the loop guard (chat/loop-guard.ts: two alternating, or many changes of
-// speaker in a group); a line that @mentions a colleague or comes from a turn that did work (chat/worked.ts) always wakes
+// speaker in a group); a line that @mentions a colleague or comes from a turn that did work (journalWorked) always wakes
 // and ends such a pause; the rate cap counts every line and lifts itself once the minute has room. A message's wake handed
 // over from another PC is delivered here like a local line (deliverHandedOver).
 // Owns: those routing steps and the guards' counters. Never: notifies the person, decides what counts as important
@@ -35,10 +35,13 @@ import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
 import { isPersonMention } from './mentions.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, reminderHolder, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
-import { runWorked } from './worked.ts';
+import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
+import type { ActionCategory } from '../tools/types.ts';
+import { effectful } from '../agents/turn-types.ts';
+
 
 export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | 'db'>
-  & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'bus' | 'people'>>; // people (F-52): colleagues' names; runs/tools (B-080): chat/worked.ts
+  & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'bus' | 'people'>>; // people (F-52): colleagues' names; runs/tools (B-080): chat/delivery-route.ts
 
 /** Coalesce key of the normal message wake of a chat. */
 export const chatWakeKey = (conversationId: string) => `chat:${conversationId}`;
@@ -64,7 +67,7 @@ export class DeliveryRouter {
 
   /**
    * Counts an agent-like line in the loop guard; false (after the guard's status line) when agents' wakes are paused in
-   * that chat. B-080: a line that @mentions a colleague (`addressed`) or carries work (chat/worked.ts) counts for the
+   * that chat. B-080: a line that @mentions a colleague (`addressed`) or carries work (journalWorked) counts for the
    * rate and ends a back-and-forth pause (loop-guard.ts).
    */
   agentLine(message: Message, addressed = false): boolean {
@@ -264,7 +267,7 @@ export class DeliveryRouter {
     }
   }
 
-  /** B-080: whether the line's run did work (chat/worked.ts); false without a run or when its journal cannot say. */
+  /** B-080: whether the line's run did work (journalWorked); false without a run or when its journal cannot say. */
   private worked(message: Message): boolean {
     if (!message.runId) return false;
     try {
@@ -330,3 +333,31 @@ export function deliverHandedOver(s: Pick<RuntimeServices, 'chats' | 'dispatcher
   else if (level === 'normal') s.dispatcher.steer?.(agentId, conversationId).catch(failed);
 }
 
+/** Runs that answer a line (a message wake, a quiet pickup or manager review): their lines carry work only by their calls. */
+const REPLY_TRIGGERS: ReadonlySet<WakeReason> = new Set<WakeReason>(['message', 'review']);
+
+/** True when the journal holds a tool call of the turn that did something (agents/turn-types.ts effectful) and did not fail. */
+export function journalWorked(items: readonly RunItem[], categoryOf: (name: string) => ActionCategory | undefined): boolean {
+  const failed = new Set(items.filter((item) => item.kind === 'tool_result' && item.data.ok === false).map((item) => item.data.callId));
+  return items.some((item) => {
+    if (item.kind !== 'tool_call' || !item.name) return false;
+    const native = item.data.own === true;
+    const stored = typeof item.data.category === 'string' ? item.data.category as ActionCategory : undefined; // the registry journals it
+    return effectful({
+      name: item.name, native,
+      category: native ? undefined : stored ?? categoryOf(item.name),
+      ...(item.data.callId !== undefined && failed.has(item.data.callId) ? { ok: false } : {}),
+    });
+  });
+}
+
+/** Whether run `runId`'s lines carry work (see the header); false when the journal cannot say. Throws what the journal throws. */
+export function runWorked(s: Partial<Pick<RuntimeServices, 'runs' | 'tools'>>, runId: string): boolean {
+  const runs = s.runs;
+  if (!runs) return false;
+  const trigger = typeof runs.get === 'function' ? runs.get(runId)?.trigger : undefined;
+  if (trigger !== undefined && !REPLY_TRIGGERS.has(trigger)) return true;
+  if (typeof runs.items !== 'function') return false;
+  const tools = s.tools;
+  return journalWorked(runs.items(runId), (name) => (typeof tools?.get === 'function' ? tools.get(name)?.category : undefined));
+}

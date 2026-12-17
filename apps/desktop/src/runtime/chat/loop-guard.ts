@@ -7,7 +7,7 @@
 //    progress or work between the lines → the same pause. One agent talking alone changes no speaker and is never paused.
 // B-080 (live 05.–08.11.2026: 19 pauses, all in chats whose lines came from runs that wrote, booked, mailed or settled
 // tasks; @mentions between colleagues woke nobody for up to 17.9 h): a line that @mentions a colleague, or one from a
-// turn that did work (chat/worked.ts), counts for the rate, starts the back-and-forth count over and ends a
+// turn that did work (journalWorked, chat/delivery-route.ts), counts for the rate, starts the back-and-forth count over and ends a
 // back-and-forth pause – it wakes as usual. Only the other lines count towards ping-pong and discussion.
 // A person's line (or a task status change) clears every pause. Lifting a rate pause that way – or a back-and-forth pause
 // while the minute is full – also starts a fresh one-minute window (else the very next reply would pause the chat again);

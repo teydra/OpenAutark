@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saidYes } from '../../../src/runtime/tasks/consent-answer.ts';
+import { saidYes } from '../../../src/runtime/old-data/consent.ts';
 
 test('one consent rule for every question: only the value, once', () => {
   assert.equal(saidYes({ choice: 'yes' }), true);

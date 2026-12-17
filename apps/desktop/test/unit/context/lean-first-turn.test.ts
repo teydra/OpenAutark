@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { runsHere } from '../../../src/runtime/context/lean.ts';
+import { runsHere } from '../../../src/runtime/context/prompt-stable.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';

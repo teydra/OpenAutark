@@ -37,13 +37,15 @@ import { standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
-import { runsHere } from './lean.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agreementsSection } from '../security/agreements.ts';
+import type { Account } from '../../shared/model/providers.ts';
+import { localRuntime } from '../engines/provider-outage.ts';
+
 
 const MAX_REPORTS = 15;
 const SKILL_DESCRIPTION_CHARS = 300;
@@ -201,3 +203,9 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   return sections.filter((section) => section.text.trim());
 }
 
+// Whether a turn's model runs on this PC (local provider or loopback server) – such a turn gets the short block prompt.
+/** True when the route's account runs its model on this PC (localRuntime); false for no account or one that cannot be read. */
+export function runsHere(accounts: { get(id: string): Pick<Account, 'provider' | 'baseUrl'> | undefined }, accountId: string | undefined): boolean {
+  if (!accountId) return false;
+  try { const account = accounts.get(accountId); return account ? localRuntime(account) : false; } catch { return false; }
+}

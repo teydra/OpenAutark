@@ -69,7 +69,7 @@ function membersOf(row: Row, readAt: number): Member[] {
 }
 
 /**
- * A chat's summary (the row chats.list gives, runtime/chat/summary.ts) from its row and what the store holds: unread are the
+ * A chat's summary (the row chats.list gives, runtime/chat/service.ts) from its row and what the store holds: unread are the
  * person's lines to read after their read mark – shown, not streaming, not their own, not silent (but for the end of a task
  * they gave, as on the PC: runtime/chat/task-done-news.ts) – in a chat of the main list.
  * A read mark naming a line older than the window reads every line of the window as new (they are).

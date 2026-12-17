@@ -67,7 +67,7 @@ export interface ConversationSummary extends Conversation {
    * into the chat's line list and reads every preview from that list; it keeps no second copy of the line (ui/lib/store.ts).
    */
   last?: Message;
-  /** A task's room: a task with this id exists (computed by the runtime, chat/summary.ts – never read from the id's form). */
+  /** A task's room: a task with this id exists (computed by the runtime, chat/service.ts – never read from the id's form). */
   task?: true;
   openTasks: number;
   draft?: string;

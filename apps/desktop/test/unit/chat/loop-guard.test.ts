@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LoopGuard } from '../../../src/runtime/chat/loop-guard.ts';
-import { journalWorked } from '../../../src/runtime/chat/worked.ts';
+import { journalWorked } from '../../../src/runtime/chat/delivery-route.ts';
 import type { RunJournal } from '../../../src/runtime/contracts.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
 import { agent, fakeJournal, harness, type FakeCall } from './harness.ts';

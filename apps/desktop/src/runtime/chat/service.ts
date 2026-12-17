@@ -65,11 +65,12 @@ import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
-import { buildSummaries, isHidden } from './summary.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
+import { chatSection } from '../../shared/text/chat-sections.ts';
+
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes'>>;
@@ -399,4 +400,36 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.convs.get(id);
     if (conversation) this.s.bus.emit('conversation.upserted', buildSummaries([conversation], this.repos())[0]);
   }
+}
+
+export function buildSummaries(conversations: Conversation[], repos: { conversations: ConversationRepo; messages: MessageRepo }): ConversationSummary[] {
+  const ids = conversations.map(c => c.id);
+  const members = repos.conversations.membersOf(ids);
+  const openTasks = repos.conversations.openTasks(ids);
+  const drafts = repos.conversations.drafts(ids);
+  const rooms = repos.conversations.taskRooms(ids);
+  return conversations.map(conversation => {
+    const list = members.get(conversation.id) ?? [];
+    const human = list.find(m => m.memberId === HUMAN_ID);
+    const counts = human !== undefined && (conversation.settings.room === true || chatSection({ settings: conversation.settings, members: list }) === 'main');
+    const last = repos.messages.last(conversation.id);
+    const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
+    const summary: ConversationSummary = {
+      ...conversation,
+      members: list,
+      unread: unread?.unread ?? 0,
+      openTasks: openTasks.get(conversation.id) ?? 0,
+    };
+    if (unread?.important) summary.importantUnread = unread.important;
+    if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
+    if (rooms.has(conversation.id)) summary.task = true;
+    const draft = drafts.get(conversation.id);
+    if (draft) summary.draft = draft;
+    return summary;
+  });
+}
+
+/** Folded out of the default chats.list: team rooms and system chats (only 'main' stays). */
+export function isHidden(summary: ConversationSummary): boolean {
+  return chatSection(summary) !== 'main';
 }
