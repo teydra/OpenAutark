@@ -249,6 +249,8 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .secret-drop.drop-over { outline-color: var(--focus); background: color-mix(in srgb, var(--hover) 45%, transparent); }
 .secret-band { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .secret-band-body { flex: none; height: 196px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; } /* five rows */
+.secret-band-body.grow { height: auto; max-height: 196px; } /* Settings › Secrets: as tall as its rows (a new empty row appears when the last is filled), scrolls past five */
+.secret-band-body.grow + .secret-band-foot { margin-top: 6px; }
 .secret-kv-rows { display: grid; gap: 6px; }
 .secret-kv-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px; align-items: center; gap: 8px; }
 .secret-kv-row > .input { height: 34px; padding: 6px 10px; font: inherit; font-size: calc(13px * var(--ui-text, 1)); line-height: max(20px, calc(20px * var(--ui-text, 1))); }
