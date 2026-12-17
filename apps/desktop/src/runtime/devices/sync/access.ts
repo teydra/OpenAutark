@@ -19,7 +19,7 @@ import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirM
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
-import { areaIn, areaKey, areaOut, personal } from './kinds/area.ts';
+import { areaIn, areaKey, areaOut } from './kinds/area.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -73,7 +73,6 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, 
   const table = TABLE.get(wire.k);
   if (!table) return false;
   if (same(self, to)) return true; // a person's own devices hold the same
-  if (ceo(self.user) && wire.s && personal(wire.k, wire.s)) return false;
   if (ceo(to.user)) return ceo(self.user) || (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
   return wire.s === null || table.employee(wire.s, to.user.ref, s.db);
