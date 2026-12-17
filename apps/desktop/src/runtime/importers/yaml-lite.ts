@@ -47,9 +47,15 @@ function flow(value: string): YamlValue {
   const out: string[] = [];
   let current = '';
   let quote: string | undefined;
-  for (const ch of inner) {
-    if (quote) { current += ch; if (ch === quote) quote = undefined; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote) {
+      current += ch;
+      if (quote === '"' && ch === '\\') current += inner[++i] ?? '';
+      else if (ch === quote) { if (quote === "'" && inner[i + 1] === "'") current += inner[++i]; else quote = undefined; }
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && !current.trim()) { quote = ch; current += ch; continue; }
     if (ch === ',') { out.push(scalar(current)); current = ''; continue; }
     current += ch;
   }
