@@ -39,6 +39,7 @@ import { PAID_FALLBACK_OFF } from '../../accounts/paid-lock.ts';
 import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
+import { flat } from '../voice-text.ts';
 
 /**
  * Luna's answer time at most before the lead simply keeps speaking (it speaks meanwhile anyway; a newer sentence voids the
@@ -103,7 +104,6 @@ export interface GateDeps {
   timeoutMs?: number;
 }
 
-const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const listening = (state: CallLiveState): CallAgentState[] => state.agents.filter((agent) => agent.role === 'listening');
 /** Who the pass is asked about: the listening agents – with a floor, every agent but the lead (one brought in once may want to speak again). */
 const mayBid = (state: CallLiveState): CallAgentState[] => (state.floor ? state.agents.filter((agent) => agent.role !== 'out' && agent.agentId !== state.lead) : listening(state));

@@ -24,10 +24,40 @@ import { conversationMap, settings } from '../../lib/store.ts';
 import { callShare } from './call-view.ts';
 import { analyserMeter, METER_MS } from './media-leg.ts';
 import { callMuted } from './mute.ts';
+import { SPEAKER_FLOOR } from './levels.ts';
 import { PeopleAudio, type PeerLike } from './people-audio.ts';
 import type { Outgoing, PeerMedia } from './people-media.ts';
-import { Speaking } from './people-speaking.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
+
+// Who of the people heard is speaking now – the ring on their tile: from the first reading above SPEAKER_FLOOR until
+// SPEAKING_HOLD_MS after the last one.
+/** A person stays "speaking" this long after their last loud reading: the gaps between words do not flicker. */
+export const SPEAKING_HOLD_MS = 200;
+
+interface Heard { personId: string; read: () => number; loudAt?: number }
+
+class Speaking {
+  private readonly heard = new Map<string, Heard>();
+
+  /** `key`: one received stream (a person may have two). */
+  add(key: string, personId: string, read: () => number): void {
+    this.heard.set(key, { personId, read });
+  }
+
+  remove(key: string): void { this.heard.delete(key); }
+
+  get size(): number { return this.heard.size; }
+
+  /** The persons speaking at `now`. */
+  at(now: number): Set<string> {
+    const speaking = new Set<string>();
+    for (const one of this.heard.values()) {
+      if (one.read() >= SPEAKER_FLOOR) one.loudAt = now;
+      if (one.loudAt !== undefined && now - one.loudAt <= SPEAKING_HOLD_MS) speaking.add(one.personId);
+    }
+    return speaking;
+  }
+}
 
 /** One person's camera or screen as it arrives here. `personId`: as tileKey names them. */
 export interface PersonVideo { callId: string; personId: string; kind: CallShareKind; stream: MediaStream }

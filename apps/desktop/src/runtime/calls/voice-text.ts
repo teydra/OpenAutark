@@ -22,7 +22,8 @@ const MAIN_MAX = 2000;
 /** The form of silence, read tolerantly: `<silent/>`, `<silent>`, `</silent>`. */
 const SILENT = /<\s*\/?\s*silent\b[^>]*>/i;
 
-const flat = (text: string, max = Infinity) => text.replace(/\s+/g, ' ').trim().slice(0, max);
+/** A text as one short line: whitespace runs become one space, cut at `max`. */
+export const flat = (text: string, max = Infinity) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 /** Any tag, also one of mine written loosely or never closed. */
 const TAG = /<\s*\/?\s*(?:silent|main|as)\b[^<>]*>?|<\/?[a-z][^<>]*>/gi;
 

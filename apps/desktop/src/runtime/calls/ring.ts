@@ -32,6 +32,7 @@ import type { CallLog } from './call-log.ts';
 import { otherPerson, sendRingReply } from './call-peer.ts';
 import { quiet, thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
+import { flat } from './voice-text.ts';
 
 export { RING_MS };
 
@@ -74,7 +75,6 @@ export const missedNote = (about: string) => `Not answered: nobody picked up my 
 export const declinedNote = (about: string, device?: string) => `Declined: the person declined my call about "${about}" on ${device ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`;
 /** What an agent hears when the person is already in a call: `private` – a call nobody can knock on; `knocked` – it knocked, they let it in or not. */
 export const busyNote = (how: 'private' | 'knocked') => how === 'private' ? 'Busy: they are in a private call right now. I write in the chat instead, or call again later.' : 'Busy: they are in a call right now. I knocked there; they let me in or not, and I write in the chat meanwhile.';
-const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
 export class Rings {
   private readonly deps: RingsDeps;

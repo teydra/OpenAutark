@@ -1,33 +1,28 @@
-// The live hub of calls (DESIGN calls §5.1): one CallLiveState per call this PC holds – the one source for the screens
-// (event calls.state on the chat's topic, RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and
-// the voice's context. Opened on the call log's start (call-log.ts onStart) with the default roles – the lead in (the
-// ringing agent, else the chat's voice agent, else its lead, else its first agent), the agents it brought in too, the
-// chat's other agents listening; in a room all of them listen (3.1.184) –, dropped on its end, where it writes the call's summary on the call row (§2.7).
-// It keeps the call's final lines (the Bridge's cursors point into them) and the caption, and emits calls.state at most
-// every 250 ms per call, at once on a role, stop or voice-mode change. With a call floor (calls/floor, F1) it tells the
-// floor when the call's roles change and when the person speaks; without one, nothing of the floor runs.
-// Calls v3 (08.12.2026): a call of people only (the default company room, a room nobody's agent is in yet) has its entry
-// too – no lead until an agent comes in – so its roster, its Join and chat.call {room} see who is in. The people come from
-// the call row's legs (call-people.ts callPeople).
+// The live hub of calls: one CallLiveState per call this PC holds – the one source for the screens (event calls.state,
+// RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and the voice's context. Opened on the call
+// log's start with the default roles (the lead in: the ringing agent, else the chat's voice agent, else its lead, else its
+// first agent; the agents it brought in too; the chat's other agents listening; in a room all listen), dropped on its end,
+// where it writes the call's summary on the call row. A call of people only has its entry too (no lead until an agent comes).
+// Keeps the call's final lines and the caption; emits calls.state at most every 250 ms, at once on a role, stop or voice
+// change; tells the call floor (when there is one) about role changes and the person speaking.
 // Owns: the state, roles, the line log and the emitting. Never: delivery to agents (bridge.ts), what a stop does
-// (stop.ts), the work lines (digest.ts), voice engines (P4), the call row's lines (call-log.ts) or the floor's rules.
+// (stop.ts), the work lines (digest.ts), voice engines, the call row's lines (call-log.ts) or the floor's rules.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, LEG_PERSON, type CallRecord } from '../../../shared/model/call.ts';
 import { speakable } from '../../../shared/voice/conversation-parts.ts';
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
-  type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallVoiceState,
+  type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallSummary, type CallVoiceState,
   type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
-import { ownerPersonId, quiet } from '../call-row.ts';
+import { callRowId, ownerPersonId, quiet, writeCallRow } from '../call-row.ts';
 import { chatAgents } from './calls-chat.ts';
 import { callPeople, writePresent } from './call-people.ts';
-import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
 import { openingSeats } from './start-scope.ts';
 import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
@@ -54,13 +49,9 @@ export interface LiveEntry {
   /** Final lines, oldest first; `lines[i].seq` grows by one. */
   lines: LoggedLine[];
   nextSeq: number;
-  /**
-   * M-1 (REVIEW H1): the call's voice sessions – the shared voice under SHARED_VOICE (speaks for every agent in), an agent's
-   * own mouth under its id. A stop, a quiet switch and a redirect reach all of them; a post or a status line the one of its
-   * agent (voiceFor); one that closes leaves the others.
-   */
+  /** The call's voice sessions: the shared voice under SHARED_VOICE, an agent's own mouth under its id. A stop reaches all. */
   voices: Map<string, LiveVoiceSession>;
-  /** The key of the one session that hears the call (REVIEW H3): its transcripts are the person's words; every other mouth is deaf. */
+  /** The key of the one session that hears the call: its transcripts are the person's words; every other mouth is deaf. */
   ear?: string;
   /** The ear's session – a one-voice call's only one (derived from voices and ear). */
   readonly session?: LiveVoiceSession;
@@ -111,7 +102,7 @@ export class CallLive implements CallLiveHub {
   parts?: LiveParts;
   /** The calls' floors (live-wiring.ts sets it); a call has one only while it fits (CallFloor.sync). */
   floor?: CallFloor;
-  /** Agents' own voices beside the shared one (F3): whose words go when, and who may speak. */
+  /** Agents' own voices beside the shared one: whose words go when, and who may speak. */
   readonly mouths = new CallMouths(this);
 
   constructor(deps: HubDeps) {
@@ -437,4 +428,19 @@ function captionFrom(line: Omit<LoggedLine, 'seq'>): string {
   if (line.who === 'person') return 'person';
   if (line.who === 'agent') return `agent:${line.agentId ?? ''}`;
   return line.source ?? 'system';
+}
+
+/** A call's summary on its call row: who was in, who only listened, the stops, the voice engine and its cost – written once, at the end. */
+function writeCallSummary(s: RuntimeServices, entry: LiveEntry, nameOf: (agentId: string) => string): void {
+  const names = (ids: Iterable<string>) => [...ids].map(nameOf);
+  const summary: CallSummary = {
+    in: names(entry.inEver), listened: names([...entry.listened].filter((id) => !entry.inEver.has(id))), stops: [...entry.stops],
+    ...(entry.state.voice ? { engine: entry.state.voice.engine } : {}), ...(entry.state.voice?.costUsd !== undefined ? { costUsd: entry.state.voice.costUsd } : {}),
+  };
+  try {
+    const rowId = callRowId(s, entry.state.conversationId, entry.state.callId);
+    if (rowId) writeCallRow(s, rowId, (record) => ({ ...record, summary: { ...record.summary, ...summary } })); // the end's text and verdicts may be there first
+  } catch (error) {
+    s.log.warn('call summary not written', { callId: entry.state.callId, error: String(error) });
+  }
 }

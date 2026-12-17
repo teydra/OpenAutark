@@ -2622,7 +2622,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   in a header; checked against a fake socket only). Since 17.12.2026 a call speaks only through a live voice – the
   ChatGPT plan voice or an API-key realtime engine (`calls/voice/*`); there is no free local voice. A device that cannot
   run the expected live voice says why in the call (`calls.voiceMiss`, never silence). **The end of a call**
-  (`calls/call-end.ts`, `call-verdict.ts`): the voice names, per agent of the chat, whether the call holds something that
+  (`calls/call-end.ts`): the voice names, per agent of the chat, whether the call holds something that
   agent acts on; those agents get one wake with the call's lines as one block (`CALL_WAKE`), the others find it at their
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
