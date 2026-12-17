@@ -75,8 +75,13 @@ export function buildChart(input: ChartInput, unit = ''): ChartModel {
   if (input.kind === 'donut') return donut(input, unit, model);
 
   const stacked = input.stacked === true && (input.kind === 'bar' || input.kind === 'area');
-  const totals = data.map(row => y.reduce((sum, key) => sum + num(row[key]), 0));
-  const values = stacked ? totals.concat(0) : data.flatMap(row => y.map(key => row[key]).filter(has));
+  // A stack grows up from zero with its positive readings and down with its negative ones.
+  const side = (row: Record<string, unknown>, up: boolean) => y.reduce((sum, key) => sum + (num(row[key]) > 0 === up ? num(row[key]) : 0), 0);
+  const values = stacked ? data.flatMap(row => [side(row, true), side(row, false)]) : data.flatMap(row => y.map(key => row[key]).filter(has));
+  const hi = data.map(() => 0);
+  const lo = data.map(() => 0);
+  /** Adds a reading to row i's stack and returns where its segment starts. */
+  const stack = (i: number, v: number) => { const ends = v < 0 ? lo : hi; const from = ends[i]; ends[i] += v; return from; };
   const dom = domain(values);
   const yOf = (v: number) => plot.bottom - ((v - dom.min) / (dom.max - dom.min)) * (plot.bottom - plot.top);
   for (let v = dom.min; v <= dom.max + dom.step / 2; v += dom.step) model.grid.push({ y: yOf(v), label: formatNumber(v) + unit });
@@ -101,19 +106,19 @@ export function buildChart(input: ChartInput, unit = ''): ChartModel {
   if (input.kind === 'bar') {
     const groupWidth = Math.min(band * 0.72, 64);
     data.forEach((row, i) => {
-      let base = 0;
       y.forEach((key, series) => {
         if (!has(row[key])) return;
         const v = num(row[key]);
         const title = `${String(row[input.x] ?? '')}${y.length > 1 ? ` · ${key}` : ''}: ${formatNumber(v)}${unit}`;
         if (stacked) {
+          const base = stack(i, v);
           const top = yOf(base + v);
           model.shapes.push({ el: 'rect', x: center(i) - groupWidth / 2, y: Math.min(top, yOf(base)), w: groupWidth, h: Math.abs(yOf(base) - top), series, title });
-          base += v;
         } else {
           const w = groupWidth / y.length;
+          const gap = Math.min(1, w / 4); // never more than a quarter of the slot, so a crowded chart still fits
           const top = yOf(Math.max(v, 0));
-          model.shapes.push({ el: 'rect', x: center(i) - groupWidth / 2 + series * w + 1, y: top, w: Math.max(1, w - 2), h: Math.abs(yOf(0) - yOf(v)), series, title });
+          model.shapes.push({ el: 'rect', x: center(i) - groupWidth / 2 + series * w + gap, y: top, w: w - 2 * gap, h: Math.abs(yOf(0) - yOf(v)), series, title });
         }
       });
     });
@@ -121,9 +126,9 @@ export function buildChart(input: ChartInput, unit = ''): ChartModel {
   }
 
   // line / area
-  const baseline = data.map(() => 0);
   y.forEach((key, series) => {
-    const tops = data.map((row, i) => (stacked ? baseline[i] + num(row[key]) : num(row[key])));
+    const froms = data.map((row, i) => (stacked ? stack(i, num(row[key])) : 0));
+    const tops = data.map((row, i) => froms[i] + num(row[key]));
     // A missing reading ends the line; each run of present readings is drawn on its own.
     const runs: number[][] = [[]];
     data.forEach((row, i) => { if (has(row[key])) runs[runs.length - 1].push(i); else runs.push([]); });
@@ -131,7 +136,7 @@ export function buildChart(input: ChartInput, unit = ''): ChartModel {
     for (const run of runs.filter(r => r.length)) {
       const points = run.map(i => at(i, tops[i]));
       if (input.kind === 'area') {
-        const bottoms = run.map(i => at(i, stacked ? baseline[i] : Math.max(dom.min, 0))).reverse();
+        const bottoms = run.map(i => at(i, froms[i])).reverse();
         model.shapes.push({ el: 'path', d: `M${points.join('L')}L${bottoms.join('L')}Z`, series, fill: true });
       }
       model.shapes.push({ el: 'path', d: `M${points.join('L')}`, series, fill: false, title: key });
@@ -139,7 +144,6 @@ export function buildChart(input: ChartInput, unit = ''): ChartModel {
         run.forEach(i => model.shapes.push({ el: 'circle', cx: center(i), cy: yOf(tops[i]), r: 2.5, series, title: `${String(data[i][input.x] ?? '')}: ${formatNumber(num(data[i][key]))}${unit}` }));
       }
     }
-    if (stacked) tops.forEach((v, i) => { baseline[i] = v; });
   });
   return model;
 }
