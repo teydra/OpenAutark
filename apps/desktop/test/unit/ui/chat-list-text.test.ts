@@ -39,6 +39,17 @@ function chat(over: Partial<Omit<ConversationSummary, 'last'>> & { newest?: { te
   return { id: 'c1', title: 'Launch', members, ...rest } as unknown as ConversationSummary;
 }
 
+test('plainPreview: inline code stays literal, a fence is skipped whole (backticks or tildes, closed by its own marker)', () => {
+  assert.equal(plainPreview('Run `cat log | sort`'), 'Run cat log | sort');
+  assert.equal(plainPreview('Use `a * b * c` and `_x_` or `[a](b)`'), 'Use a * b * c and _x_ or [a](b)');
+  assert.equal(plainPreview('| a | b |\n| c | d |'), 'a b c d', 'a pipe outside code is still a table separator');
+  assert.equal(plainPreview('~~~txt\nObsolete\n~~~\nFinal answer'), 'Final answer');
+  assert.equal(plainPreview('````md\n```\ninner\n```\n````\nFinal'), 'Final', 'a longer fence closes only at its own length');
+  assert.equal(plainPreview('~~~\nCrossed ```\nstill inside\n~~~\nthen'), 'then', 'the closing marker matches the opener');
+  assert.equal(plainPreview('Final answer\n~~~txt\nunfinished'), 'Final answer', 'an unfinished fence runs to the end');
+  assert.equal(plainPreview('a ~~old~~ b'), 'a old b', 'ordinary strike-through is still stripped');
+});
+
 test('rowPreview: the sender in groups, never a bare "Name:" for a message without text yet', () => {
   assert.equal(rowPreview(chat({ newest: { text: 'Draft is **ready**', authorId: 'ag_mira' } }), nameOf), 'Mira: Draft is ready');
   assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'human' } }), nameOf), 'You: ok');
