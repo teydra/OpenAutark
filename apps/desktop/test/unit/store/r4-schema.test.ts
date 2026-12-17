@@ -1,8 +1,8 @@
-// R4 contracts schema: media + media_fts, agents.based_on, bridges (in the baseline since 20.11.2026), the list
+// R4 contracts schema: media + media_fts, agents.based_on, the list
 // order of the migrations above the baseline (db/migrate.ts: ascending), and that AgentRepo leaves the old based_on and
 // budget columns alone.
-// Owns: checks of the tables and the minimal agent mapping only (media/bridges behaviour is
-// tested by their packages).
+// Owns: checks of the tables and the minimal agent mapping only (media behaviour is
+// tested by its package).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ function agentRow(extra: Partial<Agent> = {}): Agent {
   };
 }
 
-test('a fresh database has the media, media_fts and bridges tables and agents.based_on (kept, unused)', () => {
+test('a fresh database has the media and media_fts tables and agents.based_on (kept, unused)', () => {
   const db = memoryDb();
   assert.ok(SCHEMA_VERSION >= 4, 'R4 tables exist from version 4 on (005 renews sessions)');
   assert.deepEqual(columns(db, 'media'), [
@@ -34,10 +34,7 @@ test('a fresh database has the media, media_fts and bridges tables and agents.ba
     'colors', 'peak_db', 'rms_db', 'silent', 'loudness_partial', 'measured_at', // MM5 (migration 031)
     'preview_file_id', 'preview_state', // 17.11.2026 (migration 106): a heavy video's light preview copy
   ]);
-  assert.deepEqual(columns(db, 'bridges'), [
-    'id', 'kind', 'conversation_id', 'secret_id', 'external_chat_id', 'cursor', 'status', 'error', 'created_at', 'updated_at',
-    'owner_user_id', 'owner_name', 'owner_linked_at', // C9 (migration 011)
-  ]);
+  assert.deepEqual(columns(db, 'bridges'), [], 'the Telegram bridge table is gone (migration 146)');
   assert.ok(columns(db, 'agents').includes('based_on'));
   assert.deepEqual(columns(db, 'media_fts'), ['file_id', 'name', 'description', 'tags']);
 });
@@ -66,21 +63,6 @@ test('media rows reference stored files and are searchable through media_fts', (
   db.run('INSERT INTO media_fts (file_id, name, description, tags) VALUES (?, ?, ?, ?)', [FILE, 'logo.png', 'Blue company logo', 'brand']);
   const hits = db.all<{ file_id: string }>(`SELECT file_id FROM media_fts WHERE media_fts MATCH 'logo'`);
   assert.deepEqual(hits.map((hit) => hit.file_id), [FILE]);
-});
-
-test('bridges belong to a chat and disappear with it', () => {
-  const db = memoryDb();
-  db.run(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES ('ch_1', 'Ops', 'human', 1, 1)`);
-  db.run(
-    `INSERT INTO bridges (id, kind, conversation_id, secret_id, external_chat_id, status, created_at, updated_at)
-     VALUES ('br_1', 'telegram', 'ch_1', 'sec_1', '12345', 'connecting', 1, 1)`,
-  );
-  assert.throws(() => db.run(
-    `INSERT INTO bridges (id, kind, conversation_id, secret_id, external_chat_id, status, created_at, updated_at)
-     VALUES ('br_2', 'telegram', 'ch_missing', 'sec_1', '12345', 'connecting', 1, 1)`,
-  ), /FOREIGN KEY/);
-  db.run(`DELETE FROM conversations WHERE id = 'ch_1'`);
-  assert.equal(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM bridges')?.n, 0);
 });
 
 test('AgentRepo neither reads nor writes the old based_on and budget columns', () => {

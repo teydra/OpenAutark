@@ -1,7 +1,6 @@
 // The runtime's HTTP server: PWA (static UI + sandbox apps), WebSocket RPC (`/ws`), the
-// unauthenticated pairing exchange (`POST /rpc`), B-050 K8 (d) for other programs `POST /rpc` with a bearer token
-// (http/rpc.ts) and `GET /events` as Server-Sent Events (http/sse.ts) – the /ws Hello's tokens, scopes and transport
-// rules (bearerScope) –, the MCP hub (`/mcp`, loopback only), blobs
+// unauthenticated pairing exchange (`POST /rpc`), `POST /rpc` with a bearer token (http/rpc.ts; the /ws Hello's tokens,
+// scopes and transport rules – bearerScope –), the MCP hub (`/mcp`, loopback only), blobs
 // (`/files/<sha256>`), a watch's URL (`/watch/<id>/<token>`, 3.4.53), linked-PC connect requests and peer sockets. Other PCs normally reach the dedicated
 // peer listener (peer-server.ts); this server keeps the peer routes for same-host use and while
 // it already listens on the LAN or tailnet.
@@ -20,7 +19,6 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
-import { externalAgentSockets } from '../bridges/external-agents.ts';
 import { markSilent } from '../devices/channel.ts';
 import { sendError, sendJson } from './body.ts';
 import { serveFile } from './files.ts';
@@ -28,15 +26,13 @@ import { listenWithFallback, relisten } from './listen.ts';
 import { handleMcp } from './mcp.ts';
 import { acceptPeer, MAX_PEERS, MISDIRECTED_STATUS, misdirected, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
 import { closedSocket, header, rejectUpgrade, requestInfo, safePath } from './request.ts';
-import { withMessageViews } from './message-view.ts';
 import { handleBearerRpc } from './rpc.ts';
-import { EventStreams } from './sse.ts';
 import { SandboxRoute } from './sandbox.ts';
 import { HostGuard, RateLimiter, bindAllows, isLoopback, isSecureTransport, normalizeAddress, tokensEqual } from './security.ts';
 import { StaticFiles } from './static.ts';
 import type { HttpServerDeps, RequestInfo } from './types.ts';
 import { Keepalive, KEEPALIVE_MS } from './keepalive.ts';
-import { CLIENT_MAX_PAYLOAD, CLOSE, ClientSockets, type ExternalSocketAuth } from './ws.ts';
+import { CLIENT_MAX_PAYLOAD, CLOSE, ClientSockets } from './ws.ts';
 import { HOOK_PATH, serveHook } from '../watch/hook.ts';
 
 const MCP_PATH = /^\/mcp(?:\/([A-Za-z0-9_-]{16,256}))?\/?$/;
@@ -57,8 +53,6 @@ export class HttpServer {
   /** B-087: a peer socket cut here for silence is marked and logged like on the peer listener (http/peer.ts), so it says 4008. */
   private readonly keepalive = new Keepalive(KEEPALIVE_MS, Date.now, (ws, ms) => { if (this.peers.has(ws)) { markSilent(ws); this.log().info('peer socket silent', { ms }); } });
   private readonly clients: ClientSockets;
-  private readonly external: ExternalSocketAuth;
-  private readonly streams: EventStreams;
   private readonly clientWss = new WebSocketServer({ noServer: true, maxPayload: CLIENT_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false });
   private readonly peerWss = new WebSocketServer({ noServer: true, maxPayload: PEER_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false });
   private readonly peers = new Set<WebSocket>();
@@ -80,22 +74,17 @@ export class HttpServer {
     this.guard = new HostGuard({ extra: deps.allowedHosts });
     this.files = new StaticFiles(deps.staticDir, () => deps.services().paths.data); // B-082: /turn/ models
     this.sandbox = new SandboxRoute({ services: deps.services, staticDir: deps.staticDir, log: () => this.log() });
-    this.external = externalAgentSockets(deps.services); // C8: external agents' tokens (and their transport rule)
     this.clients = new ClientSockets({
       rpc: deps.rpc,
       authenticate: (token, loopback, secure) => this.authenticate(token, loopback, secure),
       revoked: (token) => this.deps.pwa.revoked?.(token) === true || this.personRevoked(token),
       known: (token) => tokensEqual(token, this.deps.launchToken) || this.isPersonToken(token), // 19.11.2026 (D5): a phone token this PC never issued closes 4404 – "not known here yet", never the pairing screen
-      external: this.external,
       // B-085: an agent's own wf (Hello `agent`) opens only for an agent that exists and is not archived.
       agentLive: (agentId) => { const agent = deps.services().org.get(agentId); return Boolean(agent && agent.archivedAt === undefined); },
-      // B-050 K8 (d): other programs' sockets get message events with author, chat and level.
-      view: (connection, scope, client) => (scope.kind === 'external' || client === 'external' ? withMessageViews(connection, deps.services, scope) : connection),
       keepalive: this.keepalive,
       log: () => this.log(),
       helloTimeoutMs: deps.helloTimeoutMs,
     });
-    this.streams = new EventStreams({ rpc: deps.rpc, services: deps.services, external: this.external, log: () => this.log() });
   }
 
   /** The port actually listened on (0 before listen()). */
@@ -122,7 +111,6 @@ export class HttpServer {
     await this.rebinding;
     const sockets = this.keepalive.all();
     this.clients.closeAll();
-    this.streams.closeAll();
     for (const ws of this.peers) ws.close(1001, 'server closing');
     // Give close frames a moment, then cut whatever is left.
     await Promise.race([Promise.all(sockets.map(closedSocket)), delay(500, undefined, { ref: false })]);
@@ -226,7 +214,6 @@ export class HttpServer {
     for (const [ws, { remote }] of this.remotes) {
       if (!isLoopback(remote)) ws.close(CLOSE.goingAway, 'access limited to this computer');
     }
-    this.streams.closeWhere((remote) => !isLoopback(remote));
   }
 
   /** bind 'tailscale' keeps the 0.0.0.0 listener: client sockets already open over the LAN are cut here. */
@@ -234,7 +221,6 @@ export class HttpServer {
     for (const [ws, { remote, local }] of this.remotes) {
       if (!this.peers.has(ws) && !bindAllows('tailscale', remote, local)) ws.close(CLOSE.goingAway, 'access limited to the tailnet');
     }
-    this.streams.closeWhere((remote, local) => !bindAllows('tailscale', remote, local));
   }
 
   private subscribe(): void {
@@ -281,12 +267,11 @@ export class HttpServer {
     }
     const method = req.method ?? 'GET';
     const path = info.url.pathname;
-    if (((method !== 'GET' && method !== 'HEAD') || path === '/events') && !this.guard.allowsOrigin(header(req.headers.origin))) {
+    if ((method !== 'GET' && method !== 'HEAD') && !this.guard.allowsOrigin(header(req.headers.origin))) {
       return sendError(res, 403, 'forbidden', 'Origin not allowed.');
     }
     const log = () => this.log();
     if (path === '/rpc') return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
-    if (path === '/events') return this.streams.serve(req, res, info, (token) => this.bearerScope(token, info), this.bearerLimiter);
     const mcp = MCP_PATH.exec(path);
     if (mcp) return handleMcp(req, res, info, { mcp: this.deps.mcp, log }, mcp[1]);
     const file = FILE_PATH.exec(path);
@@ -382,18 +367,15 @@ export class HttpServer {
   }
 
   /**
-   * B-050 K8 (d): the scope a bearer token of POST /rpc or GET /events gets – exactly what a /ws Hello
-   * with it gets (owner from this computer, device, person, else an external agent under its transport
-   * rule); 'revoked' for a token that was taken back.
+   * The scope a bearer token of POST /rpc gets – exactly what a /ws Hello with it gets (owner from this computer,
+   * device, person); 'revoked' for a token that was taken back.
    */
   private bearerScope(token: string, info: Facts): ClientScope | 'revoked' | undefined {
     const secure = isSecureTransport(info.remote, info.local);
     const scope = this.authenticate(token, info.loopback, secure);
     if (scope) return scope;
     try {
-      const external = this.external.authenticate(token, info.loopback, secure);
-      if (external?.kind === 'external') return external;
-      if (this.deps.pwa.revoked?.(token) === true || this.personRevoked(token) || this.external.revoked?.(token) === true) return 'revoked';
+      if (this.deps.pwa.revoked?.(token) === true || this.personRevoked(token)) return 'revoked';
     } catch (error) {
       this.log().error('bearer token check failed', { error: errorText(error) });
     }

@@ -1,9 +1,9 @@
-// R4 contract invariants of the pinned services (MediaService, Portability, Bridges,
+// R4 contract invariants of the pinned services (MediaService, Portability,
 // applyPendingRestore) that must keep holding once the packages implement them: the pinned
 // constructors and methods exist, an upload never fails because of the media hook, an empty
-// data dir has no staged restore, and bridges make no requests while none is stored.
-// Owns: shape/invariant checks only (behaviour is tested by the media, portability and
-// bridges packages).
+// data dir has no staged restore.
+// Owns: shape/invariant checks only (behaviour is tested by the media and portability
+// packages).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,6 @@ import { readdirSync } from 'node:fs';
 import { MediaService } from '../../../src/runtime/media/service.ts';
 import { Portability } from '../../../src/runtime/portability/service.ts';
 import { applyPendingRestore } from '../../../src/runtime/portability/restore.ts';
-import { Bridges } from '../../../src/runtime/bridges/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
@@ -50,13 +49,3 @@ test('Portability: pinned API; an empty data dir has no staged restore', () => {
   } finally { temp.cleanup(); }
 });
 
-test('Bridges: pinned API; start/stop without stored bridges make no requests', () => {
-  const s = services();
-  let requests = 0;
-  const bridges = new Bridges({ services: () => s, fetch: (async () => { requests++; return new Response('{}'); }) as typeof fetch });
-  methods(bridges, ['start', 'stop', 'list', 'connectTelegram', 'disconnect', 'tools']);
-  assert.doesNotThrow(() => bridges.start());
-  assert.doesNotThrow(() => bridges.stop());
-  assert.equal(requests, 0);
-  assert.ok(Array.isArray(bridges.tools()));
-});

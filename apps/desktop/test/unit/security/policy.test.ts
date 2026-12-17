@@ -204,7 +204,6 @@ test('tool calls map to switches', () => {
   assert.deepEqual(needsOf(realTool('modes.save'), {}, action(), ctx), [{ capability: 'setup' }]);
   assert.deepEqual(needsOf(realTool('secrets.save'), {}, action(), ctx), [{ capability: 'accounts' }]);
   assert.deepEqual(needsOf(realTool('library.publish'), {}, action(), ctx), [{ capability: 'publish' }]);
-  assert.deepEqual(needsOf(realTool('telegram.connect'), {}, action(), ctx), [{ capability: 'message' }]);
   assert.deepEqual(needsOf({ category: 'write_system' }, {}, action('app://gmail'), ctx), [{ capability: 'message' }]);
   assert.deepEqual(needsOf({ category: 'think' }, {}, action(), ctx), []);
   const secrets = () => [{ id: 'sec_card', label: 'Visa', kind: 'text', route: 'payment', group: { id: 'g', label: 'Visa', kind: 'card' }, createdAt: 0 }, { id: 'sec_pw', label: 'pw', kind: 'password', createdAt: 0 }] as never;

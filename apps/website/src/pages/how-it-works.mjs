@@ -150,7 +150,6 @@ ${pageHero({
         <ul>
           <li><strong>Settings</strong>${st('settings-file')}: <code>settings.json</code> holds every setting with a comment above it. Change a value and it applies within a second. So you can say “turn off the sound after nine” and your agent does it. The settings pages${st('settings-pages')} sit on the same file, and each one opens it.</li>
           <li><strong>Providers</strong>${st('providers-file')}: every API connection is one entry in that file, with a name, an address, a protocol (<code>openai-chat</code>, <code>openai-responses</code>, <code>anthropic</code>, <code>decision</code>) and a key as a <code>secret://</code> ID. A provider the app has never heard of works if it speaks one of these. Say “here is my DeepInfra key”; the AI can look up the address and protocol, pick a model and write the entry.</li>
-          <li><strong>The AI builds its own connections</strong>${st('own-connections')}: there is no WhatsApp button. Your agent sets it up with a small script next to the app, which links your WhatsApp as a device and talks to one chat. Telegram works through a bot it creates. Other channels, such as Signal, are the same kind of script: skills ship for WhatsApp and Telegram, and ${release.renamed ? 'one' : 'the next release adds one'} that shows how for any other channel.</li>
           <li><strong>Calling the app</strong>${st('protocol')}: everything the window can do, a program can do too, with the <code>wf</code> command line or plain HTTP to the running app.</li>
           <li><strong>Files in a tab</strong>${st('file-tab')}: a plain editor and folder list beside the chat, for any path on your PC.</li>
           <li><strong>See what is sent</strong>${st('see-prompt')}: <code>context.md</code> in each agent’s folder holds its whole context as sent – system prompt, every input and answer – appended turn by turn. Every shipped prompt can be replaced by an own version in <code>prompts/</code>.</li>
@@ -174,7 +173,6 @@ ${pageHero({
           <li><strong>Connected apps</strong>${st('apps')} through the <a href="https://modelcontextprotocol.io/" rel="noopener">Model Context Protocol</a>: one file, <code>connectors/mcp.json</code>, in the format other agent tools use. Agents find a server and write the entry. Settings › Apps${st('apps-page')} adds a catalog of 17 services such as Notion, Linear, GitHub and Zapier.</li>
           <li><strong>Any REST API</strong>${st('rest')}: no connector needed. An agent calls it with the key as an ID in the header, or writes a small script.</li>
           <li><strong>Email</strong>${st('email')}: your own mailbox over IMAP and SMTP with an app password (Gmail, GMX, iCloud and others; not Outlook or Microsoft 365 yet). Not yet tried on a real mailbox.</li>
-          <li><strong>Telegram</strong>${st('telegram')}: mirror a chat through your own bot.</li>
         </ul>
 
         ${h2('memory')}

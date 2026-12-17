@@ -9,13 +9,12 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Member } from '../../shared/model/chat.ts';
-import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import type { SettingsService } from '../contracts.ts';
 
-/** A mentioned id that is a person: the owner, a person of the organisation, a bridged contact (never an external agent, C8). */
+/** A mentioned id that is a person: the owner, a person of the organisation, an old outside contact. */
 export function isPersonMention(id: string): boolean {
-  return isHumanActor(id) || (id.startsWith('ext:') && !isExternalAgent(id));
+  return isHumanActor(id) || (id.startsWith('ext:'));
 }
 
 /** Names that always mean the human, besides the profile name. */

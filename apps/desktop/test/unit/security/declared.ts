@@ -1,5 +1,5 @@
 // What the real code declares, for the gate's tests: the Autark tool definitions the registry gets – the built-ins, the
-// device tools (computer, browser, phone, devices.*), the restart sign-in, telegram.connect and the team patterns, built
+// device tools (computer, browser, phone, devices.*), the restart sign-in, and the team patterns, built
 // with stand-in services – and each RPC method's need from the real handler table. A test asks the real declaration.
 // Owns: realTools / realTool / declaredNeed / methodNeed. Never: runs a tool or a handler.
 
@@ -7,7 +7,6 @@ import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { signInTool } from '../../../src/runtime/computer/signin.ts';
-import { telegramTools } from '../../../src/runtime/bridges/tools.ts';
 import { patternTools } from '../../../src/runtime/patterns/tools.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { resolveNeed, type MethodNeed, type RpcNeed } from '../../../src/runtime/security/rpc-needs.ts';
@@ -16,7 +15,7 @@ import { resolveNeed, type MethodNeed, type RpcNeed } from '../../../src/runtime
 export function realTools(): ToolDef[] {
   const fake = new Proxy({}, { get: () => () => undefined }) as never;
   const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake });
-  return [...builtinTools(), ...devices, signInTool(fake), ...telegramTools(fake), ...patternTools(fake)];
+  return [...builtinTools(), ...devices, signInTool(fake), ...patternTools(fake)];
 }
 
 /** One tool definition by its name (throws for a name no tool has). */

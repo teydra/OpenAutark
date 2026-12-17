@@ -109,8 +109,6 @@ export const groups = [
         text: 'A skill is a folder with a SKILL.md, the format other agent tools use too. Each has a route: an agent’s own, its managers’, shared or built-in. The AI can read skills from folders of other tools when it chooses to, and writes new ones itself.' },
       { id: 'memory-files', icon: 'folder', title: 'Memory as open files', status: 'available',
         text: 'One Markdown file per memory, in folders for the company, a branch or a single agent. Open them, change them, version them. Any change is searchable at once.' },
-      { id: 'own-connections', icon: 'wand', title: 'The AI builds its own connections', status: 'available',
-        text: `There is no WhatsApp button. Your agent sets it up: a small script next to the app, using the running app’s own interface. Telegram works the same way with a bot it creates. Other channels, such as Signal or Matrix, are the same kind of script: skills ship for WhatsApp and Telegram, and ${RENAMED ? 'one' : 'the next release adds one'} that shows how for any other channel.` },
       { id: 'settings-file', icon: 'list', title: 'Settings in one file', status: 'available',
         text: 'settings.json holds every setting with a comment above it. Change a value and save; it applies within a second. So you can just tell your AI what to change.' },
       { id: 'settings-pages', icon: 'home', title: 'Settings pages on that file', status: 'next',
@@ -144,8 +142,6 @@ export const groups = [
         text: 'No connector needed. An agent calls the API directly with the key as an ID in the header, or writes a small script.' },
       { id: 'email', icon: 'mail', title: 'Email', status: 'available',
         text: 'Your own mailbox over IMAP and SMTP with an app password (Gmail, GMX, iCloud and others). A new mail can wake an agent. Outlook and Microsoft 365 are not supported yet.' },
-      { id: 'telegram', icon: 'send', title: 'Telegram', status: 'available',
-        text: 'Mirror a chat to Telegram through your own bot and answer your agents from anywhere.' },
     ],
   },
   {

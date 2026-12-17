@@ -6,7 +6,7 @@
 // The body names its author (`data-author`), so a path clicked in it opens on that agent's home PC first (B-081).
 // Owns: part → renderer mapping, skeletons and "Couldn't display" fallbacks.
 // Never: renders raw HTML (markdown.tsx sanitizes), makes agent blocks binding, runs ```app
-// fences written by anyone but an agent, or shows ask widgets from humans/external bridges.
+// fences written by anyone but an agent, or shows ask widgets from humans.
 
 import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -119,7 +119,7 @@ function UiPart(props: { part: Extract<Part, { kind: 'ui' }>; message: Message }
   if (!result.ok) return <SourceFallback label="Couldn't display" source={result.source} lang="ui" />;
   const block = result.block;
   const ask = specFor(block.type)?.kind === 'ask';
-  // Humans and external bridges cannot create to-dos for the human by writing a fence.
+  // Humans cannot create to-dos for the human by writing a fence.
   if (ask && message.authorKind !== 'agent' && message.authorKind !== 'system') return <CodeBlock code={JSON.stringify(block, null, 2)} lang="ui" />;
   if (isSuperseded(message.conversationId, block.id, message.seq, part.index)) {
     return <Superseded block={block} ask={ask} message={message} index={part.index} />;

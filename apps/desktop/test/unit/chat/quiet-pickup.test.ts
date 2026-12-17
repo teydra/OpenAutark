@@ -1,6 +1,6 @@
 // Tests for the quiet pickup (src/runtime/chat/quiet-pickup.ts, B-050 K4): which quiet lines an agent
 // picks up when it is done – a person's (the owner, a colleague, a bridged contact) above its cursor
-// and younger than 14 days; never an agent's, an external agent's, a live-call line, a seen one or one
+// and younger than 14 days; never an agent's, a live-call line, a seen one or one
 // of a chat it left – as one 'review' wake per chat under `quiet:<chat>` with the note, at most three
 // chats per call (newest first), never twice for the same lines (a failed review turn keeps its cursor);
 // in a group only by the agents a normal line would address (lead, reply mode 'all', the replied agent),
@@ -47,13 +47,10 @@ test("a person's quiet line: one review wake for that chat when the agent is don
   assert.equal(h.marks(), undefined);
 });
 
-test('only quiet lines of people the agent has not seen: never an agent, an external agent, a live-call line, an old line or a chat it left', () => {
+test('only quiet lines of people the agent has not seen: never an agent, a live-call line, an old line or a chat it left', () => {
   const h = setup();
   const group = h.chat(['ag_tom', 'ag_mara']);
   h.chats.send({ conversationId: group.id, authorId: 'ag_mara', body: 'Checked the cut', silent: true });
-  const bot = 'ext:api:0123456789:Research-Bot';
-  h.db.run(`INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES (?, ?, 'external', 'member', 0, 0)`, [group.id, bot]);
-  h.chats.send({ conversationId: group.id, authorId: bot, authorKind: 'external', body: 'Sources attached', silent: true });
   h.quiet(group.id, 'Heard in the call', { meta: { call: { id: 'call_1', participant: 'device:pc', name: 'PC' } } });
   h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, body: 'A normal line wakes by delivery' });
   assert.deepEqual(h.pickUp(), [], 'nothing to pick up');
@@ -78,7 +75,7 @@ test('only quiet lines of people the agent has not seen: never an agent, an exte
   h.clock.advance(1000);
   const bridged = h.chat();
   h.chats.send({ conversationId: bridged.id, authorId: 'ext:tg:42:Ana (Telegram)', authorKind: 'external', body: 'No rush', silent: true });
-  assert.deepEqual(h.pickUp(), [bridged.id, withLisa.id], 'a colleague and a bridged contact are people');
+  assert.deepEqual(h.pickUp(), [bridged.id, withLisa.id], 'a colleague and an outside contact are people');
 });
 
 test('in a group only the agents a normal line would address pick it up: never for a line that mentions anyone, a reply only by its agent', () => {
@@ -144,12 +141,11 @@ test('round 3: quietPickupLine – only a person\'s final quiet text or answer t
   const line = { silent: true, state: 'final', kind: 'text', authorKind: 'human', authorId: HUMAN_ID, mentions: [] as string[], meta: {} } as const;
   assert.equal(quietPickupLine(line), true);
   assert.equal(quietPickupLine({ ...line, kind: 'answer' }), true, 'an answer receipt');
-  assert.equal(quietPickupLine({ ...line, authorKind: 'external', authorId: 'ext:tg:42:Ana (Telegram)' }), true, 'a bridged contact');
+  assert.equal(quietPickupLine({ ...line, authorKind: 'external', authorId: 'ext:tg:42:Ana (Telegram)' }), true, 'an outside contact');
   assert.equal(quietPickupLine({ ...line, mentions: [HUMAN_ID] }), true, 'mentioning only oneself');
   assert.equal(quietPickupLine({ ...line, silent: false }), false, 'a normal line wakes by delivery');
   assert.equal(quietPickupLine({ ...line, mentions: ['ag_tom'] }), false, 'a mentioned agent was woken at once');
   assert.equal(quietPickupLine({ ...line, authorKind: 'agent', authorId: 'ag_mara' }), false);
-  assert.equal(quietPickupLine({ ...line, authorKind: 'external', authorId: 'ext:api:0123456789:Research-Bot' }), false, 'an external agent');
   assert.equal(quietPickupLine({ ...line, meta: { call: { id: 'call_1', participant: 'device:pc', name: 'PC' } } }), false, 'a live-call line');
   assert.equal(quietPickupLine({ ...line, state: 'streaming' }), false);
   assert.equal(quietPickupLine({ ...line, kind: 'status' }), false);

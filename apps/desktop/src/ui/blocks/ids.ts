@@ -1,7 +1,7 @@
 // "Same id ⇒ update in place" across messages (web-genui §7.5): a later ```ui block with the
 // same `id` in the same chat replaces the earlier one, which then shows "Updated below".
-// Only an agent's or the system's message may update a block in place: a person's, a bridged
-// contact's or an external agent's (C8) block never collapses an agent's ask or approval block.
+// Only an agent's or the system's message may update a block in place: a person's or an outside
+// contact's block never collapses an agent's ask or approval block.
 // Owns: a per-chat registry of the newest (seq, index) per block id, fed by rendered messages.
 // Never: deletes history – earlier versions stay in their messages, just collapsed.
 

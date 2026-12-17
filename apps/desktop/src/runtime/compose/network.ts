@@ -1,7 +1,7 @@
 // Composition root, part 2: everything that serves clients – the devices (phone/browser access + web push,
 // connecting PCs, the meeting server, the peer listener, the device tools: devices/connect.ts), the people of the
 // organisation, the RPC surface (RpcExtras), the HTTP server, onboarding, the live screen preview and the
-// browser live view, the media library, agent export/backup and chat bridges (telegram.connect).
+// browser live view, the media library, agent export/backup.
 // Owns: wiring and the small system/restart adapter (B-080: it keeps an update's version for the next start). Never: business logic.
 
 import os from 'node:os';
@@ -36,7 +36,6 @@ import { registerBrowserView } from '../devices/browser-view.ts'; // 21.11.2026
 import { registerPane } from '../pane/mesh.ts'; // 21.11.2026
 import '../contracts/pointers.ts'; // RuntimeServices.pointers
 import { Portability } from '../portability/service.ts';
-import { Bridges } from '../bridges/service.ts';
 import { dropInstall, noteUpdate, readStartNotice } from '../system/install-record.ts';
 import { posixShellInfo } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake this PC for scheduled work" says when Windows blocks it
@@ -63,8 +62,6 @@ export interface Network {
   browser: BrowserService;
   /** Agent export/duplicate, backup/restore (R4). */
   portability: Portability;
-  /** Chat bridges (R4): started by main.ts after the HTTP server listens, stopped on shutdown. */
-  bridges: Bridges;
   /** Dedicated listener linked PCs reach this PC on (started by main.ts, closed on shutdown). */
   peer: PeerServer;
   /** The device connections (meeting server, connect requests, LAN answers): stopped before the peer listener. */
@@ -115,8 +112,7 @@ export function createNetwork(options: NetworkOptions): Network {
   createTeamStart(s, services); // F-51: team patterns
   startFeedbackReceiver(services); // the developer company only: new reports become tasks
   const portability = new Portability({ services });
-  const bridges = new Bridges({ services });
-  for (const tool of [...core.media.tools(), ...bridges.tools()]) s.tools.register(tool); // media.* and telegram.connect
+  for (const tool of core.media.tools()) s.tools.register(tool); // media.*
 
   const network = {} as Network;
   const restartPause = new RestartPause({
@@ -127,7 +123,6 @@ export function createNetwork(options: NetworkOptions): Network {
   const extras: RpcExtras = {
     media: core.media,
     portability,
-    bridges,
     pwa: devices.pwa,
     mesh: core.mesh,
     onboarding,
@@ -193,7 +188,7 @@ export function createNetwork(options: NetworkOptions): Network {
   http.listen = async () => { const result = await listen(); port = result.port; core.mesh.updateSelf({ addresses: devices.peer.state().addresses }); return result; };
 
   return Object.assign(network, {
-    rpc, http, pwa: devices.pwa, computer, browser, portability, bridges, extras,
+    rpc, http, pwa: devices.pwa, computer, browser, portability, extras,
     peer: devices.peer,
     devices: { stop: devices.stop },
     restartPause,

@@ -26,7 +26,6 @@ test('match narrows the list by name or description; the statement is the table\
   const properties = send?.params.properties as Record<string, unknown>;
   assert.ok(properties.conversationId && properties.body, 'the keys the method takes');
   assert.equal(send?.params.additionalProperties, false, 'and no other');
-  assert.equal(send?.connector, true, 'a connector token reaches it');
   assert.equal(methodList(table, 'files.openPath').methods[0].secure, true, 'a phone over a secure transport only');
   assert.equal(methodList(table, 'files.readPath').methods[0].agent, 'depends', 'an agent needs the read switch for that path');
   assert.equal(methodList(table, 'rpc.methods').methods[0].secure, undefined, 'every caller');

@@ -27,7 +27,6 @@ const ALL_OK: StatusFacts = {
   meeting: { status: 'connected' },
   phones: [{ name: 'Pixel', via: 'app', use: 'on' }],
   apps: [{ name: 'Notion', status: 'ok' }],
-  bridges: { connected: 1 },
   voice: 'ready',
   settings: { held: [] },
   problems: [],

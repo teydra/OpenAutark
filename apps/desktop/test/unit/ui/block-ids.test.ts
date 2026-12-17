@@ -1,5 +1,5 @@
 // "Same id ⇒ update in place" (ui/blocks/ids.ts): a later agent or system block with the same id
-// collapses the earlier one; a person's, a bridged contact's or an external agent's message
+// collapses the earlier one; a person's, or an outside contact's message
 // never collapses an agent's ask or approval block (C8).
 // Owns: these assertions only. Never: rendering.
 

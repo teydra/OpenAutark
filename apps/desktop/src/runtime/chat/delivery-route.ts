@@ -1,7 +1,7 @@
 // Routing of a committed text message for chat/delivery.ts (the rules are in its header): which agents it wakes, steers or
 // reaches in their running turn, the loop guards and the hand-over of a paused chat to its lead. The same for every author
-// (person, colleague, agent, external agent); the author is never woken by its own line:
-//  0. CEO 14.12.2026: an AGENT's line (ours or an external one) wakes only the agents it names with @ – in a room of two the
+// (person, colleague, agent); the author is never woken by its own line:
+//  0. CEO 14.12.2026: an AGENT's line wakes only the agents it names with @ – in a room of two the
 //     other member –, into their running turn too (a push: urgently); everyone else reads it at their next own turn.
 //     Rules 1–5 below are for people's lines.
 //  1. an @mention wakes exactly the mentioned agents;
@@ -27,8 +27,6 @@
 
 import type { WakeInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
-import { isExternalAgent } from '../bridges/external-agents.ts';
-import { externalAgentName } from '../../shared/model/external-agents.ts';
 import { waitIn } from '../tasks/transitions.ts';
 import { isTaskRoom, taskInRoom, taskRoomState } from '../tasks/thread.ts';
 import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which person's lines reached whom
@@ -45,7 +43,7 @@ export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | '
 /** Coalesce key of the normal message wake of a chat. */
 export const chatWakeKey = (conversationId: string) => `chat:${conversationId}`;
 
-export interface RouteOptions extends LoopGuardOptions { maxExternalPerMinute?: number }
+export type RouteOptions = LoopGuardOptions;
 
 /** How a routed message reaches agents: urgently (important) or not. */
 interface Urgency { urgent?: boolean }
@@ -53,13 +51,10 @@ interface Urgency { urgent?: boolean }
 export class DeliveryRouter {
   private readonly s: DeliveryDeps;
   private readonly guard: LoopGuard;
-  /** Rate cap for external (bridged) authors; ping-pong and discussion detection are effectively off (people chat back and forth). */
-  private readonly externalGuard: LoopGuard;
 
   constructor(deps: DeliveryDeps, options: RouteOptions = {}) {
     this.s = deps;
     this.guard = new LoopGuard(options);
-    this.externalGuard = new LoopGuard({ maxPerMinute: options.maxExternalPerMinute ?? 10, pingPongTurns: 1000, discussionTurns: Infinity });
   }
 
   /** Real task progress breaks agent ping-pong. */
@@ -79,14 +74,14 @@ export class DeliveryRouter {
     return false;
   }
 
-  route(message: Message, members: Member[], important: boolean, external: string[], evidence?: WakeInitiatorEvidence): void {
+  route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
-    const agentLike = message.authorKind === 'agent' || isExternalAgent(message.authorId); // C8
+    const agentLike = message.authorKind === 'agent';
     const mentioned = message.mentions.filter(id => agents.includes(id));
-    // B-080: our agent's @mention of a colleague is addressed; an external agent's (C8) still counts as back-and-forth.
+    // B-080: our agent's @mention of a colleague is addressed.
     const toColleague = message.authorKind === 'agent' && mentioned.length > 0;
-    if (agentLike && (agents.length || members.some(m => isExternalAgent(m.memberId) && m.memberId !== message.authorId)) && !this.agentLine(message, toColleague)) return;
+    if (agentLike && agents.length && !this.agentLine(message, toColleague)) return;
     if (!agents.length) return;
     // Whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides – after the
     // loop guard (08.12.2026): a wait no longer ends on a line, so two agents waiting on each other would talk unbounded.
@@ -101,13 +96,8 @@ export class DeliveryRouter {
       if (named.length) this.wakeAll(message, named, important ? { urgent: true } : { fold: true });
       return;
     }
-    if (message.authorKind === 'external') {
-      const verdict = this.externalGuard.agentMessage(message.conversationId, message.authorId, message.createdAt);
-      if (verdict !== 'ok') { this.pauseLine(message, verdict); return; }
-    }
-    if (message.authorKind === 'human') { this.guard.reset(message.conversationId); this.externalGuard.reset(message.conversationId); }
-    if (!mentioned.length && external.length) return; // C8: only external agents are addressed – they hear external.mention
-    // K3: addressed only to people (the owner, a colleague, a bridged contact) – no agent is woken or steered.
+    if (message.authorKind === 'human') this.guard.reset(message.conversationId);
+    // K3: addressed only to people (the owner, a colleague) – no agent is woken or steered.
     if (!mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id))) return;
     if (message.authorKind === 'human' && !message.silent && agents.length > 1) this.hearAll(message, agents, mentioned); // B-080
 
@@ -118,7 +108,7 @@ export class DeliveryRouter {
     this.wakeUnaddressed(message, members, agents, isTaskRoom(this.s, message.conversationId), evidence);
   }
 
-  /** Rules 3 and 4: a person's (or bridged contact's) normal line that @mentions nobody. */
+  /** Rules 3 and 4: a person's normal line that @mentions nobody. */
   private wakeUnaddressed(message: Message, members: Member[], agents: string[], thread: boolean, evidence?: WakeInitiatorEvidence): void {
     const conversationId = message.conversationId;
     if (thread) { this.wakeAll(message, [this.taskOwner(conversationId, agents) ?? this.fallback(conversationId, agents)]); return; } // a person's line in a task's thread: its owner answers
@@ -296,7 +286,7 @@ export class DeliveryRouter {
     const loop = this.guard.pair(message.conversationId);
     if (lead && !loop.includes(lead)) {
       // B-080: the lead's wake note is read by its AI – in its own voice.
-      const names = nameList(loop.map((id) => (isExternalAgent(id) ? externalAgentName(id) : this.s.org?.get(id)?.name ?? id)));
+      const names = nameList(loop.map((id) => this.s.org?.get(id)?.name ?? id));
       const note = `${names} answered each other here again and again with no work between the lines – I see what they are missing and settle it in this chat.`;
       this.s.wakes.wake({ agentId: lead, reason: 'review', conversationId: message.conversationId, note, coalesceKey: `guard:${message.conversationId}` });
     }

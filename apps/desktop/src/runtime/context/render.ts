@@ -11,9 +11,8 @@
 // library's description and tags and the transcript, marked as data (addition MM1); B-058 G10: images as "[Image: name]"
 // with the library's description and tags, and – rendered without their image input (earlier lines, chat.read,
 // the ledger) – " – not attached here; media.view shows it"; a line said in a
-// live call carries its call note (speech-notes.ts); a message the person wrote from a linked Telegram account
-// says so (C9; it counts as the person's own line), and one typed into the phone's use bubble does too (via-note.ts); an
-// external agent (C8, 'ext:api:' member) is "<label> (external agent)", a contact "<label> (external contact)";
+// live call carries its call note (speech-notes.ts); one typed into the phone's use bubble says so (via-note.ts); an
+// old 'ext:' member is "<label> (external contact)";
 // a line imported from a chat folder (B-050 K8, meta.imported) is "<name> (imported)", never "(me)".
 // C6: a reply says whom it answers – `(reply to Ava (me): "first line")` –; the person's edit/delete notices (chat/message-edits.ts)
 // read "· CEO edited #12; it now reads: "…"" (current text; none when it is among the lines or a later
@@ -42,7 +41,7 @@ import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { quote, speechNotes } from './speech-notes.ts';
 import { viaNote } from './via-note.ts';
-import { externalMemberLabel } from '../../shared/model/external-agents.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
@@ -121,7 +120,6 @@ function authorLabel(ctx: RenderContext, message: Pick<Message, 'authorId' | 'au
   if (message.authorId === HUMAN_ID || message.authorKind === 'human') return ctx.humanName;
   if (message.authorId === SYSTEM_ID || message.authorKind === 'system') return 'System';
   // Always marked: a contact called like the CEO must not read as the CEO.
-  // C8; wf sender 01.12.2026: an automatic sender reads "(automatic sender, not a person)".
   if (message.authorKind === 'external') return externalMemberLabel(message.authorId) ?? 'External contact';
   let name: string | undefined;
   try { name = ctx.services.org.get(message.authorId)?.name; } catch { /* org not wired */ }

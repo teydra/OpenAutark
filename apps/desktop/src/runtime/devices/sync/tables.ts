@@ -8,7 +8,7 @@
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
 // Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
-// sessions, kv, vectors, drafts, splits, spend, bridges, the model catalog (each PC lists what its accounts run) – the
+// sessions, kv, vectors, drafts, splits, spend, the model catalog (each PC lists what its accounts run) – the
 // users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
 // no tokens since identity-sync P8. The owner's read cursor travels with the chat's members as the last read message's id
 // (B-078; a person's stays per PC). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).

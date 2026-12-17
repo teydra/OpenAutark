@@ -46,7 +46,7 @@ is better than a silent assumption or a question.
 | YouTube video published | comments after 2 h, then daily for 7 days, then weekly ×4 |
 | Social post | replies after 1 h and 24 h |
 | Website deployed | uptime check daily ×14; analytics look after 7 days |
-| Backup, sync or any job that runs by itself (set up or repaired) | its failure path posts one line into our chat itself (connector token, skill chat-bridge); where it cannot reach us, a daily look at its last good run and free disk |
+| Backup, sync or any job that runs by itself (set up or repaired) | its failure path posts one line into our chat itself (`wf send`); where it cannot reach us, a daily look at its last good run and free disk |
 | Invoice sent | check payment at due date; polite reminder 7 days after |
 | Application / request sent | the answer wakes me where it arrives; a look at the stated response time if none came |
 | Subscription started | reminder 3 days before renewal with keep/cancel choice |

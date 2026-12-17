@@ -106,7 +106,6 @@ test('the page\'s bearer token, a browser or iPhone device, another key, an old 
   } finally { t.done(); }
   assert.equal(scopeDenial(entry.rule, phone), undefined);
   assert.notEqual(scopeDenial(entry.rule, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo', secure: true }), undefined, 'an employee never');
-  assert.notEqual(scopeDenial(entry.rule, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), undefined);
 });
 
 test('dictation here goes to another choice, or no plan login: the phone keeps the PC\'s way (unavailable)', async () => {

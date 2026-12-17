@@ -28,7 +28,6 @@
 // Owns: that selection, the picked-up marks and which arriving line counts. Never: wakes for other agent lines,
 // notifies, reads or renders message text (the turn's context delta does), or runs a turn.
 
-import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices, Wake } from '../contracts.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
@@ -69,7 +68,7 @@ export type QuietPickupDeps = Pick<RuntimeServices, 'db' | 'wakes' | 'clock' | '
 /** Whether an arriving message is a person's quiet line a pickup may take (the query's filter): final text or answer, no call line, no @mention. */
 export function quietPickupLine(message: Pick<Message, 'silent' | 'state' | 'kind' | 'authorKind' | 'authorId' | 'mentions' | 'meta'>): boolean {
   return message.silent && message.state === 'final' && (message.kind === 'text' || message.kind === 'answer')
-    && (message.authorKind === 'human' || (message.authorKind === 'external' && !isExternalAgent(message.authorId)))
+    && (message.authorKind === 'human' || message.authorKind === 'external')
     && message.meta.call == null && !message.mentions.some((id) => id !== message.authorId);
 }
 
@@ -86,7 +85,6 @@ export function pickUpQuiet(s: QuietPickupDeps, agentId: string, delayMs = 0): s
   const rooms = new Map<string, Room>();
   const newest = new Map<string, number>(); // chat → newest seq of a line meant for the agent (insertion: newest chat first)
   for (const row of rows) {
-    if (isExternalAgent(row.author)) continue;
     let room = rooms.get(row.id);
     if (!room) rooms.set(row.id, room = roomOf(s.chats, row.id));
     if (!meantFor(row, room, agentId)) continue;

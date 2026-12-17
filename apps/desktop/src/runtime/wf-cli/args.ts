@@ -5,7 +5,7 @@
 
 import { CliError } from './errors.ts';
 
-const VALUE_OPTIONS = new Set(['data', 'limit', 'status', 'timeout', 'count', 'dir', 'file', 'sender', 'name', 'out', 'chat', 'call', 'source', 'url', 'token', 'tail']); // B-055: the last three for wf feedback setup; 17.11.2026: --file for wf send; 01.12.2026: --sender (wf send), --name and --out (wf sender); 07.12.2026: --chat, --call, --source, --url, --token, --tail (wf call pipe)
+const VALUE_OPTIONS = new Set(['data', 'limit', 'status', 'timeout', 'count', 'dir', 'file', 'chat', 'call', 'source', 'url', 'token', 'tail']); // B-055: the last three for wf feedback setup; 17.11.2026: --file for wf send; 07.12.2026: --chat, --call, --source, --url, --token, --tail (wf call pipe)
 const FLAG_OPTIONS = new Set(['json', 'all', 'important', 'silent', 'wait', 'help', 'version', 'open', 'as-me']); // B-055: --rotate for wf feedback setup; 16.11.2026: --open for wf feedback list; 01.12.2026: --as-me (wf send, wf call)
 /** 17.11.2026 (BEFUND-RUNTIME-JAN §4): options that may repeat (`--file a --file b`); their values stay in order. */
 const REPEATED = new Set(['file']);

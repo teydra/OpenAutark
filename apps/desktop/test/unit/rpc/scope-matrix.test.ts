@@ -1,6 +1,6 @@
 // One statement per method (Einfach-Runde 2, point 20 – owner 30.11.2026: "the rules simply apply to everyone"): every
 // paired phone or browser calls every method the owner calls; a `secure` method only over a secure transport (plain LAN
-// http hears that the HTTPS address is needed); people and external agents reach only their variants; session.info
+// http hears that the HTTPS address is needed); people reach only their variants; session.info
 // reports exactly what the server enforces, the methods that would need a secure transport included.
 // Owns: these assertions only.
 
@@ -20,16 +20,15 @@ const SECURE = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.expor
   'accounts.login', 'devices.list', 'devices.revoke', 'devices.commOnly', 'remote.connect', 'remote.qr', 'files.readPath', 'files.writePath',
   'files.listPath', 'browser.pull', 'browser.input', 'side.open', 'apps.add', 'calendar.addIcs', 'system.backup', 'system.restore',
   // what was the owner's alone until Einfach-Runde 2: the owner's phone too, over a secure transport
-  'files.open', 'files.print', 'chats.delete', 'people.save', 'bridges.list', 'computer.preview', 'system.install'];
+  'files.open', 'files.print', 'chats.delete', 'people.save', 'computer.preview', 'system.install'];
 /** The team's own work: every phone, over plain LAN http too. */
 const PLAIN = ['chats.list', 'messages.send', 'messages.edit', 'tasks.list', 'tasks.addLine', 'todos.list', 'agents.create', 'agents.update',
   'runs.items', 'runs.cancel', 'settings.update', 'models.setPolicy', 'skills.save', 'session.info', 'rpc.methods'];
 
 const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_tier', secure });
 const PERSON: ClientScope = { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true };
-const EXTERNAL: ClientScope = { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' };
 /** Typed outside the loops (TS7022). */
-const OTHERS: readonly ClientScope[] = [PERSON, EXTERNAL, { kind: 'peer', deviceId: 'linked' }, { kind: 'agent', agentId: 'a', runId: 'r' }];
+const OTHERS: readonly ClientScope[] = [PERSON, { kind: 'peer', deviceId: 'linked' }, { kind: 'agent', agentId: 'a', runId: 'r' }];
 
 test('every phone calls every method the owner calls; the secure ones only over a secure transport', () => {
   const table = createHandlerTable();
@@ -48,14 +47,12 @@ test('every phone calls every method the owner calls; the secure ones only over 
   assert.equal(scopeDenial({}, { kind: 'agent', agentId: 'a', runId: 'r' }), 'scope');
 });
 
-test('people and external agents reach only their variants', () => {
+test('people reach only their variants', () => {
   const table = createHandlerTable();
   for (const method of [...SECURE, ...PLAIN]) {
     const rule = table.get(method)!.rule;
     assert.equal(allowedScope(rule, PERSON), rule.person === 'member', `${method}: a person`);
-    assert.equal(allowedScope(rule, EXTERNAL), rule.external === true, `${method}: an external agent`);
   }
-  assert.equal(table.get('messages.send')!.rule.external, true);
   assert.equal(table.get('chats.list')!.rule.person, 'member');
 });
 
@@ -94,9 +91,9 @@ test('apps methods and apps.changed: a phone over a secure transport, never plai
       assert.equal(scopeDenial(rule, scope), 'scope', `${method}: ${scope.kind}`);
     }
   }
-  assert.equal(mayReceive(device(true), 'system', 'apps.changed', { id: 'app-a' }), true);
-  assert.equal(mayReceive(device(false), 'system', 'apps.changed', { id: 'app-a' }), false);
-  assert.equal(mayReceive(PERSON, 'system', 'apps.changed', { id: 'app-a' }), false);
+  assert.equal(mayReceive(device(true), 'system', 'apps.changed'), true);
+  assert.equal(mayReceive(device(false), 'system', 'apps.changed'), false);
+  assert.equal(mayReceive(PERSON, 'system', 'apps.changed'), false);
 
   const f = rpcFixture({ table });
   t.after(f.cleanup);

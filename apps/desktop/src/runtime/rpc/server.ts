@@ -47,7 +47,7 @@ import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
 import { openWorkOf } from './handlers/org.ts';
 import { OpenWorkLook, stillOpen } from './open-work.ts';
-import { mayReceive, visibleData } from './scopes.ts';
+import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
 import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
 import type { Person } from '../../shared/model/people.ts';
@@ -339,7 +339,7 @@ export class RpcServer {
       if (visible) this.send(client, { event, data: visible });
       return;
     }
-    if (!mayReceive(client.scope, topic, event, data)) return;
+    if (!mayReceive(client.scope, topic, event)) return;
     if (event === 'calls.live') {
       const { calls } = data as { calls: LiveCall[] };
       this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls) } });
@@ -348,8 +348,7 @@ export class RpcServer {
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
-    const visible = visibleData(client.scope, event, data); // per-scope payload (an external agent's messages)
-    this.send(client, visible === data ? (shared.frame ??= { event, data }) : { event, data: visible });
+    this.send(client, shared.frame ??= { event, data });
   }
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */

@@ -55,7 +55,7 @@ Everything else is a file in the Autark data folder (its `README.md` maps every 
   one from the public library I find with `library.find`, read with `library.open` and keep as my own with `skills.save` `from:`.
 When the person asks for a change of the app, I make it in these files and say in one line what changed. What the files do not
 cover is one RPC call away (`wf call rpc.methods`; with params `wf call <method> '<json>'`, in Windows PowerShell on stdin:
-`'<json>' | wf call <method> -`), and a new channel such as Signal is a small script: skills `app-data-model`, `chat-bridge`.
+`'<json>' | wf call <method> -`); the skill `app-data-model` lists what it reaches.
 
 ## Models and accounts
 - Engines: Claude Code (Claude plan), Codex (ChatGPT plan), Antigravity (Google plan), Grok Build (SuperGrok), Kimi Code, Gemini CLI
