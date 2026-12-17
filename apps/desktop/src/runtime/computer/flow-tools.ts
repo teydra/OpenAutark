@@ -45,7 +45,7 @@ function screenProbe(computer: ComputerService, refLabels: RefLabels, apps: Wind
         const list = await computer.windows(signal);
         if (onThisPc(ctx)) apps.learn(list);
         const title = wanted.title.toLowerCase();
-        window = list.find((item) => item.title.toLowerCase().includes(title));
+        window = list.find((item) => item.title.toLowerCase().includes(title) && (wanted.window === undefined || item.hwnd === wanted.window));
         if (!window) return undefined;
         if (!wanted.text) return `window ${window.hwnd} "${window.title}" · ${window.process || 'unknown'}`;
       }
@@ -102,7 +102,8 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       ctx.status('waiting on the screen');
       const probe = args.text || args.title ? screenProbe(computer, refLabels, apps, ctx, args) : undefined;
       const waited = await waitUntil(probe, { timeoutMs: Math.min(WAIT_MAX_MS, Math.max(100, args.ms ?? WAIT_DEFAULT_MS)), signal: ctx.signal });
-      return text(waitLine(waited, { condition: Boolean(probe) }));
+      const line = waitLine(waited, { condition: Boolean(probe) });
+      return probe && !waited.met ? failure(line) : text(line); // a missed condition fails, so a batch stops there
     },
     // `waitFor` text, gone and window after a step on this PC's screen.
     watches: {
