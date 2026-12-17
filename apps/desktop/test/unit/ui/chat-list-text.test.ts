@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { excerpt } from '../../../src/shared/text/chat-names.ts';
 import { plainPreview } from '../../../src/ui/lib/format.ts';
 import { markRanges } from '../../../src/ui/lib/mark-ranges.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
@@ -39,6 +40,17 @@ function chat(over: Partial<Omit<ConversationSummary, 'last'>> & { newest?: { te
   return { id: 'c1', title: 'Launch', members, ...rest } as unknown as ConversationSummary;
 }
 
+test('plainPreview: inline code stays literal, a fence is skipped whole (backticks or tildes, closed by its own marker)', () => {
+  assert.equal(plainPreview('Run `cat log | sort`'), 'Run cat log | sort');
+  assert.equal(plainPreview('Use `a * b * c` and `_x_` or `[a](b)`'), 'Use a * b * c and _x_ or [a](b)');
+  assert.equal(plainPreview('| a | b |\n| c | d |'), 'a b c d', 'a pipe outside code is still a table separator');
+  assert.equal(plainPreview('~~~txt\nObsolete\n~~~\nFinal answer'), 'Final answer');
+  assert.equal(plainPreview('````md\n```\ninner\n```\n````\nFinal'), 'Final', 'a longer fence closes only at its own length');
+  assert.equal(plainPreview('~~~\nCrossed ```\nstill inside\n~~~\nthen'), 'then', 'the closing marker matches the opener');
+  assert.equal(plainPreview('Final answer\n~~~txt\nunfinished'), 'Final answer', 'an unfinished fence runs to the end');
+  assert.equal(plainPreview('a ~~old~~ b'), 'a old b', 'ordinary strike-through is still stripped');
+});
+
 test('rowPreview: the sender in groups, never a bare "Name:" for a message without text yet', () => {
   assert.equal(rowPreview(chat({ newest: { text: 'Draft is **ready**', authorId: 'ag_mira' } }), nameOf), 'Mira: Draft is ready');
   assert.equal(rowPreview(chat({ newest: { text: 'ok', authorId: 'human' } }), nameOf), 'You: ok');
@@ -63,6 +75,17 @@ test('markRanges: every query word (2+ characters, any case), merged and in orde
   assert.deepEqual(markRanges('', 'launch'), []);
 });
 
+test('markRanges: marks the real word when lowercasing changes length, and a combining mark continues its word', () => {
+  const marked = (text: string, query: string) => markRanges(text, query).map(([a, b]) => text.slice(a, b));
+  assert.deepEqual(marked('\u0130zmir Launch!', 'launch'), ['Launch'], 'a dotted capital I before the hit');
+  assert.deepEqual(marked('\u0130\u0130 Launch and \u0130 launch', 'launch'), ['Launch', 'launch'], 'repeated expansions');
+  assert.deepEqual(marked('\u0130zmir Launch!', 'zmir'), ['zmir'], 'an inside-only hit after the expansion is marked at its own letters');
+  assert.deepEqual(marked('\u0130zmir', 'i\u0307z'), ['\u0130z'], 'the expanded character itself is marked whole');
+  assert.deepEqual(marked('Cafe\u0301plan Plan', 'plan'), ['Plan'], 'combining accent: no word start inside');
+  assert.deepEqual(marked('Caf\u00e9plan Plan', 'plan'), ['Plan'], 'precomposed accent: same');
+  assert.deepEqual(marked('Cafe\u0301plan', 'plan'), ['plan'], 'no word-start hit: the inside hit stays');
+});
+
 test('hitSnippet: a long message shows its first match near the start of the hit, never only its opening', () => {
   const body = 'Done the task. [20:07] Sam Keller: [task task_1m5zc5amjjs0kb0df] Approve the date \\· Ava: we can launch on Monday';
   const text = hitSnippet(body, 'launch', 'fallback');
@@ -72,4 +95,21 @@ test('hitSnippet: a long message shows its first match near the start of the hit
   assert.equal(hitSnippet('launch it', 'launch', 'fallback'), 'launch it', 'an early match: the text from its start');
   assert.equal(hitSnippet('Ünïcode', 'unicode', '…Ünïcode…'), '…Ünïcode…', 'no visible match: the runtime snippet');
   assert.ok(hitSnippet(`${'word '.repeat(80)}launch`, 'launch', '').length <= 160);
+});
+
+test('hitSnippet: a code-only hit shows its code, and clipping never ends in half an emoji', () => {
+  const hit = (body: string, query: string): string => hitSnippet(body, query, excerpt(body, 200, query));
+  assert.equal(hit('```txt\nFalcon\n```', 'falcon'), 'Falcon', 'code only: the code, without its fence lines');
+  assert.equal(hit('~~~\nfalcon heavy\n~~~', 'falcon'), 'falcon heavy');
+  assert.equal(hit('Falcon is next\n```\nx\n```', 'falcon'), 'Falcon is next', 'prose with a match: unchanged');
+  const code = hit(`\`\`\`\n${'x '.repeat(200)}Falcon\n\`\`\``, 'falcon');
+  assert.ok(code.includes('Falcon') && code.length <= 160, 'a long code hit stays bounded and starts near the word');
+  const split = hitSnippet(`Launch ${'x'.repeat(151)}\u{1f4ca} today`, 'launch', '');
+  assert.ok(split.isWellFormed() && split.length <= 160 && split.endsWith('…') && !split.includes('\u{1f4ca}'), 'a pair at the cut is dropped whole');
+  const fits = hitSnippet(`Launch ${'x'.repeat(150)}\u{1f4ca}`, 'launch', '');
+  assert.equal(fits.length, 159, 'an emoji that fits exactly stays');
+  assert.ok(fits.endsWith('\u{1f4ca}') && fits.isWellFormed());
+  const late = hitSnippet(`${'word '.repeat(40)}launch ${'y'.repeat(140)}\u{1f4ca}${'z'.repeat(20)}`, 'launch', '');
+  assert.ok(late.startsWith('…') && late.isWellFormed() && late.length <= 160, 'the shorter window after a leading ellipsis');
+  assert.ok(hitSnippet('nothing', 'zzz', `${'a'.repeat(158)}\u{1f4ca}b`).isWellFormed(), 'the runtime snippet is clipped the same way');
 });
