@@ -304,11 +304,9 @@ test('an edit not handed over yet comes before an update', (t) => {
   assert.equal(h.json().preferences.theme, 'dark');
 });
 
-test('a system voice name an older version stored is left out on load; the rest of the voice section applies', () => {
-  const read = settingsFrom({ voice: { ttsVoice: 'Anna', vocabulary: ['Teydra'] } }, defaults, defaults);
-  assert.equal(read.settings.voice.ttsVoice, undefined);
+test('a voice key an older version stored (the old reading voice) is left out on load; the rest of the voice section applies', () => {
+  const read = settingsFrom({ voice: { ttsVoice: 'Anna', localTts: 'supertonic-3-int8', vocabulary: ['Teydra'] } }, defaults, defaults);
+  assert.deepEqual(Object.keys(read.settings.voice).filter((key) => key === 'ttsVoice' || key === 'localTts'), []);
   assert.deepEqual(read.settings.voice.vocabulary, ['Teydra'], 'the section is not held back');
   assert.deepEqual(read.problems, [], 'no notice');
-  assert.deepEqual(read.dropped, ['voice.ttsVoice'], 'the file is written again without it');
-  assert.equal(settingsFrom({ voice: { ttsVoice: '3' } }, defaults, defaults).settings.voice.ttsVoice, '3', 'a speaker number stays');
 });

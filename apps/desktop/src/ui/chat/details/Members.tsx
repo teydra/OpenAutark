@@ -2,8 +2,6 @@
 // lead marker; right-click (long press) on a row makes the member lead or removes it (the composer's
 // model chip picks a member's model). "Add" opens a searchable agent picker. Changing members needs
 // chats.members (session.can); without it the list is read-only (open the agent only).
-// C8: external agents ('ext:api:' members, connected by an agent) are listed by their label as "External agent";
-// removing one ends its access at once.
 // F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
 // B-078 D7: a 1:1 stays two – it has no "Add".
 // Owns: member rows and the picker. Never: deletes agents (only membership) or hides historical authors (their
@@ -12,7 +10,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../../lib/context-menu.tsx';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
-import { externalAgentName, isExternalAgent } from '../../../shared/model/external-agents.ts';
 import { agentMembers } from '../../lib/avatar.tsx';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
@@ -57,29 +54,6 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
           {lead && <span class="details-lead" title="Answers messages without @mention">Lead</span>}
         </button>
         <span class="details-member-role">{agent?.role || agent?.team || ''}</span>
-      </div>
-    </li>
-  );
-}
-
-/** C8: an external agent – its label, "External agent", and Remove (which ends its access). */
-function ExternalRow(props: { chat: ConversationSummary; member: Member; canEdit: boolean }) {
-  const name = externalAgentName(props.member.memberId);
-  const items: MenuItem[] = !props.canEdit ? [] : [{
-    label: 'Remove from chat', danger: true, description: 'Its token stops working',
-    onSelect: async () => {
-      if (await confirm({ title: `Remove ${name}?`, body: 'Its token stops working at once. Earlier messages stay in the chat.', confirmLabel: 'Remove', danger: true })) {
-        void changeMembers(props.chat.id, { remove: [props.member.memberId] }, 'Could not remove the external agent');
-      }
-    },
-  }];
-  const menu = useContextMenu(() => [{ items }]);
-  return (
-    <li class="details-member" {...menu}>
-      <span class="details-add-icon" aria-hidden="true"><Icon name="plugs" size={16} /></span>
-      <div class="details-member-text">
-        <span class="details-member-name">{name}</span>
-        <span class="details-member-role">External agent</span>
       </div>
     </li>
   );
@@ -133,12 +107,11 @@ function AddMember(props: { chat: ConversationSummary }) {
 
 export function visibleMemberRows(chat: ConversationSummary) {
   const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt && knownAgentMap.value.has(member.memberId)); // an agent this device does not know is not listed
-  const external = chat.members.filter((member) => member.kind === 'external' && isExternalAgent(member.memberId) && !member.leftAt);
-  return { members, external, humans: personMembers(chat) };
+  return { members, humans: personMembers(chat) };
 }
 
 export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {
-  const { chat, rows: { members, external, humans } } = props;
+  const { chat, rows: { members, humans } } = props;
   const canEdit = can('chats.members');
   return (
     <section class="details-section" aria-label="Members">
@@ -146,7 +119,6 @@ export function Members(props: { chat: ConversationSummary; rows: ReturnType<typ
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
       <ul class="details-members">
         {members.map((member) => <MemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} canRemove={members.length > 1} />)}
-        {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
       </ul>
     </section>

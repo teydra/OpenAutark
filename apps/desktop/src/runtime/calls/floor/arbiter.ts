@@ -76,7 +76,7 @@ function personEnds(state: FloorState, view: FloorView, at: number): FloorStep {
 }
 
 function named(state: FloorState, agentIds: readonly string[], view: FloorView, at: number): FloorState {
-  // who speaks now is named already – but not one the free voice still writes: it answers this sentence anew
+  // who speaks now is named already
   const said = [...new Set(agentIds)].filter((id) => id !== view.speaking || state.until !== undefined);
   if (!said.length) return state;
   // A late name for the answer being written already counted at start. A new final resets the chain first.

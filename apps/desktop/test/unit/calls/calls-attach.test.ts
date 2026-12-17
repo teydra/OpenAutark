@@ -34,7 +34,7 @@ function setup(t: { after: (fn: () => void) => void }) {
   const alex = agent('ag_alex', 'Alex');
   f.org.add(alex);
   f.org.add(agent('ag_sam', 'Sam'));
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const owner = new TestClient(f.server, OWNER);
   const phone = new TestClient(f.server, PHONE);

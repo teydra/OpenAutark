@@ -7,10 +7,11 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
+import { approvedPhone, linkProfile, takePhone } from '../../remote/profile-phone.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { input, optText, text } from '../params.ts';
 import type { RemoteApi } from '../extras.ts';
-import type { HandlerContext, HandlerTable } from '../table.ts';
+import type { HandlerContext, HandlerTable, MethodSpec } from '../table.ts';
 
 const NAME = { type: ['string', 'null'], maxLength: 200 };
 
@@ -42,6 +43,19 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => remoteOf(ctx).confirm());
   table.add('remote.cancel', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: cancels this device\'s open request, or closes its last outcome.', properties: {} } }, (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; });
+  const internal: MethodSpec = { agent: 'open', secure: true, params: {
+    type: 'object', properties: { ticket: { type: 'string', maxLength: 64 }, folder: { type: 'string', maxLength: 100 } },
+    required: ['ticket', 'folder'], additionalProperties: false,
+  } };
+  table.add('profiles.takePhone', internal, ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return { phone: takePhone(ticket, folder) };
+  });
+  table.add('profiles.linkPhone', internal, async ({ ticket, folder }, ctx) => {
+    const remote = remoteOf(ctx);
+    if (ctx.scope.kind !== 'owner' || !remote.linkPhone) throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return { grant: await remote.linkPhone(await approvedPhone(ctx.services.host.app, ticket, folder)) };
+  });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one (`newPerson`: name, title, managerId, role); a phone that pairs again may end its older rows (`replace`).',
@@ -52,13 +66,16 @@ export function register(table: HandlerTable): void {
       user: { type: ['integer', 'null'], minimum: 1 },
       personId: { type: ['string', 'null'], maxLength: 80 },
       newPerson: { type: ['object', 'null'] },
+      folders: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
       replace: { type: ['boolean', 'null'] },
     },
     required: ['id', 'accept'],
     additionalProperties: false,
   } }, async (params, ctx) => {
-    const { id, accept, ...naming } = readDecide(params, true);
-    await remoteOf(ctx).decide(id, accept, naming);
+    const { folders, ...decision } = params;
+    const { id, accept, ...naming } = readDecide(decision, true);
+    if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
+    await remoteOf(ctx).decide(id, accept, folders?.length ? { ...naming, accountLink: linkProfile(ctx.services.host.app, folders, (id) => ctx.services.host.openCompany!({ id })) } : naming);
     return { ok: true as const };
   });
   table.add('remote.qr', { agent: 'open', secure: true, params: {

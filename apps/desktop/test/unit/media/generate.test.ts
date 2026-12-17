@@ -109,7 +109,7 @@ test('OpenAI\'s own speech models end on 06.01.2027: refused before sending, so 
 test('mediaTarget: off, a chosen model gone or nothing set up → a clear error naming the setting or the key; CLI accounts have no endpoint', () => {
   const none = { ...services([account('acc_local', 'local', 'http://127.0.0.1:9100/v1')]), catalog: { list: () => [], get: () => undefined } } as unknown as GenerateServices;
   assert.throws(() => mediaTarget(none, 'image'), /Image generation is not set up: sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key \(Settings › Models\)/);
-  assert.throws(() => mediaTarget(none, 'tts'), /Speech generation is not set up: download the local voice/);
+  assert.throws(() => mediaTarget(none, 'tts'), /Speech generation is not set up: add a Gemini API key or an ElevenLabs key/);
   assert.throws(() => mediaTarget(none, 'music'), /Music generation is not set up: add a Gemini API key, an ElevenLabs key or a fal\.ai key/);
   assert.throws(() => mediaTarget(none, 'sound'), /Sound effect generation is not set up: add an ElevenLabs key or a fal\.ai key/);
   assert.throws(() => mediaTarget(none, 'video'), /Video generation is not set up: add a Gemini API key or a fal\.ai key/);
@@ -158,7 +158,7 @@ test('the tools without a model fail with what to add; agent voices are validate
     assert.equal(out.isError, true);
     assert.match(textOf(out), /Image generation is not set up: sign in to Codex/);
     const speech = (await call('media.speak', { text: 'Hi' }, t.ctx())).out;
-    assert.match(textOf(speech), /Speech generation is not set up: the local voice cannot run on this PC; add a Gemini API key or an ElevenLabs key/);
+    assert.match(textOf(speech), /Speech generation is not set up: add a Gemini API key or an ElevenLabs key/);
     assert.throws(() => cleanVoice('nova; rm -rf'), /Enter a voice name/);
     assert.equal(cleanVoice(' en-US-Ava '), 'en-US-Ava');
     // migration 007: the voice is stored with the agent

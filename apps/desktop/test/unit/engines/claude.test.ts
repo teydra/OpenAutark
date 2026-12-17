@@ -38,7 +38,9 @@ const INIT = {
 
 test('claude: a new session gets --session-id and both prompt parts; a resumed one --resume and the volatile part as a block; prompt files are deleted', async () => {
   const h = claudeSetup();
-  const fresh = await h.engine.run(input().input);
+  const snapshots: unknown[] = [];
+  const onRequest = (boundary: string, body: unknown) => snapshots.push([boundary, body]);
+  const fresh = await h.engine.run(input({ onRequest }).input);
   assert.equal(fresh.stop, 'done');
   assert.equal(fresh.text, 'Done.');
   const first = h.cli.of('turn')[0];
@@ -49,6 +51,7 @@ test('claude: a new session gets --session-id and both prompt parts; a resumed o
   const promptFile = flag(first.args, '--system-prompt-file')!; // B-049 F2: our prompt replaces Claude Code's
   assert.ok(promptFile.startsWith(path.join(TEMP, 'claude-run_1-')), 'the prompt file lives in the temp dir');
   assert.equal(h.written.get(promptFile), 'STABLE', 'the stable prompt only');
+  assert.deepEqual(snapshots, [['engine', { system: h.written.get(promptFile), stdin: userLines(first.child)[0] }]]);
   assert.deepEqual(userLines(first.child)[0].message.content, [
     { type: 'text', text: '<live>\nVOLATILE\n</live>' }, { type: 'text', text: 'hello' },
   ], 'a new session gets the live context in the message, like a resumed one');

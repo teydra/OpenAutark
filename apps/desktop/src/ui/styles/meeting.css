@@ -149,3 +149,12 @@
 .calls-section.compact .calls-words { flex: 1; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; }
 .calls-section.compact .calls-name { max-width: 100%; }
 .calls-section.compact .calls-face.pair > * { zoom: .92; }
+
+.guest-link { flex: none; max-height: 42%; overflow: auto; font-size: calc(13px * var(--ui-text, 1)); }
+.guest-link > div:first-child, .guest-link form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.guest-link :is(input, button) { border-radius: 9px; color: inherit; background: var(--meeting-tile); padding: 7px 10px; }
+.guest-link button:not(:disabled):hover, .guest-link button[aria-pressed=true] { background: var(--meeting-pill); }
+.guest-link input { width: 100%; min-width: 0; flex: 1; margin-block: 4px; }
+.guest-link [role=log] { max-height: 14vh; overflow: auto; overflow-wrap: anywhere; }
+.guest-link p { margin: 4px 0; }
+.guest-link small { color: var(--call-muted); }

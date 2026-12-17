@@ -28,8 +28,7 @@ const MODIFIERS = new Set([0x10, 0x11, 0x12, 0x5b]);
 export function keyCode(name: string): number | undefined {
   const raw = name.trim();
   if (raw.length === 1) {
-    const char = raw.toUpperCase();
-    if (/[A-Z0-9]/.test(char)) return char.charCodeAt(0);
+    if (/^[a-z0-9]$/i.test(raw)) return raw.toUpperCase().charCodeAt(0);
     return PUNCTUATION[raw];
   }
   const lower = raw.toLowerCase();
@@ -46,7 +45,7 @@ export function parseCombo(combo: string): number[] {
   const text = combo.trim();
   if (!text) throw new WorkforceError('bad_request', 'Name a key, e.g. "enter" or "ctrl+s".');
   // "+" itself is a key name ("ctrl++" or "plus"); split on "+" that separates names.
-  const parts = text === '+' ? ['+'] : text.replace(/\+\+$/, '+plus').split('+').map((part) => part.trim()).filter(Boolean);
+  const parts = text === '+' ? ['+'] : text.replace(/\+\s*\+$/, '+plus').split('+').map((part) => part.trim()).filter(Boolean);
   if (parts.length === 0 || parts.length > 4) throw new WorkforceError('bad_request', `Invalid key combination "${combo}".`);
   const codes: number[] = [];
   for (const part of parts) {

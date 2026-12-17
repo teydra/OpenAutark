@@ -129,20 +129,6 @@ test('phoneUse.attach: only the device itself; it is reachable until its socket 
   await rejects(call('phoneUse.attach', {}, { ...PHONE, deviceId: 'dev_browser0001' }), 'forbidden'); // a QR-paired browser is no phone
 });
 
-test('phone.pcs (the iPhone web app): my PCs for the phone itself, without claiming phone use', async () => {
-  const { call, events, db } = setup();
-  const repo = new DevicesRepo(db);
-  repo.upsert({ id: 'dev_self0000001', name: 'Desk', kind: 'pc', role: 'home', fingerprint: 'fself', publicKey: 'A'.repeat(43), addresses: [], caps: {}, status: 'online', self: true });
-  repo.upsert({ id: 'dev_employer001', name: 'Boss', kind: 'pc', role: 'home', fingerprint: 'fboss', publicKey: 'C'.repeat(43), addresses: [], caps: {}, status: 'online', self: false, joinedAs: 'employee' });
-  const before = events.length;
-  const listed = await call('phone.pcs', undefined, PHONE);
-  assert.deepEqual(listed.pcs, [{ deviceId: 'dev_self0000001', name: 'Desk', fingerprint: 'fself', publicKey: 'A'.repeat(43) }]);
-  assert.equal(events.length, before, 'no phoneUse.attached: phone use stays unreachable');
-  await rejects(call('phone.pcs', undefined, OWNER), 'forbidden');
-  await rejects(call('phone.pcs', undefined, LAN), 'forbidden');
-  await rejects(call('phone.pcs', { extra: 1 }, PHONE), 'bad_request');
-});
-
 test('phone.forget: the phone app removes its own row (Forget there), never another device\'s, never from plain LAN', async () => {
   const { call } = setup();
   const revoked: string[] = [];
@@ -170,11 +156,11 @@ test('identity-sync P8: no phoneUse.reply method – a step is a call on the pho
   const { call } = setup();
   await rejects(Promise.resolve().then(() => call('phoneUse.reply', { id: 'pu_1', result: { ok: 1 } }, PHONE)), 'not_found');
   const request = { deviceId: 'dev_phone0000001', id: 'pu_3', op: 'type', args: { text: 'secret value' } };
-  assert.equal(mayReceive(PHONE, 'system', 'phoneUse.request', request), false, 'not even the phone itself: its link calls it (devices/phones)');
-  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.request', request), false, 'not even the owner\'s window');
-  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply', {}), false, 'bus only');
-  assert.equal(mayReceive(PHONE, 'providers', 'account.upserted', {}), true, 'accounts on the secure phone');
-  assert.equal(mayReceive(LAN, 'providers', 'account.upserted', {}), false);
+  assert.equal(mayReceive(PHONE, 'system', 'phoneUse.request'), false, 'not even the phone itself: its link calls it (devices/phones)');
+  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.request'), false, 'not even the owner\'s window');
+  assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply'), false, 'bus only');
+  assert.equal(mayReceive(PHONE, 'providers', 'account.upserted'), true, 'accounts on the secure phone');
+  assert.equal(mayReceive(LAN, 'providers', 'account.upserted'), false);
 });
 
 

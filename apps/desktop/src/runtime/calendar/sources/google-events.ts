@@ -32,6 +32,7 @@ export interface GoogleEvent {
   organizer?: { email?: string; self?: boolean };
   creator?: { email?: string; self?: boolean };
   hangoutLink?: string;
+  transparency?: 'opaque' | 'transparent';
   conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
   extendedProperties?: { private?: Record<string, string> };
 }
@@ -70,9 +71,11 @@ export function isMirror(event: GoogleEvent): boolean {
 
 function instant(time: GoogleTime | undefined, zone: string): { at: number; date?: string } | undefined {
   if (time?.date && /^\d{4}-\d{2}-\d{2}$/.test(time.date)) return { at: wallTime(time.date, 0, zone), date: time.date };
-  const at = time?.dateTime ? Date.parse(time.dateTime) : NaN;
+  const local = time?.timeZone ? OFFSETLESS.exec(time.dateTime ?? '') : null; // no offset: the clock reads in the zone Google names, not the PC's
+  const at = local ? wallTime(local[1]!, Number(local[2]) * 60 + Number(local[3]), time!.timeZone) + Number(local[4] ?? 0) * 1000 + Number((local[5] ?? '').padEnd(3, '0')) : time?.dateTime ? Date.parse(time.dateTime) : NaN;
   return Number.isFinite(at) ? { at } : undefined;
 }
+const OFFSETLESS = /^(\d{4}-\d{2}-\d{2})[Tt]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3})\d*)?)?$/;
 
 const RESPONSES: Record<string, MeetingResponse> = { needsAction: 'invited', accepted: 'accepted', tentative: 'tentative', declined: 'declined' };
 
@@ -141,5 +144,5 @@ export function mirrorBody(row: CalendarEvent, input: { title?: string; zone: st
 export function sameMirror(remote: GoogleEvent, body: GoogleEventBody): boolean {
   if (remote.status === 'cancelled' || (remote.summary ?? '') !== body.summary) return false;
   const same = (a: GoogleTime | undefined, b: GoogleTime) => (b.date ? a?.date === b.date : Boolean(a?.dateTime) && Date.parse(a!.dateTime!) === Date.parse(b.dateTime!));
-  return same(remote.start, body.start) && same(remote.end, body.end);
+  return (remote.transparency ?? 'opaque') === (body.transparency ?? 'opaque') && same(remote.start, body.start) && same(remote.end, body.end);
 }

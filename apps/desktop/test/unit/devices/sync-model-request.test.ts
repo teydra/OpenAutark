@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { modelRequest, recordModelRequest } from '../../../src/runtime/context/model-request.ts';
+import { contextSections } from '../../../src/shared/text/context-text.ts';
+import { link, makePc, Net, relink, settle, unitCalls } from './sync-net.ts';
+
+test('same last dispatch and model via ordinary feed after reconnect; no context for employee or credentials in transit', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b'), employee = makePc(net, 'dev_e');
+  Object.assign(a.h.services, { secrets: { redact: (text: string) => text.replaceAll('SENSITIVE', 'secret://ref') } });
+  link(a, b); link(a, employee, 'per_lena000001');
+  const agentId = '1.1.1';
+  const base = { agentId, engine: 'openai', model: 'first', at: 123, runId: 'run_1', boundary: 'http' as const };
+  const events: string[] = [];
+  b.h.bus.on('agent.request', ({ id }) => events.push(id));
+  recordModelRequest(a.h.services, { ...base, body: { input: 'first prompt' } });
+  await settle();
+  assert.equal(modelRequest(b.h.services, agentId)[0]?.model, 'first');
+  net.up = false;
+  const body = { messages: [{ role: 'tool', content: 'returned SENSITIVE' }], url: 'data:image/png;base64,IMAGE_BYTES' };
+  recordModelRequest(a.h.services, { ...base, model: 'second', modelName: 'Second', at: 456, body });
+  body.messages.length = 0;
+  net.up = true;
+  relink(net);
+  await settle();
+  const seen = modelRequest(b.h.services, agentId);
+  assert.deepEqual(seen, modelRequest(a.h.services, agentId));
+  assert.equal(seen[0]?.modelName, 'Second');
+  assert.equal(seen[0]?.model, 'second');
+  assert.deepEqual(JSON.parse(seen[0]!.text), { messages: [{ role: 'tool', content: 'returned secret://ref' }], url: '[redacted]' });
+  assert.deepEqual(contextSections(seen[0]!.text), contextSections(modelRequest(a.h.services, agentId)[0]!.text), 'the second PC shows the same context text');
+  assert.deepEqual(contextSections(seen[0]!.text), [{ title: 'Settings', text: 'url: [redacted]' }, { title: 'messages 1 · tool', text: 'returned secret://ref' }]);
+  assert.equal(modelRequest(b.h.services, agentId, true)[0]?.text, '');
+  assert.deepEqual(modelRequest(employee.h.services, agentId), []);
+  assert.doesNotMatch(JSON.stringify(net.calls), /SENSITIVE|IMAGE_BYTES/);
+  assert.deepEqual(events, [agentId, agentId]);
+  assert.deepEqual(unitCalls(net, 'model_request').filter(link => link.endsWith('>dev_e')), []);
+});

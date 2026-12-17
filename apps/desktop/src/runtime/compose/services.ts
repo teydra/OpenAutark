@@ -115,7 +115,6 @@ import { createDecisionHub } from './decisions.ts';
 import { dialPeer } from './peer-dial.ts';
 import { Transcriber } from '../voice/transcribe.ts';
 import { LocalSpeech } from '../voice/local/service.ts';
-import { LocalSpeechAuto } from '../voice/local/auto.ts'; // B-058 G1
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
 import '../contracts/numbers.ts';
@@ -340,7 +339,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
   s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
-  new LocalSpeechAuto({ services, local: localSpeech }).start(); // B-058 G1: the recommended local speech model downloads by itself once (voice/local/auto.ts)
 
   const tools = new Registry({
     services,
@@ -385,7 +383,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const workStop = new WorkStop({ services });
   bindWorkStop(s, workStop);
   workStop.restore();
-  createCalls(s); // realtime voice and the call talker in chats (stop: compose/lifecycle.ts 'calls')
+  createCalls(s); // live voice calls in chats (stop: compose/lifecycle.ts 'calls')
   createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).

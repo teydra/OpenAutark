@@ -65,14 +65,17 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
     } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
   const fields = <>
-    {choose && <label class="first-run-field">Profile<select class="input" value={selected} onChange={(e) => select(e.currentTarget.value)}>
-      {Array.from(profiles.values()).map((account) => <option key={account.id} value={account.id}>{profileLine(account)}</option>)}
-      <option value="">Create a new profile</option>
-    </select></label>}
+    {choose && <div class="user-pick" role="radiogroup" aria-label="Users on this PC">
+      {Array.from(profiles.values()).map((account) => <button key={account.id} type="button" role="radio" aria-checked={selected === account.id}
+        class={`user-pick-row${selected === account.id ? ' chosen' : ''}`} onClick={() => { select(account.id); rename(''); }}>
+        <Badge name={account.name} photo={account.photo} size={36} /><span><b>{account.name}</b><small>@{account.username}</small></span>
+      </button>)}
+    </div>}
+    <label class="first-run-field">{choose ? 'New user' : 'Your name'}<input class="input" required={!existing} maxLength={120} placeholder={choose ? 'Name of a new user' : undefined} value={name}
+      onInput={(e) => { rename(e.currentTarget.value); if (choose) select(''); }} /></label>
     {existing ? !join && <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
-      <label class="first-run-field">Your name<input class="input" required maxLength={120} value={name} onInput={(e) => rename(e.currentTarget.value)} /></label>
       <Photo name={name} photo={photo} change={change} />
-      <p class="dialog-text">Saved on this PC. This photo appears in the company switcher. Your team photo is separate.</p>
+      <p class="dialog-text">Saved on this PC. This photo appears in the company switcher. Your picture and the company logo are set in Settings › General.</p>
     </>}
     <p role="alert" hidden={!failure}>{failure}</p>
   </>;

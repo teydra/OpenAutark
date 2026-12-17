@@ -1,6 +1,6 @@
 // The learned words (settings.json voice.vocabulary): names and terms the recognizers should know. The person or
 // the AI adds them to the list (newest at the end); they go to a transcription service as its prompt, to
-// realtime voice as its transcription hint and to the call talker. Older settings files hold entries as {term, …}: read as the term.
+// realtime voice as its transcription hint. Older settings files hold entries as {term, …}: read as the term.
 // Owns: reading the list, adding to it (withWords) and the form a word is kept in (wordOf). Never: stores it or
 // learns words by itself.
 

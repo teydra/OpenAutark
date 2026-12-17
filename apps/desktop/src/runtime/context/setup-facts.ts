@@ -1,6 +1,6 @@
 // The app's live state: what is really connected right now – first run, spaces, agents per space with their
-// managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers,
-// chat bridges – returned by the read tool app.status (tools/builtin/app-status.ts; G1: was setup.status), one call away
+// managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers –
+// returned by the read tool app.status (tools/builtin/app-status.ts; G1: was setup.status), one call away
 // for every agent; no turn carries them (E1, 01.11.2026: the list in every manager turn read like a checklist of the app
 // to work through). The models that answer decisions stand by name (usesLine, also models.list).
 // The live environment section (context/environment.ts) reuses cleanLabel and linkedPcs.
@@ -17,11 +17,9 @@ import type { RuntimeServices } from '../contracts.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';
 import type { Space } from '../../shared/model/org.ts';
 import { DECISION_PROVIDER, type AccountState, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
-import type { BridgeStatus } from '../../shared/model/bridges.ts';
 import { chosenFor, useValue, USE_AUTO, USE_LOCAL, USE_OFF } from '../../shared/model/models-uses.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { TokenService } from '../pwa/tokens.ts';
-import { BridgeRepo } from '../bridges/repo.ts';
 import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
 import { helperModel } from '../routing/helper-default.ts';
@@ -49,7 +47,6 @@ export interface SetupFacts {
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** B-078 (D5): access is the accepted rows – `bind` only when browsers reach this PC beyond itself (lan, tailscale). */
   phones?: { bind?: string; paired: number };
-  bridges?: { telegram: number; byStatus: Partial<Record<BridgeStatus, number>> };
 }
 
 /** An account label without e-mail addresses (accounts/plan-hold.ts); also context/environment.ts, accounts/relogin.ts, the accounts tools. */
@@ -184,12 +181,6 @@ export function collectSetupFacts(services: RuntimeServices): SetupFacts {
     if (settings.pwa?.bind && settings.pwa.bind !== 'localhost') phones.bind = settings.pwa.bind;
     return phones;
   });
-  read('bridges', () => {
-    const telegram = new BridgeRepo(services.db).list().filter((bridge) => bridge.kind === 'telegram');
-    const byStatus: Partial<Record<BridgeStatus, number>> = {};
-    for (const bridge of telegram) byStatus[bridge.status] = (byStatus[bridge.status] ?? 0) + 1;
-    return { telegram: telegram.length, byStatus };
-  });
   return facts;
 }
 
@@ -250,10 +241,6 @@ function lines(facts: SetupFacts): string[] {
   if (facts.phones) {
     const phones = facts.phones;
     add(100, `Paired phones/browsers: ${phones.paired}${phones.bind ? ` · browsers reach this PC over ${phones.bind}` : ''}`);
-  }
-  if (facts.bridges) {
-    const statuses = Object.entries(facts.bridges.byStatus).map(([status, count]) => `${count} ${status}`).join(', ');
-    add(90, `Chat bridges: ${facts.bridges.telegram ? `Telegram on – ${plural(facts.bridges.telegram, 'chat')} (${statuses})` : 'Telegram off'}`);
   }
   return out;
 }

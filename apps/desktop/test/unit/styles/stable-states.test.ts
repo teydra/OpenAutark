@@ -84,7 +84,7 @@ test('every exception names a checked file and says why', () => {
 const VIEW_SCROLLERS: Array<{ file: string; selector: string }> = [
   { file: 'chat.css', selector: '.message-scroller' }, { file: 'chat.css', selector: '.chat-panel-body' },
   { file: 'tasks-page.css', selector: '.tasks-list' }, { file: 'tasks-page.css', selector: '.cal-scroll' }, // a task's facts scroll in .chat-panel-body (04.12.2026)
-  { file: 'team.css', selector: '.agent-scroll' },
+  { file: 'team.css', selector: '.agent-scroll' }, // .team-scroll went as dead code (r28)
   { file: 'settings.css', selector: '.settings-body' },
   { file: 'first-run.css', selector: '.first-run-scroll' }, { file: 'shell.css', selector: '.sidebar-body' },
   { file: 'repair.css', selector: '.repair-view' },

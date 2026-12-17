@@ -4,7 +4,7 @@
 // the marked chat of the pair (both still active members; archived or not – archiving only hides it;
 // older data may hold a third member), else the newest older chat of exactly these two that names no topic –
 // untitled, or titled only with a member's name like the first-run chat – (not archived, not app-owned,
-// not a hidden work room) – adopted and marked –, else a new one with just these two and no title
+// not a hidden work room or a voice room; every such chat of the pair is checked, newest first) – adopted and marked –, else a new one with just these two and no title
 // (shared/text/chat-names.ts displayTitle names it after the other member). The mark holds while both of
 // the pair are members and ends when one of them leaves (chat/members-change.ts keepDirectPair), so a pair
 // never gets a second default 1:1. B-078 D7: a 1:1 stays two – nobody joins it (members-change.ts refuses). Rebuild tasks
@@ -66,7 +66,7 @@ export function findDirect(s: Pick<RuntimeServices, 'db'>, a: string, b: string,
 function findAdoptable(s: DirectDeps, a: string, b: string): string | undefined {
   const rows = s.db.all<{ id: string; title: string; title_named: number }>(
     `SELECT c.id, c.title, c.title_named FROM conversations c WHERE c.archived_at IS NULL AND ${BOTH} AND ${COUNT} = 2
-       AND COALESCE(json_extract(c.settings, '$.hiddenFromList'), 0) = 0 ORDER BY ${NEWEST} LIMIT 50`,
+       AND COALESCE(json_extract(c.settings, '$.hiddenFromList'), 0) = 0 AND json_extract(c.settings, '$.room') IS NULL ORDER BY ${NEWEST}`,
     [a, b],
   );
   const names = [a, b].map((id) => memberName(s, id)).filter((name): name is string => Boolean(name));

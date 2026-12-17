@@ -84,6 +84,8 @@ test('Outlook: Windows zone names and "(UTC+01:00) … Wien" labels; DURATION in
 test('zones: IANA names, vendor prefixes, Windows names; an unknown TZID or a floating time uses the calendar zone', () => {
   assert.equal(zoneOf('Europe/Vienna', 'UTC'), 'Europe/Vienna');
   assert.equal(zoneOf('/mozilla.org/20050126_1/Europe/Vienna', 'UTC'), 'Europe/Vienna');
+  assert.equal(zoneOf('/Vendor/Asia/Tokyo', 'UTC'), 'Asia/Tokyo', 'an unknown vendor prefix before a valid zone');
+  assert.equal(zoneOf('America/Argentina/Buenos_Aires', 'UTC'), 'America/Argentina/Buenos_Aires', 'three components stay whole');
   assert.equal(zoneOf('"Pacific Standard Time"', 'UTC'), 'America/Los_Angeles');
   assert.equal(zoneOf('Custom zone 4', VIENNA), VIENNA);
   assert.equal(parseIcsTime('20261024T090000', {}, VIENNA)!.at, vienna('2026-10-24', '09:00'), 'floating');
@@ -92,6 +94,15 @@ test('zones: IANA names, vendor prefixes, Windows names; an unknown TZID or a fl
   assert.equal(parseIcsTime('2026-10-24', {}, VIENNA), undefined);
   // 02:30 on 29 March 2026 does not exist in Vienna: it moves on by the gap
   assert.equal(parseIcsTime('20260329T023000', { TZID: VIENNA }, 'UTC')!.at, Date.UTC(2026, 2, 29, 1, 30));
+  assert.equal(parseIcsTime('20261217T090000', { TZID: '/Vendor/Asia/Tokyo' }, VIENNA)!.at, Date.UTC(2026, 11, 17), '09:00 Tokyo is 00:00 UTC');
+});
+
+test('a one-day holiday stays on its profile day even when the feed names another zone; a floating time still uses the feed zone', () => {
+  const feed = (...lines: string[]) => ['BEGIN:VCALENDAR', 'X-WR-TIMEZONE:America/New_York', 'BEGIN:VEVENT', 'UID:a', 'SUMMARY:S', ...lines, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  const [holiday] = read(feed('DTSTART;VALUE=DATE:20261217', 'DTEND;VALUE=DATE:20261218'), vienna('2026-12-01'), vienna('2027-01-01')).occurrences;
+  assert.deepEqual([holiday.startAt, holiday.endAt], [vienna('2026-12-17'), vienna('2026-12-18')]);
+  const [floating] = read(feed('DTSTART:20261217T090000'), vienna('2026-12-01'), vienna('2027-01-01')).occurrences;
+  assert.equal(floating.startAt, Date.UTC(2026, 11, 17, 14));
 });
 
 test('the content-line grammar: folding, quoted parameters with colons, TEXT escapes, DURATION values', () => {
@@ -186,6 +197,12 @@ test('firstMeetingUrl: the first link of a known meeting host in free text, trai
   const old = 'https://us02web.zoom.us/j/12345?pwd=hidden';
   assert.deepEqual(withJoinLink({ online: link, location: `Room 1 · ${old}` }), { online: link, location: `Room 1 · ${link}` }, 'a changed link takes the old one\'s place: one link, the new one');
   assert.deepEqual(withJoinLink({ online: link, location: old }), { online: link, location: link });
+  const room = 'https://meet.jit.si/Board';
+  assert.equal(firstMeetingUrl(`${room}(West)`), `${room}(West)`, 'a bracket pair inside the link stays');
+  assert.equal(firstMeetingUrl(`Join (${room}(West)).`), `${room}(West)`, 'a closing bracket without a partner in the link ends it');
+  assert.equal(firstMeetingUrl(`Join (${room}).`), room);
+  const literal = `${room}?k=a$&b=2$$c`;
+  assert.deepEqual(withJoinLink({ online: literal, location: `Hall ${room}Old` }), { online: literal, location: `Hall ${literal}` }, '$ in a new link is written as it is');
   for (const online of ['any', 'meet', 'teams', undefined]) {
     const plain = { online, location: 'Room 1' };
     assert.equal(withJoinLink(plain), plain, `${online}: not a URL, the same entry`);

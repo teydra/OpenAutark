@@ -13,8 +13,6 @@ export interface RpcMethodInfo {
   agent: string;
   /** A phone or browser reaches it only over a secure transport (the owner's window and every paired device call every method). */
   secure?: true;
-  /** A chat's connector token (chats.connectExternal) reaches it too, only for its own chat. */
-  connector?: true;
   /** A person of the organisation reaches it too ('ceo': only a CEO). */
   person?: 'member' | 'ceo';
 }

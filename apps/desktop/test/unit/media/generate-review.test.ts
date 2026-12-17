@@ -1,8 +1,7 @@
 // B-058 T5 review fixes: the plan image's Codex turn stops at a stray native tool (a shell command before the image
 // fails with a fixed message, the model's own reply text never reaches the caller; an image made before it is kept;
-// the thread is deleted either way); the local voice's speaking deadline grows with the text and says which part it
-// speaks; a video's start image goes through the one image normalizer (a big PNG shrunk, an SVG refused before
-// anything is sent); a retired OpenAI voice is no route (the local voice first, no spend asked); OpenAI's own speech
+// the thread is deleted either way); a video's start image goes through the one image normalizer (a big PNG shrunk, an SVG refused before
+// anything is sent); a retired OpenAI voice is no route (nothing is spoken, the reason is said); OpenAI's own speech
 // endpoint gets one of its voices, compatible servers their own names.
 // Owns: these assertions only. Never: a real Codex, model, provider or the network.
 
@@ -10,13 +9,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { catalogVoice, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
-import { localSpeakMs, speakLocally } from '../../../src/runtime/media/generate-local.ts';
 import { routesFor } from '../../../src/runtime/media/generate-route.ts';
 import { speechVoice } from '../../../src/runtime/media/providers/openai.ts';
 import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { GenerationKind } from '../../../src/runtime/media/providers/types.ts';
 import { png } from './fixtures.ts';
-import { account, call, fakeAdapter, fakeCodex, fakeVoice, model, services, textOf, toolSetup } from './generate-fixture.ts';
+import { account, call, fakeAdapter, fakeCodex, model, services, textOf, toolSetup } from './generate-fixture.ts';
 
 const PLAN = account('acc_plan', 'cli', '', 'codex', { plan: 'plus' });
 const LUNA = model('codex:gpt-6-luna', 'image', 'acc_plan', 'codex', 'codex');
@@ -75,30 +73,6 @@ test('the plan image: no image and no image.unable reason – a plain message, n
   } finally { t.temp.cleanup(); }
 });
 
-test('the local voice: the speaking deadline grows with the text; long texts say which part they speak', async () => {
-  assert.equal(localSpeakMs(200), 120_000, 'short texts keep 120 s');
-  assert.ok(localSpeakMs(4096) >= 4096 * 65, 'a full 4,096-character call fits at the speed measured here (~65 ms per character)');
-  assert.ok(localSpeakMs(1_000_000) <= 420_000, 'bounded');
-  const voice = fakeVoice({ installed: true });
-  const settings = { get: () => ({ voice: { localTts: 'supertonic-3-int8' } }) };
-  const notes: string[] = [];
-  const made = await speakLocally({ stt: voice.stt, settings, log: { warn() {} } } as never, { prompt: '', text: `${'Ein Satz für die Länge. '.repeat(120)}` }, { onStatus: (note) => notes.push(note) });
-  assert.equal(made.mime, 'audio/wav');
-  assert.deepEqual(notes, ['speaking part 1 of 2', 'speaking part 2 of 2']);
-});
-
-test('the local voice: at the deadline the voice is told to stop too, so it speaks no further sentence for a caller that gave up', async () => {
-  const seen: { signal?: AbortSignal } = {};
-  const stt = {
-    localModels: () => ({ engine: { ready: true }, models: [{ id: 'supertonic-3-int8', purpose: 'tts', installed: true }] }),
-    pullLocal: async () => ({ ok: true }),
-    speak: (input: { signal?: AbortSignal }) => { seen.signal = input.signal; return new Promise(() => undefined); },
-  };
-  const settings = { get: () => ({ voice: { localTts: 'supertonic-3-int8' } }) };
-  await assert.rejects(speakLocally({ stt, settings, log: { warn() {} } } as never, { prompt: '', text: 'Ein kurzer Satz.' }, { timeoutMs: 20 }), /took too long/);
-  assert.equal(seen.signal?.aborted, true);
-});
-
 const KINDS: GenerationKind[] = ['video'];
 const FAL = account('acc_fal', 'api_key', 'https://queue.fal.run', 'fal');
 
@@ -123,15 +97,15 @@ test('a video\'s start image goes through the image normalizer: a big PNG is shr
   } finally { t.temp.cleanup(); }
 });
 
-test('from 06.01.2027 a retired OpenAI voice is no route: the local voice speaks first, so the gate sees no spend', (t) => {
+test('from 06.01.2027 a retired OpenAI voice is no route: nothing is spoken and the person is told why', (t) => {
   const openai = account('acc_oa', 'api_key', 'https://api.openai.com/v1');
-  const s = { ...services([openai]), stt: fakeVoice().stt } as never;
+  const s = services([openai]) as never;
   assert.equal(routesFor(s, 'speech').first?.via, 'model', 'fine while it works');
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2027, 0, 7) });
   const routes = routesFor(s, 'speech');
   t.mock.timers.reset();
-  assert.equal(routes.first?.via, 'local');
-  assert.match(routes.note ?? '', /^OpenAI turned openai:tts-1 off on 06\.01\.2027\. Choose another speech model/);
+  assert.equal(routes.first, undefined);
+  assert.match(routes.error?.message ?? '', /^OpenAI turned openai:tts-1 off on 06\.01\.2027\. Choose another speech model/);
 });
 
 test('speech voices: OpenAI itself gets one of its voices, compatible servers keep their own names', () => {

@@ -40,12 +40,11 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { speechPulls } from '../settings/speech-models.ts';
-import { voiceLoadingLine } from '../settings/speech-models-text.ts';
 import { meetingScene, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
+import { GuestLink } from './GuestLink.tsx';
 import { Grid, ScreenTile, TileView } from './MeetingTiles.tsx';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
@@ -123,6 +122,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       />
       <div class="meeting-body">
         <section class="meeting-stage" aria-label={`Meeting in ${name}`}>
+          {chat?.settings.room && <GuestLink key={conversationId} joined={joined} />}
           {(agents || miss || (joined && state)) && (
             <div class="meeting-top">
               <p class="meeting-notice" role={miss ? 'status' : undefined}>
@@ -165,7 +165,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           {joined && state?.stop && <div class="meeting-stop"><StopBanner state={state} /></div>}
           {joined && state && (caption.length > 0 || loadingVoice) && (
             <div class="meeting-captions" aria-live="polite">
-              {loadingVoice && <p class="meeting-caption">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
+              {loadingVoice && <p class="meeting-caption">{CANNOT_SPEAK}</p>}
               {caption.map((line) => (
                 <p key={line.key} class={`meeting-caption${line.partial ? ' partial' : ''}`}>
                   <strong>{line.name}:</strong> {line.heard}{line.unheard && <span class="unheard">{line.unheard}</span>}

@@ -5,7 +5,7 @@
 // - A line that is newer than the one here (logical time `l`, then `at`, then `by`) is written and noted in this device's list with its own
 //   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request,
 //   and so is what the answering device could not read (`skipped`): the position moves past it, the line is never lost.
-// - `feed.changed` only says "ask me"; a link that comes up asks anyway, and a phone or browser asks on its own.
+// - feed.changed says "ask me" or carries a fleeting value directly: nothing to store, forward or replay.
 // Access is by user (access.ts), never by link. A member's device whose chats changed starts from zero (its list id says so).
 // Owns: serving, applying and pulling. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
 
@@ -16,10 +16,11 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
-import { mayHave, reached, shapeOut, withdrawn, type Self } from './access.ts';
+import { mayHave, reached, shapeOut, outgoing, type Self } from './access.ts';
 import { applyLines, errorText, hashState } from './apply.ts';
 import { Feed, hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
+import { FeedNotices, HAS_NS } from './notices.ts';
 import { filesIn } from './kinds/rows.ts';
 import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
@@ -27,15 +28,12 @@ import { needsSwitch } from './switch.ts';
 import { TABLE } from './tables.ts';
 
 export const PULL_METHOD = 'feed.pull';
-export const CHANGED_METHOD = 'feed.changed';
+export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
 /** Lines of one answer at most, and its size (the channel takes frames up to 8 MiB). */
 export const PAGE = 500;
 export const PAGE_CHARS = 1_000_000;
-/** How long changes gather before the others are told. */
-export const POKE_MS = 300;
 /** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
 export const POSITION_NS = 'sync.pos';
-export const HAS_NS = 'sync.has';
 /** What a phone or browser keeps (ui/pwa/units.ts). */
 const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'agents', 'tasks', 'messages', 'reads']);
 
@@ -52,6 +50,7 @@ export interface Has { after: number; at: number; replay?: number; unread?: numb
 
 
 export class DeviceSync {
+  readonly notices: FeedNotices;
   readonly s: RuntimeServices;
   readonly numbers: Numbers;
   readonly feed: Feed;
@@ -59,9 +58,6 @@ export class DeviceSync {
   /** The kind order: what a thing names is applied before it. */
   readonly order: Map<string, number>;
   private readonly pageSize: number;
-  private readonly pokeMs: number;
-  /** Linked devices online now; `phone`: it pulls by itself, this device only tells it. */
-  private readonly linked = new Map<string, 'pc' | 'phone'>();
   /** Lists exchanged on this link. */
   private readonly greeted = new Set<string>();
   private readonly pulls = new Map<string, { again: boolean; done: Promise<boolean> }>();
@@ -75,7 +71,6 @@ export class DeviceSync {
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
   onLists?: () => void;
   private ready: Promise<void> = Promise.resolve();
-  private poking?: ReturnType<typeof setTimeout>;
   private warned = false;
 
   constructor(s: RuntimeServices, numbers: Numbers, kinds: Kind[], options: { pageSize?: number; pokeMs?: number } = {}) {
@@ -85,7 +80,7 @@ export class DeviceSync {
     for (const kind of kinds) this.kinds.set(kind.name, kind);
     this.order = new Map(kinds.map((kind, index) => [kind.name, index]));
     this.pageSize = options.pageSize ?? PAGE;
-    this.pokeMs = options.pokeMs ?? POKE_MS;
+    this.notices = new FeedNotices(this, options.pokeMs);
   }
 
   // ---------------------------------------------------------------- who is who
@@ -116,7 +111,7 @@ export class DeviceSync {
 
   /** Notes every change from now on and what is here already; returns the off switch. */
   attach(): () => void {
-    const offs = [this.feed.watch()];
+    const offs = [this.feed.watch(), this.notices.attach()];
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
       // A device that became one of an agent's homes gets its home project and sign-ins, although they are older than its position.
@@ -234,6 +229,7 @@ export class DeviceSync {
     let chars = 0;
     const add = async (kind: string, key: string, line = this.feed.get(kind, key)): Promise<void> => {
       if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
+      if (kind === 'area' && !mayHave(this.s, { k: kind, id: key, s: null }, self, peer)) return;
       added.add(`${kind}/${key}`);
       let wire: Wire | undefined;
       try {
@@ -244,7 +240,7 @@ export class DeviceSync {
         return;
       }
       if (!wire) return;
-      wire = withdrawn(wire, self, peer);
+      wire = outgoing(this.s, wire, self, peer);
       if (!mayHave(this.s, wire, self, peer)) return;
       for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey);
       const shaped = shapeOut(this.s, wire, self, peer);
@@ -271,6 +267,7 @@ export class DeviceSync {
 
   /** This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined). */
   private epochFor(self: Self, peer: Peer): string {
+    if (self.user.role === 'member' && peer.user.role === 'ceo') return this.feed.epoch() + '.areas';
     if (peer.user.role === 'ceo' || peer.user.n === self.user.n) return this.feed.epoch();
     const chats = this.s.db.all<{ id: string }>('SELECT conversation_id AS id FROM members WHERE member_id = ? AND left_at IS NULL ORDER BY 1', [peer.user.ref]);
     return `${this.feed.epoch()}.${hashOf(chats.map((chat) => chat.id)).slice(0, 12)}`;
@@ -320,7 +317,7 @@ export class DeviceSync {
       return;
     }
     if (peer.device.n === this.self()?.device.n) return;
-    this.linked.set(id, peer.device.kind === 'pc' ? 'pc' : 'phone');
+    this.notices.online(id);
     this.greeted.delete(id);
     this.ready = this.ready.then(() => this.look()); // files and home projects saved without an event here
     if (peer.device.kind === 'pc') void this.pull(id);
@@ -328,7 +325,7 @@ export class DeviceSync {
   }
 
   offline(id: string): void {
-    this.linked.delete(id);
+    this.notices.offline(id);
     this.greeted.delete(id);
     this.tries.delete(id);
     clearTimeout(this.timers.get(id));
@@ -341,7 +338,7 @@ export class DeviceSync {
   }
 
   /** A pull, a change being noted or a notice is under way. */
-  get busy(): boolean { return this.pulls.size > 0 || this.looking.size > 0 || this.poking !== undefined; }
+  get busy(): boolean { return this.pulls.size > 0 || this.looking.size > 0 || this.notices.busy; }
 
   /** Takes what `id` has new, to the end; one run per device, and once more when asked meanwhile. A broken run goes again (false). */
   pull(id: string): Promise<boolean> {
@@ -399,33 +396,18 @@ export class DeviceSync {
     const timer = setTimeout(() => {
       this.timers.delete(id);
       if (!this.s.devices.online(id)) return;
-      if (this.linked.has(id)) void this.pull(id); else this.online(id);
+      if (this.notices.linked.has(id)) void this.pull(id); else this.online(id);
     }, againIn(tries, PACE.link));
     (timer as { unref?: () => void }).unref?.();
     this.timers.set(id, timer);
   }
 
-  /** Tells the linked devices that lack something to ask (gathered for a moment). */
-  poke(): void {
-    if (this.poking || !this.linked.size) return;
-    this.poking = setTimeout(() => {
-      this.poking = undefined;
-      const latest = this.feed.latest();
-      const kv = new KvRepo(this.s.db);
-      for (const id of this.linked.keys()) {
-        const n = this.peer(id)?.device.n;
-        if (n === undefined || (kv.get<Has>(HAS_NS, String(n))?.after ?? 0) >= latest) continue;
-        void this.s.devices.call(id, CHANGED_METHOD, {}).catch(() => undefined); // a release before this one knows no such call
-      }
-    }, this.pokeMs);
-    (this.poking as { unref?: () => void }).unref?.();
-  }
+  poke(): void { this.notices.poke(); }
 
   stop(): void {
-    clearTimeout(this.poking);
+    this.notices.stop();
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
-    this.linked.clear();
   }
 }
 

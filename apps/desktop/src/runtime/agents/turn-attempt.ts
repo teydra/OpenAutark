@@ -28,6 +28,7 @@ import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
+import { recordModelRequest } from '../context/model-request.ts';
 import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
@@ -307,15 +308,23 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
     guard.check(); // right before the engine request (30.11.2026: the cost lock)
-    if (!plan.split) recordRequest(services.paths?.data, plan.agent.id, { // as it goes out: context.md, last-request.md; main lane only
+    if (!plan.split) recordRequest(services.paths?.data, plan.agent.id, { // as it goes out: context.md; main lane only
       at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: [turn.route.modelId, request.reason, plan.conversationId],
-      system: turn.prompt, input: turn.input, tools: turn.engine.caps.mcp ? turn.hubTools ?? [] : tools.map((tool) => tool.name) }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
+      system: turn.prompt, input: turn.input }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
     const pending = turn.engine.run({
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,
       input: turn.input,
+      onRequest: plan.split ? undefined : (boundary, body) => {
+        try {
+          recordModelRequest(services, {
+            agentId: plan.agent.id, runId: request.runId, model: turn.route.modelId, modelName: turn.modelName, engine: turn.engine.id,
+            at: services.clock.now(), boundary, body,
+          });
+        } catch { services.log.debug('Could not record model request', { runId: request.runId }); }
+      },
       callTool: async (name, args, callId) => {
         if (callSignal.aborted) return failure('The turn was stopped; this call did not run.'); // B-059: never after a cut or the attempt's end
         boundary(callId, true);

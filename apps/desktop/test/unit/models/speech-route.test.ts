@@ -38,17 +38,17 @@ async function googleSetup(entry: object) {
 
 const SCOPED = { models: [{ id: TTS, uses: ['tts'] }] };
 
-test('Speech (media.speak) has its own route: Gemini for content while Text to speech keeps this PC\'s voice; unset, it follows Text to speech', async () => {
+test('Speech (media.speak) has its own route: Gemini for content while Text to speech stays as it was; unset, it follows Text to speech', async () => {
   const h = await googleSetup(SCOPED);
   const route = () => routesFor(h.services as unknown as RouteServices, 'speech').first;
-  h.settings.update({ routing: { tts: 'local', speech: `google:${TTS}` } } as never);
+  h.settings.update({ routing: { speech: `google:${TTS}` } } as never);
   const made = route();
   assert.equal(made?.via, 'model', 'media.speak speaks with the Speech choice');
   assert.equal(made?.via === 'model' ? made.target.modelId : undefined, `google:${TTS}`);
-  assert.equal(functionStatus(h.services, 'tts').setting, 'local', 'Text to speech itself stays this PC\'s voice');
+  assert.equal(functionStatus(h.services, 'tts').setting, undefined, 'Text to speech itself is untouched');
   // nothing on Speech: it does what Text to speech says, as before
-  h.settings.update({ routing: { tts: 'local', speech: 'auto' } } as never);
-  assert.equal(route()?.via, 'local');
+  h.settings.update({ routing: { tts: 'local', speech: 'auto' } } as never); // a 'local' voice of an older version reads as auto
+  assert.equal(route()?.via, 'model', 'that reads as auto: the connected speech model speaks');
   h.settings.update({ routing: { tts: `google:${TTS}`, speech: 'auto' } } as never);
   assert.equal(route()?.via, 'model');
   h.settings.update({ routing: { tts: 'off', speech: 'auto' } } as never);

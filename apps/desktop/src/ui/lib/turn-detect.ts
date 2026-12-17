@@ -8,8 +8,7 @@
 // silence ends the line. A model that fails is dropped for good and the fallback takes over; 120 s caps a line.
 // Model answers are async: an edge they cause is handed out by the next feed (the next block, <= ~85 ms later).
 // Where the models run (VOICE 19.11.2026, checked): the desktop window (app://app/turn/) and the Android app's page
-// (the PC's /turn/ through the phone's link) load both (ui/lib/turn-models.ts) once the PC has them; the iPhone web
-// app's shell allows no WebAssembly, so the level fallback decides there and wherever a model is missing or fails.
+// (the PC's /turn/ through the phone's link) load both (ui/lib/turn-models.ts) once the PC has them; the level fallback decides wherever a model is missing or fails.
 // The fallback's noise floor also creeps up under steady sound it took for speech (a tonal hum or fan: harmonic and
 // loud, so it never counted as noise and held a line open until the 120 s cap – measured on TTS speech + hum).
 // Owns: the speech/turn decision and its timing (sample time, never a clock). Never: loads models (the caller

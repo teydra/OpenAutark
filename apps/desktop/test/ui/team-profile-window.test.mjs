@@ -111,7 +111,7 @@ test('team list, agent page and person page: added and edited in place, desktop 
   const menu = page.getByRole('menu', { name: 'Lena menu' });
   await menu.waitFor();
   const items = (await menu.locator('[role="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
-  assert.deepEqual(items, ['Message', 'Browser', 'Open in side panel', 'Pause', 'Archive']);
+  assert.deepEqual(items, ['Message', 'Context', 'Browser', 'Open in side panel', 'Pause', 'Archive']);
   await menu.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await page.getByRole('button', { name: 'Archive', exact: true }).last().click();
   await until(async () => !!(await get(lena.id)).archivedAt, 'Lena is archived');

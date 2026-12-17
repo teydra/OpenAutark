@@ -1,7 +1,6 @@
 // Electron window check of the voice settings on Settings › Models (B-078 D17: the Voice page is a group of Models) with the
 // demo engine in an isolated test profile:
-//   * a reading voice picked in the window is kept on this device over a reload; the shared voice.ttsVoice takes only a
-//     speaker number and stays as it was;
+//   * a reading voice picked in the window is kept on this device over a reload (no shared setting holds it);
 //   * #/settings/models: the Capabilities group (#settings-capabilities) holds "Reading voice" and "Learned words"; with no speech model on
 //     this PC there is no speech models group;
 //   * a line said live is a line of this device's call: the chat shows the call as one bubble ("Call · <time> · running",
@@ -53,8 +52,6 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
-  const current = async () => rpc.call('settings.get');
-  const voice = async () => (await current()).voice;
   const until = async (check, what) => {
     for (const end = Date.now() + 15_000; Date.now() < end; await page.waitForTimeout(150)) if (await check()) return;
     assert.fail(`timed out: ${what}`);
@@ -71,10 +68,8 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   const voiceRows = labels.map((label) => label.replace(/ \(\d+\)$/, '')).filter((label) => label === 'Reading voice' || label === 'Learned words');
   assert.deepEqual(voiceRows, ['Reading voice', 'Learned words'], 'Capabilities holds the reading voice and the learned words, once each');
 
-  // The reading voice is this device's own (08.12.2026): the shared setting takes only the speaker number of the PC's voice;
-  // a system voice picked here is kept on this device, over a reload.
-  await assert.rejects(rpc.call('settings.update', { voice: { ttsVoice: 'Test voice' } }), /Choose a system voice in Settings › Models on that device/);
-  await rpc.call('settings.update', { voice: { ttsVoice: '3' } });
+  // The reading voice is this device's own (08.12.2026, the only one since the local voice went 17.12.2026): a system voice
+  // picked here is kept on this device, over a reload.
   const readingVoice = group.getByRole('combobox', { name: 'Reading voice' });
   await until(async () => /Default/.test(await readingVoice.textContent()), 'nothing picked on this device: Default');
   await readingVoice.click();
@@ -84,17 +79,16 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   await group.waitFor({ timeout: 60_000 });
   await until(async () => /Test voice/.test(await readingVoice.textContent()), 'the pick is still there after a reload');
   assert.equal(await page.evaluate(() => localStorage.getItem('autark.readingVoice')), 'Test voice', 'kept on this device');
-  assert.equal((await voice()).ttsVoice, '3', 'a pick on this device never writes the shared settings');
   assert.equal(await page.locator('#settings-speech-models').count(), 0, 'no speech model on this PC: no group');
   await shot('voice-settings-01-light');
 
-  // A line said live in a chat with one agent, in the real composition: stored quiet as a call line; the fake model's answer to
-  // the talker is no {say, relay}, so the agent itself answers, with a line the device reads (the talker's own line: talker.test.ts).
+  // A line said live in a chat with one agent, in the real composition: a call line the agent itself answers (the free talker
+  // voice is gone, 8b5e9ae64, so nothing holds the line back quiet), with a line the device reads.
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const call = await rpc.call('chats.create', { title: 'Call', agentIds: [manager.id] });
   person = await connect(info.port, PERSON_TOKEN, 'cli'); // calls v3: a call line is the person's own; runtime.json's launch token is no person
   const line = await person.call('messages.send', { conversationId: call.id, body: 'Hello in the call', speech: { source: 'endpoint', live: true } });
-  assert.equal(line.silent, true, 'a live line is stored quiet');
+  assert.ok(!line.silent, 'a live line reaches the agent as it is');
   assert.ok(line.meta.call, 'as a call line');
   await until(async () => (await rpc.call('messages.list', { conversationId: call.id })).some((message) => message.authorId === manager.id && message.state === 'final' && !message.silent && message.meta.call), 'the agent answers the live line');
   // 3.1.91 / 1.4.7679: the talk is ONE call item in the chat; its lines are no rows and no transcript opens in the chat –

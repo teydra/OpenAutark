@@ -1,5 +1,5 @@
 // The runtime's side of a link (identity-sync P3, 30.11.2026: the handshake, the channel and the framing are the link
-// core's, shared/link – one implementation with the iPhone web app): the `ws` adapter (a test pair:
+// core's, shared/link): the `ws` adapter (a test pair:
 // test/unit/devices/socket-pair.ts), the runtime's close codes and why a socket ended, and the two calls the mesh, the
 // phones and the WebRTC path use – connectSecure (dial a device by its pinned fingerprint) and acceptSecure (answer a
 // trusted device), each with its time limit.

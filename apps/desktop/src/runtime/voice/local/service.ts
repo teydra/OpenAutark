@@ -1,49 +1,34 @@
 // B-047 D14: local speech as the runtime offers it – voice.localModels (the catalog fitted to this PC's
 // memory and cores, which models are downloaded, and whether the engine loads here at all), voice.pullLocal
 // (one download per model at a time – a second call joins it; a speech-to-text model brings Silero VAD and – B-082 –
-// Smart Turn along (the conversation page's turn models, ensureTurn catches up a PC that has Silero already), fetched once even for two pulls at a time; progress as 'voice.pull' events; once installed it becomes settings.voice.localStt / localTts),
-// voice.speak (one line of the chosen local voice as PCM16) and the hearing of a stored take for
+// Smart Turn along (the conversation page's turn models, ensureTurn catches up a PC that has Silero already), fetched once even for two pulls at a time; progress as 'voice.pull' events; once installed it becomes settings.voice.localStt),
+// and the hearing of a stored take for
 // voice/transcribe.ts, which comes first whenever the model is downloaded and reads the take (readsTake).
 // B-058 G6: it reads WAV/PCM itself and – when the host decodes (media/hear-any.ts pcmOf: the app window's
 // Chromium) – every common compressed format. A WAV/PCM over hear-any.ts WHOLE_BYTES is read by span, never
-// whole; a decode hears the first 20 minutes and says `partial` when the recording goes on. voice.speak stops
-// after a caller's signal.
+// whole; a decode hears the first 20 minutes and says `partial` when the recording goes on.
 // B-058 G3: the language a model runs in never silently translates (modelLanguage, speechLanguage).
-// B-058 G1: pull(id, { auto }) is also the runtime's own download (auto.ts); the tagger (purpose 'tagging',
-// AUDIO_TAGGER) is downloaded like the others but never chosen as a setting.
-// KI-Runde 17.11.2026 (an agent's voice-over made this PC's voice the person's reading voice): a pull whose `choose` says
-// no leaves the settings as they are – a generation's pull passes it (media/generate-local.ts) – and speak uses the chosen
-// voice, else a downloaded one, so a voice-over speaks without becoming the voice that reads to the person.
-// VOICE 19.11.2026 (the owner heard his phone's voice in a call): every device reads with this PC's voice. speak takes the
-// chosen voice, else a downloaded one, else – once per run – fetches the chosen one or the recommended voice for the
-// person's language by itself when the disk keeps VOICE_DISK_SPARE free after it (the line asked meanwhile falls back to
-// the device's voice). Its audio goes out at SPOKEN_RATE (a slow phone link carries ~half the bytes of 44.1 kHz).
-// ensureTurn fetches the conversation page's turn models (Silero VAD, Smart Turn, 9 MB) on every PC.
+// The tagger (purpose 'tagging', AUDIO_TAGGER) is downloaded like the others but never chosen as a setting.
+// 17.12.2026 (CEO): on a PC no speech-to-text model downloads by itself – only the person (Settings) or an AI pulls one.
+// 17.12.2026: the local reading voice is cut; this is speech recognition only.
+// ensureTurn fetches the conversation page's turn models (Silero VAD, Smart Turn, 9 MB) when a call starts (Transcriber.warm).
 // Owns: these rules, the pull jobs and their events, the language choice per model. Never: decodes
-// compressed audio itself, sends audio anywhere, or changes a setting other than localStt / localTts.
+// compressed audio itself, sends audio anywhere, or changes a setting other than localStt.
 
 import os from 'node:os';
 import type { RuntimeServices } from '../../contracts.ts';
-import { fitLocalSpeech, LOCAL_SPEECH_MODELS, localSpeechModel, SILERO_VAD, SMART_TURN, SPEAKER_NUMBER, ttsSteps, type LocalSpeechModel, type LocalSpeechModels, type LocalSpeechOffer, type LocalSpeechPull, type SpeechHardware, type SpokenAudio, type TtsSteps } from '../../../shared/model/local-speech-models.ts';
-import { pcm16Bytes, resample, type MonoAudio } from '../../../shared/voice/wav.ts';
+import { fitLocalSpeech, localSpeechModel, SILERO_VAD, SMART_TURN, type LocalSpeechModel, type LocalSpeechModels, type LocalSpeechOffer, type LocalSpeechPull, type SpeechHardware } from '../../../shared/model/local-speech-models.ts';
+import type { MonoAudio } from '../../../shared/voice/wav.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { hearFormat, hostDecodes, pcmOf, WHOLE_BYTES } from '../../media/hear-any.ts';
 import { partOf, type HeardPart } from '../transcribe-endpoint.ts';
 import { systemEnvironment } from '../../settings/defaults.ts';
-import { diskFree, installModel, type DownloadFetch, type InstallDeps } from './download.ts';
+import { installModel, type DownloadFetch, type InstallDeps } from './download.ts';
 import { LocalSpeechEngine } from './engine.ts';
 import { decodeRecording, localFormat, localTranscript, type LocalTranscript } from './hear.ts';
 import { isInstalled } from './store.ts';
 
-const WHERE = 'ask the AI to download one';
-export const MAX_SPEAK_CHARS = 2_000;
-/** Lines waiting for the local voice at once (every device reads through one model). */
-export const MAX_SPEAKING = 4;
-/** The rate voice.speak sends: speech keeps its sound up to 12 kHz, a 44.1 kHz voice goes out at ~0.54 of the bytes. */
-export const SPOKEN_RATE = 24_000;
-/** Disk that stays free after this PC fetches a voice by itself. */
-export const VOICE_DISK_SPARE = 3_000_000_000;
-
+const WHERE = 'download one in Settings › Models › Speech models on this PC, or ask the AI to';
 export interface LocalSpeechDeps {
   services: () => RuntimeServices;
   engine?: LocalSpeechEngine;
@@ -52,8 +37,6 @@ export interface LocalSpeechDeps {
   hardware?: () => SpeechHardware;
   /** The OS locale (default: Intl, settings/defaults.ts systemEnvironment). */
   systemLocale?: () => string;
-  /** Free bytes on the disk of `dir` (default statfs; undefined = unknown: no voice is fetched by itself). */
-  freeDisk?: (dir: string) => Promise<number | undefined>;
 }
 
 const code = (language: string | undefined) => /^([a-z]{2,3})(?:[-_]|$)/i.exec(language?.trim() ?? '')?.[1]?.toLowerCase();
@@ -76,8 +59,7 @@ export function speechLanguage(profile: string | undefined, system: string | und
  * the first hint it speaks – except an English one when the OS language is another one it speaks: the app is
  * English-only and the profile language is the one agents reply in, so an English profile on a German
  * Windows is no proof of English speech (a German speaker with an English profile gets German) –; else in
- * the OS language when it speaks it; else in its first language. A voice reads in the first hint it speaks
- * (the reply's language), with the same fallbacks.
+ * the OS language when it speaks it; else in its first language.
  */
 export function modelLanguage(model: LocalSpeechModel, hints: ReadonlyArray<string | undefined>, system?: string): string {
   const speaks = (lang: string | undefined): lang is string => lang !== undefined && model.languages.includes(lang);
@@ -109,8 +91,6 @@ export class LocalSpeech {
   private readonly deps: LocalSpeechDeps;
   private readonly pulls = new Map<string, Promise<{ ok: true }>>();
   private readonly installs = new Map<string, Promise<void>>(); // part id → its running install (the VAD is shared)
-  private speaking = 0;
-  private readonly voiceTries = new Set<string>(); // B-084: chosen voices I started fetching on my own
 
   constructor(deps: LocalSpeechDeps) {
     this.deps = deps;
@@ -123,50 +103,16 @@ export class LocalSpeech {
   installed(model: LocalSpeechModel): boolean { return isInstalled(this.dataDir(), model); }
 
   /** The chosen speech-to-text model when it is downloaded. */
-  sttModel(): LocalSpeechModel | undefined { return this.chosen('stt'); }
-
-  /** The chosen local voice when it is downloaded. */
-  ttsModel(): LocalSpeechModel | undefined { return this.chosen('tts'); }
-
-  /**
-   * B-084 / VOICE 19.11.2026: no voice on this PC to read with – the chosen one (its choice may have come from my other PC
-   * through the settings sync) or, with none chosen, the voice recommended for the person's language: I fetch it once
-   * per run in the background when the engine loads here and the data folder's disk surely keeps VOICE_DISK_SPARE free after it, so every
-   * device of the person hears this PC's voice from then on; the line asked now falls back to the device's own voice.
-   * The setting stays as it is (speak reads with a downloaded voice anyway). Resolves when the fetch ended or was skipped.
-   * `again`: the start's own fetch (auto.ts) – after a failure the first line to read tries once more.
-   */
-  async fetchVoice(options: { again?: boolean } = {}): Promise<void> {
+  sttModel(): LocalSpeechModel | undefined {
     let id: string | undefined;
-    try { id = this.deps.services().settings.get().voice?.localTts; } catch { return; }
-    const model = localSpeechModel(id, 'tts') ?? localSpeechModel(this.offers().find((row) => row.purpose === 'tts' && row.recommended && row.fit !== 'too-big')?.id, 'tts');
-    if (!model || this.installed(model) || this.voiceTries.has(model.id)) return;
-    this.voiceTries.add(model.id);
-    try { this.engine.check(); } catch { return; }
-    // Review fix: measured on the data folder, which always exists (models/speech may not yet); unknown is no room.
-    const free = await (this.deps.freeDisk ?? diskFree)(this.dataDir()).catch(() => undefined);
-    if (free === undefined || free < model.download.bytes + model.sizeMb * 1_000_000 + VOICE_DISK_SPARE) {
-      this.deps.services().log.info('local voice not fetched: disk low or unknown', { model: model.id, free });
-      return;
-    }
-    await this.pull(model.id, { auto: true, choose: () => false }).catch(() => { if (options.again) this.voiceTries.delete(model.id); });
+    try { id = this.deps.services().settings.get().voice?.localStt; } catch { return undefined; }
+    const model = localSpeechModel(id, 'stt');
+    return model && this.installed(model) ? model : undefined;
   }
 
   /** B-058 G6: the host decodes compressed audio for local hearing (hear-any.ts pcmOf). */
   hostDecodes(): boolean {
     try { return hostDecodes(this.deps.services()); } catch { return false; }
-  }
-
-  private chosen(purpose: 'stt' | 'tts'): LocalSpeechModel | undefined {
-    let voice: { localStt?: string; localTts?: string } | undefined;
-    try { voice = this.deps.services().settings.get().voice; } catch { return undefined; }
-    const model = localSpeechModel(purpose === 'stt' ? voice?.localStt : voice?.localTts, purpose);
-    return model && this.installed(model) ? model : undefined;
-  }
-
-  /** Call speed 27.11.2026: the steps the voice takes per piece read aloud (settings.voice.localTtsSteps, unset: DEFAULT_TTS_STEPS). */
-  private steps(): TtsSteps {
-    try { return ttsSteps(this.deps.services().settings.get().voice?.localTtsSteps); } catch { return ttsSteps(undefined); }
   }
 
   private profileLanguage(): string | undefined {
@@ -199,25 +145,23 @@ export class LocalSpeech {
 
   /**
    * voice.pullLocal: downloads `id` (and Silero VAD with a speech-to-text model), then chooses it; the audio
-   * tagger (B-058) is only downloaded. `auto`: the runtime's own download (G1, auto.ts) – its events say so;
-   * `choose`: asked once it is there – false keeps the settings as they are (the person chose meanwhile, or the pull is a
-   * generation's, which never changes the person's reading voice).
+   * tagger (B-058) is only downloaded. `choose`: asked once it is there – false keeps the settings as they are (the person chose meanwhile).
    */
-  pull(id: string, options: { auto?: boolean; choose?: () => boolean } = {}): Promise<{ ok: true }> {
+  pull(id: string, options: { choose?: () => boolean } = {}): Promise<{ ok: true }> {
     const model = localSpeechModel(id);
     if (!model || model.purpose === 'vad') return Promise.reject(new WorkforceError('bad_request', `Unknown local speech model: ${id}.`));
     const running = this.pulls.get(model.id);
     if (running) return running;
-    const job = this.run(model, options.auto === true, options.choose).finally(() => this.pulls.delete(model.id));
+    const job = this.run(model, options.choose).finally(() => this.pulls.delete(model.id));
     this.pulls.set(model.id, job);
     return job;
   }
 
-  private async run(model: LocalSpeechModel, auto: boolean, choose?: () => boolean): Promise<{ ok: true }> {
+  private async run(model: LocalSpeechModel, choose?: () => boolean): Promise<{ ok: true }> {
     const s = this.deps.services();
     const parts = [...(model.purpose === 'stt' ? [SILERO_VAD, SMART_TURN].filter((part) => !this.installed(part)) : []), model];
     const total = parts.reduce((sum, part) => sum + part.download.bytes, 0);
-    const emit = (progress: Omit<LocalSpeechPull, 'id' | 'total'>) => s.bus.emit('voice.pull', { id: model.id, total, ...progress, ...(auto ? { auto: true } : {}) });
+    const emit = (progress: Omit<LocalSpeechPull, 'id' | 'total'>) => s.bus.emit('voice.pull', { id: model.id, total, ...progress });
     emit({ state: 'downloading', done: 0 });
     let base = 0;
     try {
@@ -237,15 +181,15 @@ export class LocalSpeech {
       emit({ state: 'failed', done: base, error: message });
       throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', message);
     }
-    if ((model.purpose === 'stt' || model.purpose === 'tts') && (choose?.() ?? true)) s.settings.update({ voice: model.purpose === 'stt' ? { localStt: model.id } : { localTts: model.id } });
-    s.log.info('local speech model installed', { model: model.id, auto });
+    if (model.purpose === 'stt' && (choose?.() ?? true)) s.settings.update({ voice: { localStt: model.id } });
+    s.log.info('local speech model installed', { model: model.id });
     emit({ state: 'done', done: total });
     return { ok: true };
   }
 
   /**
    * B-082 / VOICE 19.11.2026: the conversation page's turn models (Silero VAD 0.6 MB, Smart Turn 8.7 MB), each when
-   * missing – on every PC, also one that hears through a service and never pulled a recognizer (its pages decided by the
+   * missing, at a call's start (17.12.2026: no longer at the runtime's start) – on every PC, also one that hears through a service and never pulled a recognizer (its pages decided by the
    * level fallback alone); quiet, one log line per failure.
    */
   async ensureTurn(): Promise<void> {
@@ -306,26 +250,5 @@ export class LocalSpeech {
     try { return decodeRecording(bytes, input.mime, input.name); } catch {
       throw new WorkforceError('bad_request', 'This recording could not be read as WAV audio. Record again.');
     }
-  }
-
-  /** voice.speak: one line in the chosen local voice, else a downloaded one (`voice`: the speaker number, '0' …); after `signal` aborted no further sentence is spoken (engine.ts synthesize). */
-  async speak(input: { text: string; voice?: string; language?: string; signal?: AbortSignal }): Promise<SpokenAudio> {
-    const chosen = this.ttsModel();
-    if (!chosen) void this.fetchVoice();
-    const model = chosen ?? LOCAL_SPEECH_MODELS.find((entry) => entry.purpose === 'tts' && this.installed(entry));
-    if (!model) throw new WorkforceError('unavailable', `No local voice is downloaded on this PC (${WHERE}).`);
-    const text = input.text.replace(/\s+/g, ' ').trim();
-    if (!text) return { audio: '', sampleRate: 0, durationMs: 0 };
-    if (text.length > MAX_SPEAK_CHARS) throw new WorkforceError('bad_request', `One spoken line holds at most ${MAX_SPEAK_CHARS} characters.`);
-    if (this.speaking >= MAX_SPEAKING) throw new WorkforceError('conflict', 'The local voice is busy. Try again in a moment.');
-    const sid = SPEAKER_NUMBER.test(input.voice ?? '') ? Number(input.voice) : 0;
-    this.speaking++;
-    try {
-      const audio = await this.engine.synthesize(model, text, { sid, language: modelLanguage(model, [input.language, this.profileLanguage()], this.systemLocale()), steps: this.steps(), signal: input.signal });
-      const from = audio.sampleRate || SPOKEN_RATE;
-      const rate = Math.min(from, SPOKEN_RATE);
-      const samples = resample(audio.samples, from, rate);
-      return { audio: Buffer.from(pcm16Bytes(samples)).toString('base64'), sampleRate: rate, durationMs: Math.round((samples.length / rate) * 1000) };
-    } finally { this.speaking--; }
   }
 }

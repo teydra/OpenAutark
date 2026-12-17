@@ -187,7 +187,7 @@ export async function loadRecent(limit = 30): Promise<{ calls: RecentCall[]; not
  * ('Unknown method') gets today's one voice, with `note` saying so; any other failure shows no engine and the runtime's words.
  */
 export async function loadEngines(conversationId: string): Promise<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }> {
-  if (demo?.limit) return { engines: FAKE_ENGINES.map((offer) => (offer.id === 'codex-live' ? { ...offer, available: false, why: demo.limit } : offer)), auto: 'talker' };
+  if (demo?.limit) return { engines: FAKE_ENGINES.map((offer) => (offer.id === 'codex-live' ? { ...offer, available: false, why: demo.limit } : offer)) };
   if (demo) return { engines: FAKE_ENGINES, auto: 'codex-live' };
   try {
     return await rpc.call('calls.engines', { conversationId });

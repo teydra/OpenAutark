@@ -124,14 +124,14 @@ test("events: calendar rows travel on 'tasks' to every phone; source changes onl
   const events = [['calendar.upserted', row], ['calendar.removed', { id: 'cev_1', ownerId: 'human', taskId: 'task_1' }]] as const;
   for (const [event, data] of events) {
     assert.equal(topicOf(event, data), 'tasks', event);
-    assert.ok(maySubscribe(device(), 'tasks') && mayReceive(device(), 'tasks', event, data), event);
-    assert.ok(mayReceive(device(false), 'tasks', event, data), `${event}: over plain LAN http too`);
-    assert.ok(mayReceive(OWNER, 'tasks', event, data), event);
+    assert.ok(maySubscribe(device(), 'tasks') && mayReceive(device(), 'tasks', event), event);
+    assert.ok(mayReceive(device(false), 'tasks', event), `${event}: over plain LAN http too`);
+    assert.ok(mayReceive(OWNER, 'tasks', event), event);
   }
   assert.ok(mayReceive(device(false), 'tasks', 'task.upserted'), 'task events are unchanged');
   assert.equal(topicOf('calendar.sources', { ownerId: 'human' }), 'system');
-  assert.ok(mayReceive(OWNER, 'system', 'calendar.sources', { ownerId: 'human' }));
+  assert.ok(mayReceive(OWNER, 'system', 'calendar.sources'));
   // 16.11.2026: Settings › Calendar on the owner's phone – a secure 'settings' device hears source changes, nothing else does
-  assert.ok(mayReceive(device(), 'system', 'calendar.sources', { ownerId: 'human' }));
-  assert.ok(!mayReceive({ ...device(), secure: false } as ClientScope, 'system', 'calendar.sources', { ownerId: 'human' }));
+  assert.ok(mayReceive(device(), 'system', 'calendar.sources'));
+  assert.ok(!mayReceive({ ...device(), secure: false } as ClientScope, 'system', 'calendar.sources'));
 });

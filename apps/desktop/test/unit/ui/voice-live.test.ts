@@ -127,7 +127,7 @@ test('every Dictation reports its take in dictationLive: start, finish, cancel, 
 });
 
 test('a hidden phone page ends its talk only without the Android app; the desktop window never', () => {
-  assert.equal(hideEndsTalk('pwa', false), true, 'the iPhone web app or a browser cannot record hidden');
+  assert.equal(hideEndsTalk('pwa', false), true, 'a browser cannot record hidden');
   assert.equal(hideEndsTalk('pwa', true), false, 'the Android app keeps talking');
   assert.equal(hideEndsTalk('desktop', false), false);
 });

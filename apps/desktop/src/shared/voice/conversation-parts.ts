@@ -1,7 +1,7 @@
 // The voice conversation's shapes and pure helpers (conversation.ts holds the loop and re-exports these): the views the
 // page shows, the runtime surface and the injected platform, a talking chat's state, the limits, and how a spoken line
 // is marked, an answer made speakable, a take told apart from others' words (echoOf) and what a talking chat's fields
-// say (who reads, what of a row is still unread).
+// say (who reads).
 // Owns: these shapes and helpers. Never: state of its own, timers or platform globals.
 
 import type { EventMap } from '../api/events.ts';
@@ -9,7 +9,6 @@ import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
 import { callMember, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
-import { VOICE_READ_OUT } from '../model/call-voice-keys.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
@@ -41,8 +40,6 @@ export interface VoiceSessionsDeps {
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
   /** Read `text` aloud, then call spokenDone(micId). */
   speak(micId: string, text: string): void;
-  /** `text` is spoken after what is read now (device-speech.ts ahead). */
-  ahead?(text: string): void;
   /** Stop reading now. */
   silence(): void;
   newId(): string;
@@ -82,8 +79,6 @@ export interface TalkingChat {
   lately?: Map<string, string>;
   /** The agent whose line was read last (its name goes in front when another one speaks). */
   speaker?: string;
-  /** KI-Runde 17.11.2026: the call voice's row still being written and what of it was already read aloud. */
-  said?: { id: string; text: string };
   /** The person talked over its reading (bargeIn): the next line says so. */
   cut?: boolean;
   release?: () => void;
@@ -117,14 +112,6 @@ export function remember(chat: TalkingChat, id: string, body: string): void {
   lately.delete(id);
   lately.set(id, speakable(body));
   if (lately.size > 4) lately.delete(lately.keys().next().value!);
-}
-
-/** The part of a finished answer that was not read while it was being written (the row is done with `said` then). */
-export function unread(chat: TalkingChat, message: Message, whole: string): string {
-  const already = chat.said?.id === message.id ? chat.said.text : '';
-  chat.said = undefined;
-  if (!already || !whole) return whole;
-  return whole.startsWith(already) ? whole.slice(already.length).trim() : whole;
 }
 
 export const MAX_VOICE_SESSIONS = 3;
@@ -190,7 +177,7 @@ export const FIRST_CLAUSE_MIN = 8;
  * KI-Runde 17.11.2026: the leading part of a text whose last sentence is finished ('' while none is) – what the call voice
  * can already say while it still writes the rest (conversation.ts, runtime/calls/voice-text.ts). Call speed 27.11.2026
  * (Konrad: the first piece from the first comma): while no sentence is finished yet, the part up to the first comma is
- * the first piece – a short first piece is heard ~2 s sooner from the local voice; every later piece ends at a sentence
+ * the first piece – a short first piece is heard ~2 s sooner; every later piece ends at a sentence
  * end as before. The part only ever grows while the text grows (the reader reads on past what it already has).
  */
 export function sentencesDone(text: string): string {
@@ -232,26 +219,22 @@ export function echoOf(take: string, said: Iterable<string>): boolean {
   return heard.filter((unit) => known.has(unit)).length / heard.length >= ECHO_SHARE;
 }
 
+const FENCE = /^[ \t]*((`|~)\2{2,})[^\n`]*(?:\n[\s\S]*?^[ \t]*\1\2*[ \t]*$|[\s\S]*)/gm;
+
 /**
  * Turns a Markdown answer into speakable text: no code/ui/app fences, no markup or list bullets, a link as its words, and a
  * line that ends without a stop (a heading, a list item) ends as a sentence; bounded.
  */
 export function speakable(markdown: string, max = 4000): string {
   return linkWords(markdown
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(FENCE, ' ') // as the chat reads a fence (shared/blocks/parse.ts): ``` or ~~~ alone on a line, closed by a line of the same mark at least as long, or open to the end
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' '))
+    .replace(/^[ \t]*(?:>[ \t]*)+/gm, '') // a quote's marker; a > inside a line is the person's comparison
     .replace(/^[ \t]*[-+•*][ \t]+/gm, '')
     .replace(/^[ \t]*\[[ xX]\][ \t]+/gm, '') // a task list's box
-    .replace(/[`*_#>|~]+/g, ' ')
+    .replace(/[`*_#|~]+/g, ' ')
     .replace(/([^\s.!?:;,])[ \t]*\n\s*(?=\S)/g, '$1. ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max);
-}
-
-/** A line of my call read to its end here: the free voice's turn on the call floor is over (calls.voiceEvents). */
-export function readOut(rpc: { call(method: 'calls.voiceEvents', params: { callId: string; events: unknown[] }): Promise<unknown> }, done: Pick<Reading, 'chat' | 'row'>, queue: readonly Reading[]): void {
-  const { chat, row } = done;
-  if (!row || !chat.callId || chat.said?.id === row || queue.some((next) => next.row === row)) return;
-  void rpc.call('calls.voiceEvents', { callId: chat.callId, events: [{ type: VOICE_READ_OUT, messageId: row }] }).catch(() => undefined); // no voice in the call any more: nothing waits
 }

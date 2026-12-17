@@ -61,6 +61,11 @@ export function snapshotChanges(input: ChangeInput): SnapshotChanges {
   const { added, removed } = lineDiff(before, after);
   const total = Math.max(before.length, after.length, 1);
   if ((added.length + removed.length) / 2 / total >= MOST && added.length + removed.length > 6) return whole('Most of the page changed:');
+  // The same lines in another order (a sorted list) are no change to a multiset, but the agent must see the order.
+  if (!added.length && !removed.length && before.join('\n') !== after.join('\n')) return whole('The order of the lines changed:');
+  // Lines that differ only past the clip would read as the same line twice: send the new content whole.
+  const shown = new Set(removed.map(clip));
+  if (added.some((line) => line.length > LINE_MAX && shown.has(clip(line)))) return whole('Changed lines are too long to compare here:');
   const lines: string[] = [];
   if (input.titleBefore !== undefined && input.titleBefore !== input.title) lines.push(`Title now "${input.title}".`);
   if (input.urlBefore !== input.url) lines.push(`Address now ${input.url}.`);

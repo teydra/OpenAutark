@@ -40,12 +40,15 @@ test('openai: reasoning summary + text deltas, function call round with encrypte
   });
   t.after(() => server.close());
   const { input, events, toolCalls } = turnInput({ account: acc, model: 'gpt-6.1', effort: 'max' });
+  const snapshots: unknown[] = [];
+  input.onRequest = (boundary: string, body: unknown) => snapshots.push([boundary, JSON.parse(JSON.stringify(body))]);
   const result = await engine.run(input);
   assert.equal(result.stop, 'done');
   assert.equal(result.text, 'Creating it.\n\nDone.');
   assert.deepEqual(result.usage, { inputTokens: 250, outputTokens: 25, cachedInputTokens: 120 }, 'the cached part of the input comes along');
   assert.deepEqual(toolCalls, [{ name: 'tasks.create', args: { title: 'X' }, callId: 'call_1' }]);
   const [first, second] = server.hits('/v1/responses');
+  assert.deepEqual(snapshots, [['http', first.body], ['http', second.body]], 'exact bodies for both sends, without authorization');
   assert.equal(first.headers.authorization, `Bearer ${KEY}`);
   assert.equal(first.body.instructions, undefined, 'the stable prompt rides in the input, where it is cached');
   assert.equal(first.body.store, false);

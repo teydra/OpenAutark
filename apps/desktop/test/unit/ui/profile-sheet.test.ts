@@ -20,13 +20,14 @@ const STUBS: Record<string, string> = {
     export const HumanAvatar = () => null; export const IconButton = () => null; export const paletteIndex = () => 0;`,
   'lib/icons.tsx': 'export const Icon = () => null;',
   'lib/store.ts': `import { signal } from '@preact/signals';
-    export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);`,
+    export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
+    export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined;`,
-  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error);',
+  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
   'lib/toasts.ts': 'export const toastError = () => {};',
-  'lib/session.ts': 'export const can = () => false;',
+  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const session = signal(null);`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
@@ -315,14 +316,10 @@ test('desktop join links only the chosen profile or a new name, never a company 
     page.act(() => page.render(page.h(page.ProfileForm, { mode: 'join', entries }), root));
     const form = root.byClass('local-profile')[0]!;
     assert.doesNotMatch(form.textContent, /Company name|Your name/);
-    const select = form.byClass('input')[0]!;
-    assert.equal(select.childNodes.length, 3, 'two distinct profiles and one create option');
-    fire(Object.assign(select, { value: choice }), 'change');
-    if (!choice) {
-      fire(form, 'submit');
-      assert.match(form.textContent, /Your name/);
-      fire(Object.assign(form.byClass('input')[1]!, { value: 'Robin' }), 'input');
-    }
+    assert.equal(form.byClass('user-pick-row').length, 2, 'the two distinct users are shown as rows, no dropdown');
+    assert.match(form.textContent, /New user/);
+    if (choice) fire(form.byClass('user-pick-row')[1]!, 'click');
+    else fire(Object.assign(form.byClass('input')[0]!, { value: 'Robin' }), 'input');
     assert.equal(calls.length, 0, 'selection alone never links a profile');
     fire(form, 'submit');
     assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', choice

@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { setup, tool } from './helpers.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
-import { VoiceRow } from '../../../src/runtime/calls/voice-row.ts';
 import { Registry, maskedThrow } from '../../../src/runtime/tools/registry.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
@@ -99,20 +98,6 @@ test('chat: a <chat> block through the outbox (also its to-dos) is posted masked
   assert.equal(lines.length, 1);
   assert.equal(lines[0].body, `Here is the way in: ${MASKED} and ${ORDINARY}`);
   assert.deepEqual(out.posted, [chat.id]);
-});
-
-test('chat: the call voice row (native direct chat) stores its words masked, streaming and final', () => {
-  const { h, chat } = chatRig();
-  const services = h.services as RuntimeServices;
-  services.secrets = { redact: (text: string) => text } as unknown as RuntimeServices['secrets'];
-  const row = new VoiceRow(() => services, { conversationId: chat.id, agentId: 'ag_tom', callId: 'call_1', name: 'Tom' });
-  row.write(`I sent ${LINK}`);
-  assert.equal(row.message!.body, 'I sent', 'an address still being written is held back');
-  row.write(`I sent ${LINK} and`);
-  assert.equal(row.message!.body, `I sent ${MASKED} and`, 'a finished address is masked in the stream');
-  const final = row.close(`I sent ${LINK} and ${ORDINARY}`, 'm1')!;
-  assert.equal(final.body, `I sent ${MASKED} and ${ORDINARY}`);
-  assert.ok(!JSON.stringify(h.chats.messages(chat.id)).includes(VALUE));
 });
 
 const GENERAL = { key: 'general', name: 'General', description: '', skills: [], tools: ['*'], category: 'chat', instructions: '' } as unknown as ModeInfo;

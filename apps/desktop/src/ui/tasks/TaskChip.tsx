@@ -8,6 +8,7 @@
 import { render } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 import type { RefObject } from 'preact';
+import { dayClock, dayZone } from '../lib/day-store.ts';
 import { plainPreview } from '../lib/format.ts';
 import { StatusGlyph } from './parts.tsx';
 import { useTask } from './task-cache.ts';
@@ -25,7 +26,8 @@ export function TaskChip(props: { id: string; text: string; card?: boolean }) {
     if (!props.card) return <>{props.text}</>;
     return <span class={`task-chip${task === null ? ' gone' : ' pending'}`}>{plainPreview(props.text, 120) || 'Task'}{task === null && <span class="task-chip-state">Removed</span>}</span>;
   }
-  const state = taskState(task, Date.now()); // the cache's next change of the task draws it again
+  void dayClock.value; // the profile's midnight draws it again, as the cache's next change of the task does
+  const state = taskState(task, Date.now(), dayZone.value);
   return (
     <button type="button" class="task-chip" data-state={state} title="Open the task" aria-busy={task.running || undefined} onClick={() => openTask(task.id)}>
       <StatusGlyph status={task.status} running={task.running} size={14} />

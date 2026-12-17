@@ -41,6 +41,7 @@ export interface IcsCalendar { name?: string; zone: string; events: IcsEvent[] }
 /** Longest title and notes kept from a feed. */
 export const ICS_TEXT_LIMITS = Object.freeze({ title: 200, notes: 2000 });
 const MAX_DEPTH = 8;
+const MAX_DURATION_DAYS = 100_000;
 
 /** Content lines with folded continuations joined (CRLF or LF, then one space or tab). */
 export function unfold(text: string): string[] {
@@ -106,11 +107,20 @@ export function parseDuration(value: string): { days: number; ms: number } | und
   if (!match || value.trim().replace(/^[+-]/, '') === 'P' || value.trim().endsWith('T')) return undefined;
   const [, sign, w, d, h, m, s] = match;
   const factor = sign === '-' ? -1 : 1;
-  return { days: factor * (Number(w ?? 0) * 7 + Number(d ?? 0)), ms: factor * ((Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0)) * 1000) };
+  const days = factor * (Number(w ?? 0) * 7 + Number(d ?? 0));
+  const ms = factor * ((Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0)) * 1000);
+  // Longer than ~274 years is no meeting: it would push an end past what Date can hold and abort the whole feed.
+  return Number.isFinite(days) && Number.isFinite(ms) && Math.abs(days) + Math.abs(ms) / 86_400_000 <= MAX_DURATION_DAYS ? { days, ms } : undefined;
 }
 
 const first = (props: readonly IcsProp[], name: string) => props.find((prop) => prop.name === name);
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/** `text` cut to `max` units with an ellipsis, never inside a surrogate pair. */
+const clip = (text: string, max: number) => {
+  if (text.length <= max) return text;
+  let cut = max - 1;
+  if (/[\uD800-\uDBFF]/.test(text[cut - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[cut] ?? '')) cut -= 1;
+  return `${text.slice(0, cut)}…`;
+};
 
 /** Every time in the comma lists of all `name` properties (EXDATE, RDATE). */
 function timeList(props: readonly IcsProp[], name: string, zone: string): IcsTime[] {
@@ -136,17 +146,17 @@ function organizerOf(prop: IcsProp | undefined): { organizer?: string } {
   return who ? { organizer: who } : {};
 }
 
-function readEvent(component: IcsComponent, zone: string, index: number): IcsEvent | undefined {
+function readEvent(component: IcsComponent, zone: string, index: number, profile: string): IcsEvent | undefined {
   const { props } = component;
   const cancelled = first(props, 'STATUS')?.value.trim().toUpperCase() === 'CANCELLED';
   const recurrence = first(props, 'RECURRENCE-ID');
-  const recurrenceId = recurrence ? parseIcsTime(recurrence.value, recurrence.params, zone) : undefined;
+  const recurrenceId = recurrence ? parseIcsTime(recurrence.value, recurrence.params, zone, profile) : undefined;
   if (recurrence && !recurrenceId) return undefined; // an override of an unknown occurrence must not replace its series
   const dtstart = first(props, 'DTSTART');
-  const start = (dtstart && parseIcsTime(dtstart.value, dtstart.params, zone)) || (cancelled ? recurrenceId : undefined); // a cancellation needs no start of its own
+  const start = (dtstart && parseIcsTime(dtstart.value, dtstart.params, zone, profile)) || (cancelled ? recurrenceId : undefined); // a cancellation needs no start of its own
   if (!start) return undefined;
   const dtend = first(props, 'DTEND');
-  const end = dtend ? parseIcsTime(dtend.value, dtend.params, zone) : undefined;
+  const end = dtend ? parseIcsTime(dtend.value, dtend.params, zone, profile) : undefined;
   const durationProp = first(props, 'DURATION');
   const duration = !end && durationProp ? parseDuration(durationProp.value) : undefined;
   const summary = first(props, 'SUMMARY');
@@ -190,7 +200,7 @@ export function readCalendar(text: string, zone: string): IcsCalendar {
     calendarZone = zoneOf(first(calendar.props, 'X-WR-TIMEZONE')?.value, zone);
     calendar.children.forEach((child, index) => {
       if (child.name !== 'VEVENT') return;
-      const event = readEvent(child, calendarZone, index);
+      const event = readEvent(child, calendarZone, index, zone);
       if (event) events.push(event);
     });
   }

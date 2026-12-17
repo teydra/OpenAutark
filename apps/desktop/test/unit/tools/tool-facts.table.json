@@ -149,7 +149,6 @@
   "tasks.add": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.update": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
-  "telegram.connect": {"gate":["message fp=80d6db8d19e82bfa41c39c14570658f7:message"],"gateEmpty":["message fp=e89eef71526af7b5a652278f781c9d85:message"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "tools.call": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tools.find": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "ui.help": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},

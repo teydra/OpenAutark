@@ -56,6 +56,14 @@ test('done times, day words, steps over months, lengths and dictated words', () 
   assert.equal(joinSaid('', 'said'), 'said');
 });
 
+test('a task that crosses midnight names its end day; a date from another year keeps its year', () => {
+  assert.equal(whenOf({ at: MIDNIGHT + 15 * H, minutes: 1440 }, NOW, TZ)?.text, 'Today 15:00–Tomorrow 15:00', 'a full day is not a zero-length slot');
+  assert.equal(whenOf({ at: MIDNIGHT + 22 * H, minutes: 180 }, NOW, TZ)?.text, 'Today 22:00–Tomorrow 01:00');
+  assert.equal(momentText(Date.UTC(2025, 10, 20, 9), NOW, TZ), '20 Nov 2025', 'started last year');
+  assert.equal(momentText(MIDNIGHT - 30 * 24 * H, NOW, TZ), '21 Oct', 'this year: no year');
+  assert.equal(momentText(Date.UTC(2026, 0, 5, 9), Date.UTC(2027, 0, 3, 9), TZ), '5 Jan 2026', 'across New Year, a week-plus back');
+});
+
 test('agent work shows no time (it starts now); a found phrase is said as its chip says it', () => {
   assert.equal(whenOf({ at: MIDNIGHT + 15 * H, minutes: 60, assigneeKind: 'agent' }, NOW, TZ), undefined, 'an agent\'s invented date is never shown');
   assert.equal(whenOf({ at: MIDNIGHT + 15 * H, minutes: 60, assigneeKind: 'human' }, NOW, TZ)?.text, 'Today 15:00–16:00');

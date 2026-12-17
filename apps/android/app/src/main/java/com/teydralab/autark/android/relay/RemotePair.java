@@ -61,8 +61,25 @@ public final class RemotePair {
         public final String deviceId;
         public final Membership company;
         public final List<PhoneConnection.Pc> pcs;
+        public final List<Accepted> companies = new ArrayList<>();
+        public int missed;
         Accepted(String deviceId, Membership company, List<PhoneConnection.Pc> pcs) {
             this.deviceId = deviceId; this.company = company; this.pcs = pcs;
+        }
+
+        // Every extra membership in the sealed answer must independently certify this phone.
+        void include(Object grants, String pub) {
+            if (!(grants instanceof List)) return;
+            for (Object value : (List<?>) grants) {
+                if (companies.size() >= 50) break;
+                Map<String, Object> grant = value instanceof Map ? cast(value) : null;
+                Membership other = Membership.of(grant, pub);
+                Object phone = grant == null ? null : grant.get("phone");
+                String id = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
+                if (other == null || company.companyPub.equals(other.companyPub) || id == null || !id.matches("dev_[a-z0-9]{10,40}")
+                        || deviceId.equals(id) || Membership.pcs(grant).isEmpty()) { missed++; continue; }
+                companies.add(new Accepted(id, other, Membership.pcs(grant)));
+            }
         }
     }
 
@@ -91,7 +108,7 @@ public final class RemotePair {
     /** remote1 and remote2: the code both screens show. `pub` and `company`: the device found under `code` (its key, its certificate's company key). */
     public Asked ask(String code, String pub, String company) throws IOException {
         byte[][] eph = Crypto.x25519Pair();
-        Map<String, Object> first = step(Json.map("kind", "remote1", "v", PROTOCOL, "device", info, "eph", Crypto.b64url(eph[1]), "code", code), STEP_MS);
+        Map<String, Object> first = step(Json.map("kind", "remote1", "v", PROTOCOL, "accountPhone", true, "device", info, "eph", Crypto.b64url(eph[1]), "code", code), STEP_MS);
         Object device = first.get("device");
         String session = Json.str(first, "session");
         String commit = Json.str(first, "commit");
@@ -121,6 +138,13 @@ public final class RemotePair {
         return new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", session, key, t);
     }
 
+    /** A local name is only a proposal. My ID already fixes the user; Company ID still needs Accept. */
+    void propose(Asked asked, String name) throws IOException {
+        if ("company".equals(asked.kind) && !name.isEmpty())
+            step(Json.map("kind", "remoteName", "session", asked.session, "name", name,
+                    "mac", mac(asked.key, "remote-name", asked.session, name)), STEP_MS);
+    }
+
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
     public Accepted await(Asked asked, java.util.function.BooleanSupplier cancelled) throws IOException {
         while (!cancelled.getAsBoolean()) {
@@ -141,7 +165,9 @@ public final class RemotePair {
             String deviceId = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
             if (company == null) throw new IOException("The company's answer is not for this phone – update Autark on both devices.");
             if (deviceId == null) throw new IOException("Update Autark on the other device.");
-            return new Accepted(deviceId, company, Membership.pcs(grant));
+            Accepted primary = new Accepted(deviceId, company, Membership.pcs(grant));
+            if ("personal".equals(asked.kind)) primary.include(grant.get("companies"), Crypto.b64url(Crypto.ed25519Public(seed)));
+            return primary;
         }
         cancel(asked);
         throw new IOException("Cancelled.");

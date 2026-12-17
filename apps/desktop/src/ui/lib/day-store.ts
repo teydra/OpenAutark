@@ -15,6 +15,7 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import type { CalendarEvent, CalendarList } from '../../shared/model/calendar.ts';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
+import { endOfToday } from '../../shared/model/todo-later.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import type { LoadCall } from './load.ts';
 import { desktopPort, rpc } from './rpc.ts';
@@ -55,10 +56,8 @@ export function localDate(at: number, tz: string): string {
   return wallOf(at, tz).date;
 }
 
-/** The first instant of the local day after the one `now` is in (DST-correct). */
-export function nextMidnight(now: number, tz: string): number {
-  return wallTime(addDays(localDate(now, tz), 1), 0, tz);
-}
+/** The first instant of the local day after the one `now` is in (DST-correct): the one rule of todo-later.ts. */
+export const nextMidnight = (now: number, tz: string): number => endOfToday(now, tz);
 
 /** Local midnight of `date` up to local midnight `days` days later. */
 export function dayRange(date: string, tz: string, days = 1): DayRange {

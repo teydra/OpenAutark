@@ -146,13 +146,10 @@ test('G1: the app\'s own skills are in no mode\'s index – a query still finds 
   const resources = path.resolve('resources');
   const real = new SkillLibrary({ paths: { workspace: path.join(os.tmpdir(), 'wf-none'), resources }, clock: new ManualClock(), home: '' });
   const modes = new ModeLibrary({ resources, clock: new ManualClock() });
-  const app = ['app-settings', 'app-look', 'app-guide', 'phone-access', 'whatsapp-bridge'];
+  const app = ['app-settings', 'app-look', 'app-guide', 'phone-access'];
   for (const name of app) assert.ok(real.get(name), `${name} stays a shipped skill`);
   for (const mode of modes.list()) {
     const own = [...real.indexFor(agent('ag_x'), mode).map(info => info.name), ...mode.skills];
     assert.deepEqual(own.filter(name => app.includes(name)), [], `mode ${mode.key}`);
-  }
-  for (const key of ['manager', 'general', 'secretary']) {
-    assert.ok(!real.indexFor(agent('ag_x'), modes.get(key)).some(info => info.name === 'telegram-setup'), `telegram-setup in ${key}`);
   }
 });

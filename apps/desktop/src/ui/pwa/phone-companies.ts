@@ -2,7 +2,7 @@
 // 'companies' list (each pairing its own origin, the current one ticked) and the 'status' of the link ("<company> ·
 // <PC>" in the profile sheet, shell/ProfileMenu.tsx). A pick and "Add a company" are one message each; the app does the
 // switching. There is no PC picker (owner 27.11.2026: every PC of the company that is online is linked). Back to the
-// app go this company's card (name + a 64 px JPEG of the profile photo, the picture the app shows in its list) and the colours of the top row and the tab bar (decision 2: the app paints its
+// app go this company's card (company, person and both 64 px pictures) and the colours of the top row and the tab bar (decision 2: the app paints its
 // status and navigation strips with them) – on the port's arrival, on a theme or screen change and on 'resume'.
 // Owns: those signals and messages. Never: switches, adds or forgets a company itself (the app does), draws anything.
 
@@ -17,7 +17,7 @@ import { hasNativePort, onNative, sendNative } from './native-port.ts';
 import { startShare } from './share.ts';
 import { startKeyboardPaste } from './keyboard-paste.ts';
 
-export interface PhoneCompany { id: string; name: string; avatar?: string; current: boolean; pc?: string }
+export interface PhoneCompany { id: string; name: string; person?: string; avatar?: string; logo?: string; current: boolean; pc?: string }
 /** `online` of `total` PCs of the company have a channel now (absent while the app knows no PC of it: the PC's name is shown). */
 /** `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
 /** `floor` (floor hint 0.3.29): why a PC gave this app no channel – 'app': this app is older than `pc` (Autark `app`), 'pc': `pc` is older. */
@@ -31,7 +31,8 @@ export const phoneStatus = signal<PhoneStatus | null>(null);
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const AVATAR = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const AVATAR_MAX = 32 * 1024;
+const AVATAR_MAX = 16 * 1024;
+const picture = (value: unknown) => typeof value === 'string' && value.length <= AVATAR_MAX && AVATAR.test(value) ? value : undefined;
 
 /** The 'companies' message's list; rows without an id are skipped, a picture is kept only as a small image data URL. */
 export function parseCompanies(msg: Record<string, unknown>): PhoneCompany[] {
@@ -42,9 +43,12 @@ export function parseCompanies(msg: Record<string, unknown>): PhoneCompany[] {
     const item = row as Record<string, unknown>;
     const id = text(item.id, 64);
     if (!id) continue;
-    const avatar = typeof item.avatar === 'string' && item.avatar.length <= AVATAR_MAX && AVATAR.test(item.avatar) ? item.avatar : undefined;
+    const avatar = picture(item.avatar);
+    const logo = picture(item.logo);
+    const person = text(item.person, 80);
     const pc = text(item.pc, 80);
-    out.push({ id, name: text(item.name, 80) || id, current: item.current === true, ...(avatar ? { avatar } : {}), ...(pc ? { pc } : {}) });
+    out.push({ id, name: text(item.name, 80) || id, current: item.current === true,
+      ...(person ? { person } : {}), ...(logo ? { logo } : {}), ...(avatar ? { avatar } : {}), ...(pc ? { pc } : {}) });
   }
   return out;
 }
@@ -79,33 +83,40 @@ export const addCompany = (): boolean => sendNative({ t: 'add' });
 
 const CARD_PX = 64;
 
-/** A 64 px square JPEG data URL of an image (centre crop); null where the browser can't draw it. */
-async function thumbnail(blob: Blob): Promise<string | null> {
+/** A 64 px square JPEG (crop portraits, fit the full logo); null where the browser can't draw it. */
+async function thumbnail(blob: Blob, fit: boolean): Promise<string | null> {
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
   const bitmap = await createImageBitmap(blob);
-  const side = Math.min(bitmap.width, bitmap.height);
+  const scale = CARD_PX / (fit ? Math.max : Math.min)(bitmap.width, bitmap.height);
+  const w = bitmap.width * scale, h = bitmap.height * scale;
   const canvas = document.createElement('canvas');
   canvas.width = CARD_PX;
   canvas.height = CARD_PX;
-  canvas.getContext('2d')?.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, CARD_PX, CARD_PX);
-  bitmap.close();
+  const ctx = canvas.getContext('2d');
+  try {
+    if (!ctx) return null;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, CARD_PX, CARD_PX);
+    ctx.drawImage(bitmap, (CARD_PX - w) / 2, (CARD_PX - h) / 2, w, h);
+  } finally { bitmap.close(); }
   return canvas.toDataURL('image/jpeg', 0.8);
 }
 
-/** Sends this company's card to the app: its name (companyLabel) and the profile photo as a small picture. */
-export async function keepCompanyCard(profile: Pick<Profile, 'name' | 'company' | 'avatarFileId'> | undefined): Promise<boolean> {
-  const name = companyLabel(profile, null);
-  let avatar: string | null = null;
-  if (profile?.avatarFileId) {
-    try {
-      const { dataBase64, mime } = await rpc.call('files.read', { id: profile.avatarFileId, maxBytes: 8 * 1024 * 1024 });
-      const binary = atob(dataBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      avatar = await thumbnail(new Blob([bytes], { type: mime }));
-    } catch { avatar = null; } // the name alone still tells the companies apart
-  }
-  return sendNative({ t: 'card', name, ...(avatar ? { avatar } : {}) });
+async function cardPicture(id?: string, fit = false): Promise<string | undefined> {
+  if (!id) return;
+  try {
+    const { dataBase64, mime } = await rpc.call('files.read', { id, maxBytes: 8 * 1024 * 1024 });
+    const binary = atob(dataBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return picture(await thumbnail(new Blob([bytes], { type: mime }), fit));
+  } catch { return undefined; } // The other badge still works.
+}
+
+/** Keep only small local pictures on the phone, never a file reference across companies. */
+export async function keepCompanyCard(profile: Pick<Profile, 'name' | 'company' | 'avatarFileId' | 'logoFileId'> | undefined): Promise<boolean> {
+  const [avatar, logo] = await Promise.all([cardPicture(profile?.avatarFileId), cardPicture(profile?.logoFileId, true)]);
+  return sendNative({ t: 'card', name: companyLabel(profile, null), person: profile?.name, avatar, logo });
 }
 
 /** The colour an element shows: its own background, else the nearest painted ancestor's. */
@@ -146,7 +157,7 @@ export function startPhoneShell(): void {
   let card = '';
   const sendCard = (force: boolean) => {
     const profile = settings.peek()?.profile;
-    const key = profile ? `${profile.name}|${profile.company}|${profile.avatarFileId ?? ''}` : '';
+    const key = profile ? `${profile.name}|${profile.company}|${profile.avatarFileId ?? ''}|${profile.logoFileId ?? ''}` : '';
     if (!profile || !hasNativePort() || (!force && key === card)) return;
     card = key;
     void keepCompanyCard(profile);

@@ -1,21 +1,20 @@
 // An agent's Activity page (#/team/<agentId>/activity): what it does now and what it did, newest first – the latest turn
 // is the first thing on the page, no scrolling to the end of a chat – and the context it is sent, to read and copy.
 // Two areas in the page, no pop-up: "Steps" (each turn: a line with its time, trigger, chat and model, then its journaled steps
-// as the compact step lines of run-steps.tsx, newest first, and how it ended) and "Context" (the raw parts agents.context reads –
-// the request last handed to the engine (last-request.md) and the engine's own session file – each with "Open in side pane" and "Copy").
+// as the compact step lines of run-steps.tsx, newest first, and how it ended) and "Context" (team/ContextView.tsx, also in the chat side panel).
 // Live: the newest turns come over `runs:<agentId>` (counted, run-items.tsx holdRunsTopic); "Show earlier" reads the page before.
 // Owns: this page, its paging and live merge. Never: renders a step itself (run-steps.tsx), decides what the runtime journals.
 
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
-import type { ContextPart } from '../../shared/api/methods.ts';
+import { ContextView } from './ContextView.tsx';
 import '../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import { RUN_STATUS_LABELS, durationText, tokenLine, triggerLabel } from '../../shared/text/run-notes.ts';
 import { Button, EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { rpc, errorText } from '../lib/rpc.ts';
-import { back, go } from '../lib/router.ts';
+import { back, go, navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, isMobile } from '../lib/store.ts';
 import { ownRun } from '../lib/working.ts';
@@ -26,7 +25,6 @@ import { toastError } from '../lib/toasts.ts';
 import { keptPage } from '../lib/kept-page.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { doingText } from '../chat/live-text.ts';
-import { hasPane, openPanel } from '../workspace/pages.ts';
 import { SplitColumns } from '../splits/SplitRows.tsx';
 import { mergeItem, shownEntry } from './step-view.ts';
 import { holdRunsTopic } from './run-items.tsx';
@@ -136,32 +134,6 @@ function Steps({ agentId }: { agentId: string }) {
   );
 }
 
-/** The context the runtime sends the model, as it lies on this PC: read again at every open. */
-function Context({ agentId }: { agentId: string }) {
-  const [parts, setParts] = useState<ContextPart[]>();
-  useEffect(() => {
-    setParts(undefined);
-    void rpc.call('agents.context', { id: agentId }).then((result) => setParts(result.parts), (error) => toastError(error, 'Could not read the context'));
-  }, [agentId]);
-  if (!parts) return <div class="run-loading"><Spinner size={16} /></div>;
-  return (
-    <div class="activity-context">
-      {!parts.length && <p class="profile-preview">Nothing recorded on this PC yet.</p>}
-      {parts.map((part) => (
-        <section key={part.title} class="profile-text">
-          <h3>
-            <span>{part.title}{part.cut && ' (end only)'}</span>
-            {hasPane() && <button type="button" class="text-button" onClick={() => openPanel({ kind: 'file', path: part.file })}>Open in side pane</button>}
-            <button type="button" class="text-button" onClick={() => { void navigator.clipboard.writeText(part.text); }}>Copy</button>
-          </h3>
-          <small class="profile-file">{part.file}</small>
-          <pre class="profile-raw">{part.text}</pre>
-        </section>
-      ))}
-    </div>
-  );
-}
-
 /** One line on top: what the agent does right now, or that it is free. */
 function Now({ agentId }: { agentId: string }) {
   const run = ownRun(agentId);
@@ -173,10 +145,11 @@ function Now({ agentId }: { agentId: string }) {
   );
 }
 
-export function AgentActivity(props: { agentId: string }) {
+export function AgentActivity(props: { agentId: string; context: boolean }) {
   const { agent, missing } = useAgent(props.agentId);
   const showContext = can('agents.context');
-  const [tab, setTab] = useState<'steps' | 'context'>('steps');
+  const tab = props.context && showContext ? 'context' : 'steps';
+  const setTab = (next: 'steps' | 'context') => navigate({ view: 'team', agentId: props.agentId, activity: next === 'context' ? next : true }, { replace: true });
   const lead = isMobile.value ? backCell(back) : backCell(() => go.agent(props.agentId));
   return (
     <div class="agent-view agent-activity">
@@ -189,7 +162,7 @@ export function AgentActivity(props: { agentId: string }) {
               <button type="button" role="tab" aria-selected={tab === 'steps'} class="activity-tab" onClick={() => setTab('steps')}>Steps</button>
               <button type="button" role="tab" aria-selected={tab === 'context'} class="activity-tab" onClick={() => setTab('context')}>Context</button>
             </div>}
-            {tab === 'context' && showContext ? <Context agentId={agent.id} /> : <Steps agentId={agent.id} />}
+            {tab === 'context' ? <ContextView agentId={agent.id} /> : <Steps agentId={agent.id} />}
           </>}
         </div>
       </div>

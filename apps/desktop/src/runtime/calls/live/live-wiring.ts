@@ -1,19 +1,17 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.1, package P2): wires the call's live state – the hub, the Bridge into
 // the agents' turns, the Digest of their work, the voice Stop – into today's calls (runtime/calls/wiring.ts createCalls
-// calls wireLive once the call rows, the realtime sessions, the talker and the rings exist; stopCalls calls stopLive).
+// calls wireLive once the call rows, the realtime sessions and the rings exist; stopCalls calls stopLive).
 // One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts tapMessages)
 // and – once P4 attaches one – its voice session. The call floor (calls/floor, F1) grants through today's pick path: the
 // agent comes in by 'gate' and is addressed, as a name said brings it in (gate-wiring.ts), and is asked a voice of its
-// own (mouths.ts, F3); where the free voice is the call's voice, it speaks that turn itself (talker.ts turn).
+// own (mouths.ts, F3).
 // Owns: that wiring and the lookups liveHubOf / liveOf / floorOf. Never: the parts' logic or another package's wiring.
 
 import type { CallLiveHub } from '../../../shared/model/call-live.ts';
 import { FLOOR_SETTINGS_DEFAULT } from '../../../shared/model/call-floor.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
-import type { CallTalker } from '../talker.ts';
 import type { CallParts } from '../wiring.ts';
-import { voiceUsesTalker } from '../voice/wiring.ts';
 import { Bridge } from './bridge.ts';
 import { Digest } from './digest.ts';
 import { CallFloor } from '../floor/floor-of.ts';
@@ -40,11 +38,11 @@ export interface Live {
 const lives = new WeakMap<object, Live>();
 
 /** Builds and connects the live parts (tests pass a fake call log, timers and model). */
-export function createLive(services: RuntimeServices, log: CallSource, timers: Timers = realTimers, talkerEnds?: (callId: string) => boolean, opener?: ChatOpener, talker?: Pick<CallTalker, 'turn'>): Live {
+export function createLive(services: RuntimeServices, log: CallSource, timers: Timers = realTimers, opener?: ChatOpener): Live {
   const hub = new CallLive({ services: () => services, log, timers });
   let made = opener;
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
-  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId), talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId) });
   const digest = new Digest({ services: () => services, hub, timers });
   const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => briefText(voiceBrief(hub, entry, key, digest)) });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
@@ -55,9 +53,6 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
       const callId = entry.state.callId;
       hub.setRole(callId, agentId, 'in', 'gate', about || 'given the floor');
       if (entry.state.stop) return;
-      // the free voice is the call's mouth: it speaks the granted turn itself – a woken agent beside it would say it twice
-      const free = !entry.state.voice || entry.state.voice.engine === 'talker';
-      if (free && talker?.turn(entry.state.conversationId, callId)) return;
       void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
       hub.mouths.granted(entry, agentId); // F3: the device opens its own voice while its post is written
     },
@@ -93,7 +88,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
 /** Starts the live parts for this runtime. */
 export function wireLive(services: RuntimeServices, calls: CallParts): void {
   if (lives.has(services)) return;
-  try { lives.set(services, createLive(services, calls.log, realTimers, undefined, undefined, calls.talker)); } catch (error) {
+  try { lives.set(services, createLive(services, calls.log, realTimers)); } catch (error) {
     services.log.warn('call live parts did not start', { error: String(error) });
   }
 }
@@ -114,7 +109,7 @@ export function floorOf(services: object): CallFloor | undefined {
   return lives.get(services)?.hub.floor;
 }
 
-/** All live parts (the call.say tool, the calls.* RPC, the "## Live call" section, the talker's hand-over). */
+/** All live parts (the call.say tool, the calls.* RPC, the "## Live call" section). */
 export function liveOf(services: object): Live | undefined {
   return lives.get(services);
 }

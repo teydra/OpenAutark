@@ -8,7 +8,7 @@
 // Every route asks speakAs which voice to open with – the one rule "its own name, else the same tone, else its default" lives only here.
 // Owns: the list, the company's providers and what is offered. Never: opens a session, reads a key or plays a sound.
 
-/** The two providers whose voices a call speaks with (the free talker speaks with the device's own voice: no catalog voice). */
+/** The two providers whose voices a call speaks with. */
 export type VoiceProvider = 'openai' | 'google';
 
 export interface CatalogVoice {

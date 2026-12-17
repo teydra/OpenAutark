@@ -26,7 +26,7 @@ import type { OrgService } from '../contracts.ts';
 import { defaultAvatar } from './avatar.ts';
 import { freeFirstName } from './first-names.ts';
 import { areaKind } from './spaces.ts';
-import { HAVE_HEADING, hasHavePart, isRoleHeading, ownHowIWork, WORK_HEADING } from './system-parts.ts';
+import { HAVE_HEADING, isRoleHeading, ownHowIWork, WORK_HEADING } from './system-parts.ts';
 import { cleanMode, cleanName, cleanSkills, cleanText } from './validate.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withoutOldStandard, type StandardKind } from './standard.ts';
@@ -60,10 +60,20 @@ export function systemMdValues(settings: Pick<Settings, 'profile'>): Record<stri
   return { owner, user_name: owner };
 }
 
+/** The line index of a real "## What I have here" heading – one inside a ``` or ~~~ fenced example is no section; -1 without. */
+function haveAt(lines: string[]): number {
+  let fence = '';
+  return lines.findIndex((line) => {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark) fence = !fence ? mark : mark[0] === fence[0] && mark.length >= fence.length ? '' : fence;
+    return !fence && !mark && line.trim() === HAVE_HEADING;
+  });
+}
+
 /** `text` split at "## What I have here": what stands above it and that part itself ('' without one). */
 export function splitAtHave(text: string): { head: string; tail: string } {
   const lines = text.split('\n');
-  const at = lines.findIndex((line) => line.trim() === HAVE_HEADING);
+  const at = haveAt(lines);
   if (at < 0) return { head: text.trim(), tail: '' };
   return { head: lines.slice(0, at).join('\n').trim(), tail: lines.slice(at).join('\n').trim() };
 }
@@ -82,7 +92,7 @@ export function withSystemMd(body: string, template: string | undefined): string
   if (!standard || firstLine(own) === WORK_HEADING) return body;
   const { head, tail } = splitAtHave(standard);
   const above = isRoleHeading(firstLine(own)) ? '' : ownHowIWork(head).rest;
-  const text = [above, own, own && hasHavePart(own) ? '' : tail].filter(Boolean).join('\n\n');
+  const text = [above, own, own && haveAt(own.split('\n')) >= 0 ? '' : tail].filter(Boolean).join('\n\n');
   return text.length <= MAX_INSTRUCTIONS ? text : body;
 }
 
@@ -123,7 +133,7 @@ export function hiredAgent(input: CreateInput, org: HireFacts): { agent: Agent; 
   if (input.spaceId && !target) throw new WorkforceError('not_found', 'This space no longer exists.');
   if (target?.archivedAt) throw new WorkforceError('conflict', 'This space is archived.');
   const role = cleanText(given.role ?? template?.role ?? '', 'role', 80).trim();
-  const own = given.instructions === undefined ? undefined : cleanText(given.instructions, 'instructions', MAX_INSTRUCTIONS);
+  const own = !given.instructions?.trim() ? undefined : cleanText(given.instructions, 'instructions', MAX_INSTRUCTIONS);
   const joined = !human && own !== undefined ? withTemplateBody(own, template?.instructions) : undefined;
   const body = joined !== undefined && joined.length <= MAX_INSTRUCTIONS ? joined : cleanText(own ?? template?.instructions ?? '', 'instructions', MAX_INSTRUCTIONS);
   const agent: Agent = {

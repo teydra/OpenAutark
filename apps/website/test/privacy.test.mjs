@@ -51,7 +51,7 @@ test('quick dictation discloses native-app scope and the recording path to the l
   const html = privacy(release.fallback);
   assert.match(html, /href="#quick-dictation"/);
   const section = html.slice(html.indexOf('<h2 id="quick-dictation">'), html.indexOf('<h2 id="feedback">'));
-  assert.match(section, /native iPhone app, not the iPhone web app/);
+  assert.match(section, /feature of the iPhone app\./);
   assert.match(section, /separate from app feedback/);
   assert.match(section, /inbox until your linked computer accepts the task/);
   assert.match(section, /href="#meeting-server">encrypted device connection/);

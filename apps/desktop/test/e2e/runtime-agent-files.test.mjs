@@ -7,7 +7,7 @@
 // client – the phone page's own socket – reads that file by id and finds it under the chat in media.list; a <chat to> block's `files` arrive as an attachment the phone can read;
 // a path outside the workspace is not stored.
 // identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
-// and talks over its link (hosted-iphone.test.mjs); the phone page's own socket here is the profile's token on loopback
+// and talks over its link; the phone page's own socket here is the profile's token on loopback
 // (lib/runtime-client.mjs phoneClient – one tier: the owner's phone has the owner's scope).
 // Run: npm run build && node --test test/e2e/runtime-agent-files.test.mjs
 

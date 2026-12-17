@@ -5,7 +5,7 @@
 // of the first chat; later chats just join the loop. While a reply is spoken (and its tail) nothing is taken (echo
 // guard), unless the person talks over it (barge-in). The screen stays on (wake lock). Owner 19.11.2026 ("Call läuft
 // weiter, wenn man die App verlässt"): in the Android app (native port) the call goes on when the page is hidden – the
-// app keeps it running (boot/voice-live.ts tells it); a browser page without the app (the iPhone web app) cannot record
+// app keeps it running (boot/voice-live.ts tells it); a browser page without the app cannot record
 // in the background, so there every conversation ends when the page is hidden (app switched, screen locked).
 // B-081: start with a callId takes that call (an agent's ring or a call on another device); agents' names for the
 // reading voice come from the org store. Each call turn's times go out once as calls.turn (ui/chat/call/turn-meter.ts).
@@ -92,7 +92,6 @@ export class PageConversation {
       },
       publish: (mic, error, chats) => this.published(mic, error, chats),
       speak: (micId, text) => { meter.spoken(); deps.speech.speak(text, () => this.sessions.spokenDone(micId)); },
-      ahead: (text) => deps.speech.ahead?.(text),
       silence: () => deps.speech.cancel(),
       newId: deps.newId,
       after: deps.after,
@@ -117,9 +116,7 @@ export class PageConversation {
     if (this.opening) await this.opening;
     if (stops !== this.stops) throw new ConversationCancelled();
     try {
-      const view = await this.sessions.start(conversationId, callId);
-      if (first) this.deps.speech.warm?.(); // the first answer does not wait for the voice to load
-      return view;
+      return await this.sessions.start(conversationId, callId);
     } catch (error) {
       if (!this.sessions.active) this.teardown();
       throw stops !== this.stops ? new ConversationCancelled() : error;

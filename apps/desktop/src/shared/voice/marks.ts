@@ -171,6 +171,20 @@ export function markedForAgent(text: string, marks?: TextMarks): string {
 }
 
 const WORDLIKE = /[\p{L}\p{N}]/u;
+/** Scripts written without spaces between words: a word may start or end inside a run of them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+/** The word itself: letters and digits, with ' ’ - inside and a decimal point or comma between digits ("12,50"). */
+const CORE = /[\p{L}\p{N}](?:(?:[\p{L}\p{N}'’-]|(?<=\p{N})[.,](?=\p{N}))*[\p{L}\p{N}])?/u;
+
+/** Where `token` next stands in `text` from `at` as its own word, not inside a longer one ("in" is not the end of "Within"). */
+function findWord(text: string, token: string, at: number): number {
+  const joins = (inside: string, outside: string) => WORDLIKE.test(inside) && WORDLIKE.test(outside) && !UNSPACED.test(inside) && !UNSPACED.test(outside);
+  for (let found = text.indexOf(token, at); found >= 0; found = text.indexOf(token, found + 1)) {
+    const end = found + token.length;
+    if (!joins(token[0], text.charAt(found - 1)) && !joins(token[token.length - 1], text.charAt(end))) return found;
+  }
+  return -1;
+}
 
 /**
  * This PC's transcript with its weakest words marked: each word (letters or digits) under `below` confidence becomes
@@ -183,11 +197,11 @@ export function markUncertainWords(text: string, words: ReadonlyArray<{ text: st
   for (const word of words) {
     const token = word.text.trim();
     if (!token) continue;
-    const found = text.indexOf(token, at);
+    const found = findWord(text, token, at);
     if (found < 0) continue;
     const weak = word.confidence !== undefined && word.confidence < below && WORDLIKE.test(token);
-    // Only the word itself is marked: "Gerd," → "⟦?Gerd|8%⟧,".
-    const core = weak ? /[\p{L}\p{N}](?:[\p{L}\p{N}'’-]*[\p{L}\p{N}])?/u.exec(token) : null;
+    // Only the word itself is marked: "Gerd," → "⟦?Gerd|8%⟧,"; a decimal stays whole: "⟦?12,50|8%⟧".
+    const core = weak ? CORE.exec(token) : null;
     out += text.slice(at, found) + (core
       ? `${token.slice(0, core.index)}${formatMark({ reading: core[0], percent: word.confidence! * 100, alternatives: [] })}${token.slice(core.index + core[0].length)}`
       : token);

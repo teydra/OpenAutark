@@ -11,7 +11,7 @@ import { fitLocalSpeech, localChatRamMb, memoryFit } from '../../../src/shared/m
 import { setUse } from '../../../src/runtime/models/set-use.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
-const OFFERS = [{ id: 'canary', purpose: 'stt', installed: true }, { id: 'parakeet', purpose: 'stt', installed: false }, { id: 'supertonic', purpose: 'tts', installed: true }] as const;
+const OFFERS = [{ id: 'canary', purpose: 'stt', installed: true }, { id: 'parakeet', purpose: 'stt', installed: false }] as const;
 
 test('useWrite: each value becomes the settings that make it real', () => {
   assert.deepEqual(useWrite('stt', 'codex', OFFERS), { routing: { stt: 'codex' } });
@@ -20,11 +20,8 @@ test('useWrite: each value becomes the settings that make it real', () => {
   assert.deepEqual(useWrite('stt', 'groq:whisper-large-v3', OFFERS), { routing: { stt: 'groq:whisper-large-v3' }, voice: { localStt: '' } });
   assert.deepEqual(useWrite('stt', 'off', OFFERS), { routing: { stt: 'off' }, voice: { localStt: '' } });
   assert.deepEqual(useWrite('stt', 'auto', OFFERS), { routing: { stt: 'auto' } });
-  assert.deepEqual(useWrite('tts', 'supertonic', OFFERS), { routing: { tts: 'local' }, voice: { localTts: 'supertonic' } });
   assert.deepEqual(useWrite('voice', 'local', OFFERS), { routing: { voice: 'local' }, voice: { realtime: 'off' } });
   assert.deepEqual(useWrite('voice', 'canary', OFFERS), { routing: { stt: 'local', voice: 'local' }, voice: { localStt: 'canary', realtime: 'off' } });
-  assert.deepEqual(useWrite('speech', 'local', OFFERS), { routing: { speech: 'local' } });
-  assert.deepEqual(useWrite('speech', 'supertonic', OFFERS), { routing: { speech: 'local' }, voice: { localTts: 'supertonic' } });
   assert.deepEqual(useWrite('speech', 'google:gemini-3.8-flash-tts', OFFERS), { routing: { speech: 'google:gemini-3.8-flash-tts' } });
   assert.deepEqual(useWrite('voice', 'gem:gemini-3.8-live', OFFERS), { routing: { voice: 'gem:gemini-3.8-live' }, voice: { realtime: 'auto' } });
   assert.deepEqual(useWrite('work', 'codex', OFFERS), { routing: { work: 'codex' } });
@@ -48,7 +45,7 @@ test('fit notes: the usual memory against this PC\'s RAM, the speech fit unchang
   assert.equal(localChatRamMb('deepseek-r1:1.5b'), 1_400);
   assert.equal(localChatRamMb('phi4'), undefined, 'no size in the name: no note');
   const fits = fitLocalSpeech({ totalRamMb: 8_192, freeRamMb: 1_000, cpuCores: 4 }, 'de');
-  assert.deepEqual(fits.map((row) => [row.id, row.fit]), [['fastconformer-de-int8', 'good'], ['canary-180m-flash-int8', 'good'], ['parakeet-tdt-0.6b-v3-int8', 'tight'], ['supertonic-3-int8', 'good']]);
+  assert.deepEqual(fits.map((row) => [row.id, row.fit]), [['fastconformer-de-int8', 'good'], ['canary-180m-flash-int8', 'good'], ['parakeet-tdt-0.6b-v3-int8', 'tight']]);
 });
 
 test('models.setUse: one call writes the use and starts a missing local model\'s download', async () => {

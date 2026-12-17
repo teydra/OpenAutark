@@ -1,4 +1,4 @@
-// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): company name and team photo,
+// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): company name, your picture and (17.12.2026) the company logo,
 // appearance (the theme, on the PC's window only – a phone follows its own light/dark; finer looks are <data>/theme.css;
 // 21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts),
 // notifications (the sound – to-dos, blockers and important
@@ -20,8 +20,9 @@
 // 10.12.2026: Behavior has "Count my use anonymously" – settings.usage.count, one value for every device (usage-count.ts).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
+import type { ComponentChildren } from 'preact';
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
-import { HumanAvatar } from '../lib/avatar.tsx';
+import { CompanyLogo, HumanAvatar } from '../lib/avatar.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
@@ -71,23 +72,27 @@ export function GeneralPage() {
   const wake = useHotword();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
-  const pickPhoto = () => {
+  // CEO 17.12.2026: the person's picture and the company's logo are two files (profile.avatarFileId, profile.logoFileId)
+  const pick = (key: 'avatarFileId' | 'logoFileId') => {
     if (!canUploadOwnerPhoto()) return;
     void pickFiles({ accept: 'image/*' }).then(([file]) => {
-      if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { avatarFileId: ref.fileId } }); }, 'Could not upload photo');
+      if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { [key]: ref.fileId } }); }, 'Could not upload picture');
     });
   };
+  const uploadHint = !locked && !photoUpload ? 'Uploading a picture needs file access on this device' : undefined;
+  const picture = (key: 'avatarFileId' | 'logoFileId', face: ComponentChildren) => (
+    <div class="set-inline">
+      {face}
+      {photoUpload && <button type="button" class="button secondary small" onClick={() => pick(key)}>Change</button>}
+      {!locked && <button type="button" class="button ghost small" disabled={!profile[key]} onClick={() => void setProfile({ [key]: CLEAR })}>Remove</button>}
+    </div>
+  );
 
   return (
     <>
       <Group title="Company" hint={locked ? (person ? 'Set by the organisation owner' : lockNote) : undefined}>
-        <Row label="Team photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : undefined}>
-          <div class="set-inline">
-            <HumanAvatar size={36} />
-            {photoUpload && <button type="button" class="button secondary small" onClick={pickPhoto}>Change</button>}
-            {!locked && <button type="button" class="button ghost small" disabled={!profile.avatarFileId} onClick={() => void setProfile({ avatarFileId: CLEAR })}>Remove</button>}
-          </div>
-        </Row>
+        <Row label="Your picture" hint={uploadHint}>{picture('avatarFileId', <HumanAvatar size={36} />)}</Row>
+        <Row label="Company logo" hint={uploadHint}>{picture('logoFileId', <CompanyLogo size={36} />)}</Row>
         <Row label="Company"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => { if (company.trim()) void setProfile({ company: company.trim() }); }} /></Row>
       </Group>
 

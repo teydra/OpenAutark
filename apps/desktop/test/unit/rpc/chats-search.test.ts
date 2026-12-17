@@ -83,7 +83,6 @@ test('chats.search rejects unbound, ambiguous and inactive callers before readin
   f.org.agents.set('ag_mismatch', f.org.require(ada.agentId));
   const unsupported: ClientScope[] = [
     { kind: 'peer', deviceId: 'pc' }, { kind: 'agent', agentId: ada.agentId, runId: 'run_test' },
-    { kind: 'external', memberId: 'ext:api:test', conversationId: 'ch_test', tokenId: 'tok_test' },
   ];
   for (const scope of unsupported) assert.equal(scopeDenial(f.entry.rule, scope), 'scope');
   const denied: ClientScope[] = [

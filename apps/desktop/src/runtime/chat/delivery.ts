@@ -2,8 +2,7 @@
 // One delivery path for live messages, held recordings and startup replay. The pending id belongs to the message;
 // its deletion and all wakes (including no wake) are one transaction. Notifications run outside it, never on replay.
 // DeliveryRouter owns addresses, guards, tasks and steering. This service owns importance, the brake and notifications.
-// A trusted bridge may interrupt; other external senders never do. People share a brake across chats, agents have
-// one per chat, the owner has none. A braked message is demoted in storage too, so its badge matches its push.
+// People share a brake across chats, agents have one per chat, the owner has none. A braked message is demoted in storage too, so its badge matches its push.
 // All human members except the author hear non-silent lines; quiet lines only reach explicit mentions. The owner's
 // level applies in notify/service.ts, a colleague's here; agent-only and team rooms never notify.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -13,12 +12,12 @@ import { previewText } from '../../shared/text/chat-names.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import type { DeliveryService, WakeInitiatorEvidence } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
-import { announceMentions, mentionedExternalAgents, revokeOnChatRemoval, revokeOnRemoval } from '../bridges/external-agents.ts';
 import { deliveryMessage } from './delivery-recovery.ts';
 import { DeliveryRouter, type DeliveryDeps, type RouteOptions } from './delivery-route.ts';
 import { ImportantBrake, type ImportantBrakeOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
 import { DictationWait, type DictationWaitDeps } from './delivery-dictation.ts';
@@ -41,7 +40,6 @@ export class DeliveryServiceImpl implements DeliveryService {
     this.router = new DeliveryRouter(deps, options);
     this.brake = new ImportantBrake(options);
     this.dictation = new DictationWait(deps, options.dictationWaitMs);
-    revokeOnChatRemoval(deps); // C8: whether or not an external agent is connected
     deps.bus?.on('message.removed', ({ conversationId }) => this.router.retract(conversationId)); // a deleted question takes its nudge along
   }
 
@@ -66,7 +64,6 @@ export class DeliveryServiceImpl implements DeliveryService {
     if (message.kind === 'status') {
       // Real task progress breaks agent ping-pong.
       if (message.meta.status?.type.startsWith('task_')) this.router.progress(message.conversationId);
-      revokeOnRemoval(this.s, message); // C8: a removed external agent's token
       return;
     }
     if (message.state === 'streaming') return;
@@ -80,23 +77,20 @@ export class DeliveryServiceImpl implements DeliveryService {
       }
       if (source !== 'replay' && quietPickupLine(message)) this.quietArrived(message);
       const members = this.s.chats.members(message.conversationId);
-      const external = mentionedExternalAgents(message, members);
       if (message.kind === 'text' && message.authorKind === 'agent') this.router.withdrawNudge(message, members); // quiet lines too: one of us spoke here
-      if (message.silent && !external.length && !message.mentions.some(id => id !== message.authorId && (id === HUMAN_ID || members.some(m => m.memberId === id && m.kind !== 'external')))) return;
+      if (message.silent && !message.mentions.some(id => id !== message.authorId && (id === HUMAN_ID || members.some(m => m.memberId === id && m.kind !== 'external')))) return;
       const important = this.important(message);
-      if (source !== 'replay') notify = () => { this.notifyHumans(message, members, important); announceMentions(this.s, message, external); };
-      this.router.route(message, members, important, external, evidence);
+      if (source !== 'replay') notify = () => this.notifyHumans(message, members, important);
+      this.router.route(message, members, important, evidence);
     };
     try { this.s.db.tx(route); } finally { notify?.(); }
   }
 
-  /** Whether the message counts as important: never a quiet one (K4) or an untrusted external author's; an agent's, a person's or a trusted connector's past the brake not. */
+  /** Whether the message counts as important: never a quiet one (K4); an agent's or a person's past the brake not. */
   private important(message: Message): boolean {
     if (messageLevel(message) !== 'important') return false;
-    const external = message.authorKind === 'external';
-    if (external && !trustedExternal(message)) return false;
     const person = message.authorKind === 'human' && isPersonId(message.authorId); // F-52: not the owner
-    if ((message.authorKind !== 'agent' && !person && !external) || message.kind !== 'text') return true;
+    if ((message.authorKind !== 'agent' && !person) || message.kind !== 'text') return true;
     const verdict = this.brake.important(person ? PERSON_BRAKE_SCOPE : message.conversationId, message.authorId, message.createdAt);
     if (verdict === 'braking') this.braked(message);
     if (verdict !== 'ok') this.demote(message); // stored as normal: the red badge agrees with the push it does not get
@@ -139,14 +133,11 @@ export class DeliveryServiceImpl implements DeliveryService {
     try {
       const chat = this.s.chats.get(message.conversationId);
       if (chat && chatSection({ settings: chat.settings, members }) === 'team') return; // muted under Team activity
-      const external = message.authorKind === 'external';
-      // External ids end with their display label ('ext:tg:<id>:<name> (Telegram)').
-      const author = external ? message.authorId.split(':').pop() ?? message.authorId
-        : isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'Colleague' : this.s.org?.get(message.authorId)?.name ?? message.authorId; // F-52
+      const author = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'Colleague' : this.s.org?.get(message.authorId)?.name ?? externalMemberLabel(message.authorId) ?? message.authorId; // F-52
       for (const member of members) {
         const id = member.memberId;
         if (member.leftAt || id === message.authorId || (id !== HUMAN_ID && !isPersonId(id))) continue;
-        const named = !external && message.mentions.includes(id);
+        const named = message.mentions.includes(id);
         if (message.silent && !named) continue;
         // an agent rings with push only – its @mention rings only where the chat is set to "Mentions and tasks"
         const important = isImportant || (named && (message.authorKind !== 'agent' || chat?.settings.notifications === 'mentions'));
@@ -170,7 +161,3 @@ export class DeliveryServiceImpl implements DeliveryService {
   }
 }
 
-/** B-050 K8 (e): a connector's message that bridges/external-rpc.ts marked trusted (only a trusted token's important one). */
-function trustedExternal(message: Message): boolean {
-  return message.authorKind === 'external' && (message.meta.bridge as { trusted?: unknown } | undefined)?.trusted === true;
-}

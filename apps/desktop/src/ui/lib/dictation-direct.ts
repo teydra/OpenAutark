@@ -4,7 +4,7 @@
 // plan dictation endpoint itself – the same endpoint, file and language hint the PC would send (apps/android
 // phoneuse/PlanHearing.java, with the plan login the PC hands to this paired phone, RPC voice.planLogin). A page cannot
 // call that endpoint: chatgpt.com answers a preflight from another origin 400 without Access-Control-Allow-Origin
-// (measured 21.11.2026), so the iPhone web app and browsers keep the PC's way. Any failure, a slow answer or no app gives
+// (measured 21.11.2026), so browsers keep the PC's way. Any failure, a slow answer or no app gives
 // undefined and lib/dictation.ts uploads the piece for voice.transcribe as before; '' is a piece without words.
 // Owns: the page side of that request. Never: a token (the app holds the login), or audio anywhere but the app's port.
 

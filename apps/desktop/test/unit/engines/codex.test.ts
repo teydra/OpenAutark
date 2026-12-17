@@ -202,7 +202,10 @@ test('codex: every turn – new, reused or resumed thread – gets the current l
   const { store } = managedStore();
   const fake = appServer({ onTurn: complete, userAgent: VERIFIED_CODEX_AGENT });
   const e = engine(fake.spawn, { managed: store, env: { CODEX_HOME: home.dir } });
-  const first = await e.run(turnInput({ system: { stable: 'STABLE', volatile: 'VOLATILE1' } }).input);
+  const snapshots: unknown[] = [];
+  const onRequest = (boundary: string, body: unknown) => snapshots.push([boundary, JSON.parse(JSON.stringify(body))]);
+  const first = await e.run(turnInput({ onRequest, system: { stable: 'STABLE', volatile: 'VOLATILE1' } }).input);
+  assert.deepEqual(snapshots, [['engine', { baseInstructions: 'STABLE', method: 'turn/start', params: turnStarts(fake)[0].params }]]);
   assert.deepEqual(bare(first.session), { ref: 'thr_1', generation: 1 }); // B-049 F7 adds the native turn id
   assert.equal(fake.state.requests.find((r: any) => r.method === 'thread/start').params.developerInstructions, undefined);
   const firstInput = turnStarts(fake)[0].params.input;

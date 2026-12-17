@@ -19,8 +19,9 @@ import { toastError } from '../lib/toasts.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
-import { directReachable, openDirect } from '../chat/direct.ts';
+import { directReachable, openContext, openDirect } from '../chat/direct.ts';
 import { switchRequest } from './agent-model.ts';
+import { useModelRequest } from './use-model-request.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
 import { Portrait } from './Portrait.tsx';
@@ -64,6 +65,9 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
           <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
             <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
           </button>
+          {can('agents.context') && <button type="button" class="profile-row" onClick={() => openContext(agent.id)}>
+            <span>Context</span><Icon name="caret-right" size={14} class="profile-end" />
+          </button>}
           <Team agent={agent} editable={editable} />
         </>}
         {props.children}
@@ -115,6 +119,7 @@ function AgentState({ agent }: { agent: Agent }) {
 
 function Model(props: { agent: Agent; editable: boolean }) {
   const { agent } = props;
+  const last = useModelRequest(agent.id, true)?.part;
   const pin = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
   const options = [
     { value: '', label: AUTO },
@@ -125,7 +130,7 @@ function Model(props: { agent: Agent; editable: boolean }) {
   };
   return (
     <div class="profile-row profile-divider profile-field">
-      <span>Model</span>
+      <span>Start model{last && <small class="muted"> · Last used: {last.modelName || last.model}</small>}</span>
       {props.editable ? <Select class="set-select" label="Model" value={pin} options={options} onChange={save} />
         : <span>{options.find((option) => option.value === pin)?.label ?? pin}</span>}
     </div>

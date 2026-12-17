@@ -1,5 +1,5 @@
 // The page inside one of Autark's phone apps: the Android app (apps/android: its WebView adds "AutarkAndroid/" to the
-// user agent) or the iPhone web app (the website's shell, window.autarkHosted – pwa/hosted.ts). What the web UI does
+// user agent) or the iPhone app ("AutarkIOS/"). What the web UI does
 // differently there – no "Install app" row, Back from the app's own Back (window.autarkBack, back.ts; the iPhone app
 // calls it from an edge swipe), and "Forget this phone" (Settings › Devices since B-084): the Android app takes it over
 // its port (native-port.ts) or, before the port is there, intercepts the autark-app: address, and asks before it clears
@@ -19,7 +19,6 @@
 
 import { effect, type ReadonlySignal } from '@preact/signals';
 import type { Refusal } from '../lib/refusal.ts';
-import { hostedShell } from './hosted.ts';
 import { onNative, sendNative } from './native-port.ts';
 
 /** The address the app's WebView intercepts for "Forget this phone" (MainActivity / PhoneNavigation). */
@@ -35,30 +34,23 @@ export function inNativeApp(agent: string = typeof navigator === 'undefined' ? '
   return /\bAutark(?:Android|IOS)\//.test(agent);
 }
 
-/** True inside the iPhone web app (the website's shell loaded this PC's UI). */
-export function inHostedApp(): boolean {
-  return hostedShell() !== undefined;
-}
-
-/** True inside any phone app (Android, the iPhone app or the iPhone web app). */
+/** True inside any phone app (Android or the iPhone app). */
 export function isPhoneApp(): boolean {
-  return inNativeApp() || inHostedApp();
+  return inNativeApp();
 }
 
 /** "Forget this phone": the app asks, then clears its pairing and shows its connect screen. */
 export function forgetThisPhone(): void {
-  const hosted = hostedShell();
-  if (hosted) { void hosted.forget(); return; }
   if (!sendNative({ t: 'forget' })) location.href = FORGET_ADDRESS;
 }
 
 /**
  * "Pair again" (feedback 16.11.2026 F15: it forced Forget first, a loop that destroyed a pairing that might still work):
  * the Android app opens its pairing screens over this company ('add'); a success replaces it in place and Back returns
- * to it unchanged. The iPhone web app, and an Android app before its port arrived, go the Forget way.
+ * to it unchanged. An app before its port arrived goes the Forget way.
  */
 export function pairAgain(): void {
-  if (hostedShell() || !sendNative({ t: 'add' })) forgetThisPhone();
+  if (!sendNative({ t: 'add' })) forgetThisPhone();
 }
 
 /** What reportRefusals reads of the connection (lib/rpc.ts's signals). */

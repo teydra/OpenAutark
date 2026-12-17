@@ -19,7 +19,6 @@ import { APP_STATUS_HEADER, collectSetupFacts, renderSetupFacts } from '../../..
 import { appStatusTools } from '../../../src/runtime/tools/builtin/app-status.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { TokenService } from '../../../src/runtime/pwa/tokens.ts';
-import { BridgeRepo } from '../../../src/runtime/bridges/repo.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -39,7 +38,7 @@ function pc(id: string, name: string, extra: Partial<Device> = {}): Device {
 }
 
 
-/** The context fixture plus full settings, accounts, devices, one paired phone and a Telegram bridge. */
+/** The context fixture plus full settings, accounts, devices and one paired phone. */
 function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const f = fixture();
   const s = f.services as unknown as Record<string, unknown>;
@@ -65,7 +64,6 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const chat = f.chats.create({ agentIds: [boss.id], createdBy: 'human' });
   const tokens = new TokenService(f.db, f.clock);
   tokens.issueDevice('dev_phone', 'Pixel');
-  new BridgeRepo(f.db).insert({ id: 'br_1', kind: 'telegram', conversationId: chat.id, externalChatId: '123', status: 'connected', createdAt: 0, updatedAt: 0, secretId: 'sec_bot' });
   return { ...f, boss, chat, settings };
 }
 
@@ -88,7 +86,6 @@ const APP_LINES = [
   '- Routing: paid use off',
   '- Linked PCs: Laptop (online), Office (offline)',
   '- Paired phones/browsers: 1 · browsers reach this PC over lan',
-  '- Chat bridges: Telegram on – 1 chat (1 connected)',
 ];
 
 test('no turn carries the team or the app switches – a manager\'s neither; app.status has them', () => {
@@ -105,7 +102,6 @@ test('no account email, home, base URL, secret id or limit detail reaches the pr
   const result = await appStatusTools[0].run({}, { agent: f.vid, services: f.services, runId: 'run_1', mode: 'general' } as unknown as ToolContext);
   for (const text of [volatile, result.content.map((part) => (part.type === 'text' ? part.text : '')).join(''), JSON.stringify(result.structured)]) {
     for (const bit of SECRET_BITS) assert.ok(!text.includes(bit), `leaked ${bit}`);
-    assert.ok(!text.includes('sec_bot'), 'no bridge vault handle');
   }
 });
 

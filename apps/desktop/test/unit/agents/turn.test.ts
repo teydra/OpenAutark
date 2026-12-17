@@ -16,7 +16,6 @@ import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attemp
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
-import { rawContext } from '../../../src/runtime/context/raw.ts';
 import { steerRelay } from '../../../src/runtime/agents/dispatch-steer.ts';
 import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
@@ -200,7 +199,7 @@ test('attachments are extracted before the delta; a failed extraction does not s
   assert.deepEqual(h.contextCalls, []);
 });
 
-test('the raw context shows what the engine was sent on the last turn; context.md gets the same appended', async () => {
+test('context.md gets what the engine was sent appended, turn by turn: system prompt, input, the line steered in', async () => {
   const h = setup();
   const temp = tempDir('wf-context-turn-');
   try {
@@ -217,14 +216,12 @@ test('the raw context shows what the engine was sent on the last turn; context.m
     h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Second question' });
     await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_2' }));
     const real = sent.at(-1)!;
-    const part = (await rawContext(h.services, h.tom.id))[0]!;
     const text = [`<live>\n${real.system.volatile}\n</live>`, ...real.input.map((item) => (item.type === 'text' ? item.text : ''))].join('\n\n');
-    assert.equal(part.file, path.join(temp.dir, 'agents', h.tom.id, 'last-request.md'));
-    const blocks = part.text.split(/^----- .*\n/m).slice(1).map((block) => block.replace(/\n{1,2}$/, ''));
-    assert.deepEqual([blocks[0], blocks[1], ...blocks.slice(3)], [real.system.stable, text, 'And this'], 'system prompt, input and the line steered in, as the engine got them, the last turn only (block 3: the tools)');
     const all = readFileSync(file, 'utf8');
     assert.ok(all.startsWith(first), 'context.md is appended, not rewritten');
-    assert.ok(all.includes(`\n${text}\n`), 'and holds the same input');
+    const blocks = all.slice(first.length).split(/^----- .*\n/m).slice(1).map((block) => block.replace(/\n{1,2}$/, ''));
+    assert.ok(all.includes(`\n${real.system.stable}\n`), 'the system prompt as the engine got it');
+    assert.deepEqual(blocks.filter((block) => block === text || block === 'And this'), [text, 'And this'], 'the second turn\'s input and the line steered in');
   } finally { temp.cleanup(); }
 });
 

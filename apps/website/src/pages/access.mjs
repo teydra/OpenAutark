@@ -163,7 +163,7 @@ ${pageHero({
           <dt>Model downloads</dt><dd>The small local search model (118 MB plus a 17 MB tokenizer, from huggingface.co) is fetched without asking the first time it is needed. Speech models come from huggingface.co or github.com when you pick them.</dd>
           <dt>Embeddings</dt><dd>If you choose an API provider for embeddings, pieces of text go there. Known secret values are replaced first.</dd>
           <dt>Web search</dt><dd>Codex and Claude Code use their own search. Otherwise search goes to DuckDuckGo or Bing, or to Brave, Tavily, Keenable or your SearXNG if you store a key for one. Keenable logs queries with or without a key (<a href="https://docs.keenable.ai/data-privacy" rel="noopener">its data and privacy page</a>).</dd>
-          <dt>Other services</dt><dd>What agents open or connect sees the request, as if you did it: websites, connected apps, your mail server, Google Calendar, Telegram. When a mailbox is added, its domain may be looked up in Mozilla’s public mail directory and at the domain itself.</dd>
+          <dt>Other services</dt><dd>What agents open or connect sees the request, as if you did it: websites, connected apps, your mail server, Google Calendar. When a mailbox is added, its domain may be looked up in Mozilla’s public mail directory and at the domain itself.</dd>
           <dt>Updates</dt><dd>The app asks GitHub for new versions. If you have it install Codex or Claude Code, it runs that provider’s official installer.</dd>
           <dt>Phone notifications</dt><dd>Small encrypted notifications through your phone browser’s push service, if you use them.</dd>
           <dt>Feedback</dt><dd>Nothing you write goes out until you press Send. It then goes over HTTPS straight to the makers of Autark, who can read it. In Trust AI mode an agent may report a problem too, as your feedback permission allows.</dd>
@@ -185,7 +185,7 @@ ${pageHero({
         <ul>
           <li>Every running turn on this PC is cut and no new one starts; tasks pause. It holds across a restart until you choose Resume.</li>
           <li>Work running on another linked PC goes on. Stop it there.</li>
-          <li>A script an agent left running on its own, such as a WhatsApp bridge, can keep running. End it yourself.</li>
+          <li>A script an agent left running on its own, such as a backup job, can keep running. End it yourself.</li>
           <li>It is a brake, not an undo. What is done stays done.</li>
         </ul>
         <p>There is no Stop button in the chat itself: a message redirects an agent. Closing the window does not stop anything, because agents keep running in the tray. With “Start with Windows” or “Start at login” on in Settings, which is off by default, the app also comes back at sign-in and after a crash, and on Windows for the next due work after you quit.</p>
@@ -196,7 +196,7 @@ ${pageHero({
         ${h2('others')}
         <ul>
           <li><strong>Programs on this PC.</strong> The running app answers on a local port, with a token in <code>runtime.json</code>. Any program running under your user can read that file and control the app. This is how scripts and bridges work.</li>
-          <li><strong>Your phone</strong>${st('phone')}: a phone joins with your My ID (Enter a code); both screens show the same 4 digits and you accept on one of your devices. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it. An iPhone uses the web app from this site, added to the Home Screen.</li>
+          <li><strong>Your phone</strong>${st('phone')}: a phone joins with your My ID (Enter a code); both screens show the same 4 digits and you accept on one of your devices. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
           <li><strong>Colleagues</strong>${st('people')} join with your Company ID, and you accept each one as a person of the company. They see the chats and tasks they belong to.</li>
           <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one after comparing 4 digits. A linked PC’s agent can then run tools here like one of your own. Our meeting server helps your devices find each other by the Company ID and My ID; what passes through it is end-to-end encrypted, and you can set your own or none.</li>
         </ul>

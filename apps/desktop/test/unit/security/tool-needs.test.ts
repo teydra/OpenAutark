@@ -43,7 +43,6 @@ const CALLS: Array<[string, Record<string, unknown>, string | undefined, string,
   ['modes.save', {}, undefined, 'setup:open', 'setup:ask'],
   ['secrets.save', {}, undefined, 'accounts:open', 'accounts:ask'],
   ['library.publish', {}, undefined, 'publish:open', 'publish:ask'],
-  ['telegram.connect', {}, undefined, 'message:open', 'message:ask'],
   ['chat.read', {}, undefined, '', ''],
   ['browser.act', { text: 'secret://sec_card' }, undefined, 'money:open web:open accounts:open', 'money:closed web:open accounts:ask'],
 ];

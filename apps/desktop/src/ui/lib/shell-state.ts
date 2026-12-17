@@ -1,4 +1,4 @@
-// Transient shell state shared across areas: which side panel is open per chat (its details; rebuild tasks P6: no thread
+// Transient shell state shared across areas: which side panel is open per chat (its details or its agent's context; rebuild tasks P6: no thread
 // panel – a stored 'thread' drops out when it is read) and whether its area (the tabs above
 // its messages, chat/ChatArea.tsx) is open, overlays (palette), the live voice sessions and composer fills.
 // Owns: UI-only signals and their small actions. Never: persisted data (that lives in the
@@ -10,7 +10,8 @@ import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/con
 import { navigate } from './router.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
-export type ChatPanel = 'details';
+/** The chat's side panel: its details, or the context its agent's model got (chat/ChatContext.tsx). */
+export type ChatPanel = 'details' | 'context';
 
 /** Which chats show Group info in their details panel. */
 export const showsGroupInfo = (chat: Pick<ConversationSummary, 'task' | 'settings'>): boolean => !chat.task && !chat.settings.direct;
@@ -30,7 +31,7 @@ function perChat<T>(key: string, valid: (value: unknown) => value is T) {
   return { kept, set };
 }
 
-const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details');
+const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details' || value === 'context');
 const areas = perChat('wf.chatAreas', (value): value is true => value === true);
 
 /** Side panel of the open chat (remembered per chat on this device). */

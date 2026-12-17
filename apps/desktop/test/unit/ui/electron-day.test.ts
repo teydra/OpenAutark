@@ -46,12 +46,11 @@ test('Electron calendar follows the current authentication and each mounted sele
   const global = globalThis as Record<string, unknown>;
   for (const [label, url, workforce, top] of [
     ['web', 'https://example.invalid/', undefined, true],
-    ['hosted', 'https://example.invalid/', bridge, true],
     ['native', 'app://app/', undefined, true],
     ['subframe', 'app://app/', bridge, false],
     ['wrong-host', 'app://other/', bridge, true],
   ] as const) {
-    const frame = { location: new URL(url), workforce, autarkHosted: {}, __autarkBridge: {} };
+    const frame = { location: new URL(url), workforce, __autarkBridge: {} };
     global.window = Object.assign(frame, { top: top ? frame : page });
     const platform = await import(new URL(`../../../src/ui/lib/platform.ts?${label}`, import.meta.url).href);
     assert.equal(platform.electronWindow, false, label);

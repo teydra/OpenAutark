@@ -6,7 +6,7 @@
 // A phone whose service worker is still 0.3.x's knows no `clear` and shows every push: so the clear also carries the
 // pushed notice itself (its tag, id, title, body, silent) – that worker finds the open notice with the same id and
 // shows nothing, or at worst puts the same notice back quietly once, instead of stacking blank "Autark" notices.
-// Apple's push service (the iPhone web app) gets no clear at all: iOS revokes a subscription that receives a push
+// Apple's push service (Safari) gets no clear at all: iOS revokes a subscription that receives a push
 // without a notice (isApplePush).
 // The Android app has no web push: it hears the same clear as a 'notify' with `clear` over its link and closes that
 // chat's or to-do's notice (AppNotices.java). A to-do's notice stays until the to-do is done or dropped, then it goes too.
@@ -72,7 +72,7 @@ export function startReadClear(s: Pick<RuntimeServices, 'db' | 'bus' | 'host' | 
 }
 
 /**
- * Apple's push service (an iPhone web app): iOS revokes a subscription that receives pushes without showing a notice,
+ * Apple's push service (Safari): iOS revokes a subscription that receives pushes without showing a notice,
  * so it gets no clear – the iPhone app closes read chats' notices itself when it comes to the front (ui/pwa/install.ts).
  */
 export function isApplePush(endpoint: string): boolean {

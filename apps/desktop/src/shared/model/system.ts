@@ -10,7 +10,8 @@ import { partsAtOnceOf } from './splits.ts';
 export interface Profile {
   name: string; // the person (CEO)
   company: string; // legal/company name (optional master data)
-  avatarFileId?: string;
+  avatarFileId?: string; // the person's picture
+  logoFileId?: string; // CEO 17.12.2026: the company's own logo, apart from the person's picture
   language: string; // UI/agent default language, e.g. 'de' or 'en' (B-078: starts as the PC's, the AI sets it when the person speaks another)
   timezone: string; // IANA, default OS zone
   /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; the stable prompt's "My environment"). */
@@ -67,22 +68,14 @@ export interface NotificationSettings {
 
 /** Voice (skill app-settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
 export interface VoiceSettings {
-  /** The speaker of the PC's voice ('0' …). A system voice is each device's own pick (ui/chat/composer/device-speech.ts). */
-  ttsVoice?: string;
   /** Names and terms the recognizer should know (≤ 1000, each ≤ 120 characters); old {term} objects read as their term. */
   vocabulary: string[];
   /** 'auto': a chat's voice mode uses Realtime voice when an OpenAI or Google key offers it; 'off': this PC's speech. Default 'off' (it bills per minute). */
   realtime: 'auto' | 'off';
-  /** A call without a real-time model: the Decisions model answers at once while the agent works (runtime/calls/talker.ts). false: the agent answers every line. Default on. */
-  talker?: boolean;
   /** Calls rebuilt (DESIGN 07.12.2026 §5.2): the call's voice engine – 'auto' (default) picks the first that can run. */
   engine?: 'auto' | VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
-  /** The local text-to-speech voice model (same catalog; '' or unset = none – speechSynthesis reads). */
-  localTts?: string;
-  /** The steps the local voice takes for each piece it reads aloud: 3 sooner, 6 finer (shared/model/local-speech-models.ts TTS_STEPS; unset = DEFAULT_TTS_STEPS). */
-  localTtsSteps?: 3 | 6;
 }
 
 /**

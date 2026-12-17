@@ -64,3 +64,19 @@ test('J: a pick or × follows its line when lines are inserted or deleted above 
   assert.equal(edit(two, two, second(two)).picked, '9 uhr#2');
   assert.equal(edit(two, '', second(two)).picked, '9 uhr#2', 'nothing left to follow: unchanged');
 });
+
+test('K: deleting a line takes its picked day and its × with it; the line left over keeps only its own choice', () => {
+  const after = (before: string, left: string, choose: (phrase: rule.KeyedPhrase) => rule.PhraseChoice) =>
+    rule.choiceAfterEdit(before, left, choose(rule.timesOf(before, NOW, ZONE)[0]!), NOW, ZONE);
+  const day = 'Call tomorrow\nShop tomorrow';
+  const picked = after(day, 'Shop tomorrow', (phrase) => rule.pick(rule.NO_CHOICE, phrase));
+  assert.equal(picked.picked, null, 'the pick was Call\'s');
+  assert.deepEqual(todosOf('Shop tomorrow', picked), [['Shop tomorrow', null]], 'Shop keeps its words and gets no day');
+  const clock = 'Call 15:00\nShop 15:00';
+  const crossed = after(clock, 'Shop 15:00', (phrase) => rule.drop(rule.NO_CHOICE, phrase));
+  assert.equal(crossed.dropped.size, 0, 'the × was Call\'s');
+  assert.deepEqual(todosOf('Shop 15:00', crossed), [['Shop', '2026-12-17T14:00:00.000Z']], 'Shop is the only clock and uses it');
+  const own = rule.choiceAfterEdit(clock, 'Shop 15:00', rule.drop(rule.NO_CHOICE, rule.timesOf(clock, NOW, ZONE)[1]!), NOW, ZONE);
+  assert.deepEqual(own.dropped, new Set(['15:00']), 'Shop\'s own × stays, under its new key');
+  assert.deepEqual(todosOf('Shop 15:00', own), [['Shop 15:00', null]]);
+});

@@ -1,11 +1,11 @@
-// Owns: the companies this phone is paired with (B-084) – one record per company {id, name, avatar, port, relay, seed,
+// Owns: the companies this phone is paired with (B-084) – one record per company {id, name, avatar, person, logo, port, relay, seed,
 // companyKey?, deviceId, pcs, company?} in the prefs 'companies' plus the current one; identity-sync P5: `company`
 // is what the grant or a re-enrolment gave (relay/Membership: certificate, row, company key's public half, name, Company
 // ID) and `companyKey` the company's private key, kept next to the device seed and exactly like it (app-private prefs,
 // backups off); the one-time move of 0.3.x's single 'pairing' record into c1 on port 47920 (its origin and web storage
 // stay); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin; a new
 // pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record; the list the
-// page shows ({id, name, avatar?, current, pc?} – the company's own name when the page gave none; never a key).
+// page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // Never: depends on Android (the activity hands it two string stores), connects, or deletes web storage.
 package com.teydralab.autark.android;
 
@@ -104,8 +104,22 @@ final class Companies {
         return out;
     }
 
+    /** Only the names already paired here, never a remote company's directory. */
+    List<String> users() {
+        List<String> names = new ArrayList<>();
+        for (Map<String, Object> row : list) {
+            PhoneConnection.Paired kept = paired(row);
+            Object user = kept == null || kept.company == null ? null : kept.company.row.get("user");
+            String name = user instanceof Map ? Json.str(cast(user), "name") : null;
+            if (name != null && !name.trim().isEmpty() && !names.contains(name)) names.add(name);
+        }
+        return names;
+    }
+
     /** A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, card), else a new one. Becomes current; returns its id. */
-    String add(PhoneConnection.Paired paired) {
+    String add(PhoneConnection.Paired paired) { return add(paired, false); }
+
+    String add(PhoneConnection.Paired paired, boolean extra) {
         Map<String, Object> same = null;
         for (Map<String, Object> row : list) for (PhoneConnection.Pc pc : pcs(row)) for (PhoneConnection.Pc fresh : paired.pcs)
             if (pc.fingerprint.equals(fresh.fingerprint)) same = row;
@@ -113,10 +127,14 @@ final class Companies {
             PhoneConnection.Paired kept = paired(row);
             if (kept != null && kept.company != null && kept.company.companyPub.equals(paired.company.companyPub)) same = row;
         }
+        // An extra grant must never take over an existing origin, even by listing one of its PCs.
+        if (extra && same != null) return null;
         if (same != null) {
             Map<String, Object> updated = record((String) same.get("id"), (int) num(same.get("port"), FIRST_PORT), paired);
             updated.put("name", same.get("name"));
             updated.put("avatar", same.get("avatar"));
+            updated.put("person", same.get("person"));
+            updated.put("logo", same.get("logo"));
             list.set(list.indexOf(same), updated);
             current = (String) same.get("id");
         } else {
@@ -125,7 +143,7 @@ final class Companies {
             current = "c" + n;
             list.add(record(current, FIRST_PORT + n - 1, paired));
         }
-        save();
+        if (!extra) save();
         return current;
     }
 
@@ -153,13 +171,23 @@ final class Companies {
         save();
     }
 
-    /** The current company's card from its page: name (≤ 80 chars) and a small data:image picture (≤ 16 KB, else none). */
-    void setCard(String name, String avatar) {
+    private static String label(String value) {
+        String clean = value == null ? "" : value.trim();
+        return clean.length() > 80 ? clean.substring(0, 80) : clean;
+    }
+
+    private static String picture(String value) {
+        return value != null && value.startsWith("data:image/") && value.length() <= AVATAR_LIMIT ? value : null;
+    }
+
+    /** The current page supplies its company and person, each with a small local picture. */
+    void setCard(String name, String avatar, String person, String logo) {
         Map<String, Object> row = byId(current);
         if (row == null) return;
-        String clean = name == null ? "" : name.trim();
-        row.put("name", clean.length() > 80 ? clean.substring(0, 80) : clean);
-        row.put("avatar", avatar != null && avatar.startsWith("data:image/") && avatar.length() <= AVATAR_LIMIT ? avatar : null);
+        row.put("name", label(name));
+        row.put("person", label(person));
+        row.put("avatar", picture(avatar));
+        row.put("logo", picture(logo));
         save();
     }
 
@@ -181,7 +209,7 @@ final class Companies {
         return store.putNow(saved());
     }
 
-    /** What the page shows: [{id, name, avatar?, current, pc?}] – pc (the PC tunnelled to) only on the current one. */
+    /** What the page shows: [{id, name, avatar?, person?, logo?, current, pc?}] – pc (the PC tunnelled to) only on the current one. */
     String listJson(String pcName) {
         List<Object> out = new ArrayList<>();
         for (Map<String, Object> row : list) {
@@ -192,7 +220,9 @@ final class Companies {
             String own = company instanceof Map ? Json.str(cast(company), "name") : null;
             if (name == null || name.isEmpty()) name = own != null && !own.isEmpty() ? own : pcs.isEmpty() ? "Company" : pcs.get(0).name;
             Map<String, Object> item = Json.map("id", id, "name", name);
-            if (row.get("avatar") instanceof String) item.put("avatar", row.get("avatar"));
+            for (String field : new String[] {"avatar", "person", "logo"}) {
+                if (row.get(field) instanceof String) item.put(field, row.get(field));
+            }
             item.put("current", id.equals(current));
             if (id.equals(current) && pcName != null && !pcName.isEmpty()) item.put("pc", pcName);
             out.add(item);

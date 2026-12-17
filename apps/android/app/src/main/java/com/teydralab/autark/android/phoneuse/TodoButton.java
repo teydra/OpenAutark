@@ -350,6 +350,7 @@ final class TodoButton {
     private static final long QUICK_MS = 10_000;
     private LinearLayout quick;
     private ImageView quickArrow;
+    private boolean showingSettings;
     private LinearLayout ask;
     /** What the quick area shows: rows {chatId, text} (null while it loads), else quickProblem; the important count; whether the words show (unlocked). */
     private List<String[]> quickRows;
@@ -766,7 +767,7 @@ final class TodoButton {
             params.y = TodoPlace.below(at[1], panelHeight(), agentFloor(), screen[1]);
         }
         if (next != Look.PANEL) showMenu(false);
-        if (next != Look.PANEL) { quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
+        if (next != Look.PANEL) { showingSettings = false; quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
         yBeforeKeyboard = -1;
         update();
         spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
@@ -1479,6 +1480,7 @@ final class TodoButton {
         head.setGravity(Gravity.CENTER_VERTICAL);
         quickArrow = icon(R.id.autark_action_show_details, R.drawable.ic_todo_up, "Show details", this::toggleQuick);
         head.addView(quickArrow);
+        head.addView(icon(R.id.autark_action_bubble_settings, R.drawable.ic_todo_settings, "Bubble settings", () -> toggleQuick(true)));
         // Send goes to Tasks; the separate call button has its own chat picker.
         headLabel = new TextView(service);
         headLabel.setTextColor(Color.WHITE);
@@ -1487,6 +1489,7 @@ final class TodoButton {
         headLabel.setEllipsize(TextUtils.TruncateAt.END);
         headLabel.setPadding(dp(4), dp(6), dp(4), dp(6));
         head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        if (Build.VERSION.SDK_INT >= 30) head.addView(icon(R.id.autark_action_screenshot, R.drawable.ic_todo_screen, "Screenshot of this page", () -> { showMenu(false); shoot(); }));
         callIcon = icon(R.id.autark_action_call, R.drawable.ic_todo_call, "Call", () -> { if (!aiTap()) call(); });
         callIcon.setOnLongClickListener((v) -> { if (!busy) togglePick(); return true; });
         head.addView(callIcon);
@@ -1533,6 +1536,7 @@ final class TodoButton {
         input.setGravity(Gravity.BOTTOM); // plus, mic and send sit on the row's last line whatever the text's height (keepSend holds that line still)
         plus = icon(R.id.autark_action_attach, R.drawable.ic_todo_plus, "Attach", this::plusTapped);
         input.addView(plus);
+        input.addView(icon(R.id.autark_action_photo, R.drawable.ic_todo_camera, "Take a photo", () -> { if (!busy && recording == null) { showMenu(false); takePhoto(); } }));
         editorSlot = new FrameLayout(service);
         input.addView(editorSlot, new LinearLayout.LayoutParams(0, -2, 1));
         mic = icon(R.id.autark_action_dictate, R.drawable.ic_todo_mic, "Dictate", this::dictate);
@@ -1625,21 +1629,25 @@ final class TodoButton {
     /** The arrow: up while the area is closed, down while it is open. */
     private void renderArrow() {
         if (quickArrow == null || quick == null) return;
-        boolean on = quick.getVisibility() == View.VISIBLE;
+        boolean on = !showingSettings && quick.getVisibility() == View.VISIBLE;
         quickArrow.setRotation(on ? 180f : 0f);
         quickArrow.setId(on ? R.id.autark_action_hide_details : R.id.autark_action_show_details);
         quickArrow.setContentDescription(on ? "Hide details" : "Show details");
     }
 
     /** The arrow's tap: the area opens (and loads) or closes; the choice is kept for the next opening. */
-    private void toggleQuick() {
+    private void toggleQuick() { toggleQuick(false); }
+
+    private void toggleQuick(boolean settings) {
         if (quick == null) return;
-        boolean on = quick.getVisibility() != View.VISIBLE;
-        place.edit().putBoolean(QUICK_OPEN, on).apply();
+        boolean on = quick.getVisibility() != View.VISIBLE || showingSettings != settings;
+        showingSettings = on && settings;
+        if (!settings) place.edit().putBoolean(QUICK_OPEN, on).apply();
         if (on) { grow(ask, false); grow(pick, false); } // one part at a time above the head
         grow(quick, on);
         renderArrow();
-        if (on) loadQuick();
+        if (showingSettings) renderQuick();
+        else if (on) loadQuick();
     }
 
     // ------------------------------------------------------------------ the recipient (task_244tjyzf, BubbleTarget)
@@ -1773,7 +1781,9 @@ final class TodoButton {
         if (problem != null) pick.addView(quickRow(problem, null, false));
         else if (rows == null) pick.addView(quickRow("Loading …", null, false));
         else if (rows.isEmpty()) pick.addView(quickRow("No chat with an agent.", null, false));
-        else for (String[] row : rows) {
+        UseLink link = UseLink.linked();
+        if (link != null) pick.addView(quickRow((autoOn(link.deviceId()) ? "✓ " : "") + BubbleTarget.AUTO_ROW, this::chooseAuto, true));
+        if (rows != null && problem == null) for (String[] row : rows) {
             String id = row[0], title = row[1]; // title null: not known yet – never the id
             pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + (title == null ? "Chat" : title), () -> choose(id, title), true));
         }
@@ -1790,10 +1800,19 @@ final class TodoButton {
         headGone = false;
         keepDraft(); // the draft keeps this recipient after a restart too
         String idKey = BubbleTarget.idKey(device);
-        if (idKey != null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).apply();
+        if (idKey != null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).putBoolean(BubbleTarget.autoKey(device), false).apply(); // a chosen chat: Call always rings it
         grow(pick, false);
         renderHead();
         say(null);
+    }
+
+    /** The chooser's Auto row: Call goes where the spoken words say (BubbleTarget, Auto call). */
+    private void chooseAuto() {
+        UseLink link = UseLink.linked();
+        String key = link == null ? null : BubbleTarget.autoKey(link.deviceId());
+        if (key != null) place.edit().putBoolean(key, true).apply();
+        grow(pick, false);
+        say("Call goes where your words say.");
     }
 
     /**
@@ -1802,7 +1821,7 @@ final class TodoButton {
      * holding a locked phone reads the words. An older round's late answer changes nothing.
      */
     private void loadQuick() {
-        if (quick == null || quick.getVisibility() != View.VISIBLE) return;
+        if (quick == null || showingSettings || quick.getVisibility() != View.VISIBLE) return;
         int round = ++quickRound;
         boolean readable = BubbleLock.readable(locked());
         quickReadable = readable;
@@ -1859,6 +1878,12 @@ final class TodoButton {
         if (quick == null) return;
         int before = quick.getVisibility() == View.VISIBLE ? panelHeight() : -1;
         quick.removeAllViews();
+        if (showingSettings) renderSettings();
+        else renderImportant();
+        if (before >= 0) moveBy(before);
+    }
+
+    private void renderImportant() {
         quick.addView(quickHeading("Important"));
         if (quickProblem != null) {
             quick.addView(quickRow(quickProblem, null, false));
@@ -1875,11 +1900,14 @@ final class TodoButton {
             if (more > 0) quick.addView(quickRow("… and " + more + " more in the chats", () -> openRoute("#/chats"), false));
         }
         quick.addView(quickLink("Tasks", () -> openRoute("#/tasks")));
+    }
+
+    private void renderSettings() {
+        quick.addView(quickHeading("Bubble settings"));
         quick.addView(quickLink(BubbleLock.row(lockChoiceNow()), this::lockSettings));
         // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
         if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service)), this::togglePhoneAudio, true));
         else quick.addView(quickRow(PhoneAudioText.row(false) + " · " + PhoneAudioText.unavailable(), null, false));
-        if (before >= 0) moveBy(before);
     }
 
     /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch); on says what it means. */
@@ -1965,7 +1993,7 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ the plus menu
 
-    /** Screenshot (Android 11+), Photo, Audio, File – an icon with its word each; hidden until the plus opens it. */
+    /** Audio, File, Paste – an icon with its word each; hidden until the plus opens it. */
     private LinearLayout makeMenu() {
         LinearLayout row = new LinearLayout(service);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1974,9 +2002,6 @@ final class TodoButton {
         box.setColor(Color.argb(40, 255, 255, 255));
         box.setCornerRadius(dp(10));
         row.setBackground(box);
-        // screenshots need Android 11
-        if (Build.VERSION.SDK_INT >= 30) row.addView(menuItem(R.id.autark_action_screenshot, R.drawable.ic_todo_camera, "Screenshot", "Screenshot of this page", this::shoot), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(menuItem(R.id.autark_action_photo, R.drawable.ic_todo_photo, "Photo", "Take a photo", this::takePhoto), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.id.autark_action_audio, R.drawable.ic_todo_audio, "Audio", "Record audio to send", this::recordAudio), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.id.autark_action_file, R.drawable.ic_todo_file, "File", "Attach a file from the phone", this::pickFiles), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(menuItem(R.id.autark_action_paste, R.drawable.ic_todo_paste, "Paste", "Paste picture from clipboard", this::pastePicture), new LinearLayout.LayoutParams(0, -2, 1));
@@ -2890,6 +2915,8 @@ final class TodoButton {
     /** Open the same page and outgoing-call path as the in-app call; the app steps back once it is connected (DotCall).
      *  The draft stays in the bubble. */
     private void call() {
+        boolean skipAuto = autoOnce;
+        autoOnce = false;
         if (busy) return;
         if (DotCall.PHONE.active()) { say("A call is already running."); return; }
         if (!BubbleLock.calls(lockChoiceNow(), locked())) {
@@ -2903,6 +2930,7 @@ final class TodoButton {
             if (link != null) callFailure(link.origin(), headId, "device unreachable");
             return;
         }
+        if (!skipAuto && BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())) { callAuto(link, currentText().trim()); return; } // Auto: the words say whom
         if (BubbleTarget.seekFirst(headId, headGone)) { callWhenChat(link); return; } // no chat yet: the PC's last chat is asked for and the call goes on with it
         String problem = headProblem();
         if (problem != null) { say(problem); if (pick.getVisibility() != View.VISIBLE) togglePick(); return; }
@@ -2926,6 +2954,50 @@ final class TodoButton {
     }
 
     private boolean seeking;
+    private boolean autoOnce; // the call() right after the Auto pick goes on without asking again
+
+    /** Whether Call is in Auto for the company paired as `device` (BubbleTarget.autoKey; on unless turned off). */
+    private boolean autoOn(String device) {
+        String key = BubbleTarget.autoKey(device);
+        return key == null || place.getBoolean(key, true);
+    }
+
+    /**
+     * Auto (CEO 15.12.2026, chat #83): the PC picks the chat from the words in the draft (calls.auto) and posts them there;
+     * the call then opens in that chat and the words leave the draft. No pick or no answer: the head's chat, as before.
+     */
+    private void callAuto(UseLink link, String words) {
+        if (seeking) return;
+        seeking = true;
+        say("Finding whom to call …");
+        try {
+            quickWork.execute(() -> {
+                String[] picked = null;
+                try {
+                    picked = BubbleTarget.autoPick(link.request("calls.auto", Json.map("words", words), QUICK_MS));
+                } catch (UseLink.Refused refused) {
+                    picked = null;
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException error) {
+                    android.util.Log.w("autark", "bubble auto call failed: " + error.getClass().getName());
+                }
+                String[] chat = picked;
+                main.post(() -> {
+                    seeking = false;
+                    if (closed) return;
+                    if (chat != null) {
+                        headId = chat[0];
+                        if (chat[1] != null) headTitle = chat[1];
+                        headGone = false;
+                        if (field != null && words.equals(field.getText().toString().trim())) field.setText(""); // they are in that chat now
+                    }
+                    autoOnce = true;
+                    call();
+                });
+            });
+        } catch (RuntimeException shutDown) { seeking = false; }
+    }
 
     /**
      * The first tap on Call while the head has no chat yet (the PC's last chat has not come as the seed): it asks for that chat

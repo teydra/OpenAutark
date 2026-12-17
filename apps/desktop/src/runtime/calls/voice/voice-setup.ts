@@ -56,10 +56,10 @@ export function mouthVoice(own: string | undefined, agentId: string, shared: str
 
 /**
  * A voice in the person's live call opens on the call's one text (live/voice-context.ts) – the one a change of roles sends
- * again; the chat's lines are in it. Without a live call here, and for the talker or someone else's audio, `config` stands.
+ * again; the chat's lines are in it. Without a live call here, and for someone else's audio, `config` stands.
  */
 export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined, held: Held, candidate: EngineCandidate, config: LiveVoiceConfig): LiveVoiceConfig {
-  if (candidate.offer.id === 'talker' || !personSource(held.source)) return config;
+  if (!personSource(held.source)) return config;
   try {
     const sections = hub?.brief(held.callId, held.mouth?.agentId, voiceState(held, candidate).agentId); // the agent the hub gets for this session: one rule
     if (sections) {
@@ -101,7 +101,7 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
 export function voiceState(held: Held, candidate: EngineCandidate): CallVoiceState {
   return { engine: held.engine, model: held.model, transport: TRANSPORT[held.engine], ...(candidate.account ? { account: candidate.account.label } : {}), paid: candidate.offer.paid,
     ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0,
-    ...(held.own && held.engine !== 'talker' ? { agentId: held.agentId } : {}) }; // a device's realtime session; the talker names each line's agent itself
+    ...(held.own ? { agentId: held.agentId } : {}) }; // a device's realtime session
 }
 
 /** One delivery per written line, whether created final or updated. A hub handles agent posts itself. */

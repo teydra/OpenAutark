@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { Conversation, Member } from '../../../shared/model/chat.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { findTimes, isRealIso, stripTime, wallTime, withinCalendar } from '../../../shared/text/when.ts';
-import { externalMemberLabel } from '../../../shared/model/external-agents.ts';
+import { externalMemberLabel } from '../../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { activePerson } from '../../people/repo.ts';
 import { memberName } from '../../chat/titles.ts';
@@ -127,7 +127,7 @@ export function isMember(ctx: ToolContext, conversationId: string, memberId: str
   return ctx.services.chats.members(conversationId).some((member) => member.memberId === memberId && !member.leftAt);
 }
 
-/** Display name for an author id; an 'ext:' member reads "(external agent)" or "(external contact)" (C8), a person by name (F-52). */
+/** Display name for an author id; an 'ext:' member reads "(external contact)", a person by name (F-52). */
 export function authorName(ctx: ToolContext, id: string): string {
   if (id === HUMAN_ID) return ctx.services.settings.get().profile.name || 'Human';
   if (id === 'system') return 'System';

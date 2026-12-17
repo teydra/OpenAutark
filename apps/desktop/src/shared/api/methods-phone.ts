@@ -6,9 +6,8 @@
 // link: runtime/devices/phones). The app reads
 // nothing until a request asks (AccessibilityService); its bubble names the agent of the step (`by`) and shows the AI's
 // line or question (op 'say', feedback 16.11.2026 F16). On the PC the request, its answer (phoneUse.reply) and
-// phoneUse.attached are bus events only (phone/app-driver.ts). The iPhone web
-// app (ui/hosted, no phone use on iOS) asks phone.pcs for the same list without claiming phone use, and phone.forget
-// removes its own row when the person taps Forget there.
+// phoneUse.attached are bus events only (phone/app-driver.ts). phone.forget
+// removes the phone's own row when the person taps Forget there.
 // Handlers: runtime/rpc/handlers/phone-use.ts. Merged into Methods/EventMap by module augmentation.
 // Owns: these shapes and the pair link's prefix. Never: behaviour.
 
@@ -121,14 +120,8 @@ declare module '../api/methods.ts' {
     'phoneUse.line': { params: { job: string; id: string; text: string }; result: { ok: true } };
     /** A diagnostic event from the paired phone. */
     'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
-    /** The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to. */
-    'phone.pcs': { params: void; result: { pcs: PhonePc[] } };
     /** The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company. */
     'phone.forget': { params: void; result: { ok: true } };
-    /** identity-sync P8: the interface files' SHA-256 (path → hex) for the iPhone web app, over its link. */
-    'phone.ui': { params: void; result: { files: Record<string, string> } };
-    /** identity-sync P8: an interface file's bytes at `offset` (≤ 1 MiB, base64) and its whole size. */
-    'phone.uiPiece': { params: { path: string; offset: number }; result: { data: string; size: number } };
   }
 }
 

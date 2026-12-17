@@ -25,8 +25,6 @@ import { conversationMap, settings, updateSettings } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
-import { speechPulls } from '../settings/speech-models.ts';
-import { voiceLoadingLine } from '../settings/speech-models-text.ts';
 import { statusLine } from '../chat/call/call-card-model.ts';
 import { callPhaseOf } from '../chat/call/call-phase.ts';
 import { callLinkLost } from '../chat/call/call-link.ts';
@@ -98,7 +96,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       <FloorQueue state={state} />
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
-        {cannotSpeak.value && conversation && <p class="in-call-notice">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
+        {cannotSpeak.value && conversation && <p class="in-call-notice">{CANNOT_SPEAK}</p>}
         {caption.map((line) => (
           <p key={line.key} class={`in-call-line${line.partial ? ' partial' : ''}`} data-side={line.side}>
             <strong>{line.name}:</strong> “{line.heard}{line.unheard && <span class="unheard">{line.unheard}</span>}”

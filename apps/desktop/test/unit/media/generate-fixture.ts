@@ -1,6 +1,6 @@
 // Fixture for the media generation tests (MM3, B-058 G11–G13): accounts and function models for the target
 // pick, a recording fake fetch, a local 127.0.0.1 OpenAI-compatible server, a fake adapter (music, sound,
-// video), a fake Codex engine (the plan image), a fake local voice and the media tools on the media harness
+// video), a fake Codex engine (the plan image) and the media tools on the media harness
 // with a recording spend ledger.
 // Owns: fixtures only. Never: imported by production code, a real provider or the network beyond 127.0.0.1.
 
@@ -109,29 +109,6 @@ export function fakeCodex(answer: (input: EngineTurnInput) => Promise<EngineTurn
   return { engines: { get: () => engine, all: () => [engine] }, turns, deleted };
 }
 
-/**
- * A fake local voice: `installed` says whether Supertonic is downloaded, a pull chooses it in `voice` (the
- * settings' voice section, as the real pull does); every line comes back as PCM16 at 24 kHz.
- */
-export function fakeVoice(options: { installed?: boolean; ready?: boolean; voice?: { localTts?: string } } = {}) {
-  const lines: Array<{ text: string; voice?: string; language?: string }> = [];
-  const pulls: string[] = [];
-  let installed = options.installed ?? true;
-  const stt = {
-    localModels: () => ({
-      engine: { ready: options.ready ?? true },
-      models: [{ id: 'supertonic-3-int8', purpose: 'tts', label: 'Supertonic 3', downloadMb: 129, installed, recommended: true }],
-    }),
-    pullLocal: async (id: string) => { pulls.push(id); installed = true; if (options.voice) options.voice.localTts = id; return { ok: true as const }; },
-    speak: async (input: { text: string; voice?: string; language?: string }) => {
-      lines.push(input);
-      const pcm = Buffer.alloc(2400 * 2, 1); // 0.1 s at 24 kHz
-      return { audio: pcm.toString('base64'), sampleRate: 24_000, durationMs: 100 };
-    },
-  };
-  return { stt, lines, pulls };
-}
-
 /** The media harness with generation services on `accounts`, a recording spend ledger and tool contexts. */
 export function toolSetup(accounts: Account[], extra: Record<string, unknown> = {}) {
   const t = mediaSetup();
@@ -139,7 +116,6 @@ export function toolSetup(accounts: Account[], extra: Record<string, unknown> = 
   Object.assign(t.h.services, services(accounts), {
     secrets: { redact: (text: string) => text },
     spend: { record: (input: Record<string, unknown>) => spends.push(input) },
-    stt: fakeVoice({ ready: false }).stt,
     paths: { temp: t.temp.dir },
   }, extra);
   const ctx = (agentId = 'ag_ada', conversationId: string | undefined = t.chat.id, signal = new AbortController().signal): ToolContext => ({

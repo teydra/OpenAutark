@@ -4,11 +4,11 @@
 // agent's own wf (owner scope with agentId) posts as that agent (sendAsAgent). 16.11.2026: the person's messages.send and
 // messages.edit store a pasted key in the secrets catalog first and carry its handle (secrets/text-capture.ts addKeysSaved).
 // One handler for every caller where the rules are the same through who calls (point 22, rpc/actor.ts): messages.list (a
-// person from their visible time on, ids in their view; a connector its own chat's settled lines, at most 100),
+// person from their visible time on, ids in their view),
 // messages.edit / messages.delete (a person only their own text messages in a chat they are still in; the owner's phones
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
-// reads). A person's and a connector's messages.send follow their own rules at nearly every step and stay variants
-// (people/rpc-chats.ts, bridges/external-rpc.ts).
+// reads). A person's messages.send follows its own rules at nearly every step and stays a variant
+// (people/rpc-chats.ts).
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
 // service, dispatcher and wake queue.
@@ -26,7 +26,7 @@ import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { addKeysSaved } from '../../secrets/text-capture.ts';
-import { callLogOf, talkerOf } from '../../calls/wiring.ts';
+import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice, personCaller } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
@@ -71,8 +71,8 @@ function mayChange(ctx: HandlerContext, who: Actor, messageId: string): void {
 }
 
 /**
- * Attachments must be stored files; size/mime come from the store, never from the client (also the task door and an
- * external agent's messages.send – point 22: one copy; `fromStore` there: the name and length too, `max` its own limit).
+ * Attachments must be stored files; size/mime come from the store, never from the client (also the task door – point 22:
+ * one copy; `fromStore`: the name and length too, `max` its own limit).
  */
 export function attachmentsOf(services: RuntimeServices, value: unknown, options: { max?: number; fromStore?: true } = {}): Attachment[] {
   const max = options.max ?? MAX_ATTACHMENTS;
@@ -141,7 +141,7 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
 }
 
 export function registerMessages(table: HandlerTable): void {
-  table.add('messages.list', { agent: 'open', person: 'member', external: true, params: {
+  table.add('messages.list', { agent: 'open', person: 'member', params: {
     type: 'object',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
@@ -175,23 +175,19 @@ export function registerMessages(table: HandlerTable): void {
     const via = optOneOf(o, 'via', ['phone'] as const); // the phone's use bubble: the agent reads where the line came from
     const mentions = optMemberIds(o, 'mentions', 50);
     // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else the one running there, else a new
-    // one – calls/call-log.ts). A plain one the call talker answers (calls/talker.ts), stored quiet until it passes it on.
+    // one – calls/call-log.ts).
     const speech = o.speech as { live?: unknown; call?: unknown } | undefined;
     const device = speech?.live === true && personCaller(ctx.scope) ? callDevice(ctx) : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
-    const talker = callId && body.trim() && !attachments.length && !secrets.length && !mentions?.length && !Object.keys(level).length && !ultra ? talkerOf(ctx.services) : undefined;
-    const talks = talker?.serves(conversationId, callId) ? talker : undefined; // B-081: as the agent who rang this call
-    const relay = talker && !talks && callId && log?.relays(conversationId, callId) ? true as const : undefined; // owner 19.11.2026: the voice of the PC that holds the call answers it
     const message = ctx.services.chats.send({
-      conversationId, body, attachments, mentions, ...level, ...(talks || relay ? { silent: true } : {}),
+      conversationId, body, attachments, mentions, ...level,
       replyTo: optId(o, 'replyTo'),
       clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human',
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
-      meta: { ...(via ? { via } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name, ...(relay ? { relay } : {}) } } : {}) },
+      meta: { ...(via ? { via } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name } } : {}) },
     });
-    talks?.heard(message);
     // Writing joins the room (chat service); a room an agent hid moves to the main list too (C1).
     if (chat.settings.hiddenFromList && !chat.settings.system) ctx.services.chats.update(conversationId, { settings: { hiddenFromList: undefined } }, HUMAN_ID);
     rememberConversation(ctx, conversationId);

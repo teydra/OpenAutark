@@ -27,14 +27,13 @@ import './methods-texts.ts';
 import './methods-devices.ts';
 import './methods-app.ts';
 import './methods-media.ts';
-import './methods-bridges.ts';
 import './methods-browser.ts';
 import './methods-github.ts';
 
 type Page<T> = { items: T[]; next?: string };
 
-/** One piece of an agent's raw context; `cut`: only the file's end is in `text`. */
-export interface ContextPart { title: string; file: string; text: string; cut?: boolean }
+/** The last main-lane dispatch, redacted on the sending PC. */
+export interface ContextPart { model: string; modelName?: string; engine: string; runId: string; at: number; boundary: 'http' | 'engine'; text: string; cut?: boolean }
 
 export interface Methods {
   // ----------------------------------------------------------------- system
@@ -83,8 +82,8 @@ export interface Methods {
   'agents.get': { params: { id: string }; result: Agent };
   /** The agent's instructions: its SYSTEM.md as it is now ('' without one) – the agent page reads them here, no list carries them. */
   'agents.instructions': { params: { id: string }; result: { text: string } };
-  /** The agent's raw context: what was sent on its last turn and its engine's session file (context/raw.ts). */
-  'agents.context': { params: { id: string }; result: { parts: ContextPart[] } };
+  /** Latest request; the profile only needs its model. */
+  'agents.context': { params: { id: string; summary?: boolean }; result: { parts: ContextPart[] } };
   'agents.templates': { params: void; result: AgentTemplate[] };
   'agents.create': { params: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; home?: string }; result: Agent };
   'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { /** The whole new SYSTEM.md. */ instructions?: string; /** null: no manager (the top of the org). */ managerId?: string | null; /** Pause ('paused') or Resume ('idle') – the runtime's own statuses are refused. */ status?: 'paused' | 'idle' }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };

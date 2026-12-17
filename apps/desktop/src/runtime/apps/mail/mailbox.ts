@@ -118,7 +118,7 @@ export class Mailbox {
   async folder(name: string): Promise<Folder> {
     const folders = await this.folders();
     const wanted = name.trim();
-    const exact = folders.find((f) => f.name === wanted) ?? folders.find((f) => f.name.toLowerCase() === wanted.toLowerCase());
+    const exact = folders.find((f) => f.name === name) ?? folders.find((f) => f.name === wanted) ?? folders.find((f) => f.name.toLowerCase() === wanted.toLowerCase());
     if (exact) return exact;
     const alias = ALIASES[wanted.toLowerCase()];
     const byUse = alias && (folders.find((f) => f.use === alias) ?? (alias === 'archive' ? folders.find((f) => f.use === 'all') : undefined));
@@ -221,15 +221,17 @@ export class Mailbox {
     const wanted = name.trim().replace(/[\r\n]/g, '').split('/').join(delimiter);
     if (!wanted || wanted.length > 200) throw new MailError('Give the folder a name (up to 200 characters).');
     if (folders.some((f) => f.name.toLowerCase() === wanted.toLowerCase())) throw new MailError(`The folder "${wanted}" exists already.`);
+    let made = wanted; // the name the server accepted: the refresh looks up only this one
     try {
       await this.run(['CREATE', mailboxArg(wanted)]);
     } catch (error) {
       // Servers with an "INBOX." namespace (Courier, some Dovecot setups) want new folders under INBOX.
       if (!(error instanceof MailError) || delimiter !== '.' || wanted.toUpperCase().startsWith('INBOX.')) throw error;
-      await this.run(['CREATE', mailboxArg(`INBOX.${wanted}`)]);
+      made = `INBOX.${wanted}`;
+      await this.run(['CREATE', mailboxArg(made)]);
     }
-    const created = (await this.folders(true)).find((f) => f.name.toLowerCase() === wanted.toLowerCase() || f.name.toLowerCase() === `inbox.${wanted.toLowerCase()}`);
-    return created ?? { name: wanted, wire: wanted, delimiter, selectable: true };
+    const created = (await this.folders(true)).find((f) => f.name.toLowerCase() === made.toLowerCase());
+    return created ?? { name: made, wire: made, delimiter, selectable: true };
   }
 
   async close(): Promise<void> {

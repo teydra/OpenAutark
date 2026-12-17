@@ -4,7 +4,7 @@
 // The picture travels with the person's lines: when this chat's voice conversation sends a line, `shownWith` grabs the
 // newest picture, and when it changed since the last one that went out (call-view-model.ts) – or a cut-out was marked –
 // uploads it as a JPEG attachment of that line. The voice hears that a picture came with the line; the agent's work, which
-// reads images, looks at it (runtime/calls/talker-prompt.ts voiceLine). A cut-out goes out once, then the whole picture again.
+// reads images, looks at it. A cut-out goes out once, then the whole picture again.
 // Calls v3 (08.12.2026): an agent also sees it when it asks (call.look, in every voice): `lookFrames` takes the pictures then,
 // with the same grab and the marked cut-out, which stays marked.
 // Desktop: Electron grants camera and screen only right after armMedia (main/session-guards.ts picks the primary screen).

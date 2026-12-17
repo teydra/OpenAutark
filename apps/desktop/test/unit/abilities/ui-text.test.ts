@@ -5,10 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AUDIO_TAGGER, localSpeechModel, type LocalSpeechOffer, type LocalSpeechPull } from '../../../src/shared/model/local-speech-models.ts';
-import { languagesText, pullPercent, speechPullNotice, speechRowView, SPEECH_NOTICE_ID, voiceLoadingLine } from '../../../src/ui/settings/speech-models-text.ts';
+import { languagesText, pullPercent, speechPullNotice, speechRowView, SPEECH_NOTICE_ID } from '../../../src/ui/settings/speech-models-text.ts';
 
 const FC = localSpeechModel('fastconformer-de-int8')!;
-const VOICE = localSpeechModel('supertonic-3-int8')!;
 const offer = (extra: Partial<LocalSpeechOffer> = {}): LocalSpeechOffer => ({
   id: FC.id, purpose: 'stt', tier: 'tiny', label: FC.label, publisher: 'NVIDIA', downloadMb: 108, sizeMb: 140, ramMb: 450, languages: ['de'],
   licence: 'CC-BY-4.0', licenceUrl: '', note: '', fit: 'good', recommended: true, installed: false, ...extra,
@@ -40,8 +39,8 @@ test('a speech model row: its progress, then "In use"; the hint says what keeps 
   assert.match(failed.hint, /^FastConformer German could not be downloaded\./);
   assert.equal(speechRowView({ ...base, model: FC }).hint, 'Dictation · German · 108 MB download', 'the catalog fills the row meanwhile');
   assert.match(speechRowView({ ...base, model: FC, offer: offer({ fit: 'too-big' }), engine: READY }).hint, /^Too big for this PC/);
-  const engine = speechRowView({ ...base, model: VOICE, offer: offer({ id: VOICE.id, purpose: 'tts' }), engine: { ready: false, error: 'no sherpa' } });
-  assert.match(engine.hint, /^Cannot run on this PC · Reading voice/);
+  const engine = speechRowView({ ...base, model: FC, offer: offer(), engine: { ready: false, error: 'no sherpa' } });
+  assert.match(engine.hint, /^Cannot run on this PC · Dictation/);
 });
 
 test('the band: the runtime\'s own download as one line with Open; a failed one can be dismissed; a click\'s download is not shown', () => {
@@ -60,16 +59,6 @@ test('the band: the runtime\'s own download as one line with Open; a failed one 
   assert.equal(failed.actions, undefined, 'nothing to open: no row for a failed download');
   failed.onDismiss!();
   assert.deepEqual(calls, ['open', `dismiss:${FC.id}`]);
-  const both = speechPullNotice([pull('failed', 3, { auto: true }), { id: VOICE.id, state: 'unpacking', done: 9, total: 9, auto: true }], 20, actions)!;
-  assert.equal(both.text, 'Downloading the local voice · Supertonic 3 unpacking…', 'a running download comes before a failed one');
-});
-
-test('3.1.96: while the PC voice downloads, the call says it is loading with a rough time – not that it cannot speak', () => {
-  const voice = (state: LocalSpeechPull['state'], done: number): LocalSpeechPull => ({ id: VOICE.id, state, done, total: 200, auto: true });
-  assert.equal(voiceLoadingLine([voice('downloading', 84)]), 'The voice is still downloading (42 %, a few minutes) – until then answers show as text');
-  assert.match(voiceLoadingLine([voice('downloading', 170)])!, /almost ready/);
-  assert.match(voiceLoadingLine([voice('unpacking', 200)])!, /almost ready/);
-  assert.equal(voiceLoadingLine([voice('done', 200)]), undefined);
-  assert.equal(voiceLoadingLine([voice('failed', 3)]), undefined);
-  assert.equal(voiceLoadingLine([pull('downloading', 84)]), undefined, 'the recognizer is not the voice');
+  const both = speechPullNotice([pull('failed', 3, { auto: true }), { id: AUDIO_TAGGER.id, state: 'unpacking', done: 9, total: 9, auto: true }], 20, actions)!;
+  assert.equal(both.text, 'Downloading the sound recognizer · CED Mini unpacking…', 'a running download comes before a failed one');
 });

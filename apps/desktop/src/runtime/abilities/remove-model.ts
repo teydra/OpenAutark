@@ -1,8 +1,7 @@
-// B-058 (T7, Settings › Models › "Speech models on this PC", Remove): deletes one downloaded local speech model (speech to text or a voice)
+// B-058 (T7, Settings › Models › "Speech models on this PC", Remove): deletes one downloaded local speech model (speech to text)
 // from this PC – its folder under <data>/models/speech (voice/local/store.ts) and a partial download left
-// beside it. A model that is chosen is unchosen first (voice.localStt / localTts → ''), so dictation and
-// reading move on at once and the automatic download (voice/local/auto.ts) remembers the removal as the
-// person's own and does not fetch it again. Silero VAD stays (every speech-to-text model shares it, 1 MB).
+// beside it. A model that is chosen is unchosen first (voice.localStt → ''), so dictation
+// moves on at once; nothing downloads it again by itself. Silero VAD stays (every speech-to-text model shares it, 1 MB).
 // A model that is still unpacking is refused (its download is running). A resident model keeps answering
 // from memory until the engine unloads it (sherpa reads the files whole; nothing stays open).
 // Owns: this removal. Never: removes the audio tagger or the VAD, downloads, or touches other settings.
@@ -19,13 +18,12 @@ export type RemoveServices = Pick<RuntimeServices, 'paths' | 'settings' | 'log'>
 /** voice.removeLocal: removes the downloaded model `id` (see the header). */
 export async function removeLocalModel(s: RemoveServices, id: string): Promise<{ ok: true }> {
   const model = localSpeechModel(id);
-  if (!model || (model.purpose !== 'stt' && model.purpose !== 'tts')) throw new WorkforceError('bad_request', `Unknown local speech model: ${id}.`);
+  if (!model || model.purpose !== 'stt') throw new WorkforceError('bad_request', `Unknown local speech model: ${id}.`);
   const data = s.paths.data;
   if (existsSync(unpackDir(data, model))) throw new WorkforceError('conflict', `${model.label} is still being downloaded. Try again when it is done.`);
   if (!isInstalled(data, model) && !existsSync(modelDir(data, model)) && !existsSync(partFile(data, model))) return { ok: true };
   const voice = s.settings.get().voice;
-  if (model.purpose === 'stt' && voice?.localStt === model.id) s.settings.update({ voice: { localStt: '' } });
-  if (model.purpose === 'tts' && voice?.localTts === model.id) s.settings.update({ voice: { localTts: '' } });
+  if (voice?.localStt === model.id) s.settings.update({ voice: { localStt: '' } });
   try {
     await rm(modelDir(data, model), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     await rm(partFile(data, model), { force: true });

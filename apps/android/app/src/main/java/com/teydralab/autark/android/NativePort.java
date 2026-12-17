@@ -83,7 +83,7 @@ final class NativePort {
     /** What the page asks of the activity (main thread). */
     interface Listener {
         /** The current company's name and 64 px picture (data URL or null) – Companies.setCard. */
-        void card(String name, String avatar);
+        void card(String name, String avatar, String person, String logo);
         /** Switch to this company (an id from the 'companies' list). */
         void switchCompany(String id);
         /** Add a company: the pairing screens, Back returns. */
@@ -419,7 +419,7 @@ final class NativePort {
             case "stopSpeech": speech.stop(); break;
             case "download": downloads.chunk(text(in, "name"), text(in, "mime"), text(in, "data"), in.optBoolean("last"), in.optInt("seq", -1)); break;
             case "haptic": if (view != null) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); break;
-            case "card": listener.card(text(in, "name"), text(in, "avatar")); break;
+            case "card": listener.card(text(in, "name"), text(in, "avatar"), text(in, "person"), text(in, "logo")); break;
             case "switch": { String id = text(in, "id"); if (id != null) listener.switchCompany(id); break; }
             case "add": listener.addCompany(); break;
             case "forget": listener.forget(); break;

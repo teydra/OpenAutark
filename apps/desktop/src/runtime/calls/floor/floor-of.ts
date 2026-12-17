@@ -7,8 +7,7 @@
 // (deps.grant: role 'in' by 'gate', addressed – the Bridge wakes the agent, its post is spoken by the voice); a release
 // clears the silent holder's speaking flag, a cut goes to the hub's mouths (F3), whose held words go out after each
 // input but the person's own; a granted or named agent gets a mouth. One timer per call wakes the floor when time alone
-// changes it (nextTick). The free voice (talker.ts) has no answer events: it says here when its turn starts, when its words
-// are written and when a turn ends without words, and the device says when it has read them (calls.voiceEvents).
+// changes it (nextTick).
 // The runtime's CallFloor is found with live-wiring.ts floorOf.
 // Owns: the per-call floor, its view of the call and its timer. Never: the rules (arbiter.ts), names (names.ts on the
 // gate path), roles or voices themselves (hub.ts, voice-events.ts).
@@ -17,9 +16,6 @@ import type { FloorEffect, FloorInput, FloorSettings, FloorState, FloorStepFn, F
 import type { Timers } from '../../flow/timers.ts';
 import type { CallLive, LiveEntry } from '../live/hub.ts';
 import { emptyFloor, nextTick, step } from './arbiter.ts';
-
-/** The free voice's words, read aloud: this long at the most when the device does not say it is done (130 words a minute and a start). */
-const readMs = (words: number): number => 2_000 + words * 500;
 
 export interface FloorDeps {
   hub: CallLive;
@@ -37,8 +33,6 @@ export class CallFloor {
   private readonly ticks = new Map<string, { handle: unknown; at: number }>();
   /** Calls whose gate has no model: they go on without a floor (release). Dropped when the call leaves the hub (forget). */
   private readonly released = new Set<string>();
-  /** The free voice's line the device reads now, per call. */
-  private readonly reading = new Map<string, { agentId: string; rowId: string }>();
 
   constructor(deps: FloorDeps) {
     this.deps = deps;
@@ -98,43 +92,6 @@ export class CallFloor {
     this.feed(callId, (at) => ({ t: 'bids', bids, asked, heard, at }));
   }
 
-  /** The free voice starts a turn as this agent and writes for `limitMs` at the most. Another holder, still only read, lets go. */
-  voiceStarts(callId: string, agentId: string, limitMs: number): void {
-    const entry = this.deps.hub.entry(callId);
-    const floor = entry?.state.floor;
-    if (!entry || !floor) return;
-    this.reading.delete(callId);
-    const speaking = viewOf(entry).speaking;
-    if (speaking === agentId && !floor.read && floor.next?.agentId !== agentId) return; // the same turn, asked again
-    if (speaking && speaking !== agentId) this.deps.hub.setSpeaking(entry, speaking, false);
-    this.deps.hub.setSpeaking(entry, agentId, true);
-    this.feed(callId, (at) => ({ t: 'answer', agentId, phase: 'start', until: at + limitMs, at }));
-  }
-
-  /** The free voice wrote its words (the row `rowId`): the device reads them; the listener pass may run. */
-  voiceSaid(callId: string, agentId: string, rowId: string, words: number): void {
-    const entry = this.deps.hub.entry(callId);
-    if (!entry?.state.floor || viewOf(entry).speaking !== agentId) return;
-    this.reading.set(callId, { agentId, rowId });
-    this.feed(callId, (at) => ({ t: 'answer', agentId, phase: 'said', until: at + readMs(words), at }));
-    this.deps.hub.answerDone(entry, agentId);
-  }
-
-  /** The free voice's turn is over: nothing said, it was stopped, or its words are read. */
-  voiceEnds(callId: string, agentId: string): void {
-    const entry = this.deps.hub.entry(callId);
-    if (!entry?.state.floor || viewOf(entry).speaking !== agentId) return;
-    this.reading.delete(callId);
-    this.deps.hub.setSpeaking(entry, agentId, false);
-    this.feed(callId, (at) => ({ t: 'answer', agentId, phase: 'done', at }));
-  }
-
-  /** The device read this line of the free voice to its end. */
-  readOut(callId: string, rowId: string): void {
-    const line = this.reading.get(callId);
-    if (line?.rowId === rowId) this.voiceEnds(callId, line.agentId);
-  }
-
   /** The person's "Let speak" and "Not now". */
   tap(callId: string, op: 'grant' | 'dismiss', agentId: string): void {
     this.feed(callId, (at) => ({ t: 'tap', op, agentId, at }));
@@ -143,7 +100,6 @@ export class CallFloor {
   /** The call left the hub (or lost its floor): its timer goes. */
   end(entry: LiveEntry): void {
     if (this.deps.hub.entry(entry.state.callId) !== entry) this.released.delete(entry.state.callId);
-    if (!entry.state.floor) this.reading.delete(entry.state.callId);
     const tick = this.ticks.get(entry.state.callId);
     if (tick) this.deps.timers.clear(tick.handle);
     this.ticks.delete(entry.state.callId);

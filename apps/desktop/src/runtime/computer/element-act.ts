@@ -133,7 +133,7 @@ function verify(expect: ActExpectation, exists: boolean, after: UiNode | undefin
   if (expect.gone !== undefined) check(expect.gone === !exists, expect.gone ? 'element is gone' : 'element still exists');
   if (expect.value !== undefined) check(exists && String(after?.value ?? '') === expect.value, `value is "${expect.value}" (now "${after?.value ?? ''}")`);
   if (expect.toggle !== undefined) check(after?.toggle === expect.toggle, `toggle is ${expect.toggle} (now ${after?.toggle ?? 'unknown'})`);
-  if (expect.expanded !== undefined) check((after?.expand === 'expanded') === expect.expanded, `element is ${expect.expanded ? 'expanded' : 'collapsed'} (now ${after?.expand ?? 'unknown'})`);
-  if (expect.selected !== undefined) check(Boolean(after?.selected) === expect.selected, `element is ${expect.selected ? '' : 'not '}selected`);
+  if (expect.expanded !== undefined) check(after?.expand === (expect.expanded ? 'expanded' : 'collapsed'), `element is ${expect.expanded ? 'expanded' : 'collapsed'} (now ${after?.expand ?? 'unknown'})`);
+  if (expect.selected !== undefined) check(exists && after !== undefined && Boolean(after.selected) === expect.selected, `element is ${expect.selected ? '' : 'not '}selected`);
   return { verified, checks };
 }

@@ -50,10 +50,37 @@ public final class BubbleTarget {
      */
     public static List<String> forgetKeys(Collection<String> keys, String device, Collection<String> others) {
         List<String> out = new ArrayList<>();
-        String id = idKey(device), name = nameKey(device);
+        String id = idKey(device), name = nameKey(device), auto = autoKey(device);
         if (id == null || keys == null || (others != null && others.contains(device))) return out;
-        for (String key : keys) if (id.equals(key) || name.equals(key)) out.add(key);
+        for (String key : keys) if (id.equals(key) || name.equals(key) || auto.equals(key)) out.add(key);
         return out;
+    }
+
+    // Auto call (CEO 15.12.2026, chat #83: "Call" rang only the head's chat). In Auto – the default – the words already in the
+    // draft pick whom the call goes to: the PC's calls.auto chooses among the person's 1:1s, groups and running meetings
+    // (a name said, else its router) and posts the words there; the call then opens in that chat. Without words, or when the
+    // PC picks none, the call goes to the head's chat as before. Picking a chat in the chooser turns Auto off (always that chat).
+
+    /** The chooser's row that turns Auto on. */
+    static final String AUTO_ROW = "Auto – whom you say";
+
+    /** The key of the Auto choice (a boolean, absent = on) for the company paired as `deviceId`, or null without one. */
+    public static String autoKey(String deviceId) {
+        return deviceId == null || deviceId.isEmpty() ? null : "call_auto." + deviceId;
+    }
+
+    /** Whether a tap on Call asks the PC whom to call first: in Auto, with words in the draft. */
+    static boolean asksAuto(boolean auto, String words) {
+        return auto && words != null && !words.trim().isEmpty();
+    }
+
+    /** calls.auto's answer {conversationId, name} as {id, name} (name may be null), or null: no pick. */
+    static String[] autoPick(Object answer) {
+        if (!(answer instanceof Map)) return null;
+        Object id = ((Map<?, ?>) answer).get("conversationId");
+        if (!(id instanceof String) || ((String) id).isEmpty()) return null;
+        Object name = ((Map<?, ?>) answer).get("name");
+        return new String[] { (String) id, name instanceof String && !((String) name).trim().isEmpty() ? ((String) name).trim() : null };
     }
 
     /** The chat a page address shows (#/chat/<id>, a query left out), or null: any other place, or a task's own thread (task_…). */
@@ -143,6 +170,13 @@ public final class BubbleTarget {
     /** The line under the call button, "Call <name>"; null (no line) while no chat or no name is known (offline it said a bare "Call"). */
     static String callLine(String chatId, boolean gone, String name) {
         return chatId == null || gone || name == null || name.trim().isEmpty() ? null : "Call " + name;
+    }
+
+    /** The same line in Auto: the call goes where the words say, else to the head's chat. */
+    static String callLine(boolean auto, String chatId, boolean gone, String name) {
+        if (!auto) return callLine(chatId, gone, name);
+        String head = callLine(chatId, gone, name);
+        return head == null ? "Call: say whom" : "Call: say whom, or " + name.trim();
     }
 
     /** chats.list's chats a person can pick in the head: with an agent, not archived, no task thread, newest first; {id, name()}, at most `max`. */

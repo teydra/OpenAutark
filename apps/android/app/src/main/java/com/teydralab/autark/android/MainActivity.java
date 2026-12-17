@@ -297,7 +297,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void showPair(String code, boolean adding) {
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
-        PairScreens.show(this, content, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
+        PairScreens.show(this, content, code, adding, companies.users(), this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
     }
 
     /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
@@ -308,7 +308,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         running[0] = pairing = PairRun.start(this, id, (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
-            if (paired != null) { PairScreens.stop(); switchTo(companies.add(paired)); }
+            if (paired != null) {
+                PairScreens.stop();
+                for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
+                switchTo(companies.add(paired));
+                if (running[0].missed > 0) android.widget.Toast.makeText(this, "Some companies could not be linked. Open them on the PC and try again.", android.widget.Toast.LENGTH_LONG).show();
+            }
         });
     }
 
@@ -621,7 +626,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         }
     }
 
-    @Override public void card(String name, String avatar) { companies.setCard(name, avatar); sendCompanies(); }
+    @Override public void card(String name, String avatar, String person, String logo) { companies.setCard(name, avatar, person, logo); sendCompanies(); }
 
     @Override public void switchCompany(String id) { if (!id.equals(companies.currentId())) switchTo(id); }
 

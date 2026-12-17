@@ -13,7 +13,6 @@ import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
-import type { Bridge } from '../model/bridges.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
 import type { WorkStopState } from '../model/work-stop.ts';
 import type { BrowserFrame, BrowserViewState } from '../model/browser.ts';
@@ -63,6 +62,7 @@ export interface EventMap {
    *  note alone is no agent.upserted. */
   'agent.upserted': Agent;
   'agent.removed': { id: string };
+  'agent.request': { id: string };
   /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks
    *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
   'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
@@ -94,8 +94,6 @@ export interface EventMap {
   // added by R4 contracts
   /** A media row was created or changed (topic: its chat, or 'chats' when not linked to one). */
   'media.upserted': MediaInfo;
-  /** A chat bridge was created or changed status (disconnect = status 'stopped'). */
-  'bridge.upserted': Bridge;
   /** Something that deserves the human's attention (UI decides toast vs OS notification); 'call': an agent rings (the window
    *  shows its own call notice from calls.live; the Android app shows an incoming call notice, and the same kind with
    *  `call.until` already past ends that notice wherever the ring was answered, declined or missed).
@@ -124,10 +122,6 @@ export interface EventMap {
   'browser.sessions': { open: string[] };
   /** B-055: the named pointers of one surface changed (shared/model/pointers.ts; at most one per surface every 100 ms; topic: system, owner). */
   'pointers.changed': PointerState;
-  /** C8: a message @mentions an external agent of the chat (topic chat:<id>: that agent's socket, the owner) – no engine turn. */
-  'external.mention': { conversationId: string; memberId: string; messageId: string; seq: number };
-  /** C8: an external agent's access ended (removed from its chat, or the chat was deleted); its socket closes (topic: system, owner). */
-  'external.revoked': { memberId?: string; conversationId: string };
 }
 
 export type EventName = keyof EventMap;
@@ -139,13 +133,11 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'message.created':
     case 'message.updated':
     case 'message.removed':
-    case 'external.mention': // C8
     case 'notes.updated': // wave 3: a new version of the chat's shared notes (shared/model/notes.ts)
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
     case 'conversation.removed':
-    case 'bridge.upserted':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.voiceControl': // calls rebuilt P4b: a live voice's stop reaches the device whose media leg holds the call (it checks the callId)
     case 'calls.look': // call.look: only the device it names answers (shared/model/call-share.ts)
@@ -158,6 +150,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'calendar.removed':
       return 'tasks';
     case 'agent.upserted':
+    case 'agent.request':
     case 'agent.removed':
     case 'agent.activity':
     case 'space.upserted':

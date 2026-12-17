@@ -25,7 +25,7 @@ import { PCM_RATE, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples, pcm16Wav } from '../../../shared/voice/wav.ts';
 import { createTurnDetector, type TurnModels } from '../../lib/turn-detect.ts';
 import { BARGE_IN, BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
-import { deviceSpeech, prepareLocalVoice } from './device-speech.ts';
+import { deviceSpeech } from './device-speech.ts';
 import { callMuted } from '../call/mute.ts';
 
 /** After a spoken reply its tail (room echo, a slow speaker) is not taken for the person. */
@@ -215,11 +215,9 @@ export class ConversationCapture {
 
 /**
  * A phone plays audio only after it was started inside a tap: call this synchronously in the "Start conversation"
- * click. It opens the page's audio output for the PC's voice (device-speech.ts prepareLocalVoice) and, for Mobile
- * Safari, starts speechSynthesis with an empty utterance (nothing is heard).
+ * click. For Mobile Safari it starts speechSynthesis with an empty utterance (nothing is heard).
  */
 export function primeSpeech(): void {
-  prepareLocalVoice();
   if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') return;
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* reading aloud may still work */ }
 }

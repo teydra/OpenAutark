@@ -4,8 +4,8 @@
 // "[ch_… \"Title\" · Name · HH:MM #57] (important) text", a quiet one "… · Name (quiet) · …"
 // (B-050 K5, shared/model/chat.ts messageLevel), a text message about a task ending with " [task <id>]" – stamped in the person's
 // zone and named by context/render.ts authorName (the person by the profile name, "(agent)" on an
-// org member called like the person, "(external agent)" / "(external contact)" for 'ext:'
-// members, C8) – and its body is neutralized like the delta's: no body line can start with a
+// org member called like the person, "(external contact)" for 'ext:'
+// members) – and its body is neutralized like the delta's: no body line can start with a
 // "[…] " stamp, so none can pose as another author's line.
 // C6: a reply says whom it answers and the person's edit/delete notices read as in the delta
 // (context/render.ts replyLine, changeNotice – none when it adds nothing).
@@ -48,7 +48,7 @@
 // Never: includes the agent's own lines among the new ones or other status lines, skips past a line that is held back (it must reach
 // the agent later in full; a row still streaming holds no final text and is passed – its answer takes a new seq at
 // the end), advances the member cursor, or shows the
-// owner's Telegram or phone-bubble line without the note the delta gives it (context/via-note.ts) – a steered
+// owner's phone-bubble line without the note the delta gives it (context/via-note.ts) – a steered
 // line is not delivered again.
 
 import type { RuntimeServices } from '../contracts.ts';

@@ -60,19 +60,13 @@ test('CEO 14.12.2026: an agent message wakes only the agents it mentions – nev
   assert.deepEqual(t.woken(), ['ag_mara']);
 });
 
-test('external messages wake like the person, pass their own rate guard and never interrupt', () => {
+test('old outside-contact messages wake like the person', () => {
   const h = harness();
   h.org.add(agent('ag_tom', 'Tom'));
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
   const ext = 'ext:tg:42:Ana (Telegram)';
   h.chats.send({ conversationId: chat.id, authorId: ext, authorKind: 'external', body: 'Hi, is the shop open?', priority: 'important' });
   assert.deepEqual(h.wakeRows().map((row) => row.agent_id), ['ag_tom']);
-  assert.deepEqual(h.urgent, [], 'an external author never interrupts a turn');
-  for (let i = 0; i < 9; i++) h.chats.send({ conversationId: chat.id, authorId: ext, authorKind: 'external', body: `again ${i}` });
-  h.db.run('DELETE FROM wakes');
-  h.chats.send({ conversationId: chat.id, authorId: ext, authorKind: 'external', body: 'eleventh within a minute' });
-  assert.deepEqual(h.wakeRows(), [], 'the 11th external message in a minute wakes nobody');
-  assert.ok(h.chats.messages(chat.id).some((message) => message.kind === 'status' && message.body.includes('message rate limit')));
 });
 
 test('external messages never clear the agent loop guard; the person does', () => {
@@ -170,16 +164,11 @@ test('B-050 K3: in a room of two an agent message wakes the other agent without 
   assert.ok(h.chats.messages(room.id).some((message) => message.kind === 'status' && message.body.includes('message rate limit')));
   assert.equal(h.notified.length, 0, 'an agent-only room never notifies');
 
-  // The other member of a room of two is a person: no agent to wake. An external agent's 1:1 with an agent: it is woken.
+  // The other member of a room of two is a person: no agent to wake.
   const withOwner = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
   clear();
   h.chats.send({ conversationId: withOwner.id, authorId: 'ag_tom', body: 'Report is ready.' });
   assert.deepEqual(woken(), []);
-  const bot = 'ext:api:0123456789:Research-Bot';
-  const linked = h.chats.create({ agentIds: ['ag_mara'], humans: false, createdBy: 'ag_mara' });
-  h.db.run(`INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES (?, ?, 'external', 'member', 0, 0)`, [linked.id, bot]);
-  h.chats.send({ conversationId: linked.id, authorId: bot, authorKind: 'external', body: 'Here are the sources.' });
-  assert.deepEqual(woken(), ['ag_mara']);
 });
 
 test('B-050 K3: a message that @mentions only people wakes no agent; one that also names an agent wakes it', () => {
@@ -215,13 +204,13 @@ test('the person is notified for agent replies; important as important, the @men
   ]);
 });
 
-test('agent-only rooms never notify; external messages notify as replies titled with the sender label', () => {
+test('agent-only rooms never notify; an outside contact notifies titled with its label', () => {
   const t = team();
   const room = t.chats.create({ agentIds: ['ag_tom', 'ag_mara'], humans: false, createdBy: 'ag_tom' });
   t.chats.send({ conversationId: room.id, authorId: 'ag_tom', body: '@Mara sync?', priority: 'important' });
   assert.equal(t.notified.length, 0);
   t.chats.send({ conversationId: t.chat.id, authorId: 'ext:tg:42:Ana (Telegram)', authorKind: 'external', body: 'urgent!', priority: 'important' });
-  assert.deepEqual(t.notified.map((note) => [note.kind, note.title]), [['reply', 'Ana (Telegram) · Lin, Mara, Tom']], 'an untitled group by its other members, in member order (B-050 K2)');
+  assert.deepEqual(t.notified.map((note) => [note.kind, note.title]), [['important', 'Ana (Telegram) (external contact) · Lin, Mara, Tom']], 'an untitled group by its other members, in member order (B-050 K2)');
 });
 
 test('a failing notification never costs the wake', () => {

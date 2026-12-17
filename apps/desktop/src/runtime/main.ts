@@ -1,6 +1,6 @@
 // The runtime composition root: builds all services (compose/services.ts) and the client-
 // facing network (compose/network.ts), runs crash/restart reconciliation, starts the event-
-// driven parts (scheduler timer, account monitor, peer listener, sync and mesh, catalog, chat bridges, the owner's default
+// driven parts (scheduler timer, account monitor, peer listener, sync and mesh, catalog, the owner's default
 // 1:1 with an archived agent kept in step – chat/direct.ts keepArchivedDirects – and, B-080, last of all the dispatcher, right before 'ready')
 // and shuts everything down in order. A staged restore is applied before the database opens. Used by the Electron utility process (entry-electron.ts) and the
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
@@ -31,7 +31,6 @@ import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
 import { startOldData } from './old-data/consent.ts';
-import { startStar } from './github/star.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
@@ -140,10 +139,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // 07.12.2026: after a start that set old data aside, what still means the same is taken over (once, in the background) and
   // the person is asked whether their AI should try to bring back the rest (old-data/consent.ts).
   const offOldData = startOldData(s);
-  // Task 3.1.152: the person's answer to "star OpenAutark?" (greeting or task from Autark) – read by code, a star only on
-  // their yes (github/star.ts); after a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
-  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the star task and the face tasks' start)
-  const offStar = startStar(s, { token: async () => s.github?.token() });
+  // After a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
+  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the face tasks' start)
   const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
   // the team (router/digest.ts); not in the offline demo.
@@ -180,7 +177,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // 04.12.2026: the public library's catalogue opens now and, when a day old, syncs in the background (library/catalog.ts) –
   // so an agent's first find already sees public skills; not in the offline demo
   if (!options.fakeEngine) warmCatalog(s);
-  network.bridges.start(); // chat bridges resume once the HTTP server listens
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
@@ -220,7 +216,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offMoves();
       offOldData();
       offFirstAnswer();
-      offStar();
       offGitHub?.();
       s.github?.cancel();
       offPicture?.();

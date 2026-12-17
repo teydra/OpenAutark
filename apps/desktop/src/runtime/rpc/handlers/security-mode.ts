@@ -2,8 +2,7 @@
 // texts (each file, or the default with the person's name) – also for the person's phone with 'settings', to read;
 // security.saveTopic writes one (null: back to the default) for the person only: an owner session marked `person` (the
 // desktop window, main's own link, the person token) and the person's own phone on a secure transport (FX1: never the
-// runtime.json token). An agent – its `wf` (owner scope with its name), an MCP lease, an
-// external agent – hears that the texts are the person's: in Trust AI mode it changes the file itself, in Secure mode the
+// runtime.json token). An agent – its `wf` (owner scope with its name), or an MCP lease – hears that the texts are the person's: in Trust AI mode it changes the file itself, in Secure mode the
 // app keeps them closed (runtime/security/topics.ts). The approvals (security.requests/answer/apps) live in
 // security-approvals.ts.
 // Owns: param checks and the person-only rule of these two methods. Never: reads or writes the files itself (topics.ts).

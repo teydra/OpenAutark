@@ -15,7 +15,7 @@ import type { ChatOpener } from '../decision/engine-runner.ts';
 import { callWake } from './call-hand-over.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
 import { actsOn } from './call-verdict.ts';
-import { flat, voiceEndAsk } from './talker-prompt.ts';
+import { flat, voiceEndAsk } from './call-prompt.ts';
 import { readVoice, untagged } from './voice-text.ts';
 
 /** How long the closing verdict may take. */
@@ -95,7 +95,7 @@ export function summaryText(verdict: string): string | undefined {
 
 /** A live voice's call: a small model on the helper lane reads its lines and gives the same verdict. */
 export async function liveCallEnd(s: RuntimeServices, open: ChatOpener, end: CallEnd & { lines: string; have: string[] }): Promise<void> {
-  if (end.callId && endTaken(s, end.callId)) return; // the talker took it: no session for nothing
+  if (end.callId && endTaken(s, end.callId)) return; // taken already: no session for nothing
   const chat = open({ purpose: 'call end', system: END_SYSTEM, effort: 'low', label: 'call end' });
   const have = end.have.length ? `Every line reached these while the call ran, so a "yes" for them only for what they were not yet told to do: ${end.have.join(', ')}.` : '';
   try {

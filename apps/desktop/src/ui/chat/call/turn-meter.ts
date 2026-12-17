@@ -11,7 +11,7 @@
 import type { Message } from '../../../shared/model/chat.ts';
 
 /** What calls.turn carries: ms after the end of speech, and who heard and answered. */
-export interface TurnNote { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }
+export interface TurnNote { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'turn' | 'program'; model?: string }
 
 interface Turn {
   ended: number;
@@ -67,7 +67,7 @@ export class TurnMeter {
     const program = message.authorKind === 'system' && message.meta.call?.id === turn.callId;
     if (message.authorKind !== 'agent' && !program) return;
     turn.answer = this.now();
-    turn.answeredBy = program ? 'program' : message.meta.call?.voice === 'talker' ? 'talker' : 'turn';
+    turn.answeredBy = program ? 'program' : 'turn';
     if (typeof message.meta.model === 'string' && message.meta.model) turn.model = message.meta.model.slice(0, 80);
   }
 

@@ -70,8 +70,8 @@ export function rememberConversation(ctx: Pick<HandlerContext, 'services' | 'sco
 }
 
 /**
- * events.subscribe for every caller (point 22: one handler – the owner, a phone, a person of the organisation, a connector):
- * a person's or connector's token must still hold, and only topics this caller can ever hear are kept (rpc/actor.ts).
+ * events.subscribe for every caller (point 22: one handler – the owner, a phone, a person of the organisation):
+ * a person's token must still hold, and only topics this caller can ever hear are kept (rpc/actor.ts).
  */
 function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
   stillHere(ctx);
@@ -192,8 +192,8 @@ export function register(table: HandlerTable): void {
   });
 
   const TOPICS = { type: 'object', description: 'The topics to hear (subscribe) or stop hearing (unsubscribe); a caller keeps only those it may hear.', properties: { topics: { type: ['array', 'null'] } } };
-  table.add('events.subscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => subscribe(params, ctx));
-  table.add('events.unsubscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => {
+  table.add('events.subscribe', { agent: 'open', person: 'member', params: TOPICS }, (params, ctx) => subscribe(params, ctx));
+  table.add('events.unsubscribe', { agent: 'open', person: 'member', params: TOPICS }, (params, ctx) => {
     for (const topic of topicsOf(params, MAX_TOPICS)) ctx.topics.delete(topic); // releasing is free: an older phone drops all its page topics in one call
     return { ok: true };
   });
@@ -221,7 +221,7 @@ export function register(table: HandlerTable): void {
       profile: { type: ['object', 'null'] },
       preferences: { type: ['object', 'null'] },
       notifications: { type: ['object', 'null'] },
-      voice: { type: ['object', 'null'], description: 'ttsVoice: only a speaker number of this PC\'s voice; a system voice is chosen in Settings › Models on the device that speaks it.' },
+      voice: { type: ['object', 'null'] },
       routing: { type: ['object', 'null'] },
       onboarding: { type: ['object', 'null'] },
       feedback: { type: ['object', 'null'] },

@@ -29,6 +29,13 @@ import { isAskBlock } from '../../tasks/widgets.ts';
 import { bad, capJson, id, input, notFound, num, optText, text } from '../params.ts';
 import { secureScope, type HandlerTable } from '../table.ts';
 
+declare module '../extras.ts' {
+  interface RpcExtras {
+    /** The UI folder: the `wf` helper of ```app frames (sandbox/wf.js), for blocks.sandboxDoc; absent in a runtime without one. */
+    ui?: { sandboxHelper?(): Promise<string | undefined> };
+  }
+}
+
 const STATE_NS = 'block_state';
 const MAX_ANSWER_JSON = 256 * 1024;
 const MAX_STATE_JSON = 64 * 1024;
@@ -151,7 +158,7 @@ export function register(table: HandlerTable): void {
   });
 
   // identity-sync P8: a phone has no HTTP route to a device – the sandbox document comes over its link and its shell serves
-  // it locally with the same policy (the iPhone web app's worker, the Android app's entrance).
+  // it locally with the same policy (the phone apps' entrance).
   table.add('blocks.sandboxDoc', { agent: 'open', params: {
     type: 'object',
     description: 'the sandbox document of an ```app fence (its HTML with the wf helper) and the policy to serve it with – for a phone, which frames it from its own origin.',

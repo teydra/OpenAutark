@@ -1,16 +1,13 @@
 // B-050 integration of the verification round's cross-area fixes in the chat core and delivery:
 // K4 – a quiet reply to an agent's line mentions nobody by itself (no wake, no steer; that agent picks it up
 // later), a quiet owner line never ends the owner's pause, and an important line past the brake is stored as
-// normal (its badge agrees with the push it does not get); K8 e – a sender behind a connector is an outside
-// contact, not an external agent (its line wakes the room's agent, its back-and-forth is no agent ping-pong);
-// K2 – a notification of a room of two carries its topic, a chat started without a title stays untitled, and a
+// normal (its badge agrees with the push it does not get); K2 – a notification of a room of two carries its topic, a chat started without a title stays untitled, and a
 // default 1:1 its partner left keeps the partner's name.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { isExternalAgent } from '../../../src/shared/model/external-agents.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { pickUpQuiet } from '../../../src/runtime/chat/quiet-pickup.ts';
@@ -62,27 +59,6 @@ test('K4: an important line past the brake is stored as normal – red badge and
   assert.equal(h.chats.summary(chat).importantUnread, 5);
   const kinds = h.notified.filter((note) => note.conversationId === chat).map((note) => note.kind);
   assert.deepEqual(kinds, ['important', 'important', 'important', 'important', 'important', 'reply']);
-});
-
-test('K8 e: a sender behind a connector is an outside contact – its line wakes the agent, its back-and-forth is no agent ping-pong', () => {
-  const h = setup();
-  const bridge = 'ext:api:0123456789:Bridge';
-  const anna = 'ext:api:0123456789:abcdef0123456789:Anna';
-  assert.deepEqual([isExternalAgent(bridge), isExternalAgent(anna)], [true, false], 'a sender behind a connector has five segments');
-  assert.equal(isExternalAgent('ext:tg:42:Anna (Telegram)'), false);
-  const room = h.chats.create({ title: 'WhatsApp', agentIds: ['ag_tom'], humans: false, createdBy: 'ag_tom' });
-  h.chats.setMembers(room.id, { add: [bridge, anna] }, SYSTEM_ID);
-  h.db.run('DELETE FROM wakes');
-  h.chats.send({ conversationId: room.id, authorId: anna, authorKind: 'external', body: 'Is my order on its way?' });
-  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.reason]), [['ag_tom', 'message']], 'woken once, like by a bridged contact');
-  for (let index = 0; index < 6; index++) {
-    h.clock.advance(20_000);
-    h.chats.send({ conversationId: room.id, authorId: 'ag_tom', authorKind: 'agent', body: `@Anna answer ${index}`, mentions: [anna] });
-    h.clock.advance(20_000);
-    h.chats.send({ conversationId: room.id, authorId: anna, authorKind: 'external', body: `and then ${index}?` });
-  }
-  const guards = h.chats.messages(room.id, { limit: 200 }).filter((message) => message.meta.status?.details?.guard !== undefined);
-  assert.deepEqual(guards.map((message) => message.body), [], 'never paused as back-and-forth');
 });
 
 test('K2: a notification of a room of two carries its topic; the default 1:1 is named by its author', () => {

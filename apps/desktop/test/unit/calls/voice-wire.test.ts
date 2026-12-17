@@ -1,7 +1,6 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5): every voice a call can run on – a WebRTC live voice, a socket realtime model, the free
-// talker voice – is the hub's one session (runtime/calls/voice/voice-calls.ts). For each, on the real hub and dispatcher: a
+// Calls rebuilt (DESIGN 07.12.2026 §5): every voice a call can run on – a WebRTC live voice, a socket realtime model, the hub's one session (runtime/calls/voice/voice-calls.ts). For each, on the real hub and dispatcher: a
 // spoken stop ends the agent's running turn and cuts the voice, an injected line reaches the voice, and the voice is told of
-// the agent's tool call. A live voice that fails gives the same call to the talker; a leg's audio source stays what it is.
+// the agent's tool call. A leg's audio source stays what it is.
 // Owns: these assertions only. Never: a provider, a socket or a model.
 
 import assert from 'node:assert/strict';
@@ -12,7 +11,6 @@ import type { RunItem } from '../../../src/shared/model/runs.ts';
 import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
 import { STOP_PAUSE_MS } from '../../../src/runtime/calls/live/stop-detector.ts';
 import type { VoiceEngine, VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
-import type { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { engineCandidates, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { createSocketVoice } from '../../../src/runtime/calls/voice/socket-voice.ts';
 import { VoiceCalls, type VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -22,34 +20,24 @@ import { fakeSession, liveSetup } from './live-fixture.ts';
 const CALL = 'call_1';
 const ACCOUNT = { id: 'acc_oai', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 1, enabled: true, detected: false, createdAt: 0 } as unknown as Account;
 const CONFIG: LiveVoiceConfig = { engine: 'gpt-realtime', model: 'gpt-realtime-mini', instructions: 'I am Ava.', context: '', history: [], tools: false };
-const talkerCandidate = (): EngineCandidate => engineCandidates({ accounts: [], realtime: 'off', socket: undefined, socketLocked: false, mayBill: () => false, liveOn: () => 0 }).find((one) => one.offer.id === 'talker')!;
 const settled = async () => { for (let round = 0; round < 5; round++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-/** A talker that records what its voice seam asked of it. */
-function fakeTalker() {
-  const notes: string[] = [];
-  const cuts: string[] = [];
-  const talker = { note: (_conversationId: string, _callId: string, text: string) => { notes.push(text); return true; }, cut: (_conversationId: string, callId: string) => { cuts.push(callId); } } as unknown as CallTalker;
-  return { talker, notes, cuts };
-}
-
 /** The live parts with a running call and a VoiceCalls on its hub. */
-function setup(deps: Partial<VoiceCallsDeps> = {}, candidates: () => EngineCandidate[] = () => [talkerCandidate()]) {
+function setup(deps: Partial<VoiceCallsDeps> = {}, candidates: () => EngineCandidate[] = () => []) {
   const s = liveSetup();
   Object.assign(s.services, {
     accounts: { ...s.services.accounts, list: () => [], get: () => ACCOUNT, apiKey: async () => 'sk-test' },
     settings: { ...s.services.settings, get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: {},routing: { allowPaidFallback: true } }) },
   });
   Object.assign(s.log, { running: () => [{ callId: CALL, conversationId: s.call }], holder: () => 'device:pc', who: () => 'device:pc' });
-  const fake = fakeTalker();
   const voices: VoiceCalls = new VoiceCalls({
     services: () => s.services, log: s.log as unknown as VoiceCallsDeps['log'], fetch: async () => { throw new Error('no network'); },
-    connect: (() => { throw new Error('no socket'); }) as never, hub: () => s.hub, callTalker: fake.talker,
+    connect: (() => { throw new Error('no socket'); }) as never, hub: () => s.hub,
     ...deps,
   });
   voices.candidates = candidates;
   const entry = s.startCall(CALL);
-  return { ...s, voices, entry, fake };
+  return { ...s, voices, entry };
 }
 
 /** Ava works on a task of her own; then one shell command of that turn. Returns the running turn and how to run the command. */
@@ -138,52 +126,6 @@ test('a socket realtime voice: told of the tool call, takes an injected line, a 
   assert.ok(cut > cutBefore, 'and what the device has not played');
   handle.close();
   assert.ok(did.includes('close'));
-  s.voices.stop();
-});
-
-test('the free talker voice: told of the tool call, takes an injected line, a spoken stop ends the turn and cuts its answer', async () => {
-  const s = setup();
-  s.voices.holdTalker(s.call, CALL);
-  await settled();
-  assert.equal(s.entry.state.voice?.engine, 'talker');
-  const { run, tool } = await avaWorks(s);
-  tool();
-  assert.ok(s.fake.notes.some((note) => note.includes('Status of Ava') && note.includes('npm test')), 'told of the tool call');
-  s.entry.session!.tell('Urgent: the disk is full.');
-  assert.ok(s.fake.notes.some((note) => note.includes('"Urgent: the disk is full."')), 'the injected line reaches the voice');
-  // the person's spoken line is a quiet row of the call, as the device writes it
-  s.chats.send({ conversationId: s.call, body: 'Stopp. Nein, hör auf', authorId: 'human', authorKind: 'human', silent: true, mentions: [], speech: { source: 'endpoint', live: true }, meta: { call: { id: CALL, participant: 'device:pc', name: 'Laptop' } } });
-  await stopped(s, run);
-  assert.ok(s.fake.cuts.includes(CALL), 'the talker\'s answer is cut');
-  s.voices.stop();
-});
-
-test('a live voice that cannot connect: the same call goes to the talker, and its voice is the hub\'s', async () => {
-  const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
-  const started: string[] = [];
-  const s: ReturnType<typeof setup> = setup({
-    engine: (candidate) => (candidate.offer.id === 'codex-live' ? { id: 'codex-live', open: async () => { throw new Error('no voice time'); } } : undefined) as never,
-    talker: (conversationId, callId) => { started.push(callId); s.voices.holdTalker(conversationId, callId); },
-  }, () => [live, talkerCandidate()]);
-  await assert.rejects(s.voices.connect(CALL, 'pc', 'v=0'), /No live voice engine/);
-  await settled();
-  assert.deepEqual(started, [CALL]);
-  assert.equal(s.entry.state.voice?.engine, 'talker');
-  s.entry.session!.inform('Status of Ben: idle', 'status:ag_ben');
-  assert.ok(s.fake.notes.some((note) => note.includes('Status of Ben: idle')));
-  s.voices.stop();
-});
-
-test('a socket voice that drops mid-call: the device hears the plain line and the talker takes the same call', async () => {
-  let provider: VoiceEngineEvents | undefined;
-  const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
-  const s: ReturnType<typeof setup> = setup({ socketEngine: () => engine, talker: (conversationId, callId) => s.voices.holdTalker(conversationId, callId) });
-  const heard: Array<string | undefined> = [];
-  await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { closed: (reason) => { heard.push(reason); } });
-  provider!.closed?.('The connection was lost.');
-  await settled();
-  assert.deepEqual(heard, ['The live voice ended – using the free voice.']);
-  assert.equal(s.entry.state.voice?.engine, 'talker');
   s.voices.stop();
 });
 

@@ -3,12 +3,11 @@
 // apps/android phoneuse/PlanHearing.java) and gets the plan login for it here – the access token, the account id, the
 // token's expiry, and the language hint this PC would send (voice/local/service.ts serviceLanguage, as transcribe.ts).
 // Who gets it (review 21.11.2026): a device token alone is not enough – the app's page holds the same token (and any
-// script in it), so do a desktop browser and the iPhone web app. The call carries `proof`: the app's native side signs
+// script in it), so does a desktop browser. The call carries `proof`: the app's native side signs
 // planProofText(deviceId, at) with the phone's own Ed25519 device key (the pairing key, which never leaves the app's
 // storage), and it is checked against the key of that device's paired phone record (rendezvous/phone.ts relayPhone; not
 // an employee's). `at` lies within PROOF_WINDOW_MS of this PC's clock and rises with every call of a device (no replay).
-// Besides: device scope with 'chat' on a secure transport; an owner session (an agent's wf, the window), a person's or an
-// external agent's scope never. While dictation here goes to another choice than the plan (routing.stt "local" or a
+// Besides: device scope with 'chat' on a secure transport; an owner session (an agent's wf, the window), or a person's scope never. While dictation here goes to another choice than the plan (routing.stt "local" or a
 // service) the phone keeps the PC's way. Registered from handlers/index.ts.
 // Owns: who gets the login, the proof check and the param check. Never: logs the token or the account id, reads the
 // login itself (voice/plan-transcribe.ts phoneLogin does), or hands it to anyone but the proven phone.

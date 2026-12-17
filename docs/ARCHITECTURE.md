@@ -90,13 +90,12 @@ tells the AI.
   (desktop window, local CLI, bearer token from `runtime.json`), `device` (a paired phone/browser of the owner),
   `person` (a device of an employee or a co-CEO – the scope carries the person's `role`, §8), `peer` (a linked PC
   runtime), `agent` (an MCP lease of a running turn),
-  `external` (an external agent docked into one chat). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
+  `person` (another person of the organisation). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
   events, the handler table (`rpc/handlers/*`) decides which scope may call what.
 * **HTTP server** (`runtime/http/server.ts`, port 47811 or the next free one): static UI and service worker for the
-  PWA, `/ws` RPC, `POST /rpc` (a bearer token for programs; the tokenless pairing exchange is gone, P5), `GET /events`
-  (Server-Sent Events, `docs/EXTERNAL_PROTOCOL.md`), `/mcp` (the MCP hub, loopback only), `/files/<sha256>`,
-  `/sandbox/app` (mini-tools for the PWA), `GET /ui-hashes.json` (the sha256 of every UI file, for the iPhone web app's
-  check, §8; `shared/model/ui-hashes.ts`). `http/peer-server.ts` is the separate peer listener (47812) other PCs
+  PWA, `/ws` RPC, `POST /rpc` (a bearer token for programs; the tokenless pairing exchange is gone, P5),
+  `/mcp` (the MCP hub, loopback only), `/files/<sha256>`,
+  `/sandbox/app` (mini-tools for the PWA). `http/peer-server.ts` is the separate peer listener (47812) other PCs
   dial, and the Android app at `/peer/phone` (§8); it is open only while a PC or an Android phone is linked. It holds at
   most 4 unfinished handshakes per address (503 beyond, `MAX_HANDSHAKES_PER_ADDRESS`) and waits 2 s for a refused
   socket's close (`PEER_CLOSE_WAIT_MS`). Host allowlist, Origin check and the bind gate are in `http/security.ts`.
@@ -203,7 +202,7 @@ the file ran up to 0.3.3; Quests-Runde 20.11.2026). Without a data folder (tests
 `<style id="wf-theme-css">` as the last stylesheet and reloads it on reconnect; phones get it too (`theme.get`
 for every scope). The skill `app-look` explains it.
 
-**Controlling the running app from outside** – everything the window can do, a program or an agent can do:
+**Controlling the running app from outside** (the user-facing guide: `docs/OPEN_API.md`) – everything the window can do, a program or an agent can do:
 `wf call <method> [json]` (the `wf` terminal client, `runtime/wf-cli`, bundled to `app/wf.mjs`; it finds the app
 through the data folder), or plain HTTP `POST http://127.0.0.1:<port>/rpc` with `Authorization: Bearer <token>` and
 `{"id":1,"method":"…","params":{…}}`, port and token from `<data>/runtime.json`. Agents have `wf` on their PATH:
@@ -221,7 +220,7 @@ members, messages (+FTS), tasks (+FTS; quests and to-dos, the person's included,
 (the journal), wakes, schedules, knowledge (+FTS; only the older versions of memory files – the memory itself is the
 files of §5.2), vector_files and
 vector_chunks (the vectors, §5.3), context_items (the transcript's items, §5.5), accounts, models, devices, tokens,
-people, media (+FTS), files, bridges, split_groups and splits, calendar_events and calendar_sources, spend, kv.
+people, media (+FTS), files, split_groups and splits, calendar_events and calendar_sources, spend, kv.
 A message's `meta` carries the values every device renders (B-075): `live` while a run's row streams, `ms` and `lines`
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
 Migrations (`db/migrate.ts`): a new database starts at the **baseline** `113-baseline.ts` – the
@@ -251,7 +250,7 @@ device row, push subscriptions (`forgetBound`) – and that start makes its own.
 ## 4. How work flows
 
 Event-driven everywhere: no polling loops. The exceptions are bounded and named (account limit reads §6, the
-Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
+watcher's ring and morning-pass timers §4.3).
 
 ### 4.1 Wakes, the scheduler and the dispatcher
 
@@ -509,7 +508,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   The old hand-over (mesh `notify.relay`) is gone (P2). The service worker shows a notification with the same tag
   and id only once within its origin and wakes the open page on every push; a phone with subscriptions in two origins
   (a browser paired by QR at two PCs' own addresses) is alerted once per origin – one pairing (a code typed in the
-  iPhone web app or the Android app) avoids it.
+  iPhone or Android app) avoids it.
 
 ### 4.3 Quests and to-dos (Quests-Runde 20.11.2026)
 
@@ -1022,7 +1021,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. A manager-mode turn also carries "## Team and models
   (live)" (`context/setup-facts.ts`: agents per space, accounts, usable strong models, and one line naming the models
   that answer decisions and search by meaning now – `usesLine`, §6); the longer setup checklist
-  ("## Setup (live)": onboarding finished, spaces, paid fallback, phone, Telegram …) no longer rides in every manager turn
+  ("## Setup (live)": onboarding finished, spaces, paid fallback, phone …) no longer rides in every manager turn
   – the tool `app.status` (`tools/builtin/app-status.ts`, "## App status (live)"; named `setup.status` until G1, the name
   matched "einrichten") still returns all of it on demand. A resumed native session gets only the delta
   (`agents/volatile-delta.ts`), and chat lines the agent has not seen (`context/delta.ts`, `render.ts`).
@@ -1806,7 +1805,7 @@ that order, `tools/builtin/chat-update.ts`), `tasks.add`/`update`/`list`/`remind
 `knowledge.*`,
 `references.*`, `skills.*`, `modes.*`, `models.list`/`model.set`, `decide`, `files.*` and `shell.exec` (any absolute
 path on the PC), `web.search`/`web.fetch`, `secrets.*`, `media.*`, `people.list`, `spaces.*`, `app.status`,
-`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`, `telegram.connect`,
+`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`,
 `companies.list`, `app.<connector>.<tool>`, `tools.find`/`tools.call`.
 
 **Web search** has two paths. The engines' own search comes first: Codex agent threads run with `web_search = "live"`
@@ -1841,12 +1840,9 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
   chat-free retry, and since 16.11. no gate on a mail run's split bookkeeping in `agents/dispatch-runs.ts`). Kept: the
   wake note quotes the mail as untrusted data, app answers carry "[untrusted content from app …]", and sends from a
   mail-started run carry `Auto-Submitted` (B-059).
-* Skills: `connect-apps` (the files), `telegram-setup`, `whatsapp-bridge` (with a template script on Baileys that uses
-  the external protocol: `chats.connectExternal`, `messages.send`, `files.upload`, `GET /events` – never run against
-  WhatsApp), `phone-access`, `import-agent-system`.
-* **Chat bridges** (`runtime/bridges`): a chat mirrored to a Telegram bot (one long poll per bot); `telegram.connect`
-  lets an agent set it up; a private chat's user is the owner, groups link with a `/link` code. **External agents**
-  dock into one chat with a token (`bridges/external-agents.ts`; protocol: `docs/EXTERNAL_PROTOCOL.md`).
+* Skills: `connect-apps` (the files), `phone-access`, `import-agent-system`.
+* No Telegram bridge and no external agents (removed 17.12.2026): a chat's members are the person, people of the
+  organisation and agents; old outside-contact members (`ext:` ids) still show and read as contacts.
 
 ### 7.3 Skills are plain folders
 
@@ -1858,9 +1854,9 @@ every skill (`skills.load`, `skills.save`, `skills.find`). No versions, audience
 speak as the AI that reads them (B-075: descriptions "I read this when …", no permission wording;
 `test/unit/skills/skill-voice.test.ts`); a `skills.find` line cuts a description at 240 characters. A skill's front matter
 `metadata.modes` limits the modes whose index lists it (none = every mode); since G1 the app's own skills
-(`app-settings`, `app-look`, `app-guide`, `phone-access`, `whatsapp-bridge`) carry `modes: [none]`, a key no mode
+(`app-settings`, `app-look`, `app-guide`, `phone-access`) carry `modes: [none]`, a key no mode
 has – in no mode's index, still found by `skills.find` with a query and loaded by name – and the manager, general and
-secretary modes list none of them (`telegram-setup`: browser mode only). Shipped skills include
+secretary modes list none of them. Shipped skills include
 `app-settings`, `app-look`, `agent-duplicate`, `connect-apps`, `phone-access`, `phone-adb`, `app-guide` ("How this
 app works"), `org-setup-onboarding` (hiring and shaping a team, tool facts only), `task-ownership`, `human-minimal-handoff`, `representation`, `reference-curator`, `design-together` (B-081:
 shaping a look live with the person – their pins from the browser's Pin button, their pointer line, the page in this
@@ -2342,9 +2338,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
 * **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
   on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
   re-enrols at its first link with `{t:'enrol'}` (`rendezvous/phone.ts`) and gets its certificate and rows; access exists exactly while its accepted device row exists (no "Phone access"
-  switch). **One frame set** (identity-sync P8, 30.11.2026): a phone's channel – tunnel or direct socket – carries only`n  `shared/link/frames.ts`: calls `{id, method, params}`, answers, errors, cancels, live frames `{event, data}` and a beat`n  `{t:'beat'}` – no HTTP over streams, no stream windows, no `/ws` Hello, no token. On the PC the phones island`n  (`runtime/devices/phones`) gives each phone one RPC connection with the scope its row gives (its user's number and the`n  relation to this device's user – `scope.ts`), answers and live frames go to its newest channel, this PC calls the phone on`n  the same link (`phoneUse.request` from the driver's bus request; the sync's `sync.*` – `devices.call` reaches a linked`n  phone) and beats every 15 s. The page reads big files in 1 MiB pieces (`files.piece`), the iPhone web app its interface`n  (`phone.ui`, `phone.uiPiece` into the worker's cache) and both their ```app frames (`blocks.sandboxDoc`, served by the`n  phone's own shell). In the Android app the page talks to the app over its port (`{t:'link', f}`, `{t:'link.state'}`)`n  and `relay/PageLink` routes page, app (negative ids: phone use, the to-do button) and device on one channel; a phone app or`n  PC below link protocol 3 is told to update. The phone side of the sync with a window: `ui/pwa/units.ts`. Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
-  stage 1): the Android app goes straight to a PC whenever one of its addresses answers – `phoneUse.attach` and
-  `phone.pcs` give each PC's peer `addresses` (http(s), at most 8), the app dials them one after another – the one that
+  switch). **One frame set** (identity-sync P8, 30.11.2026): a phone's channel – tunnel or direct socket – carries only`n  `shared/link/frames.ts`: calls `{id, method, params}`, answers, errors, cancels, live frames `{event, data}` and a beat`n  `{t:'beat'}` – no HTTP over streams, no stream windows, no `/ws` Hello, no token. On the PC the phones island`n  (`runtime/devices/phones`) gives each phone one RPC connection with the scope its row gives (its user's number and the`n  relation to this device's user – `scope.ts`), answers and live frames go to its newest channel, this PC calls the phone on`n  the same link (`phoneUse.request` from the driver's bus request; the sync's `sync.*` – `devices.call` reaches a linked`n  phone) and beats every 15 s. The page reads big files in 1 MiB pieces (`files.piece`), and their ```app frames (`blocks.sandboxDoc`, served by the`n  phone's own shell). In the Android app the page talks to the app over its port (`{t:'link', f}`, `{t:'link.state'}`)`n  and `relay/PageLink` routes page, app (negative ids: phone use, the to-do button) and device on one channel; a phone app or`n  PC below link protocol 3 is told to update. The phone side of the sync with a window: `ui/pwa/units.ts`. Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
+  stage 1): the Android app goes straight to a PC whenever one of its addresses answers – `phoneUse.attach` gives each PC's peer `addresses` (http(s), at most 8), the app dials them one after another – the one that
   last carried a channel first, the next after 250 ms or when one fails (`Route`, 1.5 s in all) – to
   `GET /peer/phone` on the peer listener (WebSocket, `PhoneBridge.acceptDirect` in `rendezvous/phone.ts`: the same pinned
   handshake as the tunnel, only the key of an accepted phone row whose row gives it a scope (02.12.2026: a phone of a
@@ -2357,22 +2352,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
-  `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more and the iPhone web app no RTCPeerConnection (it
-  always goes through the tunnel: a page served over HTTPS opens no socket to a device's address); an older phone app's
-  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone without an Apple
-  account**: a hosted web app (`ui/hosted/`, bundled by `scripts/hosted-bundle.mjs` into `apps/website/src/app/`,
-  served from its own origin, today `https://autark-theta.vercel.app/app/`; `website/build.mjs` refuses an origin
-  shared with the site, Meta Jarvis or TeleCoding). It ports Android's relay client to WebCrypto (Ed25519, X25519,
-  HKDF, AES-GCM), opens a pinned-key tunnel to the PC and uses `rendezvous/phone.ts`'s stream protocol to the PC's own
-  HTTP port; its service worker relays `/app/pc/*` requests to the page, `window.autarkHosted` gives `ui/lib/rpc.ts`
-  a WebSocket over the tunnel – always the tunnel (a web app cannot open a direct connection; its Connection row says
-  so). The PC's `index.html` carries `<meta name="autark-hosted">`; without it the shell says
-  "Update Autark on your PC". **The shell runs only files the PC vouches for** (16.11.2026, F29): it fetches `/` and
-  `/ui-hashes.json` together and keeps the list in the cache `autark-pc` (`ui/hosted/ui-hashes.ts`); its service worker
-  (`ui/hosted/sw.ts`) gives the page exactly the bytes whose sha256 the list names – a copy that does not match is
-  fetched again, a fresh file that does not match or an unlisted script, style or worker gets a 403 and the screen
-  "Autark stopped a file" (after one more look at the PC's list); a PC without the list (before 0.3.9) gets "Update
-  Autark on your PC". `phone.pcs` lists the company's PCs for the phone, `phone.forget` revokes its own row.
+  `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
+  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
+  the meeting server's tunnel; `phone.forget` revokes its own row.
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
   `pwa.bind` (localhost, lan, tailscale) decide where. The PC-served browser pairing is gone (P5: `pwa.link`,
@@ -2449,12 +2431,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   closed socket reconnects at once and an open one is sent a ping (`events.subscribe` of no topic, a few bytes –
   `session.info` lists every method); no answer within 3 s ends it as dead and a
   new one opens – its `onOpen` reloads chats, tasks and the open chat (a socket a sleeping phone kept "open" stopped all
-  events until the OS noticed). The desktop window's port is untouched. The Android app calls it when its link is back,
-  the iPhone web app's shell when its channel to a PC opens again (`autarkResume`, B-087). A phone's notification
+  events until the OS noticed). The desktop window's port is untouched. The Android app calls it when its link is back (B-087). A phone's notification
   switch shows "on" on every PC that pushes to it – also through a subscription held from another PC (B-087,
   `pwa/service.ts`), so turning it on there never replaces the working one. A "clear" push closes the notice; only on
-  Apple's push service (iOS wants every push to show something; the PCs send it no clears anyway) is it shown again
-  quietly – in Chrome or Edge on the iPhone web app's site a dismissed notice no longer comes back.
+  Apple's push service (iOS wants every push to show something; the PCs send it no clears anyway) does it get none.
   **App-icon badge** (`ui/pwa/badge.ts`, `sw-notify.ts`; Android `AppNotices`, `PhoneRoutes`): the sum of open
   notifications, with bundled chat messages counted individually and each task or other notice counted once.
   The notification tray holds the counts; no separate counter or polling. Web workers serialize pushes and badge
@@ -2585,10 +2565,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   as stored – WAV or Ogg – and nothing else; the log lines carry its bytes and format), then this PC's local model (sherpa-onnx: FastConformer,
   Canary, Parakeet – `voice/local/*`) → the `routing.functions.stt` endpoint (learned words as prompt) → a free
   listening model (`listen-transcribe.ts`) → a "not set up yet" text. Long recordings are cut at quiet moments
-  (`transcribe-endpoint.ts`). The recommended local model downloads by itself at the first start
-  (`voice/local/auto.ts`). Learned words are the plain list `voice.vocabulary` in `settings.json`. The person
+  (`transcribe-endpoint.ts`). On a PC no local model downloads by itself (17.12.2026): the person picks one in Settings › Models or an AI pulls it
+  (`voice.pullLocal`). Learned words are the plain list `voice.vocabulary` in `settings.json`. The person
   (Settings › Voice), the main AI (skill `app-settings`) and the subconscious (`voice.words`, §5.4) add to it; the
-  transcription endpoint, realtime voice and the call talker use it; this PC's local models and the listening fallback
+  transcription endpoint and realtime voice use it; this PC's local models and the listening fallback
   do not. Local speech
   output is Supertonic, voice activity Silero.
 * **B-082 – dictation over the Codex plan, hidden marks, nothing lost.** With a Codex plan the hear thread and the merge
@@ -2635,66 +2615,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   device's call; quiet transcript lines; `hand_over` gives the agent a full turn and the voice tells its written answer;
   ends on idle, maximum length or the device leaving) and falls back to the voice loop. Default 'off' (billed per minute).
   B-066: **Gemini Live** is the second realtime engine (`calls/realtime/gemini-live.ts`, its own WebSocket protocol, key
-  in a header; checked against a fake socket only). Without a realtime model the **call voice** (`calls/talker.ts`,
-  `voice.talker`, default on) speaks for the agent while the agent keeps working. **Since the KI-Runde (17.11.2026, B-092;
-  measured before: one cold JSON call per spoken line, p50 3.9 s on Luna and 10.8 s through a fresh Claude process, 37 %
-  past the 12 s deadline, nothing spoken before the whole answer existed) the voice is ONE kept session for as long as the
-  call runs** (`decision/engine-runner.ts createChatOpener` on the helper lane – the fastest small model that can run now –
-  at the lane's lowest effort 'low', thinking on): opened when the call starts or is taken (`CallLog.onStart` →
-  `talker.started`; `Engine.keepOpen` starts the Claude process, the Codex app-server is warmed), so the first line does not
-  wait for a process; on Claude Code one kept `claude -p` stream-json process per call that takes one user message per
-  spoken line (`engines/claude/kept.ts` ClaudeKept, `--no-session-persistence`; a stopped line is interrupted inside it, an
-  idle one closes after `IDLE_MS`), on Codex a kept lean helper thread, on an HTTP engine the call so far as text in front of
-  each line (at most 24 entries, 8,000 characters). Lines run one after another; a line cut by a barge-in or the call's end
-  keeps the session; a Claude process that is gone answers 'conflict' and the line runs once more on a new session with the
-  call so far in front; a lane that runs out is tried once on another account, and when none can run the line fails as
-  `unavailable` and the call hears so (below). Its **stable part** (cached for the call, `talker-prompt.ts voiceSystem`):
-  who I am (identity, first-name line), how I speak on a call (`CALL_VOICE`: heard, not read – one or two short sentences,
-  the answer first, no lists or spelled-out paths; what I do not know I do not guess but pass on; a line not for me gets
-  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, my running work
-  and who else works in the chat (the running runs, §4.2),
-  the chat's last lines (a paused agent's voice is told the work is paused; the team text names who rang). The answer is
-  plain text, read aloud **sentence by sentence** as the model writes it (`calls/voice-row.ts`: the row stays `streaming`
-  until the answer ends; `shared/voice/conversation.ts` reads the completed sentences of a streaming row of the call voice;
-  `conversation-parts.ts sentencesDone` ends no sentence at "z.B.", "ca.", "Dr." or a dot a lowercase word follows; the final
-  answer is not cut). Nothing, only whitespace or `<silent/>` is silence (18.11.2026: an answer that holds the tag says
-  nothing, names nobody and passes nothing on; a row it had opened is removed). **Tags** end the answer and are never spoken – also when not
-  closed or closed with other words (`calls/voice-text.ts`): `<main now>…</main>` is steered into the agent's running turn
-  wherever it runs (it cuts that turn only where the engine cannot steer, `dispatcher.urgent`; it also ends a waiting
-  split, §4.5), `<main next>…</main>` goes through `steerRelay(…, 'next')` to the running turn's next model request, an idle
-  agent gets it as its wake's note; a steered hand-over is journaled with its text and kept in the ledger, and it names the
-  call's chat (lines posted there are read aloud); steered into a turn in another chat, the call's chat gets its wake too.
-  In a call with several agents the answer opens with `<as name="…">` naming who speaks; without it nobody does, and what
-  nobody says but passes on still goes on. A run of the agent that ends during the call and a quiet line of its work to the
-  call's chat are one input each (at once when the voice is free, else with its next input), and the voice says of them
-  what fits, or nothing; what the work posts aloud to the call's chat comes with the voice's next input, so nothing is said
-  twice. The main AI's line addressed to the call's chat while the call runs is spoken as written (`context/speech-notes.ts`
-  tells the turn it is heard). **The end of a call** (`CallLog` end → `talker.ended`): with the whole call in its session the
-  voice names, per agent of the chat, whether the call holds something that agent acts on (read tolerantly – bold names, a
-  role in brackets, a dash for the colon); those agents get one wake with the call's lines as one block (`CALL_WAKE`; 18.11.2026:
-  the wake names what the verdict said that agent acts on – `callWake`, flat, cut to 300 characters; a verdict in the form
-  of silence wakes nobody; one log line `call end verdict` holds counts only), the
-  others find the same block at their next turn (`agents/turn-finish.ts` notes); a verdict that cannot be read wakes the
-  agents who took part; a call that left this PC (taken elsewhere, its row deleted) only closes its session; no process
-  outlives its call (`purgeHistories` closes an account's kept processes). Its line is stored as the agent's
-  (`meta.call.voice 'talker'`); a spoken line stored quiet still counts as awaiting an answer (`agents/publishing.ts`
-  `awaitsAnswer`). **Who speaks** (`talker.ts voiceOf`, B-092: every call has a voice): the agent who rang this call; else
-  `voiceAgent` (`calls/realtime/setup.ts`: the chat's one agent; in a default 1:1 with more agents by now, the agent of its
-  pair); else the chat's lead; else the first agent – in a chat with several agents that is the team form: one speaker,
-  every other agent listens, and a listening agent whose work a line concerns can speak (`<as>`; it joins the call,
-  `CallLog.join`, `record.agents`); the device's reading voice says the speaker's name when the speaker changes; a line that
-  @mentions someone outside the call goes the normal way. Realtime voice speaks as one agent and refuses a group chat or a
-  team ring (`realtimeAgent` throws `unavailable` before anything is taken), so the voice loop carries it; with a call id it
-  takes the call only once its provider is open. **No silent call** (`calls/no-lane.ts`): when no model can run the voice,
-  the call gets a system line at once, spoken – no model can answer right now, the answer follows (German when the profile
-  language is de, else English) – once per call, waking nobody; the person's line still goes to the agent's delivery. **One
+  in a header; checked against a fake socket only). Since 17.12.2026 a call speaks only through a live voice – the
+  ChatGPT plan voice or an API-key realtime engine (`calls/voice/*`); there is no free local voice. A device that cannot
+  run the expected live voice says why in the call (`calls.voiceMiss`, never silence). **The end of a call**
+  (`calls/call-end.ts`, `call-verdict.ts`): the voice names, per agent of the chat, whether the call holds something that
+  agent acts on; those agents get one wake with the call's lines as one block (`CALL_WAKE`), the others find it at their
+  next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
-  and sends `calls.turn`; the runtime logs 'call turn' with callId, device, heardMs, answerMs, speakMs, heardBy, answeredBy
-  (talker / turn / program) and model – numbers only. The texts these models read speak as the agent. **Driven from
-  outside** (`.local/ki-runde-20261117/calls-rig/`): a whole call over the RPC surface an outside system would use –
-  `calls.start` → `files.upload` (WAV) → `voice.transcribe {live}` → `messages.send {speech: {source: 'endpoint', live,
-  call}}` → the answers as they stream → `calls.end`; on the fake engine the voice answered all ten lines; its README says
-  what a phone bridge has to do itself.
+  and sends `calls.turn`; the runtime logs 'call turn' with numbers only.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,
@@ -2704,8 +2632,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   left open at a stop ends at the next start at its last line (`calls/wiring.ts` `endCallsLeftOpen` →
   `CallLog.endLeftOpen`, §4.1), so the end travels; open
   calls are kept in kv `calls`/`open`. While a call is open every final line after its row is appended – the person's
-  lines and every agent's answer, also one synced from the agent's home PC; a quiet line only with the call's id (the
-  talker's held line, realtime transcripts, the hand-over note with `details.callId`); the newest 120 lines, 1,000
+  lines and every agent's answer, also one synced from the agent's home PC; a quiet line only with the call's id (realtime
+  transcripts, the hand-over note with `details.callId`); the newest 120 lines, 1,000
   characters each. A later edit or deletion of a named row updates every call row this PC wrote. `messages.send` stores
   a live line (`speech.live`) of the owner or a device with `meta.call` {id, participant, name} of that device's call
   (`speech.call`, else the one open, else a new one). The voice loop (`shared/voice/conversation.ts`) starts and ends
@@ -2778,7 +2706,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       end let go first.
     * Android app: native-port `{t:'voice.live', on, kind}`; `KeepAlive` turns into a microphone foreground service
       with "Call running · End" (`{t:'voice.stop'}` back to the page). `MainActivity` leaves the WebView unpaused.
-      Only a page without the native port (iPhone web app, browser) still ends its conversation on hide.
+      Only a page without the native port (a browser) still ends its conversation on hide.
   * Android bubble (`phoneuse/TodoButton.java`):
     * Hidden by dropping it on a ✕ at the bottom. Back by pulling the round icon left of a tab's title out of the
       app's header (`ui/pwa/bubble-handle.tsx`, `bubble-pull.ts` → `bubble.pull/move/drop`, `NativePort`,
@@ -2802,13 +2730,11 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   * Several devices in one call (`CallRecord.joined`, `calls.start {join:true}`, `runtime/calls/call-row.ts`):
     * Every joined microphone feeds the call, and only the device that heard the newest line reads the reply.
     * Only the holder PC writes the row; join and leave travel as quiet chat notes.
-    * Only the holder PC's talker answers; a guest PC relays lines (`meta.call.relay`).
-  * Voice: Silero + Smart Turn are fetched on every PC (`ensureTurn`). The PC's local voice reads for every device
+    * Only the holder PC's live voice answers; a guest PC relays lines (`meta.call.relay`).
+  * Voice: Silero + Smart Turn are fetched on every PC when a call first starts (`ensureTurn` from `Transcriber.warm`). The PC's local voice reads for every device
     without a choice and is fetched once with ≥ 3 GB to spare. A sentence > 1.5 s late goes to the device voice.
     sherpa audio is copied out of external buffers, which Electron refuses (`voice/local/engine.ts`, `addon.ts`). The
     phone voice prefers Google's engine and its best offline voice.
-  * The talker stays gpt-6-luna at effort low without a service tier. Measured: low used 0 reasoning tokens, and fast
-    did not change the first token. Prompt `CALL_VOICE`: speech is heard once.
 
 ## 10. Browser, the global pane and the areas
 
@@ -3142,7 +3068,7 @@ area). On the phone, files open with the system app.
   640×480 and phone width, and that the block's boxes do not change when switching Once/Repeat); Send turns into a round
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
-  – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, bridges, notes,
+  – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, notes,
   schedules, message search. The live bar has one line per working agent with its own Stop in a fixed slot
   (`chat/LiveBar.tsx`; a split part's slot stays empty; a run on another own PC stops there, §8); the header has no Stop.
   The header's live line opens and closes every line of the live bar; the bar's ▾ box (`chat/LiveBarMore.tsx`) holds the
@@ -3398,7 +3324,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Composition roots | `runtime/main.ts`, `runtime/compose/*` (services, network, lifecycle, calendar, splits, people, decisions …), `main/desktop.ts`, `ui/main.tsx`, `ui/App.tsx` |
 | Service contracts | `runtime/contracts.ts`, `runtime/contracts/*` |
 | RPC | contract `shared/api/*`, server `runtime/rpc/server.ts`, scopes `rpc/scopes.ts`, handlers `rpc/handlers/*`, extras `rpc/extras.ts`; client `ui/lib/rpc.ts` |
-| HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts` incl. `/ui-hashes.json`), `runtime/pwa/*` (`urls.ts`), `ui/pwa/*`, `ui/hosted/*` (`ui-hashes.ts` the file check), `shared/model/ui-hashes.ts` |
+| HTTP, PWA, push | `runtime/http/*` (`peer.ts` incl. `/peer/phone`, `static.ts`), `runtime/pwa/*` (`urls.ts`), `ui/pwa/*` |
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
@@ -3406,7 +3332,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
-| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
+| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskChat.tsx`, `TaskFacts.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
@@ -3418,9 +3344,9 @@ All paths below `code/apps/desktop/src` unless stated.
 | Engines | `runtime/engines/*`, `runtime/mcp/*` |
 | Accounts, models, routing, decisions, cost | `runtime/accounts/*` (shared plan logins: `cli-homes.ts`, `adoption.ts`, `dismissed.ts`, `login-file.ts`), `runtime/models/*`, `runtime/routing/*` (`uses-settings.ts`, `person-turn.ts`), `runtime/decision/*`, `runtime/spend/*`, `shared/model/{models-uses,providers-connect}.ts`, `resources/model-priors.json` |
 | Tools | `runtime/tools/*` (registry, placement incl. `placeCompany`, core sets), `runtime/tools/builtin/*` |
-| Connectors, bridges | `runtime/apps/*`, `runtime/bridges/*` |
+| Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
-| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto for the runtime and the iPhone web app; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
+| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |

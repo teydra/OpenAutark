@@ -3,12 +3,11 @@
 - `ui/settings` - Settings pages: accounts, apps, security, secrets, models, voice, calendar, devices, companies, feedback, about | worth a look: calendar-model.ts:1 and calendar-sources.tsx:1 duplicate names in ui/tasks/calendar-model.ts:1 and calendar-sources.ts:1; providers.ts:1 mirrors shared/model/providers.ts:1; 4 security-*.tsx files
 - `ui/workspace` - side workspace pane: browser tabs, file/page/media/video/notes viewers, omnibox, tab strip, region and pointer overlays | worth a look: BrowserTab.tsx vs RemoteWebTab.tsx, BrowserPage/BrowserSurface/BrowserLive.tsx:1 are three browser views; phone-pane/phone-swipe/phone-tabs.ts
 - `ui/blocks` - renders chat blocks: markdown, code, mermaid, ask cards, mini-app frames, and the ui widgets (chart, form, record, table...) | worth a look: ui/recorder.ts:1, pcm-recorder.ts:1 vs lib/pcm.ts:1 and chat/composer/record-take.ts:1 are three recording paths; ui/media-stream.ts:1 vs lib/media-stream.ts:1 same name, different job
-- `ui/pwa` - phone/iPhone web-app layer: install, service worker, native bridge, phone link/companies/downloads, pull-refresh, idb | worth a look: hosted.ts:1 vs ui/hosted/shell.ts:1 both load the PC UI in the web app; units.ts vs unit-views.ts
+- `ui/pwa` - phone-app layer: install, service worker, native bridge, phone link/companies/downloads, pull-refresh, idb | worth a look: units.ts vs unit-views.ts
 - `ui/tasks` - Tasks page, calendar, to-do rows/widgets, task chat, asks strip and related pure models | worth a look: model.ts:1, todo-model.ts:1, work-model.ts:1 split task logic three ways; BrowserTodo.tsx:1/AppTodo.tsx:1/TodoWidget.tsx:1 are three to-do body kinds; parts.tsx:1 duplicates parts.tsx in team and onboarding by name
 - `ui/shell` - app frame: rail, sidebar, window bar, mobile shell, command palette, shortcuts, quota rail, update button | worth a look: Rail.tsx:1 vs Sidebar.tsx:1 vs MobileShell.tsx:1 vs nav-order.ts:1 vs rail-order.ts:1 all order/navigate; QuotaRail.tsx:1 with quota-stack.ts:1
 - `ui/calls` - Calls page and call overlay: incoming call, in-call view, roster, floor queue, share strip, call live store | worth a look: AddSheet.tsx:16, CallSheet.tsx:135, AudioPicker.tsx:30 sheets; fake-live.ts:1 test double in production tree; overlaps ui/chat/call/*
 - `ui/team` - team views: agent and person pages, org tree, activity runs, model picker, profiles | worth a look: model.ts:1, agent-model.ts:1, agent-core-model.ts:1 and profile-model.ts:1 are four model files; AgentActivity.tsx:1 vs run-items.tsx:1 vs run-steps.tsx:1 vs step-view.ts:1
-- `ui/hosted` - entry of the iPhone web app: pairing, relay connection to the PC, store, service worker | worth a look: connection.ts:1 and relay.ts:1 and link.ts:1 vs shared/link/*; company.ts:1 vs shared/company
 - `ui/onboarding` - first-run cards: about, AI plan setup, connect, old data choices, security mode | worth a look: plan-setup.ts:1, plan-actions.tsx:1, plan-status.ts:1 overlap settings ModelSetup.tsx:1; security-mode.ts:1 duplicates Settings security
 - `ui/splits` - split view showing parallel agent parts as lanes with text and menu | worth a look: split-lanes.ts:1/split-model.ts:1/SplitRows.tsx:1 vs team activity run rows
 - `ui/meeting` - meeting room view: tiles, bar, controls, sound | worth a look: MeetingView.tsx:1 overlaps calls InCall.tsx:1 and Roster.tsx:1 (two call-like UIs)
@@ -16,7 +15,7 @@
 - `ui/boot` - startup: desktop bootstrap, readiness gate, voice-live flag | worth a look: voice-live.ts:1 is 100 lines for one boolean
 - `ui/sandbox` - wf.ts: the workflow API injected into sandboxed mini-app frames
 - `ui/feedback` - page-side feedback draft and unsent-report queue plus the cell component | worth a look: feedback.ts:1 retry queue plus shared/feedback.ts:1 plus settings/FeedbackPage.tsx:1; CEO wants text straight to Firebase
-- `ui/App.tsx` - root component choosing shell, first-run, repair or hosted screen
+- `ui/App.tsx` - root component choosing shell, first-run, repair or no-access screen
 - `ui/main.tsx` - UI entry point: mounts App and starts boot
 - `ui/preview` - page.ts: preview page builder for a file or page
 - `ui/env.d.ts` - TypeScript ambient declarations for the UI build

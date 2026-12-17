@@ -1,9 +1,9 @@
 // B-047 D14: the local speech models this PC can download and run itself (sherpa-onnx in the runtime,
-// runtime/voice/local/*) – speech to text and text to speech, size-tiered, with the download (one
+// runtime/voice/local/*) – speech to text, size-tiered, with the download (one
 // archive or file, its SHA-256 and size as GitHub's k2-fsa/sherpa-onnx release lists it), the disk and
 // memory it takes, its languages and licence – and how well each fits this PC (fitLocalSpeech: memory and
 // CPU cores; int8 models run on the CPU, so the graphics card does not matter) with one recommended model
-// per purpose. Checked on 28.10.2026 against the release assets (asr-models, tts-models):
+// per purpose. Checked on 28.10.2026 against the release assets (asr-models):
 //   stt tiny   NVIDIA stt_de FastConformer hybrid large int8, transducer (B-058 G2: German only, punctuation
 //              and capitals, token timestamps; CC-BY-4.0) – the German model
 //   stt tiny   NVIDIA Canary-180M-Flash int8 (en/de/es/fr, punctuation and capitals; CC-BY-4.0) – English,
@@ -14,22 +14,19 @@
 // FastConformer 0 / 0 / 5.6 / 2.9 %, RTF 0.10–0.20, process peak 460–520 MB; Canary (de) 2–9 %, RTF 0.45–0.65,
 // peak ~500 MB, misspells German ("Project", "funktionirt"); Canary (en) 0 % on 33 s. Parakeet not measured
 // (it needs ≥ 1.3 GB free; this PC had 0.4–1.0 GB). Whisper turbo is not offered (slower than real time here).
-//   tts tiny   Supertone Supertonic 3 int8 (31 languages incl. German, 10 preset voices; raw text in, no
-//              phonemizer; weights OpenRAIL-M – use restrictions, the licence text travels with the notice)
 //   vad        Silero VAD (MIT) – fetched with every speech-to-text model, never listed on its own
 //   turn       Smart Turn v3.2 (BSD-2-Clause, B-082) – fetched with Silero VAD; both run in the conversation page
 //   tagging    CED Mini (B-058, sound events; Apache-2.0) – AUDIO_TAGGER, outside the fit rule and the voice settings
-// Not offered: Kokoro (no German voice), Piper de_DE voices (sherpa-onnx 2.0 removed the GPL espeak-ng
-// phonemizer they need), Pocket TTS (its sherpa archive needs a reference recording and German is unverified).
+// 17.12.2026: the local reading voice (text to speech) is cut – the model providers' voices and the device's own voice speak.
 // `ramMb` is the estimate while loaded (weights plus the ONNX runtime), `sizeMb` the unpacked files.
 // The same memory rule (memoryFit) rates the local embedding model and – by the usual size of a 4-bit build (localChatRamMb) –
 // a local server's chat models; the graphics card is not read (a standard estimate, no benchmark).
 // Owns: these ids, figures, files, the fit rule and the turn detector's fixed file names. Never: I/O.
 
-export type LocalSpeechPurpose = 'stt' | 'tts';
+export type LocalSpeechPurpose = 'stt';
 export type LocalSpeechTier = 'tiny' | 'small' | 'medium';
 /** How the runtime builds the model (runtime/voice/local/addon.ts configs); B-058 'ced': sherpa-onnx AudioTagging `{ model: { ced } }`. */
-export type LocalSpeechKind = 'canary' | 'nemo-transducer' | 'supertonic' | 'silero-vad' | 'ced' | 'smart-turn';
+export type LocalSpeechKind = 'canary' | 'nemo-transducer' | 'silero-vad' | 'ced' | 'smart-turn';
 
 export interface LocalSpeechDownload {
   url: string;
@@ -66,14 +63,12 @@ export interface LocalSpeechModel {
 }
 
 const ASR = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/';
-const TTS = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/';
 const CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
 const PARAKEET_LANGUAGES = ['bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'hr', 'hu', 'it', 'lt', 'lv', 'mt', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'uk'];
-const SUPERTONIC_LANGUAGES = ['ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'vi'];
 const archive = (base: string, folder: string, sha256: string, bytes: number): LocalSpeechDownload =>
   ({ url: `${base}${folder}.tar.bz2`, sha256, bytes, format: 'tar.bz2', folder });
 
-/** The listed models (speech to text, then text to speech, smallest first – the order never changes with the fit). */
+/** The listed models (speech to text, smallest first – the order never changes with the fit). */
 export const LOCAL_SPEECH_MODELS: readonly LocalSpeechModel[] = [
   {
     id: 'fastconformer-de-int8', purpose: 'stt', tier: 'tiny', kind: 'nemo-transducer', label: 'FastConformer German', publisher: 'NVIDIA',
@@ -95,13 +90,6 @@ export const LOCAL_SPEECH_MODELS: readonly LocalSpeechModel[] = [
     files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'],
     download: archive(ASR, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8', '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf', 487_170_055),
     sizeMb: 650, ramMb: 1_100, timestamps: true, note: '25 European languages with word timing; more accurate, needs more memory.',
-  },
-  {
-    id: 'supertonic-3-int8', purpose: 'tts', tier: 'tiny', kind: 'supertonic', label: 'Supertonic 3', publisher: 'Supertone',
-    languages: SUPERTONIC_LANGUAGES, licence: 'OpenRAIL-M', licenceUrl: 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
-    files: ['duration_predictor.int8.onnx', 'text_encoder.int8.onnx', 'vector_estimator.int8.onnx', 'vocoder.int8.onnx', 'tts.json', 'unicode_indexer.bin', 'voice.bin'],
-    download: archive(TTS, 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11', '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427', 128_774_318),
-    sizeMb: 140, ramMb: 350, note: '31 languages including German, ten preset voices.',
   },
 ];
 
@@ -167,22 +155,7 @@ export function localSpeechModel(id: string | undefined, purpose?: LocalSpeechPu
   return found && (!purpose || found.purpose === purpose) ? found : undefined;
 }
 
-/**
- * Call speed 27.11.2026 (Noah's measure on teydra-server: the local voice is most of the ~6 s from the person's last word to
- * the first sound): `settings.voice.localTtsSteps`, the steps the local voice takes for each piece it reads aloud
- * (voice.speak). 3 is about 1 s sooner per sentence, 6 the finer sound; voices without such steps ignore it.
- */
-export const TTS_STEPS = [3, 6] as const;
-export type TtsSteps = (typeof TTS_STEPS)[number];
-/** The steps while `voice.localTtsSteps` is unset (Konrad 27.11.2026: 6 until the 3-step sample was heard) – the one line for the default. */
-export const DEFAULT_TTS_STEPS: TtsSteps = 6;
-
-/** The steps a setting's value means: 3 or 6, anything else (unset, an old file) the default. */
-export function ttsSteps(value: unknown): TtsSteps {
-  return (TTS_STEPS as readonly unknown[]).includes(value) ? value as TtsSteps : DEFAULT_TTS_STEPS;
-}
-
-/** The ids `settings.voice.localStt` / `localTts` accept besides '' (validate.ts). */
+/** The ids `settings.voice.localStt` accepts besides '' (validate.ts). */
 export const localSpeechIds =(purpose: LocalSpeechPurpose): string[] => LOCAL_SPEECH_MODELS.filter((entry) => entry.purpose === purpose).map((entry) => entry.id);
 
 /** This PC as the fit sees it (memory in MB). */
@@ -238,7 +211,7 @@ export function localChatRamMb(model: string): number | undefined {
 const SMALL_TIER_CORES = 4;
 
 /**
- * The listed models with their fit and one recommended model per purpose: of the models that fit well
+ * The listed models with their fit and one recommended model: of the models that fit well
  * and speak `language`, the one measured best for it (`prefer`, B-058 G2), else the strongest; else the
  * smallest tight one that speaks it; else the same two without the language (then the model that speaks
  * the most languages among equals).
@@ -261,23 +234,15 @@ export function fitLocalSpeech(hardware: SpeechHardware, language = 'en', instal
   const rank = (row: LocalSpeechOffer) => ({ tiny: 1, small: 2, medium: 3 })[row.tier];
   const preferred = (row: LocalSpeechOffer) => (localSpeechModel(row.id)?.prefer?.includes(lang) ? 1 : 0);
   const breadth = (a: LocalSpeechOffer, b: LocalSpeechOffer) => b.languages.length - a.languages.length;
-  for (const purpose of ['stt', 'tts'] as const) {
-    const mine = rows.filter((row) => row.purpose === purpose);
-    const strongest = (fit: LocalSpeechFit, speaks: boolean) => mine.filter((row) => row.fit === fit && (!speaks || row.languages.includes(lang))).sort((a, b) => preferred(b) - preferred(a) || rank(b) - rank(a) || breadth(a, b))[0];
-    const smallest = (speaks: boolean) => mine.filter((row) => row.fit === 'tight' && (!speaks || row.languages.includes(lang))).sort((a, b) => a.ramMb - b.ramMb || breadth(a, b))[0];
-    const pick = strongest('good', true) ?? smallest(true) ?? strongest('good', false) ?? smallest(false);
-    if (pick) pick.recommended = true;
-  }
+  const strongest = (fit: LocalSpeechFit, speaks: boolean) => rows.filter((row) => row.fit === fit && (!speaks || row.languages.includes(lang))).sort((a, b) => preferred(b) - preferred(a) || rank(b) - rank(a) || breadth(a, b))[0];
+  const smallest = (speaks: boolean) => rows.filter((row) => row.fit === 'tight' && (!speaks || row.languages.includes(lang))).sort((a, b) => a.ramMb - b.ramMb || breadth(a, b))[0];
+  const pick = strongest('good', true) ?? smallest(true) ?? strongest('good', false) ?? smallest(false);
+  if (pick) pick.recommended = true;
   return rows;
 }
 
 /** voice.localModels: the rows, and whether the local speech engine runs on this PC at all (`error`: why not). */
 export interface LocalSpeechModels { models: LocalSpeechOffer[]; engine: { ready: boolean; error?: string } }
-
-/** voice.speak: one spoken line – base64 PCM16 LE mono at `sampleRate` ('' for a blank line). */
-/** A speaker of the PC's voice, by number ('0' …): all the shared voice.ttsVoice and voice.speak take. A system voice's name stays on the device that speaks it. */
-export const SPEAKER_NUMBER = /^\d{1,2}$/;
-export interface SpokenAudio { audio: string; sampleRate: number; durationMs: number }
 
 /** Progress of one voice.pullLocal (event 'voice.pull'): bytes so far and in all, then 'done' or 'failed'. */
 export interface LocalSpeechPull {
@@ -286,6 +251,6 @@ export interface LocalSpeechPull {
   done: number;
   total: number;
   error?: string;
-  /** B-058 G1: the runtime fetches this model by itself (no click: the notice band shows it). */
+  /** The runtime fetches this model on its own behalf (the audio tagger on demand): the notice band shows it. */
   auto?: boolean;
 }

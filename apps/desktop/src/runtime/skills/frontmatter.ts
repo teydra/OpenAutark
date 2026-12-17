@@ -19,7 +19,9 @@ export function parseFrontMatter(text: string): FrontMatter {
 }
 
 function scalar(raw: string): unknown {
-  const value = raw.trim();
+  let value = raw.trim();
+  // A comment after a closing quote is read apart from the quoted text (hashes inside it stay).
+  value = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*$/.exec(value)?.[1] ?? value;
   if (value === '') return '';
   if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
     const inner = value.slice(1, -1);
@@ -35,10 +37,11 @@ function scalar(raw: string): unknown {
     const inner = value.slice(1, -1).trim();
     return inner === '' ? [] : splitInline(inner).map(part => scalar(part));
   }
+  value = value.replace(/\s+#.*$/, ''); // trailing comment, before the scalar is typed
   if (value === 'true' || value === 'false') return value === 'true';
   if (value === 'null' || value === '~') return null;
   if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
-  return value.replace(/\s+#.*$/, ''); // trailing comment
+  return value;
 }
 
 /** Splits `a, "b, c", d` on top-level commas. */
@@ -71,13 +74,13 @@ export function parseYamlSubset(text: string): Record<string, unknown> {
       block.push(lines[++i]);
     }
     while (block.length && block[block.length - 1].trim() === '') block.pop();
-    const head = rest.trim();
+    const head = rest.trim().replace(/^#.*$/, ''); // a comment-only value is an empty head
     if (head === '|' || head === '>' || head === '|-' || head === '>-') {
       const indent = Math.min(...block.filter(row => row.trim()).map(row => row.length - row.trimStart().length));
       const rows = block.map(row => row.slice(Number.isFinite(indent) ? indent : 0));
       data[key] = head.startsWith('|') ? rows.join('\n').trim() : rows.join(' ').replace(/\s+/g, ' ').trim();
-    } else if (head === '' && block.length && block.every(row => !row.trim() || row.trim().startsWith('- '))) {
-      data[key] = block.filter(row => row.trim()).map(row => scalar(row.trim().slice(2)));
+    } else if (head === '' && block.some(row => row.trim().startsWith('- ')) && block.every(row => !row.trim() || row.trim().startsWith('- ') || row.trim().startsWith('#'))) {
+      data[key] = block.filter(row => row.trim().startsWith('- ')).map(row => scalar(row.trim().slice(2)));
     } else if (head === '' && block.length) {
       // Nested map (e.g. `metadata:\n  modes: [video]`): dedent and parse recursively.
       const indent = Math.min(...block.filter(row => row.trim()).map(row => row.length - row.trimStart().length));

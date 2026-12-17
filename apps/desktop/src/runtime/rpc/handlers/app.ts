@@ -3,7 +3,7 @@
 // Owns: param checks and scope rules. Requests from a client are always authored by the human; `theme.get` is
 // open to every authenticated device and to employees' devices (they all look the same). Dictation needs
 // 'chat'.
-// Onboarding stays owner-only. Local speech: voice.localModels and voice.speak need 'chat',
+// Onboarding stays owner-only. Local speech: voice.localModels needs 'chat',
 // voice.pullLocal (a download) is the owner's and – B-084 (D6) – the owner's phone's on a secure transport ('settings' + secure).
 // Never: implements onboarding/voice behaviour (extras do), or uploads anything.
 
@@ -101,24 +101,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const id = text(o, 'id', { max: 80 });
     // B-058 (T7): also the sound tagger (only downloaded, never chosen)
-    if (!localSpeechIds('stt').includes(id) && !localSpeechIds('tts').includes(id) && id !== AUDIO_TAGGER.id) bad('id', 'a local speech model id from voice.localModels');
+    if (!localSpeechIds('stt').includes(id) && id !== AUDIO_TAGGER.id) bad('id', 'a local speech model id from voice.localModels');
     return ctx.extras.voice.pullLocal(id);
-  });
-  table.add('voice.speak', { agent: 'open', params: {
-    type: 'object',
-    description: 'one line spoken by the chosen local voice (`voice`: the speaker number) – base64 PCM16 mono.',
-    properties: {
-      text: { type: ['string', 'null'], maxLength: 2000 },
-      voice: { type: ['string', 'null'], maxLength: 8 },
-      language: { type: ['string', 'null'], maxLength: 16 },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const voice = optText(o, 'voice', { max: 8 });
-    if (voice !== undefined && !/^\d{1,2}$/.test(voice)) bad('voice', 'a speaker number like "0"');
-    const language = optText(o, 'language', { max: 16 });
-    if (language !== undefined && !/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(language)) bad('language', 'a language code like "de" or "en-US"');
-    return ctx.extras.voice.speak({ text: text(o, 'text', { max: 2_000, multiline: true }), voice, language });
   });
 }

@@ -3,7 +3,7 @@
 // line, and the chat's last 16 lines (in the standing "Calls" chat only this call's, review 07.12.2026 P3-9). A voice opens
 // with it (voice-calls.ts), and a change of the roles or the end of a stop sends it again, rebuilt whole (live-wiring.ts;
 // 08.12.2026: a change of roles sent the rules alone). It comes in named sections, so the log can say what went out by name
-// and size without a word of it. Owns: that text and its budget. Never: sends it, the talker's own prompt (talker-prompt.ts).
+// and size without a word of it. Owns: that text and its budget. Never: sends it.
 
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';

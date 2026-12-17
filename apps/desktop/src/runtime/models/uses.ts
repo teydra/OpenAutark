@@ -14,7 +14,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Ability, AbilityAction, AbilityId } from '../../shared/model/abilities.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
+
 import { callsOnThisPc, isProviderChoice, loginChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
 import { planAccount } from '../voice/plan-transcribe.ts';
 import { useChoices } from './use-choices.ts';
@@ -157,13 +157,7 @@ function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: bool
   }
   const standIn = routes.note ? { gone: stored } : {}; // the chosen model cannot serve, the free route takes over
   if (first?.via === 'plan') return { kind: 'plan', accountId: first.account.id, modelId: first.login.value, name: loginChoice(use, first.login.value)?.label, ...pc, ...standIn };
-  if (first?.via === 'local') {
-    const voiceId = quiet(() => s.settings.get().voice?.localTts, undefined);
-    const offers = quiet(() => s.stt.localModels().models, []).filter((offer) => offer.purpose === 'tts');
-    // the order generate-local.ts speaks in: the chosen voice while it is here, else one that is here, else the one it fetches
-    const voice = offers.find((offer) => offer.id === voiceId && offer.installed) ?? offers.find((offer) => offer.installed) ?? offers.find((offer) => offer.recommended) ?? offers[0];
-    return { kind: 'this-pc', ...(voice ? { modelId: voice.id, name: localSpeechModel(voice.id)?.label ?? voice.label } : {}), ...pc, ...standIn };
-  }
+
   if (stored === USE_OFF) return { ...OFF, ...pc };
   return { ...NONE, ...pc, ...(stored === USE_AUTO || stored === USE_LOCAL ? {} : { gone: stored }) };
 }

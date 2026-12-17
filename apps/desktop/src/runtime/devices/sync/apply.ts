@@ -9,6 +9,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
 import { taken, type Self, type Taken } from './access.ts';
+import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
@@ -40,30 +41,34 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   for (const wire of wires) if (isStamp(wire.id)) sync.numbers.atLeast(wire.id);
   const failed: Array<[string, string]> = [];
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
-  const partial: Array<{ took: Taken; ctx: Ctx }> = [];
+  const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   for (const wire of wires) {
     const key = `${wire.k}/${wire.id}`;
     try {
       const took = taken(s, wire, self, from);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
-      const line = sync.feed.get(wire.k, wire.id);
+      if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
+      const line = sync.feed.get(took.wire.k, took.wire.id);
       if (line && !newer(wire, line, from, self)) continue;
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, ...(line ? { local: { at: line.at } } : {}) };
-      const existed = sync.kinds.get(wire.k)!.has(wire.id);
+      const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       if (outcome === 'same') continue;
       applied.push({ took, existed, ctx });
-      if (outcome === 'partial') partial.push({ took, ctx });
+      if (outcome === 'partial') partial.push({ took, ctx, wire });
     } catch (error) {
-      if (error instanceof Refused) sync.refused.add(`${key}@${wire.l}.${wire.at}`); else failed.push([wire.k, wire.id]);
+      if (error instanceof Refused) sync.refused.add(`${key}@${wire.l}.${wire.at}`); else {
+        const source = wire.k === 'area' && self.user.role === 'ceo' ? areaKey(wire.id, self, from) : undefined;
+        failed.push(source ?? [wire.k, wire.id]);
+      }
       s.log.warn('synced thing not applied', { kind: wire.k, key: wire.id, peer: from.id, error: errorText(error) });
     }
   }
   // Written without a reference that came later in the same answer: once more.
-  for (const { took, ctx } of partial) {
+  for (const { took, ctx, wire } of partial) {
     const kind = sync.kinds.get(took.wire.k)!;
     const line = sync.feed.get(took.wire.k, took.wire.id)!;
-    try { if ((await write(sync, took, ctx, true, undefined)) === 'partial') failed.push([took.wire.k, took.wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
+    try { if ((await write(sync, took, ctx, true, undefined)) === 'partial') failed.push([wire.k, wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
   for (const item of applied) announce(sync, item.took, item.existed, item.ctx, self.id);
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);

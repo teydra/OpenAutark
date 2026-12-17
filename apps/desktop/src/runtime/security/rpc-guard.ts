@@ -121,7 +121,7 @@ export function personOnlyText(method: string, name: string): string {
  */
 export function answerAs(scope: ClientScope | undefined, answer: ApprovalAnswer): ApprovalAnswer {
   if (!scope) return answer;
-  if (notPerson(scope) || scope.kind === 'agent' || scope.kind === 'external') throw new WorkforceError('forbidden', 'A security request is answered by the person themselves.');
+  if (notPerson(scope) || scope.kind === 'agent') throw new WorkforceError('forbidden', 'A security request is answered by the person themselves.');
   if (answer !== 'setting' && answer !== 'place') return answer;
   return scope.kind === 'owner' || scope.kind === 'device' ? answer : 'once';
 }

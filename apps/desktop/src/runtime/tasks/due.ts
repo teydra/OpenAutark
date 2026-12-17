@@ -132,7 +132,7 @@ export class TaskTimes implements ClockSource {
     for (const task of this.t.repo.dueTimes(now)) {
       // a timer's or a deadline's 00:00 is a clock time, not a day without one
       const at = task.assigneeKind === 'human' && task.widget?.type !== 'timer' && !task.widget?.deadline ? ringAt(task, zone, workStart) : task.at;
-      if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || !this.here(task)) continue;
+      if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || task.waitingOn?.on === 'task' || !this.here(task)) continue; // a wait on other tasks holds its time until released
       out.push({ task, at });
     }
     return out;
@@ -180,7 +180,7 @@ export class TaskTimes implements ClockSource {
       const row = this.t.mutate(task.id, (draft) => {
         draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now, ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
         if (next !== undefined) draft.at = next;
-        if (repeat === 'monthly') draft.ledger.repeatFrom = from;
+        if (repeat && !/^\d+[mh]$/.test(repeat)) draft.ledger.repeatFrom = from; // calendar repeats keep their anchor clock time across a clock change
         if (opens) { draft.status = 'open'; delete draft.waitingOn; }
       });
       tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${late.map((line) => ` ${line}`).join('')}${again}` });

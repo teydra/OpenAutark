@@ -114,6 +114,7 @@ export class FakeEngine implements Engine {
       return { text: '', stop: 'interrupted', session };
     };
     if (input.signal.aborted) return stopped();
+    input.onRequest?.('engine', { system: input.system, input: input.input, tools: input.tools });
     if (fresh.includes('[[limit]]')) return { text: '', stop: 'limit', session, error: { code: 'rate_limited', message: 'The usage limit of this account was reached.', retryAfterMs: 60_000 } };
     if (fresh.includes('[[fail]]')) return { text: '', stop: 'error', session, error: { code: 'internal', message: 'The model could not complete this turn.' } };
     const parts: string[] = [];

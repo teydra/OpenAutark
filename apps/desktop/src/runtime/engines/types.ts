@@ -109,6 +109,8 @@ export interface EngineTurnInput {
   onEvent: (event: EngineEvent) => void;
   /** Rechecks live dispatch policy after engine preparation, immediately before sending inference. */
   beforeDispatch?: () => void;
+  /** Synchronous snapshot only: provider bodies can mutate on the next tool round. Never pass headers or CLI credentials. */
+  onRequest?: (boundary: 'http' | 'engine', body: unknown) => void;
   signal: AbortSignal;
   /** A connection test: a refused request keeps the provider's own words, the key removed (`error.details.providerSaid`; the HTTP engines). */
   explain?: true;

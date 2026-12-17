@@ -107,7 +107,6 @@ function parts(fail: ReadonlySet<string> = new Set()) {
   } as unknown as Core;
   const network = {
     restartPause: { close: sync('restartPause.close') },
-    bridges: { stop: sync('bridges.stop') },
     browser: { close: later('browser.close') },
     computer: { dispose: later('computer.dispose') },
     rpc: { close: sync('rpc.close') },
@@ -120,7 +119,7 @@ function parts(fail: ReadonlySet<string> = new Set()) {
 
 const ORDER = [
   'restartPause.close', 'dispatcher.stop', 'accountMonitor.stop', 'accounts.dispose', 'apps.stop', 'mcp.close', 'scheduler.stop', 'catalog.stop',
-  'bridges.stop', 'browser.close', 'computer.dispose', 'rpc.close', 'devices.stop', 'peer.close', 'http.close',
+  'browser.close', 'computer.dispose', 'rpc.close', 'devices.stop', 'peer.close', 'http.close',
   'mesh.close', 'engines.dispose', 'supervisor.killAll', 'dataLifecycle.stop', 'rootWatcher.stop', 'db.close',
 ];
 

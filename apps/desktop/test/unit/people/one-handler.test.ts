@@ -11,7 +11,6 @@ import { peopleRig } from './rig.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 import { agent } from '../chat/harness.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { authenticateExternal } from '../../../src/runtime/bridges/external-agents.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { register as notes } from '../../../src/runtime/rpc/handlers/notes.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -129,23 +128,4 @@ test("a member's edits never reach the owner's key catalog: their own text keeps
   const mine = await anna.client.call<Message>('messages.send', { conversationId: shared.id, body: 'draft' });
   const edited = await anna.client.call<Message>('messages.edit', { id: mine.id, body: `my key ${key}` });
   assert.deepEqual([edited.authorId, r.chats.message(mine.id)!.body], ['human', `my key ${key}`], 'a person\'s text is never captured into the owner\'s vault');
-});
-
-test("a connector's page of its own chat: settled lines only (never a run's live row), at most 100, 50 by default", async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  f.org.add(agent('ag_ada', 'Ada'));
-  const chat = f.chats.create({ title: 'Launch', agentIds: ['ag_ada'], createdBy: HUMAN_ID });
-  const made = await new TestClient(f.server, OWNER).call<{ token: string }>('chats.connectExternal', { conversationId: chat.id, name: 'Bot' });
-  const client = new TestClient(f.server, authenticateExternal(f.services, made.token)!);
-  for (let i = 0; i < 60; i++) f.chats.send({ conversationId: chat.id, body: `line ${i}`, authorId: HUMAN_ID, authorKind: 'human' });
-  const live = f.chats.postAgentMessage(chat.id, 'ag_ada', 'run_ada', { body: 'thinking…' });
-  f.db.run(`UPDATE messages SET state = 'streaming' WHERE id = ?`, [live.id]); // a run's live row (the service writes it only while a turn streams)
-  const page = await client.call<Message[]>('messages.list', { conversationId: chat.id });
-  assert.equal(page.length, 50);
-  assert.ok(!page.some((message) => message.id === live.id), "a run's live row is not listed");
-  assert.equal(page.at(-1)!.body, 'line 59', 'the newest settled lines');
-  assert.equal((await client.call<Message[]>('messages.list', { conversationId: chat.id, limit: 100 })).length, 61, 'every settled line (the member line too)');
-  assert.equal((await client.request('messages.list', { conversationId: chat.id, limit: 101 })).error?.code, 'bad_request');
-  assert.equal((await new TestClient(f.server, OWNER).call<Message[]>('messages.list', { conversationId: chat.id })).length, 60, "the owner's page: 60, the live row too");
 });

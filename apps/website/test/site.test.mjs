@@ -1,6 +1,6 @@
 // Owns: fast checks of the site's sources: base path from SITE_URL, platform order, file links on OpenAutark, the
-// per-platform pages, a home page without status chips or umbrella links, the iPhone web app (/app/) – and one offline
-// build (OFFLINE=1 into dist/) for the app's files and its hosting headers.
+// per-platform pages, a home page without status chips or umbrella links, the iPhone page (native app, TestFlight) – and one offline
+// build (OFFLINE=1 into dist/) for the site's hosting headers.
 // Never: network or a browser (scripts/qa.mjs does the browser pass). Run: node --test apps/website/test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,9 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, appUrl, appOriginProblem } = await import('../src/config.mjs');
+const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker } = await import('../src/config.mjs');
 const { BASE } = await import('../src/layout.mjs');
-const APP_BASE = new URL(`${appUrl}/`).pathname;
 const { platformPages } = await import('../src/platform.mjs');
 const { installSteps } = await import('../src/data/install.mjs');
 const home = (await import('../src/pages/home.mjs')).default;
@@ -30,10 +29,10 @@ test('About keeps historical names without old Meta Jarvis links', async () => {
 });
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
-test('Search Console: every built page of the site (not the separate /app/) carries the one verification tag in its <head>', () => {
+test('Search Console: every built page of the site carries the one verification tag in its <head>', () => {
   const tag = '<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">';
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' }); // CI runs the tests before the build
-  const all = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => f.endsWith('.html') && !/^(app|get)[\\/]/.test(f));
+  const all = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => f.endsWith('.html') && !/^get[\\/]/.test(f));
   const pages = all.filter((f) => !readFileSync(join(root, 'dist', f), 'utf8').includes('http-equiv="refresh"')); // moved-address stubs have no real page
   assert.ok(pages.length >= 19, `only ${pages.length} pages built`);
   for (const f of pages) {
@@ -86,8 +85,9 @@ test('one page per platform with a canonical address, one h1, a big button and v
 test('home: hero with one auto download button, three steps, footer – no platform list, no status chips, no umbrella links', () => {
   const html = home(rel);
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  assert.equal((main.match(/<section[\s>]/g) || []).length, 2, 'hero and the steps; the footer is the third block');
-  assert.ok(main.indexOf('id="top"') < main.indexOf('id="how"'));
+  assert.equal((main.match(/<section[\s>]/g) || []).length, 3, 'hero, the steps and "open by design"; then the footer');
+  assert.ok(main.indexOf('id="top"') < main.indexOf('id="how"') && main.indexOf('id="how"') < main.indexOf('id="open"'));
+  assert.match(main, /docs\/OPEN_API\.md/, 'open by design links the open API guide');
   assert.equal((main.match(/data-dl-auto/g) || []).length, 1, 'exactly one download button');
   assert.match(main, new RegExp(`<a class="link" href="${BASE}download/">Other devices`), 'a small link to every device');
   for (const p of platforms.filter((x) => x.id !== 'windows')) assert.ok(!html.includes(`download/${p.id}/`), `no ${p.id} link on the home page (header, main or footer)`);
@@ -130,59 +130,27 @@ test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to 
   assert.ok(js.includes(`if (os === 'android' || os === 'iphone') $$('[data-phone-hint]')`));
 });
 
-test('iPhone page: the web app at /app/, Add to Home Screen, My ID and code, iOS 17, and the honest phone-use note', () => {
+test('iPhone page: the native app through TestFlight, My ID and code, iOS 17, and the honest phone-use note', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/iphone').html;
-  assert.ok(html.includes(`href="${appUrl}/"`) && html.includes('Add to Home Screen') && html.includes('My ID') && html.includes('iOS 17'));
+  assert.ok(html.includes('TestFlight') && html.includes('My ID') && html.includes('iOS 17'));
   assert.ok(!html.includes('Remote ID') && !/your PC’s|accept on the PC/.test(html), 'identity-sync P5: a code (Company ID or My ID), accepted on a device of the company');
-  assert.ok(!html.includes(`href="${site.url}/app/"`), 'never the site\'s own origin');
+  assert.ok(!/Home Screen|web app/.test(html), 'no Home Screen web app any more');
   assert.ok(html.includes('cannot use other iPhone apps'));
-  assert.ok(!html.includes('sets the web app up') && !html.includes('Tailscale'), 'no PC-served web app any more');
+  assert.ok(!html.includes('Tailscale'));
 });
 
-// Chat sweep 16.11.2026 (owner 11.11.: "Kann man es nicht wie Android einfach runterladen installieren?"): the download
-// table and the FAQ say the real iPhone way – the site's web app on the Home Screen, no App Store, no Apple account.
-test('download page and FAQ: the iPhone is the web app from the site, no manager set-up, no Wi-Fi or Tailscale', async () => {
+test('download page and FAQ: the iPhone app comes through TestFlight, no web app, no Wi-Fi or Tailscale', async () => {
   const html = download(rel);
-  assert.ok(html.includes('Add to Home Screen') && html.includes('No App Store, no Apple account'), 'the short iPhone line');
-  assert.ok(!/manager on the PC to set it up/.test(html) && !html.includes('web app your PC serves'));
+  assert.ok(html.includes('TestFlight') && !/Home Screen|web app/.test(html), 'the short iPhone line');
   const { faq } = await import('../src/data/faq.mjs');
   const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
-  assert.ok(phone.includes('web app from this site') && phone.includes('Home Screen') && phone.includes('meeting server') && phone.includes('no App Store'));
+  assert.ok(phone.includes('TestFlight') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
   assert.ok(!/manager sets that up|Wi-Fi or Tailscale/.test(phone), phone);
 });
 
-test('the iPhone app: its own noindex document for the Home Screen, the manifest scoped to it, #app and the shell with SRI', async () => {
-  const mod = await import('../src/pages/app.mjs');
-  const html = mod.default(rel);
-  assert.ok(html.includes('noindex') && html.includes('apple-mobile-web-app-capable') && html.includes('<div id="app"></div>'));
-  assert.ok(html.includes(`<link rel="manifest" href="${APP_BASE}app.webmanifest">`));
-  assert.match(html, new RegExp(`<script type="module" src="${APP_BASE}shell\\.js"( integrity="sha384-[A-Za-z0-9+/=]+")?></script>`));
-  assert.ok(!/<script(?![^>]*src=)/.test(html), 'no inline script (the CSP allows none)');
-  const manifest = JSON.parse(mod.extra()['app.webmanifest']);
-  assert.equal(manifest.scope, APP_BASE);
-  assert.equal(manifest.start_url, APP_BASE);
-  assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.theme_color, manifest.background_color, 'one colour for the splash and the bar');
-  const style = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
-  assert.ok(!/(^|\})\s*(html|body|:root)[^{]*\{[^}]*(background|color:|font)/.test(style), 'the shell colours only .hs: the PC UI\'s theme owns the page');
-  assert.ok(/\.hs\{[^}]*overflow-y:auto/.test(style) && /\.hs-card\{[^}]*margin:auto/.test(style), 'a short screen scrolls the card instead of clipping it');
-});
-
-test('the iPhone app has an origin of its own: never the site\'s host or Meta Jarvis, outside the base path', () => {
-  assert.equal(appOriginProblem(appUrl), undefined);
-  assert.notEqual(new URL(appUrl).host, new URL(site.url).host);
-  assert.match(appOriginProblem('https://metajarvis.teydralab.com/app', 'https://autark.example.com'), /cannot share/);
-  assert.match(appOriginProblem(`${new URL(site.url).origin}/app`), /cannot share/);
-  assert.match(appOriginProblem('https://app.example.com'), /folder of its own/);
-  assert.match(appOriginProblem('https://other.example/autark/app', 'https://other2.example/autark'), /outside the site's base path/);
-  assert.match(appOriginProblem('http://app.example.com/app'), /https/);
-  const failed = (() => { try { execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1', APP_URL: 'https://metajarvis.teydralab.com/autark/app' }, stdio: 'pipe' }); return ''; } catch (error) { return String(error.stderr); } })();
-  assert.match(failed, /cannot share/, 'the build refuses the shared origin');
-});
-
-test('/pair/ on an iPhone points to the Home Screen app (Safari keeps separate storage)', async () => {
+test('/pair/ on an iPhone says to type the code in the Autark app', async () => {
   const html = (await import('../src/pages/pair.mjs')).default(rel);
-  assert.ok(html.includes('data-pair-ios') && html.includes('open Autark from your Home Screen'.replace('Autark', site.name)) && html.includes(`href="${appUrl}/"`));
+  assert.ok(html.includes('data-pair-ios') && html.includes('open the ' + site.name + ' app') && !/Home Screen/.test(html));
 });
 
 test('build uses the reviewed website snapshot and never fetches GitHub latest', () => {
@@ -196,33 +164,12 @@ test('build uses the reviewed website snapshot and never fetches GitHub latest',
   assert.match(readFileSync(join(siteDir, 'changelog/feed.xml'), 'utf8'), /<item>/);
 });
 
-test('the build ships the app with its shell, worker and icons; the app path allows camera and microphone, the rest of the site does not', () => {
+test('the build keeps the site\'s hosting headers: no camera or microphone anywhere, and there is no /app/ page', () => {
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
-  // B-084: at base '/' the app is built apart (dist-app/, the Vercel project `autark`), the site's /app/ only forwards.
-  const apart = BASE === '/';
-  const dir = join(root, apart ? 'dist-app' : 'dist', ...APP_BASE.split('/').filter(Boolean));
-  for (const file of ['index.html', 'shell.js', 'sw.js', 'app.webmanifest', 'app-icon.png', 'app-icon-512.png']) assert.ok(existsSync(join(dir, file)), file);
-  assert.match(readFileSync(join(dir, 'shell.js'), 'utf8'), /^\/\/ autark-hosted-src: [0-9a-f]{32}/, 'the generated shell from apps/desktop');
-  const old = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'app');
-  assert.ok(!existsSync(join(old, 'shell.js')) && readFileSync(join(old, 'index.html'), 'utf8').includes(`url=${appUrl}/`), 'the site\'s old /app/ only forwards');
   const vercel = JSON.parse(readFileSync(join(root, 'dist', 'vercel.json'), 'utf8'));
-  if (apart) {
-    const own = JSON.parse(readFileSync(join(root, 'dist-app', 'vercel.json'), 'utf8'));
-    for (const path of ['/autark', '/autark/', '/autark/faq/']) {
-      const route = own.routes.find((r) => r.src && new RegExp(`^${r.src}$`).test(path));
-      assert.equal(route?.status, 410, path);
-      assert.ok(!route.headers?.Location);
-    }
-    assert.ok(own.routes.some((h) => h.src === `${APP_BASE}(.*)` && h.headers['Permissions-Policy'] === 'camera=(self), microphone=(self), geolocation=()'), 'the app keeps its headers where it is served');
-  }
-  const app = vercel.headers.find((h) => h.source === `${APP_BASE}(.*)`);
   const policy = (h) => h.headers.find((x) => x.key === 'Permissions-Policy')?.value;
-  assert.equal(policy(app), 'camera=(self), microphone=(self), geolocation=()');
-  const csp = app.headers.find((x) => x.key === 'Content-Security-Policy').value;
-  assert.ok(csp.includes("script-src 'self'") && csp.includes("connect-src 'self' wss:") && csp.includes("base-uri 'none'"));
-  const rest = vercel.headers.find((h) => policy(h) === 'camera=(), microphone=(), geolocation=()');
-  assert.ok(rest && new RegExp(`^${rest.source}$`).test(`${BASE}download/`) && !new RegExp(`^${rest.source}$`).test(`${APP_BASE}shell.js`));
-  assert.ok(vercel.headers.some((h) => h.source.startsWith(`${APP_BASE}(`) && h.headers.some((x) => x.key === 'Cache-Control' && x.value === 'no-cache')));
+  assert.ok(vercel.headers.some((h) => policy(h) === 'camera=(), microphone=(), geolocation=()'));
+  assert.ok(!existsSync(join(root, 'dist-app')) && !existsSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'app', 'shell.js')));
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
 });
 

@@ -6,8 +6,11 @@ import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { linkProfile, takePhone, approvedPhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
+import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
 import { personalCalendar } from '../../../src/runtime/calendar/personal.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-profiles-'));
@@ -72,7 +75,7 @@ test('choose an existing profile or a separate one before startup; reject empty 
   assert.equal(localProfile(second)?.name, 'Jamie');
 });
 
-test('personal calendar shows only visible events of the same local person, read-only and once', () => {
+test('personal calendar shows only visible events of the same local person, read-only and once on desktop and the same user’s phone', async (t) => {
   const { app, other, entries } = fixture('calendar');
   profileLogins(app);
   const separate = other(createForProfile(app, entries(), { company: 'Private', name: 'Jamie' }));
@@ -96,6 +99,24 @@ test('personal calendar shows only visible events of the same local person, read
   const list = personalCalendar(app, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7);
   assert.deepEqual(list.events.map((event) => event.title), ['Personal', 'Local']);
   assert(list.events.every((event) => event.readOnly && event.notes?.includes('Company 2') && event.sourceId === 'local'));
+
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(() => { stopCalendar(f.services); f.cleanup(); });
+  Object.assign(f.services.host, { app });
+  Object.assign(f.services, { numbers: {
+    self: () => ({ user: 1, device: 1 }),
+    deviceByRef: (id: string) => id === 'unknown' ? undefined : { kind: 'phone', user: id === 'mine' ? 1 : 2 },
+  } });
+  createCalendar(f.services);
+  const read = async (deviceId: string, secure = true) => {
+    const phone = new TestClient(f.server, { kind: 'device', deviceId, secure });
+    const result = await phone.call<typeof list>('calendar.list', { from: 0, to: 7 });
+    return result.events.map(({ title, readOnly }) => [title, readOnly]);
+  };
+  assert.deepEqual(await read('mine'), [['Personal', true], ['Local', true]]);
+  assert.deepEqual(await read('another-ceo'), []);
+  assert.deepEqual(await read('unknown'), []);
+  assert.deepEqual(await read('mine', false), []);
 });
 
 test('Connect binds the chosen local profile before join starts, without a company name or a live profile swap', async () => {
@@ -129,4 +150,31 @@ test('Connect binds the chosen local profile before join starts, without a compa
   assert.equal(profileLogins(other(old.id)), profileLogins(app));
   assert.notEqual(profileLogins(other(fresh.id)), profileLogins(app));
   assert.equal(localProfile(app)!.id, profileId);
+});
+
+test('one accepted phone: explicit siblings only, one ticket each, scoped to this profile and never reusable', async () => {
+  const { app, other, entries } = fixture('phone');
+  const unrelated = createForProfile(app, entries(), { name: 'Someone else', company: 'Separate' });
+  assert.throws(() => linkProfile(app, [unrelated]), /Approve/);
+  const info = { id: 'dev_1234567890', pub: Buffer.alloc(32, 1).toString('base64url'), kind: 'phone' as const, addresses: [], name: 'Phone' };
+  const tickets: string[] = [];
+  const results = await linkProfile(app, ['company-2', 'company-3'], undefined, async (dir, method, params) => {
+    const { ticket, folder } = params as { ticket: string; folder: string };
+    tickets.push(ticket);
+    assert.equal(method, 'profiles.linkPhone');
+    if (dir === other('company-3').dataDir) throw new Error('offline');
+    assert.throws(() => takePhone(ticket, 'company-4'), /Approve/);
+    const approved = await approvedPhone(other('company-2'), ticket, folder, async (source, op, args) => {
+      assert.equal(source, app.dataDir);
+      assert.equal(op, 'profiles.takePhone');
+      assert.deepEqual(args, { ticket, folder: 'company-2' });
+      return { phone: takePhone(ticket, 'company-2') };
+    });
+    assert.throws(() => takePhone(ticket, 'company-2'), /Approve/);
+    return { grant: approved };
+  })(info);
+  assert.equal(new Set(tickets).size, 2);
+  assert.throws(() => takePhone(tickets[1], 'company-3'), /Approve/);
+  assert.notEqual((results[0] as typeof info).id, info.id);
+  assert.deepEqual(results, [{ ...info, id: (results[0] as typeof info).id }, null]);
 });

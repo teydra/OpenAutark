@@ -148,8 +148,8 @@ test('media leg: the runtime says the live voice ended – the leg ends with tha
   const leg = new MediaLeg(CALL, ME, h.deps, e.events);
   await leg.start();
   const channel = h.peer.channels[0].channel;
-  h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_ENDED, reason: 'The live voice ended – using the free voice' } });
-  assert.deepEqual(e.ends, ['The live voice ended – using the free voice']);
+  h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_ENDED, reason: 'The live voice ended' } });
+  assert.deepEqual(e.ends, ['The live voice ended']);
   assert.deepEqual(channel.sent, []);
   assert.equal(h.peer.closed, true);
   assert.equal(h.mics[0].stream.tracks[0].stopped, true);
@@ -195,7 +195,7 @@ test('media leg: a failed connection ends it with why; a call that moved or ende
     await leg.start();
     h.peer.state('connected');
     h.peer.state('failed');
-    assert.deepEqual(e.ends, ['The live voice ended – using the free voice.']);
+    assert.deepEqual(e.ends, ['The live voice ended.']);
     assert.equal(h.peer.closed, true);
   }
   {
@@ -280,7 +280,7 @@ test('startLive: the card and the call bar say Connecting… until the connectio
     await startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, h.deps);
     h.peer.state('connecting');
     h.peer.state('failed');
-    assert.deepEqual(ended, ['The live voice ended – using the free voice.']);
+    assert.deepEqual(ended, ['The live voice ended.']);
     assert.equal(realtimeChat.peek(), null);
     assert.equal(legConnecting(CHAT), false);
     assert.equal(h.peer.closed, true);
@@ -465,7 +465,7 @@ test('mouth: closed by the runtime, by hang-up and with the leg – connection, 
   {
     const m = await withMouths();
     await m.mouth(AVA);
-    m.control({ type: VOICE_ENDED, reason: 'The live voice ended – using the free voice' });
+    m.control({ type: VOICE_ENDED, reason: 'The live voice ended' });
     assert.equal(m.peers[1].closed, true);
     assert.equal(m.sent(1).stopped, true);
   }

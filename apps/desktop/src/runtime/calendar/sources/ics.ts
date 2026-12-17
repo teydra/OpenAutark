@@ -76,10 +76,12 @@ export function isMeetingUrl(value: string): boolean {
     || (on('zoom.us') && url.pathname.startsWith('/j/')) || on('webex.com') || host === 'whereby.com' || host === 'meet.jit.si';
 }
 
-/** The first meeting link in free text (a place, a description): https links that isMeetingUrl accepts, trailing punctuation cut. */
+/** The first meeting link in free text (a place, a description): https links that isMeetingUrl accepts; a closing bracket without an opening one in the link, and trailing punctuation, end it. */
 export function firstMeetingUrl(text: string | undefined): string | undefined {
-  for (const match of text?.match(/https:\/\/[^\s<>"'\])]+/gi) ?? []) {
-    const link = match.replace(/[.,;:!?]+$/, '');
+  for (const match of text?.match(/https:\/\/[^\s<>"'\]]+/gi) ?? []) {
+    let open = 0, end = 0;
+    for (const char of match) { if (char === '(') open++; else if (char === ')' && !open--) break; end += char.length; }
+    const link = match.slice(0, end).replace(/[.,;:!?]+$/, '');
     if (isMeetingUrl(link)) return link;
   }
   return undefined;
@@ -94,7 +96,7 @@ export function withJoinLink<T extends { location?: string; online?: string }>(i
   const { online } = input;
   if (!isOnlineUrl(online)) return input;
   const old = firstMeetingUrl(input.location);
-  const location = old ? input.location!.replace(old, online) : [input.location, online].filter(Boolean).join(' · ');
+  const location = old ? input.location!.replace(old, () => online) : [input.location, online].filter(Boolean).join(' · ');
   return { ...input, location };
 }
 
@@ -138,7 +140,8 @@ function occurrence(event: IcsEvent, start: IcsTime, externalId: string, meeting
 }
 
 /** The occurrences of one series (master and its overrides) overlapping [from, to). */
-function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly IcsEvent[], from: number, to: number, out: Map<string, IcsOccurrence>, me?: string): void {
+function seriesOccurrences(master: IcsEvent | undefined, allOverrides: readonly IcsEvent[], from: number, to: number, out: Map<string, IcsOccurrence>, me?: string): void {
+  const overrides = [...new Map(allOverrides.map((event) => [occurrenceKey(event.recurrenceId!), event])).values()]; // a repeated RECURRENCE-ID: the last one wins, as for a repeated master
   const uid = master?.uid ?? overrides[0].uid;
   if (master?.cancelled) return;
   const info = master ? meetingOf(master, me) : undefined;

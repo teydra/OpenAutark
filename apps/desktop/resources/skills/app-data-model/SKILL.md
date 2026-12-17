@@ -38,18 +38,8 @@ The port changes per start, so I read the file each time.
   (the same `id` in `chat.json`, say from two PCs) join by message `id`: each line once, the later `editedAt` wins,
   ordered by `createdAt` – every PC counts its own `seq`.
 
-## A way in from outside: the connector token
-`wf call chats.connectExternal '{"conversationId":"…","name":"Signal"}'` answers a `token` once. It reaches one chat only:
-`messages.send`, `messages.list`, `chats.get`, `files.upload`, `events.subscribe` and `/events` with `chat:<id>`.
-With `as: {key, name}` a message posts as a sender behind the connector, who appears as their own member. `rpc.methods`
-marks these with `connector: true`.
-
-Sizes it works within: 8000 characters and 5 files a message, 10 messages a minute; `files.upload`
-(`{name, mime, dataBase64}`, answers the file with its `id`) 2 MB a file, 10 a minute, 20 MB an hour; a `rate_limited` error
-says when to try again. The launch token has none of these: one `POST /rpc` carries up to 6 MB, 600 calls a minute, and larger
-files go through `files.uploadChunk`.
-
-Skill `chat-bridge` builds a whole channel from this.
+## Sizes
+One `POST /rpc` carries up to 6 MB and 600 calls a minute; larger files go through `files.uploadChunk`.
 
 ## Settings and agents
 - `settings.json`: every setting with its comment; skill `app-settings`. Models and providers: skill `ai-providers`.

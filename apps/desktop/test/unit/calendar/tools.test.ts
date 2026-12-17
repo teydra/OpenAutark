@@ -90,7 +90,7 @@ test('in a chat colleagues read along the calendar is free/busy only (B-078)', a
   assert.match((await w.call('calendar.list', { from: DAY, to: DAY }, { conversationId: undefined })).text, /Weber/, 'without a chat it is the owner\'s turn');
 });
 
-test('where an outsider reads (an external member, a bridge) no title is read; free/busy still answers', async () => {
+test('where an outsider reads (an external member) no title is read; free/busy still answers', async () => {
   const w = setup();
   w.row({ id: 'cev_doc', title: 'Psychotherapy Dr. Weber', startAt: at('10:00'), endAt: at('11:00') });
   assert.match((await w.call('calendar.list', { from: DAY, to: DAY })).text, /Weber/, 'the owner alone with the agent');
@@ -100,8 +100,6 @@ test('where an outsider reads (an external member, a bridge) no title is read; f
   assert.doesNotMatch(out.text, /Weber/);
   w.db.run("UPDATE members SET left_at = 2 WHERE member_id = 'ext:tg:123:Bob (Telegram)'");
   assert.match((await w.call('calendar.list', { from: DAY, to: DAY })).text, /Weber/, 'the contact left');
-  w.db.run("INSERT INTO bridges (id, kind, conversation_id, secret_id, external_chat_id, status, created_at, updated_at) VALUES ('br_1', 'telegram', ?, 'sec_1', '-100', 'connected', 1, 1)", [w.chat.id]);
-  assert.doesNotMatch((await w.call('calendar.list', { from: DAY, to: DAY })).text, /Weber/, 'a bridged chat');
 });
 
 // Chat sweep 16.11.2026 (owner 11.11.: his Google Calendar is signed in on the PC and should show in the app): the way in is

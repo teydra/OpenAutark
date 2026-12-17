@@ -62,7 +62,7 @@ public final class CompaniesTest {
 
         // Pairing again with a PC that c1 already has replaces c1's keys and keeps its id, port and card.
         check(companies.setCurrent("c1"));
-        companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA");
+        companies.setCard("Teydra Lab", "data:image/jpeg;base64,AAAA", " Sam ", "data:image/png;base64,BBBB");
         companies.setCurrent("c2");
         String again = companies.add(new PhoneConnection.Paired("wss://relay.test", "seed1b", "dev_1b", Arrays.asList(c, a)));
         equal("c1", again);
@@ -71,12 +71,16 @@ public final class CompaniesTest {
         equal("seed1b", companies.current().seed);
         check(companies.listJson(null).contains("\"name\":\"Teydra Lab\""));
 
+        check(companies.listJson(null).contains("\"person\":\"Sam\""));
+        check(companies.listJson(null).contains("\"avatar\":\"data:image/jpeg;base64,AAAA\""));
+        check(companies.listJson(null).contains("\"logo\":\"data:image/png;base64,BBBB\""));
+
         // Cards: name is trimmed and capped; a picture over 16 KB or not data:image is dropped.
-        companies.setCard("  Long  ", "https://evil.test/x.png");
+        companies.setCard("  Long  ", "https://evil.test/x.png", null, "https://evil.test/y.png");
         check(!companies.listJson(null).contains("evil.test"));
-        companies.setCard("Big", "data:image/png;base64," + repeat('A', Companies.AVATAR_LIMIT));
+        companies.setCard("Big", "data:image/png;base64," + repeat('A', Companies.AVATAR_LIMIT), null, null);
         check(!companies.listJson(null).contains("data:image/png"));
-        companies.setCard(repeat('n', 100), null);
+        companies.setCard(repeat('n', 100), null, null, null);
         check(companies.listJson(null).contains("\"name\":\"" + repeat('n', 80) + "\""));
 
         // PCs grow for the company whose connection reported them; empty lists change nothing.
@@ -126,7 +130,7 @@ public final class CompaniesTest {
                 + new PhoneConnection.Paired("wss://relay.test", "s", "d", Arrays.asList(a)).pcsJson() + "}]");
         kept.put("current", "c1");
         Companies keeping = new Companies(kept, new MapStore());
-        keeping.setCard("Kept", null);
+        keeping.setCard("Kept", null, null, null);
         check(keeping.current() != null && "d".equals(keeping.current().deviceId) && !kept.get("list").contains("tok-old"), "an old record's token goes at the next save");
         membership();
         System.out.println(assertions + " company list assertions passed.");
@@ -152,6 +156,16 @@ public final class CompaniesTest {
         // the same company paired again (another PC only): replaces c1
         equal("c1", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p2", Arrays.asList(b), member)));
         equal(1, companies.size());
+        equal(Arrays.asList("Ana"), companies.users());
+        check(companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_replacement", Arrays.asList(a), member), true) == null, "an extra grant cannot replace a stored company");
+        byte[] otherSeed = Crypto.random(32);
+        Membership other = Membership.of(grant(otherSeed, Crypto.b64url(Crypto.ed25519Public(otherSeed)), phone), phone);
+        equal("c2", companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_other", Arrays.asList(a), other), true));
+        companies.add(back.withPcs(Arrays.asList(b)));
+        Companies both = new Companies(store, new MapStore());
+        equal(2, both.size());
+        equal(Arrays.asList("Ana"), both.users());
+        equal("c1", both.currentId());
         // a phone paired before: a re-enrolment fills its record and its pins
         Companies old = new Companies(new MapStore(), new MapStore());
         String id = old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a)));
@@ -165,7 +179,7 @@ public final class CompaniesTest {
     private static Map<String, Object> grant(byte[] companySeed, String company, String phone) {
         String text = com.teydralab.autark.android.relay.Proofs.certText(company, 3, 2, phone);
         Map<String, Object> cert = Json.map("company", company, "device", 3, "user", 2, "key", phone, "sig", Crypto.b64url(Crypto.sign(companySeed, Crypto.utf8(text))));
-        Map<String, Object> row = Json.map("device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y");
+        Map<String, Object> row = Json.map("user", Json.map("name", "Ana"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y");
         return Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "pkcs8-secret"), "name", "Teydra Lab"),
                 "cert", cert, "row", row, "me", Json.map("user", 2, "device", 3)))); // as it arrives: through JSON
     }

@@ -78,3 +78,14 @@ test('all-day series: whole local days, also across the DST switch; RDATE adds a
   ]);
   assert.equal(items[2].endAt - items[2].startAt, 25 * 3_600_000);
 });
+
+test('a date two rules both pick counts once, and a clock the zone skips takes no slot', () => {
+  const series = (start: string, rule: string) => readIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:s', start, 'DURATION:PT1H', `RRULE:${rule}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'),
+    vienna('2027-01-01'), vienna('2027-06-01'), VIENNA).occurrences.map((item) => item.startAt);
+  // 28 and the last day are one date in February: four occurrences reach March
+  assert.deepEqual(series('DTSTART;TZID=Europe/Vienna:20270128T100000', 'FREQ=MONTHLY;BYMONTHDAY=28,-1;COUNT=4'),
+    [vienna('2027-01-28', '10:00'), vienna('2027-01-31', '10:00'), vienna('2027-02-28', '10:00'), vienna('2027-03-28', '10:00')]);
+  // 02:30 does not exist on 28 March 2027: the series skips Sunday and still has three occurrences
+  assert.deepEqual(series('DTSTART;TZID=Europe/Vienna:20270327T023000', 'FREQ=DAILY;COUNT=3'),
+    [vienna('2027-03-27', '02:30'), vienna('2027-03-29', '02:30'), vienna('2027-03-30', '02:30')]);
+});

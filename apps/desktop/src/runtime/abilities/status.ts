@@ -9,7 +9,7 @@
 //   see-images   a connected model that sees images (plans first); else connect an AI
 //   see-video    keyframes in the desktop app + that model (the soundtrack's speech when hear-speech works)
 //   use-web/-pc  read only from what B-055 offers: the built-in tools exist
-//   speak        the speech model; else the local voice (downloads itself on first use; Download fetches it now)
+//   speak        the speech model; else a key that turns it on
 //   make-*       the function model; images also the ChatGPT plan via Codex; else 'off' with the key that
 //                turns it on – the free or cheapest one (ElevenLabs' free plan for music and sound effects,
 //                fal.ai for video and images)
@@ -29,7 +29,7 @@ export interface Named { model: string; via: string }
 export interface LocalNamed { id: string; label: string; downloadMb: number }
 
 /** How one kind of media is made now (generate-route.ts routesFor). */
-export type MakeFact = { via: 'model'; named: Named } | { via: 'plan'; source: string } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean; /** a model of this kind answered "quota exceeded" lately: its name */ noQuota?: string };
+export type MakeFact = { via: 'model'; named: Named } | { via: 'plan'; source: string } | { via: 'none'; off: boolean; /** a model of this kind answered "quota exceeded" lately: its name */ noQuota?: string };
 
 export interface AbilityFacts {
   /** The local speech engine loads on this PC. */
@@ -119,10 +119,7 @@ const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
 function make(id: AbilityId, kind: GenerationKind, fact: MakeFact): Ability {
   if (fact.via === 'model') return { id, state: 'ready', source: named(fact.named) };
   if (fact.via === 'plan') return { id, state: 'ready', source: fact.source };
-  if (fact.via === 'local') {
-    if (fact.installed) return { id, state: 'ready', source: 'Local voice on this PC' };
-    return { id, state: 'ready', source: `Local voice (downloads on first use${fact.downloadMb ? `, ${fact.downloadMb} MB` : ''})`, ...(fact.id ? { action: download(fact.id) } : {}) };
-  }
+
   if (fact.off) return { id, state: 'off', action: ai('routing'), note: 'Turned off in settings.json' };
   const key = KEY_FOR[kind];
   if (fact.noQuota) return { id, state: 'off', action: ai(key.provider), note: `${fact.noQuota} has no quota right now (the key has no free tier or is used up) – it is tried again within the hour. ${key.note}` };

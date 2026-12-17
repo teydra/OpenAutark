@@ -10,7 +10,7 @@
 // OpenAI, an API key to its service, a local server goes to the address the person gave it (engines/http/compatible.ts, models/functions.ts).
 // VOICE_TEXT: dictation is routed apart from chat (runtime/voice/transcribe.ts run()): with a ChatGPT plan login and
 // routing.stt "auto" the recording goes to chatgpt.com first, whatever model does the work (plan-transcribe.ts; the
-// answer's asset_ttl: kept 30 days); else this PC's speech model (downloaded by itself, voice/local/auto.ts), and only
+// answer's asset_ttl: kept 30 days); else this PC's speech model (when the person or an AI downloaded one), and only
 // when it cannot, a transcription service or a listening model on a free or plan account. Change a route, change the words.
 // 16.12.2026 (CEO: no long explanations): one short sentence each; calls take the same way as dictation.
 // 08.12.2026: a key billed per use got no reply after the first run – paid use is off by default (runtime

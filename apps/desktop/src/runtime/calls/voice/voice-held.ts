@@ -9,7 +9,6 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallLog } from '../call-log.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
-import type { CallTalker } from '../talker.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
@@ -23,12 +22,8 @@ export interface VoiceCallsDeps {
   hub?: () => CallLiveHub | undefined;
   /** Tests: the engine for a candidate. */
   engine?: (candidate: EngineCandidate) => LiveVoiceEngine;
-  /** P4b: a device leg found no engine, or a live voice failed – the free voice speaks after all (wiring.ts startTalker). */
-  talker?: (conversationId: string, callId: string) => void;
   /** Tests: the clock of a forgotten call's end. */
   timers?: Timers;
-  /** The runtime's talker, the engine of the free voice (talker-voice.ts). */
-  callTalker?: CallTalker;
   /** Tests: the provider session of a socket engine instead of the adapter. */
   socketEngine?: (key: string, baseUrl: string | undefined) => VoiceEngine;
 }

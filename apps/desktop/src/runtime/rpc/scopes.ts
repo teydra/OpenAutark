@@ -8,24 +8,18 @@
 //             the PC's side pane and its positions, settings.updated, the chat's receipts' sync.seen) – like the `secure` methods, what else travels there
 //             (accounts, a browser's sessions, devices, connectors, calendar sources …) and a browser's live frames
 //             ('browser:<agentId>') must not be read on the way.
-//   external – C8: only 'chat:<its chat>', and there message.created/updated/removed and the
-//             external.mention of itself or of one of its sub-identities (members 'ext:api:<its key>:…',
-//             bridges/external-rpc.ts) – no run's row while it streams (B-075: its live values), no media, task or list events; messages as
-//             `externalMessage` (no run id, no meta besides a status line's type and text and the model tag).
 //   person  – an employee's device: runtime/people/events.ts decides (rpc/server.ts), not this file.
 //   peer / agent – nothing (they never use the client RPC surface).
-// The same rules serve every transport: /ws, POST /rpc and GET /events (http/rpc.ts, http/sse.ts).
+// The same rules serve every transport: /ws and POST /rpc (http/ws.ts, http/rpc.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
 // changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
 // 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached'. identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
 // the owner's window hears it (it can carry text to type).
-// Owns: topic syntax, the per-scope topic/event filter and per-scope event payloads (also the
-// external agent's chat view, `externalChat`).
+// Owns: topic syntax and the per-scope topic/event filter.
 // Never: method permissions.
 
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
-import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { bad, input, isIdLike } from './params.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
@@ -66,56 +60,18 @@ function deviceEvent(scope: DeviceScope, topic: Topic, event: EventName): boolea
   return PLAIN_EVENTS.has(event);
 }
 
-type ExternalScope = Extract<ClientScope, { kind: 'external' }>;
-/** C8: what an external agent hears on its chat's topic. */
-const EXTERNAL_EVENTS: ReadonlySet<string> = new Set(['message.created', 'message.updated', 'message.removed', 'external.mention']);
-
-function externalEvent(scope: ExternalScope, topic: Topic, event: EventName, data: unknown): boolean {
-  if (topic !== `chat:${scope.conversationId}` || !EXTERNAL_EVENTS.has(event)) return false;
-  if (event === 'message.created' || event === 'message.updated') return (data as Message | undefined)?.state !== 'streaming'; // B-075
-  if (event !== 'external.mention') return true;
-  const mentioned = (data as { memberId?: unknown } | undefined)?.memberId;
-  return mentioned === scope.memberId || (typeof mentioned === 'string' && mentioned.startsWith(`${scope.memberId.split(':').slice(0, 3).join(':')}:`));
-}
-
 /** May this scope hold a subscription to `topic` at all? (Subscriptions it can never use are dropped.) */
 export function maySubscribe(scope: ClientScope, topic: Topic): boolean {
   if (scope.kind === 'owner') return true;
-  if (scope.kind === 'external') return topic === `chat:${scope.conversationId}`;
   if (scope.kind !== 'device') return false;
   return deviceTopic(scope, topic);
 }
 
 /** May this scope receive `event` (payload `data`) that travels on `topic`? */
-export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, data?: unknown): boolean {
+export function mayReceive(scope: ClientScope, topic: Topic, event: EventName): boolean {
   if (BUS_ONLY.has(event) || event === 'calls.signal') return false; // exact endpoint only, handled by RpcServer
   if (scope.kind === 'owner') return true;
-  if (scope.kind === 'external') return externalEvent(scope, topic, event, data);
   if (scope.kind !== 'device') return false;
   return deviceTopic(scope, topic) && deviceEvent(scope, topic, event);
 }
 
-/** C8: a message as an external agent sees it – no run id, no meta besides a status line's type and text. */
-export function externalMessage(message: Message): Message {
-  const { runId: _run, meta, ...rest } = message;
-  return {
-    ...rest,
-    meta: {
-      ...(meta?.status ? { status: { type: meta.status.type, text: meta.status.text } } : {}),
-    },
-  };
-}
-
-/** C8: its chat as an external agent sees it – no chat settings, space, draft or read cursors (runs at work are no part of a chat). */
-export function externalChat(chat: ConversationSummary): ConversationSummary {
-  const { settings: _settings, spaceId: _space, draft: _draft, importantUnread: _important, ...rest } = chat;
-  return {
-    ...rest, settings: {}, pinned: false, unread: 0,
-    members: chat.members.filter((member) => member.leftAt === undefined).map((member) => ({ ...member, readSeq: 0 })),
-  };
-}
-
-/** The payload `scope` receives for an event it may see (messages for an external agent). */
-export function visibleData(scope: ClientScope, event: EventName, data: unknown): unknown {
-  return scope.kind === 'external' && (event === 'message.created' || event === 'message.updated') ? externalMessage(data as Message) : data;
-}

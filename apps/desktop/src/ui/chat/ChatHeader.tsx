@@ -26,7 +26,7 @@ import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { isMobile, knownAgentMap, route } from '../lib/store.ts';
 import { back, go } from '../lib/router.ts';
-import { chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
+import { type ChatPanel, chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { askFor } from '../tasks/asks.ts';
 import { AskLine } from '../tasks/AskLine.tsx';
@@ -44,8 +44,8 @@ import { feedbackCell } from '../feedback/cell.tsx';
 import { connectionAway } from '../shell/connection-line.ts';
 import { profilePartner } from '../team/profile-model.ts';
 
-/** The details panel's name in the desktop header and the phone sheet. */
-export const panelTitle = (chat: ConversationSummary): string =>
+/** The open panel's name in the desktop header and the phone sheet. */
+export const panelTitle = (chat: ConversationSummary, panel: ChatPanel = 'details'): string => panel === 'context' ? 'Context' :
   showsGroupInfo(chat) && !profilePartner(chat) ? 'Group info' : chat.task ? 'Task details' : 'Chat details';
 /** Back from the open task – after "Discard recording?" when its tool holds a take not sent yet. */
 function leaveTask(): void {
@@ -110,7 +110,7 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), feedbackCell()] };
   return {
     zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser')], cells: [],
-    panel: panel === 'details' ? { title: panelTitle(chat), onClose: () => setChatPanel(chat.id, null) } : undefined,
+    panel: panel ? { title: panelTitle(chat, panel), onClose: () => setChatPanel(chat.id, null) } : undefined,
   };
 }
 

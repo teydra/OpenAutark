@@ -97,10 +97,8 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   if (!chat && embedded) return <div class="chat-missing">{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</div>;
   if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
 
-  const details = panel === 'details';
-
   return (
-    <div class={`chat-view${details ? ' with-panel' : ''}`}>
+    <div class={`chat-view${panel ? ' with-panel' : ''}`}>
       {!embedded && <ChatHeader chat={chat} />}
       <div class="chat-body">
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
@@ -111,7 +109,7 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
           <HeldStep conversationId={conversationId} />
           <Composer chat={chat} />
         </section>
-        {details && <ChatSidePanel chat={chat} onClose={() => setChatPanel(conversationId, null)} />}
+        {panel && <ChatSidePanel chat={chat} panel={panel} onClose={() => setChatPanel(conversationId, null)} />}
       </div>
     </div>
   );

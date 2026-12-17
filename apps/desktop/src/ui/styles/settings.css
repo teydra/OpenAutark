@@ -299,6 +299,7 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .apps-mail-servers { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 10px; }
 .apps-mail-servers .input { width: 100%; min-width: 0; }
 .apps-mail-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.apps-mail-note { margin: 0 0 8px; font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; }
 .secret-band-body.apps-rows { height: 116px; } /* the own-server form's Name | Value rows: one height, a new row scrolls inside */
 .apps-paste { height: 240px; resize: none; } /* the pasted mcpServers block: one height, the check line below never moves */
 
@@ -315,3 +316,9 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .local-profile { display: grid; gap: 16px; }
 .local-profile label { gap: 6px; }
 .local-profile .dialog-text { margin: 0; }
+.user-pick { display: grid; gap: 8px; }
+.user-pick-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; text-align: left; font: inherit; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; }
+.user-pick-row:hover { background: var(--hover); }
+.user-pick-row.chosen { border-color: var(--text); color: var(--text); }
+.user-pick-row span { display: grid; min-width: 0; }
+.user-pick-row small { color: var(--muted); }

@@ -17,8 +17,6 @@ import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { CallTalker } from '../../../src/runtime/calls/talker.ts';
-import { fakeVoice } from './voice-fake.ts';
 import { MUTE_MS, MUTE_RENEWS, RENEW_MS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
@@ -121,7 +119,7 @@ const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', h
 const DEVICE = { key: 'pc-1', name: 'PC' };
 
 /** VoiceCalls on a fake engine and a fake hub that records every attach; `account`: the one login there is; `free`: with the real talker as free voice. */
-function voices(account: Account = plan, free = false) {
+function voices(account: Account = plan) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
@@ -146,16 +144,11 @@ function voices(account: Account = plan, free = false) {
     return { heardPartial: () => undefined, heard: () => undefined, said: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDone: () => undefined,
       delegated: () => undefined, toolCall: async () => '', usage: () => undefined, error: () => undefined, closed: (reason?: string) => { one.closed.push(reason); } } as LiveVoiceEvents;
   } };
-  const talked: string[] = [];
-  const spoken = fakeVoice(() => 'Done.'); // what reaches the free voice's model
-  const callTalker = free ? new CallTalker({ services: () => services, voice: spoken.opener, calls: log, opened: (conversationId, callId): void => voice.holdTalker(conversationId, callId) }) : undefined;
-  const own = (candidate: EngineCandidate) => (free && candidate.offer.id === 'talker' ? undefined as never : engine(candidate)); // the real talker voice
-  const voice: VoiceCalls = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine: own, timers, hub: () => hub as never, callTalker, talker: (conversationId, callId) => { talked.push(callId); callTalker?.started(conversationId, callId); } });
+  const voice: VoiceCalls = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine, timers, hub: () => hub as never });
   const control: Array<Record<string, unknown>> = [];
   h.bus.on('calls.voiceControl' as never, ((data: { event: Record<string, unknown> }) => { control.push(data.event); }) as never);
   const start = async (device = DEVICE) => { const callId = log.start(chat.id, device); await voice.connect(callId, device.key, 'v=0 offer'); return callId; };
-  const heard = async () => { for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve)); return spoken.inputs.join('\n'); };
-  return { h, log, voice, timers, opened, attached, talked, control, start, chat, callTalker, heard };
+  return { h, log, voice, timers, opened, attached, control, start, chat };
 }
 
 test('M-1 VoiceCalls: a mouth opens beside the shared voice without closing it; its end ends only itself', async () => {
@@ -174,14 +167,12 @@ test('M-1 VoiceCalls: a mouth opens beside the shared voice without closing it; 
   assert.deepEqual(v.attached[1].closed, ['lost']);
   assert.deepEqual(v.attached[0].closed, []);
   assert.ok(!v.control.some((event) => event.type === VOICE_ENDED), 'the leg goes on');
-  assert.deepEqual(v.talked, [], 'no free voice');
   assert.equal(v.log.running().some((one) => one.callId === callId), true);
 
   await v.voice.connect(callId, DEVICE.key, 'v=0 offer 3', { agentId: 'ag_ben' });
   v.control.length = 0;
-  v.opened[0].events.closed('lost'); // the shared voice drops: today's hand-over; the free voice speaks for all, so mouths end too (F3)
+  v.opened[0].events.closed('lost'); // the shared voice drops: its mouths end too (F3)
   assert.ok(v.control.some((event) => event.type === VOICE_ENDED));
-  assert.deepEqual(v.talked, [callId]);
   assert.equal(v.voice.sessionOf(callId, 'ag_ben'), undefined);
   assert.deepEqual(v.control.filter((event) => event.type === MOUTH), [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
   assert.ok(v.opened[2].session.said.includes('close'));
@@ -211,7 +202,6 @@ test('F3 connect: a mouth needs the plan voice and a free slot; the shared voice
   await assert.rejects(api.voice.connect(apiCall, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' }));
   assert.equal(api.opened.length, 1);
   assert.ok(!api.opened[0].session.said.includes('close'));
-  assert.deepEqual(api.talked, [], 'no free voice for a mouth that could not open');
   api.voice.stop();
 
   const v = voices();
@@ -343,35 +333,6 @@ test('M-1 watchdog: a voice that answers in time is left alone; a shared voice t
   }
   assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), Array.from({ length: MUTE_RENEWS }, () => ({ type: VOICE_RENEW })), 'at most twice');
   assert.ok(v.opened.at(-1)!.session.said.includes('tell: Say: hi.'));
-  assert.deepEqual(v.talked, [callId], 'still mute after that: the free voice takes over');
-  v.voice.stop();
-});
-
-test('watchdog: a renewal the leg never completes hands the call and the unheard lines to the free voice', async () => {
-  const v = voices(plan, true);
-  const callId = await v.start();
-  v.attached[0].session.tell('I made the demo account.');
-  v.timers.advance(MUTE_MS);
-  v.attached[0].session.tell('I moved the review to ten.');
-  v.timers.advance(MUTE_MS);
-  assert.equal(v.control.filter((event) => event.type === VOICE_RENEW).length, 1, 'one ask while it is out');
-  v.timers.advance(RENEW_MS);
-  assert.deepEqual(v.talked, [callId]);
-  assert.ok(v.control.some((event) => event.type === VOICE_ENDED), 'the leg hears that the live voice ended');
-  const heard = await v.heard();
-  assert.match(heard, /I made the demo account\./);
-  assert.match(heard, /I moved the review to ten\./);
-  v.voice.stop();
-});
-
-test('watchdog: a live voice lost before its first answer hands its lines to a talker that already ran the call', async () => {
-  const v = voices(plan, true);
-  const callId = v.log.start(v.chat.id, DEVICE);
-  v.callTalker!.started(v.chat.id, callId); // the free voice held the call first: it opens nothing new later
-  await v.voice.connect(callId, DEVICE.key, 'v=0 offer');
-  v.attached.at(-1)!.session.tell('I signed in to the workspace.');
-  v.opened[0].events.closed('sideband closed (1006)');
-  assert.match(await v.heard(), /I signed in to the workspace\./);
   v.voice.stop();
 });
 
@@ -385,7 +346,6 @@ test('F3 watchdog: a mouth that stays mute is closed and its device told, never 
   assert.ok(v.opened[1].session.said.includes('close'));
   assert.deepEqual(v.control, [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
   assert.ok(v.voice.sessionOf(callId), 'the shared voice was never touched');
-  assert.deepEqual(v.talked, []);
   v.voice.stop();
 });
 

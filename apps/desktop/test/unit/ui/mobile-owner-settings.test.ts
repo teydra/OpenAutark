@@ -61,6 +61,6 @@ test('photo change needs profile authority plus small and chunked upload methods
     assert.ok(source.includes('{photoUpload && <button'));
     assert.ok(source.includes('if (!canUploadOwnerPhoto()) return;'));
     assert.ok(source.includes('{!locked && <button type="button" class="button ghost small"'), 'remove only needs profile authority');
-    assert.ok(source.includes('Uploading a photo needs file access'));
+    assert.ok(source.includes('Uploading a picture needs file access'));
   } finally { session.value = null; }
 });

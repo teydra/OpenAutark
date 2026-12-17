@@ -24,5 +24,4 @@
 - `runtime/root` - generated files in the data folder (STATUS.md, README.md), folder watcher, text docs, multi-company list
 - `runtime/people` - the organisation's people and what their devices may read and call (tasks, chats, voice) | worth a look: rpc-chats.ts, rpc-tasks.ts, rpc-voice.ts re-expose handlers that rpc/handlers already have
 - `runtime/db` - SQLite wrapper, migrations, upgrade safety | worth a look: db/migrations has 50 files plus legacy-migrations.ts beside the 360-line 113-baseline.ts: two schema paths to one schema
-- `runtime/bridges` - Telegram bridges mirroring chats, plus external agents as chat members with their own RPC | worth a look: external-agents.ts and external-rpc.ts are a second member/RPC model next to people
 - `runtime/wf-cli` - the wf terminal client: finds the running app, sends commands, formats output, senders, call pipe

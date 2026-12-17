@@ -11,7 +11,7 @@
 // with close(), the device's connection closing (also while the provider still connects), a provider failure, no device
 // pulling for a minute (idle) or the maximum length.
 // 30.11.2026 (feedback 3EF84743): the cost lock (accounts/paid-lock.ts) holds right before the connect, and switching paid
-// use off ends a session that costs; the call goes on in the free voice (voice-calls.ts, as for a lost voice).
+// use off ends a session that costs; the call goes on without a live voice (voice-calls.ts, as for a lost voice).
 // B-081: open with a callId takes that call (call-log.ts take) once the provider is open (a failed start leaves the ring
 // ringing for the voice conversation): it answers an agent's ring – the voice speaks as the caller and opens with its
 // line – or takes the call over (this chat's session of it on another device here then ends; a session whose call row
@@ -151,7 +151,7 @@ export class RealtimeCalls {
       mayCost();
       session.off.push(this.s.bus.on('settings.updated', () => {
         try { mayCost(); } catch (error) {
-          session.handle?.lose((error as Error).message); // the call goes on: the free voice takes it, as for a lost voice
+          session.handle?.lose((error as Error).message); // the call goes on, as for a lost voice
           this.end(session, (error as Error).message); // no handle yet: still connecting
         }
       }));

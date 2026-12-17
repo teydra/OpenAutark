@@ -1,7 +1,7 @@
 // STIMME 21.11.2026 (+ review): voice.planLogin (runtime/rpc/handlers/voice-plan.ts) hands the ChatGPT plan login only
 // to the person's own paired Android phone, proven by its device key: the native link's signature of
 // "autark-plan-login\n<deviceId>\n<at>" against the key of that device's phone record. Refused: the page's bearer token
-// (same device token, no key), a desktop browser or iPhone web app device (no phone record with a key), a wrong key, an
+// (same device token, no key), a desktop browser device (no phone record with a key), a wrong key, an
 // old or replayed `at`, an owner session (the window, an agent's wf), an employee, plain http. Only while dictation here
 // goes to the plan (routing.stt auto/codex), with the language hint this PC would send; `fresh` asks Codex to refresh.
 // The signature vector is the one apps/android test/phoneuse/PlanHearingTest.java signs with the same seed.
@@ -93,7 +93,7 @@ test('the page\'s bearer token, a browser or iPhone device, another key, an old 
   try {
     await assert.rejects(t.call({ at: ++clock, proof: 'x'.repeat(86) }), refused, 'the page: same device token, no key');
     await assert.rejects(t.call(t.proven({}, 'dev_phone', Buffer.alloc(32, 9))), refused, 'another key');
-    await assert.rejects(t.call(t.proven({}, 'dev_browser'), { ...phone, deviceId: 'dev_browser' }), refused, 'a device without a phone key (browser, iPhone web app)');
+    await assert.rejects(t.call(t.proven({}, 'dev_browser'), { ...phone, deviceId: 'dev_browser' }), refused, 'a device without a phone key (a browser)');
     const once = t.proven();
     await t.call(once);
     await assert.rejects(t.call(once), refused, 'a proof counts once');
@@ -106,7 +106,6 @@ test('the page\'s bearer token, a browser or iPhone device, another key, an old 
   } finally { t.done(); }
   assert.equal(scopeDenial(entry.rule, phone), undefined);
   assert.notEqual(scopeDenial(entry.rule, { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', role: 'ceo', secure: true }), undefined, 'an employee never');
-  assert.notEqual(scopeDenial(entry.rule, { kind: 'external', memberId: 'm', conversationId: 'c', tokenId: 't' }), undefined);
 });
 
 test('dictation here goes to another choice, or no plan login: the phone keeps the PC\'s way (unavailable)', async () => {

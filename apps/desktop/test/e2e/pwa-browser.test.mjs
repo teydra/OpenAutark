@@ -1,12 +1,11 @@
 // The PWA in a real mobile-emulated browser against the headless runtime (demo engine, temp
 // profile under test-results/): the page opens on localhost with the profile's own token (identity-sync P5/P8: the browser
-// pairing and phone tokens are gone – a phone joins with a code over its link, hosted-iphone.test.mjs; one tier: the
+// pairing and phone tokens are gone – a phone joins with a code over its link; one tier: the
 // owner's phone has full access), the Tasks page's lists (Needs you, Yours – tasks rebuild P5) with an answer in a task's
 // view, a chat message with the demo reply, the chat's controls on the phone (details, its area of tabs above the composer,
 // the Plus and model menus – no permission chip), Settings › Devices › Notifications on the phone, the tab badge, the
 // service worker, the offline snapshot and a runtime restart on the same address (the page is handed the new process's
-// token: the person token lives in one process only). (A removed phone's locked state is the link's now: the hosted
-// shell's "This phone was removed", devices/phones.)
+// token: the person token lives in one process only). (A removed phone's locked state is the link's now, devices/phones.)
 // Uses an installed Chrome or Edge through playwright-core (runtime/browser/channel.ts; force one
 // with WORKFORCE_PWA_CHANNEL=msedge|chrome) and skips with a message when neither exists – it
 // never downloads a browser. WebSocket frames are tapped by an init script; any 'forbidden'

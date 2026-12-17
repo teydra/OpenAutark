@@ -1,9 +1,8 @@
 // Media generation (MM3; B-058 G11–G13 dispatcher): images, speech, music, sound effects and video through
 // the function models (models/functions.ts: the Settings choice routing.<use> while available – speech: routing.speech, else
-// Text to speech's –, else
-// the first connected specialist) and the adapter of the account's provider (providers/index.ts adapterFor –
-// OpenAI-compatible, Gemini API, ElevenLabs, fal.ai). The free fallbacks (an image on the ChatGPT plan,
-// speech in the local voice) and the choice between the routes live in generate-route.ts.
+// Text to speech's –, else the first connected specialist) and the adapter of the account's provider (providers/index.ts adapterFor –
+// OpenAI-compatible, Gemini API, ElevenLabs, fal.ai). The free fallback (an image on the ChatGPT plan)
+// and the choice between the routes live in generate-route.ts.
 // Owns: the target pick with clear setup errors (naming the setting, or the one key that turns an ability
 // on), the request limits per kind, the rough price of a paid call for the summary and the booking (the
 // adapter's list price, else a high default – over-, never under-estimated), the deadline per kind
@@ -57,7 +56,7 @@ export const USE_OF: Record<GenerationKind, ModelUse> = { image: 'image', speech
 const MODELS = 'Settings › Models';
 export const ABILITY: Record<GenerationKind, { what: string; noun: string; keys: string }> = {
   image: { what: 'Image generation', noun: 'images', keys: 'sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key' },
-  speech: { what: 'Speech generation', noun: 'speech', keys: 'download the local voice, or add a Gemini API key or an ElevenLabs key' },
+  speech: { what: 'Speech generation', noun: 'speech', keys: 'add a Gemini API key or an ElevenLabs key' },
   music: { what: 'Music generation', noun: 'music', keys: 'add a Gemini API key, an ElevenLabs key or a fal.ai key' },
   sound: { what: 'Sound effect generation', noun: 'sound effects', keys: 'add an ElevenLabs key or a fal.ai key' },
   video: { what: 'Video generation', noun: 'video', keys: 'add a Gemini API key or a fal.ai key' },

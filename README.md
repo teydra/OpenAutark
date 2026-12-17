@@ -5,7 +5,7 @@
 <!-- hero-loop: ≤10 s MP4/GIF from the promo film goes here -->
 ![OpenAutark demo: the manager turns a product launch request into a checklist and assigns the announcement to a specialist](docs/screenshots/main-window.png)
 
-**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone web app](https://openautark.com/download/iphone/)
+**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone setup](https://openautark.com/download/iphone/)
 
 - **Work in parallel.** Agents can research, draft and review different parts of a job at the same time, then combine the results.
 - **Hand off real work.** With your permission, agents can browse the web, open apps and work with files on your PC.
@@ -13,6 +13,11 @@
 - **Stay in the loop.** See who owns each task, steer work in chat or talk to your agents in a live call.
 
 **Free and open source (Apache-2.0).** No Autark subscription. Use your ChatGPT plan through Codex, a paid Claude plan through Claude Code, your own API keys or a local model. Your AI provider may charge for access or usage. [Model and pricing FAQ](https://openautark.com/faq/).
+
+**Open by design.** We build Autark on purpose so that anyone can read it out, drive it and extend it. The app on
+your PC answers one plain local API – the same calls and events its own window uses – so a script or your own app can
+read chats, tasks and memory, start work and listen to what happens. No connector, no extra service:
+[the open API in five minutes](docs/OPEN_API.md).
 
 [Install and pair a device](#installing) · [Security and permissions](#security-two-modes) · [What leaves your PC](#network-connections) · [Discord](https://discord.gg/2MXxH8c3ee)
 
@@ -84,7 +89,7 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   start Autark.
 - **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** follow the [iPhone web app setup](https://openautark.com/download/iphone/) to add Autark to your Home Screen and connect it to your desktop app.
+- **iPhone:** follow the [iPhone setup](https://openautark.com/download/iphone/) to install the app through TestFlight and connect it to your desktop app.
 
 ## Updates
 
@@ -165,7 +170,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `services/library/` | The public library's index scripts, run once a day by the GitHub Action `library.yml` onto the branch `library-index` and the release `library-catalog` ([its README](services/library/README.md)) |
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
-| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) and [EXTERNAL_PROTOCOL.md](docs/EXTERNAL_PROTOCOL.md) (the `wf` CLI and the interface for scripts and bridges) |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) |
 | `.github/workflows/` | The release workflows and the automatic merge of `library/` pull requests |
 
 ## Security: two modes
@@ -242,12 +247,10 @@ pages.
 |---|---|
 | AI providers and their command-line tools (Anthropic, OpenAI, Google, xAI, DeepSeek, Groq, Mistral, Moonshot, Alibaba DashScope, DeepInfra, OpenRouter, or your own address) | Every agent turn goes to the provider you connected, with the chat, files and tool results that turn needs. Claude Code and Codex are separate programs with their own connections |
 | Web search (DuckDuckGo and Bing pages without a key; Brave, Tavily, Keenable or SearXNG with yours; Keenable logs queries, see [its data and privacy page](https://docs.keenable.ai/data-privacy)) | When an agent searches the web |
-| iPhone web app (`autark-theta.vercel.app/app`, ours) | Safari on your iPhone loads the app's start page from there; the screens then come from your PC through the meeting server |
 | Speech, images, video, music (OpenAI, Google, ElevenLabs, fal, ChatGPT plan transcription) | Only with a key or plan you connected |
 | Mail (`autoconfig.thunderbird.net`, then your mail server) | Finds the server settings for your address, then IMAP and SMTP with your mailbox |
 | Calendar (Google, or any calendar address you add) | Reads and writes your calendar |
 | Connected apps (MCP servers such as Notion, Linear, Stripe) | Only the ones you connect |
-| Telegram (`api.telegram.org`) | A chat you mirror to a Telegram bot |
 | Phone notifications (push services of Google, Apple, Mozilla) | Short encrypted notifications to a phone or browser you linked |
 | Tailscale | Your own tailnet, when you choose it for linked PCs |
 

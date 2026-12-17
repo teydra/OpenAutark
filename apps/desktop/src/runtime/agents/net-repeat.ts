@@ -8,7 +8,7 @@
 // 09.12.2026 (task 3.4.46): one rule, read from the message store – the old overlap/work heuristic let a report written after
 // chat.send and 7 tool calls reach the owner twice; a quiet post, an undelivered send and a post into another chat are no answer,
 // and a person's line folded in later re-opens it. A block hold or refusal separately guards against a fallback (chat-out.ts).
-// A call turn's closing text (08.12.2026, free voice): the agent's work runs behind the voice, so once the voice has answered
+// A call turn's closing text (08.12.2026): the agent's work runs behind the voice, so once the voice has answered
 // the person's line, that line has its answer – the closing text is the agent's own note (it read one aloud to the caller,
 // about her, in the third person). Where no voice answered (it is off, failed or stayed silent) the closing text is the answer.
 // Owns: that judgement. Never: posts or decides whether the outbox allows a fallback.
@@ -25,19 +25,8 @@ export const silentNote = (chatId: string): string => `My last turn left a line 
 /** A call turn: its call and the newest message it started with (the person's line it is about is the newest up to there). */
 export interface TurnCall { id: string; upTo: number }
 
-/** Whether the free voice wrote after that line of the person (its rows: meta.call.voice 'talker', also one still streaming). */
-function voiceAnswered(services: Pick<RuntimeServices, 'db'>, chatId: string, call: TurnCall): boolean {
-  const ofCall = `conversation_id = ? AND kind = 'text' AND json_extract(meta, '$.call.id') = ?`;
-  try {
-    const line = services.db.get<{ seq: number | null }>(`SELECT max(seq) AS seq FROM messages WHERE ${ofCall} AND author_kind = 'human' AND seq <= ?`, [chatId, call.id, call.upTo])?.seq;
-    if (line === undefined || line === null) return false;
-    return services.db.get(`SELECT 1 AS n FROM messages WHERE ${ofCall} AND author_kind = 'agent' AND json_extract(meta, '$.call.voice') = 'talker' AND seq > ?`, [chatId, call.id, line]) !== undefined;
-  } catch { return false; }
-}
-
-/** Whether the run's final text would be a second answer in `chatId` (see the header); the call's voice answering counts too. */
+/** Whether the run's final text would be a second answer in `chatId` (see the header); */
 export function answeredAlready(services: Pick<RuntimeServices, 'db'>, input: { runId: string; agentId: string; chatId: string; call?: TurnCall }): boolean {
-  if (input.call && voiceAnswered(services, input.chatId, input.call)) return true;
   try {
     return services.db.get(
       `SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text' AND state = 'final'

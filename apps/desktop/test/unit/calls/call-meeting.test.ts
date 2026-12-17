@@ -156,7 +156,7 @@ function runtime(t: { after(fn: () => void): void }, room: boolean) {
   t.after(f.cleanup);
   f.org.add(agent('ag_cleo', 'Cleo'));
   f.org.add(agent('ag_dax', 'Dax'));
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  createCalls(f.services as RuntimeServices);
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_cleo', 'ag_dax'], createdBy: HUMAN_ID, lead: 'ag_cleo', ...(room ? { settings: { room: true as const } } : {}) });
   const owner = new TestClient(f.server, OWNER);

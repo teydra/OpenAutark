@@ -1,5 +1,5 @@
 /* Chat details panel (chat/ChatDetails.tsx + chat/details/*): the message search field, quiet sections
-   separated by fine lines – member rows with avatar and lead marker, the Notes row, schedules, Telegram.
+   separated by fine lines – member rows with avatar and lead marker, the Notes row, schedules.
    Owns: `chat-details` and `details-*` classes. Never: the side panel frame (chat.css). */
 
 .chat-details { display: flex; flex-direction: column; padding: 12px var(--panel-x, 16px) 28px; container-type: inline-size; } /* the side panels' one inset (chat.css .chat-panel) */

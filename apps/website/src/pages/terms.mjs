@@ -28,7 +28,7 @@ export default function terms(rel) {
       </nav>
       <div class="prose">
         <h2 id="who">Who offers Autark</h2>
-        <p>Autark is made and published by Teydra Lab, operated by ${legalOperator} (<a href="https://openautark.com/impressum/" rel="noopener">imprint</a>). Contact: <a href="mailto:official@teydralab.com">official@teydralab.com</a>. These terms apply to the Autark apps for Windows, macOS, Linux and Android and to the iPhone web app as we publish them on this website and in our GitHub releases.</p>
+        <p>Autark is made and published by Teydra Lab, operated by ${legalOperator} (<a href="https://openautark.com/impressum/" rel="noopener">imprint</a>). Contact: <a href="mailto:official@teydralab.com">official@teydralab.com</a>. These terms apply to the Autark apps for Windows, macOS, Linux and Android and iPhone as we publish them on this website and in our GitHub releases.</p>
 
         <h2 id="license">Open source</h2>
         <p>The source code is public under the <a href="https://www.apache.org/licenses/LICENSE-2.0" rel="noopener">Apache License 2.0</a> at <a href="https://github.com/teydra/OpenAutark" rel="noopener">github.com/teydra/OpenAutark</a>. Nothing in these terms takes away a right that licence gives you. Autark costs nothing; there is no account with us and no subscription.</p>

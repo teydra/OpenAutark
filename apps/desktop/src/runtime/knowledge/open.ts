@@ -45,6 +45,10 @@ function paged(text: string, page = 1): Opened {
 
 /** The chat lines `from`..`to` as "#12 Name: text" – every line the search indexes, with its files' names; the chat must be one the agent is in. */
 export function chatLines(services: RuntimeServices, agentId: string, conversationId: string, from: number, to: number): string {
+  return chatRows(services, agentId, conversationId, from, to).map((row) => row.line).join('\n');
+}
+
+function chatRows(services: RuntimeServices, agentId: string, conversationId: string, from: number, to: number): Array<{ seq: number; line: string }> {
   if (!services.db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NULL', [conversationId, agentId])) return gone();
   return services.db.all<Row>(
     `SELECT m.*, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id
@@ -52,8 +56,8 @@ export function chatLines(services: RuntimeServices, agentId: string, conversati
     .map((row) => {
       const m = toMessage(row);
       const files = m.attachments.length ? ` [files: ${m.attachments.map((file) => file.name).join(', ')}]` : '';
-      return `#${m.seq} ${row.name ?? (m.authorKind === 'human' ? 'Person' : m.authorKind)}: ${m.body}${files}`;
-    }).join('\n');
+      return { seq: m.seq, line: `#${m.seq} ${row.name ?? (m.authorKind === 'human' ? 'Person' : m.authorKind)}: ${m.body}${files}` };
+    });
 }
 
 /** One page of a note. Search hides a note outside its validity; opened by its id it stays readable and every page says so. */
@@ -77,7 +81,8 @@ function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, 
 
 /** Opens one hit of the search (or a skill by its bare name) for `agentId`. */
 export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agentId: string, id: string, page?: number): Opened {
-  const [prefix, ...rest] = id.split(':');
+  const [first, ...rest] = id.split(':');
+  const prefix = rest.length ? first : ''; // a reserved word is a prefix only with its colon: a skill may be named chat
   const value = rest.join(':');
   if (prefix === 'secret') {
     const entry = catalogEntries(services).find((item) => item.id === value) ?? gone();
@@ -85,9 +90,12 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
   }
   if (prefix === 'chat') {
     const seq = Number(rest.at(-1));
-    const lines = chatLines(services, agentId, rest.slice(0, -1).join(':'), seq - AROUND, seq + AROUND) || gone();
-    // Without a page: the one the found line starts on.
-    const start = `\n${lines}`.indexOf(`\n#${seq} `);
+    const rows = chatRows(services, agentId, rest.slice(0, -1).join(':'), seq - AROUND, seq + AROUND);
+    const at = rows.findIndex((row) => row.seq === seq);
+    if (at < 0) return gone();
+    const lines = rows.map((row) => row.line).join('\n');
+    // Without a page: the one the found line starts on – by its row's place, not by a "#n " printed inside another line.
+    const start = rows.slice(0, at).reduce((sum, row) => sum + row.line.length + 1, 0);
     let end = 0;
     return paged(lines, page ?? 1 + pagesOf(lines).findIndex((part) => (end += part.length) > start));
   }

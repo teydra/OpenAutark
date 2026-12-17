@@ -1,7 +1,7 @@
 // Electron window check of the agent's Activity page (#/team/<agentId>/activity) with the demo engine in an isolated profile:
 //   * the newest turn is the first thing on the page – a running turn (a native tool that never ends) above the finished one,
 //     with its Stop button; the Now line says it works;
-//   * the Context area shows the agent's context.md as the runtime appended it (it starts with "----- system prompt"), each part with its Copy, and Stop ends the turn;
+//   * the Context area shows the actual fake engine request with Copy, and Stop ends the turn;
 //   * the profile's Activity row opens the page and the header's back arrow returns to the profile.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -58,6 +58,7 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
 
   // The profile's Activity row opens the page.
   await page.evaluate((id) => { location.hash = `#/team/${id}`; }, manager.id);
+  await page.locator('.agent-view .profile').getByText(/Last used: .+/).waitFor({ timeout: 15_000 });
   await page.locator('.agent-view .profile').getByRole('button', { name: 'Activity' }).click();
   const view = page.locator('.agent-activity');
   await view.locator('.log-turn').first().waitFor({ timeout: 15_000 });
@@ -72,11 +73,15 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   assert.ok(await view.locator('.log-turn').first().getByRole('button', { name: 'Stop' }).isVisible(), 'a running turn has its Stop');
   await shot('activity-01-steps');
 
-  // The context the model is sent: context.md as it was appended, nothing around it.
+  // The dispatch to the engine: the latest turn, not the append log or a previous session.
   await view.getByRole('tab', { name: 'Context' }).click();
   await view.locator('.profile-raw').first().waitFor({ timeout: 15_000 });
-  const sent = await view.locator('.profile-raw').first().textContent();
-  assert.ok(sent.startsWith('----- system prompt · ') && sent.includes('\n----- input · ') && sent.length > 100, 'the context file is there, whole, with nothing before it');
+  // Read as sections (shared/text/context-text.ts): settings first, then each long field and each item under its own title.
+  const titles = await view.locator('.context-section summary').allTextContents();
+  assert.ok(titles.some((t) => t.startsWith('system.stable')) && titles.some((t) => t.startsWith('tools')), titles.join(' | '));
+  const context = await view.locator('.activity-context').textContent();
+  assert.match(context, /Ship it/);
+  assert.match(context, /about [\d,]+ tokens/);
   await view.locator('.profile-text').first().getByRole('button', { name: 'Copy' }).click();
   await shot('activity-02-context');
 
