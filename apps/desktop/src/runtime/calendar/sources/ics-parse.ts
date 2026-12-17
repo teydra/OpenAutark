@@ -136,17 +136,17 @@ function organizerOf(prop: IcsProp | undefined): { organizer?: string } {
   return who ? { organizer: who } : {};
 }
 
-function readEvent(component: IcsComponent, zone: string, index: number): IcsEvent | undefined {
+function readEvent(component: IcsComponent, zone: string, index: number, profile: string): IcsEvent | undefined {
   const { props } = component;
   const cancelled = first(props, 'STATUS')?.value.trim().toUpperCase() === 'CANCELLED';
   const recurrence = first(props, 'RECURRENCE-ID');
-  const recurrenceId = recurrence ? parseIcsTime(recurrence.value, recurrence.params, zone) : undefined;
+  const recurrenceId = recurrence ? parseIcsTime(recurrence.value, recurrence.params, zone, profile) : undefined;
   if (recurrence && !recurrenceId) return undefined; // an override of an unknown occurrence must not replace its series
   const dtstart = first(props, 'DTSTART');
-  const start = (dtstart && parseIcsTime(dtstart.value, dtstart.params, zone)) || (cancelled ? recurrenceId : undefined); // a cancellation needs no start of its own
+  const start = (dtstart && parseIcsTime(dtstart.value, dtstart.params, zone, profile)) || (cancelled ? recurrenceId : undefined); // a cancellation needs no start of its own
   if (!start) return undefined;
   const dtend = first(props, 'DTEND');
-  const end = dtend ? parseIcsTime(dtend.value, dtend.params, zone) : undefined;
+  const end = dtend ? parseIcsTime(dtend.value, dtend.params, zone, profile) : undefined;
   const durationProp = first(props, 'DURATION');
   const duration = !end && durationProp ? parseDuration(durationProp.value) : undefined;
   const summary = first(props, 'SUMMARY');
@@ -190,7 +190,7 @@ export function readCalendar(text: string, zone: string): IcsCalendar {
     calendarZone = zoneOf(first(calendar.props, 'X-WR-TIMEZONE')?.value, zone);
     calendar.children.forEach((child, index) => {
       if (child.name !== 'VEVENT') return;
-      const event = readEvent(child, calendarZone, index);
+      const event = readEvent(child, calendarZone, index, zone);
       if (event) events.push(event);
     });
   }

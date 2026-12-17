@@ -52,8 +52,11 @@ export function zoneOf(tzid: string | undefined, fallback: string): string {
   const raw = tzid?.trim().replace(/^"|"$/g, '');
   if (!raw) return fallback;
   if (isZone(raw)) return raw;
-  const tail = /([A-Z][A-Za-z]+(?:\/[A-Za-z_+-]+){1,2})$/.exec(raw)?.[1];
-  if (tail && isZone(tail)) return tail;
+  const parts = raw.split('/');
+  for (let n = Math.min(3, parts.length); n >= 2; n--) { // the longest valid tail: America/Argentina/Buenos_Aires, else Asia/Tokyo after a vendor prefix
+    const tail = parts.slice(-n).join('/');
+    if (isZone(tail)) return tail;
+  }
   const windows = WINDOWS_ZONES[raw.toLowerCase()];
   if (windows) return windows;
   return CITY_ZONES.find(([pattern]) => pattern.test(raw))?.[1] ?? fallback;
@@ -88,15 +91,16 @@ const instant = (date: string, seconds: number, tz: string): number => wallTime(
 
 /**
  * A DATE or DATE-TIME value with its TZID / VALUE parameters. `zone` is the calendar's zone (X-WR-TIMEZONE or the
- * profile zone) for dates, floating times and unknown TZIDs. Undefined when the value is not one.
+ * profile zone) for floating times and unknown TZIDs; a DATE is the reader's own day, so it uses `dateZone` (the profile
+ * zone; default `zone`). Undefined when the value is not one.
  */
-export function parseIcsTime(value: string, params: Readonly<Record<string, string>>, zone: string): IcsTime | undefined {
+export function parseIcsTime(value: string, params: Readonly<Record<string, string>>, zone: string, dateZone = zone): IcsTime | undefined {
   const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(value.trim());
   if (!match) return undefined;
   const [, ys, ms, ds, hh, mm, ss, z] = match;
   const date = dateOf(Number(ys), Number(ms), Number(ds));
   if (date !== `${ys}-${ms}-${ds}`) return undefined; // 2026-02-30 and the like
-  if (hh === undefined || params.VALUE === 'DATE') return { allDay: true, date, seconds: 0, tz: zone, at: wallTime(date, 0, zone) };
+  if (hh === undefined || params.VALUE === 'DATE') return { allDay: true, date, seconds: 0, tz: dateZone, at: wallTime(date, 0, dateZone) };
   const seconds = Number(hh) * 3600 + Number(mm) * 60 + Number(ss ?? 0);
   if (seconds >= 86_400) return undefined;
   const tz = z ? 'UTC' : zoneOf(params.TZID, zone);
