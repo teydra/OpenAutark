@@ -53,7 +53,7 @@ export class VoiceSessions {
   private queue: Reading[] = [];
   private reading: Reading | null = null;
   private transcribing = false;
-  private held: string[] = []; // utterances said while the one before is heard or a reply is read, in order
+  private held: { chat: Chat; fileId: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
 
   constructor(deps: VoiceSessionsDeps) {
@@ -138,19 +138,18 @@ export class VoiceSessions {
   /** One utterance the page cut and uploaded: transcribed, then sent in the listening chat; one said while the last is heard or a reply is read is the next line. */
   async utterance(micId: string, fileId: string): Promise<void> {
     if (micId !== this.micId || !this.chats[0]) return;
-    if (this.transcribing || this.reading) { this.held.push(fileId); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
-    await this.hear(micId, fileId);
+    if (this.transcribing || this.reading) { this.held.push({ chat: this.chats[0], fileId }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
+    await this.hear(micId, this.chats[0], fileId);
     await this.drainHeld(micId);
   }
 
   /** The takes that waited, in the order they were said, until a reply is read again (then the reading's end drains them). */
   private async drainHeld(micId: string): Promise<void> {
-    while (micId === this.micId && !this.reading && this.held.length) await this.hear(micId, this.held.shift()!); // looked at before a take leaves the list
+    while (micId === this.micId && !this.reading && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
   }
 
-  private async hear(micId: string, fileId: string): Promise<void> {
-    const chat = this.chats[0];
-    if (!chat) return;
+  /** A take belongs to the chat that listened when it was said: if that call ended meanwhile, its words go nowhere (never to another chat). */
+  private async hear(micId: string, chat: Chat, fileId: string): Promise<void> {
     this.transcribing = true;
     this.hint = undefined;
     this.publish();
@@ -160,15 +159,14 @@ export class VoiceSessions {
       if (micId !== this.micId) return;
       const text = typeof heard?.text === 'string' ? heard.text.trim() : '';
       this.transcribing = false;
-      const target = this.chats.includes(chat) ? chat : this.chats[0];
-      if (!text || !target) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
-      if ((otherReads(target) || this.deps.voicedElsewhere?.(target.conversationId)) && echoOf(text, target.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
-      this.submit(target, text);
+      if (!this.chats.includes(chat)) { this.publish(); return; }
+      if (!text) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
+      if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) && echoOf(text, chat.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
+      this.submit(chat, text);
     } catch {
       if (micId !== this.micId) return;
       this.transcribing = false;
-      const target = this.chats.includes(chat) ? chat : this.chats[0];
-      if (target) void this.sendAudio(target, fileId); // not heard here: the line goes as its recording, the call goes on
+      if (this.chats.includes(chat)) void this.sendAudio(chat, fileId); // not heard here: the line goes as its recording, the call goes on
     } finally {
       if (micId === this.micId && this.transcribing) { this.transcribing = false; this.publish(); }
     }
@@ -423,6 +421,7 @@ export class VoiceSessions {
   private end(chat: Chat, error?: string, publish = true): void {
     this.chats = this.chats.filter((other) => other !== chat);
     this.queue = this.queue.filter((reading) => reading.chat !== chat);
+    this.held = this.held.filter((take) => take.chat !== chat);
     this.clearTimer(chat);
     this.endCall(chat.callId);
     try { chat.release?.(); } catch { /* already released */ }
@@ -430,7 +429,6 @@ export class VoiceSessions {
     if (!this.chats.length) {
       this.micId = null;
       this.queue = [];
-      this.held = [];
       this.transcribing = false;
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
