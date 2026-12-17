@@ -32,7 +32,7 @@ export interface FloorState {
   aiChain: number;
   /** The speaking agent's last sign of life (its answer's start or a delta) – the dead-holder guard reads it. */
   aliveAt?: number;
-  /** The free voice holds the floor: it sends no deltas, so the holder keeps it until then at the latest. */
+  /** The holder keeps the floor until then at the latest (an answer without deltas). */
   until?: number;
   /** Its words are written and the device only still reads them aloud. */
   read?: true;

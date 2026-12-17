@@ -58,7 +58,7 @@ export function tokenKnown(s: RuntimeServices, handle: string): boolean {
   try { return s.secrets.list().some((secret) => secret.id === secretId(handle)); } catch { return false; }
 }
 
-/** The WebRTC voice that would open now (never a socket engine or the talker). */
+/** The WebRTC voice that would open now (never a socket engine). */
 function webrtcCandidate(s: RuntimeServices) {
   try { return voiceCallsOf(s)?.candidates().find((one) => one.offer.available && TRANSPORT[one.offer.id] === 'webrtc'); } catch { return undefined; }
 }

@@ -41,7 +41,7 @@ export const SECTIONS: readonly SectionInfo[] = [
     'add connection', 'decision models', 'decisions', 'work model', 'calling', 'capabilities', 'images', 'music', 'video', 'sound effects', 'voiceovers',
     'speech to text', 'text to speech', 'see images', 'use websites', 'details', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
     // B-078: the Voice page joined Models
-    'voice', 'call', 'calls', 'voice for calls', 'live voice', 'free voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
+    'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary', 'speech models', 'remove model',
   ] },
   { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [

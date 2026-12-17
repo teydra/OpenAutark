@@ -76,7 +76,7 @@ export function realtimeOf(services: object): RealtimeCalls {
   return realtime;
 }
 
-/** Shutdown: realtime sessions close, the talker's unanswered lines go to the agent, open calls end at the next start. */
+/** Shutdown: realtime sessions close, open calls end at the next start. */
 export function stopCalls(services: object): void {
   stopPhone(services);
   stopAudioPort(services);

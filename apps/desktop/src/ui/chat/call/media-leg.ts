@@ -5,7 +5,7 @@
 // or provider address ever reaches this page. The runtime holds the sideband (what is heard and said, hand-overs), so the
 // 'oai-events' data channel is opened only because Live expects it; events the runtime sends as calls.voiceControl are
 // written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and 'autark.voice_ended', which
-// ends the leg (the call goes on in the free voice), and 'autark.voice_renew' – a mute voice – which offers again on a fresh
+// ends the leg, and 'autark.voice_renew' – a mute voice – which offers again on a fresh
 // peer connection over the same microphone (renew); none of them reaches the provider.
 // F3 mouths: 'autark.mouth' opens or closes an agent's own voice beside this one (mouth-leg.ts); a stop never mutes a mouth,
 // the runtime closes it. This connection stays the call's one ear.

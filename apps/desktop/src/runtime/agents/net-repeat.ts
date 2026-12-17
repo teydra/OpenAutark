@@ -8,7 +8,7 @@
 // 09.12.2026 (task 3.4.46): one rule, read from the message store – the old overlap/work heuristic let a report written after
 // chat.send and 7 tool calls reach the owner twice; a quiet post, an undelivered send and a post into another chat are no answer,
 // and a person's line folded in later re-opens it. A block hold or refusal separately guards against a fallback (chat-out.ts).
-// A call turn's closing text (08.12.2026, free voice): the agent's work runs behind the voice, so once the voice has answered
+// A call turn's closing text (08.12.2026): the agent's work runs behind the voice, so once the voice has answered
 // the person's line, that line has its answer – the closing text is the agent's own note (it read one aloud to the caller,
 // about her, in the third person). Where no voice answered (it is off, failed or stayed silent) the closing text is the answer.
 // Owns: that judgement. Never: posts or decides whether the outbox allows a fallback.

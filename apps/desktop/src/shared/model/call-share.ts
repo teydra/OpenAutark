@@ -1,7 +1,7 @@
 // Calls v3 point 4 (08.12.2026): what a device shows in a call – its screen or its camera – and how an agent sees it.
 // The device tells the PC that holds the call (calls.share); nothing is sent until an agent asks (tool call.look): the PC
 // emits calls.look, only the named device's page grabs the pictures and answers (calls.lookFrame). No stream, no media
-// server, no picture kept. (The free voice's picture beside a spoken line is ui/chat/call/call-view.ts shownWith.)
+// server, no picture kept.
 // Owns: these shapes, limits, methods and the event. Never: a picture or a stream.
 
 export type CallShareKind = 'screen' | 'camera';

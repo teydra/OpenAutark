@@ -146,7 +146,7 @@ export async function firstThatOpens<T>(order: EngineCandidate[], open: (candida
 /**
  * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with Auto, Auto's pick when it
  * is live, else the first live voice they switched on (it cannot run now; its why says why). None when they picked another
- * voice or switched none on. A device that cannot run it says why (calls.voiceMiss) instead of a silent free voice.
+ * voice or switched none on. A device that cannot run it says why (calls.voiceMiss) instead of staying silent.
  */
 export function expectedLive(candidates: EngineCandidate[], pick?: 'auto' | VoiceEngineId): VoiceEngineId | undefined {
   const live = (id: VoiceEngineId) => TRANSPORT[id] === 'webrtc';

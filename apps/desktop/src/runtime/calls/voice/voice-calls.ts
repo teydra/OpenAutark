@@ -145,7 +145,7 @@ export class VoiceCalls {
    * hears the events first); a stop's interrupt reaches the provider and, through `onInterrupt`, the device's playback.
    * As in connect(), the call's voice is its holder's: only the holder, or a way in that takes the call (`takes`), gets one;
    * a joined device is refused and the running voice stays. Another device's session of a taken call is left to its owner
-   * to end (a take-over says TAKEN_OVER); a live voice or the talker that held the call gives way.
+   * to end (a take-over says TAKEN_OVER); a live voice that held the call gives way.
    */
   async openSocket(call: SocketCall, listener: Partial<LiveVoiceEvents>): Promise<OpenedSocket> {
     const { callId, conversationId } = call;
@@ -344,8 +344,8 @@ export class VoiceCalls {
 
   /**
    * The voice ends while nobody hung up: it closes. An agent's own mouth ends alone – the call and its other voices go on.
-   * The shared voice's end (a lost control line, its session's length, paid use off) hands a running call on: a device gets
-   * the free voice – the runtime starts it and a WebRTC device's media leg hands over to its voice conversation. A caller
+   * The shared voice's end (a lost control line, its session's length, paid use off) ends the live voice: the device's media leg closes
+   * with the line and the call goes on in the chat. A caller
    * that writes its own lines (`own`) tells its device itself, and its end without a reason is no failure. `act`: the person
    * can act on `reason`, so the line says it; any other reason stays in the log and the record. A replaced or closed session: nothing.
    */

@@ -101,9 +101,9 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     if (!there || !callId) return;
     await ring(async (here) => { if (here) await deps.call('calls.start', { conversationId, callId, there: true }); });
   };
-  // when the media leg cannot connect, the voice conversation takes the call it opened (the runtime started the free voice for it)
+  // when the media leg cannot connect, the voice conversation takes the call it opened 
   const live = await deps.engine(conversationId);
-  // 3.1.100: the free voice never takes over in silence – the live voice's miss is said in the call first
+  // 3.1.100: never in silence – the live voice's miss is said in the call first
   let miss = live && 'miss' in live ? live.miss : undefined;
   const free = (id?: string) => { if (miss) deps.miss(conversationId, miss, id); return deps.voice(conversationId, id); };
   if (live && 'engine' in live) {
@@ -141,8 +141,7 @@ export async function joinCall(conversationId: string, callId: string, deps: Tal
   let started: Awaited<ReturnType<TalkDeps['call']>>;
   try { started = await deps.call('calls.start', { conversationId, callId }); } catch (error) { deps.discard(output); throw error; }
   // It holds the call's audio and the runtime names a live or realtime voice: it talks like any start (talk() asks which
-  // voice this device can open now, and says a miss). Else – beside another person's device, or the free voice named (a
-  // free-voice call never gets a live leg) – the voice conversation.
+  // voice this device can open now, and says a miss). Else – beside another person's device, the voice conversation.
   if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output); return; }
   deps.discard(output);
   // a device that holds the call is not "joined": it never ends the call from here (that would end it for everyone)

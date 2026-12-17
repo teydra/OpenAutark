@@ -14,7 +14,7 @@
 // the person's plan, GPT-Live on an API key) the call opens (calls.start) and this device's media leg (media-leg.ts)
 // carries it: realtimeChat, realtimePhase, Mute and the meters work as above, the End button ends the call (calls.end).
 // When the leg cannot connect, LiveFailed carries the call it opened, so the caller's fallback (the voice conversation)
-// takes that call instead of opening a second one; the runtime has started the free voice for it already.
+// takes that call instead of opening a second one.
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 
@@ -249,7 +249,7 @@ export const liveMiss = signal<{ conversationId: string; line: string } | null>(
 
 /**
  * Whether a call in this chat runs on a WebRTC engine now and this page carries it ({engine}); or the live voice the
- * person expects cannot run here ({miss}: which and why – 3.1.100, never a silent free voice); null: none is expected.
+ * person expects cannot run here ({miss}: which and why – 3.1.100, never silence); null: none is expected.
  * Which one is expected the runtime says (calls.engines `expected`, engine-choice.ts expectedLive).
  */
 export async function liveEngine(conversationId: string, call: typeof rpc.call = rpc.call): Promise<{ engine: VoiceEngineId } | { miss: LiveMiss } | null> {

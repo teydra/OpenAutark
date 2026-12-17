@@ -53,14 +53,14 @@ export interface CallPersonState {
 // ------------------------------------------------------------------ the voice
 
 export type VoiceEngineId = 'codex-live' | 'gpt-live' | 'gpt-realtime' | 'gemini-live';
-/** webrtc: device ↔ provider direct (runtime creates the call) · socket: device ↔ runtime chunks ↔ provider · device-speech: the talker. */
+/** webrtc: device ↔ provider direct (runtime creates the call) · socket: device ↔ runtime chunks ↔ provider · device-speech: no live voice, the device reads the call's lines. */
 export type VoiceTransport = 'webrtc' | 'socket' | 'device-speech';
 
 /** How an engine is offered and shown (calls.engines, the engine line and badge). */
 export interface VoiceEngineOffer {
   id: VoiceEngineId;
   model: string;
-  /** "ChatGPT Live · your plan", "GPT-Live · API key", "Free voice". */
+  /** "ChatGPT Live · your plan", "GPT-Live · API key". */
   label: string;
   paid: 'plan' | 'api' | 'free';
   /** codex-live: not an official OpenAI way – every place that shows it says so. */

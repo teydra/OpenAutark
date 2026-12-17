@@ -19,7 +19,7 @@ const PORT_MAX = 65535;
 /** The key voice.engine of the voice section. */
 export const VOICE_ENGINE_KEY: KeyDef = {
   key: 'engine', type: 'string', options: VOICE_ENGINES, default: 'auto',
-  about: 'The voice of calls: auto = the first that can run (a ChatGPT plan you switched on for calls – unofficial –, then an API key engine when realtime is auto and paid use is allowed, then the free voice); or one engine',
+  about: 'The voice of calls: auto = the first that can run (a ChatGPT plan you switched on for calls – unofficial –, then an API key engine when realtime is auto and paid use is allowed); or one engine',
 };
 
 const words = (key: 'stopWords' | 'resumeWords', about: string): KeyDef => ({

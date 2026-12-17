@@ -5,7 +5,7 @@
 // Owns: these texts. Never: sends, wakes or steers anything.
 
 import type { Message } from '../../shared/model/chat.ts';
-import { flat } from './talker-prompt.ts';
+import { flat } from './call-prompt.ts';
 
 /** The note of the wake an agent gets when the ended call holds something it acts on (callWake adds what, when the voice named it). */
 export const CALL_WAKE = 'The call in this chat has ended, and it holds something I act on.';
