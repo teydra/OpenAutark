@@ -7,7 +7,7 @@
 // Owns: parsing and expanding that subset. Never: I/O, the clock, or EXDATE / RECURRENCE-ID (ics.ts applies those).
 
 import { dateOf, daysBetween, daysInMonth, parseIcsTime, splitDate, type IcsTime } from './ics-time.ts';
-import { addDays, weekdayOf } from '../../../shared/text/when.ts';
+import { addDays, wallOf, weekdayOf } from '../../../shared/text/when.ts';
 
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 export interface ByDay { n?: number; day: number } // day: 0 = Sunday
@@ -165,7 +165,7 @@ function periodDates(rule: RRule, start: string, k: number): string[] {
       break;
     }
   }
-  return dates.filter((date) => !rule.byMonth || rule.byMonth.includes(splitDate(date)[1])).sort();
+  return [...new Set(dates.filter((date) => !rule.byMonth || rule.byMonth.includes(splitDate(date)[1])))].sort(); // a date twice (28 and -1 in February) is one
 }
 
 /** The period index a date falls into (whole periods since DTSTART's period; used to start near the window). */
@@ -198,6 +198,7 @@ export function expandDates(rule: RRule, start: IcsTime, window: { firstDate: st
     for (const date of periodDates(rule, start.date, k)) {
       if (date <= start.date) continue; // DTSTART counted already; earlier candidates are none
       if (date > window.lastDate) return out;
+      if (!start.allDay && wallOf(toInstant(date), start.tz).minutes !== Math.floor(start.seconds / 60)) continue; // a clock the zone skips (DST gap): no occurrence, no slot (RFC 5545 §3.3.10)
       if (rule.until !== undefined && toInstant(date) > rule.until) return out;
       out.push(date);
       counted++;
