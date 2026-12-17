@@ -36,6 +36,7 @@ import { resolveDevice } from '../registry.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { ownHowIWork } from '../../org/system-parts.ts';
 import { placeRefusal } from '../../devices/comm-only.ts';
+import { knownMode } from '../../modes/strategy.ts';
 import { clip, defineTool } from './util.ts';
 
 export const MAX_HIRES = 6;
@@ -161,6 +162,8 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
   const managerId = args.managerId ?? (template && BESIDE.has(template.key) ? '' : ctx.agent.id); // '' = reports to the person
   const place = placement(args, ctx);
   if (place.error) return { ok: false, hire: label, error: place.error };
+  const mode = args.mode === undefined ? undefined : knownMode(ctx.services, args.mode);
+  if (mode && 'error' in mode) return { ok: false, hire: label, error: mode.error };
   const { device, model, effort, ...fields } = args;
   const pc = device === undefined ? undefined : resolveDevice(ctx.services, device);
   if (pc && 'error' in pc) return { ok: false, hire: label, error: pc.error };
@@ -169,7 +172,7 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
   const pin = model === undefined ? undefined : await pinFor(ctx, model);
   if (pin && 'error' in pin) return { ok: false, hire: label, error: pin.error };
   try {
-    let agent = org.create({ ...fields, managerId, spaceId: place.spaceId, createdBy: ctx.agent.id });
+    let agent = org.create({ ...fields, ...(mode ? { mode: mode.mode.key } : {}), managerId, spaceId: place.spaceId, createdBy: ctx.agent.id });
     if (pc && !pc.self) agent = org.update(agent.id, { deviceId: pc.id }, { by: ctx.agent.id, runId: ctx.runId, reason: 'home device' }); // this PC is the default (no deviceId)
     if (pin?.pin || effort) {
       // the model is its start model with my name on it, the effort its fixed one – what agents.update sets for a colleague

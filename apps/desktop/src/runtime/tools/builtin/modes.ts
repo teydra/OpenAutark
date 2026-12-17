@@ -14,7 +14,7 @@ import { LIMITS, MODE_CATEGORIES, MODE_WORKSPACES } from '../../modes/service.ts
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { defineTool, internal } from './util.ts';
-import { specialistsFor } from '../../modes/strategy.ts';
+import { knownMode, specialistsFor } from '../../modes/strategy.ts';
 
 const KEY = { type: 'string', minLength: 1, maxLength: 64 } as const;
 const NAMES = { type: 'array', items: KEY, maxItems: LIMITS.items } as const;
@@ -27,9 +27,8 @@ const listModes = defineTool<{ key?: string }>({
   needs: {},
   describe: (args) => internal(args.key ? `Read mode ${args.key}` : 'List modes'),
   async run(args, ctx) {
-    const modes = ctx.services.modes.list();
     if (!args.key) {
-      return json(modes.map((mode) => {
+      return json(ctx.services.modes.list().map((mode) => {
         const specialists = specialistsFor(ctx.services, mode.key, ctx.agent.id);
         return {
           key: mode.key, name: mode.name, description: mode.description, source: mode.source ?? 'builtin', replacesBuiltin: mode.overrides || undefined,
@@ -37,8 +36,8 @@ const listModes = defineTool<{ key?: string }>({
         };
       }));
     }
-    const mode = modes.find((entry) => entry.key === args.key);
-    return mode ? json(mode) : failure(`Mode "${args.key}" not found. Modes: ${modes.map((entry) => entry.key).join(', ')}.`);
+    const found = knownMode(ctx.services, args.key);
+    return 'mode' in found ? json(found.mode) : failure(found.error);
   },
 });
 
