@@ -19,7 +19,9 @@ export function parseFrontMatter(text: string): FrontMatter {
 }
 
 function scalar(raw: string): unknown {
-  const value = raw.trim();
+  let value = raw.trim();
+  // A comment after a closing quote is read apart from the quoted text (hashes inside it stay).
+  value = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*$/.exec(value)?.[1] ?? value;
   if (value === '') return '';
   if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
     const inner = value.slice(1, -1);
@@ -76,8 +78,8 @@ export function parseYamlSubset(text: string): Record<string, unknown> {
       const indent = Math.min(...block.filter(row => row.trim()).map(row => row.length - row.trimStart().length));
       const rows = block.map(row => row.slice(Number.isFinite(indent) ? indent : 0));
       data[key] = head.startsWith('|') ? rows.join('\n').trim() : rows.join(' ').replace(/\s+/g, ' ').trim();
-    } else if (head === '' && block.length && block.every(row => !row.trim() || row.trim().startsWith('- '))) {
-      data[key] = block.filter(row => row.trim()).map(row => scalar(row.trim().slice(2)));
+    } else if (head === '' && block.some(row => row.trim().startsWith('- ')) && block.every(row => !row.trim() || row.trim().startsWith('- ') || row.trim().startsWith('#'))) {
+      data[key] = block.filter(row => row.trim().startsWith('- ')).map(row => scalar(row.trim().slice(2)));
     } else if (head === '' && block.length) {
       // Nested map (e.g. `metadata:\n  modes: [video]`): dedent and parse recursively.
       const indent = Math.min(...block.filter(row => row.trim()).map(row => row.length - row.trimStart().length));
