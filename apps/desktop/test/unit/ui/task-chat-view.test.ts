@@ -90,6 +90,7 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, view\)\} target=\{target\} authorId=\{view\.fromId\}/);
   assert.match(card, /\{view\.from\} asks/);
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
+  assert.match(card, /<button type="button" class="ask-card-q"[^>]*onClick=\{props\.onOpen\}>\{view\.question\}<Icon name="caret-right"/, 'the question is the one visible way into the task\'s chat (a chevron says so)');
   const code = (file: string) => read(file).split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n');
   for (const file of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoWidget.tsx']) assert.doesNotMatch(code(file), /\bbare\b/, `${file}: no bare variant`);
 });

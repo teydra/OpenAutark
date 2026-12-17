@@ -91,18 +91,13 @@ test('openTask: an ask in the Inbox opens as the task, not the hidden chat; clos
   dropTask(A);
 });
 
-test('an open ask asked in a chat opens that chat at its line; "Can\'t do…" opens the task\'s own chat for the reason', () => {
+test('an open ask asked in a chat opens the task\'s own chat – never the chat it was asked in (its whole history)', () => {
   conversations.value = [chat('ch_lea')];
   putTask(ask(A, 'ch_lea', 'msg_7'));
   startAt('#/tasks');
   openTask(A);
-  assert.equal(location.hash, '#/chat/ch_lea');
-  assert.deepEqual(focusMessage.value, { conversationId: 'ch_lea', messageId: 'msg_7' }, 'its line, flashed (MessageList pages to it)');
-  startAt('#/tasks');
-  declining.value = A;
-  openTask(A);
-  assert.equal(location.hash, `#/tasks/${A}`, 'the reason is written in the task\'s chat');
-  declining.value = null;
+  assert.equal(location.hash, `#/tasks/${A}`);
+  assert.equal(focusMessage.value, null, 'no line of the other chat is named');
   dropTask(A);
 });
 
