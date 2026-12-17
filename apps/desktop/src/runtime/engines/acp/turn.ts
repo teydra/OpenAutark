@@ -1,7 +1,7 @@
 // One ACP prompt turn in a live session: the turn's model and effort (best effort), the prompt
 // blocks (instructions or context, text, images, files; B-058 G7: recordings as audio blocks for an agent
 // that declares audio), session/update → EngineEvents,
-// permission requests answered allow (reject literal phone commands and read-only turns; otherwise Secure mode uses permissions.ts), session/cancel on abort and the
+// permission requests answered allow (reject literal phone commands and read-only turns; otherwise Secure mode asks the security gate), session/cancel on abort and the
 // prompt answer → EngineTurnResult; plus the error mapping engine.ts shares (sign-in, limit, gone).
 // Owns: the per-turn wiring and its end (interrupted after a 10 s grace when the agent does not
 // confirm a cancel).
@@ -124,7 +124,7 @@ export async function runAcpTurn(args: {
       // Native ACP tools may ask before executing. A rejection option has no field for a reason.
       const command = (call.kind === 'execute' || call.kind === undefined) && isRecord(call.rawInput) ? str(call.rawInput.command) : undefined;
       if (input.readOnly || (command && shellPhoneRefusal(command))) return permissionOutcome(options, 'deny');
-      // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate (permissions.ts).
+      // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate.
       if (args.security) return permissionOutcome(options, (await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal, waited)) ? 'allow' : 'deny');
       return permissionOutcome(options, 'allow');
     },

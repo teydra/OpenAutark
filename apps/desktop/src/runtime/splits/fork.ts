@@ -168,7 +168,7 @@ export function checkpointText(handoff: Handoff): string {
     handoff.goal && `Goal: ${handoff.goal}`,
     handoff.verified.length && `Done so far:\n${list(handoff.verified)}`,
     handoff.open.length && `Open:\n${list(handoff.open)}`,
-    handoff.constraints?.length && `Known so far:\n${list(handoff.constraints)}`, // B-080: what checkpoint.ts puts there – tried ways, facts found
+    handoff.constraints?.length && `Known so far:\n${list(handoff.constraints)}`, // B-080: what the checkpoint (context/service.ts) puts there – tried ways, facts found
     handoff.artifacts.length && `Artifacts:\n${list(handoff.artifacts.map((item) => `${item.label}: ${item.ref}`))}`,
   ].filter((part): part is string => typeof part === 'string' && part.length > 0).join('\n');
 }

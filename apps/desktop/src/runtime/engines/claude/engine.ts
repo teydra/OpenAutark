@@ -35,7 +35,7 @@
 // no hooks, no CLAUDE.md/auto memory/git workflow text; an agent turn keeps the built-in execution core and the hub's tools
 // upfront, a helper turn no built-in tool (`--json-schema` keeps its answer tool). The live context is the first block of
 // every turn's user message (shared.ts contextText), on a new session as on a resumed one.
-// B-057 (fork.ts): fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session
+// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session
 // --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
 // KI-Runde 17.11.2026 (kept.ts): a helper turn with `keep` – a call's voice – runs in one process kept for the call: the
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
@@ -306,7 +306,7 @@ export class ClaudeEngine implements Engine {
   /** 08.12.2026 memory relief: kept processes that run nothing end (kept.ts closeIdle); a running turn is never touched. */
   async releaseIdle(): Promise<number> { return this.kept.closeIdle(); }
 
-  /** B-057 (fork.ts): reserves a forked session of the parent; its first turn resumes the parent with --fork-session. */
+  /** B-057: reserves a forked session of the parent; its first turn resumes the parent with --fork-session. */
   async fork(input: EngineForkInput): Promise<EngineForkResult> {
     if (!(await this.trust.trusted(input.account, input.parentRef))) throw new Error(LEGACY_SESSION);
     const result = await this.forks.fork(input, this.folders.get(input.parentRef));

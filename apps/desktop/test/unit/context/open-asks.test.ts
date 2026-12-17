@@ -1,4 +1,4 @@
-// 16.12.2026 (research round 14 finding 2; context/open-asks.ts + delta.ts): a plain typed line – not a reply to the ask –
+// 16.12.2026 (research round 14 finding 2; context/delta.ts): a plain typed line – not a reply to the ask –
 // reaches the asking agent with its open question in this chat named, so the agent can close it; the code itself
 // answers nothing. Owns: these assertions only.
 

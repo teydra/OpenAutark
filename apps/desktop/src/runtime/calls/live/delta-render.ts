@@ -1,5 +1,5 @@
 // The one renderer of a call delta: the same text for the "## Live call" section at a turn's
-// start (context/call-section.ts), a steer into a running turn and the note of an idle agent's wake. It speaks as the
+// start (context/prompt-volatile.ts), a steer into a running turn and the note of an idle agent's wake. It speaks as the
 // agent ("my voice", "I am in the call"), keeps the delta within CALL_DELTA_TOKENS (older lines collapse to "…N earlier
 // lines – in the chat") and never adds what the call did not hold.
 // Owns: these texts and the token budget. Never: which lines are new (bridge.ts), times' zone (the caller's `time`).

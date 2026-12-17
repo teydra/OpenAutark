@@ -43,7 +43,7 @@ test('chatTitle: the default 1:1 by its partner, a topic chat as "Name · Topic"
 });
 
 test('chatTitle: a chat nobody can name – a default 1:1 whose partner was removed – gets a label, never a blank', () => {
-  // A summary lists its active members only (runtime chat/summary.ts): the removed partner is gone from it.
+  // A summary lists its active members only (runtime chat/service.ts): the removed partner is gone from it.
   const left = chat([member('human')]);
   assert.equal(chatTitle(left), UNTITLED_CHAT, 'no blank row, header or "Message " placeholder');
   assert.equal(chatPartner(left), undefined, 'no partner to open');

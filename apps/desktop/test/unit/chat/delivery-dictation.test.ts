@@ -1,4 +1,4 @@
-// Tests for B-078 T7.1 (src/runtime/chat/delivery-dictation.ts through chat/delivery.ts): a person's line that is
+// Tests for B-078 T7.1 (src/runtime/chat/delivery.ts): a person's line that is
 // only a recording, while speech to text is ready and its bytes are here, wakes nobody until its transcript arrives
 // ('message.updated' with a body / meta.dictation) – then once; without a transcript it is delivered after the wait;
 // without speech to text, with text, or for an agent's line nothing waits. B-080 F6: a bare recording whose files row

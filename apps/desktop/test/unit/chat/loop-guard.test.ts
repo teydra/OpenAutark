@@ -1,7 +1,7 @@
 // Tests for the agent-to-agent loop and cost guard (src/runtime/chat/loop-guard.ts) and how
 // delivery applies it in group chats: rate limit per chat and minute, ping-pong and (B-050 round 4) discussion detection,
 // reset rules (human message, task progress), isolation per chat, and the hand-over to the
-// lead. B-080: an @mention always wakes and ends a back-and-forth pause, a line from a turn that did work (chat/worked.ts)
+// lead. B-080: an @mention always wakes and ends a back-and-forth pause, a line from a turn that did work (chat/delivery-route.ts)
 // counts as progress, the rate pause lifts itself once the minute has room, and the lead's wake note is first person.
 // Owns: these assertions only. Never: real timers or sleeps.
 
@@ -147,7 +147,7 @@ test('round 4, discussion: twelve changes of speaker among agents pause the chat
   for (let i = 0; i < 40; i++) assert.equal(off.agentMessage('conv_1', ['ag_a', 'ag_b', 'ag_c'][i % 3], T0 + i * S), 'ok', 'Infinity: off (bridged people)');
 });
 
-// ----------------------------------------------------------------- what counts as work (chat/worked.ts)
+// ----------------------------------------------------------------- what counts as work (chat/delivery-route.ts)
 
 const items = (calls: Array<FakeCall & { result?: boolean }>): RunItem[] => {
   const journal = fakeJournal();

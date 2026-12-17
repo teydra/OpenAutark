@@ -90,4 +90,3 @@
 - `main/box-window.ts` - the plain Electron window a message box page shows in | worth a look: tiny file; fold into box-in-window.ts
 - `main/timers.ts` - main's one real timer pair (one-shot, unref'd) with injectable hooks | worth a look: updates/timers.ts adds a second timer wrapper
 - `main/quiet-shell.ts` - test-only: opening files/links logs instead of opening windows
-- `main/media-preview-page.ts` - HTML and CSP of the video preview page | worth a look: tiny; could live in media-preview-routes.ts

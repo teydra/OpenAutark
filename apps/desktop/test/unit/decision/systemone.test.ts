@@ -1,4 +1,4 @@
-// The decision protocol as a connection (runtime/decision/systemone.ts, wire.ts): what goes over the wire for each question
+// The decision protocol as a connection (runtime/decision/systemone.ts): what goes over the wire for each question
 // type, how an answer reads, the key and address rules, which connection answers, and a failing connection resting while the next
 // backend answers.
 // Owns: nothing in production.

@@ -1,4 +1,4 @@
-// "## Told the person lately" (context/told-lately.ts, 06.12.2026, owner: "dass praktisch mir zwei Leute selber in
+// "## Told the person lately" (context/prompt-volatile.ts, 06.12.2026, owner: "dass praktisch mir zwei Leute selber in
 // verschiedenen Chats schreiben"): what colleagues told a person in the last 30 minutes, across chats – also the ones I am
 // not in – one line each, newest last; never a person's words, a quiet line or one of mine.
 // Owns: these assertions only. Never: real engines or timers.

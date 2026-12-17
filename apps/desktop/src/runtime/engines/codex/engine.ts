@@ -6,7 +6,7 @@
 // now runs in another folder, is reported as ended (details.rebase / details.folder) so the executor renews the session.
 // fork() copies a parent thread into a split's new thread (fork.ts). An agent turn's open
 // has no timer – it waits until the turn's signal; a connection that closes meanwhile is our own process (details.local).
-// The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (terminals.ts).
+// The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (dropThread).
 // warm()/prewarm() keep a helper call from paying the server start; realtime() lends the server to a dictation.
 // Owns: the server pool per account (one setup at a time), thread open/resume/fork, steer and model change, model list, account
 // check and limits (reads.ts), the reset redemption, which threads resume natively (0.3.19 ManagedSessions: an own
@@ -121,7 +121,7 @@ export class CodexEngine implements Engine {
     }
   }
 
-  /** B-044: redeems one banked reset (reset-credit.ts – key per attempt, outcome as sent); a Codex that cannot start refuses with 'unavailable'. */
+  /** B-044: redeems one banked reset (key per attempt, outcome as sent); a Codex that cannot start refuses with 'unavailable'. */
   async consumeReset(account: Account, idempotencyKey: string, creditId?: string): Promise<unknown> {
     let rpc;
     try { rpc = await (await this.server(account)).rpc(); }
@@ -307,7 +307,7 @@ export class CodexEngine implements Engine {
     const rpc = this.servers.get(account.id)?.current; // C4: the open connection only – never a (re)start for this
     if (!rpc) return;
     // Live test L3: its background terminals (code mode's exec_command with a yield) outlive a stopped turn and the
-    // unsubscribe – nobody resumes a released split, so what it started ends with it (terminals.ts dropThread).
+    // unsubscribe – nobody resumes a released split, so what it started ends with it (dropThread).
     await dropThread(rpc, ref);
   }
 

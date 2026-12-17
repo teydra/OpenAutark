@@ -47,7 +47,7 @@ export interface AcpEngineDeps {
   readFile?: ReadFile;
   fetch?: FetchFn; // the MCP proxy's forwarder (tests)
   cancelGraceMs?: number; // how long a cancel may stay unconfirmed (default 10 s)
-  /** Sicher-Runde 19.11.2026: services.security – in Secure mode the agents' own permission requests go through its gate (permissions.ts). */
+  /** Sicher-Runde 19.11.2026: services.security – in Secure mode the agents' own permission requests go through its gate (acp/turn.ts). */
   security?: SecurityLookup;
 }
 

@@ -119,7 +119,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const unseen = conversationId ? services.chats.messages(conversationId, { limit: DELTA_LIMIT }).filter((message) => message.seq > memberCursor) : []; // delta()'s window: the newest lines
   const lastInput = unseen.filter(message => message.authorKind === 'human' && message.kind !== 'status').at(-1);
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
-  // read as said in a call that has ended (context/speech-notes.ts) and the turn posts only what it addresses.
+  // read as said in a call that has ended (context/render.ts) and the turn posts only what it addresses.
   // FIXES-3 D2 (review R2): a call turn also when it resumes my task (onCall); its answer is spoken only from a turn without a task (callId).
   const lineCall = request.reason === 'message' ? lastInput?.meta.call?.id : undefined;
   const callStarted = lineCall && conversationId ? callStartedAt(services, conversationId, lineCall) : undefined;

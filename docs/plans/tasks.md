@@ -201,7 +201,7 @@ most one level of parts, one log (the lines of the person and the agents, quiet 
 (`runtime/chat/children.ts` `threadOf` 27, `keepThreadOf` 79, `openThread` 90-112). It starts from "Start thread" /
 "Open thread" in a message's menu (`ui/chat/MessageActions.tsx:70-74`; on the phone behind the message's ⋯ button),
 opens in the chat's side panel (`ui/chat/ChatSidePanel.tsx`, the `'thread'` panel in `ui/lib/shell-state.ts:11-57`; a
-bottom sheet on the phone), shows "n replies" under the message (`MessageItem.tsx ThreadLink`, `chat/summary.ts:42`,
+bottom sheet on the phone), shows "n replies" under the message (`MessageItem.tsx ThreadLink`, `chat/service.ts`,
 `message-repo.ts:183-191`), and has an agent tool `chat.thread` (`tools/builtin/chat-tree.ts`) plus two rules in
 `resources/skills/team-coordination/SKILL.md`. About 220 production lines and 80 test lines exist only for it.
 

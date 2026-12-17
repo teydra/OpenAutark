@@ -275,7 +275,7 @@ watcher's ring and morning-pass timers §4.3).
   and the runtime's start arms one 30 minutes on for every agent with open loops and no queued wake (`armIfOpen`; it
   covers an app closed mid-turn). Presence – working, open, idle, paused – is derived each time, never stored
   (`idle/presence.ts`): `agents.list`, the team view, a lead's "## My team now" and STATUS.md read it. Its live block
-  shows the check-in in **"## My calendar"** (`context/calendar.ts`: the check-in and its schedules ahead – time and
+  shows the check-in in **"## My calendar"** (`context/prompt-volatile.ts`: the check-in and its schedules ahead – time and
   what, a repeating one with its rule – at most 6 lines, '' when none).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
@@ -484,7 +484,7 @@ watcher's ring and morning-pass timers §4.3).
   formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
   the Work page and a task bubble alike. `runs`/`run_items` stay this PC's journal (Team › Runs). A running split group
   shows as its parts' runs (`AgentActivity.split`); the header line folds a group into one entry ("2 of 5 parts working").
-* **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/worked.ts`): agent-to-agent rate, ping-pong and circular discussions without a
+* **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/delivery-route.ts`): agent-to-agent rate, ping-pong and circular discussions without a
   person's line, task progress or work between the lines pause agent-triggered wakes until a person's line, a task change or a line
   from a turn that did work (a task, schedule, hand-over or result run counts as work); an @mention always wakes and ends a
   back-and-forth pause, and the rate pause ends by itself once the minute has room; more than five important messages of one
@@ -579,7 +579,7 @@ watcher's ring and morning-pass timers §4.3).
 * **Per turn** (`context/quest-text.ts`, `context/prompt-volatile.ts`): `## My quests` – one line per open quest I own,
   hold an open to-do in or gave, no cap (`title · task_… · person: n open (next: …) · me: n · <colleague> n · next note
   <when>`), then `Other:` my lone to-dos; `## My calendar` – my check-in and my notes and posts ahead (§4.1,
-  `context/calendar.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
+  `context/prompt-volatile.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
   hand-over of a `context.fold` is written by the agent itself (§5.1).
@@ -1981,7 +1981,7 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   * a browser move the gate never sees (a click, a form, a redirect): one rule `shared/model/nav-rule.ts` for the agents'
     own browsers (`browser/nav-guard.ts`) and a side tab an agent drives (`main/side-driver/guard.ts`).
 * **Secrets never reach a model** (every mode): besides the leak guard on tool arguments and the redaction of tool
-  outputs, every engine the registry hands out (`engines/registry.ts`, `engines/redacted.ts`) passes the whole input of
+  outputs, every engine the registry hands out (`engines/registry.ts`) passes the whole input of
   each model call – system prompt and live context, the turn's input and history, the trace, each tool output that goes
   back, a steer, a rebuilt session – through the vault's redactor once (`SecurityService.redact`; known values only, a
   value under 8 characters only right after a secret label). An engine's own tools' outputs never pass Autark.

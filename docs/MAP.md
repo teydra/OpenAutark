@@ -146,10 +146,10 @@ Areas still without a one-line purpose: 0.
 | `main/launcher-tasks.ts` | 207 | 1 | main/launcher-tasks.ts (207) | OS-side "Keep agents running": registers Windows task/Linux/Mac autostart, due-time starts | worth a look: starts app again after quits; overlaps launcher-windows.ts and launcher-companies.ts |
 | `main/launcher.ts` | 202 | 1 | main/launcher.ts (202) | run-state.json (running/quit marks, crash cap) deciding whether a launcher start launches the app | worth a look: launcher.ts:98 crash-loop cap stops restarts; :195 RunStateMarks.quit writes quit mark; first mark wins |
 | `main/screen-cursor.ts` | 199 | 1 | main/screen-cursor.ts (199) | transparent click-through overlay windows drawing the AI cursor over each display | worth a look: screen-cursor.ts:136,143,195 overlay close/destroy; cursor drawer duplicated with side-driver/cursor-script.ts |
-| `main/ipc.ts` | 197 | 1 | main/ipc.ts (197) | registers every desktop IPC channel behind the sender trust check | worth a look: desktop-ipc.ts maps same channels again, two tables |
+| `main/ipc.ts` | 197 | 1 | main/ipc.ts (197) | registers every desktop IPC channel behind the sender trust check | desktop.ts holds the one IPC action table |
 | `main/float-bar-window.ts` | 191 | 1 | main/float-bar-window.ts (191) | frameless always-on-top Electron window and private session for the bubble | worth a look: float-bar-window.ts:98 hide, :139 destroy; closes on quit |
 | `main/company-remove.ts` | 183 | 1 | main/company-remove.ts (183) | removes a company from this PC: removal mark, folder move, quits itself if it is that company; CAN QUIT | worth a look: company-remove.ts:64 deps.quit() on next tick after removal (desktop.ts:233 app.quit) |
-| `main/hidden-jobs.ts` | 182 | 1 | main/hidden-jobs.ts (182) | one-at-a-time job queue running in a reusable hidden window (analyzer, preview, pdf) | worth a look: hidden-jobs.ts:85,94,113 window destroy/close; hidden-windows.ts wraps it again |
+| `main/hidden-jobs.ts` | 182 | 1 | main/hidden-jobs.ts (182) | one-at-a-time job queue running in a reusable hidden window (analyzer, preview, pdf) | worth a look: hidden-jobs.ts:85,94,113 window destroy/close |
 | `main/workspace-chrome.ts` | 180 | 1 | main/workspace-chrome.ts (180) | Chrome-like tab features: mute, zoom, find, devtools, keyboard shortcuts | worth a look: workspace-chrome.ts:155 preventDefault on key events |
 | `main/shutdown.ts` | 178 | 1 | main/shutdown.ts (178) | ordered graceful quit steps with timeouts and before-quit handler; CAN BLOCK AND FORCE QUIT | worth a look: shutdown.ts:143 preventDefault on first before-quit then async drain then app.quit (:174); :139 vetoes quit when update installer failed; :21-24 watchdog forces exit after 10 s |
 | `main/launcher-windows.ts` | 173 | 1 | main/launcher-windows.ts (173) | writes the Windows Task Scheduler XML task that starts the app at sign-in/crash/due time | worth a look: launcher-windows.ts:152 task registration; relaunch trigger source |
@@ -186,23 +186,20 @@ Areas still without a one-line purpose: 0.
 | `main/workspace-tab-memory.ts` | 84 | 1 | main/workspace-tab-memory.ts (84) | recently closed tabs and per-site zoom memory | worth a look: workspace-zoom.json persistence beside workspace-tabs.json |
 | `main/workspace-shown.ts` | 83 | 1 | main/workspace-shown.ts (83) | which tab each space shows and its pixel box in the window | worth a look: overlaps workspace-tabs.ts and workspace-marks.ts |
 | `main/main-log.ts` | 74 | 1 | main/main-log.ts (74) | main.log writer with one rotation, also captures runtime stdout/stderr |  |
-| `main/desktop-ipc.ts` | 73 | 1 | main/desktop-ipc.ts (73) | maps main modules onto the IPC action table of ipc.ts | worth a look: second table beside ipc.ts channels |
 | `main/media-analyzer-window.ts` | 73 | 1 | main/media-analyzer-window.ts (73) | hidden offscreen analyzer window with private session and refused permissions | worth a look: media-analyzer-window.ts:68 window.destroy; near-identical to hidden-jobs window setup |
-| `main/workspace-discard.ts` | 73 | 1 | main/workspace-discard.ts (73) | memory saver: a tab hidden 20 min gives up its renderer, keeps address | worth a look: overlaps workspace-saver.ts (two memory-saver rules in two files) |
+| `main/workspace-discard.ts` | 73 | 1 | main/workspace-discard.ts (73) | memory saver: a tab hidden 20 min gives up its renderer, keeps address | also the max-live-pages rule and memory.relieve |
 | `main/ipc-args.ts` | 71 | 1 | main/ipc-args.ts (71) | argument parsers for IPC channels, throws IpcArgError |  |
 | `main/print-pdf.ts` | 68 | 1 | main/print-pdf.ts (68) | host op pdf.print: HTML to PDF in a script-less hidden window | worth a look: print-pdf.ts:64 jobs.close |
 | `main/session-guards.ts` | 68 | 1 | main/session-guards.ts (68) | session-wide permission handlers applying security.ts rules | worth a look: session-guards.ts:65 blocks webview attach; overlaps workspace-session.ts rules |
 | `main/workspace-favicon.ts` | 67 | 1 | main/workspace-favicon.ts (67) | reads a tab's favicon as a small data: image for the tab strip |  |
 | `main/keyring-name.ts` | 61 | 1 | main/keyring-name.ts (61) | keeps the original keyring storage name for renamed profiles on Mac | worth a look: self-declared compat path to remove when profiles migrate |
 | `main/crash-guard.ts` | 60 | 1 | main/crash-guard.ts (60) | routes uncaught main-process errors to main.log instead of Electron's error dialog | worth a look: swallows exceptions, process keeps running in unknown state |
-| `main/waker.ts` | 58 | 1 | main/waker.ts (58) | Windows wake-while-closed helper: installed app keeps a background waker running | worth a look: overlaps sleeper.ts (two wake helpers) |
 | `main/float-bar-place.ts` | 57 | 1 | main/float-bar-place.ts (57) | pure placement and size rules for the bubble's dot, panel, pill, edge tab |  |
 | `main/repair-wiring.ts` | 56 | 1 | main/repair-wiring.ts (56) | repair actions: start fresh, bring back old data, relaunch same company; CAN QUIT AND RELAUNCH | worth a look: repair-wiring.ts:26 app.relaunch via startAfterQuit, :29 setTimeout app.quit after 150 ms, :52 plain repairRelaunch callable from the runtime |
 | `main/workspace-guard.ts` | 56 | 1 | main/workspace-guard.ts (56) | secure-mode hooks so a tab an agent drives gets its guard before the page loads | worth a look: overlaps side-driver/guard.ts |
 | `main/session-end.ts` | 55 | 1 | main/session-end.ts (55) | on system shutdown/logoff writes quit mark {by:'system'} and says goodbye to linked PCs | worth a look: session-end.ts:37 marks quit before the process dies; a false 'shutdown' event would mark a real quit |
 | `main/launcher-companies.ts` | 53 | 1 | main/launcher-companies.ts (53) | lets one company's launcher recover other companies' Windows tasks at sign-in | worth a look: fan-out of starts across companies; overlaps launcher-tasks.ts |
 | `main/broker-elevated.ts` | 51 | 1 | main/broker-elevated.ts (51) | elevated Autark.exe start that runs install.ps1 once and ends with its exit code | worth a look: process ends via app.exit at index.ts:42; never opens a window |
-| `main/workspace-saver.ts` | 51 | 1 | main/workspace-saver.ts (51) | memory saver rules: max live pages across spaces, relief on host op memory.relieve | worth a look: duplicates workspace-discard.ts purpose |
 | `main/app-relaunch.ts` | 48 | 1 | main/app-relaunch.ts (48) | starts Autark again after quit via a /bin/sh script on Linux; app.relaunch elsewhere; RELAUNCHES APP | worth a look: app-relaunch.ts RELAUNCH_SCRIPT also reused by updates/deb-self-update.ts:163; two relaunch mechanisms |
 | `main/window-recovery.ts` | 48 | 1 | main/window-recovery.ts (48) | decides reload or stop after the renderer crashes (MAX_RELOADS in a window) | worth a look: window-recovery.ts:33 clean-exit/killed ignored (window stays gone until Open); stuck state shows box with 'Close window' (window.ts:272) |
 | `main/workspace-commands.ts` | 47 | 1 | main/workspace-commands.ts (47) | validates every IPC command the app window sends to the person's browser |  |
@@ -211,7 +208,6 @@ Areas still without a one-line purpose: 0.
 | `main/window-voice.ts` | 42 | 1 | main/window-voice.ts (42) | hold: closing the window while voice is live only hides it; letGo on quit; BLOCKS A CLOSE | worth a look: window-voice.ts:20 close() returns 'hide' while live and not released; :40 letGo only called on quit/session-end paths, so a stuck live flag keeps the window hidden |
 | `main/linux-keyring.ts` | 41 | 1 | main/linux-keyring.ts (41) | on Linux adds the right --password-store switch before ready so the keyring page doesn't show |  |
 | `main/workspace-downloads.ts` | 41 | 1 | main/workspace-downloads.ts (41) | safe download file names and target folder for personal tabs |  |
-| `main/hidden-windows.ts` | 39 | 1 | main/hidden-windows.ts (39) | builds the hidden analyzer/preview/pdf windows with Electron seams | worth a look: thin wrapper on hidden-jobs.ts and *-window.ts |
 | `main/power-source.ts` | 37 | 1 | main/power-source.ts (37) | reports mains/battery to the runtime's one keep-awake rule |  |
 | `main/window-reveal.ts` | 37 | 1 | main/window-reveal.ts (37) | first show of a hidden window; fallback when ready-to-show never fires on Wayland |  |
 | `main/workspace-live.ts` | 36 | 1 | main/workspace-live.ts (36) | safe accessor for a tab's webContents that may be destroyed after window.close() |  |
@@ -219,7 +215,6 @@ Areas still without a one-line purpose: 0.
 | `main/box-window.ts` | 21 | 1 | main/box-window.ts (21) | the plain Electron window a message box page shows in | worth a look: tiny file; fold into box-in-window.ts |
 | `main/timers.ts` | 21 | 1 | main/timers.ts (21) | main's one real timer pair (one-shot, unref'd) with injectable hooks | worth a look: updates/timers.ts adds a second timer wrapper |
 | `main/quiet-shell.ts` | 12 | 1 | main/quiet-shell.ts (12) | test-only: opening files/links logs instead of opening windows |  |
-| `main/media-preview-page.ts` | 11 | 1 | main/media-preview-page.ts (11) | HTML and CSP of the video preview page | worth a look: tiny; could live in media-preview-routes.ts |
 
 ## shared (20152 lines)
 

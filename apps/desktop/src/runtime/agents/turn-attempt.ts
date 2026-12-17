@@ -64,7 +64,7 @@ const WORKING = 'Working'; // the plain run's note, written only here (StallWatc
 /** B-048 E4.5: what the turn runs on, as its activity row reports it (B-080: with its account; B-083: with its temperature). */
 export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
   return {
-    model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id, ...(localRuntime(turn.account) ? { local: true as const } : {}), // 3.4.77a: lean (context/lean.ts)
+    model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id, ...(localRuntime(turn.account) ? { local: true as const } : {}), // 3.4.77a: lean (context/prompt-stable.ts)
     ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
   };
 }

@@ -1,4 +1,4 @@
-// One consent rule for every question only the person answers (tasks/consent-answer.ts; used by old-data/consent.ts):
+// One consent rule for every question only the person answers (old-data/consent.ts):
 // only the option value, once.
 // Owns: these assertions only.
 

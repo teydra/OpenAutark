@@ -1,4 +1,4 @@
-// A model that runs on this PC (3.4.77a, context/lean.ts) – a tester's first job on a local gemma4:12b once sent 20,811 prompt
+// A model that runs on this PC (3.4.77a, context/prompt-stable.ts) – a tester's first job on a local gemma4:12b once sent 20,811 prompt
 // tokens. Since 14.12.2026 every model gets the same short prompt (standard ≤ 8 KB, ~17 direct tools, "More tools" one line),
 // so the lean rule only chooses the short block prompt:
 // - runsHere: the route's account runs on this PC (engines/provider-outage.ts localRuntime) – never a model's name or tier;

@@ -164,7 +164,7 @@ export function applyUpdate(state: AcpTurnState, update: Record<string, unknown>
   }
 }
 
-/** The files an own tool call names (its locations and path keys); also what a Secure-mode permission request is about (permissions.ts). */
+/** The files an own tool call names (its locations and path keys); also what a Secure-mode permission request is about (acp/turn.ts). */
 export function pathsOf(toolCall: Record<string, unknown>, raw: Record<string, unknown>): string[] {
   const out = (Array.isArray(toolCall.locations) ? toolCall.locations : []).flatMap((loc) => (isRecord(loc) && typeof loc.path === 'string' ? [loc.path] : []));
   for (const key of ['path', 'file_path', 'abs_path']) if (typeof raw[key] === 'string' && !out.includes(raw[key] as string)) out.push(raw[key] as string);
