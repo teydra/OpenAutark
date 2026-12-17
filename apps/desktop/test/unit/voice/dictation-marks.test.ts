@@ -35,6 +35,16 @@ test('markUncertainWords: only words under the threshold are marked, punctuation
   assert.equal(markUncertainWords(text, [{ text: 'olah' }]), text); // no confidence: nothing marked
 });
 
+test('markUncertainWords: a weak word is marked where it stands alone, a decimal whole, unspaced scripts still match', () => {
+  const weak = (text: string, word: string) => markUncertainWords(text, [{ text: word, confidence: 0.1 }]);
+  assert.equal(weak('Within budget in May', 'in'), 'Within budget ⟦?in|10%⟧ May'); // not the end of "Within"
+  assert.equal(weak('Within budget', 'in'), 'Within budget'); // no standalone match: skipped
+  assert.equal(weak('Pay 12,50 euros', '12,50'), 'Pay ⟦?12,50|10%⟧ euros');
+  assert.equal(weak('Pay 12.50, thanks', '12.50,'), 'Pay ⟦?12.50|10%⟧, thanks');
+  assert.equal(weak('Hello Gerd,', 'Gerd,'), 'Hello ⟦?Gerd|10%⟧,');
+  assert.equal(weak('今日は晴れ', '晴れ'), '今日は⟦?晴れ|10%⟧');
+});
+
 test('dictationPrompt: last reply and words go as data before the request; nothing without context', () => {
   const prompt = dictationPrompt('de', { lastReply: 'Ja, ich habe Zeit.', vocabulary: 'Teydra, Autark' });
   assert.match(prompt, /^Context to recognize names and topics – do not transcribe it/);
