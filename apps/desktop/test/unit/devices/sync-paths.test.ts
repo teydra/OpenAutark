@@ -41,7 +41,6 @@ function pair(person?: string) {
     pc.h.services.files = new Blobs({ db: pc.h.db, blobs: path.join(dir, pc.id, 'blobs'), clock: pc.h.clock, log: silent });
     const paths = new RemotePaths(pc.h.services, pc.sync, PATH_OPS);
     pc.handlers.set('files.path', (params, from) => paths.serve(params, from));
-    pc.handlers.set('tabs.position', (params, from) => tabPositions(pc.h.services).receive(params, from));
   }
   return { net, a, b, dir, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -166,6 +165,32 @@ test('B-081: a missing path of A answers with A\'s similar paths; root names A\'
   const employee = pair('pe_1');
   t.after(employee.done);
   await assert.rejects(employee.a.handlers.get('files.path')!({ op: 'root' }, employee.b.id), code('forbidden'), 'an employee\'s PC learns no folders');
+});
+
+test('feed positions stay on the current CEO link, never replay after reconnection', async (t) => {
+  const { a, b, net, done } = pair();
+  t.after(done);
+  const employee = makePc(net, 'dev_emp');
+  link(a, employee, 'person');
+  await settle();
+  const hub = tabPositions(a.h.services);
+  const value = { tab: 'file:/notes.md', fraction: 0.1, from: 'phone' };
+  const before = a.sync.core.feed.latest();
+  net.part(a, b);
+  hub.report(value);
+  net.together(a, b);
+  link(a, b);
+  await settle();
+  assert.deepEqual(tabPositions(b.h.services).list(), []);
+  assert.equal(a.sync.core.feed.latest(), before);
+  hub.report({ ...value, fraction: 0.9 });
+  await settle();
+  assert.deepEqual(tabPositions(b.h.services).list().map((position) => position.fraction), [0.9]);
+  assert.ok(!net.calls.some((call) => call.to === employee.id && call.method === 'feed.changed' && 'position' in (call.params as object)));
+  assert.throws(() => a.sync.core.notices.changed({ position: value }, employee.id), code('forbidden'));
+  net.part(a, b);
+  assert.deepEqual(tabPositions(b.h.services).list(), [], 'disconnected positions stay out of tabs.positions');
+  assert.equal(hub.list()[0]?.fraction, 0.9, 'local values stay');
 });
 
 test('a tab\'s view position goes to the CEO PCs under the shared id and arrives under the local one', async (t) => {

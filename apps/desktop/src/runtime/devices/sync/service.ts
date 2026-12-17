@@ -10,14 +10,12 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
-import { links } from './home.ts';
 import { RemotePaths } from './paths.ts';
-import { tabPositions } from './positions.ts';
 import { EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
 import type { MethodOptions } from '../mesh-methods.ts';
 import { pingLink } from '../link-quality.ts'; // Fest 22.11.2026 G: a PC link's round trip and clock offset
 import { announcePane } from './tabs.ts';
-import { CANCEL_METHOD, LIVE_METHOD, LiveSync, bindLiveSync } from './live.ts';
+import { CANCEL_METHOD, LiveSync, bindLiveSync } from './live.ts';
 import { chatLiveOf } from '../../chat/live.ts';
 import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
@@ -54,7 +52,7 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   };
   core.onLists = settle;
   register(PULL_METHOD, (params, from) => core.serve(params, from), EVERY_LINK);
-  register(CHANGED_METHOD, async (_params, from) => { void core.pull(from); return { ok: true }; }, EVERY_LINK);
+  register(CHANGED_METHOD, async (params, from) => core.notices.changed(params, from), EVERY_LINK);
   register(LISTS_METHOD, async (params, from) => receiveLists(core, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => servePiece(s, params, from)); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
@@ -77,28 +75,16 @@ export function startSync(input: SyncInput): Sync {
   const paths = new RemotePaths(s, core ? { item: (id) => core.itemOf('files', id), take: (item, from) => { const peer = core.peer(from); return peer ? core.apply([item], peer, false) : undefined; } } : undefined, PATH_OPS);
   mesh.register('files.path', (params, from) => paths.serve(params, from), EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
   mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
-  mesh.register('tabs.position', (params, from) => tabPositions(s).receive(params, from));
   const chatLive = chatLiveOf(s.bus);
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;
   if (live) {
-    mesh.register(LIVE_METHOD, async (params, from) => live.receive(params, from), ['ceo']);
+    core?.notices.attachLive(live);
     mesh.register(CANCEL_METHOD, (params, from) => live.cancel(params, from), ['ceo']);
     bindLiveSync(s, live);
   }
   const unwatch = s.rootWatcher?.register(ROOT_SIDE_TABS, () => announcePane(s)); // the phones, and the pane's units (kinds/tabs.ts)
 
-  let detach: (() => void) | undefined;
   const online = new Set<string>();
-  const refresh = () => {
-    const linked = links(s.db).length > 0;
-    if (linked && !detach) {
-      const off = live?.attach();
-      detach = () => off?.();
-    } else if (!linked && detach) {
-      detach();
-      detach = undefined;
-    }
-  };
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self) return;
@@ -106,21 +92,17 @@ export function startSync(input: SyncInput): Sync {
       if (device.status === 'online' && s.devices.online(device.id)) core?.online(device.id); else core?.offline(device.id);
       return;
     }
-    refresh();
     if (device.status !== 'online') {
       online.delete(device.id);
       core?.offline(device.id);
-      live?.linkDown(device.id);
       return;
     }
     if (online.has(device.id)) return;
     online.add(device.id);
-    live?.linkUp(device.id);
     core?.online(device.id);
     measure(device.id);
   });
-  refresh();
-  return { core, stop: () => { off(); online.clear(); unwatch?.(); detach?.(); detach = undefined; sync?.stop(); bindLiveSync(s, undefined); } };
+  return { core, stop: () => { off(); online.clear(); unwatch?.(); sync?.stop(); bindLiveSync(s, undefined); } };
 }
 
 /** On a CEO user's device: each human member the lists brought without a people row here becomes a person (people/service.ts adopt). */
