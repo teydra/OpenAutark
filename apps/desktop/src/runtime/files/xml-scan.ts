@@ -27,7 +27,7 @@ export function decodeEntities(text: string): string {
   });
 }
 
-const nameStart = (code: number) => (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95; // A-Z a-z _
+const nameStart = (code: number) => (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code > 127; // A-Z a-z _ and any non-ASCII letter (XML names allow them)
 const nameChar = (code: number) => nameStart(code) || (code >= 48 && code <= 57) || code === 46 || code === 58 || code === 45; // 0-9 . : -
 
 /** The index of the '>' closing a tag whose attributes start at `from` (quotes respected); -1 at a raw '<', an unclosed quote or the end. */
@@ -98,7 +98,10 @@ export function attr(attrs: string, name: string): string | undefined {
 }
 
 /** A tag's relationship id: its `…:id` under whatever prefix the part declares (never the plain, numeric `id`). */
-export const relationshipId = (attrs: string): string | undefined => /\s(?!xmlns:)[^\s=]+:id\s*=\s*["']([^"']*)/.exec(attrs)?.[1];
+export function relationshipId(attrs: string): string | undefined {
+  const raw = /\s(?!xmlns:)[^\s=]+:id\s*=\s*["']([^"']*)/.exec(attrs)?.[1];
+  return raw === undefined ? undefined : decodeEntities(raw);
+}
 
 /** The local name of a tag ('w:p' → 'p'). */
 export function localName(name: string): string {
