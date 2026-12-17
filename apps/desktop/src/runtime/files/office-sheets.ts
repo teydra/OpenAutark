@@ -3,7 +3,7 @@
 // column (up to OFFICE_LIMITS.columns), at most OFFICE_LIMITS.rows rows per sheet; formulas are not text.
 // Owns: these rules. Never: evaluates formulas or reads external links.
 
-import { attr, localName, resolvePart, xmlTokens } from './xml-scan.ts';
+import { attr, localName, relationshipId, resolvePart, xmlTokens } from './xml-scan.ts';
 import { OFFICE_LIMITS, cells, folderOf, type Out, type Package } from './office-package.ts';
 
 function sharedStrings(xml: string | undefined): string[] {
@@ -80,7 +80,7 @@ export async function xlsxText(pkg: Package, out: Out): Promise<void> {
   const sheets: Array<{ name: string; target: string }> = [];
   for (const token of xmlTokens(xml)) {
     if (token.kind !== 'open' || localName(token.name) !== 'sheet') continue;
-    const target = rels.find((rel) => rel.id === attr(token.attrs, 'r:id'))?.target;
+    const target = rels.find((rel) => rel.id === relationshipId(token.attrs))?.target;
     if (target) sheets.push({ name: attr(token.attrs, 'name') ?? `Sheet ${sheets.length + 1}`, target });
   }
   for (const sheet of sheets) {

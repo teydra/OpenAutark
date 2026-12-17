@@ -3,7 +3,7 @@
 // ("Notes: …"); fallback copies of alternate content are skipped. Owns: these rules. Never: runs media
 // or embedded objects.
 
-import { attr, localName, xmlTokens } from './xml-scan.ts';
+import { attr, localName, relationshipId, xmlTokens } from './xml-scan.ts';
 import { OFFICE_LIMITS, type Out, type Package } from './office-package.ts';
 
 interface Shape { ph?: string; paras: string[] }
@@ -49,12 +49,14 @@ export async function pptxText(pkg: Package, out: Out): Promise<void> {
   const xml = await pkg.part(deck);
   const rels = await pkg.rels(deck);
   let slides: string[] = [];
+  let declared = false;
   for (const token of xml ? xmlTokens(xml) : []) {
     if (token.kind !== 'open' || localName(token.name) !== 'sldId') continue;
-    const target = rels.find((rel) => rel.id === attr(token.attrs, 'r:id'))?.target;
+    declared = true;
+    const target = rels.find((rel) => rel.id === relationshipId(token.attrs))?.target;
     if (target) slides.push(target);
   }
-  if (!slides.length) {
+  if (!declared) {
     slides = [...pkg.entries.keys()].filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
       .sort((a, b) => Number(/(\d+)\.xml$/.exec(a)![1]) - Number(/(\d+)\.xml$/.exec(b)![1]));
   }
