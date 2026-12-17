@@ -136,11 +136,6 @@ export function GeneralPage() {
             <Toggle label="Wake this PC for scheduled work" checked={prefs.wakeForWork !== false} onChange={(wakeForWork) => void setPrefs({ wakeForWork })} />
           </Row>
         )}
-        {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Delays new turns; running ones continue')}>
-            <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
-          </Row>
-        )}
         <Row label="Pointer speed" hint={locked ? lockNote : onPc('Like you = your recorded mouse speed')}>
           <Segmented label="Pointer speed" {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
         </Row>

@@ -133,7 +133,6 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
     flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
-    flag('memoryAwareTurns', 'Hold additional turns when this PC is low on available memory or Autark itself is falling behind; never stop a running turn.', true),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     flag('wakeForWork', 'Windows, with openAtLogin: wake this PC from sleep for work with a time (needs wake timers allowed in the power plan)', true),
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version

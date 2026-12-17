@@ -20,7 +20,7 @@ function fixture() {
   const started: string[] = [];
   const notes: Array<{ runId: string; short?: string }> = [];
   const gate = new TurnMemoryGate({
-    free: () => 32 * GIB, now: () => now, headroom: GIB, enabled: () => true, waitingForSplit: (splitId) => splitId === 'awaited',
+    free: () => 32 * GIB, now: () => now, waitingForSplit: (splitId) => splitId === 'awaited',
     lag: () => lag,
     schedule: (next) => { check = next; return () => { check = undefined; }; },
   });
