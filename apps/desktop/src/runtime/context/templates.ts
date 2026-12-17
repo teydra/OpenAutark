@@ -1,16 +1,11 @@
-// Base prompt templates (`resources/prompts/*.md`) and the tiny template language they use.
-// KI-Texte 02.12.2026: every prompt text has three levels, one rule for all of them – the standard (the app's own file or a
-// newer copy from the feed on GitHub: texts/standard.ts, `standard` option), the company's own copy at <data>/prompts/<name>.md
-// (the open file system: it replaces the standard for the whole team) and an agent's own copy at
-// <data>/agents/<id>/prompts/<name>.md (it replaces both for that agent).
-// Owns: reading those levels (HTML comments stripped, CRLF normalized) and rendering `{{key}}`, `{{#key}}...{{/key}}` (only
-// when the value is non-empty) and `{{^key}}...{{/key}}` (only when it is empty). Lines that become empty because a value or
-// section was empty are dropped, so optional lines leave no gaps. A company copy is read once and kept until the data folder
-// watcher reports a change in prompts/ (watch()); an agent's copy is checked with one stat per read (root/open-file.ts), so
-// the stable prompt stays byte-identical until a file changes; an unusable file (too large, not text) keeps its last good
-// version in use (none read yet: the level below) and is named in STATUS.md. A changed standard (the feed brought one)
-// reaches the next read after invalidateStandards().
-// A missing standard renders empty (a broken install; tests point at resources/).
+// Base prompt templates (`resources/prompts/*.md`) and their tiny template language. Every text has three levels: the
+// standard (the app's file or a newer one from the feed – texts/standard.ts), the company's copy <data>/prompts/<name>.md
+// (replaces it for the team) and an agent's copy <data>/agents/<id>/prompts/<name>.md (replaces both for that agent).
+// Owns: reading those levels (HTML comments stripped, CRLF normalized) and rendering `{{key}}`, `{{#key}}…{{/key}}` (when
+// non-empty) and `{{^key}}…{{/key}}` (when empty); lines left empty by a value are dropped. A company copy is cached until
+// watch() sees prompts/ change; an agent's copy costs one stat per read (root/open-file.ts), so the stable prompt stays
+// byte-identical; an unusable file keeps its last good version (else the level below) and is named in STATUS.md.
+// invalidateStandards() brings a changed standard. A missing standard renders empty.
 // Never: evaluates code, re-expands placeholders inside inserted values, or reads the network.
 
 import { readFileSync } from 'node:fs';

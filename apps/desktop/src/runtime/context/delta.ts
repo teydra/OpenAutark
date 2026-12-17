@@ -1,17 +1,11 @@
-// delta(): the chat lines an agent has not seen yet, read straight from the canonical message
-// store (no intermediate buffer). Up to 60 new lines within CHAT_DAYS before the newest of them (owner 13.11.2026: "ein kleines
-// Limit von wie viel Kontext und ein Limit von wie alt … dahinter nicht mehr" – older ones are named with their range and
-// chat.read finds them by date), each under its label (render.ts lineLabel: chat, author, time, #seq); the agent's own
-// messages are skipped. Never a chat's history: what a turn without a session reads of the past is context/fresh-start.ts.
-// The agent's own streaming draft never shows, nor a colleague's silent live row (a background run: it holds no text).
-// D15: what the agent's live voice said in a call (its own call lines a realtime session or the talker wrote,
-// render.ts liveVoiceLine) always shows – "(my live voice said: …)", the newest MAX_VOICE_LINES – so the
-// agent knows what the person was told and promised.
-// B-058 G10: the new lines carry image inputs (at most 8, render.ts); an image seen earlier is never attached again
-// (media.view shows it; turn-prepare.ts normalizes those sent).
-// Owns: windowing, the total size budget and lastSeq (never past a colleague's message that is
-// still streaming – a silent live row of a background run aside, whose answer comes at the end – or one whose
-// attachment text is still being extracted).
+// delta(): the chat lines an agent has not seen yet, read straight from the message store. Up to 60 new lines within
+// CHAT_DAYS before the newest (older ones are named with their range; chat.read finds them), each under its label
+// (render.ts lineLabel); the agent's own messages, its streaming draft and a colleague's silent live row are skipped.
+// What its live voice said in a call always shows ("(my live voice said: …)", the newest MAX_VOICE_LINES). The new
+// lines carry image inputs (at most 8); an image seen earlier is never attached again. A chat's history for a turn
+// without a session is context/fresh-start.ts.
+// Owns: windowing, the total size budget and lastSeq (never past a colleague's still-streaming message – a background
+// run's silent row aside – or one whose attachment text is still being extracted).
 // Never: advances any cursor itself.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -21,7 +15,8 @@ import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
-import { openAsksNote } from './open-asks.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+
 
 export const DELTA_LIMIT = 60;
 /** How far back chat lines reach, counted from the newest one. */
@@ -101,7 +96,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // shows it again with the text (a native session would otherwise never receive it).
   if (freshLines.pendingSeq !== undefined) lastSeq = Math.min(lastSeq, freshLines.pendingSeq - 1);
   const newLines = skippedNote ? [skippedNote, ...freshLines.lines] : freshLines.lines;
-  // a person's new line may answer an open question of mine here without being a reply to it (context/open-asks.ts)
+  // a person's new line may answer an open question of mine here without being a reply to it (openAsksNote)
   const asks = visible.some((message) => isHumanActor(message.authorId)) ? openAsksNote(services, agent.id, conversationId) : '';
   if (asks) newLines.push(asks);
 
@@ -113,4 +108,25 @@ export function unseenAttachments(services: RuntimeServices, input: { agentId: s
   return services.chats.messages(input.conversationId, { limit: DELTA_LIMIT })
     .filter((message) => message.seq > input.sinceSeq && message.authorId !== input.agentId)
     .flatMap((message) => message.attachments);
+}
+
+// My open asks in this chat under a person's new line: a typed line closes an ask in code only as a direct reply, so the turn names them and I decide.
+/** At most this many asks are named, the newest. */
+const MAX_ASKS = 3;
+
+/** One line per open ask of `agentId` anchored in this chat (its ask block or its line in the task's room); '' when none. */
+export function openAsksNote(services: Pick<RuntimeServices, 'db'>, agentId: string, conversationId: string): string {
+  let rows: Array<{ id: string; title: string }>;
+  try {
+    rows = services.db.all<{ id: string; title: string }>(
+      `SELECT t.id, t.title FROM tasks t JOIN messages m ON m.id = t.message_id
+        WHERE m.conversation_id = ? AND t.created_by = ? AND t.assignee_kind = 'human' AND t.status IN ('open', 'waiting')
+          AND t.widget IS NOT NULL AND COALESCE(json_extract(t.widget, '$.type'), '') NOT IN ('timer', 'app')
+        ORDER BY t.created_at DESC LIMIT ${MAX_ASKS}`,
+      [conversationId, agentId],
+    );
+  } catch {
+    return '';
+  }
+  return rows.map((row) => `(An open question of mine in this chat: "${excerpt(row.title, 120)}" (${row.id}) – if the line above answers it, I close it with tasks.update and that answer.)`).join('\n');
 }

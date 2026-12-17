@@ -1,52 +1,36 @@
 // The LIVE part of the prompt (the first block of the turn input, never the system prompt): what changes between turns,
-// each section under a fixed name (a resumed native session gets only the changed ones, agents/volatile-delta.ts). Order:
-// now (date, time and zone, the model the turn runs on), the split's own facts (B-057), "My environment now"
-// (environment.ts), who works nearby (work-presence), the models line, "## My chats" (chat-overview.ts), "## Told the person
-// lately" (told-lately.ts, 06.12.2026: colleagues' lines to a person in the last 30 minutes, across chats), my split groups
-// still at work, my home project and its skills (agent-core/prompt.ts), "## Pinned" – always-skills and pinned notes
-// with the day they were saved under one cap (knowledge/always.ts) –, "## My quests" (Quests round 20.11.2026: one line per
-// open quest of mine, no cap, then my lone to-dos – context/quest-text.ts), "## My calendar" (my tasks' times
-// ahead, at most 6 lines – context/calendar.ts), the turn's own quest or to-do as it stands, and
-// "## Related open work" when a person's new line is about the work of others. A section says real news only: no counters,
-// no previews of my own lines, times absolute in the person's zone (context/time.ts). One agent, one context: every section
-// reads the agent's own mode (the turn's mode is its own); only the current work and the related work depend on what woke
-// the turn. A split's turn (thread `split:<id>`) drops its main self's
-// sections.
-// B-083: "## Now" says what I run on – model · effort and the turn's temperature (route.temperature; where the model
-// samples at its own setting, my stance for the step with TEMPERATURE_FACT) – and my start model and who set it.
-// Owner 15.11.2026: "## Now" also names the engine the turn runs in ("in Claude Code"; environment.ts engineName) – the
-// engines the system has stand in "My environment now".
-// Halb 21.11.2026: "## Now" also says how big my context is (my session's own count, rounded to 5k, from 20k on, not in a part).
-// B-089: the models line is its own section, so a price refresh or a catalog relist re-sends only that section.
-// 04.12.2026: after my split groups, "## My team now" for a lead – the reports by state, names only (idle/presence.ts); none
-// for an agent without reports or in a split's turn.
-// Owns: those renderings and their caps. A failing source is skipped (logged), never fatal.
-// Never: state reconstructed from memory similarity - tasks come from their service; any list of what
-// memory holds.
+// each section under a fixed name, so a resumed native session gets only the changed ones (agents/volatile-delta.ts).
+// A section says real news only – no counters, no previews of my own lines, times absolute in the person's zone. A split's
+// turn (thread `split:<id>`) drops its main self's sections (SPLIT_SKIP). A failing section is skipped (logged), never fatal.
+// Owns: those renderings and their caps, "## My calendar" and "## Told the person lately". Never: writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { temperatureText } from '../../shared/model/runs.ts';
-import { dayName, fullDateTime, profileZone } from './time.ts';
-import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts'; // B-083
-import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts'; // Quests round 20.11.2026
-import { calendarSection } from './calendar.ts'; // "## My calendar": my tasks' times ahead
-import { chatOverview } from './chat-overview.ts'; // 13.11.2026: "## My chats"
-import { toldLatelySection } from './told-lately.ts'; // 06.12.2026: "## Told the person lately"
+import { clockText, dayName, dueText, fullDateTime, profileZone } from './time.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { repeatText } from '../../shared/model/repeat.ts';
+import { isFinished, isPaused } from '../../shared/model/tasks.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+import { watchWords } from '../../shared/text/watch-words.ts';
+import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts';
+import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts';
+import { chatOverview } from './chat-overview.ts';
 import { modelsFactsLine } from './setup-facts.ts';
-import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts'; // B-057
-import { originLines, siblingLines } from '../splits/live-lines.ts'; // 08.12.2026 (Stanislaus 07.12. 23:29): parts' live lines
+import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts';
+import { originLines, siblingLines } from '../splits/live-lines.ts';
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
-import { homeSection } from '../agent-core/prompt.ts'; // B-044: the home project and its skills (names + descriptions)
-import { engineName, environmentNow, ownFileTools } from './environment.ts'; // disk, companies and PCs, sign-ins, connected apps
-import { workNearbySection } from '../work-presence/context-line.ts'; // B-055 G (Q11): who else is changing files near this agent's work
+import { homeSection } from '../agent-core/prompt.ts';
+import { engineName, environmentNow, ownFileTools } from './environment.ts';
+import { workNearbySection } from '../work-presence/context-line.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
-import { SessionStore } from '../agents/sessions.ts'; // Halb 21.11.2026: my context's size in "## Now"
+import { SessionStore } from '../agents/sessions.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
-import { teamNowSection } from '../idle/presence.ts'; // 04.12.2026: "## My team now"
-import { callSection } from './call-section.ts'; // calls rebuilt (P2): "## Live call"
+import { teamNowSection } from '../idle/presence.ts';
+import { liveOf } from '../calls/live/live-wiring.ts';
 import { ordersSection } from './orders.ts';
 
 export interface VolatileInput {
@@ -141,7 +125,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const sections: Array<[string, () => string]> = [
     ['now', () => nowSection(services, input, zone)],
     ['split', () => (split ? splitSection(agent, split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
-    ['call', () => (split ? '' : callSection(services, agent.id))], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
+    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['environment', () => environmentNow(services, { agent, mode })],
     ['models', () => modelsFactsLine(services)], // B-089: the shortlist with prices, AA indices and how a turn is paid (B-078 D16)
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
@@ -170,4 +154,79 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     }
   }
   return out;
+}
+
+// "## My calendar": my own unfinished tasks with a time ahead (and their repeat), then the ones that wake me on an outside change.
+/** Entry lines under the header at most (with the header ≤ 6 lines). */
+export const CALENDAR_LINES = 5;
+
+type CalendarDeps = Pick<RuntimeServices, 'tasks' | 'clock'>;
+
+/** "## My calendar" for `agentId` in `zone`; '' when nothing of its own is ahead. */
+export function calendarSection(s: CalendarDeps, agentId: string, zone: string): string {
+  const now = s.clock.now();
+  const entries: Array<{ at: number; text: string }> = [];
+  for (const task of s.tasks.openFor(agentId).flatMap((top) => [top, ...(top.steps ?? [])])) {
+    if (task.assigneeId !== agentId || isFinished(task.status) || isPaused(task)) continue;
+    const about = `${task.id} "${excerpt(task.title, 80)}"`;
+    if (task.at !== undefined && task.at > now) {
+      const repeat = task.ledger.repeat ? ` (${repeatText(task.ledger.repeat)})` : '';
+      entries.push({ at: task.at, text: `- ${dueText(task.at, zone, now)}${repeat} · ${about}` });
+    }
+    if (task.ledger.watch) entries.push({ at: Number.MAX_SAFE_INTEGER, text: `- ${watchWords(task.ledger.watch.on)} · ${about}` });
+  }
+  if (!entries.length) return '';
+  entries.sort((a, b) => a.at - b.at);
+  const shown = entries.length > CALENDAR_LINES ? entries.slice(0, CALENDAR_LINES - 1) : entries;
+  const lines = shown.map((entry) => entry.text);
+  if (entries.length > shown.length) lines.push(`- (+${entries.length - shown.length} more – tasks.list)`);
+  return ['## My calendar', ...lines].join('\n');
+}
+
+// "## Told the person lately" (owner 06.12.2026: one voice per topic across chats): colleagues' normal lines to a person in the
+// last WINDOW_MS, from every chat a person is in – also ones I am not in. Never a person's own words, quiet lines or mine.
+/** How far back the section looks. */
+export const WINDOW_MS = 30 * 60_000;
+/** Lines shown at most (the newest). */
+export const MAX_LINES = 8;
+/** First words shown of each line. */
+export const FIRST_WORDS = 90;
+
+type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'settings' | 'clock'> & Partial<Pick<RuntimeServices, 'people' | 'tasks'>>;
+
+interface Row { conversation_id: string; author_id: string; body: string; created_at: number }
+
+/** Agents' normal lines since `since` in chats with a person among their members, newest first, none by `agentId`. */
+function recentLines(services: Services, agentId: string, since: number): Row[] {
+  return services.db.all<Row>(
+    `SELECT m.conversation_id, m.author_id, m.body, m.created_at FROM conversations c JOIN messages m ON m.conversation_id = c.id
+     WHERE c.last_message_at >= ? AND c.archived_at IS NULL
+       AND EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL)
+       AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id != ? AND m.kind = 'text' AND m.silent = 0
+       AND m.state = 'final' AND trim(m.body) != ''
+     ORDER BY m.created_at DESC LIMIT ?`,
+    [since, since, agentId, MAX_LINES],
+  );
+}
+
+/** Where a line was said, as the reader needs it: "a 1:1 with Gerd", or `ch_… "Title"`. */
+function where(services: Services, chatId: string, authorId: string): string {
+  const active = services.chats.members(chatId).filter((member) => !member.leftAt);
+  const person = active.find((member) => member.kind === 'human');
+  if (active.length === 2 && person) return `a 1:1 with ${memberName(services, person.memberId) ?? (person.memberId === HUMAN_ID ? 'the person' : 'a person')}`;
+  const title = excerpt(chatTitleFor(services, chatId, authorId), 60);
+  return title ? `${chatId} "${title}"` : chatId;
+}
+
+/** The section, '' when no colleague told a person anything within WINDOW_MS. */
+export function toldLatelySection(services: Services, agentId: string): string {
+  const now = services.clock.now();
+  const rows = recentLines(services, agentId, now - WINDOW_MS);
+  if (!rows.length) return '';
+  const zone = profileZone(services);
+  const lines = rows.reverse().map((row) => {
+    const author = memberName(services, row.author_id) ?? 'a colleague';
+    return `- ${clockText(row.created_at, zone)} ${author} in ${where(services, row.conversation_id, row.author_id)}: "${excerpt(row.body, FIRST_WORDS)}"`;
+  });
+  return ['## Told the person lately', 'What colleagues told a person in the last 30 minutes – before I write about the same thing, I add only what is new, where they said it.', ...lines].join('\n');
 }

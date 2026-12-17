@@ -1,4 +1,4 @@
-// "## My calendar" (src/runtime/context/calendar.ts): '' when nothing of mine is ahead; my tasks with a time ahead (a
+// "## My calendar" (src/runtime/context/prompt-volatile.ts): '' when nothing of mine is ahead; my tasks with a time ahead (a
 // repeating one with its rule) and the ones that wake me on an outside change, soonest first; at most six lines with the
 // header, the last counting the rest; another agent's times stay out; the live block carries the section.
 // Owns: these assertions only. Never: real timers or engines.
@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { calendarSection } from '../../../src/runtime/context/calendar.ts';
+import { calendarSection } from '../../../src/runtime/context/prompt-volatile.ts';
 
 const H = 3_600_000;
 

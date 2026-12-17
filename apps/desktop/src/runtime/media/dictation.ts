@@ -162,7 +162,7 @@ export class Dictation {
 
   /**
    * No transcript comes: the row is marked meta.dictation { fileId, failed } (body untouched) so a line held for its
-   * transcript (chat/delivery-dictation.ts) goes out at once and the agents read the recording as they always did.
+   * transcript (DictationWait in chat/delivery.ts) goes out at once and the agents read the recording as they always did.
    */
   private markUnheard(messageId: string, fileId: string): void {
     const s = this.deps.services();

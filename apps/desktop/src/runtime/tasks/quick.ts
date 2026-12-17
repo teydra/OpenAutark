@@ -1,16 +1,11 @@
-// The one intake of a person's line (Quests round 20.11.2026, quickCreate – the function tasks.addLine runs per line:
-// the Tasks page's field, a clicked calendar slot, the phone's bubble and to-do button, the float bar, a colleague's
-// device). A line that names nobody goes to "team" (task router, 07.12.2026): stored at once (title = first line, notes =
-// the rest – todo-draft.ts –, the files kept on its row, a time the person gave in its notes: agent work has no time of
-// its own) and placed by the router (tasks/give.ts); no agent is a fixed first stop. A line with a time the person
-// confirmed (a phrase they used, a calendar slot – `at`) goes on their own calendar: it is their own to-do. Settings ›
-// day.aiHelps off makes every line the person's own to-do too ("Only me"): chat-free, a
-// plain "Done" widget, in the quest they picked, at the time they confirmed (`at`/`minutes`). A line that stays theirs
-// wakes nobody; without any agent every line stays theirs – nothing is lost. The line itself names no owner (08.12.2026:
-// the add-task box has no chooser); "team" goes through handOver with `priority`, `spaceId`, the picked quest and its files.
-// Every task made here gets the person's words with the files as its first log line (its room – a part's: its top
-// task's), delivered to nobody: its owner hears of the task once (lifecycle.created). A retried post
-// (same clientId) answers the first task and makes and wakes nothing again.
+// The one intake of a person's line (quickCreate – run per line by tasks.addLine: Tasks page, calendar slot, phone
+// bubble and to-do button, float bar, a colleague's device). A line that names nobody goes to "team": stored at once
+// (title = first line, notes = the rest, files on its row, a time the person gave in its notes) and placed by the router
+// (tasks/give.ts handOver with priority, spaceId, quest and files). A line with a time the person confirmed (`at`) is
+// their own to-do on their calendar; with day.aiHelps off, or without any agent, every line is their own ("Only me":
+// chat-free, a plain "Done" widget) and wakes nobody. Every task gets the person's words with the files as its first
+// room line, delivered to nobody (its owner hears once, lifecycle.created). A retry (same clientId) answers the first
+// task and makes nothing again.
 // Owns: that flow, the default receiver and the first line. Never: guesses a time or a widget, or calls a model.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -27,7 +22,7 @@ import { checkMayGive } from '../people/task-rules.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
-import { restNotes } from './todo-draft.ts';
+
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
@@ -115,4 +110,16 @@ async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }
     ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}),
   };
   return tasks.createTo(own, 'team', { ...options, team: input.target.id });
+}
+
+// A quick task's notes hold only what the title does not – the lines after a whole first line, else the whole text.
+/**
+ * B-078 (owner 06.11.: "mehrere Textfelder, die richtig riesig sind pro Task"): a quick task's notes hold only what
+ * the title does not – the lines after a whole first line, else (a cut first line) the whole text.
+ */
+export function restNotes(text: string, title: string): string {
+  const trimmed = text.trim();
+  const [first, ...rest] = trimmed.split(/\r?\n/);
+  if (excerpt(first.trim(), Infinity) !== title) return trimmed;
+  return rest.join('\n').trim();
 }

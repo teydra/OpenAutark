@@ -28,7 +28,6 @@ import { TaskLifecycle } from './lifecycle.ts';
 import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { createTask, type CreateOptions } from './create.ts';
-import { taskViews } from './views.ts';
 import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends, checkLoop, comesAfter, endPause } from './depends.ts';
@@ -41,6 +40,8 @@ import type { Effort } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
+import type { Spent } from '../../shared/model/tasks.ts';
+
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
@@ -356,7 +357,7 @@ export class TaskServiceImpl implements TaskService {
   /** True while a turn runs on this task (the live activity) – with `agentId`, a turn of that agent. */
   isRunning(id: string, agentId?: string): boolean { return this.activity.running(id, agentId); }
 
-  /** To-dos, progress, chat title, whether a turn runs on it and what it used so far (tasks/views.ts). */
+  /** To-dos, progress, chat title, whether a turn runs on it and what it used so far (taskViews). */
   views(tasks: Task[]): TaskView[] {
     return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks,
       ids => new RunCostRepo(this.s.db).taskSpent(ids));
@@ -371,4 +372,26 @@ export class TaskServiceImpl implements TaskService {
     this.activity.dispose();
     for (const off of this.offs) off();
   }
+}
+
+// Task → TaskView: steps and progress, the chat's title as the owner sees it, whether a turn runs on it, what it used so far.
+export function taskViews(
+  repo: TaskRepo, titleOf: (conversationId?: string) => string, running: (taskId: string) => boolean, tasks: Task[],
+  spentOf: (taskIds: string[]) => Map<string, Spent> = () => new Map(),
+): TaskView[] {
+  const steps = repo.childrenOf(tasks.map(t => t.id));
+  const spent = spentOf(tasks.map(t => t.id));
+  const titles = new Map<string, string>();
+  return tasks.map(task => {
+    const own = steps.get(task.id) ?? [];
+    const chat = task.conversationId;
+    if (chat && !titles.has(chat)) titles.set(chat, titleOf(chat));
+    return {
+      ...task, steps: own,
+      progress: { done: own.filter(step => step.status === 'done').length, total: own.length },
+      conversationTitle: chat ? titles.get(chat) ?? '' : '',
+      running: running(task.id),
+      ...(spent.has(task.id) ? { spent: spent.get(task.id) } : {}),
+    };
+  });
 }

@@ -1,17 +1,11 @@
-// The app's live state: what is really connected right now – first run, spaces, agents per space with their
-// managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers –
-// returned by the read tool app.status (tools/builtin/app-status.ts; G1: was setup.status), one call away
-// for every agent; no turn carries them (E1, 01.11.2026: the list in every manager turn read like a checklist of the app
-// to work through). The models that answer decisions stand by name (usesLine, also models.list).
-// The live environment section (context/environment.ts) reuses cleanLabel and linkedPcs.
-// B-078 (D16): every agent's prompt also carries one models line (modelsFactsLine: price, AA index, plan/key/local) – since B-089
-// as a volatile section of its own (context/prompt-volatile.ts 'models'), so a catalog, price or account change renews no session.
-// Owns: collecting those facts from their services (each source in its own try/catch – a failing
-// source is left out, never fatal) and the compact renderings with their hard cap (SETUP_CAP).
-// B-080: an account carries what holds it (accounts/plan-hold.ts): "at its limit until <time>" or "cooling until <time>" –
-// since 09.11.2026 each one its own, as every signed-in plan takes turns.
-// Never: shows account emails, CLI homes, base URLs, secret ids, limit percentages or tokens, and
-// never writes anything.
+// The app's live state, for the read tool app.status (tools/builtin/app-status.ts): first run, spaces, agents per space
+// with their managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers. No turn
+// carries the list. The decision models stand by name (usesLine). Every prompt carries one models line (modelsFactsLine:
+// price, AA index, plan/key/local) as its own volatile section ('models'), so a catalog change renews no session.
+// context/environment.ts reuses cleanLabel and linkedPcs. An account shows what holds it (accounts/plan-hold.ts): "at its
+// limit until <time>" or "cooling until <time>".
+// Owns: collecting those facts (each source in its own try/catch, a failing one left out) and the renderings with their
+// cap (SETUP_CAP). Never: shows account emails, CLI homes, base URLs, secret ids, limit percentages or tokens, or writes.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';

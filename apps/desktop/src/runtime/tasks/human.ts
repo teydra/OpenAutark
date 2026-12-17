@@ -1,34 +1,14 @@
-// Human to-do flows of the TaskService: agent ask blocks → to-dos (B-078 D9: only important ones, "todo": true and
-// timers – catalog.ts becomesTodo; the rest are quick replies answered in the message; idempotent per
-// message + block index; a block "id" replaces the earlier open one of the same author – another
-// agent's block with that id is a to-do of its own –, and answers or snoozes of
-// the newer block find it – tasks/block-todo.ts), answers (store result, complete the to-do quietly,
-// post the person's own line – a click on a button is what they picked, in full, shared/blocks/answer-text.ts –
-// and wake the authoring agent as for a line they typed; F06: the answer's stored files ride on that line –
-// tasks/answer-files.ts, tasks/answer-receipt.ts; the person's decline {declined, reason} drops the to-do instead –
-// tasks/decline.ts, never a mini-app's own data),
-// a typed line is tasks/quick.ts, "Later" (F03: the
-// to-do's `at` moves – it rings then; no receipt, nobody woken) and repeating timers
-// (Done posts a receipt and the to-do's `at` moves to its next time; the author hears only the first Done; "Stop repeating"
-// ends it); every widget goes through tasks/timers.ts (validated when an agent wrote it, a timer's time is the to-do's `at`). B-054: a to-do needs no chat – one typed into the
-// list is chat-free, and an answer to a chat-free to-do is stored on its row (no receipt; the author's wake has
-// no chat). The old hidden To-do chat stays an inert row (migration 82 keeps it out of every chat list).
-// Mini-app to-dos (F01): every ```app todo=true fence of an agent's message becomes a to-do too
-// (ingestApps, run by ingestBlocks; same `blk:<messageId>:<index>` key, so the app's
-// wf.complete → blocks.answer finishes it with "Done in mini-app" and the data the app handed back as the
-// person's line); fences the person or a bridge wrote are none, and its widget
-// (shared/blocks/app-todo.ts) cannot be switched to a catalog one. X03: its answer carries the
-// files the app stored with wf.upload, and answering or declining releases the rest (tasks/app-files.ts).
-// F-52: in a chat with people an agent's ask goes to the human who wrote last (people/ask-target.ts).
-// Sicher-Runde 19.11.2026: a security request's to-do (tasks/approval-todo.ts) is answered by the security service –
-// no person's line, no author wake here (the service wakes the agent when no call waits).
-// Umzug 21.11.2026 (H2): a request another of the person's PCs holds gets the answer there (security/answer-relay.ts).
-// 04.12.2026 (A3 asks: one record, one line in a room): tasks.add {ask} gets its asker's line in its room and is anchored
-// to it (postAsk), so every ask runs the one chat-block path; a chat block's to-do keeps its why and the message's text
-// around it as notes (≤ 1,000 characters), and a block that would become a to-do without question and context is none
-// (catalog.ts askProblem – agents/repair-notes.ts tells the agent); an agent's ask whose line could not be posted answers
-// into its room. 04.12.2026 (Q4): at start TaskWatcher.recover gives every open ask of an agent that has no line its line
-// (postAsk, quiet) – so an ask always has one and no view needs a case for an ask without it.
+// Human to-do flows of the TaskService. Agent ask blocks become to-dos only when important ("todo": true, timers –
+// catalog.ts becomesTodo), idempotent per message + block index; a block "id" replaces its author's earlier open one.
+// An answer stores the result, completes the to-do quietly, posts the person's own line (a click reads as what they
+// picked; stored files ride on it – answer-files.ts, answer-receipt.ts) and wakes the author as for a typed line; a
+// decline drops the to-do (decline.ts). "Later" moves `at`; a repeating timer's Done moves `at` to its next time (the
+// author hears only the first). Every widget goes through timers.ts. A to-do needs no chat; a chat-free answer is
+// stored on its row. Every ```app todo=true fence of an agent becomes a to-do (ingestApps, same key), finished by the
+// app's wf.complete; its stored files ride on the answer, the rest are released (app-files.ts). In a chat with people an
+// agent's ask goes to the human who wrote last. A security request's to-do is answered by the security service; one
+// another PC holds is answered there. tasks.add {ask} posts its asker's line and anchors to it (postAsk); a block with
+// neither question nor context is no to-do; at start every open agent ask without a line gets one (quiet).
 // Owns: those flows. Never: puts agent work on the list.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';

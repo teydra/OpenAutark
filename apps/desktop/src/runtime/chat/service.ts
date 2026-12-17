@@ -1,38 +1,16 @@
-// ChatService: conversations (one group type for 1:1, groups and agent-only rooms), members,
-// the canonical message log (per-chat monotonic seq), streaming agent messages, quiet status
-// lines, read cursors, search and drafts. Archive/unarchive/remove/delete and publishing (agent
-// outputs stored first, then C2's auto-unarchive) live in chat/lifecycle.ts – an archived chat
-// is only out of the default list (includeHidden lists it); @mention candidates (the human
-// under the profile name, "CEO", "Human" and "You") in chat/mentions.ts; creating a chat in
-// chat/create.ts, member changes in chat/members-change.ts and the settings cleaner in
-// chat/clean-settings.ts. C2: a rename
-// records who named the chat (settings.namedBy) and an explicit lead change posts one
-// 'lead_changed' line. C6: a reply names a message of the same chat only (another chat's is
-// dropped); the person's text reply to an agent's message addresses that agent when they @mention
-// nobody; editing and deleting (the person only their own text messages, notices for agents,
-// the tombstone) live in chat/message-edits.ts. MM6: deleting a chat or a message (and
-// replacing a chat picture) hands the files it held to the store's blob clean-up
-// (chat/reclaim.ts; files/cleanup.ts removes only what nothing else uses), and the start-up
-// reconcile also runs the clean-up's orphan reconcile. B-047 D4 (publishing): a run's answer is
-// posted at the end of the chat (chat/publish-message.ts: quiet unless it @mentions the person, B-050 K4 its level);
-// an agent's <chat> block posts carry their run's runId (agents/chat-out.ts). B-050: a chat carries no model choice (15.12.2026: the agent's own model, or the AI's own pick, decides), and the default 1:1 (settings.direct,
-// chat/direct.ts) never takes a title from its first message (K2). A draft change never does: the
-// composer clears its draft right before messages.send, so a file leaving the draft may be on
-// its way into a message (an upload taken out of the composer stays in the media library).
-// B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it (members-change.ts
-// refuses every add). B-078 sub-chats (chat/children.ts): a deleted chat puts its sub-chats back on top.
-// 13.11.2026: no run is a row in the history – who works for a chat is told by the running runs (chat/live.ts: each run's
-// `chats`, heard as agent.activity), and what a run says reaches a chat as a plain message carrying its runId. F07: send()'s runtime-only `deliver: false`
-// (the first run's start line, onboarding/service.ts) stores and announces a message without delivering it – no wake,
-// no notification, no chat title from it; messages.send never sets it (its params are a fixed list). KI-Runde 17.11.2026:
-// a silent line (a status line, an agent's quiet line) leaves the chat's last_message_at and updated_at alone, so it
-// moves no row in anyone's list – the list, the day's chat rank and the preview all go by the lines that draw someone.
-// An agent's quiet text that @mentions a person is a normal line (quietUnlessPerson, as a quiet run answer).
-// Schlank 26.11.2026: a send's clientId names the message (message-repo.ts messageIdFor); that id given again returns the
-// stored line when chat and author match (a page's outbox gives a line until a PC has it), any other match is a conflict.
+// ChatService: conversations (one type for 1:1s, groups and agent-only rooms), members, the message log (per-chat
+// monotonic seq), streaming agent lines, quiet status lines, read cursors, search and drafts. Archive, delete and
+// publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and
+// members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
+// Rules: a rename records who named the chat; a lead change posts one 'lead_changed' line; a reply names a message of
+// the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
+// carries no model choice; the default 1:1 never takes a title from its first line; a 1:1 stays two. A deleted chat
+// puts its sub-chats back on top. A silent line leaves last_message_at/updated_at alone; an agent's quiet text that
+// @mentions a person is a normal line. send()'s runtime-only `deliver: false` stores and announces without delivering.
+// A send's clientId names the message: the same id again returns the stored line when chat and author match, any
+// other match is a conflict.
 // Owns: every write to conversations/members/messages/drafts and the chat events.
-// Never: decides who gets woken (DeliveryService does, after commit), never copies message
-// text into other tables (tasks reference messages by id) and never removes a file itself.
+// Never: decides who is woken (DeliveryService, after commit), copies message text into other tables, or removes a file.
 
 import { isDefaultRoom, roomSettings } from './default-room.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -65,11 +43,12 @@ import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
-import { buildSummaries, isHidden } from './summary.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
+import { chatSection } from '../../shared/text/chat-sections.ts';
+
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes'>>;
@@ -399,4 +378,36 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.convs.get(id);
     if (conversation) this.s.bus.emit('conversation.upserted', buildSummaries([conversation], this.repos())[0]);
   }
+}
+
+export function buildSummaries(conversations: Conversation[], repos: { conversations: ConversationRepo; messages: MessageRepo }): ConversationSummary[] {
+  const ids = conversations.map(c => c.id);
+  const members = repos.conversations.membersOf(ids);
+  const openTasks = repos.conversations.openTasks(ids);
+  const drafts = repos.conversations.drafts(ids);
+  const rooms = repos.conversations.taskRooms(ids);
+  return conversations.map(conversation => {
+    const list = members.get(conversation.id) ?? [];
+    const human = list.find(m => m.memberId === HUMAN_ID);
+    const counts = human !== undefined && (conversation.settings.room === true || chatSection({ settings: conversation.settings, members: list }) === 'main');
+    const last = repos.messages.last(conversation.id);
+    const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
+    const summary: ConversationSummary = {
+      ...conversation,
+      members: list,
+      unread: unread?.unread ?? 0,
+      openTasks: openTasks.get(conversation.id) ?? 0,
+    };
+    if (unread?.important) summary.importantUnread = unread.important;
+    if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
+    if (rooms.has(conversation.id)) summary.task = true;
+    const draft = drafts.get(conversation.id);
+    if (draft) summary.draft = draft;
+    return summary;
+  });
+}
+
+/** Folded out of the default chats.list: team rooms and system chats (only 'main' stays). */
+export function isHidden(summary: ConversationSummary): boolean {
+  return chatSection(summary) !== 'main';
 }

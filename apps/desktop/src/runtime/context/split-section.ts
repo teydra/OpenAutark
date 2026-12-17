@@ -1,19 +1,12 @@
-// B-057 S5/S17, B-083 (owner 08.11.2026: Ultra is one being) – the volatile prompt sections of splits
-// (context/prompt-volatile.ts). A part's own turn (thread `split:<id>`) gets 'split': design/principle.md "Ultra PART" with
-// its name, piece and the whole filled in, its other parts (titles, for agents.split_tell) and the one files line – no
-// bans: a part is the agent (it may write in chats, remember, set its model, add parts); it leaves out the sections that
-// belong to its origin's own work (SPLIT_SKIP: my quests and the related open work). An agent's own turn, while groups
-// of its parts are still at work, gets 'splits' – "## My parts": per group (B-080: from every chat, this thread's first, a
-// group split in another chat named with that chat's title) one line per part: status, model · effort · temperature
-// (a working part's from its activity row – what its turn runs on now), a working part's last RECENT_STEPS steps (tool and
-// short subject; owner 13.11.2026: I see what my parts do without asking – 08.12.2026: its words come once, in "My parts
-// said", so its thought no longer stands here too), its last note to me and
-// the first line of its result once done (08.12.2026: a group of more than PARTS_FULL parts shows only its working and
-// unfinished parts so, the rest as one count line per state – shownParts; what parts SAID is splits/live-lines.ts). Splitting is
-// the agent's own call: How I work names it (resources/prompts/standard-*.md); ULTRA_NOTE stays only for older messages
-// that carried the person's Ultra hint (render.ts, dispatch-steer.ts). B-075: these texts speak as the agent itself.
-// Owns: those texts and which sections a part leaves out. Never: carries a part's brief (the split turn's input notes
-// do), decides anything about a split's lifecycle, or shows another agent's work.
+// The volatile prompt sections of splits (context/prompt-volatile.ts); a part is the agent itself, no bans.
+// - 'split', a part's own turn (thread `split:<id>`): design/principle.md "Ultra PART" with its name, piece and the whole,
+//   its other parts (for agents.split_tell) and the files line; it leaves out its origin's own sections (SPLIT_SKIP).
+// - 'splits', an agent's own turn while groups of its parts work – "## My parts": per group (this thread's first, others
+//   named with their chat's title) one line per part: status, model · effort · temperature, a working part's last
+//   RECENT_STEPS steps, its last note and its result's first line; above PARTS_FULL parts only working and unfinished
+//   ones, the rest as counts (shownParts). What parts said is splits/live-lines.ts. ULTRA_NOTE stays for older messages.
+// Owns: those texts and which sections a part leaves out. Never: carries a part's brief, decides a split's lifecycle,
+// or shows another agent's work.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { SplitProgress } from '../contracts/splits.ts';

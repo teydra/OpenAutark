@@ -97,7 +97,7 @@ export interface AgentActivity {
   modelName?: string; // display name
   effort?: Effort;
   engine?: EngineId;
-  /** 3.4.77a: the turn's account runs its model on this PC (engines/provider-outage.ts localRuntime) – a lean turn (context/lean.ts); absent: not. */
+  /** 3.4.77a: the turn's account runs its model on this PC (engines/provider-outage.ts localRuntime) – a lean turn (context/prompt-stable.ts); absent: not. */
   local?: true;
   /** B-083: the turn's temperature (absent: none) and whether its engine sends it (false: the model samples at its own setting). */
   temperature?: number;

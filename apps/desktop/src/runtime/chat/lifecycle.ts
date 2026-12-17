@@ -1,40 +1,17 @@
-// Chat lifecycle around the message log (split from chat/service.ts): archive, unarchive and
-// remove a conversation, delete a message, the start-up reconcile of streaming messages, and
-// publishing a message – for agent messages after their outputs are stored (```ui blocks that
-// name local files, engine files such as Codex images; media/outputs.ts does the storing) and, B-080 (live: 198 reads
-// of guessed paths since 05.11., a colleague's relative path read from another folder), after a relative path in its
-// text that exists under the workspace became absolute (media/outputs.ts absolutePaths, stored before the announcement and
-// delivery, synchronously – chat.send's "who is woken" stays immediate) – one openable path for every reader.
-// Archive (C2) works like WhatsApp's: it only takes the chat out of the person's list – its
-// agents keep working there. It comes back by itself, with one quiet 'unarchived' line, when
-// something needs the person: an agent's important message or @mention of the person in a chat
-// of their main list (they are an active member and it is not under Team activity – the rule
-// delivery.notifyHuman tells them by), or a new to-do or approval for the person in that chat
-// (watchHumanTodos, on 'task.upserted').
-// A deleted message takes its open mini-app to-dos with it (cancelled: the app cannot run any
-// more), a deleted message or chat its saved mini-app state (kv 'block_state', keyed
-// `<messageId>:<block>` by rpc/handlers/blocks.ts – it would hold the files it names for good),
-// a deleted chat its mini-app to-dos' registered takes (kv 'app_files', X03 – queued for the clean-up;
-// a cancelled or removed to-do releases its own, tasks/lifecycle.ts), and outputs stored for a
-// message deleted meanwhile go to the blob clean-up (MM6).
-// B-054 (owner 29.10.2026: a chat is only where a task was handed over): a deleted chat lets
-// its tasks live on chat-free – they keep the chat's space, lose the anchor, stay searchable (their FTS rows stay)
-// and keep their pending wakes and reminders (now chat-free), each re-emitted once ('task.upserted'); an open
-// mini-app to-do among them is cancelled (its fence went with the chat).
-// The start-up reconcile removes rows left 'streaming' by older versions (13.11.2026: no run writes such a row any more;
-// only this PC's – a row synced from another PC's run is that PC's to end). B-080 (live: 7 half-written or empty 'stopped' bubbles after kills, their runs re-run anyway): every one of them
-// goes – a killed run's steps and update notes stay in its run journal, the partial text it was streaming goes with its
-// row (the run never reached its finish, which journals the 'Answer'), and the run that continues the work answers.
-// B-080 wave 3 (live 08.11.: 26 empty red or stopped bubbles, each answered by its agent minutes later, their Retry still
-// able to start a turn): the start also removes this PC's empty failed or platform-stopped rows whose author answered
-// later in the same chat (MessageRepo.emptyAnswered) – as the system, so message.removed reaches every PC; a row with
-// text, one without a later answer, the person's own quiet Stop row and a row synced from another PC stay.
-// Owns: those writes and their events; the publish order (message event → auto-unarchive →
-// chat summary → delivery), which for an agent message with outputs runs once the files are
-// stored, so every client, bridge and woken agent sees the final body with fileIds exactly once.
-// Never: decides who gets woken (DeliveryService), stores file bytes itself, unarchives for the
-// person's own messages or to-dos or for agents' messages in an agent-only or hidden room, rewrites
-// a body a person edited meanwhile, or deletes the tasks of an unbounded chat.
+// Chat lifecycle around the message log: archive, unarchive and remove a conversation, delete a message, the start-up
+// reconcile of streaming rows, and publishing a message – an agent's after its outputs are stored (media/outputs.ts) and
+// relative workspace paths in its text became absolute, so every reader gets one openable path.
+// Archive only takes a chat out of the person's list; agents keep working there. It comes back with one quiet
+// 'unarchived' line when something needs the person: an agent's important line or @mention of them in a chat of their
+// main list, or a new to-do or approval for them there (watchHumanTodos).
+// A deleted message takes its open mini-app to-dos and saved mini-app state along; a deleted chat its mini-app takes;
+// outputs stored for a message deleted meanwhile go to the blob clean-up. A deleted chat's tasks live on chat-free:
+// same space, no anchor, searchable, wakes kept, each re-emitted once; an open mini-app to-do among them is cancelled.
+// The start-up reconcile removes this PC's rows left 'streaming', and its empty failed or stopped rows whose author
+// answered later in the same chat (as the system, so every PC drops them); rows synced from another PC stay.
+// Owns: those writes and their events; the publish order (message event → auto-unarchive → summary → delivery).
+// Never: decides who is woken, stores file bytes, unarchives for the person's own lines or in agent-only/hidden rooms,
+// rewrites a body a person edited meanwhile, or deletes the tasks of an unbounded chat.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
