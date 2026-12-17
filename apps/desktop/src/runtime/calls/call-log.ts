@@ -253,11 +253,6 @@ export class CallLog {
   /** S1: a device of this PC is in the call now by its own connection (call-members.ts liveLeg) – call-peer.ts asks before it routes a signal. */
   live(conversationId: string, callId: string, deviceKey: string): boolean { return liveLeg(this.calls.get(callId), this.guests.get(callId), this.record(conversationId, callId)?.holderOut === true, deviceKey); }
 
-  /** Whether an agent of this company is in a call running on this PC right now (a member of its chat). */
-  inCall(agentId: string): boolean {
-    return this.running().some((call) => quiet(() => this.s.chats.members(call.conversationId), []).some((member) => member.memberId === agentId && member.kind === 'agent' && member.leftAt === undefined));
-  }
-
   /** Shutdown: the calls are let go; their rows end at the next start (endLeftOpen), when the end can travel. */
   stop(): void {
     for (const call of this.calls.values()) release([call.holder, ...call.joined]);

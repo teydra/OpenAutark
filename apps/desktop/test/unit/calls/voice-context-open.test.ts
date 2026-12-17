@@ -10,7 +10,7 @@ import { nullLogger } from '../fakes.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
-import { CodexLive } from '../../../src/runtime/calls/voice/codex-live.ts';
+import { CodexLive } from '../../../src/runtime/calls/voice/voice-engines.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import type { LiveFetch } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import type { VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';

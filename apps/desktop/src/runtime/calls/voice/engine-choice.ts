@@ -13,7 +13,6 @@ import type { Account } from '../../../shared/model/providers.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
-import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 
 export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket' };
@@ -41,6 +40,9 @@ export interface ChoiceInput {
   /** Why a plan cannot take a call now – "limit until 10 Dec 08:38" (accounts/plan-hold.ts holdOf); undefined: it can. */
   held?(account: Account): string | undefined;
 }
+
+/** GPT-Live's list price per active minute (OpenAI pricing page, read 07.12.2026). */
+export const GPT_LIVE_USD_PER_MIN = 0.05;
 
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
 

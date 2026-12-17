@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CodexLive } from '../../src/runtime/calls/voice/codex-live.ts';
+import { CodexLive } from '../../src/runtime/calls/voice/voice-engines.ts';
 import { realConnect, realFetch, runCall, wavPcm } from './calls-harness.ts';
 
 const auth = process.env.AUTH_FILE;
