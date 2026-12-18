@@ -175,10 +175,6 @@ export class TaskRepo {
     return row?.at === null || row?.at === undefined ? undefined : Number(row.at);
   }
 
-  byStatus(status: Task['status']): Task[] {
-    return this.db.all<Row>('SELECT * FROM tasks WHERE status = ? ORDER BY created_at', [status]).map(toTask);
-  }
-
   /**
    * An open human to-do anchored to a block id in a chat (block "id" replaces earlier ones) – only one the same author
    * created: another agent's block with that id never replaces it. Rebuild tasks P6: the chat is its message's own (a block

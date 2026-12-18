@@ -26,6 +26,7 @@ import { clockText, dueText } from '../context/time.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
+import { addFacts } from './changes.ts';
 import { tell } from './give.ts';
 import type { TaskServiceImpl } from './service.ts';
 
@@ -159,7 +160,8 @@ export class TaskTimes implements ClockSource {
     if (auto && deadline <= this.s.clock.now()) { this.t.answer({ taskId: task.id, answer: auto, by: SYSTEM_ID }); return; }
     const late = this.late(at, this.s.clock.now());
     this.t.emit(this.t.mutate(task.id, (draft) => {
-      draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at), ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
+      draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at) };
+      addFacts(draft, late);
       if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
     }));
     const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
@@ -178,7 +180,8 @@ export class TaskTimes implements ClockSource {
     const late = this.late(task.at!, now);
     const saved = this.s.db.tx(() => {
       const row = this.t.mutate(task.id, (draft) => {
-        draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now, ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
+        draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now };
+        addFacts(draft, late);
         if (next !== undefined) draft.at = next;
         if (repeat && !/^\d+[mh]$/.test(repeat)) draft.ledger.repeatFrom = from; // calendar repeats keep their anchor clock time across a clock change
         if (opens) { draft.status = 'open'; delete draft.waitingOn; }

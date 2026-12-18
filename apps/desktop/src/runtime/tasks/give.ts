@@ -26,7 +26,7 @@ import type { TaskServiceImpl } from './service.ts';
 import { responsibleManager, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
-import { recordChange } from './changes.ts';
+import { addFacts, recordChange } from './changes.ts';
 import { endPause } from './depends.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
@@ -263,6 +263,30 @@ function endOldWait(repo: TaskServiceImpl['repo'], draft: Task, now: number): vo
   if (draft.waitingOn?.on === 'who' || isPaused(draft)) endPause(repo, draft, now);
 }
 
+/** What every give writes on the row: who gave it and the givers chain, the note, the fact; the label of an earlier "team" give has done its work. */
+function writeGive(s: TaskServiceImpl['s'], draft: Task, before: Task, by: string, input: GiveInput, now: number): void {
+  draft.assignedBy = by;
+  const note = input.note?.trim();
+  if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
+  const givers = giversAfter(before, by);
+  const { team: _placed, ...ledger } = draft.ledger;
+  draft.ledger = { ...ledger, movedAt: now, ...(givers.length ? { givers } : {}) };
+  if (input.fact) addFacts(draft, [input.fact]);
+}
+
+/** The work left its owner: the request its wait sent is taken back, and an agent that lost it stops (its wakes, its running turn). */
+function leaveOwner(t: TaskServiceImpl, before: Task, task: Task, by: string): void {
+  withdrawWait(t.s, before, task);
+  if (before.assigneeKind !== 'agent' || !before.assigneeId || before.assigneeId === task.assigneeId) return;
+  t.s.wakes.cancel(before.assigneeId, { taskId: before.id });
+  stopRuns(t, before, by);
+}
+
+/** What the work needs from its agent owner's first turn on (`route`), as its giver set it. */
+export function setGivenRoute(s: TaskServiceImpl['s'], agentId: string, taskId: string, route: GiveInput['route'], by: string): void {
+  if (route) setTaskRoute(s.db, agentId, taskId, { ...route, reason: `given by ${nameOf(s, by)}`, at: s.clock.now() });
+}
+
 /**
  * Row first, owner after (owner 07.12.2026): a give to "team" stores the task at once as a 'team' row – nobody owns it
  * until the watcher places it (placeTask), so a crash during the pick loses nothing and everyone sees the task at once.
@@ -273,24 +297,17 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
   if (before.widget?.type === 'timer') throw new WorkforceError('bad_request', 'A timer stays with the person.', { details: { taskId: before.id } });
   checkMayGive(s, by, to, before);
   const now = s.clock.now();
-  const note = input.note?.trim();
   const label = to.team?.trim();
   const task = t.mutate(before.id, (draft) => {
     draft.assigneeKind = 'team';
     delete draft.assigneeId;
-    draft.assignedBy = by;
-    const givers = giversAfter(before, by);
-    if (givers.length) draft.ledger = { ...draft.ledger, givers };
     endOldWait(t.repo, draft, now);
     if (before.assigneeKind === 'human') { delete draft.widget; delete draft.private; } // whoever gets it decides; the person's "Done" comes back with them
-    if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
-    const { team: _old, ...ledger } = draft.ledger;
-    draft.ledger = { ...ledger, movedAt: now, ...(label ? { team: label } : {}), ...(input.fact ? { facts: [...(ledger.facts ?? []), input.fact].slice(-20) } : {}) };
+    writeGive(s, draft, before, by, input, now);
+    if (label) draft.ledger = { ...draft.ledger, team: label };
     recordChange(draft, before, by, 'give', now);
   });
-  withdrawWait(s, before, task);
-  const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
-  if (previous) { s.wakes.cancel(previous, { taskId: before.id }); stopRuns(t, before, by); }
+  leaveOwner(t, before, task, by);
   const view = t.emit(task);
   void t.s.ownership?.place?.(task.id); // the one placing (the watcher dedups with its own listener)
   return view;
@@ -333,19 +350,13 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   checkMayGive(s, by, to, before);
   const now = s.clock.now();
   const receiver = receiverId(to);
-  const note = input.note?.trim();
   const task = t.mutate(id, (draft) => {
     draft.assigneeKind = to.kind;
     if (to.kind === 'human' && !to.id) delete draft.assigneeId; else draft.assigneeId = receiver;
-    draft.assignedBy = by;
-    const givers = giversAfter(before, by);
-    if (givers.length) draft.ledger = { ...draft.ledger, givers };
     if (isPaused(draft) || draft.waitingOn?.who === receiver || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(t.repo, draft, now); // placing a new 'team' row hands nothing over, unless its wait names the pick
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
-    if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
-    const { team: _placed, ...ledger } = draft.ledger; // a placed 'team' row's label has done its work
-    draft.ledger = { ...ledger, movedAt: now, ...(input.fact ? { facts: [...(ledger.facts ?? []), input.fact].slice(-20) } : {}) };
+    writeGive(s, draft, before, by, input, now);
     if (to.routed) markRouted(draft, receiver, to.routed, now, s);
     recordChange(draft, before, by, 'give', now);
   });
@@ -354,14 +365,9 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   if (pickedBefore && !to.routed && (before.assigneeId ?? HUMAN_ID) === pickedBefore.to && receiver !== pickedBefore.to) {
     s.log?.info('routed task given on', { taskId: id, routedTo: pickedBefore.to, unsure: pickedBefore.unsure === true, by, to: receiver });
   }
-  withdrawWait(s, before, task);
-  const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
-  if (previous && previous !== task.assigneeId) {
-    s.wakes.cancel(previous, { taskId: id });
-    stopRuns(t, before, by); // the person taking work from an agent stops its running turn on it
-  }
-  if (to.kind === 'agent' && input.route) setTaskRoute(s.db, to.id, id, { ...input.route, reason: `given by ${nameOf(s, by)}`, at: now });
-  if (receiver !== previous) handoffLine(t, task, by, receiver, to.routed); // a part's too: its line stands in its task's room (one log, P4)
+  leaveOwner(t, before, task, by);
+  if (to.kind === 'agent') setGivenRoute(s, to.id, id, input.route, by);
+  if (before.assigneeKind !== 'agent' || receiver !== before.assigneeId) handoffLine(t, task, by, receiver, to.routed); // a part's too: its line stands in its task's room (one log, P4)
   const view = t.emit(task);
   if (receiver !== by || to.kind === 'agent') tellGiven(t, task, by);
   return view;

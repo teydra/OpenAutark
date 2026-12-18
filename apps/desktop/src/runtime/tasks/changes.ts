@@ -10,19 +10,25 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task, TaskChange } from '../../shared/model/tasks.ts';
 
 /** The fields a change entry carries. */
-export const LOGGED_FIELDS = [
+const LOGGED_FIELDS = [
   'title', 'status', 'waitingOn', 'result', 'completedAt', 'at', 'minutes', 'priority', 'doneWhen', 'assigneeKind', 'assigneeId', 'parentId', 'kind',
 ] as const satisfies ReadonlyArray<keyof Task>;
-type Logged = (typeof LOGGED_FIELDS)[number];
 
 /** How long an entry is kept, and how many a task keeps. */
-export const CHANGE_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const KEEP_CHANGES = 10;
+const CHANGE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const KEEP_CHANGES = 10;
+/** How many facts a task keeps. */
+const KEEP_FACTS = 20;
 
 /** How a to-do that ended with its quest's close begins its result. */
 export const CLOSED = 'Quest closed: ';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Adds `facts` to what the task keeps, the newest last. */
+export function addFacts(draft: Task, facts: readonly string[]): void {
+  if (facts.length) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), ...facts].slice(-KEEP_FACTS) };
+}
 
 /** The entries of `task` still within their 24 hours. */
 export function liveChanges(task: Pick<Task, 'ledger'>, now: number): TaskChange[] {
