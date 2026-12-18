@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { hedged, LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { hedged, LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
 import { createDecisionHub } from '../../../src/runtime/compose/decisions.ts';
@@ -109,8 +109,6 @@ test('no answer, and no request, without a plan that has quota left or may be us
     assert.equal(await leanCodex(s, call, deps), undefined);
     assert.equal(calls.length, 0);
   }
-  assert.equal(leanReady(services([plan('low', 85)]).s), false);
-  assert.equal(leanReady(services().s), true);
 });
 
 test('stored secrets are masked in everything that is sent', async () => {

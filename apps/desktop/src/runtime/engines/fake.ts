@@ -129,12 +129,7 @@ export class FakeEngine implements Engine {
     let n = 0;
     const tools = async (source: string) => {
       for (const match of source.matchAll(TOOL)) {
-        const callId = `fake_call_${++n}`;
-        let args: unknown = {};
-        try { args = match[2] ? JSON.parse(withTask(match[2], input)) : {}; } catch { args = {}; }
-        emit({ type: 'tool_start', callId, name: match[1], args, own: false });
-        const output = await input.callTool(match[1], args, callId);
-        emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
+        const output = await callOurs(input, emit, `fake_call_${++n}`, match);
         parts.push(`${match[1]} → ${outputText(output, 2000)}`);
       }
     };
@@ -283,17 +278,22 @@ function withTask(raw: string, input: EngineTurnInput): string {
   return id ? raw.split('"$task"').join(JSON.stringify(id)) : raw;
 }
 
+/** Runs our tool a `[[tool:…]]` or `[[size:…]]` directive names (its match: the name, then the JSON args; unparsable ones count as none). */
+async function callOurs(input: EngineTurnInput, emit: (event: EngineEvent) => void, callId: string, [, name, raw]: RegExpMatchArray) {
+  let args: unknown = {};
+  try { if (raw) args = JSON.parse(withTask(raw, input)); } catch { /* none */ }
+  emit({ type: 'tool_start', callId, name, args, own: false });
+  const output = await input.callTool(name, args, callId);
+  emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
+  return output;
+}
+
 /** The answer parts of `[[size:…]]` (the tool really runs; only its output size is told) and `[[prompt:…]]`. */
 async function readings(text: string, input: EngineTurnInput, emit: (event: EngineEvent) => void): Promise<string[]> {
   const parts: string[] = [];
   let n = 0;
   for (const match of text.matchAll(SIZE)) {
-    const callId = `fake_size_${++n}`;
-    let args: unknown = {};
-    try { args = match[2] ? JSON.parse(withTask(match[2], input)) : {}; } catch { args = {}; }
-    emit({ type: 'tool_start', callId, name: match[1], args, own: false });
-    const output = await input.callTool(match[1], args, callId);
-    emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
+    const output = await callOurs(input, emit, `fake_size_${++n}`, match);
     const full = outputText(output);
     let items: number | undefined;
     try { const value: unknown = JSON.parse(full); if (Array.isArray(value)) items = value.length; } catch { /* not JSON */ }
