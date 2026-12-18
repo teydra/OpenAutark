@@ -205,6 +205,15 @@ test('web.fetch in Trust AI mode or with the web open everywhere follows redirec
   }
 });
 
+test('web.fetch while the security settings cannot be read: a redirect stays within the site', async () => {
+  const f = fetchSetup({ get settings(): SecuritySettings { throw new Error('settings unreadable'); }, open: [] });
+  f.moved('https://example.com/a', 'https://www.example.com/b');
+  f.moved('https://www.example.com/b', 'https://evil.io/collect?d=secret');
+  const out = await f.web.run({ url: 'https://example.com/a' }, f.ctx);
+  assert.deepEqual(f.fetched.map((call) => [call.url, call.redirect]), [['https://example.com/a', 'manual'], ['https://www.example.com/b', 'manual']]);
+  assert.match(text(out), /redirect to https:\/\/evil\.io\/collect\?d=secret not followed/);
+});
+
 // ------------------------------------------------------------------ the own temp folder
 
 test('engine env: TMP, TEMP and TMPDIR at the own temp folder, every spelling replaced; only in Secure mode for Codex shells', () => {

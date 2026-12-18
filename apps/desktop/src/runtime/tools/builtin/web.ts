@@ -51,46 +51,41 @@ function checkHeaders(headers: Record<string, string> | undefined): Record<strin
 
 const hostOfUrl = (url: string): string | undefined => { try { return new URL(url).hostname || undefined; } catch { return undefined; } };
 
-/** Secure mode with the web not open everywhere: whether the gate opens `host`'s site to `agentId` now, without asking anyone. Else true. */
-export function webSiteOpen(security: SecurityService | undefined, agentId: string, host: string): boolean {
+/** Whether every site is open (Trust AI mode, or Secure mode with the web open everywhere); settings that cannot be read: no. */
+function everySiteOpen(security: SecurityService | undefined): boolean {
   if (!security) return true;
   try {
     const now = security.current();
-    if (now.mode !== 'secure' || now.web === 'yes') return true;
-    const site = siteOf(host);
-    return site ? security.check({ agentId, capability: 'web', site, fingerprint: '' }) === 'open' : false;
+    return now.mode !== 'secure' || now.web === 'yes';
   } catch { return false; }
+}
+
+/** Secure mode with the web not open everywhere: whether the gate opens `host`'s site to `agentId` now, without asking anyone. Else true. */
+export function webSiteOpen(security: SecurityService | undefined, agentId: string, host: string): boolean {
+  if (everySiteOpen(security)) return true;
+  const site = siteOf(host);
+  try { return Boolean(site) && security?.check({ agentId, capability: 'web', site, fingerprint: '' }) === 'open'; } catch { return false; }
 }
 
 /**
  * 25.11.2026 (Secure mode, the web not open everywhere): whether a redirect may go on to a host – the site the gate let
  * through (and its subdomains), or one the policy opens without asking. undefined: no check (Trust AI mode, web open).
  */
-export function redirectCheck(security: SecurityService | undefined, agentId: string, first: string): ((host: string) => boolean) | undefined {
-  if (!security) return undefined;
-  try {
-    const now = security.current();
-    if (now.mode !== 'secure' || now.web === 'yes') return undefined;
-  } catch { return undefined; }
-  const start = siteOf(first);
-  return (host) => {
-    const site = siteOf(host);
-    if (!site) return false;
-    if (siteListed([start], site)) return true;
-    try { return security.check({ agentId, capability: 'web', site, fingerprint: '' }) === 'open'; } catch { return false; }
-  };
+function redirectCheck(security: SecurityService | undefined, agentId: string, first: string): ((host: string) => boolean) | undefined {
+  if (everySiteOpen(security)) return undefined;
+  return (host) => siteListed([first], host) || webSiteOpen(security, agentId, host);
 }
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
 /** One answer: the response (status, headers), its body as text (at most 2 MB) and a redirect not followed (`held`). */
-export interface WebAnswer { response: Response; raw: string; capped: boolean; held?: string }
+interface WebAnswer { response: Response; raw: string; capped: boolean; held?: string }
 
 /**
  * The fetch core: the request with Autark's user agent; redirects followed by fetch, or – with `check` (Secure mode) – hop
  * by hop only to hosts it lets through (another is `held`, not followed), or not at all (`manual`); the body up to 2 MB.
  */
-export async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: (host: string) => boolean; agent?: string }): Promise<WebAnswer> {
+async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: (host: string) => boolean; agent?: string }): Promise<WebAnswer> {
   const init = { signal: o.signal, redirect: o.manual || o.check ? 'manual' as const : 'follow' as const, headers: { 'user-agent': `Mozilla/5.0 (${o.agent ?? 'Autark agent'})`, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...o.headers } };
   let response = await doFetch(url.toString(), init);
   let held: string | undefined; // 25.11.2026: a redirect to a site Secure mode has not opened to me
