@@ -57,7 +57,7 @@ function setBind(f: Fixture, bind: 'localhost' | 'lan' | 'tailscale'): void {
 const hello = (token: string) => JSON.stringify({ protocol: 1, token, client: 'pwa' });
 
 test("bind 'tailscale': a LAN peer gets 403 on every client route; pairing routes stay open", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     setBind(f, 'tailscale');
@@ -75,7 +75,7 @@ test("bind 'tailscale': a LAN peer gets 403 on every client route; pairing route
 });
 
 test("bind 'tailscale': tailnet and loopback peers are served", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     setBind(f, 'tailscale');
@@ -91,7 +91,7 @@ test("bind 'tailscale': tailnet and loopback peers are served", async () => {
 
 test('device scopes carry secure: true on loopback/tailnet and false on plain LAN http', async () => {
   for (const [remote, bind, secure] of [['192.168.1.20', 'lan', false], ['100.101.102.103', 'tailscale', true], ['127.0.0.1', 'localhost', true]] as const) {
-    const f = fixture({ pwaEnabled: true });
+    const f = fixture();
     try {
       const { port } = await f.server.listen();
       setBind(f, bind);
@@ -109,7 +109,7 @@ test('device scopes carry secure: true on loopback/tailnet and false on plain LA
 });
 
 test("a 100.64/10 peer that reached this PC's LAN address is plain LAN: 403 under 'tailscale', not secure under 'lan'", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     setBind(f, 'tailscale');
@@ -129,7 +129,7 @@ test("a 100.64/10 peer that reached this PC's LAN address is plain LAN: 403 unde
 });
 
 test("switching bind 'lan' to 'tailscale' closes client sockets already open over the LAN; tailnet and loopback ones stay", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     setBind(f, 'lan');
@@ -161,7 +161,7 @@ test("switching bind 'lan' to 'tailscale' closes client sockets already open ove
 });
 
 test('the launch token is refused from a LAN or tailnet peer (owner scope stays on this computer)', async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     setBind(f, 'lan');

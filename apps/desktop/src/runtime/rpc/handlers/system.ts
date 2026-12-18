@@ -220,7 +220,6 @@ export function register(table: HandlerTable): void {
       voice: { type: ['object', 'null'] },
       routing: { type: ['object', 'null'] },
       onboarding: { type: ['object', 'null'] },
-      feedback: { type: ['object', 'null'] },
       pwa: { type: ['object', 'null'] },
       devices: { type: ['object', 'null'] },
       library: { type: ['object', 'null'] },

@@ -60,7 +60,7 @@ export function deepMerge<T>(base: T, patch: unknown, defaults?: unknown): T {
 export const isSettingsSection = (name: string): boolean => Object.prototype.hasOwnProperty.call(KEYS, name);
 
 /** Sections older versions had: left out of settings.json quietly, like an unknown key. */
-export const RETIRED_SECTIONS: ReadonlySet<string> = new Set(['org']);
+export const RETIRED_SECTIONS: ReadonlySet<string> = new Set(['org', 'feedback']);
 
 /** The keys of `value` that section `section` does not know (settings.json leaves them out and says so). */
 export function unknownKeys(section: string, value: Record<string, unknown>): string[] {
@@ -169,12 +169,10 @@ export function validateSettings(s: Settings): void {
   const step = s.onboarding.step as string;
   if (step === 'team' || step === 'voice' || step === 'browsers') s.onboarding.step = 'about'; // cards that became "About you", and the saved-passwords card after it (removed 15.12.2026): a first run that stopped there ends with Start
   oneOf(s.onboarding.step, 'onboarding.step'); // B-044 first run
-  boolean(s.feedback.includeDiagnostics, 'feedback.includeDiagnostics');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
   if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.partsAtOnce !== undefined) intIn(s.ai.partsAtOnce, 'ai.partsAtOnce'); if (s.ai.taskSpendUsd !== undefined) intIn(s.ai.taskSpendUsd, 'ai.taskSpendUsd'); } // KI-Texte 02.12.2026; owner 07.12.2026
   if (s.security !== undefined) validateSecurity(s.security, bad); // owner 19.11.2026: the mode and its switches (security-keys.ts)
-  boolean(s.pwa.enabled, 'pwa.enabled');
   oneOf(s.pwa.bind, 'pwa.bind');
   oneOf(s.devices.peer, 'devices.peer');
   intIn(s.devices.peerPort, 'devices.peerPort'); // 0 = any free port

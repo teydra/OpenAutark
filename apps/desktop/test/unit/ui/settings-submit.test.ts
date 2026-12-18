@@ -20,7 +20,7 @@ const STUBS: Record<string, string> = {
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
   'store.ts': `export const settings = { value: { calendar: {} } };
     export const updateSettings = (patch) => globalThis.answer('settings', patch);`,
-  'session.ts': 'export const can = () => true; export const canEditOwnerSettings = () => true;',
+  'session.ts': 'export const can = () => true; export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
 const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')

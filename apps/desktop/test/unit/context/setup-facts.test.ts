@@ -45,7 +45,7 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const settings = {
     profile: f.profile, onboarding: { completed: false, step: 'done' },
     routing: { costMode: 'balanced', decisionBackend: 'auto', allowPaidFallback: false, functions: {}, embeddingBackend: 'auto' },
-    pwa: { enabled: true, bind: 'lan' },
+    pwa: { bind: 'lan' },
   } as unknown as Settings;
   const accounts = options.accounts ?? [
     account('acc_1', { label: 'Codex · alex@example.com', email: 'alex@example.com', home: '/home/alex/.codex', plan: 'pro',

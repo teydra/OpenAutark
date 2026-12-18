@@ -272,17 +272,19 @@ test('unknown keys: a key no section knows and a retired section are left out; a
   const h = setup();
   t.after(h.done);
   h.settings.get();
-  h.edit('{ "voice": { "realtime": "auto", "recognizer": "windows" }, "org": { "reportDelayMin": 5 }, "permissions": { "mode": "x" }, "$schema": "elsewhere" }');
+  h.edit('{ "voice": { "realtime": "auto", "recognizer": "windows" }, "org": { "reportDelayMin": 5 }, "feedback": { "includeDiagnostics": false }, "pwa": { "enabled": true, "bind": "lan" }, "permissions": { "mode": "x" }, "$schema": "elsewhere" }');
   assert.equal(h.settings.get().voice.realtime, 'auto');
   const data = h.json();
   assert.equal(data.voice.realtime, 'auto');
   assert.equal('recognizer' in data.voice, false, 'the unknown key is left out');
   assert.equal('org' in data, false, 'the retired section is left out');
+  assert.equal('feedback' in data, false, 'so is the unused feedback section');
+  assert.deepEqual(data.pwa, { bind: 'lan' }, 'the unused pwa.enabled goes, the chosen bind stays');
   assert.deepEqual(data.permissions, { mode: 'x' }, 'the unknown section stays as written');
   assert.equal(data.$schema, './settings.schema.json', '"$schema" is the app\'s');
   assert.ok(h.text().trimEnd().endsWith('  // Not applied (permissions is not a settings section) – the last good values are used until this is fixed.\n  "permissions": { "mode": "x" }\n}'));
   assert.match(h.settings.notice() ?? '', /permissions is not a settings section/);
-  assert.doesNotMatch(h.settings.notice() ?? '', /org/);
+  assert.doesNotMatch(h.settings.notice() ?? '', /org|feedback|pwa/);
 });
 
 test('a file that is no JSON keeps the values and is copied aside before the app writes; a deleted file comes back', (t) => {

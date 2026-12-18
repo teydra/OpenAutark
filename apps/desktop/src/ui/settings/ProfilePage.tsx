@@ -8,7 +8,6 @@ import type { ComponentChildren } from 'preact';
 import { HumanAvatar } from '../lib/avatar.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
-import { isPersonSession } from '../lib/people.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { act, CLEAR, Group, Row, TextField, Toggle } from './controls.tsx';
@@ -40,10 +39,9 @@ export function ProfilePage() {
   const value = settings.value;
   if (!value) return null;
   const locked = !canEditOwnerSettings();
-  const lockNote = settingsLockNote();
   const save = (patch: Parameters<typeof updateSettings>[0]) => act(() => updateSettings(patch), 'Could not save');
   return (
-    <Group title="You" hint={locked ? (isPersonSession() ? 'Set by the organisation owner' : lockNote) : undefined}>
+    <Group title="You" hint={locked ? settingsLockNote() : undefined}>
       <PictureRow label="Your picture" field="avatarFileId" face={<HumanAvatar size={36} />} />
       <Row label="Your name">
         <TextField label="Your name" value={value.profile.name} disabled={locked} onCommit={(name) => { if (name.trim()) void save({ profile: { name: name.trim() } }); }} />

@@ -244,7 +244,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   computerApps: 'Chosen apps', webDomains: 'Chosen sites',
 };
 const VALUE_WORDS: Readonly<Record<string, string>> = {
-  trust: 'Trust AI', secure: 'Secure', yes: 'Yes', ask: 'Ask', all: 'Everywhere', chosen: 'Chosen', on: 'On', off: 'Off',
+  trust: 'Trust AI', secure: 'Secure', yes: 'Yes', ask: 'Ask', no: 'No', all: 'Everywhere', chosen: 'Chosen', on: 'On', off: 'Off',
   whole: 'Full access', careful: 'Careful', shared: 'You too', team: 'Only the team',
 };
 
@@ -267,7 +267,7 @@ export function isWord(value: string): boolean {
   return Object.hasOwn(VALUE_WORDS, value);
 }
 
-const shown = (value: string): string => isWord(value) ? VALUE_WORDS[value] : `"${value.replace(/\s+/g, ' ').trim()}"`;
+const shown = (value: string): string => isWord(value) ? VALUE_WORDS[value] : value === '' ? 'Not set' : `"${value.replace(/\s+/g, ' ').trim()}"`;
 
 /** Change preview; the setting's name is shown separately as the row title. */
 export function changeValues(change: { from: string; to: string }): string {

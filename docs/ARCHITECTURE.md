@@ -2016,7 +2016,7 @@ number first (the legend's, `Device.n`) and whose it is in its line (`Device.use
 row goes out, `devices/mesh.ts` view) – with right-click Rename and Remove (a PC behind this one ends with its version,
 `device-version.ts`); the Connection group with one
 row per phone (its way and bytes, below). `remote.newCompanyId` makes a new company key and ID. Connection settings
-(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.enabled`, `pwa.bind`) are `settings.json`
+(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.bind`) are `settings.json`
 keys the AI changes. Gone with P5 (30.11.2026): Remote IDs per device and their ID trees and chains (`remote/code.ts`), the
 nearby list, connect by address, the PC-served pairing links, `people.invite`/`join`, `phone.pairLink` and Team › PersonJoin.
 
@@ -2361,8 +2361,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
   the meeting server's tunnel; `phone.forget` revokes its own row.
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
-* **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
-  `pwa.bind` (localhost, lan, tailscale) decide where. The PC-served browser pairing is gone (P5: `pwa.link`,
+* **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
+  `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
   `pwa.exchange`, the 6-digit code `pwa/pair-code.ts`, `ui/pwa` AccessRequest/JoinRequest, join and access pages); a
   browser or phone pairs through the one flow (§8 "Connecting devices"); only token hashes are stored. A paired
   phone of the owner has full access (Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to everyone" – every

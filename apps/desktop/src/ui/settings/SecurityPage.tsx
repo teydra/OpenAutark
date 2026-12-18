@@ -26,7 +26,6 @@ import {
 } from '../../shared/model/security-settings.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { useDevices } from '../lib/devices.ts';
-import { isPersonSession } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
@@ -37,12 +36,6 @@ import { ModeRow, TopicField } from './security-fields.tsx';
 import { plainNote } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
 import { ScopeList, SwitchRow } from './security-switches.tsx';
-
-/** The note of a session that may not change the company's settings (as on General). */
-function lockNote(): string {
-  if (isPersonSession()) return 'Set by the owner of the organisation';
-  return settingsLockNote();
-}
 
 type Topics = Partial<Record<SecurityTopic, TopicText>>;
 
@@ -112,7 +105,7 @@ function SecureGroups(props: Shown) {
 function SecurityBody(props: { settings: Settings }) {
   const security = securityOf(props.settings);
   const editable = canEditOwnerSettings();
-  const note = lockNote();
+  const note = settingsLockNote();
   const [topics, saved] = useTopics(security.mode);
   const share = props.settings.library?.publish !== false;
   const shown: Shown = { mode: security.mode, security, topics: topics ?? undefined, editable, saved };

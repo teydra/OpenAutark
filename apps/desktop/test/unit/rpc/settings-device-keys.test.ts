@@ -56,7 +56,7 @@ test('B-084: a secure device (my phone app) may write routing, voice, devices â€
   assert.equal(changed.routing.allowPaidFallback, patch.routing.allowPaidFallback);
   assert.equal(changed.voice.realtime, patch.voice.realtime);
   assert.equal(changed.devices.findable, patch.devices.findable);
-  assert.equal((await phone.call<Settings>('settings.update', { feedback: { includeDiagnostics: true } })).feedback.includeDiagnostics, true, 'every section from the secure phone (Einfach-Runde 2)');
+  assert.equal((await phone.call<Settings>('settings.update', { library: { publish: false } })).library?.publish, false, 'every section from the secure phone (Einfach-Runde 2)');
   assert.equal((await phone.call<Settings>('settings.update', { preferences: { openAtLogin: true } })).preferences.openAtLogin, true, 'the secure phone sets the PC login item');
   assert.equal((await lan.request('settings.update', { preferences: { openAtLogin: false } })).error?.code, 'forbidden', 'plain LAN does not');
   assert.equal((await phone.call<Settings>('settings.update', { pointer: { pace: 0.5 } })).pointer?.pace, 0.5, 'the secure phone sets the pointer speed (Settings â€º General)');

@@ -27,7 +27,7 @@ export function systemEnvironment(env: Readonly<Record<string, string | undefine
 export function defaultSettings(env: SystemEnvironment = {}): Settings {
   const system = systemEnvironment();
   // `env.locale` (the PC's language) no longer sets anything: a fresh profile is English on a German Windows too.
-  const pc: PcDefaults = { language: 'en', timezone: env.timezone ?? system.timezone };
+  const pc: PcDefaults = { timezone: env.timezone ?? system.timezone };
   const out: Record<string, unknown> = {};
   for (const section of SECTIONS) if (!section.optional) out[section.key] = defaultsOf(section.keys, pc);
   return out as unknown as Settings;

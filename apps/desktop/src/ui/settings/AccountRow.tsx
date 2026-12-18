@@ -157,7 +157,6 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     const actions: MenuItem[] = [{ label: 'Rename', onSelect: () => void rename() }];
     if (signIn) actions.push({ label: 'Sign in', onSelect: () => void startLogin(account.id) });
     if (cli && SIGN_OUT.has(account.provider)) actions.push({ label: 'Sign out', disabled: account.state === 'needs_login', onSelect: () => void signOut() });
-    actions.push({ label: account.enabled ? 'Disable' : 'Enable', onSelect: () => update({ enabled: !account.enabled }) });
     const danger: MenuItem[] = [];
     if (account.provider === 'claude' && account.home) danger.push({ label: 'Delete histories', danger: true, onSelect: () => void purge() });
     danger.push({ label: 'Remove', danger: true, onSelect: () => void remove() });
