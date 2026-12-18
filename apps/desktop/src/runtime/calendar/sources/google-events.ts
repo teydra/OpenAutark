@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { MEETING_LIMITS, type CalendarEvent, type MeetingInfo, type MeetingResponse } from '../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from './apply.ts';
 import { firstMeetingUrl } from './ics.ts';
-import { ICS_TEXT_LIMITS } from './ics-parse.ts';
+import { clip, ICS_TEXT_LIMITS } from './ics-parse.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 
 export interface GoogleTime { date?: string; dateTime?: string; timeZone?: string }
@@ -47,8 +47,6 @@ export interface GoogleEventBody {
 /** The summary of the app's own calendar in Google. */
 export const WORKFORCE_CALENDAR = 'Autark';
 const DONE_MARK = '✓ ';
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Google's HTML descriptions as plain text (line breaks kept, tags and the common entities gone). */
 export function plainText(html: string): string {

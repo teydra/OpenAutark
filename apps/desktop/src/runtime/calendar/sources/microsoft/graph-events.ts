@@ -9,7 +9,7 @@ import { isOnlineUrl, MEETING_LIMITS, type MeetingInfo, type MeetingInput, type 
 import { addDays, wallOf, wallTime } from '../../../../shared/text/when.ts';
 import type { SourceOccurrence } from '../apply.ts';
 import { firstMeetingUrl, withJoinLink } from '../ics.ts';
-import { ICS_TEXT_LIMITS } from '../ics-parse.ts';
+import { clip, ICS_TEXT_LIMITS } from '../ics-parse.ts';
 
 export interface GraphTime { dateTime?: string; timeZone?: string }
 interface GraphAddress { emailAddress?: { address?: string; name?: string } }
@@ -35,8 +35,6 @@ export interface GraphEvent {
 
 /** The fields every read asks for. */
 export const EVENT_FIELDS = 'id,subject,bodyPreview,start,end,isAllDay,isCancelled,location,isOnlineMeeting,onlineMeeting,onlineMeetingUrl,organizer,attendees,responseStatus,isOrganizer,type';
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Graph's UTC wall time ("2026-10-26T09:00:00.0000000") as an instant; NaN when unreadable. */
 export function utcInstant(time: GraphTime | undefined): number {

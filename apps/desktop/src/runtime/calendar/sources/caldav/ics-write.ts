@@ -5,10 +5,9 @@
 // component (VALARM) of an entry.
 
 import { firstMeetingUrl, isMeetingUrl, meetingOf, withJoinLink } from '../ics.ts';
-import { readCalendar } from '../ics-parse.ts';
 import { isOnlineUrl, type MeetingInput, type MeetingReply } from '../../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../../shared/text/when.ts';
-import { parseLine, unfold, type IcsProp } from '../ics-parse.ts';
+import { mailto, parseLine, readCalendar, unfold, type IcsProp } from '../ics-parse.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 
 const PRODID = '-//Autark//Calendar//EN';
@@ -25,10 +24,9 @@ export function foldLine(line: string): string {
   const out: string[] = [];
   let current = '';
   let size = 0;
-  let limit = 75;
   for (const char of line) {
     const bytes = Buffer.byteLength(char, 'utf8');
-    if (size + bytes > limit) { out.push(current); current = ' '; size = 1; limit = 75; }
+    if (size + bytes > 75) { out.push(current); current = ' '; size = 1; }
     current += char;
     size += bytes;
   }
@@ -69,7 +67,7 @@ export function buildEvent(input: MeetingInput, uid: string, me: string | undefi
     ...(invited.length && me ? [`ORGANIZER:mailto:${me}`, ...invited.map(attendeeLine)] : []),
     'END:VEVENT', 'END:VCALENDAR',
   ];
-  return `${lines.map(foldLine).join('\r\n')}\r\n`;
+  return join(lines);
 }
 
 /** The unfolded content lines with their names and whether each sits directly in the first VEVENT (not in a VALARM). */
@@ -155,9 +153,7 @@ export function rewriteEvent(text: string, patch: EventPatch, now: number, zone 
 }
 
 function mailtoOf(line: string): string | undefined {
-  const prop = parseLine(line);
-  const m = prop && /^mailto:\s*([^\s?]+)/i.exec(prop.value.trim());
-  return m ? m[1].toLowerCase() : undefined;
+  return mailto(parseLine(line)?.value ?? '');
 }
 
 const param = (key: string, value: string) => `${key}=${/[;:,]/.test(value) ? `"${value}"` : value}`;
