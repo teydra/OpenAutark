@@ -14,7 +14,7 @@
 // Owns: these shapes, their defaults, DAY_BOUNDARY_HOUR and the day-only rule. Never: reads, validates or
 // stores settings (runtime/settings/*), a secret value, or zone math of its own (shared/text/when.ts has the one).
 
-import { addDays, wallOf, wallTime } from '../text/when.ts';
+import { wallOf, wallTime } from '../text/when.ts';
 
 /** Settings › day. */
 export interface DaySettings {
@@ -62,14 +62,6 @@ export function isDayOnly(task: { at?: number; minutes?: number }, zone?: string
 export function ringAt(task: { at?: number; minutes?: number }, zone?: string, workStart?: string): number | undefined {
   if (task.at === undefined || !isDayOnly(task, zone)) return task.at;
   return wallTime(wallOf(task.at, zone).date, clockMinutes(workStart ?? '') ?? 8 * 60, zone);
-}
-
-/** The next start of the working day after `now` (a day-only to-do may ring then). */
-export function nextWorkStart(now: number, zone?: string, workStart?: string): number {
-  const wall = wallOf(now, zone);
-  const minutes = clockMinutes(workStart ?? '') ?? 8 * 60;
-  const today = wallTime(wall.date, minutes, zone);
-  return today > now ? today : wallTime(addDays(wall.date, 1), minutes, zone);
 }
 
 declare module './system.ts' {

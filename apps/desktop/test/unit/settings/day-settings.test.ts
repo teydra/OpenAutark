@@ -3,14 +3,14 @@
 // persistence in settings.json (the whole section), the value rules (HH:MM, start before end, buffer 0–60, booleans), unknown keys refused, a damaged
 // stored section falling back to the defaults and daySettingsOf for settings stored before the section existed.
 // Quests round 20.11.2026: the one "day without a time" rule (isDayOnly), when such a day rings (ringAt) and the next
-// start of work (nextWorkStart).
+// start of work.
 // Owns: checks of these two sections and that rule only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { parseText } from '../../../src/runtime/settings/schema.ts';
-import { DAY_BOUNDARY_HOUR, DEFAULT_DAY_SETTINGS, clockMinutes, daySettingsOf, isDayOnly, nextWorkStart, ringAt } from '../../../src/shared/model/day-settings.ts';
+import { DAY_BOUNDARY_HOUR, DEFAULT_DAY_SETTINGS, clockMinutes, daySettingsOf, isDayOnly, ringAt } from '../../../src/shared/model/day-settings.ts';
 import { wallTime } from '../../../src/shared/text/when.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -108,6 +108,4 @@ test('a day without a time: `at` at local midnight and no minutes; it rings at t
   assert.equal(ringAt({ at: midnight }, zone, 'nonsense'), wallTime('2026-11-21', 8 * 60, zone), '08:00 without a valid start');
   assert.equal(ringAt({ at: midnight + 60_000 }, zone, '07:30'), midnight + 60_000, 'a time rings at its time');
   assert.equal(ringAt({}, zone), undefined);
-  assert.equal(nextWorkStart(wallTime('2026-11-21', 6 * 60, zone), zone, '08:00'), wallTime('2026-11-21', 8 * 60, zone));
-  assert.equal(nextWorkStart(wallTime('2026-11-21', 8 * 60, zone), zone, '08:00'), wallTime('2026-11-22', 8 * 60, zone), 'after it: the next day');
 });

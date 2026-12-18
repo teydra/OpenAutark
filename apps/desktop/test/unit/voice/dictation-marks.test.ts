@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMark, hasMarks, LISTENER_MARK_RULES, MARKS_LEGEND, markUncertainWords, plainText, spansFromInline } from '../../../src/shared/voice/marks.ts';
+import { formatMark, hasMarks, MARKS_LEGEND, markUncertainWords, spansFromInline } from '../../../src/shared/voice/marks.ts';
 import { dictationPrompt } from '../../../src/runtime/voice/listen-transcribe.ts';
 
 test('formatMark/spansFromInline: one mark round-trips; empty trailing fields are dropped; an old "as heard" field is read, never written', () => {
@@ -16,9 +16,9 @@ test('formatMark/spansFromInline: one mark round-trips; empty trailing fields ar
   assert.equal(formatMark({ reading: 'a|b⟧c', alternatives: [] }), '⟦?a b c⟧'); // field separators cannot break a mark
 });
 
-test('plainText: the readings without marks and tags; hasMarks sees both', () => {
+test('spansFromInline: the readings without marks and tags; hasMarks sees both', () => {
   const text = '⟦Diktat⟧Das ist ⟦?Autark|80%|Autarc 10%⟧⟦/Diktat⟧ getippt ⟦?…|0%||blabla⟧.';
-  assert.equal(plainText(text), 'Das ist Autark getippt .');
+  assert.equal(spansFromInline(text).text, 'Das ist Autark getippt .');
   assert.ok(hasMarks(text));
   assert.ok(!hasMarks('nur Text'));
 });
@@ -53,10 +53,6 @@ test('dictationPrompt: last reply and words go as data before the request; nothi
   assert.match(prompt, /Transcribe this dictation\. The speaker most likely speaks the language with the code "de"/);
   assert.equal(dictationPrompt(undefined, {}), 'Transcribe this dictation.');
   assert.ok(dictationPrompt('de', { lastReply: 'x'.repeat(5_000) }).length < 2_000); // capped
-  assert.match(LISTENER_MARK_RULES, /⟦\?best reading\|sure%/);
-  assert.match(LISTENER_MARK_RULES, /^Where I truly cannot tell what was said, I mark that place/, 'F27/F07: English, in the model\'s own voice');
-  assert.doesNotMatch(LISTENER_MARK_RULES, /Lautschrift|so gehört|phonetic|as heard/, 'B-082: no phonetic part');
-  assert.doesNotMatch(LISTENER_MARK_RULES, /[äöüß]|\b(ich|und|die|das)\b/i, 'no German left for every user');
   assert.match(dictationPrompt('de', { before: 'Erster Teil.' }), /^Context to recognize names and topics – do not transcribe it, do not answer it:\nSaid just before in the same recording:\n"""Erster Teil\."""/);
 });
 
