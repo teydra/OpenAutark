@@ -3,9 +3,11 @@
 // person's chats and tasks; only their own lines and task changes come back, employee.ts); 'employer' – this PC joined
 // the other one as an employee. An agent runs on one PC at a time: the device its row names (none = the PC that made
 // it); it moves only when moved (agents.update device). homesOf: the PCs it is at home on – the ones its row names,
-// none named = all of the person's own PCs, never a communication-only device (comm-only.ts).
+// none named = all of the person's own PCs, never a communication-only device (comm-only.ts). turnOf: when this PC does a
+// piece of work any own PC may do.
 // Owns: these reads. Never: writes, dials or decides wakes (wakes.ts hands them over).
 
+import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
@@ -115,48 +117,46 @@ export function awaitedPc(services: Pick<RuntimeServices, 'db' | 'org' | 'device
   return record && services.devices && !services.devices.online(record.id) ? record : undefined;
 }
 
-/**
- * Whether this PC acts for `ownerId`: an agent's watches where the agent runs – its lease (P6c; a move takes them along) –,
- * the person's on the company PC (companyPcId; the to-do's ledger.ringedAt in the synced record stamps the one that rang).
- */
-export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partial<Pick<RuntimeServices, 'settings'>>, ownerId: string): boolean {
+/** Whether the watches of agent `ownerId` run on this PC: where the agent runs – its lease (P6c; a move takes them along). */
+export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'>, ownerId: string): boolean {
   let agent = false;
   try { agent = Boolean(services.org.get(ownerId)); } catch { agent = false; }
-  if (agent) return !homeElsewhere(services, ownerId); // P6c: where the lease is – only a move changes it
-  return firstOwnPc(services);
+  return agent && !homeElsewhere(services, ownerId); // only a move changes it
 }
 
-type PcDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'settings'>>;
+/** How long each PC before this one has for a piece of work before this one does it. */
+export const TURN_MS = 2 * 60_000;
+
+/** Whether another of the person's own PCs is linked here. */
+export const hasOwnPcs = (db: RuntimeServices['db']): boolean => links(db).some(({ link }) => link.kind === 'ceo');
 
 /**
- * 18.12.2026 (owner: nothing takes over by itself – a notebook with a bad line must not take over from the server): the
- * id of the CEO's own PC that does the company's once-only work – the one preferences.companyPc names by its number (set by
- * settings.update on the person's word), else the one with the smallest number (id without numbers) among those agents may
- * work on. Never another PC because this one is out of reach: that work waits for it. null: the pin names no own PC known
- * here (a removed one, or its number has not arrived) – no PC takes over, the work waits until the pin is set anew or
- * cleared (settings.update preferences.companyPc). undefined: no own PC is known at all (a PC on its own).
+ * 18.12.2026 (CEO: no one PC does it, both do – the normal protocol). What the company needs done once – the person's rings
+ * and appointments, a 'team' row nobody placed, the digest – any of the person's own PCs does; none is named or preferred.
+ * The claim is the mark the work leaves on synced data: a to-do's ledger.ringedAt, an appointment's notice
+ * (calendar/noticed.ts), a row's owner, the digest's time. Whoever finds it does nothing. So that two PCs do not start in the
+ * same second, each piece (`key`) has its own order of the PCs that are on: `ahead` of them go first, TURN_MS each; a piece
+ * whose mark is still missing then is this PC's. Over many pieces every PC is first equally often; one with agents off comes
+ * after the others. `others`: another one is on at all.
+ * On: linked now, or gone for less than TURN_MS (its mark may still be on its way). Two PCs that are on but cannot reach each
+ * other look to each other like a PC that is off, so each does the work, and per kind that is the smaller harm:
+ *  - a ring, an appointment: it may come twice (once per PC) – better than a reminder that never comes;
+ *  - a 'team' row: placed twice only when the link broke between its making and its placing; the sync then keeps one owner;
+ *  - the digest: a cheap model is paid twice; the newer file wins.
+ * undefined: an employee's seat, which never does the company's work. The devices cannot be read: done here.
  */
-export function companyPcId(services: PcDeps): string | null | undefined {
-  const self = new DevicesRepo(services.db).self();
-  const own: DeviceRecord[] = [...(self ? [self] : []), ...links(services.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record)];
-  let pin: number | null | undefined;
-  try { pin = services.settings?.get().preferences.companyPc; } catch { pin = undefined; }
-  if (pin != null) return own.find((record) => record.n === pin)?.id ?? null;
-  const rank = (record: DeviceRecord) => record.n ?? Number.MAX_SAFE_INTEGER;
-  const open = own.filter((record) => !record.commOnly);
-  return (open.length ? open : own).sort((x, y) => rank(x) - rank(y) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))[0]?.id;
-}
-
-/** Whether this PC is the company PC (companyPcId). */
-function firstOwnPc(services: PcDeps): boolean {
-  const id = companyPcId(services);
-  return id === undefined || id === selfId(services.db);
-}
-
-/**
- * Whether this PC does what the company needs done once: the watcher's rings and ownerless rows – the task router's
- * picks – and the company picture (router/digest.ts). The company PC (companyPcId), never an employee's PC.
- */
-export function companyHere(services: PcDeps): boolean {
-  try { return !isSeat(services.db) && firstOwnPc(services); } catch { return true; } // the devices cannot be read: done here
+export function turnOf(services: Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'devices'>>, key: string): { ahead: number; others: boolean } | undefined {
+  try {
+    if (isSeat(services.db)) return undefined;
+    const self = new DevicesRepo(services.db).self();
+    if (!self) return { ahead: 0, others: false };
+    const now = services.clock.now();
+    const on = links(services.db).filter(({ record, link }) => link.kind === 'ceo'
+      && (services.devices?.online(record.id) || now - (record.lastSeenAt ?? -Infinity) < TURN_MS)).map(({ record }) => record);
+    const place = (record: DeviceRecord) => `${commOnlyDevice(services.db, record.id) ? 1 : 0}${createHash('sha256').update(`${key}\n${record.id}`).digest('hex')}`;
+    const mine = place(self);
+    return { ahead: on.filter((record) => place(record) < mine).length, others: on.length > 0 };
+  } catch {
+    return { ahead: 0, others: false };
+  }
 }

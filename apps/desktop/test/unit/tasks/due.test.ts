@@ -2,8 +2,7 @@
 // a ring is due when a to-do's time is reached and the row says it has not rung (ledger.ringedAt – no mark of a PC's own);
 // the stamp goes on the row before the push, so a ring never fires twice and one that could not be stamped comes at the
 // next pass – never lost; a time set more than a minute in the past has passed already and does not ring; a PC that comes
-// back waits for the sync before it rings what came due while it was away; two PCs of one company ring each to-do once,
-// whichever of them rings it.
+// back waits for the sync before it rings what came due while it was away. Two PCs: devices/own-pcs-turn.test.ts.
 // Owns: these assertions only. Never: real timers, network or engines.
 
 import { test } from 'node:test';
@@ -14,7 +13,6 @@ import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { nextRepeat, repeatWord } from '../../../src/shared/model/repeat.ts';
 import { agent, harness } from '../chat/harness.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
-import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
 
 const M = 60_000;
 const H = 60 * M;
@@ -98,77 +96,6 @@ test('a PC that starts after a ring came due waits for the sync, then rings what
     assert.equal(watcher.ring(), 1, 'a time that comes after the start rings at once');
     assert.equal(rings(h, fresh.id), 1);
   } finally { stop(); }
-});
-
-/** dev_a (the smaller id) and dev_b, linked; `leave` takes dev_a out of reach, `back` brings it again. */
-function twoPcs() {
-  const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  link(a, b);
-  for (const pc of [a, b]) { // the shared numbers (runtime/numbers lists.ts) – the rig numbers each PC's rows by itself
-    pc.h.db.run('UPDATE devices SET n = NULL');
-    pc.h.db.run("UPDATE devices SET n = CASE id WHEN 'dev_a' THEN 1 ELSE 2 END");
-  }
-  const leave = () => { net.pcs.delete('dev_a'); b.repo.patch('dev_a', { status: 'offline', lastSeenAt: b.h.clock.now() }); };
-  const back = () => { net.pcs.set('dev_a', a); b.repo.patch('dev_a', { status: 'online', lastSeenAt: b.h.clock.now() }); };
-  const both = (ms: number) => { for (const pc of [a, b]) pc.h.clock.advance(ms); };
-  return { a, b, leave, back, both };
-}
-const ringOf = (pc: Pc) => watcherOf(pc.h).ring();
-const total = (pcs: Pc[], taskId: string) => pcs.reduce((sum, pc) => sum + rings(pc.h, taskId), 0);
-
-test('two devices of one company (18.12.2026): only the company PC rings – the other never takes over while it is out of reach', async () => {
-  const { a, b, leave, back, both } = twoPcs();
-  const t0 = a.h.clock.now();
-  const todos = [1, 2, 3].map((hour) => a.h.tasks.create({ title: `Errand ${hour}`, assigneeKind: 'human', createdBy: HUMAN_ID, at: t0 + hour * H }));
-  await settle();
-  both(H + 1000);
-  assert.deepEqual([ringOf(a), ringOf(b)], [1, 0], 'dev_a is the company PC: only it rings');
-  await settle(); // its stamp reaches dev_b
-  leave();
-  both(2 * H);
-  assert.equal(ringOf(b), 0, 'dev_a out of reach for hours: dev_b does not take over');
-  back();
-  assert.equal(ringOf(a), 1, 'dev_a, back, rings what came due meanwhile – in one notice');
-  await settle();
-  for (const todo of todos) assert.ok(a.h.tasks.get(todo.id)!.ledger.ringedAt, `${todo.title} rang`);
-  assert.equal(b.h.notified.length, 0, 'dev_b rang nothing at all');
-  for (const pc of [a, b]) assert.equal(ringOf(pc), 0, 'nothing is left to ring');
-});
-
-test('preferences.companyPc names the company PC by its number on every PC; a number no own PC carries: nobody takes over, the work waits until it is cleared', async () => {
-  const { a, b, both } = twoPcs();
-  let pin: number | null = 2;
-  for (const pc of [a, b]) {
-    (pc.h.services as unknown as Record<string, unknown>).settings = { get: () => ({ preferences: { companyPc: pin } }) };
-  }
-  const first = a.h.tasks.create({ title: 'Zahnarzt', assigneeKind: 'human', createdBy: HUMAN_ID, at: a.h.clock.now() + H });
-  await settle();
-  both(H + 1000);
-  assert.deepEqual([ringOf(a), ringOf(b)], [0, 1], 'pinned to number 2: dev_b rings');
-  await settle();
-  assert.equal(total([a, b], first.id), 1);
-  pin = 9;
-  const next = a.h.tasks.create({ title: 'Steuer', assigneeKind: 'human', createdBy: HUMAN_ID, at: a.h.clock.now() + H });
-  await settle();
-  both(H + 1000);
-  assert.deepEqual([ringOf(a), ringOf(b)], [0, 0], 'no PC 9 (a removed one): no PC takes over, the ring waits');
-  pin = null; // the handoff clears it (settings.update preferences.companyPc null)
-  assert.deepEqual([ringOf(a), ringOf(b)], [1, 0], 'cleared: the smallest number, dev_a, rings it');
-  await settle();
-  assert.equal(total([a, b], next.id), 1);
-});
-
-test('without a pin, a PC agents may not work on is passed over for the company PC', async () => {
-  const { a, b, both } = twoPcs();
-  for (const pc of [a, b]) pc.h.db.run("UPDATE devices SET comm_only = 1 WHERE id = 'dev_a'");
-  const todo = a.h.tasks.create({ title: 'Zahnarzt', assigneeKind: 'human', createdBy: HUMAN_ID, at: a.h.clock.now() + H });
-  await settle();
-  both(H + 1000);
-  assert.deepEqual([ringOf(a), ringOf(b)], [0, 1], 'dev_a (number 1) is comm-only: dev_b rings');
-  await settle();
-  assert.equal(total([a, b], todo.id), 1);
 });
 
 test('an agent\'s task wakes its owner when its time comes: once, and a wait on the world opens', () => {

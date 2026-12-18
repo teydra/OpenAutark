@@ -56,10 +56,11 @@ export async function receiveFeedback(s: RuntimeServices, run: typeof fetch = fe
       const at = Number(doc.fields?.at?.integerValue);
       const from = [field('device'), field('appVersion'), field('company'), Number.isFinite(at) && at > 0 ? new Date(at).toISOString() : '', `report ${id}`].filter(Boolean).join(' · ');
       // The client id makes a second fetch of the same report (a delete that failed) the same task.
-      s.tasks.create({
+      const made = s.tasks.create({
         title: `Feedback: ${text.split('\n')[0]!.slice(0, 100)}`, notes: `${text}\n\n— ${from}`, assigneeKind: 'team', createdBy: SYSTEM_ID,
         ...(file ? { files: [{ fileId: file.id, name: file.name, mime: file.mime, size: file.size }] } : {}),
       }, { clientId: `feedback:${id}` });
+      void s.ownership?.place?.(made.id); // made here, placed here
     } catch (error) {
       s.log.warn('feedback report kept in Firebase: no task made', { report: id, error: error instanceof Error ? error.message : String(error) });
       continue;

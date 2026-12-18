@@ -2303,11 +2303,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), with none named all of the person's own
     PCs): the agent's lease is its row's device (`deviceId`). Nothing moves by itself: while its PC is off, however long,
     the agent stays on it and its wakes and schedules wait there; only a move by command (`agents.update device`) changes
-    it, and the move leaves `homes` as set. The company's once-only work (the person's to-do rings, placing ownerless
-    tasks, the digest) runs on one PC, `home.ts companyPcId`: the own PC whose number `preferences.companyPc` names (set
-    via `settings.update` on the person's word), else the own PC with the smallest number that agents may work on; while it
-    is off, that work waits. A pin naming no own PC known here (a removed one) makes no PC take over: the work waits until
-    the pin is set anew or cleared with null.
+    it, and the move leaves `homes` as set.
+  * **Once-only work – any own PC** (CEO 18.12.2026: no one PC does it; `home.ts turnOf`): the person's to-do rings and
+    appointments, a 'team' row nobody placed and the digest are done by whichever of the person's own PCs is on. The claim
+    is the mark the work leaves on synced data – `ledger.ringedAt`, the notice (`calendar/noticed.ts`, sync kind
+    `calendar_noticed`), the row's owner, the time in `company-picture.md` – and who finds it does nothing. Each piece has
+    its own order of the PCs that are on (a hash of piece and PC; agents off: last); one whose mark is still missing after
+    `TURN_MS` per PC before it does the piece. A 'team' row is placed at once where it is made or given. PCs that are on
+    but cannot reach each other each do the work: a reminder twice rather than never. An employee's seat does none of it.
   * **The same on every home** (units of the version-vector sync since 02.12.2026: `devices/sync/kinds/home.ts`,
     `home-folder.ts`, `home-take.ts`, `browser.ts`, door `homes.ts`; only between the agent's homes – `access.ts` with
     `files/roots.ts homePeers`, CEO PCs, inside the channel; a device that became a home gets them once, `backfill.ts

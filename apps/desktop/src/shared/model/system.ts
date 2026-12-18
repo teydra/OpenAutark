@@ -44,8 +44,6 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
-  /** 18.12.2026: the number of the person's own PC that does the company's once-only work (devices/sync/home.ts companyPcId); absent = the one with the smallest number. Travels with the settings sync. */
-  companyPc?: number | null;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**

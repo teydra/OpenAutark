@@ -153,7 +153,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   }
   // B-057: a split's cut run is its part's (put back by splits/reconcile.ts) – no recovery note wakes its main self.
   const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds) });
-  try { adoptSchedules(s); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
+  try { adoptSchedules(s, core.scheduler); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
   givePictureTask(s); // CEO 17.12.2026: the person's photo and the company's logo are the Manager's real task, once (org/picture-task.ts)
