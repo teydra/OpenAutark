@@ -21,13 +21,14 @@ import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { actorOf, pageRule, type Actor } from '../actor.ts';
+import { actorOf, type Actor } from '../actor.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf } from '../../calls/wiring.ts';
-import { callDevice, personCaller } from './calls.ts';
+import { callDevice } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
@@ -102,16 +103,6 @@ export function levelOf(o: Obj): { priority?: 'normal' | 'important'; silent?: b
   return { ...(priority ? { priority } : {}), ...(silent ? { silent } : {}) };
 }
 
-/** The newest `limit` lines before `beforeSeq`; `settled`: without a run's live row (its answer comes when it is done) – the page then reads on past such rows, so it is full while older lines exist. */
-function linesBefore(s: RuntimeServices, conversationId: string, beforeSeq: number | undefined, limit: number, settled: boolean): Message[] {
-  for (let take = limit; ;) {
-    const rows = s.chats.messages(conversationId, { beforeSeq, limit: take });
-    const kept = settled ? rows.filter((message) => message.state !== 'streaming') : rows;
-    if (kept.length >= limit || rows.length < take) return kept.slice(-limit);
-    take = limit + rows.length - kept.length;
-  }
-}
-
 /** What only the person's lines carry: an agent's own wf sends text, attachments, mentions, a level and replyTo. */
 const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks'] as const;
 
@@ -153,12 +144,11 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, from } = who.reads(id(o, 'conversationId'));
-    const page = pageRule(ctx);
     // phone-local 02.12.2026: a phone that reads its local store names its oldest line by id (its seqs are its own) – this PC's seq of it
     const before = optId(o, 'before');
     const at = before === undefined ? undefined : ctx.services.chats.message(before);
     if (before !== undefined && at?.conversationId !== chat.id) notFound('Line');
-    return linesBefore(ctx.services, chat.id, at ? at.seq : optNum(o, 'beforeSeq', { min: 0 }), optNum(o, 'limit', { min: 1, max: page.max }) ?? page.size, page.settled)
+    return ctx.services.chats.messages(chat.id, { beforeSeq: at ? at.seq : optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60 })
       .filter((message) => message.createdAt >= from).map(who.message);
   });
   addKeysSaved(table, 'messages.send', SEND_PARAMS, (params, ctx) => {
@@ -177,7 +167,7 @@ export function registerMessages(table: HandlerTable): void {
     // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else the one running there, else a new
     // one – calls/call-log.ts).
     const speech = o.speech as { live?: unknown; call?: unknown } | undefined;
-    const device = speech?.live === true && personCaller(ctx.scope) ? callDevice(ctx) : undefined;
+    const device = speech?.live === true && isPersonScope(ctx.scope) ? callDevice(ctx) : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
     const message = ctx.services.chats.send({

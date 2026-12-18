@@ -26,7 +26,7 @@ export function register(table: HandlerTable): void {
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       fileIds: { type: ['array', 'null'] },
-      kind: { type: 'string', enum: ['other', 'image', 'video', 'audio', 'document', null] },
+      kind: { type: 'string', enum: [...MEDIA_KINDS, null] },
       text: { type: ['string', 'null'], maxLength: 200 },
       limit: { type: ['integer', 'null'], minimum: 1, maximum: 500 },
     },

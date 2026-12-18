@@ -33,7 +33,8 @@ import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
+import { asCaller, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
@@ -85,7 +86,7 @@ function baseUrlOf(o: Obj): string | undefined {
 }
 
 /** Only known policy fields; tier bounds must be ordered. */
-export function policyOf(o: Obj): ModelPolicy {
+function policyOf(o: Obj): ModelPolicy {
   // pinBy is the runtime's (withOrigin); a sent one is ignored
   onlyKeys(o, ['pin', 'account', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy'], 'policy');
   const policy: ModelPolicy = {};
@@ -154,7 +155,7 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
 
 /** The person's own click – and, in Trust AI mode, an agent of this company (order 14.12.2026: the AI edits every setting there). */
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (byThePerson(ctx.scope)) return;
+  if (isPersonScope(ctx.scope)) return;
   const settings = ctx.services.settings?.get();
   if (ctx.scope.kind === 'owner' && ctx.scope.agentId && settings && securityOf(settings).mode === 'trust') return;
   throw new WorkforceError('forbidden', `${what} is the person's own click – in Secure mode an agent or a script cannot do it for them.`);
@@ -176,7 +177,7 @@ export function register(table: HandlerTable): void {
     properties: {
       provider: {
         type: 'string',
-        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+        enum: [...PROVIDERS, null],
       },
       label: { type: ['string', 'null'], maxLength: 80 },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
@@ -262,7 +263,7 @@ export function register(table: HandlerTable): void {
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
   // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode.
   // 08.12.2026 (Vera): only the person's own call is "asking for the page" – it gets the page and starts the sign-in's wait over; an agent's never does.
-  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: byThePerson(ctx.scope), away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)));
+  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)));
   table.add('accounts.loginCode', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',
@@ -321,7 +322,7 @@ export function register(table: HandlerTable): void {
     properties: {
       provider: {
         type: 'string',
-        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+        enum: [...PROVIDERS, null],
       },
       baseUrl: { type: ['string', 'null'] },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },

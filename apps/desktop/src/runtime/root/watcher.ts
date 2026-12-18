@@ -40,9 +40,9 @@ export interface RootEvent {
   parts?: readonly string[];
 }
 
-export type RootOwner = (event: RootEvent) => void;
+type RootOwner = (event: RootEvent) => void;
 
-export interface RootWatcherOptions {
+interface RootWatcherOptions {
   /** The data folder. */
   root: string;
   clock: Clock;

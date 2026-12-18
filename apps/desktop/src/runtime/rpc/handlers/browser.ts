@@ -60,7 +60,7 @@ function watchesOf(ctx: HandlerContext): Map<string, () => void> {
 
 const topic = (agentId: string): Topic => `browser:${agentId}`;
 /** The pull caller: the owner, or the device's own id (an owner's phone or a person's device). */
-const callerOf = (ctx: HandlerContext): string => (ctx.scope.kind === 'device' || ctx.scope.kind === 'person' ? ctx.scope.deviceId : OWNER_CALLER);
+export const callerOf = (ctx: HandlerContext): string => (ctx.scope.kind === 'device' || ctx.scope.kind === 'person' ? ctx.scope.deviceId : OWNER_CALLER);
 
 type BrowserHandler = (params: unknown, ctx: HandlerContext) => Promise<unknown> | unknown;
 

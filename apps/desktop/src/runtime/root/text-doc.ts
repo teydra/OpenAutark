@@ -198,7 +198,7 @@ export function isRejectedName(name: string): boolean {
   return REJECTED.test(name);
 }
 
-export interface TextDocOptions<P extends string> {
+interface TextDocOptions<P extends string> {
   file: string;
   limits: TextLimits;
   clock: Clock;

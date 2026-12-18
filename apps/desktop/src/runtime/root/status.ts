@@ -248,7 +248,7 @@ export function systemLine(facts: StatusFacts, file: string): string {
 }
 
 /** The seams of the gathering (tests pass their own). */
-export interface StatusSources {
+interface StatusSources {
   now?: () => number;
   /** Free bytes of the disk `dir` lies on. */
   disk?: (dir: string) => number | undefined;
@@ -310,7 +310,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
 const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted', 'agent.activity']);
 const FAIL_WARN = 'STATUS.md not written';
 
-export interface StatusMapDeps {
+interface StatusMapDeps {
   /** The runtime's services, read when they are needed (they are built after this map). */
   services: () => RuntimeServices;
   bus: Pick<Bus, 'onAny'>;

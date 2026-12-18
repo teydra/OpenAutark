@@ -66,7 +66,7 @@ const LOGO_MAX = 256 * 1024;
 const IMAGE_TYPES: Array<[string, number[]]> = [['image/png', [0x89, 0x50, 0x4e, 0x47]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46]], ['image/webp', [0x52, 0x49, 0x46, 0x46]]];
 
 /** The logo (profile.logoFileId) of the company in `dir` as a data URL, read from its own blob store; undefined without one. */
-export function logoOf(dir: string): string | undefined {
+function logoOf(dir: string): string | undefined {
   const id = profileOf(dir)?.logoFileId;
   if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) return undefined;
   try {

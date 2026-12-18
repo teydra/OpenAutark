@@ -14,14 +14,14 @@ import { scopeDenial, secureScope } from '../table.ts';
 import type { HandlerTable } from '../table.ts';
 
 /** The old capability list older interfaces check (shared/api/methods-devices.ts SessionInfo.capabilities). */
-export const OLD_CAPABILITIES: Readonly<Record<'owner' | 'device' | 'person', readonly string[]>> = {
+const OLD_CAPABILITIES: Readonly<Record<'owner' | 'device' | 'person', readonly string[]>> = {
   owner: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'],
   device: ['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions'],
   person: ['todo', 'chat', 'tasks'],
 };
 
 /** The methods `scope` may call, and those it could call over a secure transport only; `also` narrows the allowed ones. */
-export function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: string) => boolean = () => true): Pick<SessionInfo, 'allowedMethods' | 'insecure'> {
+function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: string) => boolean = () => true): Pick<SessionInfo, 'allowedMethods' | 'insecure'> {
   const allowedMethods: string[] = [];
   const insecure: string[] = [];
   for (const method of table.methods()) {

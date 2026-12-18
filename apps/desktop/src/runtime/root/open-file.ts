@@ -12,7 +12,7 @@ import type { Logger } from '../contracts.ts';
 import { readText, TextDoc, type OwnWrites, type TextLimits, type TextProblem, type TextRead } from './text-doc.ts';
 
 /** What read() gives: the value in use, the file's problem (then the value is the last good one) and the text it came from. */
-export interface OpenRead<T> {
+interface OpenRead<T> {
   value: T;
   problem?: string;
   /** The file's text when it passed now (absent: missing, or a problem). */
@@ -21,7 +21,7 @@ export interface OpenRead<T> {
 
 export type Parsed<T> = { value: T } | { problem: string };
 
-export interface OpenFileOptions<T> {
+interface OpenFileOptions<T> {
   file: string;
   /** How STATUS.md names it: its path below <data> ("connectors/mcp.json"). */
   label: string;

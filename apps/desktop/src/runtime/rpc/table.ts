@@ -116,13 +116,11 @@ export class HandlerTable {
     if (!both) {
       const refuse: Handler<MethodName> = () => { throw new Error(`No owner handler for ${method}`); };
       const base: HandlerEntry = entry ?? { rule: { personOnly: true }, handler: refuse };
-      both = person
-        ? {
-          rule: { ...base.rule, person: 'member' },
-          ...(base.params ? { params: base.params } : {}),
-          handler: (params, ctx) => (ctx.scope.kind === 'person' ? person(params, ctx) : base.handler(params, ctx)),
-        }
-        : base;
+      both = {
+        rule: { ...base.rule, person: 'member' },
+        ...(base.params ? { params: base.params } : {}),
+        handler: (params, ctx) => (ctx.scope.kind === 'person' ? person(params, ctx) : base.handler(params, ctx)),
+      };
       this.merged.set(method, both);
     }
     return both;

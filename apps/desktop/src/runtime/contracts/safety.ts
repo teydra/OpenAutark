@@ -39,8 +39,8 @@ export interface SecretService {
    */
   use(id: string, agentId: string, domain?: string, input?: boolean): Promise<string>;
   /** owner 06.12.2026: an input recording's status and log (never its points or labels), for Settings › Secrets; with
-   *  pprove the person's OK for one more try after a replay that seemed to fail. */
-  inputLog?(id: string, approve?: boolean): Promise<import('../../shared/model/security.ts').SecretInputLog>;
+   *  `approve` the person's OK for one more try after a replay that seemed to fail. */
+  inputLog(id: string, approve?: boolean): Promise<import('../../shared/model/security.ts').SecretInputLog>;
   /**
    * PM6: a new random password for one agent, saved from the site's registrable domain (its source, no binding – 29.10.2026). X05: `username` creates the agent's own login, `groupId` fills
    * a login (`replace` an existing password or username).
