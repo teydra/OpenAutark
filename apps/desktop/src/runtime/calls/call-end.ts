@@ -11,7 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { saveRepairNotes } from '../agents/turn-finish.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
-import { flat, readVoice, untagged } from './voice-text.ts';
+import { flat, isSilence, untagged } from './voice-text.ts';
 
 /** How long the closing verdict may take. */
 export const CALL_END_MS = 30_000;
@@ -56,7 +56,7 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
   // The form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
   // nobody): the agents who took part in the call look for themselves.
   const read = verdict ? actsOn(verdict.text, agents) : undefined;
-  const silent = !read && verdict !== undefined && readVoice(verdict.text).silent === true;
+  const silent = !read && verdict !== undefined && isSilence(verdict.text);
   const acts = read ?? new Map((silent ? [] : end.fallback).map((id) => [id, '']));
   s.log.info('call end verdict', { conversationId, callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
   for (const agent of agents) {

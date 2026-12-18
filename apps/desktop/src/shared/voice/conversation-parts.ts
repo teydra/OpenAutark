@@ -156,51 +156,6 @@ export function lineMeta(chat: TalkingChat): SpeechMeta {
   return { ...spokenMeta(true), ...(cut ? { cut: true as const } : {}), ...(chat.callId ? { call: chat.callId } : {}) };
 }
 
-/** A sentence ends at one of these, followed by space or the end of the text; a line of its own ends one too. */
-const SENTENCE_END = /[.!?…](?:["'”’)\]]*)(?=\s|$)|\n/g;
-/** A finished piece is at least this long, so a short opening like "Ok." waits for what follows. */
-const PIECE_MIN = 15;
-/**
- * A word whose dot is no sentence end: one letter or digit ("S.", "1."), one with a dot inside ("z.B.", "d.h.") or a common
- * short abbreviation ("ca.", "Dr.") – while the answer streams, the word after it is not there yet to tell.
- */
-const ABBREVIATION = /(?:^|\s)(?:[\p{L}\d]|[\p{L}\d]+\.[\p{L}\d.]*|ca|bzw|usw|etc|vgl|ggf|evtl|inkl|zzgl|bspw|Nr|Dr|Prof|Hr|Fr|St|Str|Tel|Mio|Mrd|Mr|Mrs|Ms|Jr|vs|approx)\.$/iu;
-/** A dot that a lowercase word follows ends no sentence either. */
-const GOES_ON = /^["'”’)\]]*\s+\p{Ll}/u;
-
-/** Call speed 27.11.2026: a comma followed by space (or the end) – before the first finished sentence it ends the first piece. */
-const CLAUSE_END = /,(?=\s|$)/g;
-/** The first piece cut at a comma is at least this long, so "Ja," alone waits for the next comma or the sentence end. */
-export const FIRST_CLAUSE_MIN = 8;
-
-/**
- * KI-Runde 17.11.2026: the leading part of a text whose last sentence is finished ('' while none is) – what the call voice
- * can already say while it still writes the rest (conversation.ts, runtime/calls/voice-text.ts). Call speed 27.11.2026
- * (Konrad: the first piece from the first comma): while no sentence is finished yet, the part up to the first comma is
- * the first piece – a short first piece is heard ~2 s sooner; every later piece ends at a sentence
- * end as before. The part only ever grows while the text grows (the reader reads on past what it already has).
- */
-export function sentencesDone(text: string): string {
-  let at = 0;
-  for (const match of text.matchAll(SENTENCE_END)) {
-    const end = match.index + match[0].length;
-    if (match[0] === '.' && (ABBREVIATION.test(text.slice(Math.max(0, match.index - 40), end)) || GOES_ON.test(text.slice(end)))) continue;
-    if (end - at >= PIECE_MIN) at = end;
-  }
-  if (at === 0) at = firstClause(text);
-  return at > 0 ? text.slice(0, at).trim() : '';
-}
-
-/** Where the first comma ends the first piece (at least FIRST_CLAUSE_MIN long), else 0; "3," at the very end may still become "3,5". */
-function firstClause(text: string): number {
-  for (const match of text.matchAll(CLAUSE_END)) {
-    const end = match.index + 1;
-    if (end === text.length && /\d$/.test(text.slice(0, match.index))) return 0;
-    if (end >= FIRST_CLAUSE_MIN) return end;
-  }
-  return 0;
-}
-
 /** A take with this share of its word pairs (single words for one or two) among what others just said is their echo. */
 const ECHO_SHARE = 0.7;
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
