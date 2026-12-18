@@ -100,6 +100,17 @@ export function saveProfile(app: App, name: string, photo?: string | null): Loca
   return save(app.companies.dir, own.id, name, photo === undefined ? own.photo : photo);
 }
 
+/**
+ * The person's name changed in this company on another PC of theirs (devices/sync/kinds/settings.ts): one account, so the
+ * one here takes it too – and its other companies here follow (followProfile). Only where this company ran under that
+ * account's own name: a company that shows somebody else never renames the account it is bound to.
+ */
+export function renamedElsewhere(app: App, before: string | undefined, after: string): void {
+  const own = localProfile(app);
+  if (!app.companies || !own || !after.trim() || own.name !== before?.trim() || !existsSync(profileFile(app.companies.dir, own.id))) return;
+  save(app.companies.dir, own.id, after, own.photo);
+}
+
 /** Reserve a new folder and choose the plan home before the new runtime starts. */
 export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
   const dir = app.companies?.dir;

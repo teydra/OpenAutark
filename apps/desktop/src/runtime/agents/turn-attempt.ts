@@ -28,7 +28,7 @@ import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
-import { recordModelRequest } from '../context/model-request.ts';
+import { bindModelRequest, finishModelRequest, recordModelRequest } from '../context/model-request.ts';
 import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
@@ -126,6 +126,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   let modelCalls: number | undefined = perRequest ? 0 : undefined; // package C: or the engine's own count on the event
   const kept = keptTotal(services, plan, turn); // package C: the session's running total before this attempt
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
+  let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
@@ -248,6 +249,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           break;
         case 'session': { // B-080: the engine's fresh session is bound now (as finishTurn binds it) – a kill or restart mid-turn resumes it
           if (!turn.engine.caps.sessions) break;
+          session = event.ref;
+          if (!plan.split) bindModelRequest(services, plan.agent.id, request.runId, event.ref);
           new SessionStore(services.db).save({
             agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id, accountId: turn.account.id, ref: event.ref, generation: event.generation,
             cursorSeq: plan.memberCursor, model: turn.route.modelId, updatedAt: services.clock.now(), promptKey: boundKey(turn, event.ref), mode: plan.mode.key,
@@ -294,6 +297,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   if (lease) watch.signal.addEventListener('abort', releaseLease, { once: true });
   // The tool offer is computed by buildTurn (SES2: the session's prompt key covers exactly these).
   const tools = turn.engine.caps.dynamicTools ? (turn.tools ?? []) : [];
+  // What the Context view shows as its tools: our specs, and the hub's by their names (the engine lists them there itself).
+  const offered = () => [...new Map([...tools, ...(lease ? turn.hubTools ?? [] : []).flatMap((name) => services.tools.get(name) ?? [])].map((tool) => [tool.name, tool])).values()];
   let result: EngineTurnResult;
   const offCuts = guard.cuts();
   try {
@@ -317,6 +322,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           recordModelRequest(services, {
             agentId: plan.agent.id, runId: request.runId, model: turn.route.modelId, modelName: turn.modelName, engine: turn.engine.id,
             at: services.clock.now(), boundary, body,
+            ...(boundary === 'engine' ? { offer: { tools: offered(), session, resumed: session !== undefined && session === turn.session?.ref } } : {}),
           });
         } catch { services.log.debug('Could not record model request', { runId: request.runId }); }
       },
@@ -362,6 +368,11 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const cut = watch.cutError;
   if (cut && !request.signal.aborted && result.stop !== 'done') {
     result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}) };
+  }
+  if (!plan.split) {
+    try {
+      finishModelRequest(services, { agentId: plan.agent.id, runId: request.runId, session: result.session?.ref ?? session, answer: result.text, at: services.clock.now() });
+    } catch (error) { services.log.debug('Could not finish the model request', { runId: request.runId, error: String(error) }); }
   }
   if (watch.stalled) {
     services.log.warn('engine stopped responding; attempt cut', { runId: request.runId, engine: turn.engine.id, toolCalls });

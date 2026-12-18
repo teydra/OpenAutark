@@ -38,7 +38,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
           signal.addEventListener('abort', cancel, { once: true });
           let result: Awaited<ReturnType<typeof sideCall>>;
           try { result = await sideCall(ctx, { action: 'wait', wait: { ...condition, timeoutMs: ms }, ...where }, 'any'); } finally { signal.removeEventListener('abort', cancel); }
-          look = { met: result.ok, error: result.error, page: sidePage(result), body: result.changes ?? result.text ?? '' };
+          look = { met: result.ok, error: result.error, page: sidePage(result), body: [result.changes, result.text].filter(Boolean).join('\n') };
         }
         return look.met ? `\n${pageText(ctx, place, look.page, look.body)}` : undefined;
       },

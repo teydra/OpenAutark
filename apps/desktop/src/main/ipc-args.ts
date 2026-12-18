@@ -17,6 +17,7 @@ export class IpcArgError extends Error {
 const PICK_KINDS: readonly PickKind[] = ['files', 'folder', 'images', 'audio', 'video'];
 const BLOB_ID = /^[0-9a-f]{64}$/;
 export const MAX_CLIPBOARD = 1_000_000;
+export const MAX_FILE_TEXT = 16_000_000; // a whole model context as a file
 
 export function pickKind(value: unknown): PickKind {
   if (typeof value !== 'string' || !(PICK_KINDS as readonly string[]).includes(value)) throw new IpcArgError('file kind');
@@ -51,6 +52,17 @@ export function optionalFlag(value: unknown): boolean {
 
 export function clipboardText(value: unknown): string {
   if (typeof value !== 'string' || value.length > MAX_CLIPBOARD || value.includes('\0')) throw new IpcArgError('text');
+  return value;
+}
+
+/** The one name the page may give a copied file (ui/team/context-file.ts): no folder, no device name. */
+export function contextFileName(value: unknown): string {
+  if (typeof value !== 'string' || !/^context-[0-9-]{1,40}\.txt$/.test(value)) throw new IpcArgError('name');
+  return value;
+}
+
+export function fileText(value: unknown): string {
+  if (typeof value !== 'string' || value.length > MAX_FILE_TEXT) throw new IpcArgError('text');
   return value;
 }
 

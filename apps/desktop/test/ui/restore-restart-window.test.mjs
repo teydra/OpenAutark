@@ -58,6 +58,7 @@ test('a refused restore keeps the running desktop and its chats intact', { timeo
 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token);
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // past the first run, which hides the sidebar
   const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
   const local = await rpc.call('chats.create', { title: 'Kept on this desktop', agentIds: [manager.id] });
   await page.evaluate(() => { location.hash = '#/chats'; });

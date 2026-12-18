@@ -3,6 +3,7 @@
 // stored pairing, pair links, a foreign QR code, forgetting a company – and the keychain store. A real PC, the real meeting server, the
 // camera and a real phone are not involved.
 import XCTest
+import CoreImage
 import SwiftUI
 @testable import Autark
 @testable import AutarkCore
@@ -131,6 +132,27 @@ final class AppModelTests: XCTestCase {
         model.start(arguments: ["-AutarkScreen", "code", "-AutarkPrefill", "147902985"])
         XCTAssertEqual(model.screen, .code)
         XCTAssertEqual(model.typed, "147902985")
+    }
+
+    /// "Choose from gallery": a picture's QR code counts like a scanned one; a picture without one says so on the level it came from.
+    func testAPictureFromTheGalleryPairsLikeAScan() throws {
+        let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
+        filter.setValue(Data("https://openautark.com/pair/#\(company.companyId)".utf8), forKey: "inputMessage")
+        let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let page = CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -64, dy: -64))
+        let png = try XCTUnwrap(CIContext().pngRepresentation(of: code.composited(over: page), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()))
+        let text = try XCTUnwrap(QRPicture.text(in: png))
+        XCTAssertNil(QRPicture.text(in: Data("no picture".utf8)))
+
+        let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        model.start(arguments: [])
+        model.picked(nil)
+        XCTAssertEqual(model.message, "No QR code found in this picture.")
+        model.picked("https://example.com")
+        XCTAssertEqual(model.message, "This picture's QR code is not an Autark pairing code.")
+        XCTAssertEqual(model.screen, .start)
+        model.picked(text)
+        XCTAssertEqual(model.screen, .waiting)
     }
 
     /// An interface of the app's own (a bundle folder with one page) – what the build's `ui` folder is in the app; no look for a newer one.

@@ -69,6 +69,23 @@ test('a My ID join: one of that person\'s devices – no person to name, the dev
   assert.equal(b.repo.get(a.identity.deviceId)?.joinedAs, undefined);
 });
 
+test('a Company ID join that names nobody is always a new person – a device name never picks one (two people\'s phones are both called "iPhone")', async () => {
+  const { world, a } = await companyOf();
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  const users: number[] = [];
+  for (const [at, name] of ['iPhone', 'iPhone', "Alpha's owner"].entries()) {
+    const dev = await world.add(name, `http://10.0.0.${at + 2}:47812`, { setUp: false });
+    await world.ask(dev, companyId);
+    const row = a.remote.state().incoming[0]!;
+    assert.equal(row.proposedName, undefined);
+    a.remote.decide(row.id, true);
+    await settle(20);
+    users.push(dev.numbers.self()!.user);
+  }
+  assert.equal(new Set([a.numbers.self()!.user, ...users]).size, 4, `four people, never one for two: ${users}`);
+});
+
 test('a third device accepted by the second is taken by the first through the row the second signed', async () => {
   // the real numbers: on a member's device the new member's PC is numbered as the user Accept named (remote/accept.ts) –
   // the fake numbers a row by its person only, and a colleague's row names none

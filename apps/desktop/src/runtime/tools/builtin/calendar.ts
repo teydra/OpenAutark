@@ -21,6 +21,7 @@ import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE, workHours } from '../
 import { freeGaps } from '../../calendar/rules.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
+import { meetingLink } from '../../../shared/model/meeting-addresses.ts';
 import { firstMeetingUrl, isMeetingUrl } from '../../calendar/sources/ics.ts';
 import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
 import { clip, defineTool, internal, parseWhen, readChat } from './util.ts';
@@ -75,7 +76,7 @@ function staleText(since: number | undefined, now: number, tz: string): string {
 
 const listCalendar = defineTool<{ from?: string; to?: string; minutes?: number }>({
   name: 'calendar.list',
-  description: "Reads the person's days: their appointments, the company calendar, connected calendars, to-dos with a time, and the free gaps of a given length.",
+  description: "Reads the person's days: their appointments, the company calendar, connected calendars, to-dos with a time, and the free gaps of a given length. Also their own meeting addresses (Teams, Zoom, Google Meet …) where they saved some.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -106,7 +107,9 @@ const listCalendar = defineTool<{ from?: string; to?: string; minutes?: number }
     const untrusted = entries.some((entry) => entry.source === 'connected');
     const stale = behind ? staleText(behind.since, ctx.services.clock.now(), tz)
       : list.staleSources.length ? 'A connected calendar was not synced for over a day; it may miss appointments.' : undefined;
-    return json({ ...span, tz: list.tz, entries, ...free, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}), ...(stale ? { stale } : {}) });
+    const own = ctx.services.settings.get().meetings?.addresses ?? []; // only here: the person's own chat, past the check above
+    const meetingAddresses = own.map((entry) => { const link = meetingLink(entry); return { ...entry, ...(link && link !== entry.address ? { link } : {}) }; });
+    return json({ ...span, tz: list.tz, entries, ...free, ...(own.length ? { meetingAddresses } : {}), ...(untrusted ? { note: UNTRUSTED_NOTE } : {}), ...(stale ? { stale } : {}) });
   },
 });
 
@@ -190,14 +193,14 @@ type MeetingArgs = {
   answer?: MeetingReply; comment?: string; calendar?: string;
 };
 
-const NO_LINK = "This calendar made no meeting link. Take a join URL from the person's connected app (Zoom, Webex …) or their personal meeting link and pass it as online (action change).";
+const NO_LINK = "This calendar made no meeting link. Take a join URL from the person's connected app (Zoom, Webex …) or their own one (calendar.list meetingAddresses) and pass it as online (action change).";
 
 type LinkAsk = 'any' | MeetingKind;
 const isLinkAsk = (value: string | undefined): value is LinkAsk => value === 'any' || value === 'meet' || value === 'teams';
 /** Whether this account makes the link `ask` wants ('any': whichever kind it makes). */
 const makes = (source: CalendarSource | undefined, ask: LinkAsk) => (ask === 'any' ? !!source?.meetingKinds?.length : !!source?.meetingKinds?.includes(ask));
 /** Why no calendar makes the link, with the way out; said before anything is sent. */
-const cannotMake = (ask: LinkAsk, named?: string) => `${named ? 'This calendar cannot' : 'None of the connected calendars that can write can'} make ${ask === 'any' ? 'an online meeting' : `a ${ask === 'meet' ? 'Meet' : 'Teams'} link`}. Put a link instead: online "<URL>" (a Zoom, Webex or Jitsi link from the person's connected app or personal meeting link)${named ? '' : ', or calendar.connect adds a Google or Microsoft calendar'}.`;
+const cannotMake = (ask: LinkAsk, named?: string) => `${named ? 'This calendar cannot' : 'None of the connected calendars that can write can'} make ${ask === 'any' ? 'an online meeting' : `a ${ask === 'meet' ? 'Meet' : 'Teams'} link`}. Put a link instead: online "<URL>" (a Zoom, Webex or Jitsi link from the person's connected app, or their own one in calendar.list meetingAddresses)${named ? '' : ', or calendar.connect adds a Google or Microsoft calendar'}.`;
 /** The one resolver: the writable calendar (the one named, else the first) whose `meetingKinds` hold the link asked for, or why none. */
 function linkCalendar(sources: NonNullable<ToolContext['services']['calendarSources']>, ask: LinkAsk, named?: string): { id: string } | { reason: string } {
   const found = sources.list(HUMAN_ID).find((source) => makes(source, ask) && (!named || source.id === named) && 'source' in sources.writer(HUMAN_ID, source.id));
@@ -282,7 +285,7 @@ const meeting = defineTool<MeetingArgs>({
       notes: { type: 'string', maxLength: MEETING_LIMITS.notes },
       with: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'E-mail addresses of the people to invite (on change: in addition to those already invited).' },
       without: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'Change: e-mail addresses to take off the list.' },
-      online: { type: 'string', maxLength: MEETING_LIMITS.joinUrl, description: 'The join link: "any" = the calendar makes its own (Meet on Google, Teams on Microsoft; iCloud and other CalDAV calendars cannot), "meet" or "teams" = that kind, or an https join URL made elsewhere (Zoom, Webex, Jitsi … from the person\'s connected app or personal meeting link), which goes into the place. A calendar that cannot make the link asked for is refused before anything is sent.' },
+      online: { type: 'string', maxLength: MEETING_LIMITS.joinUrl, description: 'The join link: "any" = the calendar makes its own (Meet on Google, Teams on Microsoft; iCloud and other CalDAV calendars cannot), "meet" or "teams" = that kind, or an https join URL made elsewhere (Zoom, Webex, Jitsi … from the person\'s connected app or their own one in calendar.list meetingAddresses), which goes into the place. A calendar that cannot make the link asked for is refused before anything is sent.' },
       answer: { type: 'string', enum: [...MEETING_REPLIES], description: 'For action answer.' },
       comment: { type: 'string', maxLength: 500, description: 'A line that goes with the answer, or the reason of a cancellation.' },
       calendar: { type: 'string', maxLength: 100, description: "Create: a sourceId from calendar.connect list; default the person's first calendar that can write." },

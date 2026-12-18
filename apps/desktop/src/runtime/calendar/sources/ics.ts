@@ -72,8 +72,8 @@ export function isMeetingUrl(value: string): boolean {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
   const host = url.hostname.toLowerCase();
   const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
-  return (host === 'teams.microsoft.com' && url.pathname.startsWith('/l/meetup-join')) || host === 'teams.live.com' || host === 'meet.google.com'
-    || (on('zoom.us') && url.pathname.startsWith('/j/')) || on('webex.com') || host === 'whereby.com' || host === 'meet.jit.si';
+  return (host === 'teams.microsoft.com' && /^\/(l\/meetup-join|meet\/)/.test(url.pathname)) || host === 'teams.live.com' || host === 'meet.google.com'
+    || (on('zoom.us') && /^\/(j|my)\//.test(url.pathname)) || on('webex.com') || host === 'whereby.com' || host === 'meet.jit.si';
 }
 
 /** The first meeting link in free text (a place, a description): https links that isMeetingUrl accepts; a closing bracket without an opening one in the link, and trailing punctuation, end it. */

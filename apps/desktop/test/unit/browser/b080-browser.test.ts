@@ -260,3 +260,16 @@ test("in the person's browser a step named by its words takes the ref of the one
   await act.run({ action: 'press', key: 'Enter', where: 'global' }, t.ctx);
   assert.deepEqual(t.sideCalls.slice(before).map((call) => call.action), ['act'], 'a page step needs no element');
 });
+
+test("in the person's browser an act that changed most of the page shows the note and the whole page; a small change only its list", async () => {
+  let answer: Partial<SideBrowserResult> = { changes: 'Most of the page changed:', text: '- heading "Paid" [ref=s30]' };
+  const side = async (call: SideBrowserCall): Promise<SideBrowserResult> => ({ ok: true, tab: 'web-a1', url: 'https://person.test/', title: 'Person', done: call.steps?.length, ...answer });
+  const { browser } = scriptBrowser();
+  const act = tool(browserTools(browser), 'browser.act');
+  const t = toolCtx({ side });
+  const press = async () => textOf(await act.run({ action: 'press', key: 'Tab', where: 'global' }, t.ctx));
+  assert.match(await press(), /Most of the page changed:\n- heading "Paid" \[ref=s30\]/);
+  answer = { changes: '+ text: Saved' };
+  assert.match(await press(), /\+ text: Saved$/);
+  await browser.close();
+});

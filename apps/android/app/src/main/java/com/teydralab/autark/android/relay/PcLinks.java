@@ -201,4 +201,7 @@ final class PcLinks<C> {
 
     /** Every channel kept (stop() closes them). */
     synchronized List<C> all() { return new ArrayList<>(channels.values()); }
+
+    /** The open channel to this PC, or null. */
+    synchronized C open(String fp) { return live(fp) ? channels.get(fp) : null; }
 }

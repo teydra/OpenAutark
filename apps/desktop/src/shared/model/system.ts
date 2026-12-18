@@ -3,6 +3,7 @@
 // Never: secrets (they live in the secret store and are referenced by id).
 
 import type { CallSettings, VoiceEngineId } from './call-live.ts';
+import type { MeetingAddress } from './meeting-addresses.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
 import { partsAtOnceOf } from './splits.ts';
@@ -120,13 +121,17 @@ export interface Settings {
   /**
    * Where reports go is the team's receiver shipped with the build (resources/feedback/receiver.json, B-055), never a
    * setting: the old repo/privateRepo/endpoint values were removed (migration 55, 23.10.2026).
+   * `receive`: whether a company that holds the service account key picks the reports up (runtime/feedback/receive.ts).
    */
+  feedback: { receive: boolean };
   pwa: { bind: 'localhost' | 'lan' | 'tailscale' };
   devices: DeviceSettings;
   /** B-078: the public skill library; absent in settings read before it existed (then publish counts as on). */
   library?: LibrarySettings;
   /** How fast the agent's pointer moves in the person's own style (shared/model/pointer-pace.ts); absent = each way's default. */
   pointer?: { pace?: number };
+  /** Owner 18.12.2026: the person's own addresses on Teams, Zoom, Google Meet … (shared/model/meeting-addresses.ts); absent while none is saved. */
+  meetings?: { addresses?: MeetingAddress[] };
   /** 25.11.2026: the anonymous usage count; absent in settings read before it existed (then it counts as on). */
   usage?: UsageSettings;
   /** The API connections, by id (shared/model/provider-entries.ts); absent while there are none. */

@@ -8,7 +8,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
-import { approvedPhone, linkProfile, takePhone } from '../../remote/profile-phone.ts';
+import { approvedPhone, acceptScope, linkProfile, takePhone } from '../../remote/profile-phone.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { input, optText, text } from '../params.ts';
 import type { HandlerTable, MethodSpec } from '../table.ts';
@@ -51,11 +51,14 @@ export function register(table: HandlerTable): void {
   } };
   table.add('profiles.takePhone', internal, ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
-    return { phone: takePhone(ticket, folder) };
+    return takePhone(ticket, folder);
   });
-  table.add('profiles.linkPhone', internal, async ({ ticket, folder }, ctx) => {
+  // linkPhone: an Accept chose this company; linkLater: the phone asked itself, so the stricter checks must run
+  for (const method of ['profiles.linkPhone', 'profiles.linkLater'] as const) table.add(method, internal, async ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
-    return { grant: await ctx.extras.remote.linkPhone(await approvedPhone(ctx.services.host.app, ticket, folder)) };
+    const { phone, later, except } = await approvedPhone(ctx.services.host.app, ticket, folder);
+    if ((method === 'profiles.linkLater') !== Boolean(later)) throw new WorkforceError('forbidden', 'This company cannot link the phone.');
+    return { grant: await ctx.extras.remote.linkPhone(phone, later, except) };
   });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
@@ -72,7 +75,10 @@ export function register(table: HandlerTable): void {
     const { folders, ...decision } = params;
     const { id, accept, ...naming } = readDecide(decision);
     if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
-    await ctx.extras.remote.decide(id, accept, folders?.length ? { ...naming, accountLink: linkProfile(ctx.services.host.app, folders, (id) => ctx.services.host.openCompany!({ id })) } : naming);
+    const app = ctx.services.host.app;
+    // Only an Accept on this PC can cover the account; "This company only" is kept here and told to the phone (acceptScope)
+    const scope = accept && ctx.scope.kind === 'owner' && ctx.scope.desktop ? acceptScope(app, folders) : {};
+    await ctx.extras.remote.decide(id, accept, { ...naming, ...scope, ...(folders?.length ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
     return { ok: true as const };
   });
   table.add('remote.qr', { agent: 'open', secure: true, params: {

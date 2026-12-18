@@ -182,7 +182,7 @@ final class PairingAndConnectionTests: XCTestCase {
             } catch { done.fail(error) }
         }
         eventually(5, "code shown") { !codes.value.isEmpty }
-        XCTAssertEqual(codes.value.first, "\(w.pc.remote.code)|Studio PC|Joining Teydra Lab", "both screens show the same code")
+        XCTAssertEqual(codes.value.first, "\(w.pc.remote.code)|Studio PC|Joining Teydra Lab as a new person", "both screens show the same code")
         w.pc.remote.decision.complete(accept)
         return try done.get(timeout: 10)
     }

@@ -121,8 +121,10 @@ test('side driver in real Electron: snapshot, act by ref with real mouse moves, 
   assert.equal(act.done, 4);
   t.diagnostic(`changes:\n${act.changes}`);
   assert.equal(await inPage('document.getElementById("out").textContent'), 'Paid by ada@example.com (hovered) trusted=true keep=true country=Germany');
-  assert.match(act.changes, /Paid by ada@example\.com \(hovered\) trusted=true/);
-  assert.match(act.changes, /- checkbox "Keep me signed in" \[checked\]/);
+  // most of this small page changed, so the answer carries the whole new snapshot in `text` (shared/text/change-list.ts)
+  assert.equal(act.changes, 'Most of the page changed:');
+  assert.match(act.text, /Paid by ada@example\.com \(hovered\) trusted=true/);
+  assert.match(act.text, /- checkbox "Keep me signed in" \[checked\]/);
 
   // 3. the agent's named cursor in the page: drawn in the driver's world, over the button, the page cannot see inside
   const cursors = await app.evaluate(() => globalThis.side.tabs.get('web-t1').cdp.inWorld('__wfSide.state()'));

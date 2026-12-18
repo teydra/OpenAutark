@@ -228,7 +228,7 @@ final class RemotePairTests: XCTestCase {
         XCTAssertEqual(asked.code, other.code, "the code on the phone is the code on the other device")
         XCTAssertEqual(asked.pcName, "Studio PC")
         XCTAssertEqual(asked.kind, "company")
-        XCTAssertEqual(asked.joining, "Joining Teydra Lab")
+        XCTAssertEqual(asked.joining, "Joining Teydra Lab as a new person")
         other.decision.complete(true)
         let accepted = try pair.awaitAccept(asked, cancelled: { false })
         XCTAssertEqual(accepted.deviceId, "dev_phoneaccepted0001")

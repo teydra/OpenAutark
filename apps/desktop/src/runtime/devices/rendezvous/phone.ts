@@ -7,6 +7,7 @@
 // other key is refused in the handshake (4003). The key is checked again at auth; a removed phone's channels end after
 // the drain (prune). A phone app below FRAMES_PROTOCOL hears {t:'floor', need, app} first, then its channel ends.
 // {t:'enrol'}: a phone paired before asks for its company certificate and rows ({t:'enrolled', …} or with error).
+// {t:'companies', have}: a linked phone asks for its account's other companies on this PC ({t:'companies', companies}).
 // The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and one
 // STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
@@ -32,6 +33,8 @@ export interface PhoneBridgeDeps {
   admit?(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
   /** P5: a phone of the company app asks for its certificate and rows over its channel ({t:'enrol'}, enrol.ts). */
   enrol?(deviceId: string): Promise<unknown>;
+  /** The grants of the account's other companies here that this phone lacks ({t:'companies', have}, remote/profile-phone.ts). */
+  companies?(deviceId: string, have: unknown): Promise<unknown[]>;
   /** This PC's Autark version, named to a phone app below the floor. */
   version?(): string | undefined;
 }
@@ -150,6 +153,7 @@ export class PhoneBridge {
     channel.onClose(end); // one that ended before it was here hears it a microtask later (shared/link/channel.ts)
     if (!channel.closed) {
       this.enrolOn(channel);
+      this.companiesOn(channel);
       this.deps.links.add(channel, channel.peerId, path);
     }
     this.changed();
@@ -166,6 +170,23 @@ export class PhoneBridge {
         (grant) => send({ t: 'enrolled', ...(grant as object) }),
         (error: unknown) => send({ t: 'enrolled', error: String((error as Error)?.message ?? error).slice(0, 200) }),
       );
+    });
+  }
+
+  /** {t:'companies', have}: a linked phone asks for its account's other companies on this PC; one question at a time. */
+  private companiesOn(channel: SecureChannel): void {
+    let busy = false;
+    channel.onMessage((value) => {
+      const asked = value as { t?: unknown; have?: unknown } | null;
+      if (asked?.t !== 'companies' || busy) return;
+      busy = true;
+      void (this.deps.companies?.(channel.peerId, asked.have) ?? Promise.resolve([])).catch((error: unknown) => {
+        this.deps.log.warn('could not look up the account\'s companies for a phone', { deviceId: channel.peerId, error: String((error as Error)?.message ?? error) });
+        return [];
+      }).then((companies) => {
+        busy = false;
+        if (!channel.closed) void channel.send({ t: 'companies', companies });
+      });
     });
   }
 

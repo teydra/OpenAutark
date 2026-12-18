@@ -16,7 +16,7 @@ import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/medi
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
-import type { AccountLink } from '../remote/requests.ts';
+import type { Naming } from '../remote/requests.ts';
 
 export interface PwaApi {
   state(): Promise<PwaState>;
@@ -111,9 +111,10 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
+  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept; `except`: the companies its Accept left out. */
+  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[]): Promise<Record<string, unknown>>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
-  linkPhone(info: JoinerInfo): Promise<Record<string, unknown>>;
-  decide(id: string, accept: boolean, naming: { accountLink?: AccountLink; replace?: boolean }): void | Promise<void>;
+  decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
   newCompanyId(): Promise<string>;
 }

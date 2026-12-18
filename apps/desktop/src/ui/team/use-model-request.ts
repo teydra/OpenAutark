@@ -15,7 +15,7 @@ export function useModelRequest(id: string, summary = false) {
       const current = ++latest;
       void rpc.call('agents.context', { id, summary }).then(
         ({ parts }) => { if (latest === current) set({ id, part: parts[0] }); },
-        error => { if (latest === current) set({ id, error: errorText(error) }); });
+        error => { if (latest === current) set(now => ({ ...(now?.id === id && now.part && { part: now.part }), id, error: errorText(error) })); }); // what was there stays
     };
     const off = rpc.on('agent.request', event => { if (event.id === id) load(); });
     load();

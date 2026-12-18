@@ -451,6 +451,13 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// The picture chosen from the gallery was read: its QR text, or nil when it has none. The reason shows on the level it came from.
+    func picked(_ text: String?) {
+        guard screen == .start || screen == .scan else { return }
+        guard let text = text else { message = "No QR code found in this picture."; return }
+        if !scanned(text) { message = "This picture's QR code is not an Autark pairing code." }
+    }
+
     func connectTyped() {
         do { connect(try ConnectionAddress.code(typed)) }
         catch { message = (error as? AutarkError)?.message ?? "Enter the 9-digit Company ID or My ID." }

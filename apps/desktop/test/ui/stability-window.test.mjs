@@ -64,6 +64,8 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   const shot = async (name) => { await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // past the first run, which hides the sidebar
+  await page.locator('.sidebar .chat-rows').waitFor({ timeout: 20_000 });
 
   const agents = await rpc.call('agents.list');
   const manager = agents.find((agent) => agent.template === 'manager');

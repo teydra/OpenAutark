@@ -9,15 +9,16 @@ import android.os.Build;
 import com.teydralab.autark.android.ConnectionAddress;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.io.IOException;
+import java.util.List;
 import java.util.function.Consumer;
 
 public final class PairRun {
     private PairRun() {}
 
-    /** Starts the pairing; done gets the pairing on the main thread, or null when it failed (PairScreens then shows why). */
-    public static PhoneConnection.Pairing start(Activity activity, String code, Consumer<PhoneConnection.Paired> done) {
+    /** Starts the pairing (accounts: the ones on this phone, to pick from when the code is a Company ID); done gets the pairing on the main thread, or null when it failed (PairScreens then shows why). */
+    public static PhoneConnection.Pairing start(Activity activity, String code, List<String> accounts, Consumer<PhoneConnection.Paired> done) {
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
-        running.proposedName = PairScreens.proposedName();
+        running.whoJoins = () -> activity.runOnUiThread(() -> { if (!running.cancelled()) PairScreens.whoJoins(accounts, running::choose); });
         PairScreens.status("Finding a device of the company through Autark's meeting server…");
         String name = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         new Thread(() -> {

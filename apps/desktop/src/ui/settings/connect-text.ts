@@ -121,6 +121,12 @@ export function acceptDeviceLine(request: { name: string; user?: { name: string 
   return `Adds ${device} as ${request.user?.name.trim() || 'this person'}’s device`;
 }
 
+/** Under Accept when a phone came with the Company ID: it makes a new person, the own phone takes the other code. */
+export const OWN_PHONE_HINT = 'Your own phone? Decline and scan My ID on it instead – it then uses your account.';
+
+/** Under Accept when a Company ID join named someone who is in the company already: the name is only that device's word. */
+export const existingPersonHint = (name: string): string => `It then opens everything ${name.trim()} can open here. Accept only if it is ${name.trim()}’s device.`;
+
 // ------------------------------------------------------------------ device rows
 
 /** The older rows of a pairing phone that Accept would end for the person picked ('' = me): same name, that person's. */

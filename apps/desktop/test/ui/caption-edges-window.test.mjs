@@ -43,6 +43,8 @@ test('caption edges share the existing header row', { timeout: 180_000 }, async 
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // past the first run, which hides the sidebar
+  await page.locator('.sidebar .chat-rows').waitFor({ timeout: 20_000 });
   const agent = await rpc.call('agents.create', { name: 'Ava' });
   const chat = await rpc.call('chats.create', { title: 'Header clearance', agentIds: [agent.id] });
   const size = async (width, height) => {

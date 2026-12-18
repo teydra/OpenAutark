@@ -35,6 +35,17 @@ const BASE: Readonly<Record<string, readonly string[]>> = {
   onboarding: ['completed', 'step'],
 };
 
+/** What of the profile is the person's, not the company's: from another CEO's PC it is never taken – each keeps their own. */
+const PERSONAL: readonly string[] = ['name', 'avatarFileId', 'language', 'timezone'];
+const PERSONAL_UNITS: ReadonlySet<string> = new Set(['profile.notes']);
+/** A unit from another person's PC as this PC takes it: the company's part; undefined: all of it is that person's. */
+export function othersPart(name: string, value: unknown, local: Settings): unknown {
+  if (PERSONAL_UNITS.has(name)) return undefined;
+  if (name !== 'profile' || !plain(value)) return value;
+  const mine = pick((local.profile ?? {}) as unknown as Plain, PERSONAL);
+  return { ...Object.fromEntries(Object.entries(value).filter(([key]) => !PERSONAL.includes(key))), ...mine };
+}
+
 /** kv: what arrived that this PC does not know, by unit (`v`: a unit's value; `keys`: a section's keys it lacks). */
 export const KEPT = 'sync.settings';
 export const MAX_KEPT = 100;

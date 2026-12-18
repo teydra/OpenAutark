@@ -82,6 +82,8 @@ export class DeviceSync {
   onLists?: () => void;
   ready: Promise<void> = Promise.resolve();
   private warned = false;
+  /** Switched off (the app quits): the database closes next, so what still waits for a read ends without it. */
+  private stopped = false;
 
   constructor(s: RuntimeServices, numbers: Numbers, kinds: Kind[], options: { pageSize?: number; pokeMs?: number } = {}) {
     this.s = s;
@@ -122,6 +124,7 @@ export class DeviceSync {
 
   /** Notes every change from now on and what is here already; returns the off switch. */
   attach(): () => void {
+    this.stopped = false;
     const offs = [this.feed.watch(), this.notices.attach()];
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
@@ -153,14 +156,16 @@ export class DeviceSync {
       }
     }
     this.ready = this.look();
-    return () => { for (const off of offs) off(); };
+    return () => { this.stopped = true; for (const off of offs) off(); };
   }
 
   /**
    * The kinds that are no tables: looked through again, what has no line yet noted at 0 (any real change wins). Those that
-   * read at once are noted before this returns, so no change that follows gets a first line of its own.
+   * read at once are noted before this returns, so no change that follows gets a first line of its own. It never rejects:
+   * every pull waits for it.
    */
   private look(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const failed = (kind: Kind) => (error: unknown) => this.s.log.warn('sync: not noted', { kind: kind.name, error: errorText(error) });
     const first = (kind: Kind, key: string, state: State | undefined) => {
       if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { l: 0, at: 0, by: selfId(this.s.db), h: hashState(kind, state) });
@@ -183,20 +188,31 @@ export class DeviceSync {
         try {
           await kind.refresh?.(changed);
         } catch (error) {
+          if (!this.stopped) failed(kind)(error);
+        }
+        if (this.stopped) return;
+        try {
+          for (const key of kind.keys()) {
+            if (this.feed.get(kind.name, key)) continue;
+            try { // each on its own: one that cannot be read keeps no other from its line
+              const state = await kind.read(key);
+              if (this.stopped) return;
+              first(kind, key, state);
+              this.stuck.clear('unreadable', kind.name, key);
+            } catch (error) {
+              if (this.stopped) return;
+              if (!this.unreadable(kind.name, key, error)) failed(kind)(error);
+            }
+          }
+        } catch (error) { // a kind that cannot list its things keeps no other kind from its lines
           failed(kind)(error);
         }
-        for (const key of kind.keys()) {
-          if (this.feed.get(kind.name, key)) continue;
-          try { // each on its own: one that cannot be read keeps no other from its line
-            first(kind, key, await kind.read(key));
-            this.stuck.clear('unreadable', kind.name, key);
-          } catch (error) {
-            if (!this.unreadable(kind.name, key, error)) failed(kind)(error);
-          }
-        }
       }
-      for (const [name, key] of this.stuck.list('unreadable')) if (this.feed.get(name, key)) await this.touch(name, key); // it may read again
-    })();
+      for (const [name, key] of this.stuck.list('unreadable')) { // it may read again
+        if (this.feed.get(name, key)) await this.touch(name, key);
+        if (this.stopped) return;
+      }
+    })().catch((error: unknown) => { this.s.log.warn('sync: the look did not end', { error: errorText(error) }); });
   }
 
   /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
@@ -217,12 +233,15 @@ export class DeviceSync {
     }
     const id = `${name}/${key}`;
     const next = (this.looking.get(id) ?? Promise.resolve()).then(async () => {
+      if (this.stopped) return;
       try {
-        this.note(kind, key, gone, gone ? undefined : await kind.read(key));
+        const state = gone ? undefined : await kind.read(key);
+        if (this.stopped) return;
+        this.note(kind, key, gone, state);
         // It reads again: the others' positions are past its line, so that goes to the end of the list.
         if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
       } catch (error) {
-        if (!this.unreadable(name, key, error)) failed(error);
+        if (!this.stopped && !this.unreadable(name, key, error)) failed(error);
       }
     });
     this.looking.set(id, next);

@@ -24,7 +24,7 @@ function setup(run: (call: Call) => Promise<ToolOutput> = async () => ({ content
     host: { app: { version: '9.9.9' } },
     modes: { get: (key: string) => ({ key, name: key, description: '', skills: [], tools: ['*'], category: 'general', instructions: '' }) },
     tools: {
-      specsFor: (agent: Agent, mode: ModeInfo, engine?: { ownTools: boolean; via: 'mcp' | 'native' }) => { specsFor.push({ agent, mode, engine }); return specs; },
+      offerFor: (agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }) => { specsFor.push({ agent, mode, engine }); return specs; },
       call: (name: string, args: unknown, ctx: Omit<ToolContext, 'services'>, callId: string) => { const call = { name, args, ctx, callId }; calls.push(call); return run(call); },
     },
   } as unknown as RuntimeServices;

@@ -122,7 +122,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       />
       <div class="meeting-body">
         <section class="meeting-stage" aria-label={`Meeting in ${name}`}>
-          {chat?.settings.room && <GuestLink key={conversationId} joined={joined} />}
+          {chat?.settings.room && <GuestLink key={conversationId} conversationId={conversationId} joined={joined} />}
           {(agents || miss || (joined && state)) && (
             <div class="meeting-top">
               <p class="meeting-notice" role={miss ? 'status' : undefined}>

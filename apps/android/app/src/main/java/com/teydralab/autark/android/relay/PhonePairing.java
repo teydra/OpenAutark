@@ -20,25 +20,28 @@ final class PhonePairing {
         String code = typed == null ? "" : typed.replaceAll("[\\s-]", "");
         if (!Crypto.codeOk(code)) throw new IOException("Enter the 9-digit Company ID or My ID.");
         byte[] seed = Crypto.newSeed();
-        RelayLink link = new RelayLink(seed, Collections.emptyMap(), new RelayLink.Events() {
-            @Override public void presence(boolean online) {}
-            @Override public void down(String reason) {}
-        });
-        pairing.link = link;
         try {
-            link.connect(relay);
+            RelayLink link = connect(relay, seed, pairing);
             List<RelayLink.Found> found = link.find(code);
             if (found.isEmpty()) throw new IOException("No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID.");
+            // The certificate says what the code means before anything is asked: a Company ID needs to know who joins.
+            String account = pairing.whoJoins != null && code.equals(Crypto.companyId(found.get(0).cert.company)) ? pairing.account() : null;
+            if (account != null) { // choosing takes its time: the link may have ended, and only the devices there now count
+                if (!link.isUp()) { link.close(); link = connect(relay, seed, pairing); }
+                found = link.find(code);
+                if (found.isEmpty()) throw new IOException("No device of that company is online any more. Try again.");
+            }
             String deviceId = RemotePair.newDeviceId();
             IOException first = null;
+            RelayLink over = link;
             for (RelayLink.Found device : found) { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
                 if (pairing.cancelled) break;
-                RemotePair exchange = new RemotePair((body, timeoutMs) -> link.request(device, Json.map("op", "pair", "body", body), timeoutMs), seed, deviceId, name);
+                RemotePair exchange = new RemotePair((body, timeoutMs) -> over.request(device, Json.map("op", "pair", "body", body), timeoutMs), seed, deviceId, name);
                 RemotePair.Asked asked;
-                try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company); }
+                try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company, account, pairing.fresh); }
                 catch (IOException error) { if (first == null) first = error; continue; }
-                exchange.propose(asked, pairing.proposedName);
-                codes.code(asked.code, asked.pcName, asked.joining());
+                if (account != null) exchange.joinAs(asked, account, pairing.fresh);
+                codes.code(asked.code, asked.pcName, asked.joining(account));
                 RemotePair.Accepted accepted = exchange.await(asked, () -> pairing.cancelled);
                 List<PhoneConnection.Pc> pcs = new ArrayList<>(accepted.pcs);
                 boolean listed = false;
@@ -51,8 +54,20 @@ final class PhonePairing {
             }
             throw first != null ? first : new IOException("Cancelled.");
         } finally {
-            link.close();
+            RelayLink link = pairing.link;
+            if (link != null) link.close();
         }
+    }
+
+    private static RelayLink connect(String relay, byte[] seed, PhoneConnection.Pairing pairing) throws IOException {
+        RelayLink link = new RelayLink(seed, Collections.emptyMap(), new RelayLink.Events() {
+            @Override public void presence(boolean online) {}
+            @Override public void down(String reason) {}
+        });
+        pairing.link = link;
+        if (pairing.cancelled) throw new IOException("Cancelled.");
+        link.connect(relay);
+        return link;
     }
 
     /** PCs from storage JSON or from phoneUse.attach's `pcs` (keys fingerprint, publicKey, name, deviceId); bad rows are skipped. */
