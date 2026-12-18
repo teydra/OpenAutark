@@ -191,16 +191,12 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Wake from your phone or another PC and scheduled work start it again', true),
   ] },
   { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; skill phone-access)', keys: [
-    flag('enabled', 'Unused since B-078: a phone or browser gets in while its accepted row in Settings › Devices exists', false),
     choice('bind', 'Who reaches it: localhost = this PC only, lan = the same network, tailscale = your tailnet', ['localhost', 'lan', 'tailscale'], 'localhost'),
   ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [
     { key: 'retention', about: 'How long derived data is kept', type: 'object', keys: [
       int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),
     ] },
-  ] },
-  { key: 'feedback', title: 'Feedback reports', keys: [
-    flag('includeDiagnostics', 'Unused: a report carries no log lines (03.12.2026); only a crash report the person attaches', true),
   ] },
   SECURITY_SECTION, // owner 19.11.2026: Trust AI mode or Secure mode (security-keys.ts)
   { key: 'library', title: 'Public skill library', keys: [ // 04.12.2026: no server of ours – an index on GitHub (runtime/library/hub.ts)

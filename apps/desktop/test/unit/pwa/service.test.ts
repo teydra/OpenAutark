@@ -20,7 +20,7 @@ import { pairDevice } from './pair.ts';
 const SERVED = async () => JSON.stringify({ TCP: { 8443: { HTTPS: true } }, Web: { 'pc.tail1.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:47811' } } } } });
 
 function setup() {
-  const settings = { pwa: { enabled: true, bind: 'localhost' as 'localhost' | 'lan' | 'tailscale' } };
+  const settings = { pwa: { bind: 'localhost' as 'localhost' | 'lan' | 'tailscale' } };
   const push = new PushService({ db: memoryDb(), clock: new ManualClock(), log: silentLog, vapid: async () => { throw new Error('not in these tests'); } });
   const { bus } = recordingBus();
   const db = memoryDb();
@@ -37,12 +37,10 @@ function setup() {
 }
 
 test('B-078: no switch gates a paired device – its token works while its row and token exist, Remove ends it', async () => {
-  const { pwa, settings, db } = setup();
+  const { pwa, db } = setup();
   const { token, deviceId } = pairDevice(pwa, db, 'Phone');
   assert.deepEqual(pwa.authenticate(token), { kind: 'device', deviceId }, 'one tier: a paired phone is the owner (what needs a secure transport is the method\'s rule)');
-  settings.pwa.enabled = false;
-  assert.equal(pwa.authenticate(token)?.kind, 'device', 'the old switch value changes nothing');
-  assert.equal((await pwa.state()).enabled, true, 'and the state never says "off"');
+  assert.equal((await pwa.state()).enabled, true, 'the state never says "off"');
   await pwa.revoke(deviceId);
   assert.equal(pwa.authenticate(token), undefined);
   assert.equal(pwa.revoked(token), true);
@@ -70,7 +68,7 @@ test('pushConfig (DEV5A): the VAPID key for any paired device, "subscribed" only
   const db = memoryDb();
   const clock = new ManualClock();
   const host = fakeHost();
-  const settings = { pwa: { enabled: true, bind: 'localhost' as const } };
+  const settings = { pwa: { bind: 'localhost' as const } };
   const push = new PushService({ db, clock, log: silentLog, vapid: () => VapidKeys.load({ db, host, clock }) });
   const { bus, events } = recordingBus();
   const pwa = new PwaService({
@@ -103,15 +101,14 @@ test('pushConfig (DEV5A): the VAPID key for any paired device, "subscribed" only
   assert.equal(pwa.pushUnsubscribe(scope, subscription.endpoint), 1);
   assert.equal((await pwa.pushConfig(scope)).subscribed, false);
 
-  settings.pwa.enabled = false;
-  assert.equal((await pwa.pushConfig(undefined)).pushReady, true, 'B-078: the old switch does not stop push');
+  assert.equal((await pwa.pushConfig(undefined)).pushReady, true, 'the PC can push, whoever asks');
 });
 
 test('B-087: a phone subscribed at another of my PCs is "on" here too (held through the sync), under this PC\'s own key', async () => {
   const db = memoryDb();
   const clock = new ManualClock();
   const host = fakeHost();
-  const settings = { pwa: { enabled: true, bind: 'localhost' as const } };
+  const settings = { pwa: { bind: 'localhost' as const } };
   const push = new PushService({ db, clock, log: silentLog, vapid: () => VapidKeys.load({ db, host, clock }) });
   const pwa = new PwaService({
     db, clock, bus: recordingBus().bus, log: silentLog, push, port: () => 47811, qr: async () => 'data:image/png;base64,', interfaces: () => ({}), serveStatus: SERVED,

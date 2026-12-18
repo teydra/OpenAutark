@@ -4,7 +4,7 @@
 // urls.ts); phone access turned on without a choice while only the loopback answers takes the same network. There is no
 // pairing link or code served here any more: a phone comes in through the one pairing flow (runtime/remote).
 // B-078 (D5): no switch gates phones any more – a phone gets in exactly while its accepted device row exists (Remove ends
-// it); pwa.enabled stays a settings.json key that this file only ever writes true, pwa.bind says who reaches the PC's HTTP
+// it); pwa.bind says who reaches the PC's HTTP
 // port (LAN/Tailscale browsers with a token of their own). identity-sync P8: a phone app holds no token – its link is the
 // same link as a PC's (devices/phones), its scope comes from its row. pairPhone stores a phone accepted through the pairing
 // flow (remote/accept.ts) – mine, or with a personId an employee's.
@@ -144,12 +144,12 @@ export class PwaService {
 
   /**
    * pwa.enable (B-078, D5): only the bind moves. Access is the accepted device rows, so `enabled: false` turns nothing
-   * off any more – the flag is written true and nothing reads it as a gate. Without a choice while only the loopback answers, the same network (as before).
+   * off any more. Without a choice while only the loopback answers, the same network (as before).
    */
   async enable(input: { enabled: boolean; bind?: Settings['pwa']['bind'] }): Promise<PwaState> {
     const current = this.deps.settings.get().pwa;
     const unreachable = input.enabled && !input.bind && current.bind === 'localhost' && !phoneUrl(await this.freshUrls());
-    this.deps.settings.update({ pwa: { enabled: true, bind: input.bind ?? (unreachable ? 'lan' : current.bind) } });
+    this.deps.settings.update({ pwa: { bind: input.bind ?? (unreachable ? 'lan' : current.bind) } });
     return this.emit();
   }
 

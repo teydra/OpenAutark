@@ -123,8 +123,7 @@ export interface Settings {
    * Where reports go is the team's receiver shipped with the build (resources/feedback/receiver.json, B-055), never a
    * setting: the old repo/privateRepo/endpoint values were removed (migration 55, 23.10.2026).
    */
-  feedback: { includeDiagnostics: boolean };
-  pwa: { enabled: boolean; bind: 'localhost' | 'lan' | 'tailscale' };
+  pwa: { bind: 'localhost' | 'lan' | 'tailscale' };
   devices: DeviceSettings;
   /** B-078: the public skill library; absent in settings read before it existed (then publish counts as on). */
   library?: LibrarySettings;

@@ -219,12 +219,11 @@ const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
   preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
-  voice: ['vocabulary', 'realtime', 'localStt'], // BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here
+  voice: ['vocabulary', 'realtime', 'localStt'], // BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here (nor does its feedback section)
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],
-  feedback: ['includeDiagnostics'],
   library: ['publish'],
   onboarding: ['completed', 'step'],
 };
@@ -237,6 +236,7 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.relistCodexOnQuickRestart': true }), {});
   for (const key of ['calls.audioPort', 'calls.audioPortNumber', 'calls.phone']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");
+  assert.deepEqual(settingsPatch(settings as unknown as Settings, { feedback: { includeDiagnostics: false } }), {}, 'the section an older PC still sends changes nothing here');
   const units: string[] = [];
   for (const section of SECTIONS) {
     if (['devices', 'pwa', 'security'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }

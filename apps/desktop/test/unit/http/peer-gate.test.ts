@@ -34,7 +34,7 @@ async function peerRoutes(port: number, headers: Record<string, string> = {}): P
 }
 
 test("linked-PC routes on the runtime server follow devices.peer: 'lan' all, 'tailscale' tailnet only, 'off' this computer only", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     (f.settings.pwa as { bind: string }).bind = 'lan';
@@ -57,7 +57,7 @@ test("linked-PC routes on the runtime server follow devices.peer: 'lan' all, 'ta
 });
 
 test("devices.peer 'tailscale' serves tailnet peers on the tailnet address; 'off' still serves this computer", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     const { port } = await f.server.listen();
     setPeer(f, 'tailscale');
@@ -78,7 +78,7 @@ test("devices.peer 'tailscale' serves tailnet peers on the tailnet address; 'off
 });
 
 test("devices.peer 'off' refuses requests a local proxy (tailscale serve) forwards from 127.0.0.1; 'tailscale' admits them", async () => {
-  const f = fixture({ pwaEnabled: true });
+  const f = fixture();
   try {
     f.setServedUrls(['https://desk.tail1234.ts.net']); // learned at listen, so the served Host passes the Host allowlist
     const { port } = await f.server.listen();

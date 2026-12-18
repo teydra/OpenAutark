@@ -100,16 +100,15 @@ test('revoking a device drops its live connections', async () => {
   }
 });
 
-test('B-078 (D5): an old pwa.enabled false in settings no longer signs a device out; its accepted row decides', async () => {
+test('B-078 (D5): a change of the settings or of phone access signs no device out; its accepted row decides', async () => {
   for (const event of ['settings.updated', 'pwa.updated'] as const) {
-    const f = fixture({ pwaEnabled: true });
+    const f = fixture();
     try {
       const { port } = await f.server.listen();
       const device = await openSocket(`ws://127.0.0.1:${port}/ws`);
       device.send(hello(DEVICE_TOKEN));
       device.send(JSON.stringify({ id: 1, method: 'todos.list' }));
       await nextMessage(device);
-      f.settings.pwa.enabled = false;
       if (event === 'settings.updated') f.bus.emit('settings.updated', f.settings as never);
       else f.bus.emit('pwa.updated', { enabled: false, urls: [], secure: false, devices: [], pushReady: false });
       await new Promise((resolve) => setTimeout(resolve, 20));
