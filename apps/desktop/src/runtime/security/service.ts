@@ -32,6 +32,7 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Allow, ApprovalAnswer, ApprovalPlace, JobScope, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
+import { LOCAL_SETTINGS_DIR } from '../../shared/model/settings-files.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
 import { commandPrograms } from './command-programs.ts';
 import { answerWords, ASK_ENDED, askStep, blockedWhy, blockedWords, detailOf, plainSentence } from '../../shared/text/permission-words.ts';
@@ -365,9 +366,10 @@ export class Security implements SecurityService {
 
   private places(): Places {
     const s = this.services();
-    const executable = s.host?.app?.executable;
+    const { executable, companies } = s.host?.app ?? {};
     return {
       data: s.paths.data, workspace: s.paths.workspace, resources: s.paths.resources, temp: tempFolders(s.paths.temp),
+      ...(companies ? { shared: path.join(companies.dir, LOCAL_SETTINGS_DIR) } : {}),
       ...(executable ? { ownApp: appName(path.basename(executable)) } : {}),
     };
   }

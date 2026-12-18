@@ -42,6 +42,8 @@ export interface Places {
   resources: string;
   /** The company's own temp folder <data>/tmp (tempFolders; never the OS temp folder, which every program shares). */
   temp: readonly string[];
+  /** The settings all companies of this PC share, beside the company folders (shared/model/settings-files.ts). */
+  shared?: string;
   /** Autark's own process name (lower case, without .exe): its window is never operated in Secure mode. */
   ownApp?: string;
 }
@@ -126,8 +128,9 @@ export function ownFolders(places: Places, agentId: string): { read: string[]; w
 /** The folder of the security topic texts (<data>/security). */
 export const securityFolder = (places: Pick<Places, 'data'>): string => path.join(places.data, SECURITY_DIR);
 
-/** Is `target` part of Autark's own setup: <data> outside the agent's own parts, and the shared skill library. */
+/** Is `target` part of Autark's own setup: <data> outside the agent's own parts, the shared skill library and the PC's shared settings. */
 function isSetup(places: Places, agentId: string, target: string): boolean {
+  if (places.shared && inside(places.shared, target)) return true;
   if (inside(path.join(places.workspace, 'skills'), target)) return true;
   const home = agentHome(places, agentId);
   if (home && inside(home, target)) return false;

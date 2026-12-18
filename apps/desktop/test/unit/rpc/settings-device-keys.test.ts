@@ -1,5 +1,5 @@
 // Settings audit 23.10.: every phone changes preferences and notifications. The PC's own preferences (login item,
-// automatic update download) change the PC: owner 12.11.2026 – my securely paired phone reaches all my settings; a
+// keeping it awake) change the PC: owner 12.11.2026 – my securely paired phone reaches all my settings; a
 // plain-LAN device does not. B-084 / Einfach-Runde 2 (owner 30.11.2026: the rules apply to everyone): on a secure
 // transport (my phone app) a device writes every section like the owner; on plain LAN only the look and notifications.
 
@@ -19,7 +19,7 @@ test('a plain-LAN device may not change the PC preferences; the secure phone and
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan_prefs', secure: false });
   const phone = new TestClient(f.server, phoneScope);
   const before = f.services.settings.get().preferences;
-  for (const key of ['openAtLogin', 'keepPcAwake', 'relistCodexOnQuickRestart'] as const) {
+  for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork', 'relistCodexOnQuickRestart'] as const) {
     const refused = await lan.request('settings.update', { preferences: { theme: 'dark', [key]: !before[key] } });
     assert.equal(refused.error?.code, 'forbidden', key);
     assert.equal((refused.error?.details as { key?: string } | undefined)?.key, key);

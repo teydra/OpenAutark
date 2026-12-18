@@ -11,6 +11,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
+import { sharedValueFile } from '../../../src/shared/model/settings-files.ts';
 import { withCaller } from '../../../src/runtime/rpc/caller.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -61,6 +62,15 @@ test('a closed switch asks: a request and a to-do with the choice; "once" lets t
   const declined = await again;
   assert.equal(declined.ok, false);
   assert.match((declined as { text: string }).text, /Mia declined "Run: npm install"/);
+});
+
+test('the settings all companies of this PC share are setup here too: the service knows the folder from the app', () => {
+  const h = setup({ write: 'all' });
+  const dir = path.join(root, 'companies');
+  h.services.host = { ...h.services.host, app: { ...h.services.host?.app, companies: { first: path.join(root, 'data'), dir } } } as RuntimeServices['host'];
+  const write = (file: string) => h.sec.check({ agentId: 'ag_tom', capability: 'write', path: file, fingerprint: 'f' });
+  assert.equal(write(sharedValueFile(dir, 'preferences.openAtLogin')), 'ask');
+  assert.equal(write(path.join(dir, 'notes.md')), 'open', 'beside it the write setting counts');
 });
 
 test('identical pending steps in different runs remain separate', async () => {
