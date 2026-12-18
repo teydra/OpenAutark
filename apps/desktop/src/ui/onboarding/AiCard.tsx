@@ -2,7 +2,7 @@
 // tiles, My plans; `connections` only names plans as people know them and gives a failed key or server Enter again /
 // Remove), without the use rows. Continue goes to the next card and
 // waits until a model can answer: a plan, an API key or a local server all count. B-085: Back returns to the choice
-// card (ChoiceCard.tsx).
+// card (ChoiceCard.tsx) – not for a company started with "New company" (#281), which has no choice card.
 // 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg: "Your data lives on your PC" must not
 // read as "nothing leaves it"): two quiet lines under the setup say where content goes before anyone presses Start.
 // PROVIDER_TEXT: a turn's messages, attached files' text (runtime/context/attachments.ts) and images (engines/claude/engine.ts,
@@ -28,7 +28,7 @@ import { Button } from '../lib/ui.tsx';
 import { ActionButton, Row, useBusy } from '../settings/controls.tsx';
 import { ModelSetup } from '../settings/ModelSetup.tsx';
 import { asksPaidUse, CONTINUE_WITHOUT_AI, continueWithoutAi, nextStep, noUsableModel, previousStep } from './first-run-model.ts';
-import { goStep } from './first-run.ts';
+import { goStep, newCompany } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 /** Where a task's content goes (the AI you connect) and where dictation and calls go (their own route): a lead-in and its text. */
@@ -55,7 +55,7 @@ export function AiCard() {
   };
   return (
     <Card id="first-run-ai" title="AI" status={<StatusLine text={silent ? CONTINUE_WAITS : unsigned ? CONTINUE_UNSIGNED : undefined} />} actions={<>
-      <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
+      {!newCompany.value && <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>}
       <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>{unsigned ? CONTINUE_WITHOUT_AI : 'Continue'}</Button>
     </>}>
       <div class="first-run-rows">

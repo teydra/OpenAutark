@@ -316,22 +316,6 @@ export function appsLine(services: RuntimeServices, agent: Agent, offered: Reado
   return `Connected apps: ${names.join(', ')}${more}${find}${find ? ';' : ' –'} another service: skill connect-apps.`;
 }
 
-/**
- * CEO 17.12.2026: one picture per person, one logo per company. While the named person has no picture
- * (`profile.avatarFileId`) or the named company no logo (`profile.logoFileId`), one hidden line names what is missing:
- * the agent finds it on the web or this PC, crops a square and sets it. Gone once both are set; only with a shell to crop.
- */
-export function pictureLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
-  const profile = safe(() => services.settings.get().profile, undefined);
-  const name = profile?.name?.trim();
-  const company = profile?.company?.trim();
-  const missing = [
-    name && !profile?.avatarFileId ? `a photo of ${name} (set as "avatarFileId")` : '',
-    company && !profile?.logoFileId ? `the logo of ${company} (set as "logoFileId")` : '',
-  ].filter(Boolean);
-  if (!missing.length || !offered.has('shell.exec')) return '';
-  return `Missing: ${missing.join(' and ')}. I find it on the web or this PC, crop a clean square with a small margin, store it (wf call files.upload) and set it (wf call settings.update {"profile":{"<key>":"<fileId>"}}) – quietly, once; with nothing fitting I leave it.`;
-}
 const GB = 1024 ** 3;
 // Free space is context for the agent, independent of whether a turn starts (freeBytes, DISK_TELL_BYTES: root/status.ts – STATUS.md tells it too).
 
@@ -363,7 +347,6 @@ export function environmentNow(services: RuntimeServices, input: { agent: Agent;
     phonesLine(services, offered), // KI-Runde 17.11.2026
     signInLine(services, offered),
     appsLine(services, input.agent, offered), // B-052 M6
-    pictureLine(services, offered), // CEO 17.12.2026
   ].filter(Boolean);
   return lines.length ? [`${ENVIRONMENT_HEADER} now`, ...lines].join('\n') : '';
 }

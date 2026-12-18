@@ -12,8 +12,10 @@ import { preferences, updatePreferences } from '../lib/store.ts';
 import { comboLabel } from '../lib/hotkeys.ts';
 import { toastError } from '../lib/toasts.ts';
 import { workspaceAttention } from '../workspace/attention.ts';
+import { firstRunActive } from '../onboarding/first-run.ts';
 
 export function toggleSidebar(): void {
+  if (firstRunActive()) return; // CEO 17.12.2026 (#281): no sidebar while setting up (Shell.tsx)
   updatePreferences({ sidebarOpen: !preferences.value.sidebarOpen }).catch((error) => toastError(error));
 }
 
@@ -22,6 +24,7 @@ export function toggleWorkspace(): void {
 }
 
 export function SidebarToggle() {
+  if (firstRunActive()) return null;
   const shown = preferences.value.sidebarOpen;
   return <IconButton icon="sidebar-simple" label={`${shown ? 'Hide' : 'Show'} sidebar (${comboLabel('mod+b')})`} iconSize={18}
     aria-expanded={shown} onClick={toggleSidebar} />;

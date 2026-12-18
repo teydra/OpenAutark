@@ -84,8 +84,9 @@ test('B-078 company.open start: the company menu\'s "+" starts a new company wit
   openCompany({ create: true, start: 'join' }, b.deps);
   openCompany({ create: true, start: 'new' }, b.deps);
   assert.deepEqual(b.calls.filter((call) => call.startsWith('spawn')), [
-    'spawn --company=company-2 --start=join', 'spawn --company=company-3',
-  ], "'new' is the plain first run");
+    'spawn --company=company-2 --start=join', 'spawn --company=company-3 --start=new',
+  ], "CEO 17.12.2026 (#281): 'new' goes straight into setting up, past the choice card");
+  assert.equal(startFlag(['app.exe', '--company=company-3', '--start=new']), 'new');
   for (const old of ['boss', 'mine', 'employee']) assert.equal(code(() => openCompany({ create: true, start: old } as never, b.deps)), 'bad_request', old);
   assert.equal(startFlag(['app.exe', '--company=company-2', '--start=join']), 'join');
   assert.equal(startFlag(['app.exe', '--start=mine']), undefined, 'the old role starts are plain starts');
