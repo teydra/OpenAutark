@@ -328,8 +328,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** Volume up + down on a pairing screen: a picture of it, then the current company's feedback page with the levels parked. */
     private void feedbackWhilePairing() {
+        FrameLayout host = pairHost;
+        String shown = companies.currentId();
         port.picture((image) -> {
             if (!inFront()) return;
+            if (pairHost != host || !java.util.Objects.equals(shown, companies.currentId())) return; // a new pair link or another company came meanwhile
             if (setup && (!PairScreens.shown(this) || !companyOpen())) return; // a Forget or a closed entrance took the screen meanwhile
             if (!setup && !parked) return; // the pairing ended or was left meanwhile: its picture goes to no other page
             if (setup) { parked = true; PairScreens.park(); loadPage(); }

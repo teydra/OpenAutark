@@ -115,7 +115,7 @@ export class RemoteService {
         if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
         if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
         try {
-          return { ...grant, companies: await accepted.accountLink(accepted.info) };
+          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted) };
         } catch (error) { // the phone is stored here by now: it gets this company
           deps.log.warn('the other companies of the account were not linked', { error: errorText(error) });
           return grant;

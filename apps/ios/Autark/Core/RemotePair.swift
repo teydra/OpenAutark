@@ -65,6 +65,9 @@ public final class RemotePair {
     private let transport: Transport
     private let seed: Bytes
     let info: JSONObject
+    private let lock = NSLock()
+    /// What cancel() takes back: known from remote1's answer on, nil again once the other device was told.
+    private var open: (session: String, key: Bytes)?
 
     /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the company will store them; `seed` the phone's Ed25519 key.
     public init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?) {
@@ -108,6 +111,8 @@ public final class RemotePair {
             throw AutarkError("A different device answered than the one found under this code.")
         }
         let t = RemotePair.transcript(a: pc, b: info, ephA: ephA, ephB: eph.pub, commit: commit, role: Proofs.role(kind: kind, user: user))
+        let key = Crypto.hkdf(ikm: try Crypto.x25519(secret: eph.secret, peerPublic: ephA), salt: t, info: "wf-remote-v1 key", length: 32)
+        lock.lock(); open = (session: session, key: key); lock.unlock()
         let nb = Crypto.random(16)
         let second = try step(["kind": "remote2", "session": session, "nb": Crypto.b64url(nb),
                                "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("B", t)))] as JSONObject, RemotePair.stepMs)
@@ -116,7 +121,6 @@ public final class RemotePair {
               Crypto.verify(publicKey: pcPub, message: RemotePair.signed("A", t), signature: Crypto.fromB64url(sig)) else {
             throw AutarkError("The other device could not prove its identity – or one of the two runs an older Autark: update both.")
         }
-        let key = Crypto.hkdf(ikm: try Crypto.x25519(secret: eph.secret, peerPublic: ephA), salt: t, info: "wf-remote-v1 key", length: 32)
         return Asked(code: RemotePair.code(t: t, na: na, nb: nb), pc: pc, kind: kind, user: user, company: Membership.label(Json.str(first, "company")),
                      person: kind == "personal" ? Membership.label(Json.str(first, "person")) : "", session: session, key: key, transcript: t)
     }
@@ -143,7 +147,7 @@ public final class RemotePair {
             guard let deviceId = (grant["phone"] as? JSONObject).flatMap({ Json.str($0, "deviceId") }) else { throw AutarkError("Update Autark on the other device.") }
             return Accepted(deviceId: deviceId, company: company, pcs: Membership.pcs(grant))
         }
-        cancel(asked)
+        cancel()
         throw AutarkError("Cancelled.")
     }
 
@@ -155,7 +159,7 @@ public final class RemotePair {
         var part = 0
         var tries = 0
         while part < parts {
-            if cancelled() { throw AutarkError("Cancelled.") }
+            if cancelled() { cancel(); throw AutarkError("Cancelled.") }
             let body: JSONObject = ["kind": "remote3", "session": asked.session, "part": part, "mac": RemotePair.mac(key: asked.key, label: "remote-part", parts: [asked.session, part])]
             if let reply = try? step(body, RemotePair.stepMs) {
                 // anything else, another piece than the asked one too: the request ended there
@@ -172,8 +176,11 @@ public final class RemotePair {
         return sealed
     }
 
-    /// Tells the other device this request ends (≤ 3 s, errors ignored).
-    public func cancel(_ asked: Asked) {
+    /// Tells the other device this request ends, once (≤ 3 s, errors ignored); whoever comes second waits until that is done.
+    public func cancel() {
+        lock.lock(); defer { lock.unlock() }
+        guard let asked = open else { return } // nothing a person there could accept
+        open = nil
         _ = try? transport(["kind": "remoteCancel", "session": asked.session, "mac": RemotePair.mac(key: asked.key, label: "remote-cancel", parts: [asked.session])] as JSONObject, 3_000)
     }
 

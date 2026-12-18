@@ -68,6 +68,11 @@ public final class FeedbackLeftTest {
         check(body(port, "void dispose()").contains("leave();") && body(main, "private void leaveWeb()").contains("port.leave();"), "3 every way out of a page drops it: left, replaced, renderer gone, forgotten");
         check(!body(port, "void close()").contains("feedbackOpen") && body(port, "void pageLoaded(WebView loaded, String url)").contains("close();"), "the page that loads for it still gets it");
         check(body(main, "private void feedbackWhilePairing()").contains("if (!setup && !parked) return;"), "3 a picture that is ready after the pairing ended goes to no other page");
+        String picture = body(main, "private void feedbackWhilePairing()");
+        int taken = picture.indexOf("port.picture(");
+        check(picture.indexOf("FrameLayout host = pairHost;") >= 0 && picture.indexOf("FrameLayout host = pairHost;") < taken && picture.indexOf("String shown = companies.currentId();") >= 0
+                && picture.indexOf("String shown = companies.currentId();") < taken && picture.indexOf("if (pairHost != host || !java.util.Objects.equals(shown, companies.currentId())) return;") > taken,
+                "3 a new pair link or another company meanwhile: the picture of the earlier pairing is dropped");
 
         for (String what : failed) System.err.println("FAILED " + what);
         if (!failed.isEmpty()) throw new AssertionError(failed.size() + " of " + assertions + " failed");

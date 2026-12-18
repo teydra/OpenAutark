@@ -24,14 +24,14 @@ import { roleText, sealGrant, sealedLength, type Cert } from '../../shared/compa
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
-import { REQUEST_TTL_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, MAX_OPEN, PER_ADDRESS, ADDRESS_WINDOW_MS, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, roomOf, type Way } from './request-limits.ts';
+import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, PER_ADDRESS, ADDRESS_WINDOW_MS, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, heldUntil, roomOf, type Way } from './request-limits.ts';
 
 export * from './request-limits.ts';
 
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
-export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
+export type AccountLink = (info: JoinerInfo, wanted?: () => boolean) => Promise<unknown[]>;
 export interface Naming {
   accountLink?: AccountLink;
   /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
@@ -47,9 +47,10 @@ export interface Naming {
 export interface Meaning { kind: JoinKind; user?: number }
 /**
  * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
- * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything.
+ * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
+ * request ended (cancelled, expired) – asked after every wait, right before something is stored.
  */
-export interface Accepted { room?: number; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -59,6 +60,9 @@ interface Request {
   stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
   /** The sealed grant, repeated to a requester that asks again. */
   grant?: string;
+  acceptedAt?: number;
+  /** The pieces of it collected so far: only a new one keeps the answer longer. */
+  collected?: Set<number>;
   accountPhone?: boolean;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
@@ -162,12 +166,8 @@ export class TargetRequests {
     }
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
     request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
-    const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
-    if (until !== request.expiresAt) {
-      request.expiresAt = until;
-      this.deps.timers.clear(request.timer);
-      request.timer = this.deps.timers.set(() => this.expire(request), until - this.deps.now());
-    }
+    request.acceptedAt = this.deps.now();
+    this.hold(request);
     this.end(request, 'accepted');
   }
 
@@ -338,7 +338,10 @@ export class TargetRequests {
     const part = Number.isSafeInteger(body.part) ? body.part as number : -1;
     if (!request?.key || part < 0 || !sas.macOk(await sas.mac(request.key, 'remote-part', request.session, part), body.mac)) return { ok: true, status: 'expired' };
     const grant = request.delivered ? request.grant!.slice(part * GRANT_PART, (part + 1) * GRANT_PART) : '';
-    return grant ? { ok: true, status: 'part', part, grant } : { ok: true, status: 'expired' };
+    if (!grant) return { ok: true, status: 'expired' };
+    const collected = request.collected ??= new Set();
+    if (!collected.has(part)) { collected.add(part); this.hold(request); }
+    return { ok: true, status: 'part', part, grant };
   }
 
   /**
@@ -356,12 +359,14 @@ export class TargetRequests {
   private async linkOnce(request: Request, way: Way): Promise<Reply | undefined> {
     try {
       const room = roomOf(way);
-      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room });
+      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room, wanted: () => this.live(request) && request.stage === 'accepted' });
       this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
       request.grant = await sealGrant(request.key!, request.t!, this.fitted(request, made, room));
       request.delivered = true;
+      this.hold(request);
       return undefined;
     } catch (error) {
+      if (request.stage === 'cancelled') return { ok: true, status: 'expired' }; // whoever cancelled it knows
       request.stage = 'declined';
       const reason = request.reason = error instanceof WorkforceError ? error.message : `${request.label} could not be added to the company.`;
       this.deps.log.warn('pairing request not linked', { id: request.id, error: errorText(error) });
@@ -379,6 +384,18 @@ export class TargetRequests {
   }
 
   // ---------------------------------------------------------------- lifecycle
+
+  private live(request: Request): boolean { return this.bySession.get(request.session) === request; }
+
+  /** An accepted answer stays a while longer: at the Accept, once it is sealed and at each new piece, up to its upper limit. */
+  private hold(request: Request): void {
+    const now = this.deps.now();
+    const until = heldUntil(request.expiresAt, request.acceptedAt ?? now, now);
+    if (until === request.expiresAt || !this.live(request)) return;
+    request.expiresAt = until;
+    this.deps.timers.clear(request.timer);
+    request.timer = this.deps.timers.set(() => this.expire(request), until - now);
+  }
 
   /** A decided request stays until its expiry, so a requester that missed the answer gets it again. */
   private end(request: Request, stage: Stage, reason?: string): void {

@@ -1,5 +1,5 @@
 // The limits of a pairing request (remote/requests.ts, remote/join.ts): how long it lives, how many may be open, and how
-// long an answer the other side takes. Split out of requests.ts (0.3.68, its hard line limit) without a change in behaviour.
+// long an answer the other side takes. Split out of requests.ts (0.3.68, its hard line limit).
 // Owns: these numbers and lines. Never: keeps a request or decides one.
 import { GRANT_MAX } from '../../shared/company/index.ts';
 
@@ -7,6 +7,10 @@ export const REQUEST_TTL_MS = 5 * 60_000;
 export const COMMIT_TTL_MS = 60_000;
 /** How long an accepted answer stays collectable at least (the requester may be between two waits). */
 export const DELIVERY_GRACE_MS = 60_000;
+/** The longest an accepted answer stays collectable, counted from the Accept. */
+export const DELIVERY_MAX_MS = 10 * 60_000;
+/** Until when an answer accepted at `acceptedAt` stays collectable after a step forward at `now`; never shorter than before. */
+export const heldUntil = (expiresAt: number, acceptedAt: number, now: number) => Math.max(expiresAt, Math.min(now + DELIVERY_GRACE_MS, acceptedAt + DELIVERY_MAX_MS));
 export const MAX_OPEN = 3;
 export const PER_ADDRESS = 5;
 export const ADDRESS_WINDOW_MS = 10 * 60_000;

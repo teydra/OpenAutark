@@ -1,6 +1,7 @@
 // Owns: a tiny WebSocket server on 127.0.0.1 for the relay host tests (B-084) – the upgrade, unmasked server frames,
 // reading the phone's masked frames, and a meeting-server stand-in that says challenge/ready (both as a test sets them),
-// answers pings or not, answers a find with the entries a test sets and pushes the frames a test hands it.
+// answers pings or not, answers a find with the entries a test sets, hands sealed pairing messages to the device a test
+// sets and pushes the frames a test hands it.
 // Never: a real meeting server (protocol checks, pins, tunnels) or anything beyond loopback.
 package com.teydralab.autark.android.relay;
 
@@ -33,6 +34,9 @@ final class FakeWs implements AutoCloseable {
     volatile String challenge = "{\"t\":\"challenge\",\"n\":\"n1\"}";
     /** The `online` list of its ready (a JSON array). */
     volatile String readyOnline = "[]";
+    /** RELAY_ANSWERS: the found device's answer to each opened {t:'pair'} body; null: none comes. Its entry carries `box[1]`. */
+    volatile java.util.function.Function<java.util.Map<String, Object>, java.util.Map<String, Object>> device;
+    final byte[][] box = Crypto.x25519Pair();
     private final Mode mode;
 
     FakeWs(Mode mode) throws IOException {
@@ -83,6 +87,7 @@ final class FakeWs implements AutoCloseable {
                 else if (op[0] == 0x1 && mode == Mode.RELAY_ANSWERS) {
                     java.util.Map<String, Object> frame = Json.object(new String(payload, StandardCharsets.UTF_8));
                     if ("find".equals(frame.get("t"))) send(socket, 0x1, ("{\"t\":\"found\",\"ref\":" + Json.write(frame.get("ref")) + ",\"entries\":" + foundEntries + "}").getBytes(StandardCharsets.UTF_8));
+                    else if ("pair".equals(frame.get("t")) && device != null) pair(socket, frame);
                 }
                 else if (op[0] == 0x9 && mode == Mode.RELAY_ANSWERS) send(socket, 0xA, payload);
                 else if (op[0] == 0x8) { socket.close(); return; }
@@ -90,6 +95,18 @@ final class FakeWs implements AutoCloseable {
         } catch (Exception error) {
             try { socket.close(); } catch (IOException ignored) { /* closing */ }
         }
+    }
+
+    /** Opens what RelayLink.request sealed to `box` and answers it as the device does. */
+    private void pair(Socket socket, java.util.Map<String, Object> frame) throws IOException {
+        byte[] eph = Crypto.fromB64url(Json.str(frame, "e")), sealed = Crypto.fromB64url(Json.str(frame, "c"));
+        byte[] okm = Crypto.hkdf(Crypto.x25519(box[0], eph), Crypto.concat(eph, box[1]), RelayLink.PAIR_INFO, 64);
+        byte[] plain = Crypto.open(java.util.Arrays.copyOfRange(okm, 0, 32), 0, sealed, 0, sealed.length);
+        @SuppressWarnings("unchecked") java.util.Map<String, Object> body = (java.util.Map<String, Object>) Json.object(new String(plain, StandardCharsets.UTF_8)).get("body");
+        java.util.Map<String, Object> reply = device.apply(body);
+        if (reply == null) return;
+        String c = Crypto.b64url(Crypto.seal(java.util.Arrays.copyOfRange(okm, 32, 64), 0, Crypto.utf8(Json.write(reply))));
+        send(socket, 0x1, Crypto.utf8(Json.write(Json.map("t", "paired", "ref", frame.get("ref"), "c", c))));
     }
 
     /** A text frame to the phone connected last (a presence frame, say). */

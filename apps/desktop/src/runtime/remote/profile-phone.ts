@@ -19,8 +19,8 @@ import { KvRepo } from '../store/kv.ts';
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** A linked phone asks without a fresh Accept: whose it is, and the companies (their keys) it has or was told to forget. */
 export interface Later { person: string; have: string[] }
-/** `except`: the account's companies (folders) the person left out when they accepted the phone. */
-interface Approval { phone: JoinerInfo; later?: Later; except?: string[] }
+/** `except`: the account's companies (folders) the person left out when they accepted the phone; `wanted`: false once the phone cancelled. */
+interface Approval { phone: JoinerInfo; later?: Later; except?: string[]; wanted?: () => boolean }
 const pending = new Map<string, Approval & { folder: string }>();
 const deny = (): never => { throw new WorkforceError('forbidden', 'Approve linking this phone on the profile’s PC.'); };
 const HAVE_MAX = 100;
@@ -65,7 +65,7 @@ export function linkProfile(app: App, folders: string[], open?: (id: string | nu
   const selected = others.filter((entry) => folders.includes(entry.folder));
   if (selected.length !== folders.length) return deny();
   const { except } = acceptScope(app, folders);
-  return async (info: JoinerInfo) => Promise.all(selected.map(async (entry) => {
+  return async (info: JoinerInfo, wanted?: () => boolean) => Promise.all(selected.map(async (entry) => {
     try {
       const dir = companyFolder(app, entry.id)!;
       if (open && !companyRuns(dir)) {
@@ -73,7 +73,8 @@ export function linkProfile(app: App, folders: string[], open?: (id: string | nu
         for (let i = 0; i < 80 && !companyRuns(dir); i++) await delay(250);
       }
     } catch { return null; } // the phone reports a partial link; keep the primary grant
-    return grantOf(app, folder, entry, { phone: info, ...(except ? { except } : {}) }, call);
+    if (wanted?.() === false) return null;
+    return grantOf(app, folder, entry, { phone: info, ...(except ? { except } : {}), ...(wanted ? { wanted } : {}) }, call);
   }));
 }
 
@@ -105,6 +106,7 @@ export function takePhone(ticket: string, folder: string): Approval {
   const approval = pending.get(ticket);
   if (!approval || folder !== approval.folder) return deny();
   pending.delete(ticket);
+  if (approval.wanted?.() === false) return deny();
   const { phone, later, except } = approval;
   return { phone, ...(later ? { later } : {}), ...(except ? { except } : {}) };
 }

@@ -247,6 +247,25 @@ test('one accepted phone: explicit siblings only, one ticket each, scoped to thi
   assert.deepEqual(results, [{ ...info, id: (results[0] as typeof info).id }, null]);
 });
 
+test('a phone that cancels before a sibling is asked, or before it takes its ticket, is added to no further company', async () => {
+  const { app, other } = fixture('phone-cancel');
+  const info = { id: 'dev_1234567890', pub: Buffer.alloc(32, 1).toString('base64url'), kind: 'phone' as const, addresses: [], name: 'Phone' };
+  let wanted = false;
+  const called: string[] = [];
+  const link = linkProfile(app, ['company-2'], undefined, async (_dir, _method, params) => {
+    const { ticket, folder } = params as { ticket: string; folder: string };
+    called.push(ticket);
+    wanted = false; // Back on the phone, between the question to the sibling and its storing
+    const approved = await approvedPhone(other('company-2'), ticket, folder, async () => takePhone(ticket, 'company-2'));
+    return { grant: approved.phone };
+  });
+  assert.deepEqual(await link(info, () => wanted), [null]);
+  assert.equal(called.length, 0, 'not even asked');
+  wanted = true;
+  assert.deepEqual(await link(info, () => wanted), [null]);
+  assert.equal(called.length, 1);
+});
+
 /** The other runtimes, made up: each redeems the ticket at its issuer and answers with what it was asked for. */
 function siblings(asking: ReturnType<typeof fixture>['app'], target: (folder: string) => ReturnType<typeof fixture>['app'], refuses: string[] = []) {
   const asked: string[] = [];
