@@ -338,7 +338,6 @@ test('modes.save tool: any agent defines modes; unknown skills are reported; a b
     const list = modeTools.find((tool) => tool.name === 'modes.list')!;
     const ctx = (who: Agent, mode = who.mode) => ({ agent: who, runId: 'run_t', mode, services, signal: new AbortController().signal, status() {} }) as unknown as ToolContext;
     const text = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
-    assert.equal(save.requires, undefined, 'no role gate');
     assert.equal(list.category, 'read');
 
     const worker = agent('ag_worker');

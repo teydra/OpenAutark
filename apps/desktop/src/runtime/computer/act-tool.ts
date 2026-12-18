@@ -13,7 +13,8 @@ import type { ToolDef } from '../tools/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { json } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
-import type { ActExpectation, ComputerService, ElementAction } from './service.ts';
+import type { ActExpectation, ElementAction } from './element-act.ts';
+import type { ComputerService } from './service.ts';
 import { deviceAction, onThisPc, type RefLabels, type WindowApps } from './seen.ts';
 import { judgeTyped, typedText } from '../secrets/handles.ts';
 import { callerOf } from './lease.ts';
@@ -60,7 +61,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
       required: ['action'],
       additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device', waitsOn: 'screen',
+    category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => {
       const step = `${args.action.replace(/_/g, ' ')} ${args.ref ? `element ${args.ref}` : args.name ? `"${args.name}"` : args.window !== undefined ? `window ${args.window}` : 'element'}`;

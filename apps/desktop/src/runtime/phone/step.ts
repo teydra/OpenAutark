@@ -1,13 +1,19 @@
 // What every phone step carries about its run (owner 08.12.2026, the line typed in the phone bubble): the job, the agent's
 // name for the bubble, and the person's 1:1 with that agent, so a line they type there reaches this agent – this PC picks
 // the chat, never the phone.
-// Owns: PhoneStepOptions from a tool's context. Never: talks to the phone or reads the chat.
+// Also what every phone.* tool's schema and journal line share: the serial field and the summary's shape.
+// Owns: PhoneStepOptions from a tool's context, SERIAL, phone(). Never: talks to the phone or reads the chat.
 
 import type { ToolContext } from '../tools/types.ts';
 import type { PhoneStepOptions } from './driver.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+
+export const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
+
+/** A phone tool's journal line; the resource is the PC the phone hangs off. */
+export const phone = (summary: string, ctx: ToolContext, reversible: boolean, external = false) => ({ summary, resource: ctx.deviceId ?? 'this PC', reversible, external });
 
 /** The bubble cuts the name at this many characters (UseBubble.stepFrom). */
 export const BUBBLE_NAME_MAX = 40;

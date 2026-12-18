@@ -108,6 +108,6 @@ export function profile(state: StorageStateLike): FakeProfile {
   return context as unknown as FakeProfile;
 }
 
-export const sessionOf = (context: ContextLike, usedAt: number, agentId = MARA): Session => ({ agentId, context, usedAt } as unknown as Session);
+export const sessionOf = (context: ContextLike, agentId = MARA): Session => ({ agentId, context } as unknown as Session);
 
 export const cookie = (name: string, value: string, domain = 'example.com') => ({ name, value, domain, path: '/' });

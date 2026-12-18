@@ -17,6 +17,7 @@ import { AUDIO_DECODE_LIMITS } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseWav, pcm16Samples, resample } from '../../shared/voice/wav.ts';
 import { localFormat } from '../voice/local/hear.ts';
+import { wavLayout } from './probe-audio.ts';
 
 /** What pcmOf needs: the blob store and the host (its media analyzer, when it has one). */
 export type HearServices = Pick<RuntimeServices, 'files' | 'host'> & Partial<Pick<RuntimeServices, 'paths'>>;
@@ -119,22 +120,10 @@ function spanIn(bytes: Uint8Array, mime: string, format: 'wav' | 'pcm', startMs:
 }
 
 /** Where a WAV's frames start, their size and their count (from the chunks in `head`), or undefined. */
-function wavLayout(head: Uint8Array, size: number): { at: number; frameBytes: number; frames: number } | undefined {
-  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
-  const tag = (at: number) => String.fromCharCode(head[at], head[at + 1], head[at + 2], head[at + 3]);
-  if (head.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return undefined;
-  let frameBytes = 0;
-  for (let at = 12; at + 8 <= head.byteLength;) {
-    const length = view.getUint32(at + 4, true);
-    if (tag(at) === 'fmt ' && length >= 16 && at + 24 <= head.byteLength) {
-      const bits = view.getUint16(at + 22, true);
-      frameBytes = bits % 8 === 0 ? view.getUint16(at + 10, true) * (bits / 8) : 0;
-    } else if (tag(at) === 'data') {
-      return frameBytes > 0 ? { at: at + 8, frameBytes, frames: Math.floor(Math.max(0, Math.min(length, size - at - 8)) / frameBytes) } : undefined;
-    }
-    at += 8 + length + (length % 2);
-  }
-  return undefined;
+async function wavFrames(head: Uint8Array, size: number): Promise<{ at: number; frameBytes: number; frames: number } | undefined> {
+  const layout = await wavLayout({ size, read: async (offset, length) => head.subarray(offset, offset + length) });
+  const frameBytes = layout && layout.bits % 8 === 0 ? layout.channels * (layout.bits / 8) : 0;
+  return layout && frameBytes ? { at: layout.dataOffset, frameBytes, frames: Math.floor(layout.dataBytes / frameBytes) } : undefined;
 }
 
 /** The span of a large WAV or PCM file: its header, then only the span's frames, mixed down in pieces (each read as a WAV of its own). */
@@ -145,7 +134,7 @@ async function spanOf(file: string, mime: string, format: 'wav' | 'pcm', startMs
     const { size } = await handle.stat();
     const head = new Uint8Array(Math.min(size, HEAD_BYTES));
     await readAt(handle, head, 0);
-    const layout = format === 'pcm' ? { at: 0, frameBytes: 2, frames: Math.floor(size / 2) } : wavLayout(head, size);
+    const layout = format === 'pcm' ? { at: 0, frameBytes: 2, frames: Math.floor(size / 2) } : await wavFrames(head, size);
     if (!layout) throw new Error('a WAV file whose sound does not start in its first 256 KB');
     const prefix = head.subarray(0, layout.at);
     const sampleRate = format === 'wav' ? parseWav(prefix).sampleRate : pcmRate(mime); // the header alone: its encoding is checked here

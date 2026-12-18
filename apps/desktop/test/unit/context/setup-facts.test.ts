@@ -155,7 +155,6 @@ test('app.status is a read tool without role gate and returns every fact', async
   const tool = appStatusTools[0];
   assert.equal(tool.name, 'app.status');
   assert.equal(tool.category, 'read');
-  assert.equal(tool.requires, undefined);
   assert.ok(builtinTools().some((entry) => entry.name === 'app.status'), 'registered with the built-in tools');
   assert.ok(!builtinTools().some((entry) => /(^|\.)setup(\.|$)/.test(entry.name)), 'G1: no tool an agent sees is named "setup"');
   const result = await tool.run({}, { agent: f.vid, services: f.services, runId: 'run_1', mode: 'general' } as unknown as ToolContext);

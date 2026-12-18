@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AdbPhone, inputText, keycode, sdkCandidates, shQuote, type ExecResult } from '../../../src/runtime/phone/adb.ts';
+import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
+import { inputText, keycode, sdkCandidates, shQuote } from '../../../src/runtime/phone/adb-args.ts';
 import { parseBounds, parseDevices, parseDump, parseWmSize, renderDump, screenOf } from '../../../src/runtime/phone/uiautomator.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { MemoryLogger } from '../fakes.ts';

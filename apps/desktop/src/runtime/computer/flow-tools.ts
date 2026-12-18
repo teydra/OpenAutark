@@ -94,7 +94,7 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       },
       additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device', waits: true,
+    category: 'device', remote: true, waits: true,
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(args.text || args.title ? `Wait for "${String(args.text ?? args.title).slice(0, 60)}"` : `Wait ${seconds(args.ms ?? 0)} s`, ctx, true),
     async run(args, ctx) {
@@ -147,7 +147,7 @@ export function batchTool(tools: readonly ToolDef[]): ToolDef {
       },
       required: ['steps'], additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device', waitsOn: 'screen', // after the whole batch; between steps: the wait step
+    category: 'device', remote: true, waitsOn: 'screen', // after the whole batch; between steps: the wait step
     needs: { gate: 'computer', app: true },
     describe: (args, ctx): ActionDescription => {
       const steps = args.steps.map((step) => {

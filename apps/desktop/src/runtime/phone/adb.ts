@@ -33,7 +33,6 @@ import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
 import type { PhoneApp, PhoneDriver, PhoneOpened,PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 
 export type { AdbExec, ExecResult } from './adb-exec.ts';
-export { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
 
 /** AdbPhone deps for a test profile with WORKFORCE_ADB=none: no adb is found anywhere. */
 export function adbOverride(env: NodeJS.ProcessEnv = process.env): Partial<AdbDeps> {
@@ -136,7 +135,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   async screenshot(serial?: string, step?: PhoneStepOptions, selected?: { transport: string; check(): void }): Promise<PhoneShot> {
     const device = selected && serial ? serial : await this.pick(serial);
-    await this.admit(device, step, 'look');
+    this.admit(step);
     const target = selected ? ['-t', selected.transport] : ['-s', device];
     const result = await this.run([...target, 'exec-out', 'screencap', '-p'], { timeoutMs: 30_000, maxBytes: 64 * 1024 * 1024 }, selected?.check);
     if (!isPng(result.stdout)) throw new WorkforceError('unavailable', 'The phone returned no screenshot (screen off, locked, or a protected app is open – those show black by design).');
@@ -149,7 +148,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   async state(serial?: string, step?: PhoneStepOptions): Promise<PhoneState> {
     const device = await this.pick(serial);
-    await this.admit(device, step, 'look');
+    this.admit(step);
     const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 power; dumpsys -t 2 window policy; echo AutarkWindowFocus:; dumpsys -t 2 window displays'], { timeoutMs: 7_000, maxBytes: 4 * 1024 * 1024 });
     const sample = parseAdbState(device, text(stdout));
     if (!sample) throw new WorkforceError('unavailable', 'This Android version did not report its screen or keyguard state over ADB.');
@@ -160,20 +159,20 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
     if (open) return open.package ? { pkg: open.package.trim() } : undefined;
     const device = await this.pick(serial);
-    await this.admit(device, step, 'look');
+    this.admit(step);
     const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 window displays | grep -m1 "mCurrentFocus=Window"; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'], { timeoutMs: 7_000, allowFailure: true });
     return parseFrontApp(text(stdout));
   }
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
     const device = await this.pick(serial);
-    await this.admit(device, step, 'look');
+    this.admit(step);
     const dump = await this.run(['-s', device, 'shell', 'uiautomator', 'dump', DUMP_PATH], { timeoutMs: 30_000, allowFailure: true });
     const message = `${text(dump.stdout)} ${dump.stderr}`;
     if (dump.code !== 0 || /ERROR|null root node|could not get idle state/i.test(message)) {
       throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone could not dump its screen (it may be animating, locked or showing a protected app). Wait a moment and try again.');
     }
-    await this.admit(device, step, 'look');
+    this.admit(step);
     const xml = text((await this.run(['-s', device, 'exec-out', 'cat', DUMP_PATH], { timeoutMs: 15_000, maxBytes: 16 * 1024 * 1024 })).stdout);
     if (!/(<\/hierarchy>|<hierarchy[^>]*\/>)\s*$/.test(xml)) throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone returned no UI tree.');
     const nodes = parseDump(xml);
@@ -232,7 +231,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');
     const before = await this.beforeOpen(device, step);
     if (before?.front?.pkg === pkg) return { opened: pkg, already: true };
-    await this.admit(device, step, 'input');
+    this.admit(step);
     const result = await this.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
     if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
     if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
@@ -242,7 +241,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   private async beforeOpen(serial: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
     // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
     const before = await this.state(serial, step).catch(() => undefined);
-    await this.admit(serial, step, 'input'); // a cancelled preflight must not become a launch
+    this.admit(step); // a cancelled preflight must not become a launch
     const blocked = before?.locked || before?.biometric ? lockLine(before) : undefined;
     if (blocked) throw new WorkforceError('conflict', 'Nothing was opened. ' + blocked);
     return before;
@@ -268,13 +267,13 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   // ------------------------------------------------------------------ internals
 
   /** A stopped step sends nothing more. */
-  private async admit(_device: string, step: PhoneStepOptions | undefined, _kind: 'look' | 'input'): Promise<void> {
+  private admit(step: PhoneStepOptions | undefined): void {
     if (step?.signal?.aborted) throw step.signal.reason instanceof Error ? step.signal.reason : new WorkforceError('cancelled', 'The phone step was stopped.');
   }
 
   /** One input command (tap, swipe, text, key, link). */
   private async input(device: string, args: string[], step: PhoneStepOptions | undefined): Promise<ExecResult> {
-    await this.admit(device, step, 'input');
+    this.admit(step);
     return this.shell(device, args);
   }
 

@@ -144,7 +144,7 @@ test('no Manager: the computer-mode agent gets the sign-in task and is offered a
   // The task names accounts.sign_in, so the computer mode must offer it (review fix: it did not).
   const registry = new Registry({ services: () => r.services });
   for (const tool of accountTools) registry.register(tool);
-  registry.register({ name: 'computer.act', description: 'operate the screen', inputSchema: { type: 'object' }, category: 'device', requires: 'device', describe: () => ({ summary: 'act', resource: 'screen', reversible: true, external: false }), run: async () => ({ content: [] }) });
+  registry.register({ name: 'computer.act', description: 'operate the screen', inputSchema: { type: 'object' }, category: 'device', describe: () => ({ summary: 'act', resource: 'screen', reversible: true, external: false }), run: async () => ({ content: [] }) });
   const computer: ModeInfo = { key: 'computer', name: 'Computer', description: '', skills: [], tools: ['computer.*', 'shell.*'], category: 'computer-use', workspace: 'computer', instructions: '' };
   const research: ModeInfo = { key: 'research', name: 'Research', description: '', skills: [], tools: ['web.*', 'files.*'], category: 'research', instructions: '' };
   assert.ok(registry.specsFor(operator, computer).some((spec) => spec.name === 'accounts.sign_in'));

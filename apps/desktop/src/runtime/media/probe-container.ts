@@ -6,7 +6,7 @@
 // the moov box (capped) and a bounded head/tail window, decodes media, or throws on
 // malformed input (undefined fields instead).
 
-import { ascii, viewOf, type ByteSource } from './probe-audio.ts';
+import { ascii, ms, viewOf, type ByteSource } from './probe-audio.ts';
 
 export interface ContainerFacts {
   durationMs?: number;
@@ -19,8 +19,6 @@ export interface ContainerFacts {
 const MAX_MOOV = 8 * 1024 * 1024;
 const MKV_HEAD = 256 * 1024;
 const MKV_TAIL = 512 * 1024;
-
-const ms = (value: number): number | undefined => (Number.isFinite(value) && value > 0 ? Math.round(value) : undefined);
 
 // ------------------------------------------------------------------------------- ISO BMFF
 

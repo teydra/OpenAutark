@@ -51,7 +51,7 @@ export async function postLine(services: RuntimeServices, input: {
   agentId: string; runId: string; to: string; target: { conversationId: string; taskRoom: boolean }; level: ChatLevel; body: string; files: readonly string[];
 }): Promise<{ message: Message; fileErrors: string[] }> {
   const { conversationId, taskRoom } = input.target;
-  const files = input.files.length ? await importFiles(services, input.agentId, input.files, conversationId) : undefined;
+  const files = input.files.length ? await importFiles(services, input.agentId, input.files) : undefined;
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const message = services.chats.send({
     conversationId, body: input.body, authorId: input.agentId, authorKind: 'agent', runId: input.runId,

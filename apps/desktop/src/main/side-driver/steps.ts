@@ -62,24 +62,30 @@ async function viewport(ctx: StepContext): Promise<{ width: number; height: numb
   return { width: v.clientWidth, height: v.clientHeight };
 }
 
+/** The node's boxes that have a size, in CSS px of the viewport. */
+async function boxes(ctx: StepContext, node: Node): Promise<Array<{ left: number; top: number; right: number; bottom: number }>> {
+  const out = await ctx.tab.cdp.send('DOM.getContentQuads', { backendNodeId: node.backendNodeId }).catch(() => ({ quads: [] })) as { quads?: number[][] };
+  return (out.quads ?? []).filter((q) => q.length >= 8).map((q) => {
+    const xs = [q[0]!, q[2]!, q[4]!, q[6]!], ys = [q[1]!, q[3]!, q[5]!, q[7]!];
+    return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+  }).filter((box) => box.right - box.left >= 1 && box.bottom - box.top >= 1);
+}
+
 /** The node's visible center (scrolled into view first), with its smaller side for the motion; null when it has no box. */
 async function center(ctx: StepContext, node: Node): Promise<{ x: number; y: number; size: number } | null> {
   const cdp = ctx.tab.cdp;
   await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backendNodeId }).catch(() =>
     cdp.callOn(node.objectId, 'function () { const el = this.nodeType === 1 ? this : this.parentElement; if (el) el.scrollIntoView({ block: "center", inline: "center" }); }').catch(() => {}));
-  const out = await cdp.send('DOM.getContentQuads', { backendNodeId: node.backendNodeId }).catch(() => ({ quads: [] })) as { quads?: number[][] };
+  const found = await boxes(ctx, node);
   const view = await viewport(ctx);
   let best: { x: number; y: number; size: number } | null = null;
-  for (const q of out.quads ?? []) {
-    if (q.length < 8) continue;
-    const xs = [q[0]!, q[2]!, q[4]!, q[6]!], ys = [q[1]!, q[3]!, q[5]!, q[7]!];
-    const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
-    if (width < 1 || height < 1) continue;
-    // The part of the quad inside the viewport, its middle.
-    const left = Math.max(0, Math.min(...xs)), right = Math.min(view.width || Infinity, Math.max(...xs));
-    const top = Math.max(0, Math.min(...ys)), bottom = Math.min(view.height || Infinity, Math.max(...ys));
-    if (right - left < 1 || bottom - top < 1) { best ??= { x: (xs[0]! + xs[2]!) / 2, y: (ys[0]! + ys[2]!) / 2, size: Math.min(width, height) }; continue; }
-    return { x: (left + right) / 2, y: (top + bottom) / 2, size: Math.min(width, height) };
+  for (const box of found) {
+    const size = Math.min(box.right - box.left, box.bottom - box.top);
+    // The part of the box inside the viewport, its middle.
+    const left = Math.max(0, box.left), right = Math.min(view.width || Infinity, box.right);
+    const top = Math.max(0, box.top), bottom = Math.min(view.height || Infinity, box.bottom);
+    if (right - left < 1 || bottom - top < 1) { best ??= { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, size }; continue; }
+    return { x: (left + right) / 2, y: (top + bottom) / 2, size };
   }
   return best;
 }
@@ -112,16 +118,11 @@ async function moveTo(ctx: StepContext, to: Point, size: number, action: Pointer
  *  canvas, a map) – after it is scrolled into view; null when it has no box. Throws when the point lies outside it. */
 async function inside(ctx: StepContext, node: Node, ref: string, x: number, y: number): Promise<{ x: number; y: number; size: number } | null> {
   if (!(await center(ctx, node))) return null; // scrolls it into view
-  const out = await ctx.tab.cdp.send('DOM.getContentQuads', { backendNodeId: node.backendNodeId }).catch(() => ({ quads: [] })) as { quads?: number[][] };
-  for (const q of out.quads ?? []) {
-    if (q.length < 8) continue;
-    const xs = [q[0]!, q[2]!, q[4]!, q[6]!], ys = [q[1]!, q[3]!, q[5]!, q[7]!];
-    const left = Math.min(...xs), top = Math.min(...ys), width = Math.max(...xs) - left, height = Math.max(...ys) - top;
-    if (width < 1 || height < 1) continue;
-    if (x > width || y > height) throw new SideError(`The point ${Math.round(x)},${Math.round(y)} is outside the element ${ref} (${Math.round(width)}×${Math.round(height)}).`);
-    return { x: left + x, y: top + y, size: 12 };
-  }
-  return null;
+  const [box] = await boxes(ctx, node);
+  if (!box) return null;
+  const width = box.right - box.left, height = box.bottom - box.top;
+  if (x > width || y > height) throw new SideError(`The point ${Math.round(x)},${Math.round(y)} is outside the element ${ref} (${Math.round(width)}×${Math.round(height)}).`);
+  return { x: box.left + x, y: box.top + y, size: 12 };
 }
 
 /** Where a step acts, without moving there: a ref (its center, or x/y inside it) or a point of the visible page. */
@@ -229,9 +230,9 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
 /** fb_1m7mtty0aszywt5y0: `type` into an element that is no text field (a custom combobox, a date picker's parts, a
  *  canvas editor) clicks it like a person and types real key presses into whatever took the focus. True: a text field. */
 async function focusForTyping(ctx: StepContext, ref: string): Promise<boolean> {
-  const node = await resolve(ctx, ref);
-  const info = await ctx.tab.cdp.callOn<{ editable: boolean; disabled: boolean; readonly: boolean; direct: boolean }>(node.objectId, EDITABLE);
-  if (info.editable) { await focus(ctx, ref); return !info.direct; }
+  const field = await fieldAt(ctx, ref);
+  const { node, info } = field;
+  if (info.editable) { await focus(ctx, ref, field); return !info.direct; }
   if (info.disabled) throw new SideError(`The element ${ref} is disabled.`);
   const box = await center(ctx, node);
   if (!box) throw noSize(ref);
@@ -252,16 +253,21 @@ async function typeKeys(ctx: StepContext, text: string): Promise<void> {
   }
 }
 
-/** Focuses a text field (the pointer goes there first). `direct`: a date/time field, which takes its value set, not typed. */
-async function focus(ctx: StepContext, ref: string): Promise<{ node: Node; direct: boolean }> {
+/** What a step types into. `direct`: a date/time field, which takes its value set, not typed. */
+interface Field { node: Node; info: { editable: boolean; disabled: boolean; readonly: boolean; direct: boolean } }
+
+async function fieldAt(ctx: StepContext, ref: string): Promise<Field> {
   const node = await resolve(ctx, ref);
-  const info = await ctx.tab.cdp.callOn<{ editable: boolean; disabled: boolean; readonly: boolean; direct: boolean }>(node.objectId, EDITABLE);
+  return { node, info: await ctx.tab.cdp.callOn<Field['info']>(node.objectId, EDITABLE) };
+}
+
+/** Focuses a text field (the pointer goes there first). */
+async function focus(ctx: StepContext, ref: string, { node, info }: Field): Promise<void> {
   if (!info.editable) throw new SideError(`The element ${ref} is not a text field – click it, or use select or check.`);
   if (info.disabled || info.readonly) throw new SideError(`The text field ${ref} is ${info.disabled ? 'disabled' : 'read-only'}.`);
   const box = await center(ctx, node);
   if (box) await moveTo(ctx, box, box.size, 'type', ref);
   await ctx.tab.cdp.send('DOM.focus', { backendNodeId: node.backendNodeId });
-  return { node, direct: info.direct };
 }
 
 async function press(ctx: StepContext, key: string): Promise<void> {
@@ -300,8 +306,10 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
     case 'hover': await target(ctx, step, 'move'); return;
     case 'drag': await drag(ctx, step); return;
     case 'fill': {
-      const { node, direct } = await focus(ctx, step.ref!);
-      if (direct) {
+      const field = await fieldAt(ctx, step.ref!);
+      await focus(ctx, step.ref!, field);
+      const { node, info } = field;
+      if (info.direct) {
         if (!(await cdp.callOn<boolean>(node.objectId, SET_VALUE, [step.value ?? '']))) throw new SideError(`The field ${step.ref} did not take the value ${JSON.stringify(step.value).slice(0, 60)}.`);
         return;
       }

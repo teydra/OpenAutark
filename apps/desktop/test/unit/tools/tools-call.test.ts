@@ -52,8 +52,8 @@ function rig(engine?: { ownTools: boolean; dynamicTools: boolean }) {
   }));
   // 'think' like the real chat.read (tools/builtin/chat.ts).
   registry.register(tool('chat.read', 'think', { description: 'Post a message into a chat you are a member of.' }));
-  registry.register(tool('computer.click', 'device', { description: 'Click at a point on the screen.', requires: 'device' }));
-  registry.register(tool('phone.say', 'device', { description: 'Asks the person for a moment of their phone.', requires: 'device', worksWhen: PHONE_LINKED })); // like every phone tool (phone/tools.ts)
+  registry.register(tool('computer.click', 'device', { description: 'Click at a point on the screen.' }));
+  registry.register(tool('phone.say', 'device', { description: 'Asks the person for a moment of their phone.', worksWhen: PHONE_LINKED })); // like every phone tool (phone/tools.ts)
   registry.register(tool('files.write', 'write_local', { description: 'Create or overwrite a text file.' }));
   runs.start({ id: 'run_1', agentId: 'ag_tom', conversationId: h.chat.id, trigger: 'message' });
   const base: Omit<ToolContext, 'services'> = { agent: h.org.require('ag_tom'), runId: 'run_1', conversationId: h.chat.id, mode: 'general', signal: new AbortController().signal, status: () => {} };

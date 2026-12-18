@@ -142,3 +142,8 @@ test('UI trees collapse unnamed wrappers and keep refs stable per element', () =
   assert.equal(refs.get('[ref=e2]')?.rid, '42.3');
   assert.equal(renderTree(nodes.slice(0, 1), 999, refs).text.includes('[ref=e5]'), true); // other window, new ref
 });
+
+test('encodePng writes the chunk checksums other readers verify', () => {
+  const png = Buffer.from(encodePng({ width: 1, height: 1, channels: 3, pixels: new Uint8Array([1, 2, 3]) }));
+  assert.equal(png.subarray(-8).toString('hex'), '49454e44ae426082', 'IEND and its fixed CRC-32');
+});

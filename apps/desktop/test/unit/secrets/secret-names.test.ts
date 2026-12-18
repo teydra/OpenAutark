@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { hasSecretParam, isSecretName, maskFields, maskJsonText, maskUrl } from '../../../src/shared/secrets/secret-names.ts';
 import { safeUrl } from '../../../src/runtime/browser/devtools.ts';
 import { maskUrl as sideTabUrl } from '../../../src/main/side-driver/snapshot.ts';
-import { redactBody, redactHeaders } from '../../../src/main/side-driver/logs.ts';
+import { redactHeaders } from '../../../src/main/side-driver/logs.ts';
 import { keptAddress } from '../../../src/shared/api/workspace-browser.ts';
 import { redact } from '../../../src/runtime/system/log.ts';
 import { isSecretPair } from '../../../src/shared/model/key-values.ts';
@@ -42,7 +42,7 @@ test('headers, JSON bodies, the log and config pairs follow the same rule', () =
   assert.deepEqual(maskFields({ 'X-CSRF-Token': 'abc', 'Content-Type': 'text/html' }, 'web'), { 'X-CSRF-Token': '[hidden]', 'Content-Type': 'text/html' });
   assert.deepEqual(redactHeaders({ Cookie: 'sid=1', Accept: '*/*' }), ['Cookie: [hidden]', 'Accept: */*']);
   assert.equal(maskJsonText('{"access_token":"abc","otp":"123","name":"Ann"}'), '{"access_token":"[hidden]","otp":"[hidden]","name":"Ann"}');
-  assert.equal(redactBody('{"session_id": "s1"}'), '{"session_id": "[hidden]"}');
+  assert.equal(maskJsonText('{"session_id": "s1"}'), '{"session_id": "[hidden]"}');
   assert.deepEqual(redact({ apiKey: 'k', code: 'ENOENT', state: 'needs_login', nested: { password: 'p' } }), { apiKey: '[redacted]', code: 'ENOENT', state: 'needs_login', nested: { password: '[redacted]' } });
   assert.ok(isSecretPair({ name: 'OAUTH_STATE_SECRET', value: 'x' }));
   assert.equal(isSecretPair({ name: 'COUNTRY_CODE', value: 'DE' }), false);

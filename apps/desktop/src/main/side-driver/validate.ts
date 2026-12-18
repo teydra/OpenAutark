@@ -4,10 +4,10 @@
 
 import { SIDE_STEPS_MAX, SIDE_WAIT_MAX_MS, SIDE_WEB_SITES_MAX, type SideActStep, type SideBrowserCall, type SideStepAction } from '../../shared/model/side-browser.ts';
 import { isMotionStyle, type MotionStyle } from '../../shared/model/pointer-motion.ts';
+import { SIDE_TAB_ID } from '../../shared/model/side-view.ts';
 import { isSpace } from '../../shared/api/workspace-browser.ts';
 
-export const TAB_ID = /^web-[a-zA-Z0-9-]{1,80}$/;
-export const REF = /^s\d{1,12}$/;
+const REF = /^s\d{1,12}$/;
 const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'describe', 'screenshot', 'text', 'console', 'network', 'eval', 'wait'];
 const STEPS: readonly SideStepAction[] = ['click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck',
   'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag'];
@@ -45,58 +45,47 @@ function bool(value: unknown, name: string): boolean | undefined {
   return value as boolean;
 }
 
+function refOf(value: unknown, at: string, name: string): string | undefined {
+  const ref = text(value, `${at} ${name}`, 14);
+  if (ref !== undefined && !REF.test(ref)) fail(`${at}: ${name} ${JSON.stringify(ref)} is not a side-browser ref (they look like s123 – take a snapshot or use find).`);
+  return ref;
+}
+
+/** `fields` without the ones the call does not name. */
+const given = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
+
 function step(value: unknown, index: number): SideActStep {
   const at = `Step ${index + 1}`;
   if (!isObject(value)) return fail(`${at} must be an object.`);
   const action = value.action as SideStepAction;
   if (!STEPS.includes(action)) fail(`${at}: unknown action ${JSON.stringify(String(value.action)).slice(0, 40)} (use ${STEPS.join(', ')}).`);
-  const out: SideActStep = { action };
-  const ref = text(value.ref, `${at} ref`, 14);
-  if (ref !== undefined) {
-    if (!REF.test(ref)) fail(`${at}: ref ${JSON.stringify(ref)} is not a side-browser ref (they look like s123 – take a snapshot or use find).`);
-    out.ref = ref;
-  }
+  const ref = refOf(value.ref, at, 'ref');
   const x = num(value.x, `${at} x`, 0, COORD_MAX);
   const y = num(value.y, `${at} y`, 0, COORD_MAX);
   if ((x === undefined) !== (y === undefined)) fail(`${at}: give both x and y.`);
-  if (x !== undefined && y !== undefined) { out.x = x; out.y = y; }
-  const toRef = text(value.toRef, `${at} toRef`, 14);
-  if (toRef !== undefined) {
-    if (!REF.test(toRef)) fail(`${at}: toRef ${JSON.stringify(toRef)} is not a side-browser ref (they look like s123 – take a snapshot or use find).`);
-    out.toRef = toRef;
-  }
+  const toRef = refOf(value.toRef, at, 'toRef');
   const toX = num(value.toX, `${at} toX`, 0, COORD_MAX);
   const toY = num(value.toY, `${at} toY`, 0, COORD_MAX);
   if ((toX === undefined) !== (toY === undefined)) fail(`${at}: give both toX and toY.`);
-  if (toX !== undefined && toY !== undefined) { out.toX = toX; out.toY = toY; }
-  if (action === 'drag' && !out.toRef && out.toX === undefined) fail(`${at}: drag needs a place to let go: toRef, or toX and toY.`);
-  if (out.toRef !== undefined && out.toX !== undefined) fail(`${at}: let go at toRef (its centre) or at the page point toX and toY, not both.`);
-  if (action !== 'drag' && (out.toRef !== undefined || out.toX !== undefined)) fail(`${at}: toRef, toX and toY belong to drag.`);
+  if (action === 'drag' && !toRef && toX === undefined) fail(`${at}: drag needs a place to let go: toRef, or toX and toY.`);
+  if (toRef && toX !== undefined) fail(`${at}: let go at toRef (its centre) or at the page point toX and toY, not both.`);
+  if (action !== 'drag' && (toRef || toX !== undefined)) fail(`${at}: toRef, toX and toY belong to drag.`);
   const val = text(value.value, `${at} value`, 20_000);
-  if (val !== undefined) out.value = val;
-  if (value.values !== undefined) {
-    if (!Array.isArray(value.values) || value.values.length > 50) fail(`${at} values must be a list of up to 50 texts.`);
-    out.values = (value.values as unknown[]).map((item, n) => text(item, `${at} values[${n}]`, 500)!);
-  }
+  if (value.values !== undefined && (!Array.isArray(value.values) || value.values.length > 50)) fail(`${at} values must be a list of up to 50 texts.`);
+  const values = (value.values as unknown[] | undefined)?.map((item, n) => text(item, `${at} values[${n}]`, 500)!);
   const key = text(value.key, `${at} key`, 40, { min: 1 });
-  if (key !== undefined) out.key = key;
   const dx = num(value.dx, `${at} dx`, -COORD_MAX, COORD_MAX);
   const dy = num(value.dy, `${at} dy`, -COORD_MAX, COORD_MAX);
-  if (dx !== undefined) out.dx = dx;
-  if (dy !== undefined) out.dy = dy;
-  if (value.expect !== undefined) {
-    const expect = value.expect;
-    if (!isObject(expect)) fail(`${at} expect must be { role, name }.`);
-    const given = expect as Fields;
-    out.expect = { role: text(given.role, `${at} expect.role`, 40) ?? '', name: text(given.name, `${at} expect.name`, 300) ?? '' };
-  }
-  if (POINT.includes(action) && !out.ref && out.x === undefined) fail(`${at}: ${action} needs a ref or x and y.`);
-  if (NEEDS_REF.includes(action) && !out.ref) fail(`${at}: ${action} needs a ref.`);
-  if (action === 'fill' && out.value === undefined) fail(`${at}: fill needs a value ('' empties the field).`);
-  if (action === 'type' && !out.value) fail(`${at}: type needs a value.`);
-  if (action === 'press' && !out.key) fail(`${at}: press needs a key (for example Enter, Tab, Escape, ArrowDown, Control+A).`);
-  if (action === 'select' && out.value === undefined && !out.values?.length) fail(`${at}: select needs a value or values.`);
-  return out;
+  if (value.expect !== undefined && !isObject(value.expect)) fail(`${at} expect must be { role, name }.`);
+  const want = value.expect as Fields | undefined;
+  const expect = want && { role: text(want.role, `${at} expect.role`, 40) ?? '', name: text(want.name, `${at} expect.name`, 300) ?? '' };
+  if (POINT.includes(action) && !ref && x === undefined) fail(`${at}: ${action} needs a ref or x and y.`);
+  if (NEEDS_REF.includes(action) && !ref) fail(`${at}: ${action} needs a ref.`);
+  if (action === 'fill' && val === undefined) fail(`${at}: fill needs a value ('' empties the field).`);
+  if (action === 'type' && !val) fail(`${at}: type needs a value.`);
+  if (action === 'press' && !key) fail(`${at}: press needs a key (for example Enter, Tab, Escape, ArrowDown, Control+A).`);
+  if (action === 'select' && val === undefined && !values?.length) fail(`${at}: select needs a value or values.`);
+  return given({ action, ref, x, y, toRef, toX, toY, value: val, values, key, dx, dy, expect });
 }
 
 /** The call checked field by field, or the sentence why not. */
@@ -112,33 +101,25 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (!/^[\w.:-]+$/.test(id)) fail('agent.id has characters an id never has.');
     const name = (text(agent.name, 'agent.name', 120, { min: 1 }) ?? fail('agent.name must be text.')).replace(/\s+/g, ' ').trim();
     if (!name) fail('agent.name is empty.');
-    const call: SideBrowserCall = { action, agent: { id, name } };
     const tab = text(value.tab, 'tab', 84);
-    if (tab !== undefined) { if (!TAB_ID.test(tab)) fail(`There is no side-browser tab ${JSON.stringify(tab)} – list the tabs (action tabs).`); call.tab = tab; }
+    if (tab !== undefined && !SIDE_TAB_ID.test(tab)) fail(`There is no side-browser tab ${JSON.stringify(tab)} – list the tabs (action tabs).`);
     const space = text(value.space, 'space', 140);
-    if (space !== undefined) { if (!isSpace(space)) fail(`There is no browser space ${JSON.stringify(space).slice(0, 80)} (global, chat:<id> or agent:<id>).`); call.space = space; }
-    const url = text(value.url, 'url', 8192, { min: 1 });
-    if (url !== undefined) call.url = url;
-    const newTab = bool(value.newTab, 'newTab');
-    if (newTab !== undefined) call.newTab = newTab;
-    const show = bool(value.show, 'show');
-    if (show !== undefined) call.show = show;
-    const chat = text(value.chat, 'chat', 128, { min: 1 });
-    if (chat !== undefined) call.chat = chat;
-    const query = text(value.query, 'query', 200, { min: 1 });
-    if (query !== undefined) call.query = query;
-    const full = bool(value.full, 'full');
-    if (full !== undefined) call.full = full;
-    const expression = text(value.expression, 'expression', 20_000, { min: 1 });
-    if (expression !== undefined) call.expression = expression;
-    const pattern = text(value.pattern, 'pattern', 200);
-    if (pattern) call.pattern = pattern;
-    const errorsOnly = bool(value.errorsOnly, 'errorsOnly');
-    if (errorsOnly !== undefined) call.errorsOnly = errorsOnly;
-    const limit = num(value.limit, 'limit', 1, 300, true);
-    if (limit !== undefined) call.limit = limit;
-    const requestId = text(value.requestId, 'requestId', 120, { min: 1 });
-    if (requestId !== undefined) { if (!/^[\w.~-]+$/.test(requestId)) fail('requestId is not a request id from the network list.'); call.requestId = requestId; }
+    if (space !== undefined && !isSpace(space)) fail(`There is no browser space ${JSON.stringify(space).slice(0, 80)} (global, chat:<id> or agent:<id>).`);
+    const call: SideBrowserCall = given({
+      action, agent: { id, name }, tab, space,
+      url: text(value.url, 'url', 8192, { min: 1 }),
+      newTab: bool(value.newTab, 'newTab'),
+      show: bool(value.show, 'show'),
+      chat: text(value.chat, 'chat', 128, { min: 1 }),
+      query: text(value.query, 'query', 200, { min: 1 }),
+      full: bool(value.full, 'full'),
+      expression: text(value.expression, 'expression', 20_000, { min: 1 }),
+      pattern: text(value.pattern, 'pattern', 200) || undefined,
+      errorsOnly: bool(value.errorsOnly, 'errorsOnly'),
+      limit: num(value.limit, 'limit', 1, 300, true),
+      requestId: text(value.requestId, 'requestId', 120, { min: 1 }),
+    });
+    if (call.requestId !== undefined && !/^[\w.~-]+$/.test(call.requestId)) fail('requestId is not a request id from the network list.');
     if (value.pace !== undefined) { const pace = value.pace; if (typeof pace !== 'number' || !Number.isFinite(pace) || pace <= 0) fail('pace must be a positive number.'); call.pace = pace as number; }
     if (value.motion !== undefined) { if (!isMotionStyle(value.motion)) fail('motion must be instant, glide or human.'); call.motion = value.motion as MotionStyle; }
     const maxEdge = num(value.maxEdge, 'maxEdge', 64, 4096, true);
@@ -152,15 +133,15 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (value.wait !== undefined) {
       if (!isObject(value.wait)) fail('wait must be an object (text, gone, url, change, idle, timeoutMs).');
       const w = value.wait as Fields;
-      const waitFor: NonNullable<SideBrowserCall['wait']> = {};
-      const wText = text(w.text, 'wait.text', 500, { min: 1 }); if (wText !== undefined) waitFor.text = wText;
-      const wGone = text(w.gone, 'wait.gone', 500, { min: 1 }); if (wGone !== undefined) waitFor.gone = wGone;
-      const wUrl = text(w.url, 'wait.url', 2048, { min: 1 }); if (wUrl !== undefined) waitFor.url = wUrl;
-      const change = bool(w.change, 'wait.change'); if (change !== undefined) waitFor.change = change;
-      const idle = bool(w.idle, 'wait.idle'); if (idle !== undefined) waitFor.idle = idle;
-      const cancel = bool(w.cancel, 'wait.cancel'); if (cancel !== undefined) waitFor.cancel = cancel;
-      const timeoutMs = num(w.timeoutMs, 'wait.timeoutMs', 0, SIDE_WAIT_MAX_MS, true); if (timeoutMs !== undefined) waitFor.timeoutMs = timeoutMs;
-      call.wait = waitFor;
+      call.wait = given({
+        text: text(w.text, 'wait.text', 500, { min: 1 }),
+        gone: text(w.gone, 'wait.gone', 500, { min: 1 }),
+        url: text(w.url, 'wait.url', 2048, { min: 1 }),
+        change: bool(w.change, 'wait.change'),
+        idle: bool(w.idle, 'wait.idle'),
+        cancel: bool(w.cancel, 'wait.cancel'),
+        timeoutMs: num(w.timeoutMs, 'wait.timeoutMs', 0, SIDE_WAIT_MAX_MS, true),
+      });
     }
     if (value.web !== undefined) { // 25.11.2026: Secure mode's open sites (side-driver/guard.ts)
       if (!isObject(value.web) || !Array.isArray(value.web.sites) || value.web.sites.length > SIDE_WEB_SITES_MAX) fail(`web must be { sites: up to ${SIDE_WEB_SITES_MAX} host names }.`);

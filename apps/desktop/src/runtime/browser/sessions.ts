@@ -36,8 +36,6 @@ export interface Session extends GuardState {
   hidden: HiddenFields;
   /** The person brought the window onto the screen (Show window): no idle close then. */
   shown?: boolean;
-  /** When the browser was last used (touch). */
-  usedAt: number;
 }
 
 /** Hears an agent's profile right after it opened and right before it is closed here; both are awaited. */
@@ -178,7 +176,6 @@ export class BrowserSessions {
 
   /** Use: the idle time starts again. */
   touch(session: Session): void {
-    session.usedAt = Date.now();
     if (session.timer) clearTimeout(session.timer);
     session.timer = setTimeout(() => {
       if (session.shown) return; // the person uses the real window; Hide starts the idle time again
@@ -243,7 +240,7 @@ export class BrowserSessions {
       throw launchError(message, channel);
     }
     context.setDefaultTimeout(this.deps.actionTimeoutMs ?? 10_000);
-    const session: Session = { agentId, context, ids: new WeakMap(), nextTab: 1, downloads: [], looks: new WeakMap(), logs: new WeakMap(), hidden: new HiddenFields(), usedAt: Date.now() };
+    const session: Session = { agentId, context, ids: new WeakMap(), nextTab: 1, downloads: [], looks: new WeakMap(), logs: new WeakMap(), hidden: new HiddenFields() };
     if (context.exposeBinding && context.addInitScript) {
       const binding = '__wfObserveHiddenFields';
       try {

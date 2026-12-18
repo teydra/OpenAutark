@@ -14,7 +14,7 @@ import { DEFAULT_MOTION, type MotionStyle } from '../../shared/model/pointer-mot
 import { findSetupKeys, type TotpParams } from '../secrets/totp.ts';
 import type { BrowserChannel } from './channel.ts';
 import type { Launcher } from './launch.ts';
-import { hiddenBoxes, hiddenValues, hostOf, locate, maskPasswords, normaliseUrl, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
+import { hiddenBoxes, hiddenValues, hostOf, locate, maskPasswords, normaliseUrl, orLate, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
@@ -23,12 +23,11 @@ import { isChallengeAnswer, isHumanCheck } from './human-check.ts';
 import { runSteps, type BatchStep, type StepOptions } from './batch.ts';
 import type { BatchOutcome, Mark, PageState, Reviewed, TabInfo } from './states.ts';
 import { takeHeld, withPass, type NavGuard } from './nav-guard.ts';
-
 import { readHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
 
 export type { BatchStep } from './batch.ts';
-export type { BatchOutcome, Mark, PageState, Reviewed, TabInfo } from './states.ts';
-export type { LaunchOptions, Launcher } from './launch.ts';
+export type { BatchOutcome, Reviewed } from './states.ts';
+export type { LaunchOptions } from './launch.ts';
 export type { BrowserChange, ViewSession } from './sessions.ts';
 
 /** The most steps one browser.act / browser.batch call runs. */
@@ -181,13 +180,9 @@ export class BrowserService {
   /** Update in-memory field values in all live frames, supplementing input capture. */
   async refreshHidden(session: Session, page: PageLike): Promise<void> {
     const frames = page.frames?.() ?? [page];
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, 1500); timer.unref?.(); });
-    try {
-      await Promise.race([Promise.all(frames.map(async (frame) => {
-        try { session.hidden.learn(await frame.evaluate?.(readHiddenFieldsScript)); } catch { /* navigated or detached */ }
-      })), late]);
-    } finally { clearTimeout(timer); }
+    await orLate(Promise.all(frames.map(async (frame) => {
+      try { session.hidden.learn(await frame.evaluate?.(readHiddenFieldsScript)); } catch { /* navigated or detached */ }
+    })), []);
   }
 
   async extract(agentId: string, input: { tab?: string; css?: string; maxChars?: number; use?: UseContext } = {}): Promise<{ text: string; truncated: boolean; tab: string; url: string; title: string }> {
