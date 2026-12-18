@@ -147,6 +147,8 @@ export interface EngineRegistry {
 export interface KnowledgeService {
   /** The one search over notes, skills, secrets, chats and earlier answers, best first (knowledge/search.ts). */
   search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]>;
+  /** WS7 C: a new request's pointers – one routed skill, one note of its chat – as one line, from the warm search (knowledge/search.ts). */
+  hint?(query: string, by: SearchBy): Promise<string | undefined>;
   /** One page of what a hit's id (or a skill's name) stands for (knowledge/open.ts). */
   open(agentId: string, id: string, page?: number): { text: string; page: number; pages: number };
   memoryRead(path: string): MemoryFile | undefined;

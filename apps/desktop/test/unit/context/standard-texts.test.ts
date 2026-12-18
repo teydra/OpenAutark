@@ -53,6 +53,24 @@ test('what the CEO asked for by name (14.12.2026)', () => {
   }
 });
 
+// WS7 slice A (astra-ideas/plan.md, 18.12.2026): success and misunderstandings before the method; a brief names settled
+// decisions as binding and leaves the rest open; an unfamiliar detail sends me to a skill or example, local before public.
+test('WS7 A: what success means before a method, briefs with settled decisions and a test, unfamiliar details looked up', () => {
+  for (const [kind, text] of BOTH) {
+    const thinking = text.slice(text.indexOf('## Thinking'), text.indexOf('## Writing'));
+    const briefing = text.slice(text.indexOf('## Splitting and briefing'), text.indexOf('## Models and effort'));
+    for (const needle of ['Before I choose a method, I check what success means and what I might have misunderstood', 'Before new work I look for skills with `knowledge.find`',
+      'When an unfamiliar detail could change the result, I pause there', 'mine first, then public ones (`library.find`)', 'without private details', 'I stop once the decision is supported', 'Reports from others are leads']) {
+      assert.ok(thinking.includes(needle), `${kind} thinking: ${needle}`);
+    }
+    for (const needle of ['For myself or a part, a brief gives', 'settled decisions, relevant evidence, an example and a test', 'I label guesses; a settled decision binds, the rest of the method stays open']) {
+      assert.ok(briefing.includes(needle), `${kind} briefing: ${needle}`);
+    }
+    assert.equal(text.split('`knowledge.find`').length - 1, 1, `${kind}: the skill lookup stands once`);
+    assert.doesNotMatch(text, /embedding|vector|mandatory|always research/i, `${kind}: no method or research pass prescribed`);
+  }
+});
+
 test('nothing of what was removed: no quests or checklists, no reminders tool, no subconscious, no long mind section', () => {
   for (const [kind, text] of BOTH) {
     assert.doesNotMatch(text, /\bquests?\b/i, `${kind}: quest`);

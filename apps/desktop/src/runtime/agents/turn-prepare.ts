@@ -130,6 +130,11 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const asked = lastInput && !(lastInput.kind === 'task' && lastInput.taskId === task?.id) ? lastInput.body : undefined;
   const focus = asked ?? (task ? `${task.title}\n${task.notes}` : undefined);
   const needsVision = unseen.some((message) => message.attachments.some((file) => file.mime.startsWith('image/')));
+  // WS7 C: a new human line (not said in a call, running or ended, nor delivered again) gets up to two local pointers, found once for this plan.
+  let hint: string | undefined;
+  if (request.reason === 'message' && asked && conversationId && !lineCall && !request.redelivered && !request.interruption && !request.notes.some((wake) => isRestartNote(wake.text))) {
+    try { hint = await services.knowledge.hint?.(asked, { agentId: agent.id, conversationId }); } catch { hint = undefined; } // no pointers, the turn goes on
+  }
 
   const thread = MAIN_THREAD; // one context per agent
   const origin = request.origin;
@@ -139,7 +144,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const live = new SessionStore(services.db).newest(agent.id, thread);
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),
+    memberCursor, callId, focus, ...(hint ? { hint } : {}), ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),
     ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}), ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}), needsVision,
   };
 }
@@ -246,7 +251,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const snapshot = plan.task && wakeNotes.some((wake) => (wake.reason ?? request.reason) === 'schedule') && !carries(prompt.sections, shown, 'task')
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
   const notes = [cut, ...noteLines({ reason: request.reason, notes: wakeNotes, origin: request.origin }, timezone, plan.task, snapshot), results?.text, ...repairNotes, compactNudge(session?.contextTokens, contextWindow)].map((line) => line && quoteHeaders(line)); // only the header lines below are headers
-  const lines = [...notes, delta.text].filter((line): line is string => Boolean(line && line.trim()));
+  const lines = [...notes, !request.interruption && plan.hint && quoteHeaders(plan.hint), delta.text].filter((line): line is string => Boolean(line && line.trim()));
   // Nothing new arrived: said as a note, so it never reads as a person's instruction (B-047 eval: "resumed on the person's instruction").
   const now = services.clock.now();
   if (!lines.length && plan.task) lines.push(`${noteLabel(now, timezone, taskSubject(plan.task))} Nothing new arrived since my last turn; this task is ${plan.task.status}.`);

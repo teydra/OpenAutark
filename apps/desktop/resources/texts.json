@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 63,
-   "sha256": "b00d2bea1f6a4d29a7d9e3d6b40829c7e1004c7f67487fc9cf30e2c15023bbb0",
+   "v": 65,
+   "sha256": "ee560884539ab8c581ac25fb98f64214d1a4e0648de08e997a87db9be69889a5",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -387,9 +387,9 @@
    "minApp": "0.3.46"
   },
   "skills/writing-skills/SKILL.md": {
-   "v": 3,
-   "sha256": "3ca050d17bb22a6b395a2dd1dc864ce6e3405132f022854ae0c7bffbccaf5510",
-   "minApp": "0.3.27"
+   "v": 4,
+   "sha256": "da7b024ace9b64394447a39ee8e6a2fafe7f910a5676782d10f213773c9e36f7",
+   "minApp": "0.3.66"
   },
   "skills/writing-style/SKILL.md": {
    "v": 8,

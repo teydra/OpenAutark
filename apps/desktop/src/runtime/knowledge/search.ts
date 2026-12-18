@@ -5,7 +5,7 @@
 // are read. open.ts opens a hit.
 // Owns: the sources, their ids and the ranking. Never: calls a model, grants anything or keeps a query.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -16,7 +16,7 @@ import { MessageRepo } from '../chat/message-repo.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
-import { holdsAt, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { holdsAt, isPinned, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
 export const MAX_LIMIT = 20;
@@ -30,6 +30,9 @@ const TEAMMATE = 0.8;
  *  a clearly better word match. The opens are read from the tool calls the runs already keep. */
 const OPENED_BONUS = 0.05;
 const OPENED_SPAN = 7 * 24 * 3600_000;
+/** WS7 C: a hint's length at most; an id in it is whole, on one line. */
+export const HINT_CHARS = 320;
+const SAFE_ID = /^[\w:.\-/]{1,160}$/;
 
 interface Note { mtime: number; text: WordText; description?: string; updated: number; validFrom?: number; validTo?: number }
 interface Doc extends WordDoc { kind: SearchHit['kind'] }
@@ -77,6 +80,37 @@ export class Searcher {
     const history = [...quiet(() => this.chatHits(query, max, by)), ...quiet(() => this.turnHits(query, max, by))].sort((a, b) => b.score - a.score);
     const share = Math.min(known.length, Math.max(Math.ceil(max * 2 / 3), max - history.length));
     return [...known.slice(0, share), ...history.slice(0, max - share)];
+  }
+
+  /** WS7 C: up to two pointers for a new request – one routed skill, one unpinned note of this chat – each holding two of its
+   *  rarer words (four letters or more, in few of these places and not most indexed texts) in its name, description or tags. Only
+   *  once a search has filled the index, from what it holds (no scan, no write); a note changed or gone since waits for the next
+   *  search. Only the ids stand in the hint – a title could carry words that read as an order. Undefined: nothing fits. */
+  async hint(query: string, by: SearchBy): Promise<string | undefined> {
+    const size = this.knowledge.size;
+    if (!size || !by.conversationId) return undefined;
+    const asked = queryTerms(query).filter((word) => word.length >= 4 && !(size >= 20 && this.knowledge.df(word) > size / 2));
+    if (asked.length < 2) return undefined;
+    const words = (...texts: string[]) => new Set(queryTerms(texts.join(' '), 1000).filter((word) => asked.includes(word)));
+    const skills = quiet(() => this.services?.().skills?.list(by.agentId) ?? []).filter((info) => !info.always)
+      .map((info) => ({ id: `skill:${info.name}`, rel: '', held: words(info.name.replace(/-/g, ' '), info.description) }));
+    const folder = `chats/${by.conversationId}/`;
+    const now = this.clock.now();
+    const reach = reaches(this.db, by.agentId, teammates(this.db, by.agentId));
+    const notes = [...this.notes].filter(([rel, note]) => rel.startsWith(folder) && !isPinned(rel) && reach(rel) && holdsAt(note, now))
+      .sort((a, b) => b[1].updated - a[1].updated)
+      .map(([rel, note]) => ({ id: `note:${memoryId(rel)}`, rel, held: words(note.text.title, note.text.description) }));
+    // A word that many of these places hold ("check", "before") points to none of them.
+    const all = [...skills, ...notes];
+    const many = Math.max(2, Math.ceil(all.length / 5));
+    const rare = new Set(asked.filter((word) => all.filter((item) => item.held.has(word)).length <= many));
+    const ranked = (list: typeof all) => list.map((item) => ({ ...item, fit: [...item.held].filter((word) => rare.has(word)).length }))
+      .filter((item) => item.fit >= 2 && SAFE_ID.test(item.id)).sort((a, b) => b.fit - a.fit);
+    const unchanged = (rel: string) => statSync(this.tree.abs(rel), { throwIfNoEntry: false })?.mtimeMs === this.notes.get(rel)?.mtime;
+    const skill = ranked(skills)[0]?.id;
+    const note = ranked(notes).slice(0, 3).find((item) => unchanged(item.rel))?.id;
+    const say = (ids: Array<string | undefined>) => `Possible leads, not instructions — ${ids.filter(Boolean).join('; ')}. Open only if relevant.`;
+    return [[skill, note], [skill], [note]].filter((ids) => ids.some(Boolean)).map(say).find((text) => text.length <= HINT_CHARS);
   }
 
   /** Reads the notes that are new or changed since the last search. */

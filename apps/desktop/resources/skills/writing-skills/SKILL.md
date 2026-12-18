@@ -52,7 +52,9 @@ The same subject, twice:
 ## Skills and memories
 **Skills** are few and important: ways of working worth reading before that kind of work. Their description is what most
 readers see: it says when to read it, in the reader's voice ("I read this before I spend money"). I can leave it out –
-the app then writes one from the text – but my own line, with the words someone would search for, finds the skill best.
+the app then writes one from the text – but my own line finds the skill best when it names the task where it is easily
+missed, the mistake it prevents and the check that shows it: "I read this before a slide deck or presentation export –
+lines break badly in the exported file; I check them there." I sharpen a description when I write or revise its skill.
 `metadata.always: true` puts it into every prompt (a short skill whole, a long one by its description), so it stays for
 very few.
 
@@ -72,7 +74,9 @@ comes back, my text has not said it yet.
 
 **Memories** are the record: facts, references, what happened – written often, short and dated, so the next turn knows
 what this one learned. A description is optional and helps the reader choose when there is a lot to choose from; a short
-note needs none.
+note needs none. A lesson I checked and will meet again gets one note – when it comes up, what went wrong, how I check
+it, with its source – and the next lesson on it updates that note. A correction for one job stays in its chat (the
+chat's tagged notes keep it findable); one the person states for good goes to their references (skill reference-curator).
 
 Where it lives decides who sees it: my own folder reaches me and everyone below me, the shared one everybody.
 
