@@ -45,7 +45,7 @@ const bundle = await build({
   stdin: {
     resolveDir: UI, loader: 'ts',
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
-      export { ProfileForm } from './shell/LocalProfile.tsx'; export { rpc, RpcError } from './lib/rpc.ts';
+      export { JoinProfileForm, otherProfiles, ProfileForm } from './shell/LocalProfile.tsx'; export { rpc, RpcError } from './lib/rpc.ts';
       export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
       export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
       export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts';`,
@@ -376,4 +376,31 @@ test('Connect to an existing company: Cancel while it looks – an answer that c
   answer({ ok: true });
   await settle(5);
   assert.deepEqual(it.made().map(([method]) => method), ['remote.find']);
+});
+
+test('Join another profile: only the others here are offered, and one is joined by choosing it and saving', async () => {
+  const dialog = (ids: string[]) => {
+    const { page, body, root, fire } = open(false);
+    const calls: unknown[] = [];
+    let closed = 0;
+    page.rpc.call = (...args: unknown[]) => { calls.push(args); return Promise.resolve({}); };
+    const entries = ids.map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+    page.act(() => page.render(page.h(page.JoinProfileForm, { entries, close: () => { closed++; } }), root));
+    return { offered: page.otherProfiles(entries).map((one: { id: string }) => one.id).join(), form: body.byClass('local-profile')[0]!, rows: () => body.byClass('user-pick-row'), fire,
+      joined: () => JSON.parse(JSON.stringify(calls)).filter(([method]: [string]) => method === 'profiles.join'), closed: () => closed };
+  };
+  assert.equal(dialog(['own', 'own']).offered, '', 'with one profile there is no such choice');
+  assert.equal(dialog(['stranger']).offered, '', 'nor while this company\'s own is unknown');
+
+  const two = dialog(['other', 'own', 'other']);
+  assert.equal(two.offered, 'other');
+  assert.deepEqual(two.rows().map((row) => row.attributes['aria-checked']), ['false'], 'nothing is chosen for the person');
+  assert.match(two.form.textContent, /only if that profile is yours too/);
+  two.fire(two.form, 'submit');
+  two.fire(two.rows()[0]!, 'click');
+  assert.deepEqual(two.joined(), [], 'saving without a choice, or choosing alone, joins nothing');
+  two.fire(two.form, 'submit');
+  await settle(5);
+  assert.deepEqual(two.joined(), [['profiles.join', { profileId: 'other' }]]);
+  assert.equal(two.closed(), 1);
 });

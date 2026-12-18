@@ -159,6 +159,26 @@ test('never over a login of another account; a refresh token another plan here h
   assert.equal(await read(cred(b, 'acc_c2')), claudeLogin('r2', 1_793_800_000_000), 'plan 2 keeps its own login');
 });
 
+test('persons told apart on one PC: a refresh token in any of its plan stores is still neither sent nor taken', async (t) => {
+  const store = path.join('.profiles', '00000000-0000-0000-0000-000000000002');
+  for (const moved of [true, false]) { // this company runs in a store of its own / in the old one
+    const net = new Net();
+    const a = withLogins(net, 'dev_a', []);
+    const b = withLogins(net, 'dev_b', [plan('acc_c2', 'claude', { home: 'own' })]);
+    t.after(() => { a.done(); b.done(); });
+    const old = b.h.services.paths.accounts;
+    if (moved) b.h.services.paths.accounts = path.join(old, store);
+    const twin = path.join(old, ...(moved ? [] : [store]), 'claude', 'acc_theirs', '.credentials.json'); // no account of this company
+    await put(twin, claudeLogin('r3', 1_793_800_000_000));
+    const unit = { k: 'logins', id: 'acc_c2', l: 1_000_000, by: 'dev_a', at: b.h.clock.now() + 9_000, s: { provider: 'claude', at: 1_793_950_000_000, files: [{ name: '.credentials.json', data: Buffer.from(claudeLogin('r3', 1_793_950_000_000)).toString('base64') }] } };
+    link(a, b);
+    await b.sync.receive([unit], a.id);
+    assert.equal(await read(path.join(b.own('acc_c2', 'claude'), '.credentials.json')), undefined, moved ? 'held in the old store' : 'held in another person\'s store');
+    await b.sync.receive([{ ...unit, l: 1_000_001, s: { ...unit.s, files: [{ name: '.credentials.json', data: Buffer.from(claudeLogin('r4', 1_793_950_000_000)).toString('base64') }] } }], a.id);
+    assert.equal(await read(path.join(b.own('acc_c2', 'claude'), '.credentials.json')), claudeLogin('r4', 1_793_950_000_000), 'a login of its own comes in');
+  }
+});
+
 test('a plan signed out here takes no login until one is made here again; one not shared with others still reaches the user\'s own PCs', async (t) => {
   const net = new Net();
   const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com', state: 'needs_login' }), plan('acc_mine', 'codex', { home: 'own', thisPcOnly: true })]);

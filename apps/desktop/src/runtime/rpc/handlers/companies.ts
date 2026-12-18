@@ -13,7 +13,7 @@
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';
-import { profileEntries, createForProfile, saveProfile } from '../../root/profiles.ts';
+import { profileEntries, createForProfile, joinProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
@@ -51,6 +51,15 @@ export function register(table: HandlerTable): void {
     const saved = saveProfile(ctx.services.host.app, params.name, params.photo);
     ctx.services.settings.update({ profile: { name: saved.name } });
     return saved;
+  });
+  table.add('profiles.join', { agent: 'person', secure: true, params: {
+    type: 'object', properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
+  } }, (params, ctx) => {
+    if (!desktop(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
+    const { app } = ctx.services.host;
+    const joined = joinProfile(app, profileEntries(app, listCompanies(app)), params.profileId);
+    ctx.services.settings.update({ profile: { name: joined.name } });
+    return joined;
   });
   table.add('profiles.createCompany', { agent: 'person', secure: true, params: {
     type: 'object', properties: { start: { type: 'string', enum: ['join'] }, code: { type: 'string', maxLength: 200 }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
