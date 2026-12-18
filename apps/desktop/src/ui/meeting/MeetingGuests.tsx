@@ -69,9 +69,9 @@ export function GuestAsks(props: { conversationId: string }) {
   return (
     <>
       {guestRoom(props.conversationId).asking.map((guest) => (
-        <div key={guest.id} class="call-knock" role="group" aria-label={`${guest.name} wants to join`} data-guest={guest.id}>
+        <div key={guest.id} class="call-knock" role="group" aria-label={`${guest.name} (guest) wants to join`} data-guest={guest.id}>
           <Avatar name={guest.name} seed={guestKey(guest.id)} size={28} />
-          <span class="call-knock-text"><strong>{guest.name}</strong> wants to join</span>
+          <span class="call-knock-text"><strong>{guest.name}</strong> (guest) wants to join</span>
           <span class="call-knock-actions">
             <button type="button" class="button primary small" onClick={() => letIn(props.conversationId, guest.id)}>Let in</button>
             <button type="button" class="button ghost small" onClick={() => declineGuest(props.conversationId, guest.id)}>Decline</button>

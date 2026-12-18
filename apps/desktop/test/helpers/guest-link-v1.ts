@@ -1,4 +1,4 @@
-// FROZEN: ui/meeting/guest-link.ts as released with 0.3.68 (protocol 1), only its import paths changed. The tests run it
+// FROZEN: ui/meeting/guest-link.ts as released with 0.3.67 (protocol 1), only its import paths changed. The tests run it
 // against today's code, so an app or page of that version keeps chatting. Never: changed along with the app.
 //
 // Owns: the encrypted guest session. Never: company access or persistence.

@@ -91,7 +91,7 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
     await jo.getByLabel('Your name').fill('Jo');
     await jo.getByRole('button', { name: 'Turn camera on' }).click();
     await jo.getByRole('button', { name: 'Join', exact: true }).click();
-    await host.getByRole('group', { name: 'Jo wants to join' }).getByRole('button', { name: 'Let in' }).click();
+    await host.getByRole('group', { name: 'Jo (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();
     await host.getByRole('button', { name: 'Turn camera on' }).click();
     await until('the guest is in', () => jo.locator('.meeting-tile').count(), (count) => count >= 2);
 

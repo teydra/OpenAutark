@@ -36,7 +36,7 @@ export interface GuestMedia {
 export interface GuestState {
   phase: 'join' | 'joining' | 'waiting' | 'in' | 'over';
   gone?: GuestGone;
-  /** The host's app knows only the chat (0.3.68 and older). */
+  /** The host's app knows only the chat (0.3.67 and older). */
   legacy: boolean;
   /** Before Join the guest's choice; from then on false only while the microphone is open or Join itself asks for it. */
   muted: boolean;

@@ -60,11 +60,11 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
     assert.equal(await page.locator('.meeting-grid').count(), 0, 'nobody of the meeting is shown before');
   }
 
-  const ask = host.getByRole('group', { name: 'Jo wants to join' });
+  const ask = host.getByRole('group', { name: 'Jo (guest) wants to join' });
   await ask.waitFor();
   await shot(host, 'host-guest-asking-1280');
   await ask.getByRole('button', { name: 'Let in' }).click();
-  await host.getByRole('group', { name: 'Mia wants to join' }).getByRole('button', { name: 'Let in' }).click();
+  await host.getByRole('group', { name: 'Mia (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();
   const tiles = (page) => page.locator('.meeting-tile');
   for (const page of [host, jo, mia]) await until('three people', () => tiles(page).count(), (count) => count >= 3);
   await host.getByRole('button', { name: 'Turn camera on' }).click();

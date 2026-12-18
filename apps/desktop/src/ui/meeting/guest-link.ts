@@ -4,9 +4,9 @@
 // before that a guest learns nothing but "wait". Once in, a guest gets the names of who is in the call, their WebRTC
 // signals (people-audio.ts carries the sound and the pictures, directly from person to person) and the live chat.
 //
-// Protocol 2 (0.3.69). Guest → host: { text } · { signal, to }. Host → guest: { wait, v } while it asks · { welcome, v, you }
+// Protocol 2 (0.3.68). Guest → host: { text } · { signal, to }. Host → guest: { wait, v } while it asks · { welcome, v, you }
 // when let in · { people } · { signal, from } · { from, name, text, guest? } · { gone: why } before it closes.
-// Protocol 1 (0.3.65–0.3.68): the host's first frame is { welcome, voice }, then { name, text } both ways and sound with
+// Protocol 1 (0.3.65–0.3.67): the host's first frame is { welcome, voice }, then { name, text } both ways and sound with
 // the host alone. An old page with this host and this page with an old host chat; they have no sound or picture. An old
 // page gives up 25 s after it opened unless it was welcomed, and shows no wait of its own: it is welcomed at once and told
 // in a line that it still waits, and once let in, that it only chats.

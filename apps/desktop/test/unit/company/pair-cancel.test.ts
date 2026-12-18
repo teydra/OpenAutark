@@ -230,6 +230,9 @@ test('collected in the last seconds while the account\'s other companies are slo
     sealed += reply.grant as string;
   }
   assert.ok(await openGrant(phone.secret, phone.transcript, sealed));
+  assert.equal(timersOf(dev).pending.size, 1, 'one timer, moved along');
+  dev.clock.advance(DELIVERY_GRACE_MS + 1);
+  assert.equal((await phone.part(0)).status, 'expired', 'and then it ends');
 });
 
 test('asking for the same piece again does not keep an answer open', async () => {

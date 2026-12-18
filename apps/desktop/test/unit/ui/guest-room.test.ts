@@ -172,7 +172,7 @@ test('only the host\'s side brings the agents\' voice: what another guest sends 
   assert.deepEqual(tiles.map(({ name, guest, muted, stream }) => [name, !!guest, muted, !!stream]).sort(), [['Kim', false, true, true], ['Mia', true, true, true]]);
 });
 
-test('a host with the app of 0.3.68: the chat works, camera and microphone are let go', { timeout: 20_000 }, async (t) => {
+test('a host with the app of 0.3.67: the chat works, camera and microphone are let go', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const link = Promise.withResolvers<string | undefined>();
   const heard: string[] = [];

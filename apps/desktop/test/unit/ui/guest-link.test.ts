@@ -259,7 +259,7 @@ test('one guest cannot flood the chat, and a full meeting refuses the next', { t
   assert.equal(seen.guests.length, MAX_GUESTS);
 });
 
-/** The page of 0.3.68 as somebody still has it open. `ready`: it was welcomed, which ends its own limit of 25 seconds. */
+/** The page of 0.3.67 as somebody still has it open. `ready`: it was welcomed, which ends its own limit of 25 seconds. */
 async function oldPage(net: Awaited<ReturnType<typeof rig>>, fragment: string, name: string) {
   const page = { ready: false, lines: [] as OldLine[], ended: 0 };
   const link = await oldGuestLink({ ready: () => { page.ready = true; }, ended: () => { page.ended++; }, count() {}, line: (line) => { page.lines.push(line); } }, { fragment, name }, net.url);
@@ -267,7 +267,7 @@ async function oldPage(net: Awaited<ReturnType<typeof rig>>, fragment: string, n
   return { link, page };
 }
 
-test('the page of 0.3.68 with this host: it can wait as long as it takes and is told so; nothing crosses before Let in', { timeout: 20_000 }, async (t) => {
+test('the page of 0.3.67 with this host: it can wait as long as it takes and is told so; nothing crosses before Let in', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const heard = tapHeard(t);
   const { host, seen, fragment, named } = await net.host();
@@ -292,7 +292,7 @@ test('the page of 0.3.68 with this host: it can wait as long as it takes and is 
   assert.deepEqual(page.lines.slice(2).sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'Ada', text: 'Welcome' }, { name: 'Guest · Jo', text: 'Hello' }]);
 });
 
-test('the page of 0.3.68 let in directly is told only that it chats; declined, it ends', { timeout: 20_000 }, async (t) => {
+test('the page of 0.3.67 let in directly is told only that it chats; declined, it ends', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { host, fragment, named } = await net.host();
   const waits = await oldPage(net, fragment, 'Kim');
@@ -305,7 +305,7 @@ test('the page of 0.3.68 let in directly is told only that it chats; declined, i
   assert.match(page.lines[0].text, /only chat/);
 });
 
-test('this page with the host of 0.3.68: told it is an older app, it chats and sends no signals', { timeout: 20_000 }, async (t) => {
+test('this page with the host of 0.3.67: told it is an older app, it chats and sends no signals', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const link = Promise.withResolvers<string | undefined>();
   const lines: OldLine[] = [];
