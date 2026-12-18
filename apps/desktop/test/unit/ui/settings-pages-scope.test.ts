@@ -55,7 +55,7 @@ test('the pages stand by whose they are – this device, this user, this company
   assert.deepEqual(SCOPES.map((scope) => scope.id), ['device', 'user', 'company']);
   assert.deepEqual(SECTIONS.map((section) => [section.id, section.scope]), [
     ['general', 'device'], ['security', 'device'], ['devices', 'device'],
-    ['profile', 'user'], ['calendar', 'user'], ['meetings', 'user'], ['feedback', 'user'],
+    ['profile', 'user'], ['calendar', 'user'], ['meetings', 'user'],
     ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'],
     ['about', undefined],
   ]);

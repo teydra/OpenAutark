@@ -39,7 +39,7 @@ export type RouteView = Route['view'];
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
 export const SETTINGS_PAGES = [
   'general', 'security', 'devices', // this device
-  'profile', 'calendar', 'meetings', 'feedback', // this user
+  'profile', 'calendar', 'meetings', // this user
   'team', 'models', 'skills', 'secrets', 'apps', // this company
   'about', // the app itself
 ] as const;

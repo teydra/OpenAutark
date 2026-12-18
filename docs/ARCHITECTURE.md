@@ -2692,11 +2692,11 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the
   ChatGPT plan via Codex, local speech). Seeing and hearing: `media.view`, `look` (keyframes from main's analyzer
   window), `listen` (local hearing report with sound tagging – CED Mini, `sounds.ts`), `transcribe`.
-* **Feedback** (`shared/feedback.ts`): one function, `sendFeedback`, used by the page (desktop, phone, browser) and by an
+* **Feedback** (`shared/feedback.ts`): one function, `sendFeedback`, used by the form (desktop, phone, browser) and by an
   agent's `feedback.report` (Trust AI mode): plain fields – text, time, optional screenshot, app version, device, company –
   as one new document in the maker's Firestore (`resources/feedback/{receiver.json,firestore.rules}`: anyone may create,
-  nobody reads through the rules). Not end-to-end encrypted. The page is Settings › Feedback (`ui/settings/FeedbackPage.tsx`,
-  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window,
+  nobody reads through the rules). Not end-to-end encrypted. The form (`ui/feedback/FeedbackPanel.tsx`,
+  state in `ui/feedback/feedback.ts`) shows in the window's fixed area over whatever is open; the megaphone opens it with a picture of the window,
   on Android so do volume up and down pressed together (`VolumePair` → `ui/feedback/volume-keys.ts`; held, they dictate until let go, but not
   during a call). A report stays in the page's
   storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
@@ -3259,7 +3259,7 @@ in `side-tabs.json`; some header comments that still name removed modules or onl
 accounts" in several error texts (`routing/unfit.ts` and its test, `tools/builtin/accounts.ts`, a few header comments),
 `agents.derive` in the header of `patterns/tools.ts`, and the stale `test/ui/ui-tour.mjs`; from 16.11.: the field
 `Origin.mailScope` and `mailReplyAttempted` in `agents/dispatch-runs.ts`, and the feedback menu and "Paint over" still
-named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
+named in `ui/styles/index.css`.
 
 ## 13. Code conventions
 
@@ -3365,7 +3365,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Rich answers | `shared/blocks/*`, `ui/blocks/*`, `ui/sandbox/wf.ts`, `ui/workspace/path-links.ts` (paths in messages) |
 | Updates, launcher, tray | `main/updates/*`, `main/updates-wiring.ts`, `main/launcher*.ts`, `main/tray.ts` |
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
-| Feedback | `shared/feedback.ts`, `ui/feedback/*`, `ui/settings/FeedbackPage.tsx`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
+| Feedback | `shared/feedback.ts`, `ui/feedback/*`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
 | Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 

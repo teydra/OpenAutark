@@ -10,7 +10,6 @@
 import type { MethodName } from '../../shared/api/methods.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 
 /** Whose settings a page holds: this device's (also what a company keeps for this PC alone, such as its security mode), the person's, or the company's (agents, AI, library). */
 export type SettingsScope = 'device' | 'user' | 'company';
@@ -64,9 +63,6 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'meetings', title: 'Meetings', icon: 'video-camera', scope: 'user', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
     'meetings', 'meeting', 'teams', 'zoom', 'google meet', 'webex', 'address', 'meeting id', 'meeting link', 'guest', 'guest link', 'invite', 'without app',
   ] },
-  { id: 'feedback', title: 'Feedback', icon: 'megaphone', scope: 'user', file: SETTINGS_FILE, requires: [], keywords: [
-    'feedback', 'report', 'bug', 'idea',
-  ] },
   // This company
   { id: 'team', title: 'Team', icon: 'users-three', scope: 'company', file: SETTINGS_FILE, requires: [], keywords: ['team', 'people', 'agents'] },
   // Listed everywhere (B-078: it holds the former Voice page); its providers show where accounts.detect is allowed.
@@ -116,9 +112,9 @@ export function searchSections(text: string, sections: readonly SectionInfo[] = 
   });
 }
 
-/** A page this session may use; the iPhone Store build has no Feedback page (it sends no feedback). */
+/** A page this session may use. */
 function shown(section: SectionInfo, can: (method: MethodName) => boolean): boolean {
-  return section.requires.every(can) && !(section.id === 'feedback' && iosStoreTextOnly());
+  return section.requires.every(can);
 }
 
 /** The pages this session may use, in order. */

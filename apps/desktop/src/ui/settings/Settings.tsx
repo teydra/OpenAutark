@@ -20,7 +20,6 @@ import { CalendarPage } from './calendar-sources.tsx';
 import { Group } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
-import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
@@ -38,8 +37,8 @@ import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
 /**
  * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), Calling and
- * Capabilities (the media uses, reading voice, the other abilities). The models for work and for decisions have no row
- * (owner 18.12.2026): the app picks both itself. A session without accounts.detect (a phone) sees all but the providers.
+ * Capabilities (the media uses, reading voice, the other abilities). A session without accounts.detect (a phone) sees all
+ * but the providers.
  */
 function ModelsPage() {
   const uses = useUses();
@@ -68,7 +67,6 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   profile: ProfilePage,
   calendar: CalendarPage,
   meetings: MeetingsPage,
-  feedback: FeedbackPage,
   team: TeamSettingsPage,
   models: ModelsPage,
   skills: SkillsPage,
