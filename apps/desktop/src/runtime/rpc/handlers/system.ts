@@ -243,7 +243,7 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)));
 
-  table.add('ui.opened', { agent: 'open', params: { type: 'object', description: 'the person just opened the app: Autark may show them one offer (browser passwords, GitHub star) if this is a quiet moment', properties: {} } }, (_params, ctx) => {
+  table.add('ui.opened', { agent: 'open', params: { type: 'object', description: 'the person just opened the app: Autark may show them one offer (browser passwords) if this is a quiet moment', properties: {} } }, (_params, ctx) => {
     if (isPersonCall(ctx)) offerMoment(ctx.services);
     return { ok: true };
   });

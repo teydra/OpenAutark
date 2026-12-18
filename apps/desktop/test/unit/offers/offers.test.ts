@@ -158,6 +158,14 @@ test('the person opening the app or an empty new chat is the moment – never an
   assert.equal(h.cards().length, 1);
 });
 
+test('the GitHub star is no offer: ui.opened names only the password card (the star is a feed task, CEO 13.12.2026: "der kommt jetzt jedes Mal")', () => {
+  const table = new HandlerTable();
+  registerSystem(table);
+  const said = JSON.stringify(table.get('ui.opened')?.params ?? {});
+  assert.match(said, /browser passwords/);
+  assert.doesNotMatch(said, /star/i);
+});
+
 test('no shipped task asks the person with a card of its own: a card is an offer (offers.ts)', () => {
   const dir = path.join(RESOURCES, 'tasks');
   let names: string[] = [];

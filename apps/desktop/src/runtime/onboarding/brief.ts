@@ -41,7 +41,7 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
 }
 
 /**
- * The two questions Autark offers later (password import, GitHub star) – the `{{#cards}}` part of the prompt, '' when an
+ * The question Autark offers later (password import; the GitHub star is a feed task) – the `{{#cards}}` part of the prompt, '' when an
  * own prompt has none; offers/offers.ts shows one block at a time. The greeting renders without them (`cards` empty).
  */
 export function cardsText(s: RuntimeServices): string {
