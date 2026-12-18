@@ -7,7 +7,8 @@
 //   no write can get lost; one that failed is made good at the next beat.
 // - An entry counts while its process lives and its heartbeat is fresh (STALE_MS). A missing, broken or old file counts as a
 //   company without turns: it can hold nobody. Without that folder (headless, a test profile) this company is alone.
-// - The budget is set in a company's settings and holds for all: the smallest number set counts, MEMORY_LEAST_GB at least.
+// - The budget is this PC's own value (settings-scope.ts), MEMORY_LEAST_GB at least; until every company has read a new
+//   one, the smallest counts.
 // - Relief one company asks for, every company gives (its idle engines and hidden pages), also a quiet one.
 // - The measurement (pc-usage.ts) is taken by one company for all, once a minute, only while turns work, and not at all while
 //   the whole PC uses less than the budget. What in it may be a heavy command goes to the company it runs below

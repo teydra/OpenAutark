@@ -259,7 +259,7 @@ export interface SystemInfo {
   sandboxOff?: SandboxOff;
   /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
   wakeTimers?: { ac: boolean; battery: boolean };
-  /** 18.12.2026: GB all of Autark may use on this PC now – the smallest number set in a company here, else automatic (runtime/system/pc-memory.ts budget). */
+  /** 18.12.2026: GB all of Autark may use on this PC now – the number set for this PC, else automatic (runtime/system/pc-memory.ts budget). */
   memoryBudgetGb?: number;
 }
 

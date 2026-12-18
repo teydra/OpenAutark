@@ -296,7 +296,7 @@ watcher's ring and morning-pass timers §4.3).
   `<companies>/.memory` (`system/pc-memory.ts`): critical memory counts for the whole PC (another company's turns hold one of a
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
-  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM; the smallest number set counts, 3 GB at least).
+  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM; one value per PC, 3 GB at least).
   Over it only further splits nobody waits for are held, ten minutes at most; a person's turn, an agent's own turn and an awaited
   split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
   trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute, and only while turns work and the PC uses more
