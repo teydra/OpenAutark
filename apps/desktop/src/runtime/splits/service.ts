@@ -43,7 +43,7 @@ export type { SplitServiceDeps } from './core.ts';
 export const PARENT_STOPPED = 'Not started: the person stopped the turn that split.';
 /** Decision 10: a part whose waiting turn the person stopped. */
 export const WAIT_STOPPED = 'Stopped: the person stopped the turn that waited for it.';
-export const WORK_STOPPED = 'Stopped: the person stopped all agent work.';
+const WORK_STOPPED = 'Stopped: the person stopped all agent work.';
 export const CHAT_REMOVED = 'Stopped: the chat it was split in was deleted.';
 const LIST_LIMIT = 200;
 
@@ -121,8 +121,13 @@ export class SplitServiceImpl implements SplitService {
     const shown = parts.filter((split) => !isTerminal(split.status) || visible(group, split));
     const text = waitedResults(this.core, group, this.core.repo.listSplits({ groupId: group.id }), shown, notes);
     if (ended === 'stopped') wakeUnread(this.core, group, notes);
-    else this.read.set(input.runId, [...(this.read.get(input.runId) ?? []), ...shown.filter((split) => isTerminal(split.status)).map((split) => split.id)]);
+    else this.noteRead(input.runId, shown.filter((split) => isTerminal(split.status)).map((split) => split.id));
     return { ended, text };
+  }
+
+  /** Run `runId` was shown these ended parts (see `read`). */
+  private noteRead(runId: string, splitIds: readonly string[]): void {
+    this.read.set(runId, [...(this.read.get(runId) ?? []), ...splitIds]);
   }
 
   waitingForSplit(splitId: string): boolean { return this.core.waits.waiting(splitId); }
@@ -255,7 +260,7 @@ export class SplitServiceImpl implements SplitService {
 
   results(agentId: string, q: { groupId?: string; idx?: number; thread?: string; runId?: string }): string {
     const { text, ended } = results(this.core, agentId, q);
-    if (q.runId && ended.length) this.read.set(q.runId, [...(this.read.get(q.runId) ?? []), ...ended]); // FIXES-3 A3: read is read
+    if (q.runId && ended.length) this.noteRead(q.runId, ended); // FIXES-3 A3: read is read
     return text;
   }
 

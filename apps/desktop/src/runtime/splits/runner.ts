@@ -42,7 +42,7 @@ import { QUEUED_TEXT } from './results.ts';
 import { partsAtOnce } from './at-once.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
-export const PERSON_STOPPED = 'Stopped by the person.';
+const PERSON_STOPPED = 'Stopped by the person.';
 export const SELF_STOPPED = 'Stopped by its agent.';
 const ENDED: Partial<Record<SplitStatus, string>> = { failed: 'failed', stopped: 'was stopped', skipped: 'was skipped' };
 

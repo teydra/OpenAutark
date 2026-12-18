@@ -162,7 +162,7 @@ function textSeed(s: RuntimeServices, args: SeedArgs): SeedResult {
 }
 
 /** The checkpoint as text, without its "next step" (the worker's part is its next step). */
-export function checkpointText(handoff: Handoff): string {
+function checkpointText(handoff: Handoff): string {
   const list = (items: readonly string[]) => items.map((item) => `- ${item}`).join('\n');
   return [
     handoff.goal && `Goal: ${handoff.goal}`,
