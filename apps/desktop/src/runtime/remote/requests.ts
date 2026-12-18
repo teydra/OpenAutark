@@ -20,35 +20,13 @@ import { randomBytes } from 'node:crypto';
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { GRANT_MAX, roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
+import { roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
+import { REQUEST_TTL_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, MAX_OPEN, PER_ADDRESS, ADDRESS_WINDOW_MS, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, roomOf, type Way } from './request-limits.ts';
 
-export const REQUEST_TTL_MS = 5 * 60_000;
-export const COMMIT_TTL_MS = 60_000;
-/** How long an accepted answer stays collectable at least (the requester may be between two waits). */
-export const DELIVERY_GRACE_MS = 60_000;
-export const MAX_OPEN = 3;
-export const PER_ADDRESS = 5;
-export const ADDRESS_WINDOW_MS = 10 * 60_000;
-export const WAIT_MAX_MS = 55_000;
-/**
- * Characters of the sealed grant in one answer: with the device and the MAC, sealed and base64url again, it stays under the
- * meeting server's 16 KB control frame (services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES).
- */
-export const GRANT_PART = 11_000;
-/** The pairing protocol (remote1 `v`): 2 since P5 – a device from before hears to update. */
-export const PAIR_PROTOCOL = 2;
-export const IDENTITY_FAILED = 'The other device could not prove its identity – or one of the two runs an older Autark: update both.';
-
-/** How a remote3 came: `parts` – it collects a long grant in pieces; `relayed` – through the meeting server. */
-interface Way { parts: boolean; relayed: boolean }
-/**
- * The longest sealed answer this requester takes: an Autark from before 0.3.68 takes one answer, and the meeting server
- * drops a longer one.
- */
-const roomOf = (way: Way) => (way.parts || !way.relayed ? GRANT_MAX : GRANT_PART);
+export * from './request-limits.ts';
 
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
