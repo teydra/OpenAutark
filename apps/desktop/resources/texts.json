@@ -387,9 +387,9 @@
    "minApp": "0.3.46"
   },
   "skills/writing-skills/SKILL.md": {
-   "v": 3,
-   "sha256": "3ca050d17bb22a6b395a2dd1dc864ce6e3405132f022854ae0c7bffbccaf5510",
-   "minApp": "0.3.27"
+   "v": 4,
+   "sha256": "da7b024ace9b64394447a39ee8e6a2fafe7f910a5676782d10f213773c9e36f7",
+   "minApp": "0.3.66"
   },
   "skills/writing-style/SKILL.md": {
    "v": 8,
