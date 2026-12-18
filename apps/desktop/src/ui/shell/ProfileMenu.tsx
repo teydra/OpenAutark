@@ -54,7 +54,7 @@ function openCompany(params: { id: string | null }): void {
 const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
   { label: 'New company', icon: 'plus', description: 'Start a new one on this PC', onSelect: () => form('new') },
   { label: 'Connect to an existing company', icon: 'plugs', description: 'Enter its Company ID or your My ID', onSelect: () => form('join') },
-  { label: 'Import a company', icon: 'download-simple', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
+  { label: 'Import a company', icon: 'download-simple', description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 
 /** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */

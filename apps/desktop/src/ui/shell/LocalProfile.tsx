@@ -98,7 +98,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   return <Dialog open onClose={close} title={join ? 'Connect to an existing company' : 'New company'} width={420}>
     <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {join ? <label class="first-run-field">Company ID or My ID<input class="input" required maxLength={200} autoFocus autoComplete="off" inputMode="numeric" placeholder="482 913 076" readOnly={busy} value={typed}
-        onInput={(e) => { setTyped(typedCode(e.currentTarget.value)); setFailure(''); }} /><small class={code.problem ? 'remote-error' : undefined} role="status">{code.problem ?? FIND_CODE_HINT}</small></label>
+        onInput={(e) => { setTyped(typedCode(e.currentTarget.value)); setFailure(''); }} /><small class={code.problem ? 'remote-error' : 'muted'} role="status">{code.problem ?? FIND_CODE_HINT}</small></label>
         : <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>}
       {fields}
       <DialogActions>
