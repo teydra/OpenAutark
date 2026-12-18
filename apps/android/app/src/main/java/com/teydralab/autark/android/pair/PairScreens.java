@@ -242,7 +242,10 @@ public final class PairScreens {
         page.addView(look.text("Your name in this company. Someone there confirms it next.", 15, look.muted, false), look.spaced(8, 0));
         EditText field = new EditText(activity);
         TextView go = look.primary("Join", () -> joinAs(field.getText().toString().trim(), true));
+        // The company may have taken this phone in while its answer got lost: then the name is there, and only this says it is the same person.
+        TextView known = look.quiet("I'm already in this company", look.link, () -> joinAs(field.getText().toString().trim(), false));
         PairLook.enable(go, false);
+        PairLook.enable(known, false);
         field.setSingleLine(true);
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         field.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(80) });
@@ -257,12 +260,17 @@ public final class PairScreens {
         field.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(android.text.Editable text) { PairLook.enable(go, text.codePoints().anyMatch(Character::isLetter)); } // digits alone are an ID, no name
+            @Override public void afterTextChanged(android.text.Editable text) { // digits alone are an ID, no name
+                boolean named = text.codePoints().anyMatch(Character::isLetter);
+                PairLook.enable(go, named);
+                PairLook.enable(known, named);
+            }
         });
         field.setOnEditorActionListener((view, action, event) -> { if (go.isEnabled()) go.performClick(); return true; });
         page.addView(field, look.spaced(24, 64));
         page.addView(new View(activity), PairLook.fill());
         page.addView(go, PairLook.row(look.dp(56)));
+        page.addView(known, look.spaced(8, 0));
         put(scrolling(page), look.bg, look.bg);
         field.requestFocus();
         field.post(() -> { if (level == NAME) keyboard().showSoftInput(field, InputMethodManager.SHOW_IMPLICIT); });
