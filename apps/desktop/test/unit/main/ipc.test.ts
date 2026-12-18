@@ -58,6 +58,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
       open: async (id, reveal) => { calls.push(`open:${reveal}`); },
     },
     clipboardWrite: async text => { calls.push(`copy:${text}`); },
+    clipboardFile: async (name, text) => { calls.push(`copy-file:${name}:${text}`); return true; },
     openExternal: async url => { calls.push(`external:${url}`); },
     ...overrides,
   };
@@ -133,6 +134,8 @@ test('argument validation: bad input never reaches the action', async () => {
   await bad(IPC.filesPick, 'executables');
   await bad(IPC.filesOpen, '../../etc/passwd');
   await bad(IPC.clipboardWrite, 'a\0b');
+  for (const name of ['../context-1.txt', 'context-..\\1.txt', 'context-1.ps1', 'com1.txt', '']) await bad(IPC.clipboardFile, name, 'text');
+  await bad(IPC.clipboardFile, 'context-1.txt', 5);
   await bad(IPC.openExternal, 'file:///C:/Windows/System32/cmd.exe');
   // fire-and-forget channels drop invalid input silently
   ipc.send(e.app, IPC.prepareRestartAck, -1, true);
