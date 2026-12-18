@@ -134,7 +134,7 @@ function sinceCompaction(turns: ContextTurn[]): ContextTurn[] {
 }
 
 const ADDS: Record<string, string> = {
-  claude: 'Claude Code adds short notes of its own (date, folder, model); their text isn\'t known here.',
+  claude: "Claude Code adds short system lines and notes of its own and the text of its built-in tools; they aren't known here.",
   codex: "Codex adds its own tools (shell, file edits) and short instructions; their text isn't known here.",
   fake: '',
 };
@@ -144,7 +144,7 @@ function engineContext(s: RuntimeServices, meta: Pick<Capture, 'engine'>, body: 
   const given = engineInput(body);
   if (!given) return undefined;
   const before = offer.resumed && last?.boundary === 'engine' && last.engine === meta.engine && last.session === offer.session ? parsed(last.text) : undefined;
-  const earlier = before ? sinceCompaction([...before.earlier, { input: before.input, work: rowWork(s, last!, before) }]) : [];
+  const earlier = before ? sinceCompaction([...before.earlier, { input: before.input, work: last!.open ? rowWork(s, last!, before) : before.work }]) : []; // open: a restart cut that turn off, its work is only in the journal
   const compacted = earlier[0]?.work[0]?.kind === 'compacted';
   const gap = compacted ? undefined : before ? before.gap : offer.resumed ? "Earlier turns of this session aren't recorded here. The model has them." : undefined;
   // Claude Code replays a session's first system prompt; an ACP agent got it with the session's first prompt only.
@@ -186,9 +186,10 @@ export function bindModelRequest(s: RuntimeServices, agentId: string, runId: str
 /** The turn ended: its work and answer join the row, so a linked PC and the next turn have them. */
 export function finishModelRequest(s: RuntimeServices, { agentId, runId, session, answer, at }: { agentId: string; runId: string; session?: string; answer?: string; at: number }): void {
   const row = new KvRepo(s.db).get<Row>(NS, agentId);
-  const context = row?.open && row.runId === runId ? parsed(row.text) : undefined;
-  if (!row || !context) return;
+  if (!row?.open || row.runId !== runId) return;
   const { open: _open, cut, ...rest } = row;
+  const context = parsed(row.text);
+  if (!context) return save(s, agentId, { ...rest, ...(cut && { cut }) }); // too long to keep whole: only its end is here
   const work = [...rowWork(s, row, context), ...(answer?.trim() ? [{ kind: 'answer' as const, text: answer }] : [])];
   save(s, agentId, { ...rest, ...(cut && { cut }), ...fit(redacted(s, { ...context, work })), ...(session ? { session } : {}), at: Math.max(at, row.at) });
 }
@@ -210,11 +211,17 @@ export function modelRequestKind(s: RuntimeServices): Kind {
     name: NS, events: [['agent.request', false]],
     keys: () => kv.list(NS).map(row => row.key),
     has: id => kv.has(NS, id),
-    read: id => kv.get(NS, id),
+    read(id) {
+      const row = kv.get<Row>(NS, id);
+      if (!row) return undefined;
+      const { session: _session, seq: _seq, open: _open, ...part } = row;
+      return part;
+    },
     write(id, row) {
       if (typeof row.text !== 'string' || typeof row.runId !== 'string' || typeof row.model !== 'string' || typeof row.engine !== 'string'
         || typeof row.at !== 'number' || (row.boundary !== 'http' && row.boundary !== 'engine')) throw new Refused('Invalid model request');
-      kv.set(NS, id, row, row.at);
+      const { text, runId, model, modelName, engine, at, boundary, cut } = row;
+      kv.set(NS, id, { text, runId, model, ...(typeof modelName === 'string' && { modelName }), engine, at, boundary, ...(cut === true && { cut }) }, row.at);
     },
     drop: id => { kv.delete(NS, id); },
     emit: id => s.bus.emit('agent.request', { id }),

@@ -57,6 +57,21 @@ test('OpenAI bodies: Responses (instructions, function_call) and Chat Completion
   assert.deepEqual(chat[3], { area: 'chat', kind: 'call', title: 'files.read', text: 'path: a.txt', result: 'inside' });
 });
 
+test("content the app has no own form for is still shown: a provider's own tools, encrypted thinking, a refusal, a later system message", () => {
+  const blocks = read({ messages: [
+    { role: 'system', content: 'I am Anton.' }, { role: 'user', content: 'Hi' },
+    { type: 'web_search_call', id: 'ws_1', status: 'completed', action: { query: 'weather' } },
+    { type: 'custom_tool_call', call_id: 'c1', name: 'patch', input: 'raw text' }, { type: 'custom_tool_call_output', call_id: 'c1', output: 'applied' },
+    { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'x' }, { type: 'refusal', refusal: 'I cannot do that.' }] },
+    { role: 'system', content: 'Be brief.' },
+  ] });
+  assert.deepEqual(short(blocks), ['system/system: System prompt', 'chat/user: To the agent', 'chat/call: web_search_call', 'chat/call: patch', 'chat/note: Note', 'chat/agent: Agent', 'chat/user: System message']);
+  assert.deepEqual(blocks[3], { area: 'chat', kind: 'call', title: 'patch', text: 'raw text', result: 'applied' });
+  assert.match(blocks[2]!.text, /weather/);
+  assert.equal(blocks[5]!.text, 'I cannot do that.');
+  assert.doesNotMatch(JSON.stringify(blocks), /ws_1/);
+});
+
 const ENGINE: EngineContext = {
   context: 1, system: 'I am Anton.', builtIn: ['Read'], unknown: 'It adds notes.',
   tools: [{ name: 'chat.send', description: 'Sends', inputSchema: SCHEMA }],

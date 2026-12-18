@@ -1,5 +1,5 @@
-// The Context view's arithmetic: long texts in pieces the browser can lay out one by one, and the rail's ticks.
-// Owns: those two rules. Never: touches the page.
+// The Context view's arithmetic: long texts in pieces the browser can lay out one by one, the blocks' keys and the rail's ticks.
+// Owns: those rules. Never: touches the page.
 
 const PIECE = 4000;
 
@@ -16,6 +16,16 @@ export function textPieces(text: string, size = PIECE): string[] {
   }
   out.push(text.slice(at));
   return out;
+}
+
+/** A key per block that stays with it when the view refreshes and blocks before it come or go: what is open stays open. */
+export function blockKeys(blocks: ReadonlyArray<{ kind: string; title: string; text: string }>): string[] {
+  const seen = new Map<string, number>();
+  return blocks.map(({ kind, title, text }) => {
+    const key = `${kind} ${title} ${text.slice(0, 80)}`, nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    return `${key} ${nth}`;
+  });
 }
 
 export interface RailTick { at: number; user: boolean }

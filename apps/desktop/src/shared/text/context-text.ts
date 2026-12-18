@@ -48,6 +48,7 @@ function partText(part: unknown): string {
   if (typeof part === 'string') return part;
   if (!isRec(part)) return json(part);
   if (typeof part.text === 'string') return part.text;
+  if (typeof part.refusal === 'string') return part.refusal;
   const type = str(part.type) ?? '';
   if (/image/i.test(type)) return '[image]';
   if (/audio/i.test(type)) return '[audio]';
@@ -117,7 +118,7 @@ function messageBlocks(items: unknown[]): ContextBlock[] {
   const thought = (text: string) => { if (text.trim()) out.push({ area: 'chat', kind: 'work', title: 'Thinking', text }); };
   const said = (role: string, text: string) => {
     if (!text.trim()) return;
-    if (role === 'system' || role === 'developer') out.push(system(text));
+    if (role === 'system' || role === 'developer') out.push(out.some((block) => block.area === 'chat') ? user(text, 'System message') : system(text));
     else out.push(role === 'assistant' ? { area: 'chat', kind: 'agent', title: 'Agent', text } : user(text));
   };
   const one = (item: unknown, role: string): void => {
@@ -129,7 +130,12 @@ function messageBlocks(items: unknown[]): ContextBlock[] {
       case 'function_call_output': return result(item.call_id, item.output);
       case 'thinking': return thought(str(item.thinking) ?? '');
       case 'reasoning': return thought(joined(item.summary));
-      case 'redacted_thinking': return;
+      case 'redacted_thinking': return void out.push(note("Thinking the provider keeps encrypted; its text isn't known here."));
+    }
+    if (typeof item.type === 'string' && /_call_output$/.test(item.type)) return result(item.call_id, item.output);
+    if (typeof item.type === 'string' && /_call$/.test(item.type)) { // a provider's own tool: its name is its type
+      const { type, id, call_id, status: _status, name, input, arguments: args, ...rest } = item;
+      return call(call_id ?? id, name ?? type, input ?? args ?? rest);
     }
     if (typeof item.role !== 'string') return said(role, partText(item));
     if (item.role === 'tool') return result(item.tool_call_id, item.content);

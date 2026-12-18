@@ -2,7 +2,7 @@
 // tools, the prompt, the session's earlier turns and the journaled work – per engine, masked, and cut without losing tools.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindModelRequest, finishModelRequest, modelRequest, recordModelRequest, type EngineOffer } from '../../../src/runtime/context/model-request.ts';
+import { bindModelRequest, finishModelRequest, modelRequest, modelRequestKind, recordModelRequest, type EngineOffer } from '../../../src/runtime/context/model-request.ts';
 import { contextBlocks, type EngineContext } from '../../../src/shared/text/context-text.ts';
 import { fixture } from './fixture.ts';
 
@@ -69,6 +69,30 @@ test('a running turn shows its work so far; the next turn of the session has the
   const text = JSON.stringify(modelRequest(h.s, h.id));
   assert.doesNotMatch(text, /hunter2|never stored|ses_1/);
   assert.deepEqual(contextBlocks(modelRequest(h.s, h.id)[0]!.text).filter((block) => block.kind === 'user').map((block) => block.text), ['First', 'Faster', 'Second']);
+});
+
+test('a finished turn is taken as it was stored, not read from the journal again; one a restart cut off is read from there', () => {
+  const h = setup();
+  h.begin('run_1', 'claude', claude('First'));
+  h.note('run_1', { commentary: true, text: 'On it' });
+  h.finish('run_1', 'Done.');
+  h.note('run_1', { commentary: true, text: 'after the end' });
+  h.begin('run_2', 'claude', claude('Second'), { session: 'ses_1', resumed: true });
+  h.note('run_2', { commentary: true, text: 'cut off here' });
+  h.begin('run_3', 'claude', claude('Third'), { session: 'ses_1', resumed: true });
+  assert.deepEqual(h.read().earlier.map((turn) => turn.work), [[{ kind: 'update', text: 'On it' }, { kind: 'answer', text: 'Done.' }], [{ kind: 'update', text: 'cut off here' }]]);
+});
+
+test('a linked PC gets the row without the engine session, and keeps only the fields it knows', () => {
+  const h = setup(), kind = modelRequestKind(h.s);
+  h.begin('run_1', 'claude', claude('First'));
+  bindModelRequest(h.s, h.id, 'run_1', 'ses_1');
+  const sent = kind.read(h.id) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(sent).sort(), ['at', 'boundary', 'engine', 'model', 'runId', 'text']);
+  kind.write(h.id, { ...sent, open: true, session: 'ses_9', extra: 1 }, undefined as never, true);
+  assert.deepEqual(kind.read(h.id), sent);
+  h.finish('run_1', 'Not mine.');
+  assert.deepEqual(kind.read(h.id), sent, 'a row that arrived is never finished here');
 });
 
 test('earlier turns that are not recorded are named as a gap; another session or engine brings none of them along', () => {

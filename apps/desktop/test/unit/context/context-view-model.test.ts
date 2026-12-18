@@ -2,13 +2,13 @@
 // on each platform (ui/team/context-pieces.ts, ui/team/context-file.ts, main/clipboard-file.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { copyAsFile } from '../../../src/main/clipboard-file.ts';
 import { contextFileName as allowedName } from '../../../src/main/ipc-args.ts';
 import { contextFileName, copyContextFile, type ContextFileDeps } from '../../../src/ui/team/context-file.ts';
-import { railIndex, railTicks, textPieces } from '../../../src/ui/team/context-pieces.ts';
+import { blockKeys, railIndex, railTicks, textPieces } from '../../../src/ui/team/context-pieces.ts';
 
 test('a long text in pieces is the same text, cut at line ends and never inside a character', () => {
   const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`).join('\n');
@@ -19,6 +19,13 @@ test('a long text in pieces is the same text, cut at line ends and never inside 
   assert.equal(textPieces(faces).join(''), faces);
   assert.ok(textPieces(faces).every((piece) => piece.isWellFormed()));
   assert.deepEqual(textPieces('short'), ['short']);
+});
+
+test('a block keeps its key when blocks before it come or go, and equal blocks stay apart', () => {
+  const call = { kind: 'call', title: 'files.read', text: 'path: a' }, said = { kind: 'user', title: 'To the agent', text: 'Hi' };
+  const before = blockKeys([said, call, call]), after = blockKeys([{ kind: 'note', title: 'Note', text: 'left out' }, said, call, call, { kind: 'agent', title: 'Agent', text: 'Done' }]);
+  assert.deepEqual(after.slice(1, 4), before);
+  assert.equal(new Set(after).size, 5);
 });
 
 test('the rail: a tick per message while there is room, else neighbours share one; every message is reachable', () => {
@@ -62,6 +69,11 @@ test('main writes the file and hands its path over outside the script; a failed 
   assert.equal(readFileSync(file, 'utf8'), 'Grüße');
   assert.equal(runs[0]!.args.join(' ').includes(temp), false);
   assert.equal('PSModulePath' in runs[0]!.env, false);
+  utimesSync(path.dirname(file), new Date(0), new Date(0));
+  assert.equal(await copyAsFile('context-1.txt', 'zwei', deps), true);
+  const second = runs[1]!.env.AUTARK_COPY_FILE!;
+  assert.notEqual(second, file, 'two copies of one minute never share a file');
+  assert.deepEqual([existsSync(file), readFileSync(second, 'utf8')], [false, 'zwei'], 'a copy older than a day is gone');
   assert.equal(await copyAsFile('context-1.txt', 'x', { ...deps, run: async () => { throw new Error('no'); } }), false);
   assert.equal(await copyAsFile('context-1.txt', 'x', { ...deps, platform: 'linux' }), false);
 });

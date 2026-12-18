@@ -16,7 +16,7 @@ import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { ContextRail } from './ContextRail.tsx';
 import { copyContextFile } from './context-file.ts';
-import { textPieces } from './context-pieces.ts';
+import { blockKeys, textPieces } from './context-pieces.ts';
 import { useModelRequest } from './use-model-request.ts';
 
 const AREAS: ContextArea[] = ['tools', 'system', 'chat'];
@@ -109,12 +109,12 @@ function Context({ part }: { part: ContextPart }) {
   // The rail moves with every scroll; the blocks are drawn once per snapshot.
   const body = useMemo(() => {
     let stop = 0;
-    return areas.map((entry) => (
+    return areas.map((entry) => { const keys = blockKeys(entry.blocks); return (
       <section key={entry.area} class="ctx-area" data-area={entry.area}>
         <h4>{AREA_TITLES[entry.area]} <small>{areaLine(entry.area, entry.blocks)}</small></h4>
-        {entry.blocks.map((block, i) => <Block key={i} block={block} stop={block.kind === 'user' || block.kind === 'agent' ? stop++ : undefined} />)}
+        {entry.blocks.map((block, i) => <Block key={keys[i]} block={block} stop={block.kind === 'user' || block.kind === 'agent' ? stop++ : undefined} />)}
       </section>
-    ));
+    ); });
   }, [areas]);
   return (
     <section class="activity-context" ref={root}>
