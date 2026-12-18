@@ -162,9 +162,9 @@ test('editing one skill reuses unchanged revisions and resolves duplicate names 
   const stable = skills.list().find(skill => skill.name === 'remotion');
   assert.ok(stable);
   assert.equal(skills.get('writing-style')?.info.description, 'First');
-  writeSkill(dir, 'aaa', 'name: replacement\ndescription: Renamed');
+  writeSkill(dir, 'aaa', 'name: replacement\ndescription: Renamed in place');
   skills.invalidate();
   assert.equal(skills.get('writing-style')?.info.description, 'User override');
-  assert.equal(skills.get('replacement')?.info.description, 'Renamed');
+  assert.equal(skills.get('replacement')?.info.description, 'Renamed in place');
   assert.equal(skills.list().find(skill => skill.name === 'remotion'), stable);
 });
