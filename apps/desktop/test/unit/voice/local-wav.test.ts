@@ -40,6 +40,15 @@ test('parseWav reads 16-bit mono, 24-bit stereo (mixed to mono), float32 and WAV
   assert.deepEqual([...parseWav(rawWav(3, 32, 1, 22_050, floats, true)).samples], [0.25, -0.75], 'extensible with a float sub-format');
 });
 
+test('a streamed WAV that never wrote its data size (0 or 0xffffffff) is read to the end of the file', () => {
+  for (const size of [0, 0xffffffff]) {
+    const bytes = encodeWav(new Float32Array([0, 0.5, -0.5]), 16_000);
+    new DataView(bytes.buffer).setUint32(40, size, true);
+    assert.equal(parseWav(bytes).samples.length, 3, `size ${size}`);
+  }
+  assert.equal(parseWav(encodeWav(new Float32Array(0), 16_000)).samples.length, 0, 'an empty recording stays empty');
+});
+
 test('parseWav refuses what it cannot read with a plain reason', () => {
   assert.throws(() => parseWav(new Uint8Array([1, 2, 3])), /not a WAV/);
   assert.throws(() => parseWav(rawWav(85, 16, 1, 16_000, new Uint8Array(4))), /unsupported WAV encoding/); // MP3 in WAV

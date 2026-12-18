@@ -73,6 +73,19 @@ test('a large WAV: only its header and the span are read, in pieces, and the sam
   } finally { temp.cleanup(); }
 });
 
+test('a large streamed WAV without its data size is heard to its end', async () => {
+  const temp = tempDir('wf-hear-wav-');
+  try {
+    const bytes = wav24(2);
+    new DataView(bytes.buffer).setUint32(44 + 26 + 4, 0, true);
+    const file = path.join(temp.dir, 'streamed.wav');
+    writeFileSync(file, bytes);
+    const heard = await pcmOf(store(file, bytes, 'audio/wav', WHOLE_BYTES + 1).services, 'f', { startMs: 1000 });
+    assert.deepEqual([heard.durationMs, heard.samples.length, heard.partial], [2000, 16_000, false]);
+    assert.ok(heard.samples.some((value) => Math.abs(value) > 0.1), 'the sound itself, not silence');
+  } finally { temp.cleanup(); }
+});
+
 test('large raw PCM16 is read in spans too; a WAV whose sound starts past its first 256 KB is refused clearly', async () => {
   const temp = tempDir('wf-hear-wav-');
   try {
