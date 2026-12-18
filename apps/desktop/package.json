@@ -4,7 +4,7 @@
   "desktopName": "autark.desktop",
   "version": "0.3.66",
   "private": true,
-  "description": "Local-first AI workforce: agents, chats, tasks and a calm to-do list",
+  "description": "A small AI company on your own PC: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
   "homepage": "https://github.com/teydra/OpenAutark",
   "license": "Apache-2.0",

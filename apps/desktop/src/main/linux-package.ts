@@ -35,7 +35,7 @@ const installerAppImage = (home: string) => path.posix.join(home, 'Applications'
 export function installerEntry(home: string, dataHome: string, wmClass: 'autark' | 'Autark' = 'autark'): string {
   // the script's exec_quote
   const exec = installerAppImage(home).replace(/\\/g, '\\\\\\\\').replace(/["`$]/g, '\\\\$&').replace(/%/g, '%%');
-  return ['[Desktop Entry]', 'Type=Application', 'Name=Autark', 'Comment=Local-first AI workforce: agents, chats, tasks and a calm to-do list',
+  return ['[Desktop Entry]', 'Type=Application', 'Name=Autark', 'Comment=A small AI company on your own PC: agents, chats, tasks and a calm to-do list',
     `Exec="${exec}" %U`, `Icon=${path.posix.join(dataHome, 'icons', 'autark.png')}`, 'Terminal=false', 'Categories=Office;', `StartupWMClass=${wmClass}`, ''].join('\n');
 }
 

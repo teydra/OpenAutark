@@ -1,4 +1,4 @@
-# Architecture – Workforce agent OS
+# Architecture – Autark
 
 > The map of the code as it is now – for every human and agent that works on it: layers, modules, data, flows and the
 > rules each part owns. The product is Autark; the code still says `workforce`. Build history: BUILD_LOG (internal).
