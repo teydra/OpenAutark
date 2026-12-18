@@ -62,6 +62,9 @@ export const SECTIONS: readonly SectionInfo[] = [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
     'work start', 'work end', 'client id', 'client secret', 'own google app',
   ] },
+  { id: 'meetings', title: 'Meetings', icon: 'video-camera', scope: 'user', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
+    'meetings', 'meeting', 'teams', 'zoom', 'google meet', 'webex', 'address', 'meeting id', 'meeting link', 'guest', 'guest link', 'invite', 'without app',
+  ] },
   { id: 'feedback', title: 'Feedback', icon: 'megaphone', scope: 'user', file: SETTINGS_FILE, requires: [], keywords: [
     'feedback', 'report', 'bug', 'idea',
   ] },

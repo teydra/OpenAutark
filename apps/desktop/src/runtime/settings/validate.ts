@@ -18,6 +18,7 @@ import { validateLifecycle } from '../knowledge/lifecycle-settings.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
+import { meetingAddressesProblem } from '../../shared/model/meeting-addresses.ts';
 import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
@@ -189,6 +190,11 @@ export function validateSettings(s: Settings): void {
     if (!isPlain(s.pointer)) bad('pointer', 'an object');
     const pace = s.pointer.pace;
     if (pace !== undefined && (typeof pace !== 'number' || !Number.isFinite(pace) || pace < PACE_MIN || pace > PACE_MAX)) bad('pointer.pace', `a number ${PACE_MIN}..${PACE_MAX}`);
+  }
+  if (s.meetings !== undefined) {
+    if (!isPlain(s.meetings)) bad('meetings', 'an object');
+    const problem = s.meetings.addresses === undefined ? undefined : meetingAddressesProblem(s.meetings.addresses);
+    if (problem) bad('meetings.addresses', problem);
   }
   if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days

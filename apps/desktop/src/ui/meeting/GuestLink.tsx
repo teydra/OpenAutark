@@ -1,19 +1,19 @@
 // Owns: hosting controls. Never: access to the internal chat.
 // The link and its messages live only as long as this meeting screen. Nothing is posted as the host.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { openMicrophone, type Microphone } from '../lib/microphone.ts';
 import { settings } from '../lib/store.ts';
 import { guestLink, type GuestLine, type GuestSession } from './guest-link.ts';
+import { canInvite, inviteTo } from './open-meeting.ts';
 
-export function GuestLink({ joined }: { joined: boolean }) {
+export function GuestLink({ conversationId, joined }: { conversationId: string; joined: boolean }) {
   const devices = settings.value?.devices;
-  if (!devices || (devices.relay ?? DEFAULT_RELAY) !== DEFAULT_RELAY) return null;
-  return <GuestPanel key={String(devices.rtc !== false)} joined={joined} audio={devices.rtc !== false} />;
+  if (!devices || !canInvite()) return null;
+  return <GuestPanel key={String(devices.rtc !== false)} conversationId={conversationId} joined={joined} audio={devices.rtc !== false} />;
 }
 
-function GuestPanel({ joined, audio }: { joined: boolean; audio: boolean }) {
+function GuestPanel({ conversationId, joined, audio }: { conversationId: string; joined: boolean; audio: boolean }) {
   const wasJoined = useRef(joined);
   const [link, setLink] = useState('');
   const [status, setStatus] = useState('');
@@ -37,6 +37,13 @@ function GuestPanel({ joined, audio }: { joined: boolean; audio: boolean }) {
     if (wasJoined.current && !joined) session.current?.close();
     wasJoined.current = joined;
   }, [joined]);
+
+  const wanted = inviteTo.value === conversationId; // Invite on the Meetings page
+  useEffect(() => {
+    if (!wanted) return;
+    inviteTo.value = undefined;
+    if (!session.current && !busy) void start();
+  }, [wanted]);
 
   async function copy(url: string) {
     try { await navigator.clipboard.writeText(url); setStatus('Link copied'); }
@@ -82,8 +89,8 @@ function GuestPanel({ joined, audio }: { joined: boolean; audio: boolean }) {
           {voice ? (muted ? 'Stop guest audio (muted)' : 'Stop guest audio') : 'Talk to guests'}
         </button>}
         <button onClick={() => session.current?.close()}>End link</button>
-      </> : <button disabled={busy} onClick={start}>{busy ? 'Connecting…' : 'Share link'}</button>}
-      <small role="status">{status}</small>
+      </> : <button disabled={busy} onClick={start}>{busy ? 'Connecting…' : 'Invite guests'}</button>}
+      <small role="status">{status || (link || busy ? '' : 'In their browser, no app or account needed')}</small>
     </div>
     {link && <>
       <input aria-label="Guest link" readOnly value={link} onFocus={(e) => e.currentTarget.select()} />

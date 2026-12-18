@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { MeetingAddress } from '../../shared/model/meeting-addresses.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { EngineId, ProviderId, RouteDecision } from '../../shared/model/providers.ts';
 import { ROOT_README } from '../root/layout.ts';
@@ -144,6 +145,12 @@ export function notesLine(notes: string | undefined): string {
   return text ? `How the person wants to be spoken to (profile.notes, kept by us agents): ${text.slice(0, NOTES_CAP)}` : '';
 }
 
+/** The platforms the person saved an own meeting address for – names only, the addresses come with calendar.list ('' without any). */
+export function meetingsLine(offered: ReadonlySet<string>, addresses: readonly MeetingAddress[] | undefined): string {
+  if (!addresses?.length || !offered.has('calendar.list')) return '';
+  return `The person's own meeting addresses are saved (${addresses.map((entry) => entry.name).join(', ')}): calendar.list gives them, for invitations or to open in a browser. I cannot speak or listen in those meetings.`;
+}
+
 /** The stable "## My environment" (deterministic for the same agent, mode, engine and PC). `offered`: the mode's tool names. */
 export function environmentSection(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }, offered?: ReadonlySet<string>, system: SystemFacts = systemFacts()): string {
   const tools = offered ?? offeredTools(services, input.agent, input.mode);
@@ -157,6 +164,7 @@ export function environmentSection(services: RuntimeServices, input: { agent: Ag
     safe(() => services.numbers?.legend() ?? '', ''), // identity-sync P4: who user n and device n are – ids like 1.3.58 and device: 3 read as-is
     windowsShellLine(system.platform, process.env, tools.has('shell.exec')), // B-080: what the shells on Windows do with text
     notesLine(profile?.notes),
+    meetingsLine(tools, safe(() => services.settings.get().meetings?.addresses, undefined)),
     workspaceLine(workspace),
     homeLine(tools, os.homedir(), own),
     dataLine(services, tools, own),

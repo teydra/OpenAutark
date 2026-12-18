@@ -250,7 +250,7 @@ test('calendar.meeting online on a CalDAV calendar: refused before anything is w
       assert.match(out.text, /Put a link instead: online "<URL>" \(a Zoom, Webex or Jitsi link/);
     }
   }
-  assert.equal((await w.call('calendar.meeting', { ...start, online: 'any', calendar: 'cal_dav' })).text, `This calendar cannot make an online meeting. Put a link instead: online "<URL>" (a Zoom, Webex or Jitsi link from the person's connected app or personal meeting link).`);
+  assert.equal((await w.call('calendar.meeting', { ...start, online: 'any', calendar: 'cal_dav' })).text, `This calendar cannot make an online meeting. Put a link instead: online "<URL>" (a Zoom, Webex or Jitsi link from the person's connected app, or their own one in calendar.list meetingAddresses).`);
   assert.equal(w.log.put.length, 0, 'no write, so no invitation');
   const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
   const ok = await w.call('calendar.meeting', { ...start, online: zoom });

@@ -127,6 +127,8 @@
 /* ---------------------------------------------------------------- the Meetings page */
 .calls-day > .meeting-new { float: right; margin-top: -3px; padding: 2px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .calls-day > .meeting-new:hover { background: var(--hover); }
+.meeting-invite { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.meeting-invite:hover { background: var(--hover); }
 .meeting-card { display: flex; align-items: center; gap: 8px; min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
 .meeting-card.live { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--success) 55%, transparent); }
 .meeting-card-open { display: flex; align-items: center; align-self: stretch; flex: 1; gap: 10px; min-width: 0; padding: 8px 0 8px 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
