@@ -28,6 +28,13 @@ public final class RemotePair {
     public static final int PROTOCOL = 2;
     private static final long STEP_MS = 20_000;
     private static final long WAIT_MS = 70_000;
+    /** remote1 names at most this many people (requests.ts onAsk): a list this long may be cut. */
+    private static final int PEOPLE_MAX = 200;
+
+    /** The account cannot join this company under its name: final, no other device is asked. */
+    static final class AccountRefused extends IOException {
+        AccountRefused(String message) { super(message); }
+    }
 
     /** What the phone shows while a person compares the code on a device of the company. */
     public static final class Asked {
@@ -139,7 +146,10 @@ public final class RemotePair {
         if (account != null && "company".equals(kind)) {
             reveal.put("name", account); reveal.put("new", fresh); reveal.put("mac", mac(key, "remote-name", session, account, fresh));
         }
-        Map<String, Object> second = step(reveal, STEP_MS);
+        Map<String, Object> second = transport.send(reveal, STEP_MS);
+        Object refusal = second.get("error");
+        if (refusal instanceof Map && "conflict".equals(cast(refusal).get("code"))) throw new AccountRefused(reason(second));
+        if (!Boolean.TRUE.equals(second.get("ok"))) throw new IOException(reason(second));
         byte[] na = bytes(Json.str(second, "na"), 16);
         String sig = Json.str(second, "sig");
         if (na == null || sig == null || !commitment(ephA, eph[1], na).equals(commit) || !Crypto.verify(pcPub, signed("A", t), Crypto.fromB64url(sig))) {
@@ -154,13 +164,17 @@ public final class RemotePair {
     /**
      * For an Autark before 0.3.67, which did not take the name in remote2: names the account that joins with a
      * Company ID (MAC'd, remote/requests.ts onName); the company still decides by its
-     * Accept. A new account never takes the name of someone who is in the company: there it would be that person.
+     * Accept. A new account never takes the name of someone who is in the company: there it would be that person, and of
+     * two people with one name it would be the first. So this checks what that Autark does not – with its whole list only.
      */
     void joinAs(Asked asked, String name, boolean fresh) throws IOException {
         if (!"company".equals(asked.kind) || asked.named) return; // My ID names its person itself
         try {
-            if (fresh) for (String person : asked.people) if (person.trim().equalsIgnoreCase(name))
-                throw new IOException("Someone called " + name + " is already in this company. Use another name – or My ID, if that is you.");
+            int same = 0;
+            for (String person : asked.people) if (person.trim().equalsIgnoreCase(label(name))) same++;
+            if (fresh && same > 0) throw new AccountRefused("Someone called " + name + " is already in this company. Use another name – or My ID, if that is you.");
+            if (same > 1) throw new AccountRefused("More than one person here is called " + name + ". Join with My ID instead.");
+            if (asked.people.isEmpty() || asked.people.size() >= PEOPLE_MAX) throw new AccountRefused("Update Autark on the other device, then try again.");
             step(Json.map("kind", "remoteName", "session", asked.session, "name", name, "mac", mac(asked.key, "remote-name", asked.session, name)), STEP_MS);
         } catch (IOException failed) { cancel(asked); throw failed; }
     }
@@ -202,9 +216,13 @@ public final class RemotePair {
     private Map<String, Object> step(Map<String, Object> body, long timeoutMs) throws IOException {
         Map<String, Object> reply = transport.send(body, timeoutMs);
         if (Boolean.TRUE.equals(reply.get("ok"))) return reply;
+        throw new IOException(reason(reply));
+    }
+
+    private static String reason(Map<String, Object> reply) {
         Object error = reply.get("error");
         String message = error instanceof Map ? Json.str(cast(error), "message") : null;
-        throw new IOException(message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message);
+        return message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message;
     }
 
     /** A name the other device told (company, person): control characters out, at most 80 characters, "" when none. */

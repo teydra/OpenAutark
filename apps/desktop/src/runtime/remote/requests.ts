@@ -227,7 +227,11 @@ export class TargetRequests {
     const name = plainLabel(body.name, 80);
     if (request.stage !== 'shown' || request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
     const clash = this.clash(name, request.newAccount);
-    if (clash) return fail('conflict', clash);
+    if (clash) {
+      // a phone before 0.3.67 gives up here without a cancel: its request must not stay on the screens
+      if (request.info.kind === 'phone' && !request.proposedName) this.end(request, 'declined', clash);
+      return fail('conflict', clash);
+    }
     request.proposedName = name || undefined;
     this.deps.changed();
     return { ok: true };

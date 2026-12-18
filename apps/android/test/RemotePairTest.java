@@ -110,9 +110,38 @@ public final class RemotePairTest {
         RemotePair later = new RemotePair(old, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
         later.joinAs(later.ask(id, PC, COMPANY, "Isa", true), "Isa", true);
         equal("remoteName", old.seen.get(2).get("kind"));
+        StandIn twins = new StandIn(id, "company", 0); // it would take the first of two people with one name
+        twins.people = Arrays.asList("Ana", "ana ");
+        ended(twins, "Ana", "More than one person");
+        StandIn cut = new StandIn(id, "company", 0); // a list that may be cut proves nothing
+        cut.people = Collections.nCopies(200, "Ben");
+        ended(cut, "Ana", "Update Autark");
+        StandIn unlisted = new StandIn(id, "company", 0);
+        unlisted.people = Collections.emptyList();
+        ended(unlisted, "Ana", "Update Autark");
+        StandIn taken = new StandIn(id, "company", 0); // a name conflict is final, any other refusal is not
+        taken.refuse = "conflict";
+        check(refusal(taken) instanceof RemotePair.AccountRefused && "Taken.".equals(refusal(taken).getMessage()), "a name conflict is final and keeps its reason");
+        taken.refuse = "not_found";
+        check(!(refusal(taken) instanceof RemotePair.AccountRefused), "another refusal lets the next device answer");
         StandIn personal = new StandIn(mine, "personal", 2);
         new RemotePair(personal, PHONE_SEED, "dev_phone0000000000001", "Pixel 8").ask(mine, PC, COMPANY, "Isa", false);
         check(!personal.seen.get(1).containsKey("name"), "a My ID names its person itself");
+    }
+
+    /** An existing account an older PC must not get: refused for good, the request there cancelled, no name sent. */
+    private static void ended(StandIn pc, String account, String words) throws Exception {
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        RemotePair.Asked asked = pair.ask(pc.typed, PC, COMPANY, account, false);
+        refused(() -> pair.joinAs(asked, account, false), words);
+        equal(3, pc.seen.size());
+        equal("remoteCancel", pc.seen.get(2).get("kind"));
+    }
+
+    private static IOException refusal(StandIn pc) {
+        try { new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8").ask(pc.typed, PC, COMPANY, "Ana", false); }
+        catch (IOException error) { return error; }
+        throw new AssertionError("accepted");
     }
 
     /** A My ID: the role 'personal:2', "as Ana's device". */
@@ -164,7 +193,8 @@ public final class RemotePairTest {
         byte[] certSeed = COMPANY_SEED;
         boolean sealWrong, takesName;
         String grantFor = PHONE;
-        String role, code;
+        String role, code, refuse;
+        List<String> people = Arrays.asList("Ana");
         private Map<String, Object> phone;
         private byte[][] eph;
         private byte[] na, t, key;
@@ -193,10 +223,11 @@ public final class RemotePairTest {
                     Map<String, Object> reply = Json.map("ok", true, "session", "sess1", "device", info, "eph", Crypto.b64url(eph[1]), "commit", commit,
                             "kind", kind, "company", "Teydra Lab", "cert", cert(certSeed, companyPub, 1, 1, PC));
                     if ("personal".equals(kind)) { reply.put("user", user); reply.put("person", "Ana"); }
-                    else reply.put("people", Arrays.asList("Ana"));
+                    else reply.put("people", people);
                     return reply;
                 }
                 case "remote2": {
+                    if (refuse != null) return Json.map("ok", false, "error", Json.map("code", refuse, "message", "Taken."));
                     byte[] nb = Crypto.fromB64url(Json.str(body, "nb"));
                     if (!Crypto.verify(Crypto.fromB64url(PHONE), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
                     code = RemotePair.code(t, na, nb);

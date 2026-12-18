@@ -90,6 +90,19 @@ test('a name without the session key\'s MAC ends the request; a phone from befor
   assert.equal(dev.shown[0].proposedName, undefined);
 });
 
+test('a phone from before whose name is refused leaves no request behind; a free name still joins', async () => {
+  const dev = await desk();
+  addPerson(dev, 'per_ana', 'Ana');
+  addPerson(dev, 'per_ana2', 'ana');
+  const refused = await ask(dev);
+  assert.equal(dev.remote.state().incoming.length, 1);
+  assert.match(message(await refused.rename('Ana')), /More than one person/);
+  assert.deepEqual(dev.remote.state().incoming, [], 'it gives up without a cancel');
+  const free = await ask(dev);
+  assert.equal((await free.rename('Isa')).ok, true);
+  assert.equal(dev.remote.state().incoming[0].proposedName, 'Isa');
+});
+
 test('only a My ID Accept on this PC covers the account; a Company ID join never does', async () => {
   const dev = await desk();
   const own = await ask(dev, undefined, true);
