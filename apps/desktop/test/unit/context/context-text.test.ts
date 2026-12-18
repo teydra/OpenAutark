@@ -1,96 +1,137 @@
-// The Context view's blocks (shared/text/context-text.ts): every body an engine or provider is sent reads as tools, system
-// prompt and chat, in the model's order; ids and request settings stay out; the file holds the same.
+// The Context view's one text (shared/text/context-text.ts): system prompt, tools, then the messages as the request has them –
+// nothing sorted, merged or renamed –, the app's own record of an engine's session marked as that; the file holds the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockText, contextBlocks, contextFile, contextTokens, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextBlocks, contextFile, contextTokens, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
 
 const read = (body: unknown) => contextBlocks(JSON.stringify(body));
 const short = (blocks: ContextBlock[]) => blocks.map((block) => `${block.area}/${block.kind}: ${block.title}`);
+/** The JSON a field of a block's text shows, read back. */
+const field = (block: ContextBlock | undefined, key: string): unknown => JSON.parse(new RegExp(`(?:^|\\n)${key}:\\s([\\s\\S]*)$`).exec(block?.text ?? '')![1]!);
 
-const SCHEMA = { type: 'object', required: ['url'], properties: { url: { type: 'string', description: 'The page' }, kind: { enum: ['text', 'html'] }, parts: { type: 'array', items: { type: 'number' } } } };
+const SCHEMA = { type: 'object', required: ['url'], properties: { url: { type: 'string', description: 'The page' }, kind: { enum: ['text', 'html'] }, parts: { type: 'array', items: { type: 'object', properties: { data: { type: 'string' } } } } } };
 
-test('an Anthropic request: tools first, then the prompt, then the chat with each call and its result', () => {
+test('an Anthropic request: the system prompt, the tools, then every message part in its order and under its own name', () => {
+  const input = { url: 'https://x', note: 'a\nb', deep: { list: [1, { two: null }] } };
   const blocks = read({
-    model: 'claude-opus', max_tokens: 8000, metadata: { user_id: 'user_123' },
-    system: [{ type: 'text', text: 'I am Anton.' }, { type: 'text', text: 'I answer in German.' }],
+    model: 'claude-opus', max_tokens: 8000, metadata: { user_id: 'user_123' }, stream: true,
+    tools: [{ name: 'mcp__workforce__web__fetch', description: 'Fetches a page', input_schema: SCHEMA, cache_control: { type: 'ephemeral' } }],
     messages: [
-      { role: 'user', content: [{ type: 'text', text: 'Hello "there"\nline two' }] },
-      { role: 'assistant', content: [{ type: 'thinking', thinking: 'I look it up.' }, { type: 'text', text: 'One moment.' }, { type: 'tool_use', id: 't1', name: 'web__fetch', input: { url: 'https://x', note: 'a\nb' } }] },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: [{ type: 'text', text: 'Not found' }] }, { type: 'image', source: {} }] },
+      { role: 'user', content: [{ type: 'text', text: 'Hello "there"\nline two', cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'And this' }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'I look it up.', signature: 'sig' }, { type: 'text', text: 'One moment.' }, { type: 'tool_use', id: 't1', name: 'mcp__workforce__web__fetch', input }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: [{ type: 'text', text: 'Not found' }] }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: '[masked]' } }] },
+      { role: 'assistant', content: 'Not there.' },
     ],
-    tools: [{ name: 'web__fetch', description: 'Fetches a page', input_schema: SCHEMA }],
+    system: [{ type: 'text', text: 'I am Anton.' }, { type: 'text', text: 'I answer in German.' }],
   });
-  assert.deepEqual(short(blocks), ['tools/tool: web.fetch', 'system/system: System prompt', 'chat/user: To the agent', 'chat/work: Thinking', 'chat/agent: Agent', 'chat/call: web.fetch', 'chat/user: To the agent']);
-  assert.deepEqual(blocks[0], { area: 'tools', kind: 'tool', title: 'web.fetch', text: 'Fetches a page', args: [
-    { name: 'url', type: 'string', required: true, description: 'The page' },
-    { name: 'kind', type: 'text | html', required: false, description: '' },
-    { name: 'parts', type: 'number[]', required: false, description: '' },
-  ] });
-  assert.equal(blocks[1]!.text, 'I am Anton.\n\nI answer in German.');
-  assert.equal(blocks[2]!.text, 'Hello "there"\nline two', 'as written, no JSON escapes');
-  assert.deepEqual(blocks[5], { area: 'chat', kind: 'call', title: 'web.fetch', text: 'url: https://x\nnote:\na\nb', result: 'Not found', ok: false });
-  assert.equal(blocks[6]!.text, '[image]');
-  assert.doesNotMatch(JSON.stringify(blocks), /user_123|8000|max_tokens/);
+  assert.deepEqual(short(blocks), [
+    'system/system: system', 'system/system: text', 'tools/tool: tool', 'chat/user: user', 'chat/user: text',
+    'chat/work: assistant · thinking', 'chat/agent: text', 'chat/call: tool_use', 'chat/result: user · tool_result', 'chat/user: image', 'chat/agent: assistant',
+  ]);
+  assert.deepEqual(blocks.slice(0, 2).map((block) => block.text), ['I am Anton.', 'I answer in German.']);
+  assert.ok(blocks[2]!.text.startsWith('name: mcp__workforce__web__fetch\ndescription: Fetches a page\ninput_schema:\n{'));
+  assert.deepEqual(field(blocks[2], 'input_schema'), SCHEMA, 'the whole schema, nested parts too');
+  assert.equal(blocks[3]!.text, 'Hello "there"\nline two', 'as written, no JSON escapes');
+  assert.equal(blocks[5]!.text, 'I look it up.\nsignature: sig');
+  assert.ok(blocks[7]!.text.startsWith('id: t1\nname: mcp__workforce__web__fetch\ninput:\n{'));
+  assert.deepEqual(field(blocks[7], 'input'), input);
+  assert.deepEqual(blocks[8], { area: 'chat', kind: 'result', title: 'user · tool_result', text: 'tool_use_id: t1\nis_error: true\ncontent: Not found', ok: false });
+  assert.match(blocks[9]!.text, /^source:\n\{[\s\S]*image\/png/);
+  assert.doesNotMatch(JSON.stringify(blocks), /user_123|8000|ephemeral/, 'request settings are no context');
 });
 
-test('OpenAI bodies: Responses (instructions, function_call) and Chat Completions (system message, tool_calls) read the same', () => {
-  const want = ['tools/tool: files.read', 'system/system: System prompt', 'chat/user: To the agent', 'chat/call: files.read', 'chat/agent: Agent'];
-  const responses = read({
-    instructions: 'I am Anton.', tools: [{ type: 'function', name: 'files__read', description: 'Reads', parameters: SCHEMA }],
+test('parallel calls stay as the request has them: both calls, then both results', () => {
+  const blocks = read({ system: 'I am Anton.', messages: [
+    { role: 'user', content: 'Both' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'Read', input: {} }, { type: 'tool_use', id: 'b', name: 'Grep', input: { pattern: 'x' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'one' }, { type: 'tool_result', tool_use_id: 'b', content: 'two' }] },
+  ] });
+  assert.deepEqual(blocks.slice(2).map((block) => [block.title, block.text]), [
+    ['assistant · tool_use', 'id: a\nname: Read\ninput: {}'], ['tool_use', 'id: b\nname: Grep\ninput:\n{\n  "pattern": "x"\n}'],
+    ['user · tool_result', 'tool_use_id: a\ncontent: one'], ['tool_result', 'tool_use_id: b\ncontent: two'],
+  ]);
+});
+
+test('an OpenAI Responses request: its developer message is the system prompt, calls and outputs keep their names', () => {
+  const blocks = read({
+    model: 'gpt', tools: [{ type: 'function', name: 'files__read', description: 'Reads', parameters: SCHEMA, strict: false }],
     input: [
+      { role: 'developer', content: [{ type: 'input_text', text: 'I am Anton.' }] },
       { role: 'user', content: [{ type: 'input_text', text: 'Read it' }] },
-      { type: 'function_call', call_id: 'c1', name: 'files__read', arguments: '{"path":"a.txt"}' },
-      { type: 'function_call_output', call_id: 'c1', output: 'inside' },
-      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done' }] },
+      { type: 'reasoning', summary: [{ type: 'summary_text', text: 'A file.' }], encrypted_content: '[masked]' },
+      { type: 'function_call', call_id: 'c1', name: 'files__read', arguments: '{"path":"a\\nb"}' },
+      { type: 'function_call_output', call_id: 'c1', output: 'ERROR: no\nfile' },
+      { role: 'developer', content: 'Be brief.' },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done', annotations: [] }] },
     ],
   });
-  const chat = read({
+  assert.deepEqual(short(blocks), [
+    'system/system: developer', 'tools/tool: tool', 'chat/user: user', 'chat/work: reasoning', 'chat/call: function_call', 'chat/result: function_call_output',
+    'chat/system: developer', 'chat/agent: assistant',
+  ]);
+  assert.match(blocks[1]!.text, /^name: files__read\ndescription: Reads\nparameters:\n\{[\s\S]*\nstrict: false$/);
+  assert.equal(blocks[3]!.text, 'summary: A file.\nencrypted_content: [masked]');
+  assert.equal(blocks[4]!.text, 'call_id: c1\nname: files__read\narguments: {"path":"a\\nb"}', 'the arguments are a string in the request and stay one');
+  assert.equal(blocks[5]!.text, 'call_id: c1\noutput:\nERROR: no\nfile');
+  assert.deepEqual(read({ instructions: 'I am Anton.', input: 'Hi' }).map((block) => [block.title, block.text]), [['instructions', 'I am Anton.'], ['user', 'Hi']]);
+});
+
+test('a Chat Completions request: system message, flat tools, calls and tool messages', () => {
+  const blocks = read({
     messages: [
       { role: 'system', content: 'I am Anton.' }, { role: 'user', content: 'Read it' },
-      { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'files__read', arguments: '{"path":"a.txt"}' } }] },
-      { role: 'tool', tool_call_id: 'c1', content: 'inside' }, { role: 'assistant', content: 'Done' },
+      { role: 'assistant', content: null, reasoning_content: 'A file.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'files__read', arguments: '{"path":"a.txt"}' } }, { id: 'c2', type: 'function', function: { name: 'files__read', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'c1', content: 'inside' }, { role: 'tool', tool_call_id: 'c2', content: 'too' }, { role: 'assistant', content: 'Done' },
     ],
     tools: [{ type: 'function', function: { name: 'files__read', description: 'Reads', parameters: SCHEMA } }],
   });
-  assert.deepEqual(short(responses), want);
-  assert.deepEqual(chat, responses);
-  assert.deepEqual(chat[3], { area: 'chat', kind: 'call', title: 'files.read', text: 'path: a.txt', result: 'inside' });
+  assert.deepEqual(short(blocks), [
+    'system/system: system', 'tools/tool: tool', 'chat/user: user', 'chat/work: assistant · reasoning_content', 'chat/call: tool_calls', 'chat/call: tool_calls',
+    'chat/result: tool', 'chat/result: tool', 'chat/agent: assistant',
+  ]);
+  assert.deepEqual(field(blocks[1], 'parameters'), SCHEMA);
+  assert.equal(blocks[4]!.text, 'id: c1\nname: files__read\narguments: {"path":"a.txt"}');
+  assert.equal(blocks[6]!.text, 'tool_call_id: c1\ncontent: inside');
 });
 
-test("content the app has no own form for is still shown: a provider's own tools, encrypted thinking, a refusal, a later system message", () => {
-  const blocks = read({ messages: [
-    { role: 'system', content: 'I am Anton.' }, { role: 'user', content: 'Hi' },
+test("content the app has no own form for is shown as it is: a provider's own tools, encrypted thinking, a refusal", () => {
+  const blocks = read({ tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }], messages: [
+    { role: 'user', content: 'Hi' },
     { type: 'web_search_call', id: 'ws_1', status: 'completed', action: { query: 'weather' } },
-    { type: 'custom_tool_call', call_id: 'c1', name: 'patch', input: 'raw text' }, { type: 'custom_tool_call_output', call_id: 'c1', output: 'applied' },
-    { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'x' }, { type: 'refusal', refusal: 'I cannot do that.' }] },
-    { role: 'system', content: 'Be brief.' },
+    { type: 'custom_tool_call_output', call_id: 'c1', output: 'applied' },
+    { role: 'assistant', content: [{ type: 'redacted_thinking', data: '[masked]' }, { type: 'refusal', refusal: 'I cannot do that.' }] },
   ] });
-  assert.deepEqual(short(blocks), ['system/system: System prompt', 'chat/user: To the agent', 'chat/call: web_search_call', 'chat/call: patch', 'chat/note: Note', 'chat/agent: Agent', 'chat/user: System message']);
-  assert.deepEqual(blocks[3], { area: 'chat', kind: 'call', title: 'patch', text: 'raw text', result: 'applied' });
+  assert.deepEqual(short(blocks), ['tools/tool: tool · web_search_20250305', 'chat/user: user', 'chat/call: web_search_call', 'chat/result: custom_tool_call_output', 'chat/work: assistant · redacted_thinking', 'chat/agent: refusal']);
+  assert.equal(blocks[0]!.text, 'name: web_search\nmax_uses: 8');
   assert.match(blocks[2]!.text, /weather/);
   assert.equal(blocks[5]!.text, 'I cannot do that.');
-  assert.doesNotMatch(JSON.stringify(blocks), /ws_1/);
+  assert.deepEqual(read({ other: 1 }).map((block) => block.title), ['request']);
 });
 
 const ENGINE: EngineContext = {
-  context: 1, system: 'I am Anton.', builtIn: ['Read'], unknown: 'It adds notes.',
-  tools: [{ name: 'chat.send', description: 'Sends', inputSchema: SCHEMA }],
-  earlier: [{ input: ['First'], work: [{ kind: 'call', name: 'mcp__workforce__chat__send', args: '{"text":"Hi"}', result: 'sent', ok: true }, { kind: 'answer', text: 'Sent.' }] }],
+  context: 1, system: 'I am Anton.', builtIn: ['Read', 'Edit'], unknown: 'From here on this is the record of the app.',
+  tools: [{ name: 'mcp__workforce__chat__send', description: 'Sends', input_schema: SCHEMA }],
+  earlier: [{ input: ['First', 'More'], work: [{ kind: 'call', name: 'mcp__workforce__chat__send', args: '{"text":"Hi"}', result: 'sent', ok: true }, { kind: 'answer', text: 'Sent.' }] }],
   input: ['Second'],
-  work: [{ kind: 'thought', text: 'Hm' }, { kind: 'said', text: 'Faster' }, { kind: 'update', text: 'On it' }, { kind: 'plan', text: '- one' }, { kind: 'call', name: 'Read', args: '{}' }],
+  work: [{ kind: 'thought', text: 'Hm' }, { kind: 'compacted', text: 'Shortened here.' }, { kind: 'said', text: 'Faster' }, { kind: 'update', text: 'On it' }, { kind: 'plan', text: '- one' },
+    { kind: 'call', name: 'Write', args: '{"text":"abc…', cut: true, result: 'no', ok: false }, { kind: 'call', name: 'Read', args: '{}', script: true }],
 };
 
-test("an engine's recorded context: offered and built-in tools, the prompt, earlier turns, then this turn's work in order", () => {
+test("an engine's session: prompt and tools first, then one line that says whose record this is, then the turns", () => {
   const blocks = read(ENGINE);
   assert.deepEqual(short(blocks), [
-    'tools/tool: chat.send', 'tools/tool: Read', 'tools/note: Note', 'system/system: System prompt',
-    'chat/user: To the agent', 'chat/call: chat.send', 'chat/agent: Agent', 'chat/user: To the agent',
-    'chat/work: Thinking, summarized', 'chat/user: To the agent, while it worked', 'chat/agent: Agent, while working', 'chat/work: Plan', 'chat/call: Read',
+    'system/system: system', 'tools/tool: tool', 'chat/note: note',
+    'chat/user: user', 'chat/user: text', 'chat/call: assistant · tool_use', 'chat/result: user · tool_result', 'chat/agent: assistant', 'chat/user: user',
+    'chat/work: assistant · thinking, summarized', 'chat/note: note', 'chat/user: user', 'chat/agent: assistant', 'chat/work: assistant · plan',
+    'chat/call: assistant · tool_use · shortened here', 'chat/result: user · tool_result', 'chat/call: assistant · tool_use · inside a script',
   ]);
-  assert.match(blocks[1]!.text, /isn't known/, 'a built-in tool says so, nothing is invented');
-  assert.equal('result' in blocks.at(-1)!, false, 'a call that still runs has no result');
+  assert.equal(blocks[2]!.text, "From here on this is the record of the app. Built into the engine, texts not known here: Read, Edit.");
+  assert.equal(blocks[5]!.text, 'name: mcp__workforce__chat__send\ninput:\n{\n  "text": "Hi"\n}');
+  assert.equal(blocks[14]!.text, 'name: Write\ninput: {"text":"abc…', 'cut arguments stay as they are kept');
+  assert.deepEqual([blocks[6]!.ok, blocks[15]!.ok], [undefined, false]);
+  assert.equal(blocks.at(-1)!.kind, 'call', 'a call that still runs has no result');
   const gap = read({ ...ENGINE, earlier: [], gap: 'Earlier turns are missing.', left_out: 2 });
-  assert.deepEqual(gap.filter((block) => block.area === 'chat').slice(0, 2).map((block) => block.text), ['Earlier turns are missing.', '2 older items are left out here: the context is too long to keep whole. The model had them.']);
+  assert.deepEqual(gap.slice(3, 5).map((block) => block.text), ['Earlier turns are missing.', '2 older items are left out here: the context is too long to keep whole. The model had them.']);
 });
 
 test('a row from an older version still reads: what the engine was handed, and one line that says what is missing', () => {
@@ -98,20 +139,26 @@ test('a row from an older version still reads: what the engine was handed, and o
   const codex = read({ baseInstructions: 'I am Anton.', method: 'turn/start', params: { threadId: 'thr_1', input: [{ type: 'text', text: 'Hi' }] } });
   const acp = read({ method: 'session/prompt', params: { sessionId: 'ses_1', prompt: [{ type: 'text', text: '<my-instructions>\nI am Anton.\n</my-instructions>\n\nHi' }] } });
   for (const blocks of [claude, codex, acp]) {
-    assert.deepEqual(short(blocks), ['system/system: System prompt', 'chat/note: Note', 'chat/user: To the agent']);
+    assert.deepEqual(short(blocks), ['system/system: system', 'chat/note: note', 'chat/user: user']);
     assert.deepEqual([blocks[0]!.text, blocks[2]!.text], ['I am Anton.', 'Hi']);
     assert.doesNotMatch(JSON.stringify(blocks), /ses_1|thr_1/);
   }
-  assert.deepEqual(short(contextBlocks('…tail of a cut request')), ['chat/note: Note', 'chat/user: End of the request']);
+  assert.deepEqual(short(contextBlocks('…tail of a cut request')), ['chat/note: note', 'chat/user: end of the request']);
   assert.deepEqual(contextBlocks(''), []);
+  assert.deepEqual(read({ system: 'I am Anton.', messages: [{ role: 'user', content: 'Hi' }], tools: [{ name: 'Read' }], left_out: 1 }).map((block) => block.title), ['system', 'tool', 'note', 'user']);
 });
 
-test('the file holds every area, tool argument, call and result as readable text', () => {
+test('the file is the same text in the same order under the same names', () => {
   const blocks = read(ENGINE);
   const file = contextFile('Opus · claude', blocks);
-  const order = ['Opus · claude', 'TOOLS', '--- chat.send ---', '  url (string, required): The page', '(It adds notes.)', 'SYSTEM PROMPT', 'I am Anton.', 'CHAT', 'First', '--- Tool call: chat.send ---', 'text: Hi', 'Result:', 'sent', 'Sent.', 'Second', 'On it'];
-  let at = -1;
-  for (const line of order) { const next = file.indexOf(line, at + 1); assert.ok(next > at, line); at = next; }
-  for (const block of blocks) assert.ok(file.includes(blockText(block)));
-  assert.ok(contextTokens(blocks) > 50 && contextTokens(blocks) < file.length / 3);
+  assert.ok(file.startsWith('Opus · claude\n\n--- system ---\nI am Anton.\n\n--- tool ---\nname: mcp__workforce__chat__send\n'));
+  let at = 0;
+  for (const block of blocks) {
+    const part = block.kind === 'note' ? `\n(${block.text})\n` : `\n--- ${block.title} ---\n${block.text}\n`;
+    const next = file.indexOf(part, at);
+    assert.ok(next >= at, part);
+    at = next + part.length - 1;
+  }
+  assert.equal(file.length, at + 1, 'and nothing else');
+  assert.equal(contextTokens(blocks), Math.round(blocks.filter((block) => block.kind !== 'note').reduce((sum, block) => sum + block.text.length, 0) / 4));
 });

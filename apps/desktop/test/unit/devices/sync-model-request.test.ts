@@ -29,7 +29,7 @@ test('same last dispatch and model via ordinary feed after reconnect; no context
   assert.equal(seen[0]?.model, 'second');
   assert.deepEqual(JSON.parse(seen[0]!.text), { messages: [{ role: 'tool', content: 'returned secret://ref' }], url: '[redacted]' });
   assert.deepEqual(contextBlocks(seen[0]!.text), contextBlocks(modelRequest(a.h.services, agentId)[0]!.text), 'the second PC shows the same context text');
-  assert.deepEqual(contextBlocks(seen[0]!.text), [{ area: 'chat', kind: 'call', title: 'Tool result', text: '', result: 'returned secret://ref' }]);
+  assert.deepEqual(contextBlocks(seen[0]!.text), [{ area: 'chat', kind: 'result', title: 'tool', text: 'content: returned secret://ref' }]);
   assert.equal(modelRequest(b.h.services, agentId, true)[0]?.text, '');
   assert.deepEqual(modelRequest(employee.h.services, agentId), []);
   assert.doesNotMatch(JSON.stringify(net.calls), /SENSITIVE|IMAGE_BYTES/);

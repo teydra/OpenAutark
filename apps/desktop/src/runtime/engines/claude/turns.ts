@@ -15,6 +15,7 @@ import { CLAUDE_EXIT_GRACE_MS } from '../../accounts/cli.ts';
 import { ClaudeStreamParser, type ClaudeTurnState } from './stream.ts';
 import { cliModel } from './models.ts';
 import { CORE_TOOLS } from './lean.ts';
+import type { RequestBodies } from './bodies.ts';
 import { isRecord, letGo, readJsonLines } from '../shared.ts';
 import { interrupt } from './kept.ts';
 import { hostRequests, type ClaudeSecure } from './permissions.ts';
@@ -120,8 +121,8 @@ export class ClaudeTurns {
     turn.emit({ type: 'model', model: asked.model, effort: turn.effort });
   }
 
-  /** One CLI process of a turn: the user message, then its stream until the result or its end; `fresh`: the new session it announces (B-080). */
-  async attempt(command: string, args: string[], env: NodeJS.ProcessEnv, input: EngineTurnInput, content: Array<Record<string, unknown>>, fresh?: { ref: string; generation: number }, secure?: ClaudeSecure): Promise<Attempt> {
+  /** One CLI process of a turn: the user message, then its stream until the result or its end; `fresh`: the new session it announces (B-080); `bodies`: the requests it writes down. */
+  async attempt(command: string, args: string[], env: NodeJS.ProcessEnv, input: EngineTurnInput, content: Array<Record<string, unknown>>, fresh?: { ref: string; generation: number }, secure?: ClaudeSecure, bodies?: RequestBodies): Promise<Attempt> {
     // Wave 2: never while this account's histories are being purged (nothing awaits between here and the spawn).
     for (let purge = this.deps.purging.get(input.account.id); purge; purge = this.deps.purging.get(input.account.id)) await purge.catch(() => undefined);
     // Stopped while the turn was being prepared (a look before it, a purge): no CLI and no model call after the Stop, as on Codex (codex/turn.ts).
@@ -143,6 +144,7 @@ export class ClaudeTurns {
     for (const { taken } of starting) if (taken) ready.push(taken);
     const user = { type: 'user', message: { role: 'user', content: [...content, ...starting.map(({ text }) => ({ type: 'text', text }))] } };
     const first = `${JSON.stringify(user)}\n`;
+    const own = () => input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), stdin: user });
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
     let lines = 0;
@@ -172,7 +174,10 @@ export class ClaudeTurns {
         const calls = parser.state.modelCalls;
         parser.push(message);
         // A replay on stdout is not by itself a model step. Confirm at the next model request.
-        if (parser.state.modelCalls > calls) for (const taken of ready.splice(0)) taken();
+        if (parser.state.modelCalls > calls) {
+          for (const taken of ready.splice(0)) taken();
+          void bodies?.look(own); // the CLI wrote the request down before it sent it
+        }
         this.ranOn(turn); // FIXES-3 C1
         if (fresh && parser.state.sessionId) { emit({ type: 'session', ref: parser.state.sessionId, generation: fresh.generation }); fresh = undefined; } // B-080: bound at once
         if (parser.state.background.size === 0 || parser.state.isError) stopBackgroundWait();
@@ -199,7 +204,6 @@ export class ClaudeTurns {
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
       stdin?.on('error', () => {});
-      if (stdin) input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), stdin: user });
       stdin?.write(first);
       if (input.signal.aborted) onAbort();
       await finished;
@@ -215,6 +219,8 @@ export class ClaudeTurns {
       });
       // Written, never replayed: the next turn reads them again. A CLI that stops echoing our uuid would show only here.
       if (turn.waiting.size) this.deps.lifecycle?.('claude steered lines never replayed', { count: turn.waiting.size, interrupted, streamEnded: broken });
+      await bodies?.look(); // a request the API refused or a Stop cut off had no answer to be read at
+      void lease.exited.then(() => bodies?.remove()); // the engine removes it at the turn's end; a CLI still ending may write once more
     }
     // `exited` may come before the last stdout data: a start without a line counts only once stdout ended (at most 2 s).
     const stdout = lease.child.stdout;

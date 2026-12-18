@@ -2,6 +2,7 @@
 // Owns: nothing in production. Never imported by src/.
 
 import { EventEmitter } from 'node:events';
+import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ChildLike, SpawnFn, SpawnOptions, OsLike } from '../../../src/runtime/system/supervisor.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
@@ -102,18 +103,21 @@ export function turnInput(patch: Record<string, unknown> = {}): any {
   return { input, events, approvals, toolCalls };
 }
 
-/** In-memory file operations for CLI engines (Claude's prompt and MCP files): nothing touches the disk. */
+/** In-memory file operations for CLI engines (Claude's prompt and MCP files; `disk`: what a CLI writes itself, oldest first): nothing touches the disk. */
 export function memoryFiles(stored: Record<string, Uint8Array> = {}) {
   const written = new Map<string, string>();
   const removed: string[] = [];
+  const disk = new Map<string, string>();
   const files = {
-    ...nodeFiles, // rmDir, size, folders, tail, append on disk
+    ...nodeFiles, // size and folders on disk
     writeFile: async (file: string, data: string) => { written.set(file, data); },
-    readFile: async (file: string) => { if (!stored[file]) throw new Error('not found'); return stored[file]; },
-    rm: async (file: string) => { removed.push(file); },
+    readFile: async (file: string) => { const data = disk.has(file) ? Buffer.from(disk.get(file)!) : stored[file]; if (!data) throw new Error('not found'); return data; },
+    rm: async (file: string) => { disk.delete(file); removed.push(file); },
     mkdir: async () => {},
+    files: async (dir: string) => [...disk.keys()].filter((file) => path.dirname(file) === dir).map((file) => path.basename(file)),
+    rmDir: async (dir: string) => { for (const file of [...disk.keys()]) if (path.dirname(file) === dir) disk.delete(file); removed.push(dir); },
   };
-  return { files, written, removed };
+  return { files, written, removed, disk };
 }
 
 // ------------------------------------------------------------------ scripted ACP agent (PR7)

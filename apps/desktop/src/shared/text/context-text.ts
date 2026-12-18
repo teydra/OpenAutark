@@ -1,38 +1,37 @@
 // The Context view's content (CEO 15.12., 17.12. + 18.12.2026: what the model really has, the same on every device): the last
-// request an agent's model was sent (runtime/context/model-request.ts, the one source, synced as it is), read as blocks in the
-// order the model has them – tools, system prompt, then the chat with the calls and the work between its messages. Every
-// provider's body and an engine's recorded context (EngineContext) read the same; ids and request settings are no context and
-// stay out. The same pure function on PC and phone, and for the file a person copies.
+// request an agent's model was sent (runtime/context/model-request.ts, the one source, synced as it is), read as one text in
+// the order the model reads it – system prompt, tools, then the messages as they stand in the request, each part under its own
+// name ("tool_use", "function_call") with the fields it has there. Nothing is sorted, merged, renamed or summed up; request
+// settings (model, limits, cache marks) are no context and stay out. Where an engine doesn't hand out its request the snapshot
+// is the app's own record of the session (EngineContext): the same names, and one line says so before the first turn.
+// The same pure function on PC and phone, and for the file a person copies.
 // Owns: the blocks, their plain-text file and the token estimate. Never: changes, redacts or fetches the snapshot.
 
-export interface ContextTool { name: string; description?: string; inputSchema?: unknown }
+/** A tool as the engine names it to its model. */
+export interface ContextTool { name: string; description?: string; input_schema?: unknown }
 export type ContextWork =
   | { kind: 'update' | 'thought' | 'plan' | 'said' | 'answer' | 'compacted'; text: string }
-  | { kind: 'call'; name: string; args?: string; result?: string; ok?: boolean };
+  /** `cut`: only a part of the arguments is kept; `script`: called from a script of the engine that is not recorded itself. */
+  | { kind: 'call'; name: string; args?: string; cut?: true; script?: true; result?: string; ok?: boolean };
 /** One turn of an engine's session: what went in, then what the agent did. */
 export interface ContextTurn { input: string[]; work: ContextWork[] }
-/** What an engine with a session of its own has, as far as the app knows it (its raw input alone holds neither tools nor earlier turns). */
+/** The app's record of what an engine with a session of its own has (its raw input alone holds neither tools nor earlier turns). */
 export interface EngineContext extends ContextTurn {
   context: 1;
   system?: string;
   tools: ContextTool[];
   /** Tools the engine brings itself: only their names are known. */
   builtIn?: string[];
-  /** What the engine adds that the app cannot read. */
+  /** Whose record this is and what is missing in it. */
   unknown?: string;
   /** Why the turns before `earlier` are missing. */
   gap?: string;
   earlier: ContextTurn[];
 }
 
-export interface ContextArg { name: string; type: string; required: boolean; description: string }
-export type ContextArea = 'tools' | 'system' | 'chat';
-export type ContextBlock = { area: ContextArea; title: string; text: string } & (
-  | { kind: 'tool'; args: ContextArg[] }
-  | { kind: 'call'; result?: string; ok?: boolean }
-  | { kind: 'system' | 'user' | 'agent' | 'work' | 'note' });
-
-export const AREA_TITLES: Record<ContextArea, string> = { tools: 'Tools', system: 'System prompt', chat: 'Chat' };
+export type ContextArea = 'system' | 'tools' | 'chat';
+/** One part of the text. `area` only lets the rail find it; `title`: its role and type in the request; `ok` false: a failed result. */
+export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false }
 
 type Rec = Record<string, unknown>;
 const isRec = (value: unknown): value is Rec => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -40,15 +39,11 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : valu
 const json = (value: unknown): string => JSON.stringify(value, null, 2) ?? String(value);
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
-/** A tool's name as the app writes it: the wire form's `__` is its dot. */
-const toolName = (wire: string): string => wire.replace(/^mcp__workforce__/, '').replaceAll('__', '.');
-
-/** A content part as the model reads it: text raw, an attachment by its kind (its bytes and path are never kept), else its JSON. */
+/** What an engine was handed, as text: an attachment by its kind (its bytes and path are never kept). */
 function partText(part: unknown): string {
   if (typeof part === 'string') return part;
   if (!isRec(part)) return json(part);
   if (typeof part.text === 'string') return part.text;
-  if (typeof part.refusal === 'string') return part.refusal;
   const type = str(part.type) ?? '';
   if (/image/i.test(type)) return '[image]';
   if (/audio/i.test(type)) return '[audio]';
@@ -56,111 +51,93 @@ function partText(part: unknown): string {
   return json(part);
 }
 const texts = (content: unknown): string[] => list(content).map(partText).filter((text) => text.trim());
-const joined = (content: unknown): string => texts(content).join('\n\n');
 
-/** Arguments as `name: value` lines, text unquoted; what is no object stays as it is. */
-function argText(value: unknown): string {
-  let args = value;
-  if (typeof args === 'string') { try { args = JSON.parse(args); } catch { return args as string; } }
-  if (!isRec(args)) return args === undefined || args === null ? '' : typeof value === 'string' ? value : json(args);
-  return Object.entries(args).map(([key, inner]) => {
-    const text = typeof inner === 'string' ? inner : JSON.stringify(inner);
-    return `${key}:${text.includes('\n') ? '\n' : ' '}${text}`;
+/** Fields whose list holds content parts: their text is shown as it is, any other part as its JSON. */
+const PARTS = new Set(['content', 'output', 'summary']);
+const innerPart = (part: unknown): string => (typeof part === 'string' ? part : isRec(part) && typeof part.text === 'string' ? fields(part) : json(part));
+const valueText = (key: string, value: unknown): string =>
+  (typeof value === 'string' ? value : PARTS.has(key) && Array.isArray(value) ? value.map(innerPart).join('\n') : json(value));
+const empty = (value: unknown): boolean => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+
+/**
+ * A part's fields as the request has them: text raw, objects as JSON. Its own text (`text`, or the field named like its type)
+ * stands alone, what Chat Completions nests in `function` stands in its place; the type is in the title.
+ */
+function fields(part: Rec, skip?: string): string {
+  return Object.entries(part).flatMap(([key, value]) => {
+    if (key === 'type' || key === 'cache_control' || key === skip || empty(value)) return [];
+    if (key === 'function' && isRec(value)) return [fields(value)];
+    const text = valueText(key, value);
+    return [key === 'text' || key === part.type ? text : `${key}:${text.includes('\n') ? '\n' : ' '}${text}`];
   }).join('\n');
 }
 
-function typeOf(schema: unknown): string {
-  if (!isRec(schema)) return '';
-  if (Array.isArray(schema.enum)) return schema.enum.map(String).join(' | ');
-  if ('const' in schema) return String(schema.const);
-  const either = schema.anyOf ?? schema.oneOf;
-  if (Array.isArray(either)) return [...new Set(either.map(typeOf).filter(Boolean))].join(' | ');
-  if (schema.type === 'array') return `${typeOf(schema.items) || 'any'}[]`;
-  return list(schema.type).map(String).join(' | ');
-}
-
-function argsOf(schema: unknown): ContextArg[] {
-  if (!isRec(schema) || !isRec(schema.properties)) return [];
-  const required = new Set(list(schema.required));
-  return Object.entries(schema.properties).map(([name, inner]) => (
-    { name, type: typeOf(inner), required: required.has(name), description: (isRec(inner) && str(inner.description)) || '' }));
-}
-
-/** A tool of any provider's list: `{name, description, input_schema}`, OpenAI's `parameters`, or one nested in `function`. */
-function toolBlock(raw: unknown): ContextBlock {
-  const tool = isRec(raw) && isRec(raw.function) ? raw.function : isRec(raw) ? raw : {};
-  const name = str(tool.name) ?? str(tool.type) ?? 'tool';
-  return { area: 'tools', kind: 'tool', title: toolName(name), text: str(tool.description) ?? '', args: argsOf(tool.inputSchema ?? tool.input_schema ?? tool.parameters) };
-}
-
-const system = (text: string): ContextBlock => ({ area: 'system', kind: 'system', title: AREA_TITLES.system, text });
-const user = (text: string, title = 'To the agent'): ContextBlock => ({ area: 'chat', kind: 'user', title, text });
-const note = (text: string, area: ContextArea = 'chat'): ContextBlock => ({ area, kind: 'note', title: 'Note', text });
+const note = (text: string): ContextBlock => ({ area: 'chat', kind: 'note', title: 'note', text });
 const leftOut = (count: unknown): ContextBlock[] => (typeof count === 'number' && count > 0
   ? [note(`${count.toLocaleString('en')} older ${count === 1 ? 'item is' : 'items are'} left out here: the context is too long to keep whole. The model had ${count === 1 ? 'it' : 'them'}.`)] : []);
 
-/** The messages of a provider request, each call with its result. */
-function messageBlocks(items: unknown[]): ContextBlock[] {
+/** A tool of any provider's list; a provider's own tool says which one it is. */
+function toolBlock(raw: unknown): ContextBlock {
+  const tool = isRec(raw) ? raw : {};
+  const type = str(tool.type);
+  return { area: 'tools', kind: 'tool', title: type && type !== 'function' ? `tool · ${type}` : 'tool', text: fields(tool) };
+}
+
+/** A typed part's kind, for its tint; undefined: its role says it. */
+function kindOf(type: string): ContextBlock['kind'] | undefined {
+  if (/(_calls?|tool_use)$/.test(type)) return 'call';
+  if (/(_output|tool_result)$/.test(type)) return 'result';
+  return /thinking|reasoning/.test(type) ? 'work' : undefined;
+}
+const ROLE: Record<string, ContextBlock['kind']> = { system: 'system', developer: 'system', instructions: 'system', assistant: 'agent', tool: 'result' };
+/** A message's own fields that are no content. */
+const ENVELOPE = new Set(['role', 'type', 'id', 'status', 'cache_control']);
+
+/** The request's messages, part by part as they stand there. A message's first part names its role, the others only their type. */
+function messageBlocks(items: unknown[], area: ContextArea = 'chat'): ContextBlock[] {
   const out: ContextBlock[] = [];
-  const calls = new Map<string, Extract<ContextBlock, { kind: 'call' }>>();
-  const call = (id: unknown, name: unknown, args: unknown) => {
-    const block: Extract<ContextBlock, { kind: 'call' }> = { area: 'chat', kind: 'call', title: toolName(str(name) ?? 'tool'), text: argText(args) };
-    if (typeof id === 'string') calls.set(id, block);
-    out.push(block);
-  };
-  const result = (id: unknown, content: unknown, failed?: boolean) => {
-    const open = typeof id === 'string' ? calls.get(id) : undefined;
-    const block = open ?? { area: 'chat' as const, kind: 'call' as const, title: 'Tool result', text: '' };
-    block.result = joined(content);
-    if (failed) block.ok = false;
-    if (!open) out.push(block);
-  };
-  const thought = (text: string) => { if (text.trim()) out.push({ area: 'chat', kind: 'work', title: 'Thinking', text }); };
-  const said = (role: string, text: string) => {
-    if (!text.trim()) return;
-    if (role === 'system' || role === 'developer') out.push(out.some((block) => block.area === 'chat') ? user(text, 'System message') : system(text));
-    else out.push(role === 'assistant' ? { area: 'chat', kind: 'agent', title: 'Agent', text } : user(text));
-  };
-  const one = (item: unknown, role: string): void => {
-    if (!isRec(item)) return said(role, partText(item));
-    switch (item.type) {
-      case 'tool_use': return call(item.id, item.name, item.input);
-      case 'tool_result': return result(item.tool_use_id, item.content, item.is_error === true);
-      case 'function_call': return call(item.call_id, item.name, item.arguments);
-      case 'function_call_output': return result(item.call_id, item.output);
-      case 'thinking': return thought(str(item.thinking) ?? '');
-      case 'reasoning': return thought(joined(item.summary));
-      case 'redacted_thinking': return void out.push(note("Thinking the provider keeps encrypted; its text isn't known here."));
+  for (const raw of items) {
+    const item: Rec = isRec(raw) ? raw : { role: 'user', content: raw };
+    const role = str(item.role);
+    let sender = role;
+    const add = (type: string, text: string, failed = false) => {
+      if (!text.trim()) return;
+      const title = /^(input_|output_)?text$/.test(type) ? sender ?? 'text' : sender ? `${sender} · ${type}` : type;
+      out.push({ area, kind: kindOf(type) ?? (role ? ROLE[role] ?? 'user' : 'work'), title, text, ...(failed ? { ok: false } : {}) });
+      sender = undefined;
+    };
+    if (!role) { add(str(item.type) ?? 'item', fields(item)); continue; }
+    if (role === 'tool') { add('text', fields(item, 'role')); continue; }
+    for (const [key, value] of Object.entries(item)) {
+      if (ENVELOPE.has(key) || empty(value)) continue;
+      if (key !== 'content' && key !== 'tool_calls') { add(key, valueText(key, value)); continue; }
+      for (const part of list(value)) {
+        if (!isRec(part)) add('text', partText(part));
+        else add(key === 'content' ? str(part.type) ?? 'text' : key, fields(part), part.is_error === true);
+      }
     }
-    if (typeof item.type === 'string' && /_call_output$/.test(item.type)) return result(item.call_id, item.output);
-    if (typeof item.type === 'string' && /_call$/.test(item.type)) { // a provider's own tool: its name is its type
-      const { type, id, call_id, status: _status, name, input, arguments: args, ...rest } = item;
-      return call(call_id ?? id, name ?? type, input ?? args ?? rest);
-    }
-    if (typeof item.role !== 'string') return said(role, partText(item));
-    if (item.role === 'tool') return result(item.tool_call_id, item.content);
-    const thinking = str(item.reasoning_content) ?? str(item.reasoning);
-    if (thinking) thought(thinking);
-    for (const part of list(item.content)) one(part, item.role);
-    for (const made of list(item.tool_calls)) if (isRec(made) && isRec(made.function)) call(made.id, made.function.name, made.function.arguments);
-  };
-  for (const item of items) one(item, 'user');
+  }
   return out;
 }
 
+/** What one sender handed over, in the parts it came in. */
+const said = (parts: string[]): ContextBlock[] => parts.map((text, i) => ({ area: 'chat', kind: 'user', title: i ? 'text' : 'user', text }));
+const made = (kind: 'agent' | 'work', title: string) => (text: string): ContextBlock => ({ area: 'chat', kind, title, text });
 const WORK: Record<Exclude<ContextWork['kind'], 'call'>, (text: string) => ContextBlock> = {
-  update: (text) => ({ area: 'chat', kind: 'agent', title: 'Agent, while working', text }),
-  answer: (text) => ({ area: 'chat', kind: 'agent', title: 'Agent', text }),
-  thought: (text) => ({ area: 'chat', kind: 'work', title: 'Thinking, summarized', text }),
-  plan: (text) => ({ area: 'chat', kind: 'work', title: 'Plan', text }),
-  said: (text) => user(text, 'To the agent, while it worked'),
-  compacted: (text) => note(text),
+  update: made('agent', 'assistant'), answer: made('agent', 'assistant'),
+  thought: made('work', 'assistant · thinking, summarized'), plan: made('work', 'assistant · plan'),
+  said: (text) => said([text])[0]!, compacted: note,
 };
-const workBlock = (work: ContextWork): ContextBlock => (work.kind === 'call'
-  ? { area: 'chat', kind: 'call', title: toolName(work.name), text: argText(work.args), ...(work.result !== undefined ? { result: work.result } : {}), ...(work.ok !== undefined ? { ok: work.ok } : {}) }
-  : WORK[work.kind](work.text));
-
-const turnBlocks = (turn: ContextTurn): ContextBlock[] => [...turn.input.map((text) => user(text)), ...turn.work.map(workBlock)];
+function workBlocks(work: ContextWork): ContextBlock[] {
+  if (work.kind !== 'call') return [WORK[work.kind](work.text)];
+  let input: unknown = work.args;
+  try { input = JSON.parse(work.args ?? ''); } catch { /* cut or no JSON: shown as it is kept */ }
+  const title = `assistant · tool_use${work.cut ? ' · shortened here' : ''}${work.script ? ' · inside a script' : ''}`;
+  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields({ name: work.name, input }) };
+  return work.result === undefined ? [call]
+    : [call, { area: 'chat', kind: 'result', title: 'user · tool_result', text: work.result, ...(work.ok === false ? { ok: false } : {}) }];
+}
+const turnBlocks = (turn: ContextTurn): ContextBlock[] => [...said(turn.input), ...turn.work.flatMap(workBlocks)];
 
 export const isEngineContext = (body: unknown): body is EngineContext =>
   isRec(body) && body.context === 1 && Array.isArray(body.tools) && Array.isArray(body.earlier) && Array.isArray(body.input) && Array.isArray(body.work);
@@ -187,58 +164,42 @@ export function engineInput(body: unknown): { system?: string; input: string[]; 
   return { ...(prompt ? { system: prompt } : {}), input, ...(builtIn.length ? { builtIn } : {}) };
 }
 
-const ORDER: Record<ContextArea, number> = { tools: 0, system: 1, chat: 2 };
+const isPrompt = (item: unknown): boolean => isRec(item) && (item.role === 'system' || item.role === 'developer');
 
-/** The snapshot's blocks: tools, system prompt, chat. Text that is no JSON (the end of a request too long to keep) stays as it is. */
+/** The snapshot's text in blocks: system prompt, tools, then the messages. Text that is no JSON (the end of a request too long to keep) stays as it is. */
 export function contextBlocks(raw: string): ContextBlock[] {
   let body: unknown;
-  try { body = JSON.parse(raw); } catch { return raw ? [note('Only the end of this request is kept: it was too long.'), user(raw, 'End of the request')] : []; }
-  const out: ContextBlock[] = [];
+  try { body = JSON.parse(raw); } catch { return raw ? [note('Only the end of this request is kept: it was too long.'), { area: 'chat', kind: 'user', title: 'end of the request', text: raw }] : []; }
+  const whole: ContextBlock[] = [{ area: 'chat', kind: 'user', title: 'request', text: json(body) }];
+  if (!isRec(body)) return whole;
+  const tools = list(body.tools).map(toolBlock);
+  const system = (content: unknown, role = 'system') => messageBlocks([{ role, content }], 'system');
   if (isEngineContext(body)) {
-    out.push(...body.tools.map(toolBlock));
-    for (const name of body.builtIn ?? []) out.push({ area: 'tools', kind: 'tool', title: name, text: "Built into the engine. Its description isn't known here.", args: [] });
-    if (body.unknown) out.push(note(body.unknown, 'tools'));
-    if (body.system) out.push(system(body.system));
-    if (body.gap) out.push(note(body.gap));
-    out.push(...leftOut((body as unknown as Rec).left_out), ...body.earlier.flatMap(turnBlocks), ...turnBlocks(body));
-    return out;
+    const own = body.builtIn?.length ? `Built into the engine, texts not known here: ${body.builtIn.join(', ')}.` : '';
+    const record = [body.unknown, own].filter(Boolean).join(' ');
+    return [
+      ...system(body.system), ...tools, ...(record ? [note(record)] : []), ...(body.gap ? [note(body.gap)] : []),
+      ...leftOut((body as unknown as Rec).left_out), ...body.earlier.flatMap(turnBlocks), ...turnBlocks(body),
+    ];
   }
-  if (!isRec(body)) return [user(json(body), 'Request')];
-  out.push(...list(body.tools).map(toolBlock));
   const engine = engineInput(body);
   if (engine) { // a snapshot from before the app recorded an engine's tools and earlier turns
-    if (engine.system) out.push(system(engine.system));
-    out.push(note("Recorded by an earlier version: the engine's tools and earlier turns show from this agent's next turn."), ...engine.input.map((text) => user(text)));
-    return out;
+    return [...system(engine.system), ...tools, note("Recorded by an earlier version: the engine's tools and earlier turns show from this agent's next turn."), ...said(engine.input)];
   }
-  if (body.system !== undefined && joined(body.system)) out.push(system(joined(body.system)));
-  if (typeof body.instructions === 'string' && body.instructions) out.push(system(body.instructions));
-  out.push(...leftOut(body.left_out), ...messageBlocks(list(body.messages ?? body.input)));
-  if (!out.length) return [user(json(body), 'Request')];
-  return out.map((block, i) => ({ block, i })).sort((a, b) => ORDER[a.block.area] - ORDER[b.block.area] || a.i - b.i).map(({ block }) => block);
-}
-
-const argLine = (arg: ContextArg): string => `  ${arg.name}${arg.type ? ` (${arg.type}${arg.required ? ', required' : ''})` : arg.required ? ' (required)' : ''}${arg.description ? `: ${arg.description}` : ''}`;
-
-/** A block's whole text, as the file shows it under its title. */
-export function blockText(block: ContextBlock): string {
-  if (block.kind === 'tool') return [block.text, ...(block.args.length ? ['Arguments:', ...block.args.map(argLine)] : [])].filter(Boolean).join('\n');
-  if (block.kind === 'call') return [block.text, ...(block.result !== undefined ? [`${block.ok === false ? 'Failed' : 'Result'}:`, block.result] : [])].filter(Boolean).join('\n');
-  return block.text;
+  const items = list(body.messages ?? body.input);
+  const first = items.findIndex((item) => !isPrompt(item));
+  const lead = first < 0 ? items.length : first; // a provider that takes the system prompt as its first message
+  const out = [
+    ...system(body.system), ...system(body.instructions, 'instructions'), ...messageBlocks(items.slice(0, lead), 'system'),
+    ...tools, ...leftOut(body.left_out), ...messageBlocks(items.slice(lead)),
+  ];
+  return out.length ? out : whole;
 }
 
 /** About how many tokens the blocks hold (4 characters a token); the provider's own count may differ. */
 export const contextTokens = (blocks: readonly ContextBlock[]): number =>
-  Math.round(blocks.reduce((sum, block) => sum + (block.kind === 'note' ? 0 : block.title.length + blockText(block).length), 0) / 4);
+  Math.round(blocks.reduce((sum, block) => sum + (block.kind === 'note' ? 0 : block.text.length), 0) / 4);
 
-/** The whole context as one plain-text file. */
-export function contextFile(head: string, blocks: readonly ContextBlock[]): string {
-  const out = [head];
-  let area: ContextArea | undefined;
-  for (const block of blocks) {
-    if (block.area !== area) out.push(`\n${'='.repeat(72)}\n${AREA_TITLES[area = block.area].toUpperCase()}\n${'='.repeat(72)}`);
-    const title = block.kind === 'call' ? `Tool call: ${block.title}` : block.title;
-    out.push(block.kind === 'system' ? `\n${block.text}` : block.kind === 'note' ? `\n(${block.text})` : `\n--- ${title} ---\n${blockText(block)}`);
-  }
-  return `${out.join('\n')}\n`;
-}
+/** The whole context as one plain-text file: the same text in the same order under the same names. */
+export const contextFile = (head: string, blocks: readonly ContextBlock[]): string =>
+  `${[head, ...blocks.map((block) => (block.kind === 'note' ? `\n(${block.text})` : `\n--- ${block.title} ---\n${block.text}`))].join('\n')}\n`;
