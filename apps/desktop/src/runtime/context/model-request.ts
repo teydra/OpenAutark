@@ -166,9 +166,12 @@ function save(s: RuntimeServices, agentId: string, row: Row): void {
 }
 
 export function recordModelRequest(s: RuntimeServices, { agentId, body, offer, ...meta }: Capture): void {
-  const context = meta.boundary === 'engine' && offer ? engineContext(s, meta, body, offer, new KvRepo(s.db).get<Row>(NS, agentId)) : undefined;
+  const last = new KvRepo(s.db).get<Row>(NS, agentId);
+  const context = meta.boundary === 'engine' && offer ? engineContext(s, meta, body, offer, last) : undefined;
+  // What was left out of this session before is still missing now.
+  const cut = last?.cut && context?.earlier.length && context.earlier[0]!.work[0]?.kind !== 'compacted';
   save(s, agentId, {
-    ...meta, ...fit(redacted(s, context ?? body)),
+    ...meta, ...(cut && { cut }), ...fit(redacted(s, context ?? body)),
     ...(context ? { open: true, seq: lastSeq(s, meta.runId), ...(offer!.session ? { session: offer!.session } : {}) } : {}),
   });
 }
