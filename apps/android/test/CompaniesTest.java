@@ -166,6 +166,8 @@ public final class CompaniesTest {
         equal(2, both.size());
         equal(Arrays.asList("Ana"), both.users()); // one account in two companies
         equal("c1", both.currentId());
+        both.setCard("Teydra Lab", null, "Ana Berger", null); // renamed since the pairing: the next join offers today's name
+        equal(Arrays.asList("Ana Berger", "Ana"), both.users()); // c2 has had no page yet: its pairing's name
         // a phone paired before: a re-enrolment fills its record and its pins
         Companies old = new Companies(new MapStore(), new MapStore());
         String id = old.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a)));
