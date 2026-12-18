@@ -22,7 +22,8 @@ import { inputOf, pullOf, steerOf, tabOf, takeoverOf } from '../browser/input-wi
 import { reach } from '../pane/shares.ts';
 import { callPc } from '../pane/relay.ts';
 import { input as paramsOf, onlyKeys, id, num, type Obj } from '../rpc/params.ts';
-import { PANE_LINKS, slotOf, viaOf, type PaneMesh } from './side-view.ts';
+import { EVERY_LINK } from './mesh-methods.ts';
+import { slotOf, viaOf, type PaneMesh } from './side-view.ts';
 import { homeElsewhere } from './sync/home.ts';
 
 export const BROWSER_METHODS = ['browser.pull', 'browser.pullPart', 'browser.input', 'browser.navigate', 'browser.takeover'] as const;
@@ -69,26 +70,26 @@ export function registerBrowserView(mesh: PaneMesh, services: () => RuntimeServi
     const request = pullOf(o, ['via', 'for']);
     request.maxBytes = Math.min(request.maxBytes ?? SIDE_PART_BYTES, SIDE_PART_BYTES); // parts stay small on the link
     return pullsOf(s).pull(slot, browserViewOf(s), request, signal);
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('browser.pullPart', async (params, from) => {
     const { s, o, agentId, slot } = checked(params, from, ['at', 'index']);
     return pullsOf(s).part(slot, { agentId, at: num(o, 'at', { min: 0, max: Number.MAX_SAFE_INTEGER }), index: num(o, 'index', { min: 0, max: 1000 }) });
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('browser.input', async (params, from) => {
     const { s, o, agentId } = checked(params, from, ['tab', 'input']);
     const tab = tabOf(o.tab);
     const event = inputOf(o.input);
     await browserViewOf(s).input(agentId, tab, event);
     return { ok: true };
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('browser.navigate', async (params, from) => {
     const { s, o, agentId } = checked(params, from, ['tab', 'url', 'action']);
     const steer = steerOf(o);
     return browserViewOf(s).steer(agentId, steer);
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('browser.takeover', async (params, from) => {
     const { s, o, agentId } = checked(params, from, ['on', 'url', 'wake']);
     const request = takeoverOf(o);
     return browserViewOf(s).takeover(agentId, request);
-  }, PANE_LINKS);
+  }, EVERY_LINK);
 }

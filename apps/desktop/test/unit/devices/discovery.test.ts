@@ -10,7 +10,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSocket } from 'node:dgram';
-import { broadcastAddresses, discover, DiscoveryResponder, loopbackOnly, loopbackTargets, MAX_HELLO_ANSWERS, parseAnswer, type Candidate, type UdpSocket } from '../../../src/runtime/devices/discovery.ts';
+import { broadcastAddresses, discover, DiscoveryResponder, loopbackTargets, MAX_HELLO_ANSWERS, parseAnswer, type Candidate, type UdpSocket } from '../../../src/runtime/devices/discovery.ts';
+import { loopbackOnly } from '../../../src/runtime/root/test-network.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 
 /** A device key: the answer's fingerprint is that key's. */

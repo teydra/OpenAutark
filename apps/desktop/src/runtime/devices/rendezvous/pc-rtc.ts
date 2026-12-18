@@ -46,11 +46,9 @@ interface Message { t?: unknown; v?: unknown; op?: unknown; sdp?: unknown; why?:
 
 /** The first text frame of an incoming tunnel when it starts a PC ↔ PC try (else undefined: a handshake). */
 export function pcOffer(data: Uint8Array, isText: boolean): Message | undefined {
-  if (!isText || data.length > MAX_PC_SDP + 512) return undefined;
-  try {
-    const message = JSON.parse(Buffer.from(data).toString('utf8')) as Message; // a tunnel's frames are Uint8Arrays (shared/link)
-    return message && message.t === PC_RTC && message.op === 'offer' ? message : undefined;
-  } catch { return undefined; }
+  if (data.length > MAX_PC_SDP + 512) return undefined;
+  const message = parse(data, isText);
+  return message?.op === 'offer' ? message : undefined;
 }
 
 export class PcRtc {
