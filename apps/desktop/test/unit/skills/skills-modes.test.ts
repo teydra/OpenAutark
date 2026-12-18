@@ -153,3 +153,18 @@ test('G1: the app\'s own skills are in no mode\'s index – a query still finds 
     assert.deepEqual(own.filter(name => app.includes(name)), [], `mode ${mode.key}`);
   }
 });
+
+test('editing one skill reuses unchanged revisions and resolves duplicate names again', t => {
+  const { root, skills, workspace } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(workspace, 'skills');
+  writeSkill(dir, 'aaa', 'name: writing-style\ndescription: First');
+  const stable = skills.list().find(skill => skill.name === 'remotion');
+  assert.ok(stable);
+  assert.equal(skills.get('writing-style')?.info.description, 'First');
+  writeSkill(dir, 'aaa', 'name: replacement\ndescription: Renamed');
+  skills.invalidate();
+  assert.equal(skills.get('writing-style')?.info.description, 'User override');
+  assert.equal(skills.get('replacement')?.info.description, 'Renamed');
+  assert.equal(skills.list().find(skill => skill.name === 'remotion'), stable);
+});
