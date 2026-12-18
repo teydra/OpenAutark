@@ -7,9 +7,7 @@
 // Owns: loading the app HTML of a message and the sandbox document. Never: network access for
 // the frame (CSP connect-src 'none'), device tokens, or serving non-app content.
 
-import { readFile, stat } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
-import path from 'node:path';
 import { appHtmlOf } from '../../shared/blocks/parse.ts';
 import { isId } from '../../shared/ids.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
@@ -38,13 +36,13 @@ export function sandboxDocument(html: string, helper: string | undefined): strin
 
 export class SandboxRoute {
   private readonly services: () => RuntimeServices;
-  private readonly helperFile: string;
+  private readonly helper: () => Promise<string | undefined>;
   private readonly log: () => Logger;
-  private helper?: { mtimeMs: number; source: string };
 
-  constructor(deps: { services: () => RuntimeServices; staticDir: string; log: () => Logger }) {
+  /** `helper`: the built wf.js (StaticFiles.sandboxHelper). */
+  constructor(deps: { services: () => RuntimeServices; helper: () => Promise<string | undefined>; log: () => Logger }) {
     this.services = deps.services;
-    this.helperFile = path.join(deps.staticDir, 'sandbox', 'wf.js');
+    this.helper = deps.helper;
     this.log = deps.log;
   }
 
@@ -66,7 +64,9 @@ export class SandboxRoute {
       sendError(res, 404, 'not_found', 'This app is not available.');
       return;
     }
-    const body = sandboxDocument(html, await this.helperSource());
+    const helper = await this.helper();
+    if (helper === undefined) this.log().warn('sandbox helper wf.js missing; app blocks run without it');
+    const body = sandboxDocument(html, helper);
     res.writeHead(200, {
       ...BASE_HEADERS,
       'Content-Type': 'text/html; charset=utf-8',
@@ -75,19 +75,5 @@ export class SandboxRoute {
       'Content-Length': String(Buffer.byteLength(body)),
     });
     res.end(head ? undefined : body);
-  }
-
-  /** The built wf.js (cached until its mtime changes). */
-  private async helperSource(): Promise<string | undefined> {
-    try {
-      const info = await stat(this.helperFile);
-      if (this.helper?.mtimeMs === info.mtimeMs) return this.helper.source;
-      const source = await readFile(this.helperFile, 'utf8');
-      this.helper = { mtimeMs: info.mtimeMs, source };
-      return source;
-    } catch {
-      this.log().warn('sandbox helper wf.js missing; app blocks run without it', { file: this.helperFile });
-      return undefined;
-    }
   }
 }

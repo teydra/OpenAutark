@@ -11,7 +11,7 @@ import type { ClientScope, RpcResponse } from '../../shared/api/protocol.ts';
 import { toErrorData } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { HttpError, readJson, sendBodyError, sendJson } from './body.ts';
-import { header } from './request.ts';
+import { errorText, header } from './request.ts';
 import { bearerToken, type RateLimiter } from './security.ts';
 import type { RequestInfo, RpcAttach, RpcConnection } from './types.ts';
 
@@ -62,7 +62,7 @@ export async function handleBearerRpc(req: IncomingMessage, res: ServerResponse,
     const reply = await callOnce(deps.rpc, scope, { id: requestId(frame), method: request.method, params: request.params }, gone.signal);
     if (!res.destroyed) sendJson(res, 200, reply);
   } catch (error) {
-    deps.log().error('rpc over http failed', { error: error instanceof Error ? error.message : String(error) });
+    deps.log().error('rpc over http failed', { error: errorText(error) });
     sendJson(res, 500, { id: requestId(frame), error: toErrorData(error) } satisfies RpcResponse);
   }
 }

@@ -112,7 +112,7 @@ export class StaticFiles {
     sendError(res, 404, 'not_found', 'Not found.');
   }
 
-  /** identity-sync P8: the `wf` helper of ```app frames (sandbox/wf.js) for a phone's frame document; undefined without one. */
+  /** identity-sync P8: the `wf` helper of ```app frames (sandbox/wf.js) for the frame documents (sandbox.ts, a phone's); undefined without one. */
   sandboxHelper(): Promise<string | undefined> { return readFile(path.join(this.root, 'sandbox', 'wf.js'), 'utf8').catch(() => undefined); }
 
   /** The file behind one fixed turn name: ort next to the app's package.json (unpacked from the asar), a model in its folder. */

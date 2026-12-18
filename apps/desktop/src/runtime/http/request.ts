@@ -1,12 +1,17 @@
-// Small request/socket helpers shared by the HTTP server's request and upgrade paths.
-// Owns: request-target parsing into RequestInfo, log-safe paths and refused upgrades.
+// Small request/socket/server helpers shared by the runtime HTTP server (server.ts) and the peer listener (peer.ts).
+// Owns: request-target parsing into RequestInfo, log-safe paths, refused upgrades, and how both servers are built and closed.
 // Never: decides access (security.ts / server.ts do).
 
-import { STATUS_CODES, type IncomingMessage } from 'node:http';
+import { createServer, STATUS_CODES, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { WebSocket } from 'ws';
+import type { Logger } from '../contracts.ts';
+import { sendError } from './body.ts';
 import { isLoopback, normalizeAddress } from './security.ts';
 import type { RequestInfo } from './types.ts';
+
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** First value of a possibly repeated header. */
 export function header(value: string | string[] | undefined): string | undefined {
@@ -53,8 +58,42 @@ export function rejectUpgrade(socket: Duplex, status: number): void {
   socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? 'Error'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
 }
 
-/** Resolves when a WebSocket has closed. */
-export function closedSocket(ws: WebSocket): Promise<void> {
-  if (ws.readyState === ws.CLOSED) return Promise.resolve();
-  return new Promise((resolve) => ws.once('close', () => resolve()));
+/** A new (not yet listening) server: a route that throws is logged as `failed` and answers 500 without details. */
+export function buildServer(on: {
+  route(req: IncomingMessage, res: ServerResponse): Promise<void>;
+  upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
+  log: () => Logger;
+  failed: string;
+}): Server {
+  const server = createServer((req, res) => {
+    on.route(req, res).catch((error: unknown) => {
+      on.log().error(on.failed, { path: safePath(req), error: errorText(error) });
+      if (!res.headersSent) sendError(res, 500, 'internal', 'Something went wrong. It was logged.');
+      else res.destroy();
+    });
+  });
+  server.on('upgrade', on.upgrade);
+  server.on('clientError', (_error, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    else socket.destroy();
+  });
+  server.headersTimeout = 30_000;
+  server.requestTimeout = 120_000;
+  return server;
+}
+
+/** Stops the servers and cuts their connections; waits at most 2 s for them to finish. */
+export async function closeServers(servers: Iterable<Server>): Promise<void> {
+  const closed = [...servers].map((server) => new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  }));
+  await Promise.race([Promise.all(closed), delay(2_000, undefined, { ref: false })]);
+}
+
+/** Gives the close frames already sent a moment, then cuts whatever `live` still lists. */
+export async function endSockets(live: () => WebSocket[]): Promise<void> {
+  const closed = live().map((ws) => (ws.readyState === ws.CLOSED ? undefined : new Promise<void>((resolve) => ws.once('close', () => resolve()))));
+  await Promise.race([Promise.all(closed), delay(500, undefined, { ref: false })]);
+  for (const ws of live()) ws.terminate();
 }

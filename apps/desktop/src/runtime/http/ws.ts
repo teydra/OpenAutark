@@ -14,7 +14,7 @@
 // its Hello is accepted, so ui/lib/rpc.ts notices silence (the CLI and other programs keep the documented frames only),
 // and (G) its pings' round trips count for its device – the phone's or browser's id its token names.
 // Owns: the Hello handshake and client limits and the socket → RpcConnection adapter (the shared
-// 15 s ping keepalive and its beat are http/keepalive.ts, re-exported here).
+// 15 s ping keepalive and its beat are http/keepalive.ts).
 // Never: dispatches RPC itself, logs tokens, or keeps a slow client's backlog in RAM.
 
 import type { WebSocket } from 'ws';
@@ -22,10 +22,9 @@ import { PROTOCOL_VERSION } from '../../shared/api/protocol.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { Logger } from '../contracts.ts';
 import type { Keepalive } from './keepalive.ts';
+import { errorText } from './request.ts';
 import { validProof } from '../security/agent-proof.ts';
 import type { RpcAttach, RpcConnection } from './types.ts';
-
-export { Keepalive } from './keepalive.ts';
 
 /**
  * Max incoming frame: one `files.uploadChunk` request (≤ 4 MB raw = 5.6 MB base64, rpc/uploads.ts,
@@ -76,7 +75,7 @@ function adapt(ws: WebSocket, log: () => Logger): RpcConnection & { deliver(text
       try {
         text = typeof frame === 'string' ? frame : JSON.stringify(frame);
       } catch (error) {
-        log().error('rpc frame could not be encoded', { error: error instanceof Error ? error.message : String(error) });
+        log().error('rpc frame could not be encoded', { error: errorText(error) });
         return;
       }
       if (text.length < LARGE_FRAME) {
@@ -102,7 +101,7 @@ function adapt(ws: WebSocket, log: () => Logger): RpcConnection & { deliver(text
       if (isClosed) return;
       if (!messageListeners.length) { early.push(text); return; }
       for (const fn of messageListeners) {
-        try { fn(text); } catch (error) { log().error('rpc message listener failed', { error: error instanceof Error ? error.message : String(error) }); }
+        try { fn(text); } catch (error) { log().error('rpc message listener failed', { error: errorText(error) }); }
       }
     },
     closed() {
@@ -169,10 +168,6 @@ export class ClientSockets {
     this.deps = deps;
   }
 
-  get size(): number {
-    return this.live.size;
-  }
-
   /** True when another client may connect (checked before the upgrade completes). */
   hasRoom(): boolean {
     if (this.live.size >= MAX_CLIENTS) return false;
@@ -213,7 +208,7 @@ export class ClientSockets {
       try {
         scope = this.deps.authenticate(hello.token, loopback, secure);
       } catch (error) {
-        log().error('client authentication failed', { error: error instanceof Error ? error.message : String(error) });
+        log().error('client authentication failed', { error: errorText(error) });
       }
       if (!scope) {
         let removed = false;
@@ -237,7 +232,7 @@ export class ClientSockets {
         stage = 'open';
         if (hello.client === 'pwa') this.deps.keepalive.page(ws, scope.kind === 'device' || scope.kind === 'person' ? scope.deviceId : undefined); // beat + round trips (http/keepalive.ts)
       } catch (error) {
-        log().error('rpc attach failed', { error: error instanceof Error ? error.message : String(error) });
+        log().error('rpc attach failed', { error: errorText(error) });
         ws.close(CLOSE.internal, 'internal error');
       }
     });
@@ -245,7 +240,7 @@ export class ClientSockets {
       clearTimeout(timer);
       this.live.delete(ws);
       connection?.closed();
-      try { detach?.(); } catch (error) { log().error('rpc detach failed', { error: error instanceof Error ? error.message : String(error) }); }
+      try { detach?.(); } catch (error) { log().error('rpc detach failed', { error: errorText(error) }); }
     });
   }
 
