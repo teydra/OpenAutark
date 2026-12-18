@@ -149,9 +149,23 @@ export class RemoteJoiner {
   private async begin(out: Outgoing): Promise<RemoteOutgoing> {
     this.current = out;
     this.deps.changed();
-    if (out.view.myName) await this.sendName(out).catch((error: unknown) => this.deps.log.warn('proposed name not sent', { error: errorText(error) }));
-    void this.wait(out);
+    if (out.view.myName) await this.firstName(out, out.view.myName);
+    if (this.current === out) void this.wait(out);
     return out.view;
+  }
+
+  /** The name given with the code. A conflict ends the request with its reason: accepted without it, this device would be a new person. */
+  private async firstName(out: Outgoing, name: string): Promise<void> {
+    try { await this.sendName(out, name); } catch (error) {
+      if (error instanceof WorkforceError && error.code === 'conflict') {
+        this.end(out, 'failed', error.message);
+        void this.tellCancel(out);
+        return;
+      }
+      this.deps.log.warn('proposed name not sent', { error: errorText(error) });
+      out.view = { ...out.view, myName: undefined }; // the other device does not have it: the page asks for it again
+      this.deps.changed();
+    }
   }
 
   private async withdraw(): Promise<void> {
@@ -173,14 +187,13 @@ export class RemoteJoiner {
     const out = this.current;
     const label = plainLabel(name, 80);
     if (!out || out.view.kind !== 'company' || !label) throw new WorkforceError('not_found', 'No request of this device asks a company by its Company ID.');
+    if (out.view.status === 'waiting') await this.sendName(out, label); // refused: the name the company has stays
     out.view = { ...out.view, myName: label };
     this.deps.changed();
-    if (out.view.status === 'waiting') await this.sendName(out);
     return out.view;
   }
 
-  private async sendName(out: Outgoing): Promise<void> {
-    const name = out.view.myName ?? '';
+  private async sendName(out: Outgoing, name: string): Promise<void> {
     await this.call(out.address, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
   }
 

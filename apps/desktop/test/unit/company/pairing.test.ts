@@ -166,6 +166,35 @@ test('a Company ID join: the new device sees the company\'s people and joins as 
   assert.equal(a.numbers.users().filter((user) => user.kind === 'human').length, 2, 'no new person');
 });
 
+test('a Company ID join under a name two people share: given with the code it ends the request with the reason, typed later it leaves the name the company has', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  for (const [n, name] of [[2, 'Bea'], [3, undefined]] as const) { // the second names nobody: a new person called like its device
+    const one = await world.add('Bea', `http://10.0.0.${n}:47812`, { setUp: false });
+    await world.ask(one, companyId, name);
+    a.remote.decide(a.remote.state().incoming[0].id, true);
+    await settle(20);
+    one.findable = false;
+  }
+  assert.equal(a.numbers.users().filter((user) => user.name === 'Bea').length, 2, 'two people called Bea');
+  const c = await world.add('Charlie-PC', 'http://10.0.0.4:47812', { setUp: false });
+  await world.ask(c, companyId, 'Bea').catch(() => undefined);
+  await settle();
+  assert.equal(c.remote.state().outgoing?.status, 'failed');
+  assert.match(c.remote.state().outgoing?.reason ?? '', /More than one person/);
+  assert.equal(a.remote.state().incoming.length, 0, 'nobody can accept it');
+  await world.ask(c, companyId, 'Charlie');
+  await assert.rejects(c.remote.joinAs('Bea'), /More than one person/);
+  assert.equal(c.remote.state().outgoing?.myName, 'Charlie');
+  assert.equal(a.remote.state().incoming[0].proposedName, 'Charlie');
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  assert.equal(c.remote.state().outgoing?.status, 'accepted');
+  assert.equal(a.numbers.users().filter((user) => user.name === 'Charlie').length, 1);
+});
+
 test('a My ID join is confirmed only by that person\'s devices – not by a CEO of another person', async () => {
   const world = new World({ realNumbers: true });
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
