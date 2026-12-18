@@ -95,6 +95,15 @@ export function pcUseOf(settings: Pick<SecuritySettings, 'pcUse'> | undefined): 
   return settings?.pcUse === 'team' ? 'team' : 'shared';
 }
 
+/**
+ * The section as settings.update gets it whole, with `change` in it (lists are replaced whole). `pcUse` is in it only when
+ * it was chosen: it holds for every company of the PC, and sent along with another switch it would answer for all of them.
+ */
+export function securityChange(current: SecuritySettings, change: Partial<SecuritySettings> = {}): SecuritySettings {
+  const { pcUse: _pcUse, ...own } = current;
+  return { ...own, ...change };
+}
+
 /** The variant of a topic's standard text the settings choose ('team' for a PC_USE_TOPICS topic on a team PC; undefined: the plain text). */
 export function topicVariant(settings: Pick<SecuritySettings, 'pcUse'> | undefined, topic: string): string | undefined {
   return pcUseOf(settings) === 'team' && PC_USE_TOPICS.includes(topic) ? 'team' : undefined;

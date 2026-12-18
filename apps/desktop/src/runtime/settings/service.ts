@@ -169,7 +169,7 @@ export class SettingsStore implements SettingsService {
       validateSettings(next);
       settled(next, this.pc);
       const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
-      const undo = this.share(this.get(), next, patch);
+      const undo = this.share(next, patch);
       try { if (this.doc) this.write(next, true, rejected); } catch (error) { undo(); throw error; }
       if (patch.security && 'pcUse' in patch.security) this.sharedNote = undefined; // the person answered here
       this.rejected = rejected; // only once the file says so: a failed save keeps what is held
@@ -220,8 +220,11 @@ export class SettingsStore implements SettingsService {
     return !before || !sameSettings(before, this.cache);
   }
 
-  /** Writes the shared keys `patch` changed for the other companies; returns the way back for a save that fails after it. */
-  private share(before: Settings, next: Settings, patch: SettingsPatch): () => void {
+  /**
+   * Writes the shared keys `patch` names for the other companies, also one this company says already: chosen again, it
+   * corrects what another company said. Returns the way back for a save that fails after it.
+   */
+  private share(next: Settings, patch: SettingsPatch): () => void {
     const shared = this.shared;
     if (!shared) return () => {};
     const name = next.profile.name;
@@ -233,7 +236,7 @@ export class SettingsStore implements SettingsService {
         if (!Object.hasOwn((patch as Plain)[section] as Plain ?? {}, part)) continue;
         const value = valueAt(next, key, this.pc);
         const held = shared.read(key, name);
-        if (held && isDeepStrictEqual(value, valueAt(before, key, this.pc))) continue; // sent along, not changed
+        if (held && isDeepStrictEqual(value, held.value)) continue; // the PC says so already
         shared.write(key, name, value);
         if (held) done.push([key, held.value]);
       }

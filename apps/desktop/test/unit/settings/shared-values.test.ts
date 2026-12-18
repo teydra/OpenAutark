@@ -9,6 +9,7 @@ import path from 'node:path';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { stripJsonc } from '../../../src/shared/jsonc.ts';
+import { securityChange } from '../../../src/shared/model/security-settings.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
 
@@ -169,6 +170,50 @@ test('one team only: a second company takes it over only with a yes there, the s
   b.look();
   assert.equal(b.store.get().security?.pcUse ?? 'shared', 'shared');
   assert.equal(b.store.get().security?.mode, 'trust');
+});
+
+test('the choice a company already has, chosen again, holds for the whole PC', (t) => {
+  const here = pc(t, { 'company-1': company('Ada', { security: { mode: 'trust' } }), 'company-2': company('Ada', { security: { mode: 'trust' } }) });
+  const a = here.open('company-1'); const b = here.open('company-2');
+  a.store.get(); b.store.get();
+  a.store.update({ security: { pcUse: 'team' } });
+  b.look();
+  assert.match(b.store.notice() ?? '', /one team uses it alone/);
+  b.store.update({ security: { pcUse: 'shared' } }); // what company 2 says already: the person's answer to the notice
+  assert.equal(b.store.notice(), undefined);
+  a.look();
+  assert.equal(a.store.get().security?.pcUse ?? 'shared', 'shared', 'no company stays looser than the last answer');
+  b.look();
+  assert.equal(b.store.notice(), undefined, 'the notice does not come back');
+});
+
+test('a choice made before the other company\'s change was heard is the last word too', (t) => {
+  const here = pc(t, { 'company-1': company('Ada'), 'company-2': company('Ada') });
+  const a = here.open('company-1'); const b = here.open('company-2');
+  a.store.get(); b.store.get();
+  a.store.update({ preferences: { theme: 'dark' } });
+  b.store.update({ preferences: { theme: 'system' } }); // still what company 2 shows
+  a.look(); b.look();
+  assert.equal(a.store.get().preferences.theme, 'system');
+  assert.equal(b.store.get().preferences.theme, 'system');
+});
+
+test('another security switch, its section sent whole, answers nothing about who uses this PC', (t) => {
+  const security = { mode: 'trust', pcUse: 'shared' };
+  const here = pc(t, { 'company-1': company('Ada', { security }), 'company-2': company('Ada', { security }) });
+  const a = here.open('company-1'); const b = here.open('company-2');
+  a.store.get(); b.store.get();
+  a.store.update({ security: { pcUse: 'team' } });
+  b.look();
+  const files = here.all();
+  b.store.update({ security: securityChange(b.store.get().security!, { commands: 'ask' }) });
+  assert.equal(b.store.get().security?.commands, 'ask');
+  assert.equal(b.store.get().security?.pcUse, 'shared', 'its own stricter value stays');
+  assert.deepEqual(here.all(), files, 'the PC still says one team only');
+  assert.match(b.store.notice() ?? '', /one team uses it alone/, 'the question stays open');
+  b.store.update({ security: securityChange(b.store.get().security!, { pcUse: 'team' }) });
+  assert.equal(b.store.get().security?.pcUse, 'team', 'chosen, it goes');
+  assert.equal(b.store.notice(), undefined);
 });
 
 test('a value taken over from another company is named to the sync once, an own change is not', (t) => {

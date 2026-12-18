@@ -2,13 +2,13 @@
 // Security once the person confirmed it twice. One app line goes to the Manager's first chat as the person's message,
 // so the Manager knows the mode changed (what is open and what the app asks first stands in the security part of every
 // agent's instructions, runtime/context/prompt-stable.ts – no agent rewrites anything for it); then settings.json
-// `security` is written (settings/security-model.ts switchMode). The line goes first: when it fails, the setting stays
+// `security` is written (settings/security-model.ts switchMode; who uses this PC stays out, securityChange). The line goes first: when it fails, the setting stays
 // as it was and the person tries again; one clientId per direction until a try went through, so a double click or a
 // retry after a failed settings write posts the line once.
 // Owns: those lines and that settings write. Never: edits SYSTEM.md, writes a line anywhere else, or decides the switches.
 
 import { newId } from '../../shared/ids.ts';
-import type { SecurityMode } from '../../shared/model/security-settings.ts';
+import { securityChange, type SecurityMode } from '../../shared/model/security-settings.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -33,6 +33,6 @@ export async function setSecurityMode(to: SecurityMode): Promise<void> {
     const chatId = managerFirstChat(conversations.value, manager.id)?.id ?? (await rpc.call('chats.direct', { memberId: manager.id })).id;
     await rpc.call('messages.send', { conversationId: chatId, body: LINES[to], mentions: [manager.id], clientId: clientIds[to] });
   }
-  await updateSettings({ security: switchMode(current, to) });
+  await updateSettings({ security: securityChange(switchMode(current, to)) });
   clientIds[to] = newId('req');
 }

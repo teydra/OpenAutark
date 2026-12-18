@@ -33,7 +33,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Allow, ApprovalAnswer, ApprovalPlace, JobScope, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { LOCAL_SETTINGS_DIR } from '../../shared/model/settings-files.ts';
-import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
+import { effective, SECURITY_LABELS, securityChange, webDomainsOf } from '../../shared/model/security-settings.ts';
 import { commandPrograms } from './command-programs.ts';
 import { answerWords, ASK_ENDED, askStep, blockedWhy, blockedWords, detailOf, plainSentence } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
@@ -145,7 +145,7 @@ export class Security implements SecurityService {
     if (answer === 'place' && !request.place) throw new WorkforceError('bad_request', 'This request names no place.');
     const s = this.services();
     if (answer === 'setting' || answer === 'place') {
-      const patch = { security: opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined) } as Parameters<typeof s.settings.update>[0];
+      const patch = { security: securityChange(opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined)) } as Parameters<typeof s.settings.update>[0];
       actingAs({ kind: 'person', name: this.personName() }, patch, () => s.settings.update(patch)); // the change log names the person
     }
     const settled = store.settle(id, answer);

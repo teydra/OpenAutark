@@ -105,6 +105,20 @@ test('no answer in time: the call ends with my text, the request stays; the late
   assert.equal(other.ok, false, 'another call still asks');
 });
 
+test('"always" writes the switch and says nothing about who uses this PC: that value holds for every company here', async () => {
+  const h = setup({ pcUse: 'shared' });
+  const sent: object[] = [];
+  const update = h.settings.update.bind(h.settings);
+  h.settings.update = (patch) => { sent.push(patch.security!); return update(patch); };
+  const pending = h.sec.gate(req());
+  h.sec.answer(h.sec.requests()[0].id, 'setting');
+  assert.equal((await pending).ok, true);
+  assert.equal(sent.length, 1);
+  assert.equal('pcUse' in sent[0]!, false);
+  assert.equal(securityOf(h.settings.get()).commands, 'yes');
+  assert.equal(securityOf(h.settings.get()).pcUse, 'shared', 'what stood there stays');
+});
+
 test('"always the setting" opens the switch; "always the place" adds the folder', async () => {
   const h = setup();
   const pending = h.sec.gate(req());
