@@ -24,9 +24,7 @@ import { CLAUDE_FREE_PLAN } from './cli.ts';
 import { HELPER_DIR } from '../decision/engine-runner.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { testTurn, TRY_TIMEOUT_MS } from './test-turn.ts';
-import { PAID_HINT, accountPaidError, paidCause, paidOffText, paidSince, type PaidCause } from './paid-lock.ts';
-
-export { TRY_SYSTEM, TRY_INPUT, TRY_TIMEOUT_MS } from './test-turn.ts';
+import { PAID_HINT, accountPaidError, isPaidLock, paidCause, paidOffText, paidSince, type PaidCause } from './paid-lock.ts';
 
 export interface TryDeps {
   engines: Pick<EngineRegistry, 'get'>;
@@ -115,9 +113,9 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   // The cost lock, with the setting and the account's reading as they are now; a reading during the turn that shows paid
   // extra usage cuts it.
   const now = () => deps.accounts.get(account.id) ?? account;
-  const costs = () => paidCause(now(), deps.clock.now(), target.model) !== undefined;
+  const costs = () => paidCause(now(), deps.clock.now(), target.model);
   const beforeDispatch = () => {
-    const cause = paidCause(now(), deps.clock.now(), target.model);
+    const cause = costs();
     if (cause) throw accountPaidError(now(), cause, 'test turn', { now: deps.clock.now(), model: target.model });
   };
   const cut = new AbortController();
@@ -142,7 +140,7 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
     const data = error instanceof WorkforceError ? error.toData() : undefined;
     result = { text: '', stop: 'error', error: data ?? { code: 'internal', message: 'The test turn could not start.' } };
   }
-  if (result.error?.details?.reason === 'paid_fallback_off') return freeCheck(deps, now(), label, target.engine);
+  if (isPaidLock(result.error)) return freeCheck(deps, now(), label, target.engine);
   const ms = Math.max(0, deps.clock.now() - started);
   if (overPaid) return fail('paid', accountPaidError(now(), overPaid, 'test turn', { now: deps.clock.now(), model: target.model }).message);
   if (result.stop === 'done' && result.text.trim()) {

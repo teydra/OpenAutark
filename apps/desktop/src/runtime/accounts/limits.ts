@@ -10,8 +10,6 @@ import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../..
 import { isRecord } from '../engines/shared.ts';
 import { windowScope } from '../../shared/model/plan-quota.ts';
 
-export { weeklyWindow, windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
-
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 function windowName(minutes: number, suffix?: string): string {
