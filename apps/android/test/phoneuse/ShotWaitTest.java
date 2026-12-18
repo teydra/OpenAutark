@@ -135,25 +135,25 @@ public final class ShotWaitTest {
         for (boolean editing : new boolean[]{false, true}) {
             for (int layer : new int[]{-1, 1, 2, 3, 5}) {
                 BubbleCapture.Windows list = new BubbleCapture.Windows();
-                list.other(6, layer, false, false);
+                list.other(6, layer, false, false, "cover");
                 list.application(1, "page", 2, !editing, false, true);
                 if (editing) list.application(2, "editor", 4, true, true, false);
                 check((list.page(editing, 10, 20, 0) != null) == (layer >= 0 && layer < 2),
-                        "an unknown unfocused cover at or above the page is ambiguous, even under the editor");
+                        "a large unknown unfocused cover at or above the page is ambiguous, even under the editor");
             }
         }
         BubbleCapture.Windows list = new BubbleCapture.Windows();
         list.application(1, "page", 2, true, false, true);
-        list.other(2, 3, false, true);
+        list.other(2, 3, false, true, "bar");
         BubbleCapture.Page original = list.page(false, 10, 20, 0);
-        check(original != null, "identified non-focused surface excluded by window capture");
+        check(original != null, "a harmless non-focused surface (identified, or small: ShotFailTest) is excluded by window capture");
         check(list.page(false, 0, 0, 0) == null, "missing screen bounds");
-        list.other(3, 4, false, false);
+        list.other(3, 4, false, false, "cover");
         check(!original.matches(list.page(false, 10, 20, 0)), "new unfocused cover invalidates a pending window");
         for (boolean focused : new boolean[]{false, true}) {
             list = new BubbleCapture.Windows();
             list.application(1, "page", 2, true, false, true);
-            list.other(focused ? 2 : 1, 3, focused, true);
+            list.other(focused ? 2 : 1, 3, focused, true, "bar");
             check(list.page(false, 10, 20, 0) == null, "focused cover or duplicate window id");
         }
         list = new BubbleCapture.Windows();
@@ -264,12 +264,12 @@ public final class ShotWaitTest {
         int cap = service.indexOf("Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard)");
         String capture2 = service.substring(cap, service.indexOf("boolean keyboardVisible()", cap));
         check(todo.split("service\\.capture\\(", -1).length == 3, "one manual and one Send request; no outer retries");
-        check(capture2.contains("onFailure(int code) { request.cancel(); done.countDown(); }")
+        check(capture2.contains("onFailure(int code) { refused.set(ShotFail.refused(code)); request.cancel(); done.countDown(); }")
                 && !capture2.contains("RateLimited") && !capture2.contains("deadline =") && !capture2.contains("Thread.sleep(1_100)")
                 && !captureAtSend.contains("Thread.sleep(") && capture2.split("capture\\(session,", -1).length == 2,
                 "every Android failure is terminal: no new attempt or new deadline");
         check(capture2.contains("done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000)")
-                && capture2.contains("SystemClock.elapsedRealtime() < deadline ? image : null")
+                && capture2.contains("if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);\n        if (image == null)")
                 && captureAtSend.contains("SystemClock.elapsedRealtime() >= deadline"), "Send rejects late callbacks, images and JPEGs");
         String agent = service.substring(service.indexOf("private Map<String, Object> screenshot("), cap);
         check(service.contains("if (\"screenshot\".equals(op)) target.beginScreenshot(step);")
@@ -285,18 +285,21 @@ public final class ShotWaitTest {
                 && service.contains("field.getWindowId() != root.getWindowId()")
                 && service.contains("page.id != root.getWindowId()") && service.contains("!pkg.equals(page.pkg)"),
                 "match the focused field to the captured window");
-        check(capture2.contains("windows.other(window.getId(), window.getLayer(), window.isFocused(), knownCover(window, display))")
+        check(capture2.contains("windows.other(window.getId(), window.getLayer(), window.isFocused(), knownCover(window, display)\n")
+                && capture2.contains("|| BubbleCapture.small(bounds.width(), bounds.height(), size[0], size[1]), pkg);")
                 && capture2.contains("root.getWindowId() != window.getId()") && capture2.contains("getCurrentInputMethodInfo()")
                 && capture2.contains("R.id.autark_todo") && capture2.contains("R.id.autark_ai_bar")
                 && capture2.contains("SIGNATURE_MATCH") && capture2.contains("display.contains(bounds)"), "identify cover exceptions");
         check(service.contains("checkedImage(full, width, height)") && capture2.contains("checkedImage(full, size[0], size[1])")
                 && capture2.contains("BubbleCapture.hasContent(width, height,"), "check the final agent and attachment images");
-        check(capture2.contains("if (route == BubbleCapture.Route.DENY) return null;")
-                && capture2.contains("if (route == BubbleCapture.Route.WINDOW && page == null) return null;")
+        check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
+                && capture2.contains("route == BubbleCapture.Route.WINDOW ? capturePage(session) : null;")
+                && !capture2.contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); full = null; }")
                 && capture2.contains("if (route == BubbleCapture.Route.DISPLAY) {")
                 && capture2.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)")
                 && capture2.contains("page.fits(buffer.getWidth(), buffer.getHeight())")
-                && capture2.contains("request.ready() && session == BubbleTyping.session()")
+                && capture2.contains("if (!request.ready() || session != BubbleTyping.session() || current != this || shown != bubble || button != todo)\n"
+                        + "                    throw ShotFail.of(ShotFail.Why.CHANGED);\n                return shot.get();")
                 && capture2.contains("page.matches(capturePage(session))"), "shared route and callback checks");
         String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
         check(service.contains("BubbleTyping.connect(this);") && service.indexOf("BubbleTyping.connect(this);") < service.indexOf("current = this;")
@@ -311,8 +314,8 @@ public final class ShotWaitTest {
                 && typing.contains("catch (IOException | RuntimeException failed) { return false; }"),
                 "a failed durable boot marker must prevent editor attachment");
         check(capture2.contains("ShotWait.keyboardWaitOver(") && capture2.contains("ShotWait.KEYBOARD_SETTLE_MS"), "UseService waits for the keyboard by ShotWait and lets the page settle");
-        check(!capture2.contains("if (SystemClock.elapsedRealtime() >= deadline) return null;\n                Thread.sleep(16);"), "the keyboard wait no longer ends in 'no screenshot'");
-        check(capture2.contains("new ShotHide(asSeen)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) return null;")
+        check(!capture2.contains("if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);\n                Thread.sleep(16);"), "the keyboard wait no longer ends in 'no screenshot'");
+        check(capture2.contains("new ShotHide(asSeen)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
                 && capture2.indexOf("request.await(") < capture2.indexOf("takeScreenshot("), "both routes require confirmation before capture");
         check(capture2.contains("if (!request.ready()") && capture2.contains("if (!done.await(")
                 && capture2.contains("request.cancel();") && capture2.contains("hide.release();"), "reject late results and release observers");

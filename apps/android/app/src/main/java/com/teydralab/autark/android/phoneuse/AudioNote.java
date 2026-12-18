@@ -1,4 +1,4 @@
-// Owns: the plus menu's audio recording (owner 24.11.2026, task_r0y9wcex: "Ton aufnehmen und das direkt mitschicken,
+// Owns: the attach menu's audio recording (owner 24.11.2026, task_r0y9wcex: "Ton aufnehmen und das direkt mitschicken,
 // also nicht transkribieren, sondern wirklich Audio mitschicken") – Android's MediaRecorder from the plain microphone
 // (the room as it sounds, not the speech-tuned source of Mic) into an AAC file (.m4a, mono, 44.1 kHz, 96 kbit/s, about
 // 0.7 MB a minute) in cache/bubble/ (BubblePick.newFile), at most MAX_MS (then `full` runs and the owner stops it).
