@@ -28,7 +28,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
   const [name, setName] = useState('');
   const given = useAsync(() => rpc.call('devices.given', { id: device.id }), [device.id]);
   const owner = ownerOf(device);
-  const others = deviceList.use().filter((entry) => entry.id !== device.id && entry.user === device.user && entry.status !== 'revoked');
+  const others = deviceList.use().filter((entry) => entry.id !== device.id && entry.user === device.user && entry.status !== 'revoked' && entry.kind !== 'browser');
   const choices = people.value.filter((person) => person.status === 'active' && !person.fromEmployer && person.id !== owner?.id);
   const target = choices.find((person) => person.id === to);
   const chosen = [device, ...others.filter((entry) => also.includes(entry.id))];

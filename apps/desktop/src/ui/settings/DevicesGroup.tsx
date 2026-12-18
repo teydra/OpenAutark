@@ -71,7 +71,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   };
   const wake = () => void inline.run(() => wakePc(device), `Waking ${device.name}`);
   const removable = !device.self && props.ceo && can('devices.revoke'); // only a CEO's device removes devices
-  const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked';
+  const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds
   const sections = (): MenuSection[] => [{ items: [
     ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
     ...(can('devices.commOnly') && device.status !== 'revoked' ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),

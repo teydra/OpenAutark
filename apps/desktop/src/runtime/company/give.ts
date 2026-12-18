@@ -17,6 +17,7 @@ import type { PersonAudit, PersonScopes } from '../../shared/model/people.ts';
 import type { Bus } from '../bus.ts';
 import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { Feed } from '../devices/sync/feed.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -33,6 +34,10 @@ interface Gift {
   name?: { was: string; now: string };
   /** The person became a CEO with it: what they were before. */
   before?: { managerId: string | null; scopes: PersonScopes };
+  /** The person had no device before it: the reverse may leave them without one again. */
+  alone?: true;
+  /** The versions (devices/sync/feed.ts) the gift left its devices and the person in: another one now is a later decision, made here or elsewhere. */
+  left?: { devices: string[]; person: string };
 }
 
 const refuse = (code: ErrorCode, message: string): never => { throw new WorkforceError(code, message); };
@@ -55,6 +60,18 @@ function activeUser(deps: GiveDeps, id: string): UserEntry {
   if (person.status !== 'active' || user.status !== 'active') return refuse('conflict', `${person.name} is not active in this company.`);
   return user;
 }
+
+/** A device a person is left with: a browser is none. */
+const hasDevice = (numbers: Numbers, user: number, without: ReadonlySet<number>) =>
+  numbers.devices().some((device) => device.user === user && device.kind !== 'web' && !without.has(device.n));
+
+/** The version of synced things as one text. */
+function versionOf(deps: GiveDeps, ...things: Array<[kind: string, id: string]>): string {
+  const feed = new Feed(deps.db, () => deps.clock.now());
+  return things.map(([kind, id]) => { const line = feed.get(kind, id); return line ? `${line.l}:${line.at}:${line.by}` : ''; }).join(' ');
+}
+const deviceVersion = (deps: GiveDeps, n: number) => versionOf(deps, ['devices', String(n)]);
+const personVersion = (deps: GiveDeps, user: UserEntry) => versionOf(deps, ['users', String(user.n)], ['people', user.ref]);
 
 const moveTo = (numbers: Numbers, device: DeviceEntry, user: number) => numbers.put({ list: 'devices', entry: { ...numbers.device(device.n)!, user } });
 
@@ -90,6 +107,7 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
   const me = leader(numbers);
   const chosen = [...new Set(input.devices)].map((ref): DeviceEntry => {
     const device = numbers.deviceByRef(ref) ?? refuse('not_found', 'This device is not in the devices list.');
+    if (device.kind === 'web') refuse('conflict', `${device.name} is a browser: it belongs to whoever signed in there. Sign in again as the other person.`);
     return device.removedAt === undefined ? device : refuse('conflict', `${device.name} was removed from the company.`);
   });
   if (!chosen.length) refuse('bad_request', 'Choose a device.');
@@ -98,7 +116,7 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
   const to = activeUser(deps, input.to);
   if (to.n === left.n) refuse('conflict', `${chosen[0]!.name} belongs to ${to.name} already.`);
   const moved = new Set(chosen.map((device) => device.n));
-  if (!numbers.devices().some((device) => device.user === left.n && !moved.has(device.n))) refuse('conflict', `${left.name} would have no device left.`);
+  if (!hasDevice(numbers, left.n, moved)) refuse('conflict', `${left.name} would have no device left.`);
   const becomes = input.ceo === true && to.role !== 'ceo';
   const selfMoves = moved.has(me.device);
   if (selfMoves && to.role !== 'ceo' && !becomes) refuse('conflict', `This device would no longer be a CEO's. Make ${to.name} a CEO in the same step.`);
@@ -106,6 +124,7 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
   if (name !== undefined && left.ref === HUMAN_ID && me.user.n === left.n && !selfMoves) refuse('bad_request', 'This device stays with that person: their name is the one in the profile.');
 
   const person = people.require(to.ref);
+  const alone = !hasDevice(numbers, to.n, new Set());
   whole(deps, [to.ref, left.ref], () => {
     if (becomes) people.save({ id: to.ref, role: 'ceo' }, HUMAN_ID, ONE_LINE); // first: this device is a CEO's at every moment
     for (const device of chosen) moveTo(numbers, device, to.n);
@@ -114,13 +133,18 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
       devices: chosen.map((device) => device.ref!), from: left.ref,
       ...(name !== undefined ? { name: { was: left.name, now: name } } : {}),
       ...(becomes ? { before: { managerId: person.managerId ?? null, scopes: person.scopes } } : {}),
+      ...(alone ? { alone } : {}),
+      left: { devices: chosen.map((device) => deviceVersion(deps, device.n)), person: personVersion(deps, to) },
     });
   });
   return refsOf(numbers, left.n, to.n);
 }
 
-/** The last gift this device was in, while it can go back: none given back since, its devices still with that person. */
-function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: UserEntry; to: UserEntry; devices: DeviceEntry[] } {
+/**
+ * The last gift this device was in, while it can go back: none given back since, its devices with that person and not decided
+ * anew, nor the role it gave (one taken away since is left alone: `member` false), and the person keeps a device if they had one.
+ */
+function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: UserEntry; to: UserEntry; devices: DeviceEntry[]; member: boolean } {
   const { numbers, people } = deps;
   leader(numbers);
   const line = people.repo.auditWith(['devices_given', 'devices_returned']).find((entry) => (entry.details as unknown as Gift).devices?.includes(ref));
@@ -129,14 +153,20 @@ function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: 
   const to = numbers.userOf(line.personId) ?? refuse('not_found', 'Person not found.');
   const devices = gift.devices.map((id) => numbers.deviceByRef(id));
   if (!devices.every((device) => device && device.removedAt === undefined && device.user === to.n)) refuse('conflict', 'The devices given together are no longer all with that person.');
-  return { gift, at: line.at, from: activeUser(deps, gift.from), to, devices: devices as DeviceEntry[] };
+  const back = devices as DeviceEntry[];
+  const member = gift.before !== undefined && to.role === 'ceo';
+  if (back.some((device, i) => deviceVersion(deps, device.n) !== gift.left?.devices[i]) || (member && personVersion(deps, to) !== gift.left?.person)) {
+    refuse('conflict', `${to.name} or the devices were changed since: use Belongs to… for a device, People for the role.`);
+  }
+  if (!gift.alone && !hasDevice(numbers, to.n, new Set(back.map((device) => device.n)))) refuse('conflict', `${to.name} would have no device left.`);
+  return { gift, at: line.at, from: activeUser(deps, gift.from), to, devices: back, member };
 }
 
 /** What giveBack would do for this device; empty when there is nothing to give back. */
 export function givenWith(deps: GiveDeps, ref: string): DeviceGift {
   try {
-    const { at, from, devices, gift } = lastGift(deps, ref);
-    return { back: { to: from.name, at, devices: devices.map((device) => device.name), ...(gift.before ? { member: true } : {}) } };
+    const { at, from, devices, member } = lastGift(deps, ref);
+    return { back: { to: from.name, at, devices: devices.map((device) => device.name), ...(member ? { member } : {}) } };
   } catch (error) {
     if (error instanceof WorkforceError) return {};
     throw error;
@@ -146,11 +176,11 @@ export function givenWith(deps: GiveDeps, ref: string): DeviceGift {
 /** The reverse of the last gift this device was in: the devices, the name and the role it changed, as they were. */
 export function giveBack(deps: GiveDeps, ref: string): string[] {
   const { numbers, people } = deps;
-  const { gift, from, to, devices } = lastGift(deps, ref);
+  const { gift, from, to, devices, member } = lastGift(deps, ref);
   whole(deps, [to.ref, from.ref], () => {
     if (gift.name && numbers.user(from.n)?.name === gift.name.now) rename(deps, from, gift.name.was); // a name changed since stays
     for (const device of devices) moveTo(numbers, device, from.n);
-    if (gift.before && numbers.user(to.n)?.role === 'ceo') memberAgain(deps, to.ref, gift.before);
+    if (member) memberAgain(deps, to.ref, gift.before!);
     record(deps, to.ref, 'devices_returned', { devices: gift.devices, from: gift.from });
   });
   return refsOf(numbers, from.n, to.n);

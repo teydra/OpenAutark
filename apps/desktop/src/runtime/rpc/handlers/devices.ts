@@ -73,9 +73,10 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
   return { ok: true, sleeper: reason === 'quit' && written };
 }
 
-/** Whose a device is, is the owner's own window alone: no agent, no person of the company, and none of the owner's phones either. */
+/** Whose a device is, is the app's own window alone: no agent, no person of the company, no phone of the owner's, nor the person's token over http (a command line, a browser). */
 function atThisDevice(ctx: HandlerContext): void {
-  if (ctx.scope?.kind !== 'owner' || !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only you, at this device, change whose a device is.');
+  const { scope } = ctx;
+  if (scope?.kind !== 'owner' || scope.desktop !== true || !isPersonScope(scope)) throw new WorkforceError('forbidden', 'Only you, in the app window on this device, change whose a device is.');
 }
 
 export function register(table: HandlerTable): void {

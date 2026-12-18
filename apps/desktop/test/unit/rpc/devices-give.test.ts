@@ -8,8 +8,10 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { register } from '../../../src/runtime/rpc/handlers/devices.ts';
 import { allowedScope, HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { isPersonScope } from '../../../src/runtime/security/rpc-guard.ts';
+import { fixture, nextMessage, openSocket, PERSON_TOKEN } from '../http/fixture.ts';
 
-const OWNER: ClientScope = { kind: 'owner', person: true };
+const OWNER: ClientScope = { kind: 'owner', desktop: true, person: true };
 const METHODS: Array<[string, unknown]> = [
   ['devices.give', { devices: ['dev_a'], to: 'per_anna0001' }], ['devices.giveBack', { id: 'dev_a' }], ['devices.given', { id: 'dev_a' }],
 ];
@@ -36,9 +38,10 @@ test('the owner at this device gives, gives back and asks', async () => {
   assert.deepEqual(calls, [['give', { devices: ['dev_a', 'dev_b'], to: 'per_anna0001', ceo: true, name: 'Kim' }], ['giveBack', 'dev_a'], ['given', 'dev_a']]);
 });
 
-test('nobody else: an agent, a token, a member, a CEO person\'s device, the owner\'s phone – the handler refuses by itself too', async () => {
+test('nobody else: an agent, a token, a member, a CEO person\'s device, the owner\'s phone, the person\'s token over http, the app\'s own link – the handler refuses by itself too', async () => {
   const { call, calls } = setup();
   const scopes: ClientScope[] = [
+    { kind: 'owner', person: true }, { kind: 'owner', main: true, person: true }, { kind: 'owner', desktop: true }, { kind: 'owner', desktop: true, person: true, agentId: 'ag_manager1' },
     { kind: 'owner', agentId: 'ag_manager1' } as ClientScope, { kind: 'owner', person: true, agentId: 'ag_manager1' } as ClientScope, { kind: 'owner' },
     { kind: 'person', personId: 'per_anna0001', deviceId: 'dev_a', secure: true, role: 'member' } as ClientScope,
     { kind: 'person', personId: 'per_anna0001', deviceId: 'dev_a', secure: true, role: 'ceo' } as ClientScope,
@@ -48,6 +51,23 @@ test('nobody else: an agent, a token, a member, a CEO person\'s device, the owne
     await assert.rejects(call(method, params, scope, gate), { code: 'forbidden' }, `${method} ${JSON.stringify(scope)} gate ${gate}`);
   }
   assert.deepEqual(calls, []);
+});
+
+test('over the real http server the person\'s token – a command line, a browser here – is the person, but not the window', async () => {
+  const f = fixture();
+  try {
+    const { port } = await f.server.listen();
+    const ws = await openSocket(`ws://127.0.0.1:${port}/ws`);
+    ws.send(JSON.stringify({ protocol: 1, token: PERSON_TOKEN, client: 'cli' }));
+    ws.send(JSON.stringify({ id: 1, method: 'session.info' }));
+    await nextMessage(ws);
+    ws.close();
+    const scope = f.rpc.attached[0]!.scope;
+    assert.equal(isPersonScope(scope), true);
+    const { call, calls } = setup();
+    for (const [method, params] of METHODS) await assert.rejects(call(method, params, scope), { code: 'forbidden' }, method);
+    assert.deepEqual(calls, []);
+  } finally { await f.close(); }
 });
 
 test('parameters are checked before anything happens', async () => {
