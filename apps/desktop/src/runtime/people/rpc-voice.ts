@@ -31,6 +31,7 @@ import { base64Length, decodeBase64, safeFileName } from '../rpc/uploads.ts';
 import { bad, input, onlyKeys, optText, text } from '../rpc/params.ts';
 import type { HandlerTable } from '../rpc/table.ts';
 import { caller } from './rpc-base.ts';
+import { recordUpload } from './uploads.ts';
 
 /** One utterance (one inline upload, below the 6 MB client frame, http/ws.ts): a 16 kHz WAV dictation of about two minutes – longer takes are said in parts. */
 export const UTTERANCE_MAX_BYTES = 4 * 1024 * 1024;
@@ -73,22 +74,12 @@ export class RecentUtterances {
     this.byPerson.set(personId, own);
   }
 
-  /** The person uploaded this utterance within the window and it was not transcribed yet. */
-  has(personId: string, fileId: string, now: number): boolean {
-    const at = this.byPerson.get(personId)?.get(fileId);
-    return at !== undefined && now - at <= TRANSCRIBE_WINDOW_MS;
-  }
-
-  /** Takes the utterance for its one transcription: true when it was theirs and still open. */
+  /** Takes the utterance for its one transcription: true when the person uploaded it within the window and it was not transcribed yet. */
   take(personId: string, fileId: string, now: number): boolean {
-    if (!this.has(personId, fileId, now)) return false;
-    this.byPerson.get(personId)!.delete(fileId);
-    return true;
-  }
-
-  /** Is a transcription of this person waiting or running? */
-  busy(personId: string): boolean {
-    return this.hearing.has(personId);
+    const own = this.byPerson.get(personId);
+    const at = own?.get(fileId);
+    if (at === undefined || now - at > TRANSCRIBE_WINDOW_MS) return false;
+    return own!.delete(fileId);
   }
 
   /** Runs one transcription of the person after the people's earlier ones (one per person, PEOPLE_HEARING_MAX in all). */
@@ -133,16 +124,8 @@ export function registerPersonVoice(table: HandlerTable): void {
     const before = ctx.services.clock.now();
     list.admit(person.id, bytes.length, before);
     const ref = await ctx.services.files.put(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), name, mime);
+    if (image) return recordUpload(ctx.services, person.id, ref, safeFileName(name), '');
     const now = ctx.services.clock.now();
-    if (image) {
-      const safe = safeFileName(name);
-      ctx.services.db.run(
-        `INSERT INTO person_uploads (file_id, person_id, conversation_id, name, size, created_at) VALUES (?, ?, '', ?, ?, ?)
-         ON CONFLICT(person_id, file_id, conversation_id) DO UPDATE SET name = excluded.name, created_at = excluded.created_at`,
-        [ref.id, person.id, safe, ref.size, now],
-      );
-      return { ...ref, name: safe, createdAt: now };
-    }
     list.note(person.id, ref.id, now);
     // Bytes the store already had are not this upload's to give back; a new utterance goes after the window.
     if (ref.createdAt >= before) {
@@ -165,12 +148,10 @@ export function registerPersonVoice(table: HandlerTable): void {
     if (o.live !== undefined && o.live !== true) bad('live', 'true or left out');
     const list = recentOf(ctx.services);
     const own = fileId.toLowerCase();
-    if (!list.has(person.id, own, ctx.services.clock.now())) {
+    const takenAt = ctx.services.clock.now();
+    if (!list.take(person.id, own, takenAt)) {
       throw new WorkforceError('forbidden', 'Only your own recording from just now can be transcribed, once.', { details: { reason: 'not_your_utterance' } });
     }
-    if (list.busy(person.id)) throw new WorkforceError('conflict', 'Your last recording is still being transcribed. Try again in a moment.');
-    const takenAt = ctx.services.clock.now();
-    list.take(person.id, own, takenAt);
     return list.hear(person.id, () => ctx.extras.voice.transcribe({ fileId: own, language, ...(before ? { before } : {}), ...(o.live === true ? { live: true as const } : {}) }))
       .catch((error: unknown) => { list.note(person.id, own, takenAt); throw error; }); // B-082: not heard – "Transcribe again" can ask once more
   });

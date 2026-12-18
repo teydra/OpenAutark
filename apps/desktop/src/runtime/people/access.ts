@@ -109,8 +109,6 @@ export function chatAccess(db: Db, personId: string, chat: Pick<Conversation, 'i
   return member ? { from: own!, member } : undefined;
 }
 
-const fullHistory = readsWholePastJson;
-
 /** May the person see this message (member now, and it is from their visible time on)? A member's rule (see the header). */
 export function mayReadMessage(db: Db, personId: string, chat: Pick<Conversation, 'id' | 'settings'>, message: Pick<Message, 'createdAt'>): boolean {
   const member = membership(db, personId, chat.id);
@@ -182,7 +180,7 @@ export function mayReadFile(db: Db, personId: string, fileId: string, options: {
      WHERE msg.attachments <> '[]' AND EXISTS (SELECT 1 FROM json_each(msg.attachments) a WHERE json_extract(a.value, '$.fileId') = ?) LIMIT 20`,
     [personId, id],
   );
-  if (rows.some((row) => fullHistory(row.settings) || Number(row.created_at) >= Number(row.joined_at))) return true;
+  if (rows.some((row) => readsWholePastJson(row.settings) || Number(row.created_at) >= Number(row.joined_at))) return true;
   if (isCeo(db, personId) && db.get( // F13: attached in a company chat
     `SELECT 1 FROM messages msg JOIN conversations c ON c.id = msg.conversation_id
      WHERE msg.attachments <> '[]' AND ${COMPANY_CHAT} AND msg.created_at >= ${COMPANY_SINCE}
@@ -222,7 +220,7 @@ export function personFileView<T extends { id: string; name: string; createdAt: 
      WHERE msg.attachments <> '[]' AND json_extract(a.value, '$.fileId') = ? ORDER BY msg.created_at LIMIT 20`,
     [personId, id],
   );
-  const seen = rows.find((row) => fullHistory(row.settings) || Number(row.created_at) >= Number(row.joined_at));
+  const seen = rows.find((row) => readsWholePastJson(row.settings) || Number(row.created_at) >= Number(row.joined_at));
   return seen ? { ...ref, name: String(seen.name || 'file'), createdAt: Number(seen.created_at) } : ref;
 }
 

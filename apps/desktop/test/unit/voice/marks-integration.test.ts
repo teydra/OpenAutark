@@ -48,6 +48,26 @@ test('person: a call line goes `live`; a recording whose hearing failed can be a
   } finally { rig.cleanup(); }
 });
 
+test('person: a recording asked for while the last one is still heard is refused, not used up', async () => {
+  const rig = peopleRig({ modules: [calls] });
+  try {
+    const { client } = await rig.join('Pat');
+    const asked: string[] = [];
+    let finish = () => {};
+    const first = new Promise<void>((resolve) => { finish = resolve; });
+    Object.assign(rig.extras, { voice: { transcribe: async (input: { fileId: string }) => { asked.push(input.fileId); if (asked.length === 1) await first; return { text: 'hallo' }; } } });
+    const upload = (bytes: string) => client.call<{ id: string }>('files.upload', { name: 'Utterance.wav', mime: 'audio/wav', dataBase64: Buffer.from(bytes).toString('base64') });
+    const one = await upload('RIFF0001WAVE');
+    const two = await upload('RIFF0002WAVE');
+    const hearing = client.call('voice.transcribe', { fileId: one.id });
+    await assert.rejects(client.call('voice.transcribe', { fileId: two.id }), /still being transcribed/);
+    finish();
+    assert.deepEqual(await hearing, { text: 'hallo' });
+    assert.deepEqual(await client.call('voice.transcribe', { fileId: two.id }), { text: 'hallo' });
+    assert.deepEqual(asked, [one.id, two.id]);
+  } finally { rig.cleanup(); }
+});
+
 test('c1: a line dictated whole carries one dictation mark and the legend; typed, mixed and live lines as before', () => {
   const f = fixture();
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });

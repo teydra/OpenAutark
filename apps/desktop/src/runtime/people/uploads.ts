@@ -27,13 +27,18 @@ export async function personUpload(s: RuntimeServices, person: Person, deviceId:
   const name = safeFileName(input.name);
   const result = await chunks.chunk({ ...input, name, mime: undefined, owner: `person:${person.id}:${deviceId}` });
   if (!result.file) return result;
+  return { received: result.received, file: recordUpload(s, person.id, result.file, name, input.conversationId) };
+}
+
+/** Records a stored file as the person's own upload ('' = in no chat) and answers it as they know it. */
+export function recordUpload(s: Pick<RuntimeServices, 'db' | 'clock'>, personId: string, file: FileRef, name: string, conversationId: string): FileRef {
   const at = s.clock.now();
   s.db.run(
     `INSERT INTO person_uploads (file_id, person_id, conversation_id, name, size, created_at) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(person_id, file_id, conversation_id) DO UPDATE SET name = excluded.name, created_at = excluded.created_at`,
-    [result.file.id, person.id, input.conversationId, name, result.file.size, at],
+    [file.id, personId, conversationId, name, file.size, at],
   );
-  return { received: result.received, file: { ...result.file, name, createdAt: at } };
+  return { ...file, name, createdAt: at };
 }
 
 /** The name the person gave a file they uploaded into that chat (undefined = not theirs there). */
