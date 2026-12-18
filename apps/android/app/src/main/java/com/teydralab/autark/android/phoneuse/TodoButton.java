@@ -1481,7 +1481,9 @@ final class TodoButton {
         LinearLayout input = new LinearLayout(service);
         input.setOrientation(LinearLayout.HORIZONTAL);
         input.setGravity(Gravity.BOTTOM); // the buttons keep their row under the text whatever its height (keepSend holds that row still)
-        if (Build.VERSION.SDK_INT >= 30) input.addView(icon(R.id.autark_action_screenshot, R.drawable.ic_todo_screen, "Screenshot of this page", () -> { showMenu(false); shoot(); }));
+        ImageView page = icon(R.id.autark_action_screenshot, R.drawable.ic_todo_screen, "Screenshot of this page", () -> { showMenu(false); shoot(); });
+        if (Build.VERSION.SDK_INT < 30) page.setImageAlpha(102); // grey for good, whatever setBusy does to the button; a tap says why
+        input.addView(page);
         input.addView(icon(R.id.autark_action_photo, R.drawable.ic_todo_camera, "Take a photo", () -> { if (!busy && recording == null) { showMenu(false); takePhoto(); } }));
         attach = icon(R.id.autark_action_attach, R.drawable.ic_todo_attach, "Attach", this::attachTapped);
         input.addView(attach);
@@ -2187,7 +2189,8 @@ final class TodoButton {
     // ------------------------------------------------------------------ screenshots
 
     private void shoot() {
-        if (Build.VERSION.SDK_INT < 30 || busy || shooting) return;
+        if (Build.VERSION.SDK_INT < 30) { say(ShotFail.of(ShotFail.Why.OLD_ANDROID).say()); return; }
+        if (busy || shooting) return;
         if (post.shots().size() >= TodoPost.MAX - 1) {
             say("One slot is reserved for the Send screenshot.");
             return;

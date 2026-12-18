@@ -14,6 +14,8 @@
 // page holds a call the dot is the call pill – a live mark and who, Open (the app at that chat) and End (act 'hangup') –
 // and a folded tab shows the call by its colour. CEO 15.12.2026: the panel is the phone's quick area – head [details arrow]
 // [To: Your tasks] [call] [×], input [screenshot] [text] [mic] [send]; the arrow shows the same rows as the phone (float-quick.ts).
+// 18.12.2026: every action has a limit (WAIT_MS), so no tap waits for ever; one without an answer says so and is never sent
+// again by itself. The page tells main while it has a recording (act 'take'), so that it is not ended meanwhile.
 // Owns: the look and the input of the button. Never: talks to anything but its own /act, keeps text or audio after a
 // post, or loads anything from outside.
 
@@ -91,11 +93,19 @@ let view = { look: 'dot', shots: [], text: '' };
 let busy = false;
 const say = (text) => { const note = $('note'); note.textContent = text || WORDS.to; note.classList.toggle('said', !!text); };
 
-async function act(action) {
-  try {
-    const answer = await fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify(action) });
-    if (answer.ok) render(await answer.json());
-  } catch {}
+// How long an action may take. Above main's own limits (a shot 10 s, a take's upload and words 180 s, a post with its shots
+// and recordings a minute each), so main still works on nothing the person is told to try again. A move: one whose answer
+// never came kept the dot where it was for good.
+const WAIT_MS = { move: 2000, open: 15000, shot: 15000, hold: 15000, details: 20000, hear: 190000, send: 900000, quick: 900000 };
+
+async function ask(action) {
+  const answer = await fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify(action), signal: AbortSignal.timeout(WAIT_MS[action.act] || 5000) });
+  if (!answer.ok) throw new Error('refused');
+  return answer.json();
+}
+
+async function act(action) { // whether main answered; it never throws
+  try { render(await ask(action)); return true; } catch { say('No answer. Try again.'); return false; }
 }
 
 function render(next) {
@@ -135,8 +145,6 @@ function render(next) {
 }
 window.render = render;
 
-const MOVE_MS = 2000; // 18.12.2026: one move whose answer never came kept the dot where it was for good
-
 // Drag by screen coordinates: one move in flight, the newest position wins. Anything but a control drags (CEO 17.12.2026:
 // "manchmal nicht bewegen" – a press that rested HOLD_MS became the hold and every move after it was dropped; now moving
 // ends the hold and drags, and the panel and the pill drag from all of their free space, not only from a label).
@@ -145,7 +153,7 @@ function draggable(el, onTap, onHold) {
   const pump = async () => {
     if (flight || !next) return;
     flight = true; const at = next; next = null;
-    try { await fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify({ act: 'move', x: at.x, y: at.y }), signal: AbortSignal.timeout(MOVE_MS) }); } catch {} finally { flight = false; }
+    try { await ask({ act: 'move', x: at.x, y: at.y }); } catch {} finally { flight = false; }
     pump();
   };
   el.addEventListener('pointerdown', (e) => {
@@ -188,12 +196,15 @@ async function record() {
     return wav(parts, heardRate);
   } };
 }
+let live = 0; // takes main has not heard yet: each counts from its opening until it is heard, sent or thrown away
+const inHand = (by) => { live += by; ask({ act: 'take', on: live > 0 }).catch(() => {}); };
 const MIC_MS = 20000;
 function openMic() { // one that does not open in time is given up, and closed again should it open later
   let late = false, timer = 0;
+  inHand(1);
   const mic = record();
   mic.then((take) => { clearTimeout(timer); if (late) take.stop().catch(() => {}); }, () => clearTimeout(timer));
-  return Promise.race([mic, new Promise((_, fail) => { timer = setTimeout(() => { late = true; fail(new Error('no microphone')); }, MIC_MS); })]);
+  return Promise.race([mic, new Promise((_, fail) => { timer = setTimeout(() => { late = true; fail(new Error('no microphone')); }, MIC_MS); })]).catch((error) => { inHand(-1); throw error; });
 }
 let rec = null, hearing = null, takes = 0; // hearing: the stopped take's words on their way ({ n, done })
 function takeState() { // while a take runs the × cancels it
@@ -205,13 +216,14 @@ async function micToggle() {
     const current = rec, n = ++takes; rec = null; $('mic').classList.remove('on');
     say('Listening back…');
     let done; hearing = { n, done: new Promise((r) => { done = r; }) }; takeState();
-    const audio = await current.stop();
+    const audio = await current.stop().catch(() => '');
     if (hearing && hearing.n === n) {
       await act({ act: 'text', text: $('text').value });
-      if (hearing && hearing.n === n) await act({ act: 'hear', wav: audio });
-      if (hearing && hearing.n === n) $('text').value = view.text || ''; // the field holds the words, focused or not
+      const heard = hearing && hearing.n === n && await act({ act: 'hear', wav: audio });
+      if (heard && hearing && hearing.n === n) $('text').value = view.text || ''; // the field holds the words, focused or not
     }
     if (hearing && hearing.n === n) { hearing = null; takeState(); }
+    inHand(-1);
     done();
     return;
   }
@@ -220,7 +232,7 @@ async function micToggle() {
 /** Throws the running take away, or drops the words still being heard; true when there was one. */
 function cancelTake() {
   if (!rec && !hearing) return false;
-  if (rec) { const current = rec; rec = null; $('mic').classList.remove('on'); current.stop().catch(() => {}); }
+  if (rec) { const current = rec; rec = null; $('mic').classList.remove('on'); current.stop().catch(() => {}); inHand(-1); }
   if (hearing) { hearing = null; act({ act: 'unhear' }); }
   say(''); takeState();
   return true;
@@ -249,26 +261,28 @@ async function holdUp() {
   $('dot').classList.remove('rec');
   if (!take) { act({ act: 'open' }); return; }
   $('dot').classList.add('busy');
-  await act({ act: 'quick', wav: await take.stop() });
+  await act({ act: 'quick', wav: await take.stop().catch(() => '') });
+  inHand(-1);
   $('dot').classList.remove('busy');
 }
 async function holdCancel() { // the hold turned into a drag: its take is thrown away
   const pending = taking; taking = null;
   $('dot').classList.remove('rec');
   const take = pending ? await pending : null;
-  if (take) take.stop().catch(() => {});
+  if (take) { take.stop().catch(() => {}); inHand(-1); }
 }
 
 let typed = 0; // main has the words while they are typed, so a page that dies does not take them along
 function keepText() {
   clearTimeout(typed);
-  typed = setTimeout(() => { if (!busy && !hearing) fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify({ act: 'text', text: $('text').value }) }).catch(() => {}); }, 400);
+  typed = setTimeout(() => { if (!busy && !hearing) ask({ act: 'text', text: $('text').value }).catch(() => {}); }, 400);
 }
 
 async function post(call) {
   if (busy) return;
   clearTimeout(typed);
   if (rec) await micToggle(); else if (hearing) await hearing.done; // the take's words go along
+  if (busy) return; // a second tap waited for the same words
   busy = true; say(call ? 'Calling…' : 'Sending…');
   await act({ act: 'send', text: $('text').value, call });
   busy = false;

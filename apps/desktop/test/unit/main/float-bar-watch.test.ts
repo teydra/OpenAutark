@@ -2,13 +2,14 @@
 // back by itself from every state in which it stood there and did nothing – its page crashed, was killed, hangs or never
 // loaded, its screen went away, the PC slept, its window was closed. The real openFloatBar (float-bar-window.ts with
 // float-bar-watch.ts) on a fake Electron and a clock of its own: each death leads to a new page, a slow page is left
-// alone, a page that dies again and again is opened ever more calmly, and nothing is left running after close().
+// alone, so is for a minute one that holds a recording or a drag, a page that dies again and again is opened ever more
+// calmly, and nothing is left running after close().
 // Owns: these assertions only. Never: a real window (r2's harness drove real Electron: crash, kill, loop, lost move).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { openFloatBar, type FloatElectron } from '../../../src/main/float-bar-window.ts';
+import { openFloatBar, readAction, type FloatElectron } from '../../../src/main/float-bar-window.ts';
 import { LOAD_MS, PING_EVERY_MS, PING_MS } from '../../../src/main/float-bar-watch.ts';
 import type { FloatDeps, FloatPlace } from '../../../src/main/float-bar-types.ts';
 import { DOT, PANEL_W, type Rect } from '../../../src/main/float-bar-place.ts';
@@ -155,6 +156,57 @@ test('one late answer (the PC slept or was busy) does not cost a live page', asy
   r.sick('well');
   await r.time.pass(10 * PING_EVERY_MS);
   assert.deepEqual([r.did.loads, r.did.crashes], [1, 0]);
+});
+
+const HELD = { // what only the page has, and how it ends
+  'a recording': { begin: { act: 'take', on: true }, end: { act: 'take', on: false } },
+  'a drag': { begin: { act: 'move', x: 500, y: 350 }, end: { act: 'moved' } },
+} as const;
+
+test('a silent page that holds a recording or a drag is left alone, and runs on when it answers again', async () => {
+  for (const [what, { begin }] of Object.entries(HELD)) {
+    const r = rig();
+    await r.time.pass(10);
+    await r.bar.act(begin);
+    r.sick('hung');
+    await r.time.pass(50_000);
+    assert.equal(r.did.crashes, 0, what);
+    r.sick('well');
+    await r.time.pass(10 * PING_EVERY_MS);
+    assert.deepEqual([r.did.loads, r.did.crashes], [1, 0], what);
+  }
+});
+
+test('silent for a minute it is dead whatever it held; the new page holds nothing', async () => {
+  for (const [what, { begin }] of Object.entries(HELD)) {
+    const r = rig();
+    await r.time.pass(10);
+    await r.bar.act(begin);
+    r.sick('hung');
+    await r.time.pass(75_000);
+    assert.deepEqual([r.did.loads, r.did.crashes], [2, 1], what);
+    await r.time.pass(2 * PING_EVERY_MS);
+    r.sick('hung');
+    await r.time.pass(HUNG);
+    assert.equal(r.did.crashes, 2, `${what}: the usual limit again`);
+  }
+});
+
+test('the recording or the drag is over: the usual limit counts again', async () => {
+  for (const [what, { begin, end }] of Object.entries(HELD)) {
+    const r = rig();
+    await r.time.pass(10);
+    await r.bar.act(begin);
+    await r.bar.act(end);
+    r.sick('hung');
+    await r.time.pass(HUNG);
+    assert.equal(r.did.crashes, 1, what);
+  }
+});
+
+test('the page\'s word about a take is read only whole', () => {
+  assert.deepEqual(readAction({ act: 'take', on: true }), { act: 'take', on: true });
+  assert.equal(readAction({ act: 'take' }), null);
 });
 
 test('a first load that fails or never ends is tried again', async () => {

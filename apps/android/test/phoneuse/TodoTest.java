@@ -553,7 +553,12 @@ public final class TodoTest {
             check(found > from && panel.indexOf(order[at], found + 1) < 0, "the panel's order: " + order[at]);
             from = found;
         }
-        check(panel.contains("if (Build.VERSION.SDK_INT >= 30) input.addView(icon(R.id.autark_action_screenshot") && panel.contains("shoot()") && panel.contains("takePhoto()"));
+        check(panel.contains("shoot()") && panel.contains("takePhoto()"));
+        // 18.12.2026: on Android 10 the screenshot button stands there grey, and its tap says what is missing; "busy" never turns it bright again
+        check(panel.contains("\n        input.addView(page);") && panel.contains("if (Build.VERSION.SDK_INT < 30) page.setImageAlpha("), "the screenshot button is there on every Android");
+        String tap = button.substring(button.indexOf("private void shoot()"));
+        check(tap.indexOf("if (Build.VERSION.SDK_INT < 30) { say(ShotFail.of(ShotFail.Why.OLD_ANDROID).say()); return; }") > 0
+                && tap.indexOf("OLD_ANDROID") < tap.indexOf("busy || shooting"), "its tap says that Android 11 is needed");
         check(panel.contains("toggleQuick(true)") && !button.contains("ic_todo_plus"));
         check(!panel.contains("Color.argb(40, 255, 255, 255)"), "no box inside the panel's box");
         // Stanislaus, 18.12.2026: the x closes the small window only – the dot stays, also over the Autark app; hiding it is a settings row, no drag target

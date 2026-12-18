@@ -67,6 +67,7 @@ import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-
 import { loadWindowState, saveWindowState } from './window-state.ts';
 import { wireBubble, type BubbleWiring } from './bubble-wiring.ts'; // owner 18.11.2026: the floating to-do button
 import { runsOnWayland } from './bubble-owner.ts'; // 08.12.2026: no bubble on Wayland
+import { bubblePlaceFile } from './float-bar-kept.ts';
 
 export interface DesktopOptions {
   background: boolean; // started at sign-in or by the launcher: tray + runtime, no window
@@ -422,7 +423,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   const bubble: BubbleWiring = wireBubble({ BrowserWindow, session, screen, globalShortcut, nativeImage }, {
     rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line),
-    file: path.join(companies?.first ?? paths.data, 'float-bar.json'), // 18.12.2026: one place per person, as there is one bubble
+    file: testMode ? path.join(paths.data, 'float-bar.json') : bubblePlaceFile(app.getPath('appData'), productName, app.isPackaged), // 18.12.2026: one place per person, as there is one bubble
+    oldFile: path.join(companies?.first ?? paths.data, 'float-bar.json'), // the one from before
     lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, testMode,
   });
   if (options.background) bubble.start();

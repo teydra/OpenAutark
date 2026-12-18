@@ -76,6 +76,7 @@ export type FloatAction =
   | { act: 'move'; x: number; y: number }
   | { act: 'moved' }
   | { act: 'text'; text: string }
+  | { act: 'take'; on: boolean } // the page has a recording main has not heard yet, or no longer
   | { act: 'hear'; wav: string }
   | { act: 'unhear' }
   | { act: 'send'; text: string; call?: boolean }
