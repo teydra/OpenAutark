@@ -5,6 +5,7 @@
 // - A line that is newer than the one here (logical time `l`, then `at`, then `by`) is written and noted in this device's list with its own
 //   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request,
 //   and so is what the answering device could not read (`skipped`): the position moves past it, the line is never lost.
+//   What can never be read or applied as it is waits without being asked for until its cause changes (stuck.ts).
 // - feed.changed says "ask me" or carries a fleeting value directly: nothing to store, forward or replay.
 // Access is by user (access.ts), never by link. A member's device whose chats changed starts from zero (its list id says so).
 // Owns: serving, applying and pulling. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
@@ -22,8 +23,9 @@ import { Feed, hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices, HAS_NS } from './notices.ts';
 import { filesIn } from './kinds/rows.ts';
-import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
+import { Unreadable, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
+import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
 import { TABLE } from './tables.ts';
 
@@ -37,6 +39,15 @@ export const PULL_METHOD = 'feed.pull';
 export function pullAgainIn(tries: number, error?: unknown, random?: () => number): number {
   const refused = error instanceof WorkforceError && error.code === 'forbidden';
   return jittered(againIn(tries, refused ? PACE.work : PACE.link), random);
+}
+/** Quick tries for lines left over before they go ever more rarely. */
+const LEFT_QUICK = 5;
+/**
+ * The wait before lines left over are asked for again: the link pace; `rarely` (every one of a kind that backs off) a few
+ * quick tries, then the work pace. A change there, a new link or this PC's restart asks at once all the same.
+ */
+export function leftAgainIn(tries: number, rarely: boolean, random?: () => number): number {
+  return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
 }
 export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
 /** Lines of one answer at most, and its size (the channel takes frames up to 8 MiB). */
@@ -76,6 +87,8 @@ export class DeviceSync {
   private readonly looking = new Map<string, Promise<void>>();
   /** Lines a kind refused, by their version (apply.ts). */
   readonly refused = new Set<string>();
+  /** What waits until its cause changes. */
+  readonly stuck: Stuck;
   /** A pull from `peer` reached the end of its list (wakes.ts, accounts/relogin.ts). */
   private readonly listeners = new Set<(peer: string) => void>();
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
@@ -87,6 +100,7 @@ export class DeviceSync {
     this.s = s;
     this.numbers = numbers;
     this.feed = new Feed(s.db, () => s.clock.now());
+    this.stuck = new Stuck(s.db, () => s.clock.now());
     for (const kind of kinds) this.kinds.set(kind.name, kind);
     this.order = new Map(kinds.map((kind, index) => [kind.name, index]));
     this.pageSize = options.pageSize ?? PAGE;
@@ -181,12 +195,28 @@ export class DeviceSync {
       for (const kind of later) {
         try {
           await kind.refresh?.(changed);
-          for (const key of kind.keys()) if (!this.feed.get(kind.name, key)) first(kind, key, await kind.read(key));
         } catch (error) {
           failed(kind)(error);
         }
+        for (const key of kind.keys()) {
+          if (this.feed.get(kind.name, key)) continue;
+          try { // each on its own: one that cannot be read keeps no other from its line
+            first(kind, key, await kind.read(key));
+            this.stuck.clear('unreadable', kind.name, key);
+          } catch (error) {
+            if (!this.unreadable(kind.name, key, error)) failed(kind)(error);
+          }
+        }
       }
+      for (const [name, key] of this.stuck.list('unreadable')) if (this.feed.get(name, key)) await this.touch(name, key); // it may read again
     })();
+  }
+
+  /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
+  private unreadable(kind: string, key: string, error: unknown): boolean {
+    if (!(error instanceof Unreadable)) return false;
+    if (this.stuck.mark('unreadable', kind, key)) this.s.log.warn('sync: cannot be read here, not sent until it can', { kind, key, error: errorText(error) });
+    return true;
   }
 
   /** A local change of a thing that is no table row (the reads and the keychain kinds too). */
@@ -200,7 +230,13 @@ export class DeviceSync {
     }
     const id = `${name}/${key}`;
     const next = (this.looking.get(id) ?? Promise.resolve()).then(async () => {
-      try { this.note(kind, key, gone, gone ? undefined : await kind.read(key)); } catch (error) { failed(error); }
+      try {
+        this.note(kind, key, gone, gone ? undefined : await kind.read(key));
+        // It reads again: the others' positions are past its line, so that goes to the end of the list.
+        if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
+      } catch (error) {
+        if (!this.unreadable(name, key, error)) failed(error);
+      }
     });
     this.looking.set(id, next);
     void next.then(() => { if (this.looking.get(id) === next) this.looking.delete(id); });
@@ -215,6 +251,7 @@ export class DeviceSync {
       gone = true;
     }
     if (state && kind.removal?.(state)) gone = true;
+    this.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
     if (this.feed.touch(kind.name, key, { gone, h: state ? hashState(kind, state) : '', by: selfId(this.s.db) })) this.poke();
   }
 
@@ -244,7 +281,8 @@ export class DeviceSync {
       let wire: Wire | undefined;
       try {
         wire = await this.wireOf(line);
-      } catch (error) { // the position moves past it: the asker keeps it and asks for it again
+      } catch (error) { // the position moves past it: the asker keeps it and asks for it again – unless that can change nothing
+        if (this.unreadable(kind, key, error)) return;
         this.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
         skipped.push([kind, key]);
         return;
@@ -356,15 +394,18 @@ export class DeviceSync {
     if (running) { running.again = true; return running.done; }
     const run = { again: false, done: Promise.resolve(true) };
     this.pulls.set(id, run);
+    clearTimeout(this.timers.get(id)); // this run is what it waited for; a long wait must not hold back the next one's
+    this.timers.delete(id);
     run.done = (async () => {
       try {
-        let left = 0;
+        let left: Position['retry'] = [];
         do { run.again = false; left = await this.pullAll(id); } while (run.again);
-        if (left) this.later(id); else this.tries.delete(id); // what could not be written is asked for again, ever more rarely
+        // What could not be written is asked for again, ever more rarely.
+        if (left.length) this.later(id, (tries) => leftAgainIn(tries, left.every(([kind]) => this.kinds.get(kind)?.backsOff))); else this.tries.delete(id);
         return true;
       } catch (error) {
         this.s.log.info('sync not complete', { peer: id, error: errorText(error) });
-        this.later(id, error);
+        this.later(id, (tries) => pullAgainIn(tries, error));
         return false;
       } finally {
         this.pulls.delete(id);
@@ -373,11 +414,11 @@ export class DeviceSync {
     return run.done;
   }
 
-  /** Returns how many lines could not be written. */
-  private async pullAll(id: string): Promise<number> {
+  /** Returns the lines that could not be written. */
+  private async pullAll(id: string): Promise<Position['retry']> {
     await this.ready;
     const peer = this.peer(id);
-    if (!peer || peer.device.kind !== 'pc') return 0;
+    if (!peer || peer.device.kind !== 'pc') return [];
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
     let position = kv.get<Position>(POSITION_NS, id) ?? { after: 0, epoch: '', retry: [], first: true };
@@ -395,11 +436,11 @@ export class DeviceSync {
     for (const listener of this.listeners) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }
     }
-    return position.retry.length;
+    return position.retry;
   }
 
   /** A broken or refused run goes again after a growing pause while the device is online. */
-  private later(id: string, error?: unknown): void {
+  private later(id: string, wait: (tries: number) => number = pullAgainIn): void {
     if (this.timers.has(id) || !this.s.devices.online(id)) return;
     const tries = (this.tries.get(id) ?? 0) + 1;
     this.tries.set(id, tries);
@@ -407,7 +448,7 @@ export class DeviceSync {
       this.timers.delete(id);
       if (!this.s.devices.online(id)) return;
       if (this.notices.linked.has(id)) void this.pull(id); else this.online(id);
-    }, pullAgainIn(tries, error));
+    }, wait(tries));
     (timer as { unref?: () => void }).unref?.();
     this.timers.set(id, timer);
   }

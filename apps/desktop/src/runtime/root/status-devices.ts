@@ -45,6 +45,9 @@ export interface CommOnlyHome { device: string; agents: string[] }
 /** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, and the lines this PC could not read for it (asked for again at each pull). */
 export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number; unread?: number }
 
+/** Entries that wait until their cause changes (devices/sync/health.ts stuckCounts). */
+export interface SyncStuck { unreadable: number; refused: number }
+
 const PART = 'Devices';
 const line = (word: StatusWord, reason: string): StatusLine => ({ word, part: PART, reason });
 const at = (ms: number): string => `${new Date(ms).toISOString().slice(5, 16).replace('T', ' ')} UTC`;
@@ -74,7 +77,17 @@ export function deviceLines(devices: readonly DeviceFact[], homes: readonly Comm
 }
 
 /** The Sync line (identity-sync P6): every device holds every change, or which lag behind and their last complete link-up. */
-export function syncLine(devices: readonly SyncFact[]): StatusLine {
+export function syncLine(devices: readonly SyncFact[], stuck: SyncStuck = { unreadable: 0, refused: 0 }): StatusLine {
+  const entries = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+  const waits = [
+    stuck.unreadable ? `${entries(stuck.unreadable)} cannot be read on this PC and ${stuck.unreadable === 1 ? 'does' : 'do'} not sync – enter ${stuck.unreadable === 1 ? 'its value' : 'their values'} again in Settings › Secrets` : '',
+    stuck.refused ? `${entries(stuck.refused)} from another device ${stuck.refused === 1 ? 'was' : 'were'} refused here – change ${stuck.refused === 1 ? 'it' : 'them'} on that device (the log names ${stuck.refused === 1 ? 'it' : 'them'})` : '',
+  ].filter(Boolean);
+  const lag = lagLine(devices);
+  return waits.length ? { word: 'needs you', part: 'Sync', reason: [...waits, ...(lag.word === 'ok' ? [] : [lag.reason])].join('; ') } : lag;
+}
+
+function lagLine(devices: readonly SyncFact[]): StatusLine {
   const behind = devices.filter((device) => device.behind > 0 || device.unread);
   if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})` };
   const last = (fact: SyncFact) => (fact.linkedAt === undefined ? 'never linked up yet' : `last complete link-up ${at(fact.linkedAt)}`);

@@ -238,7 +238,7 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
       if (!ids.length) return action;
       const hostname = hostOfUrl(args.url);
       if (!hostname) throw new WorkforceError('bad_request', 'Not a valid URL.');
-      const judged = judgeHandles(ctx, ids, hostname);
+      const judged = judgeHandles(ctx, ids);
       if ('problem' in judged) throw new WorkforceError('forbidden', judged.problem);
       return withHandles(action, judged, `in a header to ${hostname}`);
     },

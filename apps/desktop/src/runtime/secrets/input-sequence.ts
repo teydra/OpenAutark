@@ -173,8 +173,8 @@ export function serializeInput(value: InputValue): string {
 export function parseInput(stored: string): InputValue {
   const [first, ...rest] = String(stored ?? '').split('\n');
   if (first.trim() !== INPUT_PREFIX) throw new WorkforceError('bad_request', 'This secret is not an input recording.');
-  let value: InputValue;
-  try { value = JSON.parse(rest.join('\n')) as InputValue; } catch { throw new WorkforceError('bad_request', 'This input recording cannot be read; ask the person to record it again.'); }
+  let value: InputValue | undefined;
+  try { value = JSON.parse(rest.join('\n')) as InputValue; } catch { /* refused below */ }
   if (!value || (value.surface !== 'android' && value.surface !== 'windows') || !finite(value.screen?.w) || !finite(value.screen?.h)
     || !Array.isArray(value.strokes) || !Array.isArray(value.elements) || !Array.isArray(value.fingerprint) || typeof value.app !== 'string') {
     throw new WorkforceError('bad_request', 'This input recording cannot be read; ask the person to record it again.');
@@ -256,6 +256,13 @@ export function bestOffset(recorded: Box[], current: Box[], w: number, h: number
   return best;
 }
 
+/** How the recorded buttons fit the clickable ones of `now`: the best common offset, and whether enough of them are there. */
+function layoutFit(value: InputValue, now: ScreenNow): { dx: number; dy: number; matched: number; fits: boolean } {
+  const { w, h } = value.screen;
+  const best = bestOffset(value.fingerprint.map((b) => px(b, w, h)), now.nodes.filter((node) => node.clickable).map((node) => node.b), w, h);
+  return { ...best, fits: best.matched >= Math.ceil(MIN_MATCH * value.fingerprint.length) };
+}
+
 /** Orientation in words for a size. */
 const shape = (w: number, h: number) => (w > h ? 'landscape' : 'portrait');
 
@@ -286,13 +293,11 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
   }
   let dx = 0, dy = 0;
   if (value.fingerprint.length) {
-    const recorded = value.fingerprint.map((b) => px(b, w, h));
-    const current = now.nodes.filter((node) => node.clickable).map((node) => node.b);
-    const best = bestOffset(recorded, current, w, h);
-    if (best.matched < Math.ceil(MIN_MATCH * recorded.length)) {
-      return { ok: false, code: 'layout', reason: `The screen does not look like it did at record time (${best.matched} of ${recorded.length} buttons are where they were, also allowing for a small shift). Bring up the screen the description names, then call again.` };
+    const fit = layoutFit(value, now);
+    if (!fit.fits) {
+      return { ok: false, code: 'layout', reason: `The screen does not look like it did at record time (${fit.matched} of ${value.fingerprint.length} buttons are where they were, also allowing for a small shift). Bring up the screen the description names, then call again.` };
     }
-    ({ dx, dy } = best);
+    ({ dx, dy } = fit);
   }
   // Each pressed element found again: same class and id, the same size, near its recorded place plus the common offset.
   const mapped = new Map<number, Box>();
@@ -336,7 +341,7 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
       point.y = Math.round(point.y);
     }
   }
-  return { ok: true, strokes, moved, layoutChecked: value.fingerprint.length > 0 || usedElements.size > 0, labelsChecked: labelsReadable(value) };
+  return { ok: true, strokes, moved, layoutChecked: needsTree, labelsChecked: labelsReadable(value) };
 }
 
 /** After one replay: did the screen change the way it did at record time? 'changed' when the app, the lock or the layout is another. */
@@ -344,12 +349,7 @@ export function judgeAfter(value: InputValue, before: ScreenNow, after: ScreenNo
   if ((after.app ?? '') !== (before.app ?? '') || Boolean(after.locked) !== Boolean(before.locked)) return 'changed';
   if (Math.abs(after.w - before.w) > 2 || Math.abs(after.h - before.h) > 2) return 'changed';
   if (!after.readable) return before.readable ? 'changed' : 'same';
-  const { w, h } = value.screen;
-  if (value.fingerprint.length) {
-    const recorded = value.fingerprint.map((b) => px(b, w, h));
-    const best = bestOffset(recorded, after.nodes.filter((node) => node.clickable).map((node) => node.b), w, h);
-    return best.matched >= Math.ceil(MIN_MATCH * recorded.length) ? 'same' : 'changed';
-  }
+  if (value.fingerprint.length) return layoutFit(value, after).fits ? 'same' : 'changed';
   const signature = (screen: ScreenNow) => screen.nodes.filter((node) => node.clickable).map((node) => node.b.map(Math.round).join(',')).sort().join(';');
   return signature(after) === signature(before) ? 'same' : 'changed';
 }

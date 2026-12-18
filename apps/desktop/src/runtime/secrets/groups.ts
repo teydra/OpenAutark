@@ -248,6 +248,19 @@ export function writeGroup(db: Db, plan: GroupPlan, ciphers: ReadonlyMap<string,
   });
 }
 
+/** Gives a single secret or a group (its fields too, under new ids) the free id `copy`, its values as they are stored; returns the ids its values had. */
+export function moveEntry(db: Db, id: string, copy: string, now: number): string[] {
+  return db.tx(() => {
+    if (!groupRow(db, id)) { db.run('UPDATE secrets SET id = ? WHERE id = ? AND group_id IS NULL', [copy, id]); return [id]; }
+    db.run(`INSERT INTO secret_groups (id, label, kind, description, agents, domains, created_at, last_used_at, created_by, source, route, tags, uses)
+      SELECT ?, label, kind, description, agents, domains, created_at, last_used_at, created_by, source, route, tags, uses FROM secret_groups WHERE id = ?`, [copy, id]);
+    const fields = fieldRows(db, id).map((row) => row.id);
+    for (const field of fields) db.run('UPDATE secrets SET id = ?, group_id = ? WHERE id = ?', [newId('sec', now), copy, field]);
+    db.run('DELETE FROM secret_groups WHERE id = ?', [id]);
+    return fields;
+  });
+}
+
 /** Deletes a group with its fields; returns the field ids (their redaction is forgotten by the vault). */
 export function deleteGroup(db: Db, id: string): string[] {
   return db.tx(() => {

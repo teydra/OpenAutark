@@ -31,7 +31,7 @@ import { ROOT_SECRETS } from '../root/layout.ts';
 import { TextDoc, canonical, readText } from '../root/text-doc.ts';
 import type { RootWatcher } from '../root/watcher.ts';
 import {
-  FILE_LIMITS, fileName, fixedValues, groupEntry, idOfFile, parseRouteFile, renderRouteFile, routeOfFile, singleEntry, touchesFixed,
+  FILE_LIMITS, fileName, fixedValues, groupEntry, parseRouteFile, renderRouteFile, routeOfFile, singleEntry, touchesFixed,
   type FixedValues, type ParsedEntry, type SecretEntry,
 } from './file-format.ts';
 import { newEntryId } from './entry-id.ts';
@@ -328,16 +328,11 @@ export class SecretFiles {
     return [...new Set([...this.entries().map((entry) => entry.route), ...this.fileRoutes(), ...this.unvalued.keys()])].sort();
   }
 
-  /** The route files in the folder. */
+  /** The routes of the files in the folder (rejected copies and other files left out), at most MAX_FILES. */
   private fileRoutes(): string[] {
-    return this.fileKeys().filter((key) => routeOfFile(fileName(key)) !== undefined);
-  }
-
-  /** The keys of the .md files in the folder (rejected copies and other files left out), at most MAX_FILES. */
-  private fileKeys(): string[] {
     try {
-      return readdirSync(this.folder, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => idOfFile(entry.name))
-        .filter((key): key is string => key !== undefined).sort().slice(0, MAX_FILES);
+      return readdirSync(this.folder, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => routeOfFile(entry.name))
+        .filter((route): route is string => route !== undefined).sort().slice(0, MAX_FILES);
     } catch { return []; }
   }
 }

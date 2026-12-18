@@ -8,6 +8,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
 import { Feed } from './feed.ts';
 import { HAS_NS, type Has } from './pull.ts';
+import { Stuck } from './stuck.ts';
 
 /** Per device of this company (not this one, not removed): its number and name, how far behind it is, when it last asked, and the lines its last answer could not read here. */
 export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers'>): Array<{ n: number; name: string; behind: number; linkedAt?: number; unread?: number }> {
@@ -20,6 +21,12 @@ export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers'>): Array<{ 
     const has = kv.get<Has>(HAS_NS, String(device.n));
     return { n: device.n, name: device.name, behind: feed.count(has?.after ?? 0), ...(has ? { linkedAt: has.at } : {}), ...(has?.unread ? { unread: has.unread } : {}) };
   });
+}
+
+/** What waits until its cause changes: entries this PC cannot read (not sent), entries of another device refused here. */
+export function stuckCounts(db: RuntimeServices['db']): { unreadable: number; refused: number } {
+  const stuck = new Stuck(db, () => 0);
+  return { unreadable: stuck.list('unreadable').length, refused: stuck.list('refused').length };
 }
 
 /** How long a device may lag before its line says so: normal syncing catches up well inside it (no flicker). */

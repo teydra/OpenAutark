@@ -35,7 +35,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
 import { RuntimeValues, type RuntimeValuesOptions } from './runtime-values.ts';
 import {
-  claimId, cleanRoute, cleanTags, deleteGroup, fieldRows, generatedLogin, groupList, groupRow, planGroup, redactionOf, SECRET_KINDS,
+  claimId, cleanRoute, cleanTags, deleteGroup, fieldRows, generatedLogin, groupList, groupRow, moveEntry, planGroup, redactionOf, SECRET_KINDS,
   storedForm, textHint, toGroup, toInfo, writeGroup, type GroupRow, type SecretRow,
 } from './groups.ts';
 import { autoSecretRoute } from '../../shared/model/security.ts';
@@ -219,6 +219,17 @@ export class SecretVault implements SecretService {
     this.changed(id);
   }
 
+  /** The device sync: an entry this PC cannot read makes room for the other device's under its id and stays as it is stored, under a new one (returned). */
+  setAside(id: string): string {
+    const db = this.options.db;
+    const label = (groupRow(db, id) ?? db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id]))?.label ?? '';
+    const copy = newEntryId(this.list(), this.groups(), label);
+    for (const old of moveEntry(db, id, copy, this.options.clock.now())) this.forget(old);
+    for (const moved of groupRow(db, copy) ? fieldRows(db, copy) : [{ id: copy }]) this.markUnreadable(moved.id);
+    this.changed(copy);
+    return copy;
+  }
+
   private slotChanged(id: string): never {
     if (!this.options.db.get('SELECT 1 FROM secrets WHERE id = ?', [id])) throw new WorkforceError('not_found', 'Secret not found.');
     throw new WorkforceError('conflict', 'Secret changed during use.');
@@ -247,7 +258,9 @@ export class SecretVault implements SecretService {
       [now, id, row.cipher, row.kind, row.group_id ?? null]);
     if (!used.changes) this.slotChanged(id);
     if (group) this.options.db.run('UPDATE secret_groups SET last_used_at = ?, uses = uses + 1 WHERE id = ?', [now, group.id]);
+    const back = this.unreadable.has(id);
     this.teach(id, row.kind, value);
+    if (back) this.changed(id); // it reads again: the sync sends it, the views show its hint
     this.options.log?.info('secret used', { id, agentId, domain }); // never the value (nor a code)
     return row.kind === 'totp' ? this.code(value, now) : value;
   }
