@@ -9,7 +9,8 @@
 // calls share the one link (PageLink; UseLink with negative ids, like Android's): the AI's questions on the Live Activity
 // (PhoneUseResponder → LiveController), the PCs phoneUse.attach lists (pinned and stored), the device's notices (Notifier), the quick
 // ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (phone.forget, then the phone forgets the company). One shared
-// model (AppModel.shared) so an intent that launched the app in the background finds the same connection.
+// model (AppModel.shared) so an intent that launched the app in the background finds the same connection. The AI data question
+// (AiConsent, ConsentScreen) stands over any level: once at the first start, again from Settings › Devices and at a send without consent.
 // Never: keeps a secret anywhere but the keychain store, or talks to a device outside PhoneConnection.
 import SwiftUI
 import UIKit
@@ -41,6 +42,9 @@ final class AppModel: ObservableObject {
     @Published var dictating = false
     /// A short line about the last quick send ("Screenshot sent to …") or a Forget, shown over the page for a moment.
     @Published var quickNote: String?
+    /// The AI data question is on screen, over the level below it.
+    @Published private(set) var askingAiConsent = false
+    let aiConsent: AiConsent
 #if APP_STORE
     let storeDraftReview = StoreDraftReview()
     var storeDraftCompanyID: String? {
@@ -104,6 +108,7 @@ final class AppModel: ObservableObject {
     /// fakes or none).
     init(store: StringStore = KeychainStore(), connector: WebSocketConnector = URLSessionConnector(), notices: NoticeCenter? = nil, pushPlatform: PushPlatform? = nil, ui: PhoneUi = PhoneUi.shared) {
         self.store = store
+        self.aiConsent = AiConsent(store: store)
         self.connector = connector
         self.ui = ui
         self.companies = Companies(store: store)
@@ -185,6 +190,8 @@ final class AppModel: ObservableObject {
             e2e?.start()
         }
         #endif
+        // once per phone, for new and already connected ones alike; a fixed level for a screenshot stays uncovered
+        if aiConsent.answer == nil, argument("-AutarkScreen") == nil { askAiConsent() }
         if let code = argument("-AutarkConnect"), companies.currentPaired == nil {
             connect(code)
             return
@@ -194,6 +201,7 @@ final class AppModel: ObservableObject {
             switch level {
             case "code": typed = argument("-AutarkPrefill") ?? ""; screen = .code
             case "scan": screen = .scan
+            case "consent": screen = .start; askAiConsent()
             default: screen = .start
             }
             return
@@ -207,6 +215,9 @@ final class AppModel: ObservableObject {
         let link = PhoneConnection(paired: paired, connector: connector, status: { [weak self] text, connected in
             onMain { self?.linkStatus(text, connected) }
         })
+        // before the page or the app can call: nothing with content leaves without the person's consent
+        link.pageLink.allows = { [aiConsent] method in aiConsent.allows(method) }
+        link.pageLink.onBlocked = { [weak self] method in if AiConsent.asksAgain(method) { onMain { self?.askAiConsent() } } }
         link.onLinked { [weak self] in onMain { self?.bridge.send(["t": "resume"]) } }
         // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
         link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
@@ -307,7 +318,7 @@ final class AppModel: ObservableObject {
             guard let use = use else { done(false); return }
             use.call("phone.liveToken", params) { result in if case .success = result { done(true) } else { done(false) } }
         }
-        use.onLinked = { [weak use, weak self] up in
+        use.onLinked = { [weak use, weak self, aiConsent] up in
             guard up, let use = use else { return }
             tokens.flush()
 #if APP_STORE
@@ -316,7 +327,7 @@ final class AppModel: ObservableObject {
                 self.storeDraftReview.resume(self)
             }
 #else
-            QuickCenter.sendInbox(use)
+            if aiConsent.agreed { QuickCenter.sendInbox(use) }
 #endif
             spawn("autark-chat-list") { if let chats = try? QuickSend.fetchChats(use), !chats.isEmpty { QuickCenter.inbox.saveChats(chats) } }
         }
@@ -362,6 +373,32 @@ final class AppModel: ObservableObject {
         let machine = withUnsafeBytes(of: &info.machine) { raw in String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self) }
         if machine.isEmpty || machine == "x86_64" || machine == "arm64" { return UIDevice.current.model } // the simulator
         return machine
+    }
+
+    // MARK: the AI data question
+
+    func askAiConsent() {
+        bridge.webView.endEditing(true) // the keyboard would cover the answers
+        askingAiConsent = true
+    }
+
+    /// The person's answer; it holds from the next call on. Agree lets what was kept on the phone go; without it an approved draft that
+    /// is being sent stops at its next call, and a live call of the page ends.
+    func answerAiConsent(_ agree: Bool) {
+        aiConsent.set(agree ? .agreed : .declined)
+        askingAiConsent = false
+        if agree {
+#if APP_STORE
+            storeDraftReview.resume(self)
+#else
+            if let use = useLink, use.isLinked { QuickCenter.sendInbox(use) }
+#endif
+        } else {
+#if APP_STORE
+            storeDraftReview.revoke()
+#endif
+            if voiceLive { voiceLive = false; bridge.reload() }
+        }
     }
 
     // MARK: connect levels
@@ -466,6 +503,7 @@ final class AppModel: ObservableObject {
         case "switch": if let id = Json.str(message, "id") { switchCompany(id) }
         case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
         case "forget": askForget = true
+        case "ai.consent": askAiConsent() // Settings › Devices › AI data use
         case "voice.live": voiceLive = message["on"] as? Bool == true
         case "refused": connection?.refused()
         case "wake": wakePc(message)
@@ -501,8 +539,9 @@ final class AppModel: ObservableObject {
         connectionLine = text
         connected = isConnected
         // wake: the page may send {t:'wake'} (device-wake.ts); online/total: how many of the company's PCs have a channel (the page words it);
-        // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts)
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true]
+        // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
+        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx)
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true]
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }

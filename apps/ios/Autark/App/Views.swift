@@ -2,7 +2,8 @@
 // instead"; 2 the full-height scanner; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with
 // "Joining <company> …" and the 4-digit code both screens show, and Cancel – Android's PairScreens), the entrance level (the company's local port is taken) and the page's frame (the phone UI the app
 // carries itself, edge to edge, with the bar areas in the page's own colours; no native cover: the page shows its own connection
-// state). Light and dark follow the system; the palette is Android's PairLook.
+// state), and over any of them the AI data question (ConsentScreen: what is sent, where it goes, Agree / Not now). Light and dark follow
+// the system; the palette is Android's PairLook.
 // Never: pairs, stores or sends anything itself – every action is a call on AppModel.
 import SwiftUI
 import AutarkCore
@@ -27,16 +28,80 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            switch model.screen {
-            case .page: PageScreen(model: model)
-            case .start: StartScreen(model: model)
-            case .scan: ScanScreen(model: model)
-            case .code: CodeScreen(model: model)
-            case .waiting: WaitingScreen(model: model)
-            case .entrance: EntranceScreen(model: model)
+            Group {
+                switch model.screen {
+                case .page: PageScreen(model: model)
+                case .start: StartScreen(model: model)
+                case .scan: ScanScreen(model: model)
+                case .code: CodeScreen(model: model)
+                case .waiting: WaitingScreen(model: model)
+                case .entrance: EntranceScreen(model: model)
+                }
             }
+            .accessibilityHidden(model.askingAiConsent)
+            if model.askingAiConsent { ConsentScreen(model: model).zIndex(1) }
         }
         .animation(.easeInOut(duration: 0.15), value: model.screen)
+        .animation(.easeInOut(duration: 0.15), value: model.askingAiConsent)
+    }
+}
+
+// MARK: the AI data question
+
+/// Asked once before anything the person writes or adds leaves the phone (Apple 5.1.2(i)); Settings › Devices opens it again to change
+/// the answer. The words say what AiConsent and the link really do: a change there changes them, and AiConsent.version with them.
+struct ConsentScreen: View {
+    @ObservedObject var model: AppModel
+
+    static let privacy = URL(string: "https://openautark.com/privacy/")!
+
+#if APP_STORE
+    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos and files you add to them. Your name and earlier messages of a chat can go along."
+    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos and files stay on this iPhone."
+#else
+    static let sent = "The messages, tasks and answers you send from this iPhone, and the photos, files and voice recordings you add to them. Your name and earlier messages of a chat can go along."
+    static let notNow = "Not now: you can still connect and read. Messages, tasks, photos, files and recordings stay on this iPhone."
+#endif
+    static let goes = "End-to-end encrypted to the computers that run your Autark. From there, your agents send what they need to the AI providers connected in your Autark, for example Anthropic, OpenAI, Google or xAI. Those providers’ own terms apply."
+    static let change = "You can change this any time in Settings › Devices. Data already sent cannot be called back."
+
+    var body: some View {
+        let agreed = model.aiConsent.agreed
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Your data and AI").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("ai-consent-title")
+                    part("What is sent", ConsentScreen.sent)
+                    part("Where it goes", ConsentScreen.goes)
+                    part("Your choice", (agreed ? "" : ConsentScreen.notNow + " ") + ConsentScreen.change)
+                    Link("Privacy policy", destination: ConsentScreen.privacy)
+                        .font(.system(size: 16, weight: .medium)).foregroundStyle(Look.link).frame(minHeight: 44)
+                        .accessibilityIdentifier("ai-consent-privacy")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 48)
+            }
+            if agreed { Text("You agreed to this.").font(.system(size: 15)).foregroundStyle(Look.muted).padding(.vertical, 8) }
+            Button { model.answerAiConsent(true) } label: {
+                Text(agreed ? "Keep" : "Agree").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 56)
+                    .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .accessibilityIdentifier("ai-consent-agree")
+            Button(agreed ? "Withdraw consent" : "Not now") { model.answerAiConsent(false) }
+                .font(.system(size: 16, weight: .medium)).foregroundStyle(Look.link).padding(.top, 8).frame(minHeight: 44)
+                .accessibilityIdentifier("ai-consent-decline")
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        .background(Look.bg.ignoresSafeArea())
+    }
+
+    private func part(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.ink)
+            Text(text).font(.system(size: 15)).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

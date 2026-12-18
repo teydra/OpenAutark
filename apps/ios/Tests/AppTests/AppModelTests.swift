@@ -54,6 +54,26 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.screen, .start)
     }
 
+    func testTheAiDataQuestionStandsOnceOverTheFirstLevel() {
+        let store = MemoryStore()
+        let model = AppModel(store: store, connector: FakeRelay())
+        XCTAssertFalse(model.askingAiConsent)
+        model.start(arguments: [])
+        XCTAssertTrue(model.askingAiConsent)
+        XCTAssertEqual(model.screen, .start, "the level below is as before")
+        model.answerAiConsent(false)
+        XCTAssertFalse(model.askingAiConsent)
+        XCTAssertEqual(model.aiConsent.answer, .declined)
+
+        let again = AppModel(store: store, connector: FakeRelay())
+        again.start(arguments: [])
+        XCTAssertFalse(again.askingAiConsent, "Not now is not asked again at the next start")
+        again.bridge.onMessage?("ai.consent", ["t": "ai.consent"]) // Settings › Devices › AI data use
+        XCTAssertTrue(again.askingAiConsent)
+        again.answerAiConsent(true)
+        XCTAssertTrue(again.aiConsent.agreed)
+    }
+
     func testPairLinksFillTheCodeLevel() {
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())
         model.start(arguments: [])
