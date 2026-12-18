@@ -20,7 +20,7 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { ManualClock, fakeHost, memoryDb, silentLog } from './fakes.ts';
-import { idOf, linkedBoth, linkedPair, makeNode, settle, statusOf, waiting, type Node } from './mesh-nodes.ts';
+import { idOf, linkedBoth, linkedPair, makeNode, settle, statusOf, until, waiting, type Node } from './mesh-nodes.ts';
 
 test('identity: private key is stored encrypted, reloads to the same device, and every PC is home', async () => {
   const db = memoryDb();
@@ -342,7 +342,7 @@ test('B-080: removing a PC or quitting aborts the work this PC runs for it; a li
   const revoked = await linkedPair();
   const there = waiting(revoked.a, 'work.long');
   void revoked.b.mesh.call(idOf(revoked.a), 'work.long', null).catch(() => undefined);
-  await settle();
+  await until(() => Boolean(there.signal), 'the work to start');
   assert.equal(there.signal?.aborted, false, 'running');
   revoked.a.mesh.revoke(idOf(revoked.b)); // the person removes Tower on the Laptop
   assert.equal(there.signal?.aborted, true, 'the work Tower started here ends with it');
@@ -351,7 +351,7 @@ test('B-080: removing a PC or quitting aborts the work this PC runs for it; a li
   const quit = await linkedPair();
   const running = waiting(quit.a, 'work.long');
   void quit.b.mesh.call(idOf(quit.a), 'work.long', null).catch(() => undefined);
-  await settle();
+  await until(() => Boolean(running.signal), 'the work to start');
   quit.a.mesh.close(); // the Laptop quits or updates
   assert.equal(running.signal?.aborted, true, 'a quit ends what runs here for a linked PC');
   running.finish();
@@ -359,7 +359,7 @@ test('B-080: removing a PC or quitting aborts the work this PC runs for it; a li
   const dropped = await linkedPair();
   const goesOn = waiting(dropped.a, 'work.long');
   void dropped.b.mesh.call(idOf(dropped.a), 'work.long', null).catch(() => undefined);
-  await settle();
+  await until(() => Boolean(goesOn.signal), 'the work to start');
   (await dropped.b.mesh.connect(idOf(dropped.a))).channel.close(); // the caller's end goes away
   await settle();
   assert.equal(goesOn.signal?.aborted, false, 'a dropped link is no one\'s stop');
