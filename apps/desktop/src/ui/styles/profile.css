@@ -48,7 +48,3 @@ textarea.input.inline { border-color: var(--line); font-size: calc(13px * var(--
 .profile-text { padding: 6px 0; }
 .profile-text h3 { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 4px; font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
 .profile-file { display: block; margin-bottom: 4px; color: var(--muted); overflow-wrap: anywhere; }
-.profile-raw {
-  max-height: 60vh; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px;
-  font: calc(12px * var(--ui-text, 1))/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
-}
