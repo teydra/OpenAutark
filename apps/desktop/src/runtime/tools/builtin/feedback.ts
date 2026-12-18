@@ -46,15 +46,16 @@ export function feedbackReport(run?: typeof fetch): ToolDef {
       if (!to) return failure('Not sent: this build has no feedback receiver.');
       let text = args.text;
       try { text = s.secrets.redact(text); } catch { /* the pattern redaction of sendFeedback still runs */ }
+      const id = randomUUID(); // the maker's task names it ("report <id>")
       try {
         await sendFeedback(to, {
-          id: randomUUID(), at: s.clock.now(), text, appVersion: s.host.app.version,
+          id, at: s.clock.now(), text, appVersion: s.host.app.version,
           device: `agent · ${process.platform} ${os.release()}`, company: company(s),
         }, run);
       } catch (error) {
         return json({ ok: false, note: `Not sent: ${error instanceof Error ? error.message : String(error)}` });
       }
-      return json({ ok: true });
+      return json({ ok: true, id });
     },
   });
 }

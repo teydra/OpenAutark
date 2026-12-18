@@ -2698,7 +2698,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window. A report stays in the page's
   storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
   (`runtime/feedback/receive.ts`): the company whose vault holds the secret `feedback-service-account` reads the mailbox
-  every five minutes, turns each report into one team task (screenshot attached) and deletes the document.
+  every five minutes, turns each report into one team task (screenshot attached, notes end with `report <id>` – the id an
+  agent's `feedback.report` answers with) and only then deletes the document; one that cannot become a task stays for the
+  next fetch without holding back the others.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
   * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
     with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the
