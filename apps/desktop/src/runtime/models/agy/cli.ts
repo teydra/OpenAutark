@@ -53,13 +53,11 @@ export interface AgyDone {
   response: string;
   /** The tool steps it finished. */
   used: readonly string[];
-  /** The CLI's folder of this conversation (where a made image lies), removed after `read`. */
-  brain: string;
 }
 
 export interface AgyCli {
-  /** Runs one call and hands what came back to `read` while its files are still there. */
-  <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T>;
+  /** Runs one call; its files are gone when it answers. */
+  (call: AgyCall): Promise<AgyDone>;
   /** Whether the CLI is on this PC, as last looked up (the account's state is synced from other PCs). */
   here(): boolean;
 }
@@ -166,7 +164,7 @@ export function agyCli(deps: AgyDeps): AgyCli {
   const look = () => { void find().catch(() => undefined); };
   look();
   const remove = (target: string) => removeAgyFile(target, (error) => deps.log?.warn('a file of an Antigravity run could not be removed', { target, error: String(error) }));
-  const run = async <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T> => {
+  const run = async (call: AgyCall): Promise<AgyDone> => {
     const exe = await find();
     if (!exe) throw new WorkforceError('unavailable', `${NAME} is not installed on this PC.`);
     if (call.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
@@ -193,7 +191,7 @@ export function agyCli(deps: AgyDeps): AgyCli {
       if (toolQuota) throw new WorkforceError('rate_limited', `${NAME}'s usage limit is reached. Try again after it resets.`);
       if (toolError) throw new WorkforceError('unavailable', `${NAME} could not do it.`);
       if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${ran.stderr}`);
-      return await read({ response: result.response ?? '', used, brain: path.join(home, 'brain', conversation) });
+      return { response: result.response ?? '', used };
     } finally {
       await remove(dir);
       const { conversation } = stream.state; // a plain id (UUID), never a path

@@ -17,8 +17,7 @@
 // a tenth of the input price (CACHED_SHARE, Anthropic's and OpenAI's discount); the input the turn wrote into the cache
 // (Claude's cache writes) counts at the write price – the prior's priceCacheWritePerM, else the input price; the rest at
 // the input price.
-// Owns: tokenPrice, cachePrices (the write and read price of one model – splits/fork.ts),
-// listPrice, attemptCost, combineCosts. Never: I/O, books spend (agents/turn-cost.ts does).
+// Owns: tokenPrice, listPrice, attemptCost, combineCosts. Never: I/O, books spend (agents/turn-cost.ts does).
 
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import type { CostBasis } from '../../shared/model/runs.ts';
@@ -53,17 +52,10 @@ export interface RunCost {
 const round = (usd: number) => Math.round(usd * 1e6) / 1e6;
 
 /** A cached input token's share of the input price where no cached price is known (Anthropic and OpenAI: a tenth). */
-export const CACHED_SHARE = 0.1;
+const CACHED_SHARE = 0.1;
 
 /** The prices a prior may carry (pricing reads these). */
 export type PriorPrices = Pick<PriorEntry, 'priceInputPerM' | 'priceOutputPerM' | 'priceCachedInputPerM' | 'priceCacheWritePerM'>;
-
-/** One model's price for a token written into the cache and one read from it: the prior's, else the input price (the prior's,
- *  else the model's list price) for a write and a tenth of it for a read; undefined where no price is known. */
-export function cachePrices(prior: PriorPrices | undefined, model: Pick<ModelInfo, 'price'> | undefined): { write?: number; read?: number } {
-  const input = prior?.priceInputPerM ?? model?.price?.inputPerM;
-  return { write: prior?.priceCacheWritePerM ?? input, read: prior?.priceCachedInputPerM ?? (input !== undefined ? input * CACHED_SHARE : undefined) };
-}
 
 /**
  * Tokens × prices per 1M: the cached input at `cachedInputPerM` (else a tenth of the input price), the written input at

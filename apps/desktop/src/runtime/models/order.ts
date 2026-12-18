@@ -10,8 +10,6 @@ import type { ModelInfo } from '../../shared/model/providers.ts';
 import { byProviderName } from './catalog-merge.ts';
 import { compareVersions, familyOf, type Family } from './family.ts';
 
-export { compareVersions, familyOf, type Family } from './family.ts';
-
 const TIER_RANK: Record<ModelInfo['tier'], number> = { frontier: 0, strong: 1, small: 2, local: 3 };
 /** A chat strength at or below this means "never" (routing/score.ts NEVER): a specialist the chat menu never shows. */
 const NEVER = -0.95;
