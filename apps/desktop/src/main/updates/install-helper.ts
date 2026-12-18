@@ -48,7 +48,7 @@ import { isCompanyId } from '../../shared/model/companies.ts';
 import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS } from '../../shared/model/launch.ts';
 import { COMPANY_FLAG } from '../companies.ts';
 import { WINDOWS_STOP } from './install-stop.ts';
-import type { Updater } from './update-service.ts';
+import type { Updater } from './updater.ts';
 
 export const HELPER_LOG = 'update-helper.log';
 export const WINDOWS_SCRIPT_NAME = 'update-helper.cmd';

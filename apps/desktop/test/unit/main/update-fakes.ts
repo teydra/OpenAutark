@@ -7,7 +7,8 @@
 
 import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { UpdateService } from '../../../src/main/updates/update-service.ts';
-import type { UpdateServiceOptions, Updater } from '../../../src/main/updates/update-service.ts';
+import type { UpdateServiceOptions } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 import { inactiveUpdater, type DesktopUpdatesDeps } from '../../../src/main/updates-wiring.ts';
 
 /** B-080: DesktopUpdates' deps on win32; `order` records drafts, pause[:to], resume, stop and start. */

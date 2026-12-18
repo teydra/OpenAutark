@@ -7,7 +7,7 @@ import { harness } from './update-fakes.ts';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { allowInstallerRetry } from '../../../src/main/updates/install-retry.ts';
-import type { Updater } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 
 test('the pinned real BaseUpdater permits the next explicit attempt after an async spawn error', async () => {
   const require = createRequire(import.meta.url);

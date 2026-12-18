@@ -28,7 +28,7 @@ import { appBundleOf, macSelfUpdater, settleMacUpdate, type FeedFile } from './u
 import { withResume, type Cancellation, type Fetch, type ResumableUpdater } from './updates/resume-download.ts';
 import { UpdateService } from './updates/update-service.ts';
 import { UpdateShare, type HostFacts, type ShareHost } from './updates/update-share.ts';
-import type { Updater } from './updates/update-service.ts';
+import type { Updater } from './updates/updater.ts';
 import { allowInstallerRetry } from './updates/install-retry.ts';
 import { HELPER_LOG, installWithHelper, linuxHelper, spawnHelper, windowsHelper, type HelperLaunch } from './updates/install-helper.ts';
 

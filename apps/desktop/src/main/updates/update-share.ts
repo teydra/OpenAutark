@@ -10,7 +10,8 @@ import type { UpdateState } from '../../shared/model/system.ts';
 import { timersOf, type TimerHooks } from '../timers.ts';
 import type { GateInput } from './restart-gate.ts';
 import { openUpdateLink, type LinkMessage, type LinkPeer, type UpdateLink } from './update-link.ts';
-import { InstallRefused, type UpdateService } from './update-service.ts';
+import type { UpdateService } from './update-service.ts';
+import { InstallRefused } from './updater.ts';
 
 /** A company that does not say in this time whether it may restart counts as busy; the gate asks again. */
 export const FACTS_WAIT_MS = 3_000;

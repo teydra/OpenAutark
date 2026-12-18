@@ -17,7 +17,7 @@ import {
   LINUX_HELPER_SCRIPT, LOCK_NAME, LOCK_STALE_MS, SETUP_LINK_NAME, WAIT_SECONDS, WINDOWS_HELPER_SCRIPT, helperLaunch, installWithHelper, linuxHelper, spawnHelper, takeInstallLock, windowsHelper,
   type HelperLaunch, type InstallHelperDeps,
 } from '../../../src/main/updates/install-helper.ts';
-import type { Updater } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-helper-'));
 // Windows can still hold the fixture cwd briefly after the detached helper's last log line.

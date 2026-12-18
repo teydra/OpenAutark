@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { Updater } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 
 const load = createRequire(import.meta.url);
 const { NsisUpdater } = load('electron-updater/out/NsisUpdater') as { NsisUpdater: new (options: object | null, app: object) => RealUpdater };

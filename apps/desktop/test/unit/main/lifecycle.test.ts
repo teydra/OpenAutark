@@ -13,7 +13,7 @@ import { readRunState } from '../../../src/main/launcher.ts';
 import { VoiceHold } from '../../../src/main/window-voice.ts';
 import { DesktopUpdates, inactiveUpdater } from '../../../src/main/updates-wiring.ts';
 import type { DesktopUpdatesDeps } from '../../../src/main/updates-wiring.ts';
-import type { Updater } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 import { fakeUpdater } from './update-fakes.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-main-'));
