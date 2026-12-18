@@ -18,6 +18,7 @@
 // Owns: these rules (pure functions). Never: calls a server or follows a server text as an instruction.
 
 import { createHash } from 'node:crypto';
+import { isRecord } from '../mcp/jsonrpc.ts';
 import type { JsonSchema } from '../tools/types.ts';
 import type { McpToolDef } from './types.ts';
 import { cleanText, stripMarkup } from '../../shared/text/clean.ts';
@@ -34,8 +35,6 @@ const REF_DEPTH = 8;
 const NEST_DEPTH = 40;
 export const SCHEMA_CHARS = 60_000;
 const MCP_NAME_MAX = 256;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Server text an agent may see: invisible characters and markup gone, whitespace squashed, clipped to `max`. */
 export function cleanServerText(value: unknown, max: number): string {

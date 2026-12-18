@@ -12,6 +12,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from '../contracts.ts';
 import { BASE_HEADERS, HttpError, readJson, sendBodyError, sendJson } from './body.ts';
+import { errorText } from './request.ts';
 import { bearerToken } from './security.ts';
 import type { McpHttp, RequestInfo } from './types.ts';
 
@@ -66,7 +67,7 @@ export async function handleMcp(req: IncomingMessage, res: ServerResponse, info:
   try {
     reply = await deps.mcp.handle(token, body, forwardHeaders(req));
   } catch (error) {
-    deps.log().error('mcp request failed', { error: error instanceof Error ? error.message : String(error) });
+    deps.log().error('mcp request failed', { error: errorText(error) });
     sendJson(res, 500, jsonRpcError(-32603, 'Internal error.'));
     return;
   }

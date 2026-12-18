@@ -12,8 +12,7 @@
 // Never: decides the bind host (settings do) or retries beyond a few short, bounded attempts.
 
 import type { Server } from 'node:http';
-import { createServer as createNet, type Server as NetServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import { createServer as createNet, type AddressInfo, type Server as NetServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Settings } from '../../shared/model/system.ts';
@@ -35,19 +34,13 @@ const KV_NS = 'http';
 const KV_KEY = 'fallbackPort';
 
 /** Listens once; rejects with the listen error (EADDRINUSE …). */
-export function listenOn(server: Server, host: string, port: number): Promise<number> {
+export function listenOn(server: NetServer, host: string, port: number, ipv6Only = false): Promise<number> {
   return new Promise((resolve, reject) => {
-    const onError = (error: Error) => {
-      server.off('listening', onListening);
-      reject(error);
-    };
-    const onListening = () => {
-      server.off('error', onError);
+    server.once('error', reject);
+    server.listen({ host, port, ipv6Only }, () => {
+      server.off('error', reject);
       resolve((server.address() as AddressInfo).port);
-    };
-    server.once('error', onError);
-    server.once('listening', onListening);
-    server.listen(port, host);
+    });
   });
 }
 
@@ -65,8 +58,7 @@ export function loopbackOverlaps(): Promise<boolean> {
     const wide = createNet();
     const near = createNet();
     try {
-      await netListen(wide, '0.0.0.0', 0);
-      await netListen(near, '127.0.0.1', (wide.address() as AddressInfo).port);
+      await listenOn(near, '127.0.0.1', await listenOn(wide, '0.0.0.0', 0));
       return true;
     } catch {
       return false;
@@ -75,13 +67,6 @@ export function loopbackOverlaps(): Promise<boolean> {
     }
   })();
   return overlap;
-}
-
-function netListen(server: NetServer, host: string, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => { server.off('error', reject); resolve(); });
-  });
 }
 
 /** For tests only: runs between the 0.0.0.0 listen and holding 127.0.0.1 (where another listener could slip in). */
@@ -98,7 +83,7 @@ export async function listenHeld(server: Server, host: string, port: number, hoo
   await hooks?.listening?.(chosen);
   const hold = createNet((socket) => { server.emit('connection', socket); });
   try {
-    await netListen(hold, '127.0.0.1', chosen);
+    await listenOn(hold, '127.0.0.1', chosen);
   } catch (error) {
     await new Promise<void>((resolve) => { server.close(() => resolve()); });
     throw error;
@@ -108,10 +93,12 @@ export async function listenHeld(server: Server, host: string, port: number, hoo
   return chosen;
 }
 
+export const validPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536;
+
 export function rememberedPort(services: RuntimeServices): number | undefined {
   try {
-    const value = new KvRepo(services.db).get<number>(KV_NS, KV_KEY);
-    return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536 ? value : undefined;
+    const value = new KvRepo(services.db).get<unknown>(KV_NS, KV_KEY);
+    return validPort(value) ? value : undefined;
   } catch {
     return undefined; // no database (tests, early start): nothing remembered
   }

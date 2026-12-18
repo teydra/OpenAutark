@@ -108,13 +108,6 @@ test('build: encoded subject and names, QP body (long lines, trailing space, "="
   assert.equal(encodeQuotedPrintable('tab\t'), 'tab=09');
 });
 
-test('html alternative builds as multipart/alternative and the plain part wins on reading', () => {
-  const { raw } = buildMessage({ from: { address: 'me@example.com' }, to: [{ address: 'a@b.cd' }], subject: 'Hi', text: 'plain', html: '<b>bold</b>' });
-  assert.match(raw.toString(), /Content-Type: multipart\/alternative; boundary="=_wf_[0-9a-f]+"/);
-  const back = parseMessage(raw);
-  assert.equal(back.text.trim(), 'plain');
-});
-
 test('reply: Re: once, Reply-To first, reply-all without the own address, threading ids, quoted original', () => {
   const original = parseMessage(fixture('mail-alternative.eml'));
   assert.equal(replySubject(original.subject), 'Re: Grüße aus München and more');

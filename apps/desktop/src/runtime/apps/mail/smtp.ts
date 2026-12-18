@@ -8,7 +8,7 @@ import type * as net from 'node:net';
 import type { MailServer } from '../../../shared/model/apps.ts';
 import { McpTransportError, ReconnectNeeded } from '../types.ts';
 import { LOGIN_REFUSED, SIGN_IN_REFUSED, xoauth2 } from './imap.ts';
-import { ByteReader, openSocket, socketError, upgradeSocket, writeAll, type MailSockets } from './socket.ts';
+import { answerWithin, ByteReader, openSocket, socketError, upgradeSocket, writeAll, type MailSockets } from './socket.ts';
 
 export const SMTP_TIMEOUT_MS = 60_000;
 
@@ -50,10 +50,8 @@ class SmtpSession {
     this.reader = new ByteReader(socket);
   }
 
-  async reply(): Promise<SmtpReply> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_r, reject) => { timer = setTimeout(() => reject(new McpTransportError(`${this.server.host} did not answer in time.`, false)), this.timeoutMs); });
-    try { return await Promise.race([this.readReply(), timeout]); } finally { clearTimeout(timer); }
+  reply(): Promise<SmtpReply> {
+    return answerWithin(this.readReply(), this.server.host, this.timeoutMs);
   }
 
   private async readReply(): Promise<SmtpReply> {
@@ -73,6 +71,12 @@ class SmtpSession {
     return this.reply();
   }
 }
+
+/** Throws the server's refusal as a user-safe SmtpError unless the reply has the code this stage needs. */
+function need(reply: SmtpReply, code: number, stage: Parameters<typeof smtpMessage>[1]): void {
+  if (reply.code !== code) throw new SmtpError(reply.code, smtpMessage(reply.code, stage));
+}
+const loginRefused = (reply: SmtpReply) => reply.code === 535 || reply.code === 534 || reply.code === 530;
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 const addr = (address: string) => `<${address.replace(/[<>\s\r\n]/g, '')}>`;
@@ -102,10 +106,9 @@ export async function sendMail(input: {
   const s = new SmtpSession(socket, server, timeoutMs);
   let dataSent = false;
   try {
-    const greeting = await s.reply();
-    if (greeting.code !== 220) throw new SmtpError(greeting.code, smtpMessage(greeting.code, 'connect'));
+    need(await s.reply(), 220, 'connect');
     let ehlo = await s.send(`EHLO ${ehloName(socket)}`);
-    if (ehlo.code !== 250) throw new SmtpError(ehlo.code, smtpMessage(ehlo.code, 'connect'));
+    need(ehlo, 250, 'connect');
     if (server.tls === 'starttls') {
       if (!ehlo.lines.some((l) => /^STARTTLS\b/i.test(l))) throw new McpTransportError(`${server.host} does not offer an encrypted connection (STARTTLS).`, false);
       const ok = await s.send('STARTTLS');
@@ -114,7 +117,7 @@ export async function sendMail(input: {
       s.socket = await upgradeSocket(socket, server, input.sockets);
       s.reader = new ByteReader(s.socket);
       ehlo = await s.send(`EHLO ${ehloName(socket)}`);
-      if (ehlo.code !== 250) throw new SmtpError(ehlo.code, smtpMessage(ehlo.code, 'connect'));
+      need(ehlo, 250, 'connect');
     }
     input.assertCurrent?.();
     const auth = ehlo.lines.find((l) => /^AUTH[ =]/i.test(l))?.toUpperCase().split(/[ =]/).slice(1) ?? [];
@@ -123,7 +126,7 @@ export async function sendMail(input: {
     if (bearer) {
       authed = await s.send(`AUTH XOAUTH2 ${xoauth2(user, password)}`);
       if (authed.code === 334) authed = await s.send(''); // the error challenge (RFC 7628 3.2.3), then 535
-      if (authed.code === 535 || authed.code === 534 || authed.code === 530) throw new ReconnectNeeded(SIGN_IN_REFUSED);
+      if (loginRefused(authed)) throw new ReconnectNeeded(SIGN_IN_REFUSED);
     } else if (auth.includes('PLAIN') || !auth.includes('LOGIN')) {
       authed = await s.send(`AUTH PLAIN ${b64(`\u0000${user}\u0000${password}`)}`);
     } else {
@@ -131,11 +134,10 @@ export async function sendMail(input: {
       if (authed.code === 334) authed = await s.send(b64(user));
       if (authed.code === 334) authed = await s.send(b64(password));
     }
-    if (authed.code === 535 || authed.code === 534 || authed.code === 530) throw new ReconnectNeeded(LOGIN_REFUSED);
-    if (authed.code !== 235) throw new SmtpError(authed.code, smtpMessage(authed.code, 'auth'));
+    if (loginRefused(authed)) throw new ReconnectNeeded(LOGIN_REFUSED);
+    need(authed, 235, 'auth');
 
-    const from = await s.send(`MAIL FROM:${addr(input.from)}`);
-    if (from.code !== 250) throw new SmtpError(from.code, smtpMessage(from.code, 'from'));
+    need(await s.send(`MAIL FROM:${addr(input.from)}`), 250, 'from');
     const accepted: string[] = [];
     const rejected: string[] = [];
     let lastRefusal = 0;
@@ -149,13 +151,11 @@ export async function sendMail(input: {
       throw new SmtpError(lastRefusal, smtpMessage(lastRefusal, 'rcpt', rejected.join(', ')));
     }
     input.assertCurrent?.();
-    const data = await s.send('DATA');
-    if (data.code !== 354) throw new SmtpError(data.code, smtpMessage(data.code, 'data'));
+    need(await s.send('DATA'), 354, 'data');
     input.assertCurrent?.();
     dataSent = true;
     await writeAll(s.socket, dotStuff(input.raw));
-    const done = await s.reply();
-    if (done.code !== 250) throw new SmtpError(done.code, smtpMessage(done.code, 'data'));
+    need(await s.reply(), 250, 'data');
     dataSent = false; // delivered: a QUIT failure no longer matters
     await s.send('QUIT').catch(() => undefined);
     return { accepted, rejected };

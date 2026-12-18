@@ -25,9 +25,10 @@ import type { Bus } from '../bus.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { globalIpv6, lanAddresses, MAX_PEER_ADDRESSES, peerAddresses, type InterfacesFn } from '../pwa/urls.ts';
 import { KvRepo } from '../store/kv.ts';
-import { isBusy, listenOn } from './listen.ts';
+import { isBusy, listenOn, validPort } from './listen.ts';
 import { PeerRoutes, type PeerListenMode, type PhoneAccept } from './peer.ts';
 import { PortKeeper, type PortMap } from './portmap.ts';
+import { closeServers, errorText } from './request.ts';
 import type { MeshAccept, PairingHttp } from './types.ts';
 
 export type PeerMode = PeerListenerState['mode'];
@@ -67,19 +68,10 @@ export interface PeerServerDeps {
 
 interface Open { mode: PeerListenMode; port: number; key: string; servers: Server[] }
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const codeOf = (error: unknown): string => {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   return typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'UNKNOWN';
 };
-
-/** '::' beside 0.0.0.0 on the same port: IPv6 only, so it never collides with the IPv4 socket (B-078). */
-function listenV6Only(server: Server, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen({ host: '::', port, ipv6Only: true }, () => { server.off('error', reject); resolve(); });
-  });
-}
 
 const linkedNow = (deps: PeerServerDeps): boolean => { try { return deps.linked(); } catch { return false; } };
 
@@ -87,8 +79,6 @@ const linkedNow = (deps: PeerServerDeps): boolean => { try { return deps.linked(
 export function hasLinkedPc(devices: readonly Device[]): boolean {
   return devices.some((device) => device.kind === 'pc' && !device.self && device.status !== 'revoked');
 }
-
-const validPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536;
 
 /**
  * The remembered fallback port in kv, for the configured port it stands in for: `{ port, configured }` (a plain number,
@@ -223,11 +213,7 @@ export class PeerServer {
     await this.queue;
     this.stopListening();
     await this.routes.closeSockets();
-    const servers = [...this.draining];
-    await Promise.race([
-      Promise.all(servers.map((server) => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }))),
-      delay(2_000, undefined, { ref: false }),
-    ]);
+    await closeServers(this.draining);
     this.draining.clear();
   }
 
@@ -310,7 +296,8 @@ export class PeerServer {
     const servers = [first.server];
     for (const host of hosts.slice(1)) {
       const server = this.routes.createServer(mode);
-      try { await (host === '::' ? listenV6Only(server, first.port) : listenOn(server, host, first.port)); servers.push(server); } catch (error) {
+      // '::' beside 0.0.0.0 on the same port: IPv6 only, so it never collides with the IPv4 socket (B-078).
+      try { await listenOn(server, host, first.port, host === '::'); servers.push(server); } catch (error) {
         server.close();
         this.deps.log().warn('peer listener skipped an address', { host, code: codeOf(error) });
       }

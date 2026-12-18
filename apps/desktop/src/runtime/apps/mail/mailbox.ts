@@ -5,8 +5,8 @@
 // Owns: that mailbox state. Never: keeps the password (asks target.login() per connection), logs a message.
 
 import type { MailTarget } from '../types.ts';
-import { ImapClient, ImapCommandError, type ImapOptions, type ImapResult } from './imap.ts';
-import { astring, decodeMailboxName, fetchMap, flagsOf, mailboxArg, str, type ImapArg, type ImapValue } from './imap-parse.ts';
+import { codeOf, ImapClient, ImapCommandError, type ImapOptions, type ImapResult } from './imap.ts';
+import { astring, decodeMailboxName, fetchMap, flagsOf, mailboxArg, searchedUids, str, type ImapArg, type ImapValue } from './imap-parse.ts';
 import type { MailSockets } from './socket.ts';
 import { logIn } from './login-series.ts';
 
@@ -34,9 +34,6 @@ export function parseMessageId(id: unknown): { folder: string; uidValidity: numb
   if (!m) throw new MailError('That is not a message id from search (folder/uidvalidity/uid).');
   return { folder: m[1], uidValidity: Number(m[2]), uid: Number(m[3]) };
 }
-
-const codeOf = (result: ImapResult, name: string): string | undefined =>
-  [result.code, ...result.untagged.map((u) => u.code)].find((c) => c?.toUpperCase().startsWith(`${name} `));
 
 export class Mailbox {
   private client: ImapClient | undefined;
@@ -92,7 +89,7 @@ export class Mailbox {
       const [attrs, delimiter, rawName] = u.values as [ImapValue, ImapValue, ImapValue];
       const wire = str(rawName);
       if (!wire) continue;
-      const flags = flagsOf(attrs).map((f) => f.toUpperCase());
+      const flags = flagsOf(attrs);
       const name = decodeMailboxName(wire);
       const path = name.split(str(delimiter) ?? '/');
       const use = wire.toUpperCase() === 'INBOX' ? 'inbox' : flags.map((f) => ATTR_USE[f]).find(Boolean);
@@ -159,10 +156,7 @@ export class Mailbox {
 
   async searchUids(criteria: ImapArg[]): Promise<number[]> {
     const utf8 = criteria.some((c) => typeof c !== 'string');
-    const result = await this.run(['UID SEARCH', ...(utf8 ? ['CHARSET UTF-8'] : []), ...(criteria.length ? criteria : ['ALL'])]);
-    const uids: number[] = [];
-    for (const u of result.untagged) if (u.type === 'SEARCH') for (const v of u.values) { const n = Number(str(v)); if (Number.isInteger(n) && n > 0) uids.push(n); }
-    return uids;
+    return searchedUids((await this.run(['UID SEARCH', ...(utf8 ? ['CHARSET UTF-8'] : []), ...(criteria.length ? criteria : ['ALL'])])).untagged);
   }
 
   /** UID FETCH rows by uid. */

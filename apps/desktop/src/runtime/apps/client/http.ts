@@ -186,13 +186,11 @@ export class HttpWire implements Wire {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    const sessionId = this.sessionId;
-    const version = this.version;
+    const session = this.sessionId ? this.sessionHeaders() : undefined;
     this.reset();
-    if (!sessionId) return;
+    if (!session) return;
     try {
-      const headers: Record<string, string> = { ...(await this.custom()), 'Mcp-Session-Id': sessionId };
-      if (version) headers['MCP-Protocol-Version'] = version;
+      const headers = { ...(await this.custom()), ...session };
       discard(await this.fetchFn(this.url.href, { method: 'DELETE', headers, redirect: 'manual', signal: AbortSignal.timeout(CLOSE_TIMEOUT_MS) }));
     } catch { /* best effort: 405 or gone */ }
   }
@@ -207,13 +205,7 @@ export class HttpWire implements Wire {
     for (let hop = 0; ; hop++) {
       let headers: Record<string, string>;
       try { headers = await this.headers(message); } catch (error) { throw notPrepared(error); }
-      let response: Response;
-      try {
-        response = await this.fetchFn(this.url.href, { method: 'POST', headers, body, signal, redirect: 'manual' });
-      } catch (error) {
-        if (signal.aborted) throw signal.reason;
-        throw networkError(error, toolCall);
-      }
+      const response = await this.fetch({ method: 'POST', headers, body }, signal, toolCall);
       if (REDIRECTS.has(response.status)) { discard(response); this.follow(response.headers.get('location'), hop); continue; }
       if (response.ok) return response;
       const auth = authChallenge(response.status, response.headers.get('www-authenticate'));
@@ -222,6 +214,16 @@ export class HttpWire implements Wire {
       const rpc = await errorRpc(response, signal);
       if (response.status === 400 && withSession && isRequest && (!rpc || SESSION_GONE_CODES.has(rpc.code))) throw new SessionExpired();
       throw new HttpStatusError(response.status, toolCall && response.status >= 500, rpc);
+    }
+  }
+
+  /** One fetch of the endpoint: an abort throws the signal's reason, a broken connection the matching error. */
+  private async fetch(init: RequestInit, signal: AbortSignal, toolCall: boolean): Promise<Response> {
+    try {
+      return await this.fetchFn(this.url.href, { ...init, signal, redirect: 'manual' });
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      throw networkError(error, toolCall);
     }
   }
 
@@ -247,6 +249,14 @@ export class HttpWire implements Wire {
     return out;
   }
 
+  /** Legacy era: the negotiated version and the session. */
+  private sessionHeaders(): Record<string, string> {
+    return {
+      ...(this.version ? { 'MCP-Protocol-Version': this.version } : {}),
+      ...(this.sessionId ? { 'Mcp-Session-Id': this.sessionId } : {}),
+    };
+  }
+
   private async headers(message: RpcOutgoing): Promise<Record<string, string>> {
     const out = await this.custom();
     out.Accept = 'application/json, text/event-stream';
@@ -258,8 +268,7 @@ export class HttpWire implements Wire {
       const name = 'method' in message && 'id' in message ? nameOf(message) : undefined;
       if (name) out['Mcp-Name'] = headerSafe(name);
     } else {
-      if (this.version) out['MCP-Protocol-Version'] = this.version;
-      if (this.sessionId) out['Mcp-Session-Id'] = this.sessionId;
+      Object.assign(out, this.sessionHeaders());
     }
     return out;
   }
@@ -287,17 +296,8 @@ export class HttpWire implements Wire {
     if (!HEADER_SAFE.test(lastId) || lastId.length > 1024) throw ended();
     let headers: Record<string, string>;
     try { headers = await this.custom(); } catch (error) { throw notPrepared(error); }
-    headers.Accept = 'text/event-stream';
-    headers['Last-Event-ID'] = lastId;
-    if (this.version) headers['MCP-Protocol-Version'] = this.version;
-    if (this.sessionId) headers['Mcp-Session-Id'] = this.sessionId;
-    let response: Response;
-    try {
-      response = await this.fetchFn(this.url.href, { method: 'GET', headers, signal, redirect: 'manual' });
-    } catch (error) {
-      if (signal.aborted) throw signal.reason;
-      throw networkError(error, toolCall);
-    }
+    headers = { ...headers, Accept: 'text/event-stream', 'Last-Event-ID': lastId, ...this.sessionHeaders() };
+    const response = await this.fetch({ method: 'GET', headers }, signal, toolCall);
     if (!response.ok || mediaType(response) !== 'text/event-stream') { discard(response); throw ended(); }
     return response;
   }

@@ -12,20 +12,20 @@
 // `secure` from the socket's remote and local address), routing and socket lifecycle.
 // Never: business logic (routes delegate), CORS headers, stack traces in responses, tokens in logs.
 
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { markSilent } from '../devices/channel.ts';
-import { sendError, sendJson } from './body.ts';
+import { sendError } from './body.ts';
 import { serveFile } from './files.ts';
 import { listenWithFallback, relisten } from './listen.ts';
 import { handleMcp } from './mcp.ts';
 import { acceptPeer, MAX_PEERS, MISDIRECTED_STATUS, misdirected, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
-import { closedSocket, header, rejectUpgrade, requestInfo, safePath } from './request.ts';
+import type { PeerMode } from './peer-server.ts';
+import { buildServer, closeServers, endSockets, errorText, header, rejectUpgrade, requestInfo } from './request.ts';
 import { handleBearerRpc } from './rpc.ts';
 import { SandboxRoute } from './sandbox.ts';
 import { HostGuard, RateLimiter, bindAllows, isLoopback, isSecureTransport, normalizeAddress, tokensEqual } from './security.ts';
@@ -38,12 +38,11 @@ import { HOOK_PATH, serveHook } from '../watch/hook.ts';
 const MCP_PATH = /^\/mcp(?:\/([A-Za-z0-9_-]{16,256}))?\/?$/;
 const FILE_PATH = /^\/files\/([0-9a-fA-F]{64})$/;
 const SILENT: Logger = { debug() {}, info() {}, warn() {}, error() {} };
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** Request facts plus the address the connection arrived on (tailnet peers must reach the tailnet IP). */
 type Facts = RequestInfo & { local: string };
 
 /** Where linked PCs may reach the peer routes: settings.devices.peer, or the headless CLI's `--peer`. */
-export type HttpServerOptions = HttpServerDeps & { peerMode?: () => 'lan' | 'tailscale' | 'off' };
+export type HttpServerOptions = HttpServerDeps & { peerMode?: () => PeerMode };
 
 export class HttpServer {
   private readonly deps: HttpServerOptions;
@@ -73,7 +72,7 @@ export class HttpServer {
     this.deps = deps;
     this.guard = new HostGuard({ extra: deps.allowedHosts });
     this.files = new StaticFiles(deps.staticDir, () => deps.services().paths.data); // B-082: /turn/ models
-    this.sandbox = new SandboxRoute({ services: deps.services, staticDir: deps.staticDir, log: () => this.log() });
+    this.sandbox = new SandboxRoute({ services: deps.services, helper: () => this.files.sandboxHelper(), log: () => this.log() });
     this.clients = new ClientSockets({
       rpc: deps.rpc,
       authenticate: (token, loopback, secure) => this.authenticate(token, loopback, secure),
@@ -109,22 +108,13 @@ export class HttpServer {
     await this.started?.catch(() => undefined);
     for (const off of this.subscriptions.splice(0)) off();
     await this.rebinding;
-    const sockets = this.keepalive.all();
     this.clients.closeAll();
     for (const ws of this.peers) ws.close(1001, 'server closing');
-    // Give close frames a moment, then cut whatever is left.
-    await Promise.race([Promise.all(sockets.map(closedSocket)), delay(500, undefined, { ref: false })]);
-    for (const ws of this.keepalive.all()) ws.terminate();
+    await endSockets(() => this.keepalive.all());
     this.keepalive.stop();
     const servers = [...this.draining, ...(this.server ? [this.server] : [])];
     this.server = undefined;
-    await Promise.race([
-      Promise.all(servers.map((server) => new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }))),
-      delay(2_000, undefined, { ref: false }),
-    ]);
+    await closeServers(servers);
     this.draining.clear();
     this.clientWss.close();
     this.peerWss.close();
@@ -159,15 +149,12 @@ export class HttpServer {
   }
 
   private createServer(): Server {
-    const server = createServer((req, res) => this.onRequest(req, res));
-    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => this.onUpgrade(req, socket, head));
-    server.on('clientError', (_error, socket) => {
-      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-      else socket.destroy();
+    return buildServer({
+      route: (req, res) => this.route(req, res),
+      upgrade: (req, socket, head) => this.onUpgrade(req, socket, head),
+      log: () => this.log(),
+      failed: 'http request failed',
     });
-    server.headersTimeout = 30_000;
-    server.requestTimeout = 120_000;
-    return server;
   }
 
   /**
@@ -250,14 +237,6 @@ export class HttpServer {
 
   // ---------------------------------------------------------------- requests
 
-  private onRequest(req: IncomingMessage, res: ServerResponse): void {
-    this.route(req, res).catch((error: unknown) => {
-      this.log().error('http request failed', { path: safePath(req), error: errorText(error) });
-      if (!res.headersSent) sendError(res, 500, 'internal', 'Something went wrong. It was logged.');
-      else res.destroy();
-    });
-  }
-
   private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const info = this.requestFacts(req);
     if (!info) return sendError(res, 400, 'bad_request', 'Invalid request URL.');
@@ -336,7 +315,7 @@ export class HttpServer {
   private reachable(info: Facts): boolean {
     if (PEER_PATHS.has(info.url.pathname)) {
       if (info.loopback) return true; // same-host runtimes and tests
-      let mode: 'lan' | 'tailscale' | 'off';
+      let mode: PeerMode;
       try { mode = this.deps.peerMode?.() ?? this.deps.services().settings.get().devices?.peer ?? 'lan'; } catch { return false; }
       return mode === 'lan' || (mode === 'tailscale' && isSecureTransport(info.remote, info.local));
     }

@@ -11,26 +11,18 @@
 // office-package.ts; Excel: office-sheets.ts; PowerPoint: office-slides.ts). Never: runs macros or
 // embedded objects, follows external relationships, or throws for a damaged document (it yields '').
 
+import { OFFICE_MIMES } from './mime.ts';
 import { attr, resolvePart, xmlTokens } from './xml-scan.ts';
 import { Full, OFFICE_LIMITS, Out, Package, cells, folderOf } from './office-package.ts';
 import { xlsxText } from './office-sheets.ts';
 import { pptxText } from './office-slides.ts';
 
-export { OFFICE_LIMITS } from './office-package.ts';
-
 export type OfficeKind = 'docx' | 'xlsx' | 'pptx';
-
-export const OFFICE_MIMES: Readonly<Record<string, OfficeKind>> = {
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-};
 
 /** The Office kind of a file extension ('docx') or a mime type; undefined otherwise. */
 export function officeKind(extOrMime: string): OfficeKind | undefined {
   const value = extOrMime.toLowerCase();
-  if (value === 'docx' || value === 'xlsx' || value === 'pptx') return value;
-  return OFFICE_MIMES[value];
+  return Object.keys(OFFICE_MIMES).find((kind) => kind === value || OFFICE_MIMES[kind] === value) as OfficeKind | undefined;
 }
 
 // ---------------------------------------------------------------- Word
@@ -124,8 +116,7 @@ function wordText(xml: string, styles: ReadonlyMap<string, number>, out: Out): v
 }
 
 async function docxText(pkg: Package, out: Out): Promise<void> {
-  const root = await pkg.rels('');
-  const main = root.find((rel) => rel.type.endsWith('/officeDocument'))?.target ?? 'word/document.xml';
+  const main = await pkg.main('word/document.xml');
   const xml = await pkg.part(main);
   if (!xml) return;
   const styles = headingStyles(await pkg.part(resolvePart(folderOf(main), 'styles.xml')));
@@ -140,6 +131,7 @@ async function docxText(pkg: Package, out: Out): Promise<void> {
   }
 }
 
+/** The text of an Office document ('' when it has none or cannot be read). */
 export async function officeText(bytes: Uint8Array, kind: OfficeKind): Promise<string> {
   if (bytes.byteLength > OFFICE_LIMITS.bytes) return '';
   const out = new Out();

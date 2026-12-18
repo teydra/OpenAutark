@@ -10,7 +10,7 @@ import type * as net from 'node:net';
 import type { MailServer } from '../../../shared/model/apps.ts';
 import { McpTransportError, ReconnectNeeded } from '../types.ts';
 import { astring, LITERAL_END, parseResponse, type ImapArg, type ImapResponse, type RawResponse, type Untagged } from './imap-parse.ts';
-import { ByteReader, openSocket, socketError, upgradeSocket, writeAll, type MailSockets } from './socket.ts';
+import { answerWithin, ByteReader, openSocket, socketError, upgradeSocket, writeAll, type MailSockets } from './socket.ts';
 
 export const IMAP_TIMEOUT_MS = 60_000;
 /** Response codes of a temporary login refusal (RFC 5530) – the password may well be right. */
@@ -69,6 +69,10 @@ export class ImapCommandError extends Error {
 }
 
 export interface ImapResult { untagged: Untagged[]; code?: string; text: string }
+
+/** A response code by its name ("UIDNEXT 42"), from the tagged line or an untagged OK. */
+export const codeOf = (result: ImapResult, name: string): string | undefined =>
+  [result.code, ...result.untagged.map((u) => u.code)].find((c) => c?.toUpperCase().startsWith(`${name} `));
 
 interface Pending {
   tag: string;
@@ -153,10 +157,7 @@ export class ImapClient {
   }
 
   private withTimeout<T>(promise: Promise<T>): Promise<T> {
-    const ms = this.opts.timeoutMs ?? IMAP_TIMEOUT_MS;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_r, reject) => { timer = setTimeout(() => reject(new McpTransportError(`${this.server.host} did not answer in time.`, false)), ms); });
-    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    return answerWithin(promise, this.server.host, this.opts.timeoutMs ?? IMAP_TIMEOUT_MS);
   }
 
   private takeCaps(code: string | undefined): void {

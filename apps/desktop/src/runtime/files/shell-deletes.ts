@@ -107,9 +107,17 @@ function globBase(given: string, platform: NodeJS.Platform): string {
   return base || (text.startsWith('/') || text.startsWith('\\') ? text[0] : '.');
 }
 
-function target(scope: ShellScope, state: State, text: string, glob: boolean, contents: boolean, command: string): ShellDelete | undefined {
-  const at = absolute(scope, state.cwd, glob ? globBase(text, scope.platform) : text);
-  return at === undefined ? undefined : { target: at, contents: contents || glob, command, several: false };
+/** The deletes `command` makes of these paths; one the reading cannot know is left out. */
+function targets(scope: ShellScope, state: State, paths: Array<{ text: string | undefined; glob: boolean }>, contents: boolean, command: string): ShellDelete[] {
+  return paths.flatMap(({ text, glob }) => {
+    const at = text === undefined ? undefined : absolute(scope, state.cwd, glob ? globBase(text, scope.platform) : text);
+    return at === undefined ? [] : [{ target: at, contents: contents || glob, command, several: false }];
+  });
+}
+
+/** Keeps a variable's value; one the reading cannot know is forgotten. */
+function assign(state: State, name: string, value: string | undefined): void {
+  if (value === undefined) state.vars.delete(name); else state.vars.set(name, value);
 }
 
 /** One start folder of a recursive search, resolved from the command's folder; a wildcard (`C:\\Users\\x\\*`) stands for its folder where the shell does not skip hidden ones (Windows). */
@@ -211,13 +219,12 @@ function powershellStatement(statement: Statement, scope: ShellScope, state: Sta
   if (assigned && (first.raw.endsWith('=') || words[1]?.raw === '=')) {
     const valueWord = first.raw.endsWith('=') ? words[1] : words[2];
     const value = valueWord && words.length <= (first.raw.endsWith('=') ? 2 : 3) ? textOf(valueWord, scope, state, 'ps') : undefined;
-    if (value === undefined) state.vars.delete(assigned[1].toLowerCase()); else state.vars.set(assigned[1].toLowerCase(), value);
+    assign(state, assigned[1].toLowerCase(), value);
     return [];
   }
   const glued = /^\$([A-Za-z_][A-Za-z0-9_]*)=(.+)$/.exec(first.raw);
   if (glued && words.length === 1) {
-    const value = textOf(powershellStatements(glued[2])[0]?.words[0] ?? first, scope, state, 'ps');
-    if (value === undefined) state.vars.delete(glued[1].toLowerCase()); else state.vars.set(glued[1].toLowerCase(), value);
+    assign(state, glued[1].toLowerCase(), textOf(powershellStatements(glued[2])[0]?.words[0] ?? first, scope, state, 'ps'));
     return [];
   }
   const name = commandName(textOf(first, scope, state, 'ps') ?? first.raw);
@@ -239,18 +246,14 @@ function powershellStatement(statement: Statement, scope: ShellScope, state: Sta
     const args = psArgs(words, scope, state);
     const recursive = args.recurse || ((name === 'rd' || name === 'rmdir') && args.slashS);
     if (args.whatIf) return [];
-    if (args.paths.length) {
-      if (!recursive) return [];
-      return args.paths.flatMap((one) => (one.text === undefined ? [] : [target(scope, state, one.text, one.glob, args.filtered, name)].filter((hit): hit is ShellDelete => Boolean(hit))));
-    }
+    if (args.paths.length) return recursive ? targets(scope, state, args.paths, args.filtered, name) : [];
     let source = statement.piped;
     while (source && FILTER_STAGES.has(commandName(textOf(source.words[0], scope, state, 'ps') ?? ''))) source = source.piped; // `gci x | Where-Object {…} | Remove-Item`: the filter only selects among what gci lists
     const sourceName = source ? commandName(textOf(source.words[0], scope, state, 'ps') ?? '') : '';
     if (!source || !(LIST_CHILDREN.has(sourceName) || GET_ITEM.has(sourceName))) return [];
     const listed = psArgs(source.words, scope, state);
     if (!recursive && !(LIST_CHILDREN.has(sourceName) && listed.recurse)) return [];
-    const from = listed.paths.length ? listed.paths : [{ text: '.', glob: false }];
-    return from.flatMap((one) => (one.text === undefined ? [] : [target(scope, state, one.text, one.glob, LIST_CHILDREN.has(sourceName), name)].filter((hit): hit is ShellDelete => Boolean(hit))));
+    return targets(scope, state, listed.paths.length ? listed.paths : [{ text: '.', glob: false }], LIST_CHILDREN.has(sourceName), name);
   }
   return [];
 }
@@ -345,7 +348,7 @@ function shDeletes(src: string, scope: ShellScope, state: State): ShellDelete[] 
     let words = statement.words;
     const assignment = (w: Word) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w.raw);
     if (words.every(assignment)) {
-      for (const w of words) { const [name] = w.raw.split('='); const value = textOf(w, scope, state, 'sh'); if (value === undefined) state.vars.delete(name); else state.vars.set(name, value.slice(name.length + 1)); }
+      for (const w of words) { const [name] = w.raw.split('='); assign(state, name, textOf(w, scope, state, 'sh')?.slice(name.length + 1)); }
       continue;
     }
     for (;;) {
@@ -377,19 +380,19 @@ function shDeletes(src: string, scope: ShellScope, state: State): ShellDelete[] 
     if (name === 'rm') {
       let recursive = false;
       let options = true;
-      const operands: Array<{ w: Word; text: string | undefined }> = [];
+      const operands: Array<{ text: string | undefined; glob: boolean }> = [];
       words.slice(1).forEach((w, i) => {
         const text = texts[i];
         if (options && !w.quoted && text === '--') { options = false; return; }
         if (options && !w.quoted && text?.startsWith('-') && text.length > 1) { if (text === '--recursive' || (!text.startsWith('--') && /[rR]/.test(text))) recursive = true; return; }
-        operands.push({ w, text });
+        operands.push({ text, glob: w.glob });
       });
-      if (recursive) for (const one of operands) { const hit = one.text === undefined ? undefined : target(scope, state, one.text, one.w.glob, false, 'rm'); if (hit) hits.push(hit); }
+      if (recursive) hits.push(...targets(scope, state, operands, false, 'rm'));
       continue;
     }
     if (name === 'find' && texts.some((text) => text === '-delete' || text === 'rm')) {
       const starts = texts.slice(0, Math.max(texts.findIndex((text) => text === undefined || /^[-(!]/.test(text)), 0) || texts.length);
-      for (const start of starts.length ? starts : ['.']) { const hit = start === undefined ? undefined : target(scope, state, start, false, true, 'find'); if (hit) hits.push(hit); }
+      hits.push(...targets(scope, state, (starts.length ? starts : ['.']).map((start) => ({ text: start, glob: false })), true, 'find'));
     }
   }
   return hits;

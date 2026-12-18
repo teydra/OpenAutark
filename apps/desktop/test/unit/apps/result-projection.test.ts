@@ -6,7 +6,7 @@ import { Apps } from '../../../src/runtime/apps/service.ts';
 import { appsKv } from '../../../src/runtime/apps/index.ts';
 import { connectMcp } from '../../../src/runtime/apps/client/index.ts';
 import { parseResultProjections } from '../../../src/runtime/apps/result-projection.ts';
-import { appToolNames } from '../../../src/runtime/apps/tools.ts';
+import { appToolNames } from '../../../src/runtime/apps/tools-schema.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { ctxFor, setup } from '../tools/helpers.ts';

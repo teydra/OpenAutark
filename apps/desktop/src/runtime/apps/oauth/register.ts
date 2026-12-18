@@ -14,7 +14,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { SecretService } from '../../contracts/safety.ts';
 import type { AppKv } from '../types.ts';
 import type { AuthServer } from './discover.ts';
-import { callJson, OAuthHttpError, record, type FetchLike } from './http.ts';
+import { callJson, hostOf, OAuthHttpError, record, WHAT, type FetchLike } from './http.ts';
 
 export type AuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic';
 export type VaultLike = Pick<SecretService, 'save' | 'use' | 'remove'>;
@@ -37,7 +37,7 @@ export interface ClientRef { clientId: string; authMethod: AuthMethod; clientSec
 
 export const CLIENT_PREFIX = 'oauth:client:';
 export const clientKey = (issuer: string) => `${CLIENT_PREFIX}${issuer}`;
-const WHAT = "The app's sign-in server";
+export const GRANT_PREFIX = 'oauth:grant:';
 
 /** The stored registration at `issuer`, unless its client secret expired. */
 export function storedRegistration(kv: AppKv, issuer: string, now: number): Registration | undefined {
@@ -48,7 +48,7 @@ export function storedRegistration(kv: AppKv, issuer: string, now: number): Regi
 
 /** Whether a stored grant still authenticates with this client secret (then it stays in the vault). */
 function secretInUse(kv: AppKv, secretId: string): boolean {
-  return kv.keys('oauth:grant:').some((key) => kv.get<{ clientSecretId?: string }>(key)?.clientSecretId === secretId);
+  return kv.keys(GRANT_PREFIX).some((key) => kv.get<{ clientSecretId?: string }>(key)?.clientSecretId === secretId);
 }
 
 /** Forgets the registration at `issuer` (only that `clientId`, when given); its secret too unless a grant uses it. */
@@ -112,7 +112,7 @@ export async function register(
   dropRegistration(deps.kv, deps.secrets, server.issuer);
   let secretId: string | undefined;
   if (secret) {
-    const host = new URL(server.tokenEndpoint).hostname;
+    const host = hostOf(server.tokenEndpoint);
     secretId = (await deps.secrets.save({ label: `Sign-in registration at ${host}`.slice(0, 120), kind: 'token', value: secret, source: host })).id;
   }
   const registration: Registration = {
@@ -126,7 +126,7 @@ export async function register(
 /** The form fields and headers that authenticate `client` at its token (or revocation) endpoint. */
 export async function clientAuth(secrets: VaultLike, client: ClientRef): Promise<{ fields: Record<string, string>; headers: Record<string, string> }> {
   if (client.authMethod === 'none' || !client.clientSecretId) return { fields: { client_id: client.clientId }, headers: {} };
-  const secret = await secrets.use(client.clientSecretId, SYSTEM_ID, new URL(client.tokenEndpoint).hostname);
+  const secret = await secrets.use(client.clientSecretId, SYSTEM_ID, hostOf(client.tokenEndpoint));
   if (client.authMethod === 'client_secret_post') return { fields: { client_id: client.clientId, client_secret: secret }, headers: {} };
   const basic = Buffer.from(`${encodeURIComponent(client.clientId)}:${encodeURIComponent(secret)}`, 'utf8').toString('base64');
   return { fields: {}, headers: { authorization: `Basic ${basic}` } };

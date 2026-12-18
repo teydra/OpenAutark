@@ -71,10 +71,14 @@ export class Package {
 
   /** Relationships of part `name` (its `_rels/<file>.rels`). */
   async rels(name: string): Promise<ReturnType<typeof relationships>> {
-    const slash = name.lastIndexOf('/');
-    const folder = slash < 0 ? '' : name.slice(0, slash);
-    const xml = await this.part(`${folder ? `${folder}/` : ''}_rels/${name.slice(slash + 1)}.rels`);
+    const folder = folderOf(name);
+    const xml = await this.part(`${folder ? `${folder}/` : ''}_rels/${name.slice(name.lastIndexOf('/') + 1)}.rels`);
     return xml ? relationships(xml, folder) : [];
+  }
+
+  /** The package's main part: the one its relationships name, else the `usual` place. */
+  async main(usual: string): Promise<string> {
+    return (await this.rels('')).find((rel) => rel.type.endsWith('/officeDocument'))?.target ?? usual;
   }
 }
 

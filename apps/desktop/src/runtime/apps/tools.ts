@@ -23,14 +23,11 @@ import { priceOfTool, priceText } from './tool-price.ts';
 import { handlesIn, maskValues } from '../secrets/handles.ts';
 import { ConnectorChanged, ReconnectNeeded, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from './types.ts';
 import { signInText } from './texts.ts';
-import { APP_TOOL_PREFIX, appLabel, appToolDescription, appToolNames, appToolSchema, cleanServerText } from './tools-schema.ts';
+import { appLabel, appToolDescription, appToolNames, appToolSchema, cleanServerText } from './tools-schema.ts';
 import { withMailRun } from './mail/loops.ts';
 import { projectRows } from './result-projection.ts';
 import { errorOutput, mailRefusedLine, mapResult, signInLine } from './tools-result.ts';
 import { keepFiles } from './result-files.ts';
-
-export { APP_TOOL_PREFIX, appToolName, appToolNames } from './tools-schema.ts';
-export { unlistedPrices } from './tool-price.ts';
 
 /** Why a call cannot go to the connector now, or undefined. */
 function refusal(host: AppToolHost, appId: string, app: string): string | undefined {

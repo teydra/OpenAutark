@@ -55,8 +55,7 @@ const TITLE = new Set(['title', 'ctrTitle']);
 const CHROME = new Set(['sldNum', 'dt', 'ftr', 'hdr', 'sldImg']);
 
 export async function pptxText(pkg: Package, out: Out): Promise<void> {
-  const root = await pkg.rels('');
-  const deck = root.find((rel) => rel.type.endsWith('/officeDocument'))?.target ?? 'ppt/presentation.xml';
+  const deck = await pkg.main('ppt/presentation.xml');
   const xml = await pkg.part(deck);
   const rels = await pkg.rels(deck);
   let slides: string[] = [];
@@ -87,5 +86,3 @@ export async function pptxText(pkg: Package, out: Out): Promise<void> {
     if (said.length) out.push(`Notes: ${said.join('\n')}`);
   }
 }
-
-/** The text of an Office document ('' when it has none or cannot be read). */

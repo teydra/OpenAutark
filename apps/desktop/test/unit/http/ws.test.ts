@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { CLOSE, ClientSockets, Keepalive } from '../../../src/runtime/http/ws.ts';
+import { Keepalive } from '../../../src/runtime/http/keepalive.ts';
+import { CLOSE, ClientSockets } from '../../../src/runtime/http/ws.ts';
 import type { RpcConnection } from '../../../src/runtime/http/types.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { DEVICE_TOKEN, LAUNCH_TOKEN, REMOVED_TOKEN, closeCode, fixture, nextMessage, openSocket } from './fixture.ts';
