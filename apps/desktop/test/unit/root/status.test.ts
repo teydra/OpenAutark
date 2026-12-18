@@ -211,9 +211,9 @@ test('environmentNow: "System: all parts ok" and, with one problem, the first no
   t.after(temp.cleanup);
   const accounts = [{ label: 'Main', state: 'ok' }];
   const services = fakeServices(temp.dir, accounts);
-  services.status = new StatusMap({ services: () => services, bus: recordingBus().bus, log: log(), ring: new ProblemRing() });
+  services.status = new StatusMap({ services: () => services, bus: recordingBus().bus, log: log(), ring: new ProblemRing(), sources: { disk: () => undefined } });
   const file = path.join(temp.dir, 'STATUS.md');
-  const now = () => environmentNow(services, { agent }, () => undefined).split('\n');
+  const now = () => environmentNow(services, { agent }).split('\n');
   assert.deepEqual(now(), ['## My environment now', `System: all parts ok (details: ${file})`, 'Engines connected in this Autark system: Claude Code.']);
   accounts[0].state = 'needs_login';
   const lines = now();

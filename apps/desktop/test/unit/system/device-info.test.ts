@@ -1,0 +1,175 @@
+// Device information for the agents (system/device-info.ts):
+// - the live line: RAM and disk in coarse steps, "(low)" below the limits, Windows' commit and the battery only when they matter;
+// - the alert: once when a value turns low, into the turns at work only, again only after it was fine for RECOVER_MS;
+// - a changed number sends this one line again, no other section.
+// Owns: these assertions only. Never: this PC's real numbers in an asserted text.
+
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { CHECK_MS, DISK_LIMITS, DeviceInfo, MEMORY_LIMITS, RECOVER_MS, deviceLine, diskSpace, gb } from '../../../src/runtime/system/device-info.ts';
+import { CRITICAL_BYTES } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
+import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
+import { recordingBus } from '../store/helpers.ts';
+
+const GB = 1024 ** 3;
+
+function setup(t: TestContext, platform: NodeJS.Platform = 'win32') {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const pc = { ram: 6 * GB, disk: 120 * GB as number | undefined, commit: undefined as number | undefined, pressured: false };
+  const runs: Array<{ agentId: string; runId: string; queued?: 'memory' }> = [];
+  const told: Array<{ runId: string; text: string }> = [];
+  const warns: string[] = [];
+  const { bus } = recordingBus();
+  let now = 0;
+  let reads = 0;
+  let power: (event: PowerEvent) => void = () => undefined;
+  const info = new DeviceInfo({
+    dir: platform === 'win32' ? 'C:\\Users\\Ada\\Autark' : '/home/ada/autark', platform, bus,
+    readings: { available: () => { reads++; return pc.ram; }, commit: () => pc.commit, pressured: () => pc.pressured },
+    disk: () => (pc.disk === undefined ? undefined : { free: pc.disk, total: 237 * GB }), totalMemory: () => 12 * GB,
+    onPower: (listener) => { power = listener; return () => { power = () => undefined; }; },
+    runs: () => runs, tell: async (_agentId, runId, text) => { told.push({ runId, text }); },
+    log: { warn: (message) => { warns.push(message); } }, now: () => now,
+  });
+  info.start();
+  t.after(() => info.stop());
+  return {
+    pc, info, warns, runs, power: (event: PowerEvent) => power(event), reads: () => reads,
+    /** These turns are at work now. */
+    work: (...ids: string[]) => {
+      runs.splice(0, runs.length, ...ids.map((runId) => ({ agentId: `ag_${runId}`, runId })));
+      bus.emit('agent.activity', { active: runs.map((run) => ({ ...run, note: '', startedAt: 0 })) });
+    },
+    /** The next checks; what they told. */
+    pass: (ms = CHECK_MS) => {
+      const from = told.length;
+      for (let gone = 0; gone < ms; gone += CHECK_MS) { now += CHECK_MS; t.mock.timers.tick(CHECK_MS); }
+      return told.slice(from);
+    },
+  };
+}
+
+test('the line: RAM and disk of this PC, a few tokens', () => {
+  const ram = { free: 3.7 * GB, total: 11.8 * GB };
+  const disk = { name: 'C:', free: 123 * GB, total: 236.9 * GB };
+  assert.equal(deviceLine({ ram, disk }), 'Device: RAM 3.5 of 12 GB free · C: 120 of 237 GB free');
+  assert.equal(deviceLine({ ram }), 'Device: RAM 3.5 of 12 GB free', 'a disk that cannot be read is left out');
+  assert.equal(deviceLine({ ram, disk, commit: 4 * GB, battery: true }), 'Device: RAM 3.5 of 12 GB free · on battery · C: 120 of 237 GB free', 'commit only when low');
+  assert.equal(
+    deviceLine({ ram: { ...ram, free: 0.35 * GB }, commit: 0.8 * GB, disk: { ...disk, free: 0.17 * GB } }),
+    "Device: RAM 0.3 of 12 GB free (low) · RAM plus page file 0.8 GB left · C: 0.1 of 237 GB free (low) – I make room from temp files, caches and build output, never from anyone's work or data",
+  );
+});
+
+test('the steps are coarse and rounded down', () => {
+  assert.deepEqual([0.05, 1.99, 2, 3.9, 9.9, 10.9, 99.5, 108, 1234].map((n) => gb(n * GB)), ['0.0', '1.9', '2', '3.5', '9.5', '10', '99', '100', '1230']);
+});
+
+test('the limits: disk below 2 GB, memory below the turn gate\'s own limit', () => {
+  assert.deepEqual(DISK_LIMITS, { low: 2 * GB, fine: 3 * GB });
+  assert.deepEqual(MEMORY_LIMITS, { low: CRITICAL_BYTES, fine: 1.5 * GB });
+  const line = (free: number, disk: number) => deviceLine({ ram: { free, total: 12 * GB }, disk: { name: 'C:', free: disk, total: 237 * GB } });
+  assert.doesNotMatch(line(1 * GB, 2 * GB), /low/, 'on the limit: not low');
+  assert.match(line(1 * GB - 1, 2 * GB), /RAM 0\.9 of 12 GB free \(low\)/);
+  assert.match(line(1 * GB, 2 * GB - 1), /C: 1\.9 of 237 GB free \(low\)/);
+});
+
+test('a disk that turns low is told once to every turn at work, and again only after it was fine for a while', (t) => {
+  const f = setup(t);
+  f.work('a', 'b');
+  assert.deepEqual(f.pass(), [], 'all fine');
+  f.pc.disk = 1.9 * GB;
+  const text = "(Autark) This PC has only 1.9 GB free on C:. I make room from temp files, caches and build output, never from anyone's work or data.";
+  assert.deepEqual(f.pass(), [{ runId: 'a', text }, { runId: 'b', text }]);
+  assert.deepEqual(f.warns, ['device low'], 'the log hears it too: STATUS.md is written again');
+  f.pc.disk = 0.4 * GB;
+  assert.deepEqual(f.pass(RECOVER_MS), [], 'lower still: told once');
+  f.pc.disk = 2.5 * GB;
+  f.pass(2 * RECOVER_MS);
+  f.pc.disk = 1.9 * GB;
+  assert.deepEqual(f.pass(), [], 'above the low limit but never fine: not recovered');
+  f.pc.disk = 3 * GB;
+  f.pass(RECOVER_MS - CHECK_MS);
+  f.pc.disk = 1.9 * GB;
+  assert.deepEqual(f.pass(), [], 'fine, but not for long enough');
+  f.pc.disk = 3 * GB;
+  assert.deepEqual(f.pass(RECOVER_MS + CHECK_MS), [], 'recovery itself says nothing');
+  f.pc.disk = 1.9 * GB;
+  assert.equal(f.pass().length, 2, 'recovered, then low again: told again');
+});
+
+test('memory: RAM, Windows\' commit or the system\'s own pressure signal; values that swing around the limit are told once', (t) => {
+  const f = setup(t);
+  f.work('a');
+  f.pc.ram = 0.9 * GB;
+  assert.deepEqual(f.pass().map((note) => note.text), ['(Autark) This PC has only 0.9 GB of RAM free. I run heavy steps one after another until it is back.']);
+  for (let i = 0; i < 20; i++) {
+    f.pc.ram = (i % 2 ? 0.8 : 2) * GB;
+    assert.deepEqual(f.pass(), [], 'swings every check');
+  }
+  f.pc.ram = 6 * GB;
+  f.pass(RECOVER_MS + CHECK_MS);
+  f.pc.commit = 0.8 * GB;
+  assert.match(f.pass()[0].text, /This PC has only 0\.8 GB left of RAM plus page file\./);
+  f.pc.commit = 5 * GB;
+  f.pass(RECOVER_MS + CHECK_MS);
+  f.pc.pressured = true;
+  assert.match(f.pass()[0].text, /This PC reports memory pressure\./);
+});
+
+test('several things at one look are one line; the battery counts too', (t) => {
+  const f = setup(t, 'linux');
+  f.work('a');
+  f.pc.ram = 0.5 * GB;
+  f.pc.disk = 1 * GB;
+  f.power('battery');
+  const notes = f.pass();
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].text, "(Autark) This PC has only 0.5 GB of RAM free. I run heavy steps one after another until it is back. This PC has only 1.0 GB free on its disk. I make room from temp files, caches and build output, never from anyone's work or data. This PC runs on battery now.");
+});
+
+test('nobody is woken and nothing is read while no turn runs; what is low at the start is in the turn\'s line, no alert', (t) => {
+  const f = setup(t);
+  f.pc.disk = 1 * GB;
+  assert.deepEqual(f.pass(RECOVER_MS), []);
+  assert.equal(f.reads(), 0, 'idle: no reading');
+  f.work('a');
+  assert.deepEqual(f.pass(RECOVER_MS), [], 'low since before the turn');
+  assert.match(f.info.line(), /C: 1\.0 of 237 GB free \(low\)/);
+  f.work();
+  const before = f.reads();
+  f.pass(RECOVER_MS);
+  assert.equal(f.reads(), before, 'idle again');
+});
+
+test('a turn held at the memory gate is not told: it has no prompt yet', (t) => {
+  const f = setup(t);
+  f.work('a', 'b');
+  f.runs[1].queued = 'memory';
+  f.pc.ram = 0.5 * GB;
+  assert.deepEqual(f.pass().map((note) => note.runId), ['a']);
+});
+
+test('a disk that cannot be read is neither low nor recovered; a failing reading stops nothing', (t) => {
+  const f = setup(t);
+  f.work('a');
+  f.pc.disk = undefined;
+  assert.deepEqual(f.pass(), []);
+  f.pc.disk = 1 * GB;
+  assert.equal(f.pass().length, 1);
+  f.pc.disk = undefined;
+  f.pass(2 * RECOVER_MS);
+  f.pc.disk = 1 * GB;
+  assert.deepEqual(f.pass(), []);
+  assert.equal(diskSpace('/no/such/folder/anywhere'), undefined);
+  const here = diskSpace(process.cwd());
+  assert.ok(here && here.total > 0 && here.free <= here.total);
+});
+
+test('a changed number sends this line again and no other section', () => {
+  const sections = (device: string) => [{ name: 'environment', text: '## My environment now\nSystem: all parts ok' }, { name: 'device', text: device }];
+  const first = volatileDelta(sections('Device: RAM 3.5 of 12 GB free'), undefined);
+  assert.equal(volatileDelta(sections('Device: RAM 3.5 of 12 GB free'), first.sections).text, '');
+  assert.equal(volatileDelta(sections('Device: RAM 3 of 12 GB free'), first.sections).text, 'Device: RAM 3 of 12 GB free');
+});

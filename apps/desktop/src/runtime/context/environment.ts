@@ -3,7 +3,7 @@
 // - stable (environmentSection): this PC, the numbers legend (users and devices), the Windows shell line, profile.notes,
 //   workspace, the person's files, data folder, memory, web search, screen tools, the instruction-files line. The same
 //   agent, mode, engine and PC give the same text.
-// - live (environmentNow, prompt-volatile.ts): one "System:" line (root/status.ts), free disk below 2 GB, connected
+// - live (environmentNow, prompt-volatile.ts): one "System:" line (root/status.ts), connected
 //   engines, companies and linked PCs, linked phones and their use, accounts that need a sign-in, connected apps.
 // Owns: these lines, their wording and caps.
 // Never: times or counts in the stable part, a tool the mode does not offer, e-mails, CLI homes, tokens or secret ids.
@@ -15,7 +15,6 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { EngineId, ProviderId, RouteDecision } from '../../shared/model/providers.ts';
 import { ROOT_README } from '../root/layout.ts';
-import { DISK_TELL_BYTES, freeBytes } from '../root/status.ts';
 import { MEMORY_ENTRY } from '../knowledge/memory-tree.ts';
 import { whereHint } from '../browser/place.ts'; // B-080: the person's own Chrome only beside computer.*
 import { cleanLabel, linkedPcs } from './setup-facts.ts';
@@ -316,32 +315,14 @@ export function appsLine(services: RuntimeServices, agent: Agent, offered: Reado
   return `Connected apps: ${names.join(', ')}${more}${find}${find ? ';' : ' –'} another service: skill connect-apps.`;
 }
 
-const GB = 1024 ** 3;
-// Free space is context for the agent, independent of whether a turn starts (freeBytes, DISK_TELL_BYTES: root/status.ts – STATUS.md tells it too).
-
 /**
- * B-080 (live 08.11.2026: the team stood still for hours on a nearly full disk until a person made room): below
- * DISK_TELL_BYTES the free space of the data folder's disk as a fact, in my own voice – rounded down to 0.1 GB, so the
- * volatile delta changes only in those steps. '' when it is more or cannot be read. One statfs per turn, no timer.
+ * The live part (prompt-volatile.ts): the companies and linked PCs, the linked phones, accounts needing sign-in and connected
+ * apps. `mode`: the agent's own mode (its tool offer). RAM and disk: the 'device' section (system/device-info.ts).
  */
-export function diskLine(services: RuntimeServices, read: (dir: string) => number | undefined = freeBytes): string {
-  const dir = safe<string | undefined>(() => services.paths?.data, undefined);
-  const free = dir ? read(dir) : undefined;
-  if (free === undefined || free >= DISK_TELL_BYTES) return '';
-  const gb = (Math.floor((free / GB) * 10) / 10).toFixed(1);
-  return `This PC's disk has only ${gb} GB free. I make room before it is full – temp files, caches and build output that rebuilds itself – and keep everyone's work and data.`;
-}
-
-/**
- * The live part (prompt-volatile.ts): the free disk space when low (B-080), the companies and linked PCs, the linked phones, accounts
- * needing sign-in and connected apps. `mode`: the agent's own mode (its tool offer); `disk`: the free-space probe (tests
- * pass their own).
- */
-export function environmentNow(services: RuntimeServices, input: { agent: Agent; mode?: ModeInfo }, disk: (dir: string) => number | undefined = freeBytes): string {
+export function environmentNow(services: RuntimeServices, input: { agent: Agent; mode?: ModeInfo }): string {
   const offered = input.mode ? offeredTools(services, input.agent, input.mode) : new Set<string>();
   const lines = [
-    safe(() => services.status?.line(disk) ?? '', ''), // Einfach-Runde 29.11.2026: all parts ok, or the first that is not – the same facts as STATUS.md
-    diskLine(services, disk), // B-080: the agent can make room while it keeps working
+    safe(() => services.status?.line() ?? '', ''), // Einfach-Runde 29.11.2026: all parts ok, or the first that is not – the same facts as STATUS.md
     enginesLine(services), // owner 15.11.2026: which engines the system has (the turn's own: "## Now")
     companiesLine(services, offered, input.agent), // B-075
     phonesLine(services, offered), // KI-Runde 17.11.2026
