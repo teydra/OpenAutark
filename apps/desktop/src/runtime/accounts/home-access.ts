@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { loginsFolder } from '../root/companies.ts';
 import { addUser, homesIn, withdrawCopy, type HomeRecord } from '../root/home-owners.ts';
-import { bound, owners, type App } from '../root/person.ts';
+import { bound, owners, recorded, type App } from '../root/person.ts';
 import { homeKey, usedByAnotherCompany } from './company-homes.ts';
 
 const onlyHers = (kept: HomeRecord | undefined, me: string): boolean => kept?.users.size === 1 && kept.users.has(me);
@@ -18,7 +18,7 @@ export function knownHomes(app: App): { mine: Set<string>; others: Set<string> }
   const known = { mine: new Set<string>(), others: new Set<string>() };
   try {
     const me = bound(app)?.id;
-    for (const [home, kept] of owners(app, homesIn)) known[me && onlyHers(kept, me) && kept.users.get(me) ? 'mine' : 'others'].add(home);
+    for (const [home, kept] of recorded(app, homesIn)) known[me && onlyHers(kept, me) && kept.users.get(me) ? 'mine' : 'others'].add(home);
   } catch { /* unknown */ }
   return known;
 }
@@ -27,7 +27,7 @@ export function knownHomes(app: App): { mine: Set<string>; others: Set<string> }
 export function exclusiveHome(app: App, home: string): HomeRecord | undefined {
   try {
     const me = bound(app)?.id;
-    const kept = owners(app, homesIn).get(homeKey(home));
+    const kept = recorded(app, homesIn).get(homeKey(home));
     return me && kept?.sure && onlyHers(kept, me) ? kept : undefined;
   } catch { return undefined; }
 }
@@ -40,7 +40,7 @@ export function usedByAnotherPerson(app: App, home: string): boolean {
   using leases = new DisposableStack();
   return usedByAnotherCompany(app, home, leases, (folder) => {
     const other = bound({ ...app, dataDir: folder });
-    return other?.id === me && other.state !== 'open';
+    return other?.id === me && !other.failed;
   });
 }
 
@@ -77,7 +77,7 @@ export function sharedWithOthers(app: App | undefined, home: string): boolean {
   const me = bound(app)?.id;
   if (!me) return false;
   try {
-    return !onlyHers(owners(app, homesIn).get(homeKey(home)), me);
+    return !onlyHers(recorded(app, homesIn).get(homeKey(home)), me);
   } catch { return !homeKey(home).startsWith(homeKey(ownFolder(app, me)) + path.sep); }
 }
 

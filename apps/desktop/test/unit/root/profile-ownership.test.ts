@@ -3,7 +3,7 @@
 // Owns: these assertions only, on made-up companies in a temp folder. Never: a real company, CLI or login.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -145,7 +145,7 @@ test('finding 4: the picker has one entry per shown person, and creates the comp
   }
 });
 
-test('finding 5: a missing, blank or malformed name proves nobody – it binds to no one and is judged once it is there', () => {
+test('finding 5: a missing, blank or malformed name proves nobody – the company is on its own, and a name it gets later joins it to no one either', () => {
   for (const [label, text] of [['missing', undefined], ['blank', '{"profile":{"name":"  "}}'], ['malformed', '{"profile":{"name":7}}']] as const) {
     const p = pc('name-' + label, ['Isa', undefined, 'Stan Hees']);
     if (text) writeFileSync(path.join(p.company(2).dataDir, 'settings.json'), text);
@@ -153,14 +153,15 @@ test('finding 5: a missing, blank or malformed name proves nobody – it binds t
     p.book(2, [own]);
     p.book(1, [p.home('acc_isa')]);
     for (const n of [1, 2, 3]) p.start(n);
-    assert.deepEqual(p.bindingOf(2), { id: 'legacy' }, `${label}: nothing is decided`);
     assert.equal(p.start(2), p.logins);
     assert(![p.person(1), p.person(3)].includes(p.person(2)), `${label}: nobody's calendar or phone`);
     assert.deepEqual(p.offered(2), ['acc_late'], `${label}: what it uses today, nothing else`);
+    const alone = p.bindingOf(2);
     p.settings(2, 'Stan Hees');
     p.start(2);
-    assert.equal(p.person(2), p.person(3), `${label}: it finds its person`);
-    assert(p.offered(2).includes('acc_late'));
+    assert.deepEqual(p.bindingOf(2), alone);
+    assert.notEqual(p.person(2), p.person(3), `${label}: that takes the person's own word`);
+    assert.deepEqual(p.offered(2), ['acc_late']);
     assert.deepEqual(p.offered(1), ['acc_isa']);
   }
 });
@@ -287,6 +288,31 @@ test('third review 1: a new sign-in never runs in a home another person has run 
   assert.equal(h.service.get('acc_both')?.home, ran, 'and the account stays on the home it signed in to');
   assert(existsSync(path.join(both, '.credentials.json')), 'the old home is left as it was');
 });
+
+for (const [label, gone, left] of [
+  ['deleted', (file: string) => rmSync(file), 'bindings'], ['emptied', (file: string) => writeFileSync(file, ''), 'bindings'],
+  ['deleted-marker', (file: string) => rmSync(file), 'marker'], ['emptied-marker', (file: string) => writeFileSync(file, ''), 'marker'],
+] as const) {
+  test(`third review 2: a ${label.split('-')[0]} record is no first start, told by the ${left} it left: names join nobody and give nobody a sign-in`, () => {
+    const p = pc('lost-' + label, ['Isa', 'Stan Hees', 'Kim', 'Kim']);
+    p.book(2, [p.home('acc_stan')]);
+    p.book(3, [p.home('acc_kim')]);
+    for (const n of left === 'bindings' ? [1, 2] : [2]) p.start(n);
+    const before = [1, 2].map((n) => [p.bindingOf(n), p.person(n)] as const);
+    const profiles = path.join(p.dir, '.profiles');
+    gone(path.join(profiles, 'owners.db'));
+    if (left === 'bindings') { for (const name of readdirSync(profiles)) if (name !== 'owners.db') rmSync(path.join(profiles, name)); } // the bindings alone
+    else rmSync(p.company(2).dataDir, { recursive: true }); // no company left with a binding of this version
+    const rest = left === 'bindings' ? [1, 2, 3, 4] : [1, 3, 4];
+    p.settings(3, 'Stan Hees'); // today's names are not the ones first seen
+    for (const n of rest) assert.equal(p.start(n), p.bindingOf(n).storeId === 'legacy' ? p.logins : path.join(p.logins, '.profiles', p.bindingOf(n).storeId!));
+    if (left === 'bindings') assert.deepEqual([1, 2].map((n) => [p.bindingOf(n), p.person(n)]), before, 'who was settled stays so');
+    assert.equal(new Set([...rest.map(p.person), before[1]![1]]).size, 4, 'and each unsettled company is on its own');
+    assert.deepEqual([3, 4].map(p.start), [p.logins, p.logins], 'in the store it runs in');
+    assert.deepEqual(rest.flatMap(p.offered), []);
+    for (const id of ['acc_stan', 'acc_kim']) assert.equal(usedByAnotherPerson(p.company(3), path.join(p.logins, 'claude', id)), true, 'who else ran it is not known any more');
+  });
+}
 
 test('one person with several companies shares every sign-in, also from 0.3.66, and a second start changes nothing', () => {
   const p = pc('single', Array(3).fill('Alex Lane'));

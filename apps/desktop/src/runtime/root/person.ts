@@ -1,9 +1,9 @@
 // Which local person a company folder belongs to. Two separate facts stand in its binding (.local-profile.json): `id`, who
 // the person is – compared for calendar, phone, picker and offered sign-ins, and the field older versions read – and
 // `storeId`, which plan store its new homes go to. Several persons may still share the store from before there were
-// profiles; that never makes them one person. Old companies are told apart by their verified names, once per PC
-// (home-owners.ts); a name that is missing, blank or unreadable proves nothing: such a company stays open – it keeps the
-// store and the homes it runs, shares nothing more, and is judged again at its next start.
+// profiles; that never makes them one person. Old companies are told apart once per PC (home-owners.ts), by their names
+// as far as those prove anything; a company they do not place is on its own: it keeps the store and the homes it runs
+// and shares nothing more.
 // Owns: the binding file, that judgement and the first record of who runs which home. Never: writes into another company.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { homesIn, homesOf, otherCompanies } from '../accounts/company-homes.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { parseText } from '../settings/schema.ts';
 import { companyFolder, listCompanies } from './companies.ts';
-import { addUser, hasOwners, keepTold, movePerson, toldIn, withOwners, type Told } from './home-owners.ts';
+import { addRun, hadOwners, hasOwners, keepSeen, readOwners, seenIn, withOwners, type Seen } from './home-owners.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { writeAtomic } from './text-doc.ts';
 
@@ -28,8 +28,8 @@ export const profileFile = (dir: string, id: string) => path.join(dir, '.profile
 export const readJson = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 const valid = (id: unknown): id is string => typeof id === 'string' && /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(id);
 
-/** `state`: as written in its folder, judged now, or open (see above); `failed`: open because the PC's record cannot be read. */
-export interface Bound { id: string; storeId: string; company?: string; state: 'written' | 'judged' | 'open'; failed?: boolean }
+/** `written`: as it stands in the company's folder – whole, or by an older version that did not name the store; `failed`: not known while the PC's record cannot be read. */
+export interface Bound { id: string; storeId: string; company?: string; written?: 'whole' | 'older'; failed?: boolean }
 
 /** The name a company shows ('' = left blank); undefined: none can be read now. */
 export function nameOf(data: string): string | undefined {
@@ -48,15 +48,15 @@ function idFrom(words: string): string {
   return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
 }
 
-const stamp = (file: string): string => {
+/** This very folder: a new company under a removed one's folder name is another one. */
+const stampOf = (data: string): string => {
   try {
-    const { dev, ino, birthtimeNs } = statSync(file, { bigint: true });
+    const { dev, ino, birthtimeNs } = statSync(data, { bigint: true });
     return `${dev}:${ino}:${birthtimeNs}`;
   } catch { return ''; }
 };
-/** This very folder with this very database: a new or restored company under the same folder name is another one. */
-const generation = (data: string) => `${stamp(data)}/${stamp(path.join(data, DB_FILE))}`;
-const sameFolder = (kept: string, now: string) => kept === now || (kept.endsWith('/') && now.startsWith(kept)); // its database came later
+/** A person of its own for a company nothing places, the same on every start, in the store it runs in. */
+const apart = (data: string) => ({ id: idFrom(`autark-profile-folder:${path.basename(data)}:${stampOf(data)}`), storeId: LEGACY });
 
 const used = (data: string) => [LOCAL_PROFILE_FILE, ROOT_SETTINGS, DB_FILE].some((name) => existsSync(path.join(data, name)));
 
@@ -70,45 +70,52 @@ function written(app: App): Bound | undefined {
   const { id, shown, storeId, company } = readJson(file); // `shown`: the person, where the version before this one kept the store in `id`
   if (![id, shown ?? id, storeId ?? id].every(valid)) throw new WorkforceError('conflict', 'Unreadable local profile.');
   if (id === LEGACY && !shown && !storeId && company === undefined && app.companies) return undefined; // 0.3.61–0.3.66 wrote this whoever the person was
-  return { id: shown ?? id, storeId: storeId ?? id, company, state: 'written' };
+  return { id: shown ?? id, storeId: storeId ?? id, company, written: storeId ? 'whole' : 'older' };
 }
 
-/** One look at this PC's old companies. */
-function look(app: App): Told {
+/** The first look at this PC's old companies. The old store's first person keeps 'legacy'. Another name gets an id derived
+ * from it, so all that person's companies come to the same one – with a plan store of its own only where it is clear that
+ * this is another person. `lost`: there was a record, so today's names may be later ones and prove nothing. */
+function look(app: App): { seen: Seen; clear: boolean; lost: boolean } {
   const { dir } = app.companies!;
-  const seen = listCompanies(app).map((entry) => companyFolder(app, entry.id)!).filter(used);
-  const companies = seen.map((data) => [path.basename(data), { generation: generation(data), name: nameKey(nameOf(data) ?? '') || null }] as const);
-  // A binding of this version without the record: it was lost, and today's names may be later ones.
-  const lost = seen.some((data) => { try { return readJson(bindingFile(data)).storeId !== undefined; } catch { return false; } });
+  const old: string[] = [];
+  let lost = hadOwners(dir);
+  for (const entry of listCompanies(app)) {
+    const dataDir = companyFolder(app, entry.id)!;
+    if (!used(dataDir)) continue;
+    try {
+      const own = written({ ...app, dataDir });
+      if (!own) old.push(dataDir);
+      else if (own.written === 'whole') lost = true;
+    } catch { /* its own start says so */ }
+  }
+  const named = (data: string) => nameKey(nameOf(data) ?? '');
   const saved = existsSync(profileFile(dir, LEGACY));
-  const first = seen.find((data) => nameOf(data) !== ''); // an unreadable one may be the owner's
-  const owner = lost ? undefined : saved ? savedOwner(dir) : nameKey((first && nameOf(first)) ?? '');
-  // A saved profile can be a rename the closed companies missed, so another name no longer proves another person.
-  return { owner: owner || null, clear: Boolean(owner) && !saved, companies: new Map(companies) };
+  const first = old.find((data) => nameOf(data) !== ''); // an unreadable one may be the owner's
+  const owner = (saved ? savedOwner(dir) : first && named(first)) || undefined;
+  const clear = Boolean(owner) && !saved && !lost; // a saved profile can be a rename the closed companies missed
+  const judge = (data: string) => {
+    const name = named(data);
+    if (lost || !name) return apart(data);
+    if (name === owner) return { id: LEGACY, storeId: LEGACY };
+    const id = idFrom('autark-profile:' + name);
+    return { id, storeId: clear ? id : LEGACY };
+  };
+  return { seen: new Map(old.map((data) => [path.basename(data), { stamp: stampOf(data), ...judge(data) }])), clear, lost };
 }
 
-const provisional = (app: App): Bound => ({ id: idFrom(`autark-profile-folder:${path.basename(app.dataDir)}:${stamp(app.dataDir)}`), storeId: LEGACY, state: 'open' });
-
-/** The old store's first person keeps 'legacy'. Another name gets an id derived from it, so all that person's companies come
- * to the same one – with a plan store of its own only where it is clear that this is another person. */
-function judge(app: App, told: Told | undefined, typed = ''): Bound {
-  if (!told) return { ...provisional(app), failed: true };
-  const kept = told.companies.get(path.basename(app.dataDir));
-  const known = kept && sameFolder(kept.generation, generation(app.dataDir)) ? kept : undefined;
-  const name = nameKey(typed) || known?.name || nameKey(nameOf(app.dataDir) ?? '');
-  if (!name) return provisional(app);
-  if (name === told.owner || (!known && told.owner !== null && name === savedOwner(app.companies!.dir))) return { id: LEGACY, storeId: LEGACY, state: 'judged' };
-  const id = idFrom('autark-profile:' + name);
-  return { id, storeId: told.clear ? id : LEGACY, state: 'judged' };
-}
+const placed = (seen: Seen, data: string): Bound => {
+  const kept = seen.get(path.basename(data));
+  return kept?.stamp && kept.stamp === stampOf(data) ? { id: kept.id, storeId: kept.storeId } : apart(data);
+};
 
 /** The person of the company in app.dataDir; undefined: an empty folder nobody chose one for. Throws when its binding is unreadable. */
-export function bound(app: App, told?: Told): Bound | undefined {
+export function bound(app: App): Bound | undefined {
   const own = written(app);
   if (own || !app.companies || !used(app.dataDir)) return own;
   try {
-    return judge(app, told ?? (hasOwners(app.companies.dir) ? owners(app, toldIn) : look(app)));
-  } catch { return judge(app, undefined); }
+    return placed(hasOwners(app.companies.dir) ? recorded(app, seenIn) : look(app).seen, app.dataDir);
+  } catch { return { ...apart(app.dataDir), failed: true }; }
 }
 
 export const bind = (dataDir: string, { id, storeId, company }: Pick<Bound, 'id' | 'storeId' | 'company'>) => writeAtomic(bindingFile(dataDir), JSON.stringify({ id, storeId, company }));
@@ -120,30 +127,29 @@ function onlyOne(dir: string, first: string, persons: Set<string>): boolean {
   const locks = names.flatMap((name) => /^\.(company-\d+)\.workforce-lock$/.exec(name)?.[1] ?? []);
   return persons.size === 1 && Math.max(1, ...folders) === folders.length + 1 && locks.every((name) => names.includes(name))
     && ![first, ...names.map((name) => path.join(dir, name))].some((folder) => existsSync(path.join(folder, REMOVED_FILE)))
-    && readdirSync(path.join(dir, '.profiles')).every((name) => !name.endsWith('.json') || name === 'told-apart.json' || persons.has(name.slice(0, -5)));
+    && readdirSync(path.join(dir, '.profiles')).every((name) => !name.endsWith('.json') || persons.has(name.slice(0, -5)));
 }
 
 /** The first record: that look, and who runs which home now. A home no readable company names gets none: unknown. */
 function firstRecord(db: DatabaseSync, app: App): void {
-  const told = look(app);
-  keepTold(db, told);
+  const { seen, clear, lost } = look(app);
+  keepSeen(db, seen, lost);
   const { dir, first } = app.companies!;
-  let sure = told.clear;
+  let sure = clear;
   const persons = new Set<string>();
   const rows: Array<{ home: string; person: string }> = [];
   let others: string[] = [];
   try { others = otherCompanies(app); } catch { sure = false; }
   for (const dataDir of [app.dataDir, ...others].filter(used)) {
     try {
-      const own = bound({ ...app, dataDir }, told)!;
-      persons.add(own.id);
-      if (own.state === 'open') sure = false;
+      const { id } = written({ ...app, dataDir }) ?? placed(seen, dataDir);
+      persons.add(id);
       using leases = new DisposableStack();
-      for (const home of dataDir === app.dataDir ? ownHomes(dataDir) : homesOf(dataDir, leases)) rows.push({ home, person: own.id });
+      for (const home of dataDir === app.dataDir ? ownHomes(dataDir) : homesOf(dataDir, leases)) rows.push({ home, person: id });
     } catch { sure = false; }
   }
   sure &&= onlyOne(dir, first, persons);
-  for (const { home, person } of rows) addUser(db, home, person, { sure });
+  for (const { home, person } of rows) addRun(db, home, person, sure);
 }
 
 const ownHomes = (data: string) => (existsSync(path.join(data, DB_FILE)) ? homesIn(data) : new Set<string>()); // under its own start's lease
@@ -151,38 +157,35 @@ const ownHomes = (data: string) => (existsSync(path.join(data, DB_FILE)) ? homes
 /** One transaction on this PC's record of persons and homes, made first when there is none. */
 export const owners = <T>(app: App, work: (db: DatabaseSync) => T): T => withOwners(app.companies!.dir, (db) => firstRecord(db, app), work);
 
-/** The start of the company in app.dataDir: its person, kept in its folder once known, and the homes it runs as that person's.
- * Bound before the first settings write, an empty folder never inherits the old logins. */
-export function startPerson(app: App): Bound {
-  const given = written(app);
-  const settle = (told?: Told): Bound => {
-    if (given) return given;
-    if (used(app.dataDir)) return judge(app, told);
-    const id = randomUUID();
-    return { id, storeId: id, state: 'judged' };
-  };
-  let own: Bound;
+/** The same for looking only: no transaction that others wait for. A record that is not there yet, or was left open by a crash, goes the way above. */
+export function recorded<T>(app: App, work: (db: DatabaseSync) => T): T {
   try {
-    own = owners(app, (db) => {
-      const person = settle(toldIn(db));
-      if (person.state !== 'open') movePerson(db, provisional(app).id, person.id);
-      let homes = new Set<string>();
-      try { homes = ownHomes(app.dataDir); } catch { /* its own start says what is wrong with its database */ }
-      for (const home of homes) addUser(db, home, person.id);
-      return person;
-    });
-  } catch { own = settle(); } // no decision every company would share: nothing is judged or written
-  if (own.state === 'judged') bind(app.dataDir, own);
-  return own;
+    const read = readOwners(app.companies!.dir, work);
+    if (read) return read.got;
+  } catch { /* that way tells whether it can be read at all */ }
+  return owners(app, work);
 }
 
-/** An open company whose person typed their name here. Throws when the record cannot keep it. */
-export function resolvePerson(app: App, typed: string): Bound {
-  const own = owners(app, (db) => {
-    const person = judge(app, toldIn(db), typed);
-    movePerson(db, provisional(app).id, person.id);
-    return person;
-  });
-  bind(app.dataDir, own);
+/** The start of the company in app.dataDir: its person, kept in its folder, and the homes it runs as that person's.
+ * Bound before the first settings write, an empty folder never inherits the old logins. */
+export function startPerson(app: App): Bound {
+  let own = written(app);
+  if (!own && !used(app.dataDir)) {
+    const id = randomUUID();
+    own = { id, storeId: id };
+  }
+  try {
+    own = owners(app, (db) => {
+      const person = own ?? placed(seenIn(db), app.dataDir);
+      let homes = new Set<string>();
+      try { homes = ownHomes(app.dataDir); } catch { /* its own start says what is wrong with its database */ }
+      for (const home of homes) addRun(db, home, person.id);
+      return person;
+    });
+  } catch {
+    if (!own) return { ...apart(app.dataDir), failed: true }; // no decision every company would share: nothing is written
+    if (own.written) return own;
+  }
+  if (own.written !== 'whole') bind(app.dataDir, own);
   return own;
 }

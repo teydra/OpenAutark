@@ -7,7 +7,7 @@ import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
-import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, resolvePerson, startPerson, type App } from './person.ts';
+import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, type App, type Bound } from './person.ts';
 import { writeAtomic } from './text-doc.ts';
 
 /** The plan store of the company in app.dataDir, and the start of its person here (startPerson). */
@@ -56,13 +56,13 @@ function save(dir: string, id: string, name: string, photo?: string | null): Loc
   return result;
 }
 
+const NO_RECORD = 'The record of this PC\'s profiles cannot be read. Nothing was changed.';
+
 export function saveProfile(app: App, name: string, photo?: string | null): LocalProfile {
   check(name, photo);
-  let own = bound(app);
+  const own = bound(app);
   if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
-  if (own.state === 'open') { // its person names themselves here
-    try { own = resolvePerson(app, name); } catch (cause) { throw new WorkforceError('unavailable', 'The record of this PC\'s profiles cannot be read. Nothing was changed.', { cause }); }
-  }
+  if (own.failed) throw new WorkforceError('unavailable', NO_RECORD);
   return save(app.companies.dir, own.id, name, photo === undefined ? localProfile(app)!.photo : photo);
 }
 
@@ -91,9 +91,9 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   if (input.profileId && !selected) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
   const account = selected ?? save(dir, randomUUID(), input.name ?? '', input.photo);
   if (!account.name.trim()) throw new WorkforceError('bad_request', 'Add your name to this profile first.');
-  const person = from ? bound({ ...app, dataDir: companyFolder(app, from.id)! })! : { id: account.id, storeId: account.id };
-  if (person.id !== account.id || ('state' in person && person.state === 'open')) throw new WorkforceError('unavailable', 'Save your name in that company first.');
-  try { owners(app, () => {}); } catch { /* a binding that names its store needs no judgement; a new home stays unknown */ }
+  const person: Bound = from ? bound({ ...app, dataDir: companyFolder(app, from.id)! })! : { id: account.id, storeId: account.id };
+  if (person.failed || person.id !== account.id) throw new WorkforceError('unavailable', NO_RECORD);
+  try { owners(app, () => {}); } catch { /* a new home stays unknown */ } // before the binding: one without a record tells of a lost one
   if (selected && !existsSync(profileFile(dir, account.id))) save(dir, account.id, selected.name, selected.photo);
   const id = nextCompanyId(readdirSync(dir));
   const folder = path.join(dir, id);
@@ -113,14 +113,14 @@ export function followProfile(app: App, apply: (name: string, company?: string) 
   const refresh = () => {
     try {
       const person = bound(app);
-      const saved = person && profileFile(dir, person.id); // another one once an open company's person is known
+      const saved = person && profileFile(dir, person.id); // another one once the company joined another profile
       if (saved !== file) {
         if (file) unwatchFile(file, refresh);
         file = saved;
         if (file) watchFile(file, options, refresh);
       }
       if (person?.failed) failed();
-      else if (person?.state === 'written' && existsSync(file!)) apply(localProfile(app)!.name, person.company);
+      else if (person?.written && existsSync(file!)) apply(localProfile(app)!.name, person.company);
     } catch { failed(); }
   };
   refresh();

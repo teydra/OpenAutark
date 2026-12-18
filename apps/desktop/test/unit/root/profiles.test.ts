@@ -185,8 +185,8 @@ test('a join is marked as this profile\'s: a rename while it is closed reaches i
   assert.equal(entries()[0]!.profile?.name, 'Isa');
 });
 
-test('settings that cannot be read at the first start: no one else\'s name goes there, and it finds its own person later', () => {
-  const { app, other, all } = boundLegacy('settings-broken', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
+test('settings that cannot be read at the first start: no one else\'s name goes there, and it stays on its own in the store it runs in', () => {
+  const { app, other, all, dir } = boundLegacy('settings-broken', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
   const late = other('company-2');
   const file = path.join(late.dataDir, 'settings.json');
   const good = readFileSync(file);
@@ -199,7 +199,8 @@ test('settings that cannot be read at the first start: no one else\'s name goes 
   writeFileSync(file, good);
   for (const company of all) profileLogins(company);
   assert.deepEqual(all.map(started), ['Isa B.', 'Stan Hees', 'Stan Hees', 'Kim']);
-  assert.equal(profileLogins(late), profileLogins(other('company-3')), 'the same person, one plan store');
+  assert.equal(profileLogins(late), path.join(dir, 'logins'));
+  assert.equal(new Set([app, late, other('company-3')].map((company) => localProfile(company)!.id)).size, 3, 'the same name read later joins nobody');
 });
 
 test('the first company cannot be read: whose the old plan store is stays open, so nobody leaves it and nobody is renamed', () => {
