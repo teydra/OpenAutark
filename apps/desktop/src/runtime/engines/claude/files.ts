@@ -10,18 +10,28 @@ export interface FileOps {
   readFile(file: string): Promise<Uint8Array>;
   mkdir(dir: string): Promise<void>;
   rm(file: string): Promise<void>;
+  /** Names of the files of `dir`, the oldest first (none when it is missing). */
+  files(dir: string): Promise<string[]>;
+  /** Deletes `dir` with everything in it. */
+  rmDir(dir: string): Promise<void>;
   /** Size in bytes, undefined when the file is missing. */
   size(file: string): Promise<number | undefined>;
   /** Names of the sub-folders of `dir` (none when it is missing). */
   folders(dir: string): Promise<string[]>;
 }
 
-/** FileOps on this PC's disk (a written file readable by its owner only). */
+/** FileOps on this PC's disk (a written file and a made folder readable by their owner only). */
 export const nodeFiles: FileOps = {
   writeFile: (file, data) => fsp.writeFile(file, data, { mode: 0o600 }),
   readFile: (file) => fsp.readFile(file),
-  mkdir: async (dir) => { await fsp.mkdir(dir, { recursive: true }); },
+  mkdir: async (dir) => { await fsp.mkdir(dir, { recursive: true, mode: 0o700 }); },
   rm: (file) => fsp.rm(file, { force: true }),
+  files: async (dir) => {
+    const names = await fsp.readdir(dir).catch(() => [] as string[]);
+    const stats = await Promise.all(names.map((name) => fsp.stat(path.join(dir, name)).then((stat) => ({ name, file: stat.isFile(), at: stat.mtimeMs }), () => undefined)));
+    return stats.filter((stat) => stat !== undefined).filter((stat) => stat.file).sort((a, b) => a.at - b.at).map((stat) => stat.name);
+  },
+  rmDir: (dir) => fsp.rm(dir, { recursive: true, force: true }),
   size: (file) => fsp.stat(file).then((stat) => (stat.isFile() ? stat.size : undefined), () => undefined),
   folders: (dir) => fsp.readdir(dir, { withFileTypes: true }).then((entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name), () => [] as string[]),
 };

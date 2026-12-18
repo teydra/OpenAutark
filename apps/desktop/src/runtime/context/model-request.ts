@@ -1,15 +1,19 @@
 // Owns: the latest request and its feed adapter. Never: reads a session log or stores a credential.
 // One last main-lane request per agent. Only the redacted snapshot enters storage and the normal owner-PC feed.
 // No provider headers, attachment bytes or guesses from an engine transcript. Phones read via the secure owner RPC.
-// A provider request ('http') is kept as sent. An engine with a session of its own ('engine') is handed only the new turn, so
-// its row is built from the app's own records: the tools it was offered, the prompt, and each turn of the same session with
-// its journaled work (CEO 18.12.2026: what the model really has). It is whole in itself: linked PCs have no run journal of it.
+// A provider request ('http') is kept as sent: the app's own API calls, and Claude Code's, which it writes down itself
+// (engines/claude/bodies.ts). An engine that doesn't hand out its request ('engine': Codex, ACP agents, a Claude Code that
+// writes none) is handed only the new turn, so its row is the app's own record: the tools it was offered under the names it
+// gives them, the prompt, and each turn of the same session with its journaled work (CEO 18.12.2026: what the model really
+// has) – and the row says that it is one and what is missing. It is whole in itself: linked PCs have no run journal of it.
 import { readFileSync } from 'node:fs';
 import type { ContextPart } from '../../shared/api/methods.ts';
-import { engineInput, isEngineContext, type ContextTool, type ContextTurn, type ContextWork, type EngineContext } from '../../shared/text/context-text.ts';
+import { engineInput, isEngineContext, type ContextTurn, type ContextWork, type EngineContext } from '../../shared/text/context-text.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { Refused, type Kind } from '../devices/sync/kinds/kind.ts';
+import { isScriptCall } from '../engines/code-mode.ts';
+import { HUB_SERVER, toWireName } from '../engines/shared.ts';
 import { KvRepo } from '../store/kv.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
 
@@ -17,19 +21,26 @@ const NS = 'model_request';
 const LIMIT = 2_000_000; // leave room in a feed page for its preceding rows and JSON framing
 const LONG_TEXT = 20_000; // a single text's share once dropping older items was not enough
 
-/** What the app handed over besides the request: the offered tools and the engine's session; `resumed`: it has earlier turns. */
-export interface EngineOffer { tools: readonly ContextTool[]; session?: string; resumed: boolean }
+/**
+ * What the app handed over besides the request: the offered tools and the engine's session; `resumed`: it has earlier turns;
+ * `seq`: where the run's journal stood when the engine was sent the turn (journalSeq) – the record itself may come later.
+ */
+export interface EngineOffer { tools: ReadonlyArray<{ name: string; description?: string; inputSchema?: unknown }>; session?: string; resumed: boolean; seq: number }
 type Capture = { agentId: string; runId: string; model: string; modelName?: string; engine: string; at: number; boundary: 'engine' | 'http'; body: unknown; offer?: EngineOffer };
-/** The stored row: `session`, `seq` (the run's journal up to this request) and `open` (its turn still runs) stay in the runtime. */
+/** The stored row: `session`, `seq` (the offer's: the turn's work comes after it) and `open` (its turn still runs) stay in the runtime. */
 type Row = ContextPart & { session?: string; seq?: number; open?: boolean };
 
 const bytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
 
+/** `data` holds an attachment's bytes or encrypted thinking; as a tool's own argument it is text like any other. */
+const holdsBytes = (part: Record<string, unknown>): boolean =>
+  ['media_type', 'mime_type', 'mimeType', 'mime', 'format'].some((key) => typeof part[key] === 'string') || /^(base64|image|audio|input_audio|document|file|redacted_thinking)$/.test(String(part.type));
+
 function redacted(s: RuntimeServices, body: unknown): string {
   // Redact before JSON escaping (including newlines and quotes in secret values), and before any clipping.
-  return JSON.stringify(body, (key, value: unknown) => {
+  return JSON.stringify(body, function (this: Record<string, unknown>, key, value: unknown) {
     if (typeof value !== 'string') return value;
-    if (/^(data|file_data|encrypted_content|dataBase64|authorization|api_key|access_token)$/i.test(key) || /^data:.*?;base64,/i.test(value)) return '[redacted]';
+    if (/^(file_data|encrypted_content|dataBase64|authorization|api_key|access_token)$/i.test(key) || (key === 'data' && holdsBytes(this)) || /^data:.*?;base64,/i.test(value)) return '[redacted]';
     return s.secrets.redact(value);
   });
 }
@@ -97,15 +108,31 @@ function planText(steps: unknown): string {
   }).join('\n');
 }
 
-/** What the agent did in a run after the journal's item `after`, in order, each call with its result. */
-function workOf(s: RuntimeServices, runId: string, after: number): ContextWork[] {
-  const rows: RunItem[] = s.runs.items(runId).filter((row) => row.seq > after);
+/** The name an engine gives one of our tools; its model sees and calls them by it. */
+const wireName = (engine: string, name: string): string => (engine === 'claude' ? `mcp__${HUB_SERVER}__${toWireName(name)}` : engine === 'codex' ? toWireName(name) : name);
+
+/** The journal keeps long arguments only in part: an engine's own call says so, ours end in "…". */
+function isCut(data: Record<string, unknown>, args: string): boolean {
+  if (data.argsChars !== undefined) return true;
+  if (!args.endsWith('…')) return false;
+  try { JSON.parse(args); return false; } catch { return true; }
+}
+
+/** What the agent did in a run after the row's journal item, in order, each call with its result. */
+function workOf(s: RuntimeServices, { runId, engine, seq = 0 }: Row, tools: ReadonlySet<string>): ContextWork[] {
+  const rows: RunItem[] = s.runs.items(runId).filter((row) => row.seq > seq);
+  // Codex's model has a script and its output, not the calls inside; a script that isn't recorded leaves only those (engines/code-mode.ts).
+  const scripts = rows.some((row) => row.kind === 'tool_call' && isScriptCall(row.name ?? '', engine));
   const results = new Map(rows.filter((row) => row.kind === 'tool_result').map((row) => [String(row.data.callId), row.data]));
   return rows.flatMap((row): ContextWork[] => {
     const { data } = row;
     if (row.kind === 'tool_call') {
+      const inside = data.nested === true || (engine === 'codex' && String(data.callId).startsWith('exec-'));
+      if (inside && scripts) return [];
       const result = results.get(String(data.callId));
-      return [{ kind: 'call', name: row.name ?? 'tool', args: typeof data.args === 'string' ? data.args : JSON.stringify(data.args ?? {}), ...(result ? { result: resultText(s, result), ...(typeof result.ok === 'boolean' ? { ok: result.ok } : {}) } : {}) }];
+      const args = typeof data.args === 'string' ? data.args : JSON.stringify(data.args ?? {});
+      const name = row.name ?? 'tool', wire = wireName(engine, name);
+      return [{ kind: 'call', name: tools.has(wire) ? wire : name, args, ...(isCut(data, args) ? { cut: true } : {}), ...(inside ? { script: true } : {}), ...(result ? { result: resultText(s, result), ...(typeof result.ok === 'boolean' ? { ok: result.ok } : {}) } : {}) }];
     }
     if (row.kind === 'reasoning') return typeof data.summary === 'string' && data.summary.trim() ? [{ kind: 'thought', text: data.summary }] : [];
     if (row.kind === 'plan') return [{ kind: 'plan', text: planText(data.steps) }];
@@ -120,7 +147,7 @@ function workOf(s: RuntimeServices, runId: string, after: number): ContextWork[]
 /** The row's work: from the journal while this PC has it, with the answer the row keeps; else as the row holds it. */
 function rowWork(s: RuntimeServices, row: Row, context: EngineContext): ContextWork[] {
   let live: ContextWork[] = [];
-  try { live = workOf(s, row.runId, row.seq ?? 0); } catch { /* the row's own copy */ }
+  try { live = workOf(s, row, new Set(context.tools.map((tool) => tool.name))); } catch { /* the row's own copy */ }
   return live.length ? [...live, ...context.work.filter((work) => work.kind === 'answer')] : context.work;
 }
 
@@ -133,12 +160,13 @@ function sinceCompaction(turns: ContextTurn[]): ContextTurn[] {
   return turns;
 }
 
-const ADDS: Record<string, string> = {
-  claude: "Claude Code adds short system lines and notes of its own and the text of its built-in tools; they aren't known here.",
-  codex: "Codex adds its own tools (shell, file edits) and short instructions; their text isn't known here.",
-  fake: '',
-};
-const ADDS_OTHER = "This engine adds its own system prompt and tools; their text isn't known here.";
+/** The one line that says whose record a row is and what it lacks (the demo engine has no request beyond it). */
+function recordLine(engine: string): string {
+  if (engine === 'fake') return '';
+  const [who, missing] = engine === 'claude' ? ['This Claude Code', 'the short system lines and notes it adds are missing']
+    : engine === 'codex' ? ['Codex', 'the instructions and tools it adds itself are missing'] : ['This engine', 'the prompt and tools it adds itself are missing'];
+  return `${who} doesn't hand out its request, so from here on this is Autark's own record of the session: ${missing}, and long arguments are shortened.`;
+}
 
 function engineContext(s: RuntimeServices, meta: Pick<Capture, 'engine'>, body: unknown, offer: EngineOffer, last: Row | undefined): EngineContext | undefined {
   const given = engineInput(body);
@@ -149,16 +177,17 @@ function engineContext(s: RuntimeServices, meta: Pick<Capture, 'engine'>, body: 
   const gap = compacted ? undefined : before ? before.gap : offer.resumed ? "Earlier turns of this session aren't recorded here. The model has them." : undefined;
   // Claude Code replays a session's first system prompt; an ACP agent got it with the session's first prompt only.
   const system = meta.engine === 'claude' || !given.system ? before?.system ?? given.system : given.system;
-  const unknown = ADDS[meta.engine] ?? ADDS_OTHER;
+  const unknown = recordLine(meta.engine);
   const out = compacted ? undefined : (before as { left_out?: number } | undefined)?.left_out;
   return {
-    context: 1, tools: offer.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+    context: 1, tools: offer.tools.map(({ name, description, inputSchema }) => ({ name: wireName(meta.engine, name), description, ...(meta.engine === 'claude' ? { input_schema: inputSchema } : { inputSchema }) })), // Anthropic's field; the others take MCP's
     ...(given.builtIn ? { builtIn: given.builtIn } : {}), ...(unknown ? { unknown } : {}), ...(system ? { system } : {}), ...(gap ? { gap } : {}),
     ...(out ? { left_out: out } : {}), earlier, input: given.input, work: [],
   };
 }
 
-const lastSeq = (s: RuntimeServices, runId: string): number => s.runs.items(runId).reduce((seq, row) => Math.max(seq, row.seq), 0);
+/** Where a run's journal stands now. */
+export const journalSeq = (s: RuntimeServices, runId: string): number =>s.runs.items(runId).reduce((seq, row) => Math.max(seq, row.seq), 0);
 
 function save(s: RuntimeServices, agentId: string, row: Row): void {
   new KvRepo(s.db).set(NS, agentId, row, row.at);
@@ -172,7 +201,7 @@ export function recordModelRequest(s: RuntimeServices, { agentId, body, offer, .
   const cut = last?.cut && context?.earlier.length && context.earlier[0]!.work[0]?.kind !== 'compacted';
   save(s, agentId, {
     ...meta, ...(cut && { cut }), ...fit(redacted(s, context ?? body)),
-    ...(context ? { open: true, seq: lastSeq(s, meta.runId), ...(offer!.session ? { session: offer!.session } : {}) } : {}),
+    ...(context ? { open: true, seq: offer!.seq, ...(offer!.session ? { session: offer!.session } : {}) } : {}),
   });
 }
 

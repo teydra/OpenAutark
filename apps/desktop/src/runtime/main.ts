@@ -25,6 +25,7 @@ import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts'
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
 import { recordStart } from './system/install-record.ts';
 import { clearBrowserTmp } from './secrets/browser-copy.ts';
+import { clearBodies } from './engines/claude/bodies.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { giveTeamFaceTasks } from './org/own-face.ts';
 import { givePictureTask } from './org/picture-task.ts';
@@ -99,6 +100,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   await restoreAtStart(paths, log, options.host);
   using startupLease = startupOwnership(paths.data);
   clearBrowserTmp(paths.temp); // what a crash left of a browser login import
+  clearBodies(paths.temp, paths.data); // … and of Claude Code's request bodies, which can hold unmasked secrets
 
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });

@@ -996,12 +996,15 @@ rewords every scheduled message – an agent's too, still posted under its name 
   keeps up to three lines in its own main skill `briefing-notes` (which reaches everyone below it by skill route), from
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
-* **What was really sent** (B-066; CEO 15.12.2026): `context/context-file.ts` records each request as it is handed to the
-  engine: alone in `agents/<id>/last-request.md` (overwritten; agents.context shows it, then the engine's session file) and
-  appended, with the answer, to `context.md` (system prompt only when changed; past 4 MB whole blocks leave; the skill
-  `system-prompt` hands that file over). Beside them `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
+* **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
+  `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
+  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
+  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
+  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
+  `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
+  prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
-  turns are in the activity log (`agents.log` / `runs.items`). In none of these, as engines add it themselves: their own
+  turns are in the activity log (`agents.log` / `runs.items`). In neither file, as engines add it themselves: their own
   system text, tool schemas and notes, Codex's `~/.codex/AGENTS.md`; our prose was about 15 % (Claude) and 25 % (Codex) of a
   first request, measured 03.11., the rest mostly tool schemas.
 * **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since
