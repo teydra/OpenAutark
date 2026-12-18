@@ -178,6 +178,7 @@ test('change previews keep the old and new values; text entries can open to befo
   assert.equal(changeValues({ from: 'chosen', to: 'all' }), 'Chosen → Everywhere');
   assert.equal(changeValues({ from: 'on', to: 'off' }), 'On → Off');
   assert.equal(changeValues({ from: 'a\nb', to: 'c' }), '"a b" → "c"');
+  assert.equal(changeValues({ from: '', to: 'no' }), 'Not set → No');
   assert.equal(opensToTexts({ from: 'yes', to: 'ask' }), false);
   assert.equal(opensToTexts({ from: '', to: 'a new text' }), true);
 });

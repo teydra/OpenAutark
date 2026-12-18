@@ -53,6 +53,17 @@ test('a change with no caller is "other"; a list reads as its items', () => {
   assert.deepEqual([entry?.field, entry?.by.kind, entry?.from, entry?.to], ['security.readFolders', 'other', '', 'C:\\Docs, D:\\Work']);
 });
 
+test('who uses this PC and the feedback switch are written down too; a feedback nobody chose adds no entry of its own', () => {
+  const { kv, change } = world();
+  const patch = { security: { pcUse: 'team' as const, feedback: 'no' as const } };
+  actingAs(ALEX, patch, () => change(patch.security));
+  assert.deepEqual(readSecurityChanges(kv).map((entry) => [entry.field, entry.by.kind, entry.from, entry.to]),
+    [['security.feedback', 'person', '', 'no'], ['security.pcUse', 'person', 'shared', 'team']]);
+  const other = world();
+  other.change({ message: 'ask' }); // feedback follows messages while it was never chosen
+  assert.deepEqual(readSecurityChanges(other.kv).map((entry) => entry.field), ['security.message']);
+});
+
 test('a caller is named only for what its own patch carries (an edit of settings.json taken over by the same update is not its change)', () => {
   const { kv, change } = world();
   actingAs(ALEX, { security: { commands: 'ask' } }, () => change({ commands: 'ask', money: 'ask' }));

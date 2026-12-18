@@ -16,7 +16,7 @@
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { SECURITY_LOG_MAX, SECURITY_LOG_TEXT, type SecurityActor, type SecurityChange, type SecurityField } from '../../shared/model/security-log.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
-import type { SecuritySettings } from '../../shared/model/security-settings.ts';
+import { pcUseOf, type SecuritySettings } from '../../shared/model/security-settings.ts';
 
 /** The part of the key/value store the log needs (store/kv.ts KvRepo). */
 export interface LogKv {
@@ -37,13 +37,15 @@ export const FILE_EDIT: SecurityActor = { kind: 'other', name: 'An edit of the f
 export const LINKED_PC: SecurityActor = { kind: 'other', name: 'A linked PC' };
 
 /** The keys of the section `security` in the order settings.json shows them. */
-const SECURITY_KEYS: ReadonlyArray<keyof SecuritySettings & string> = ['mode', 'read', 'readFolders', 'write', 'writeFolders', 'commands', 'web', 'webDomains', 'computer', 'computerApps', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money'];
+const SECURITY_KEYS: ReadonlyArray<keyof SecuritySettings & string> = ['mode', 'read', 'readFolders', 'write', 'writeFolders', 'commands', 'web', 'webDomains', 'computer', 'computerApps', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', 'pcUse', 'feedback'];
 const valueText = (value: unknown): string => (Array.isArray(value) ? value.join(', ') : String(value ?? ''));
+/** A key as the log shows it. `feedback` stays empty while nobody chose it: it follows `message` then, and that change has its own entry. */
+const securityText = (security: SecuritySettings, key: keyof SecuritySettings): string => valueText(key === 'pcUse' ? pcUseOf(security) : security[key]);
 
 /** Each logged setting: its name in the log, where it lives in settings.json (section, key) and its value as text. */
 const FIELDS: ReadonlyArray<readonly [SecurityField, string, string, (settings: Settings) => string]> = [
   // 19.11.2026: the mode and its switches (absent: Trust AI mode's defaults, shared/model/system.ts securityOf)
-  ...SECURITY_KEYS.map((key) => [`security.${key}`, 'security', key, (settings: Settings) => valueText(securityOf(settings)[key])] as const),
+  ...SECURITY_KEYS.map((key) => [`security.${key}`, 'security', key, (settings: Settings) => securityText(securityOf(settings), key)] as const),
   // 17.11.2026: sharing in the public library (absent counts as on, library/publish.ts)
   ['libraryPublish', 'library', 'publish', (settings) => (settings.library?.publish === false ? 'off' : 'on')],
 ];
