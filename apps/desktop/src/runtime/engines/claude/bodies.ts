@@ -10,6 +10,9 @@ import { isRecord } from '../shared.ts';
 import type { FileOps } from './files.ts';
 import { CORE_TOOLS } from './lean.ts';
 
+/** The CLI writes a body while it sends it: it is whole some 20 ms later (measured 18.12.2026), so a look waits for it, a second at most. */
+const WRITE_WAIT_MS = 25, WRITE_WAITS = 40;
+
 export class RequestBodies {
   readonly dir: string;
   private readonly files: FileOps;
@@ -25,31 +28,40 @@ export class RequestBodies {
     this.onRequest = onRequest;
   }
 
-  /** Hands on the agent's newest request since the last look, one look at a time; `own`: the app's record, when no request was ever found. */
+  /**
+   * Hands on the agent's newest request since the last look, one look at a time. `own` (at a model request): the app's record,
+   * when no request was ever found; only then a body still being written is waited for.
+   */
   look(own?: () => void): Promise<void> {
     this.looking = this.looking.then(async () => {
-      const body = await this.newest();
-      if (!body && (this.recorded || !own)) return;
+      for (let waits = own ? WRITE_WAITS : 0; ; waits--) {
+        const { body, unfinished } = await this.newest();
+        if (body) { this.recorded = true; this.onRequest('http', body); }
+        if (!unfinished || waits <= 0) break;
+        await new Promise((resolve) => setTimeout(resolve, WRITE_WAIT_MS));
+      }
+      if (this.recorded || !own) return;
       this.recorded = true;
-      if (body) this.onRequest('http', body); else own?.();
+      own();
     }).catch(() => undefined); // the view's record never ends a turn
     return this.looking;
   }
 
   /** Only what the model has goes on: the account's ids, limits and switches of the request stay out. Read files are deleted. */
-  private async newest(): Promise<Record<string, unknown> | undefined> {
+  private async newest(): Promise<{ body?: Record<string, unknown>; unfinished: boolean }> {
     let found: Record<string, unknown> | undefined;
+    let unfinished = false;
     for (const name of (await this.files.files(this.dir)).reverse()) {
       if (!name.endsWith('.request.json')) continue;
       const file = path.join(this.dir, name);
       if (!found) {
         let body: unknown;
-        try { body = JSON.parse(Buffer.from(await this.files.readFile(file)).toString('utf8')); } catch { continue; } // not whole yet: the next look reads it
+        try { body = JSON.parse(Buffer.from(await this.files.readFile(file)).toString('utf8')); } catch { unfinished = true; continue; } // not whole yet: it stays for another look
         if (isRecord(body) && this.isAgents(body)) found = { system: body.system, tools: body.tools, messages: body.messages };
       }
       await this.files.rm(file).catch(() => undefined);
     }
-    return found;
+    return { body: found, unfinished };
   }
 
   private isAgents({ tools }: Record<string, unknown>): boolean {

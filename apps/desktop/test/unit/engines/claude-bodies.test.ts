@@ -57,6 +57,21 @@ test('claude bodies: each model request brings its own body while the turn runs;
   await h.engine.dispose();
 });
 
+test("claude bodies: a body the CLI is still writing when the answer begins is waited for, not replaced by the app's record", async () => {
+  const h: Setup = claudeSetup({ exit: false, turn: (call) => { writes(h, call, 'a.request.json', '{"system":['); return [started]; } });
+  const { input, records } = turn();
+  const running = h.engine.run(input);
+  await until(() => h.cli.of('turn').length === 1);
+  const [call] = h.cli.of('turn');
+  await until(() => records.length > 0); // the look at the answer's begin finds half a body: nothing is recorded yet
+  writes(h, call, 'a.request.json', agents('one'));
+  call.child.send(ok(''));
+  call.child.exit(0);
+  await running;
+  assert.deepEqual(records, [seen('one')]);
+  await h.engine.dispose();
+});
+
 test("claude bodies: the web search's own request is not the agent's, and a file that can't be read yet waits for the next request", async () => {
   const h: Setup = claudeSetup({ turn: (call, session) => {
     writes(h, call, 'a.request.json', agents('hello'));
