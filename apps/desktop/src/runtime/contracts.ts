@@ -67,6 +67,10 @@ export interface Paths {
 export interface SettingsService {
   get(): Settings;
   update(patch: SettingsPatch): Settings;
+  /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
+  drainAdopted?(): string[];
+  /** What this company's own file said for 'section.key' before its values were first shared (null: not set, undefined: not known). */
+  valueBefore?(key: string): unknown;
 }
 
 export interface OrgService {

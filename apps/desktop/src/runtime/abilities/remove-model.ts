@@ -1,4 +1,4 @@
-// B-058 (T7, Settings › Models › "Speech models on this PC", Remove): deletes one downloaded local speech model (speech to text)
+// B-058 (T7, Settings › General › "Speech models on this PC", Remove): deletes one downloaded local speech model (speech to text)
 // from this PC – its folder under <data>/models/speech (voice/local/store.ts) and a partial download left
 // beside it. A model that is chosen is unchosen first (voice.localStt → ''), so dictation
 // moves on at once; nothing downloads it again by itself. Silero VAD stays (every speech-to-text model shares it, 1 MB).

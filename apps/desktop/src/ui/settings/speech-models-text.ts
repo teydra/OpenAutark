@@ -1,4 +1,4 @@
-// The words of the local speech models, pure: a row of Settings › Models › "Speech models on this PC" – its hint
+// The words of the local speech models, pure: a row of Settings › General › "Speech models on this PC" – its hint
 // (progress, a failed download, an engine that cannot run here, a model too big for this PC; then job, languages and
 // size) and its state ("42 %", "In use") – and the runtime's own download, the sound recognizer, as one status line
 // ("Downloading the sound recognizer · CED Mini 42 %"; a failed one can be dismissed). It has no row in Settings.

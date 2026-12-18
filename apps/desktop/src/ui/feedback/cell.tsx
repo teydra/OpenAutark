@@ -1,6 +1,6 @@
-// The megaphone in a header row: it opens the feedback page with a screenshot of where the person was. Where this build
+// The megaphone in a header row: it opens the feedback form with a screenshot of where the person is. Where this build
 // cannot send, the cell is an inert box of the same size, so no row shifts.
-// Owns: the header cell. Never: the page or the sending.
+// Owns: the header cell. Never: the form or the sending.
 
 import { isMobile } from '../lib/store.ts';
 import type { HeaderCell } from '../lib/header.tsx';

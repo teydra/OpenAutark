@@ -1,6 +1,6 @@
 // Feedback 16.11.2026 F15 ("Kommt eigentlich irgendwie der Code vom PC?"): the phone shows the PC's UI and got the PC's
 // theme setting, so a change on the PC flipped the phone between light and dark. The setting is the PCs' now: a phone
-// (or any browser) follows its own light/dark, and Settings › General shows the Theme row only in the PC's window.
+// (or any browser) follows its own light/dark, and Settings › Profile shows the Theme row only in the PC's window.
 // Owns: these assertions only. Never: a real window.
 
 import { test } from 'node:test';
@@ -18,8 +18,8 @@ test('the PC window shows the setting; a phone keeps to its own light/dark whate
   assert.match(source, /meta\.content = shown === 'system' \? 'light dark' : shown;/);
 });
 
-test('Settings › General: the Theme row only in the PC window', () => {
-  const general = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
-  // The group stays for the text size and the rest; only the Theme row sits behind the PC-window check.
-  assert.match(general, /<Group title="Appearance">\s*\{bridge && \( \/\/ feedback 16\.11\.2026 F15[^\n]*\n\s+<Row label="Theme"/); // [^\n]* takes a \r too
+test('Settings › Profile: the Theme row only in the PC window', () => {
+  const profile = readFileSync(new URL('../../../src/ui/settings/ProfilePage.tsx', import.meta.url), 'utf8');
+  // The group stays for the sound and the rest; only the Theme row sits behind the PC-window check.
+  assert.match(profile, /<Group title="Preferences" [^>]*>\s*\{bridge && \( \/\/ feedback 16\.11\.2026 F15[^\n]*\n\s+<Row label="Theme"/); // [^\n]* takes a \r too
 });

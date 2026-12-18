@@ -132,9 +132,10 @@ public final class ShellWiringTest {
         // Volume up + down together on the page: feedback, one key alone the volume.
         check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");
         check(main.contains("if (port == null || feedbackTo() == FeedbackKeys.To.ANDROID) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }"), "where feedback has no way the keys stay Android's");
-        // 18.12.2026 (CEO): the pair also works on the pairing screens; they are parked, never stopped, behind the feedback page.
+        // 18.12.2026 (CEO): the pair also works on the pairing screens; they are parked, never stopped, behind the feedback form.
         String lines = main.replace("\r\n", "\n"), parkedPair = pair.substring(pair.indexOf("public static void park()"), pair.indexOf("public static void stop()"));
-        check(main.contains("FeedbackKeys.to(setup, PairScreens.shown(this), pageUp, companyOpen())") && main.contains("if (setup) { parked = true; PairScreens.park(); loadPage(); }"), "a pairing screen is parked for the feedback page");
+        check(main.contains("FeedbackKeys.to(setup, PairScreens.shown(this), pageUp, companyOpen())") && main.contains("if (setup) { parked = true; PairScreens.park(); loadPage(); }"), "a pairing screen is parked for the feedback form");
+        check(port.contains("case \"feedback.closed\": listener.feedbackClosed(); break;") && main.contains("@Override public void feedbackClosed() { if (parked && !setup && forgetting == null) unpark(); }"), "the form closed by the person shows the parked pairing again");
         check(lines.contains("if (!parked) PairScreens.stop();\n        String gate") && main.contains("PairScreens.show(this, pairHost, code,"), "opening a page keeps a parked pairing; the levels have a host of their own");
         check(main.contains("if (parked && companies.setCurrent(shown)) {") && main.contains("if (parked) { backParked(); return; }"), "a pairing that finishes meanwhile waits for Back");
         check(parkedPair.contains("scan.stop()") && parkedPair.contains("scan.start()") && !parkedPair.contains("typed =") && !parkedPair.contains("onCode"), "parking rests the camera and drops no code and no pairing");

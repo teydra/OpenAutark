@@ -89,6 +89,17 @@ test('setSecurityMode secure: one line to the Manager\'s first chat as the perso
   assert.deepEqual(calls[1].params, { security: securityDefaults('secure') }, 'a company only ever in Trust AI starts Secure from its defaults');
 });
 
+test('setSecurityMode says nothing about who uses this PC: that value holds for every company here', async () => {
+  world('secure');
+  settings.value = { ...settings.value!, security: { ...securityDefaults('secure'), pcUse: 'shared' } };
+  const calls = stubRpc();
+  await setSecurityMode('trust');
+  const sent = calls.at(-1)!;
+  assert.equal(sent.method, 'settings.update');
+  assert.equal((sent.params.security as { mode: string }).mode, 'trust');
+  assert.equal('pcUse' in (sent.params.security as object), false);
+});
+
 test('setSecurityMode: the same mode does nothing; no first chat – the default 1:1 from chats.direct', async () => {
   world('secure');
   let calls = stubRpc();

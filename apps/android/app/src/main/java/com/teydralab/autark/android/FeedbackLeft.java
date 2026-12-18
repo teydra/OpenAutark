@@ -1,4 +1,5 @@
-// Owns: when the page has left its feedback page backwards while a pairing waits behind it (MainActivity.visited): by a step
+// Owns: for an interface older than 18.12.2026, whose feedback was a page of its settings (a newer one says 'feedback.closed'):
+// when it has left that page backwards while a pairing waits behind it (MainActivity.visited): by a step
 // back in its history, which lands only after Back was answered – the system's Back and the Back in the page's own header
 // alike –, or, in an older interface, by opening the settings list. Going on from there (an accepted call, a notice's
 // chat) is no Back. Never: Android, or the pairing itself.

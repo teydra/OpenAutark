@@ -4,7 +4,8 @@
 // neither receive this port (opaque origin) nor hand the page a fake one (only a message from the top window counts).
 // App → page types: companies, status, share, speechDone, saved, resume, shot, crash, feedback {down} (feedback/volume-keys.ts), feedback.open {image?} (feedback/feedback.ts), woken, voice.stop; page → app:
 // colors, card, switch, add, forget, pcs, speak, stopSpeech, download, save {url, name, mime} (1.12.: the app fetches
-// the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, wake (W 19.11.: settings/device-wake.ts),
+// the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, feedback.closed (the person closed
+// the feedback form; feedback/feedback.ts), wake (W 19.11.: settings/device-wake.ts),
 // voice.live {on, kind} (19.11.: boot/voice-live.ts – the app keeps voice running in the background; voice.stop ends it all,
 // boot/desktop.ts stopAllVoice). Owner 19.11.2026 (the to-do bubble's way back, pwa/bubble-handle.tsx): page → app
 // bubble.pull {x?, y?}, bubble.move {x, y}, bubble.drop {x, y} (CSS px of the viewport), bubble.back; app → page bubble.state
@@ -13,7 +14,7 @@
 // the page loads), which a 'feedback' press nobody listens to yet becomes here –, and the local type 'port' tells a subscriber that a (new) port arrived – right away when
 // one is already here. Feedback 16.11.2026: {t:'shot'} asks the Android app for a picture of its own window
 // (PixelCopy) and requestNativeShot waits at most SHOT_WAIT_MS for {t:'shot', data} – a JPEG data URL – or {t:'shot',
-// error}; the app sends {t:'crash', text} once the person tapped "Report" on its crash screen (the feedback page takes
+// error}; the app sends {t:'crash', text} once the person tapped "Report" on its crash screen (the feedback form takes
 // it).
 // STIMME 21.11.2026: page → app {t:'hear', id, data, mime, language?} – a dictation piece (base64) the app (its
 // 'status' says hear:true – nativeCan('hear'); the iPhone app does not) posts to the person's ChatGPT plan itself; app → page {t:'heard', id, text}

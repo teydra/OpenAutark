@@ -1,7 +1,7 @@
 // A page's feedback: the draft, and every report not yet in Firebase. A report is kept in the page's storage before it
-// goes and until Firebase has it; while it waits, its real error shows. The page (settings/FeedbackPage.tsx) is the one
-// place for it: no overlay, dialog or toast.
-// Owns: the draft, the unsent reports and their retry. Never: drawing.
+// goes and until Firebase has it; while it waits, its real error shows. The form (FeedbackPanel.tsx) is the one place for
+// it and opens over whatever the person is at: no page to go to, no toast.
+// Owns: the draft, whether the form is open, the unsent reports and their retry. Never: drawing.
 
 import { effect, signal } from '@preact/signals';
 import { IMAGE_MAX, sendFeedback, type FeedbackTarget } from '../../shared/feedback.ts';
@@ -9,8 +9,8 @@ import { closeFloating } from '../lib/back-layers.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { Outbox, pageStorage, type KeyValue } from '../lib/outbox.ts';
 import { bridge } from '../lib/platform.ts';
-import { go } from '../lib/router.ts';
-import { consumeNative, hasNativePort, onNative, requestNativeShot } from '../pwa/native-port.ts';
+import { isMobile, route } from '../lib/store.ts';
+import { consumeNative, hasNativePort, onNative, requestNativeShot, sendNative } from '../pwa/native-port.ts';
 import { joinSaid } from '../tasks/when-text.ts';
 import { listenVolumeKeys } from './volume-keys.ts';
 
@@ -41,6 +41,8 @@ let box = newBox(pageStorage);
 
 export const unsent = signal<Unsent[]>([]);
 export const sending = signal(false);
+/** The form shows (FeedbackPanel.tsx). */
+export const feedbackOpen = signal(false);
 export const draftText = signal(read());
 export const draftImage = signal<string | undefined>(undefined);
 
@@ -130,27 +132,35 @@ async function captureWindow(): Promise<string | null> {
   return hasNativePort() ? requestNativeShot() : null;
 }
 
-/** The megaphone, and the phone's volume keys: a screenshot of what is on screen now, an open menu included, then the feedback page without that menu. */
+/** The megaphone, and the phone's volume keys: a screenshot of what is on screen now, an open menu included, then the form without that menu. */
 export async function openFeedback(): Promise<void> {
   if (!canSendFeedback()) return;
-  if (!(typeof location !== 'undefined' && location.hash.startsWith('#/settings/feedback'))) {
+  if (!feedbackOpen.peek()) {
     try {
       const shot = await captureWindow().finally(closeFloating);
       if (shot) draftImage.value = await shrink(shot);
-    } catch { /* the page opens without a screenshot */ }
+    } catch { /* the form opens without a screenshot */ }
   } else closeFloating();
-  go.settings('feedback');
+  feedbackOpen.value = true;
 }
 
-/** The feedback page with the picture the app took before the page was up. */
+/** The person closes the form; its draft stays. The Android app hears it: a pairing may wait behind the page (MainActivity.feedbackClosed). */
+export function closeFeedback(): void {
+  if (!feedbackOpen.peek()) return;
+  feedbackOpen.value = false;
+  sendNative({ t: 'feedback.closed' });
+}
+
+/** The form with the picture the app took before the page was up. */
 async function openWith(image: unknown): Promise<void> {
   if (typeof image === 'string' && image.startsWith('data:image/')) {
-    try { draftImage.value = await shrink(image); } catch { /* the page opens without a screenshot */ }
+    try { draftImage.value = await shrink(image); } catch { /* the form opens without a screenshot */ }
   }
-  go.settings('feedback');
+  feedbackOpen.value = true;
 }
 
-/** Once per page: send what an earlier run left, take over the Android app's crash report, and listen to its volume keys. */
+/** Once per page: send what an earlier run left, take over the Android app's crash report, listen to its volume keys, and on
+ *  the phone – where the form is the whole screen – close it when the person goes elsewhere. */
 export function startFeedback(): () => void {
   if (iosStoreTextOnly()) return () => undefined;
   const online = () => { void flush(); };
@@ -160,14 +170,20 @@ export function startFeedback(): () => void {
     consumeNative('crash');
     if (typeof message.text !== 'string') return;
     draftText.value = `Autark crashed:\n${message.text.slice(0, 12_000)}`;
-    go.settings('feedback');
+    feedbackOpen.value = true;
   });
   const stopOpen = onNative('feedback.open', (message) => { // the keys were pressed where no page was up
     consumeNative('feedback.open');
     if (canSendFeedback()) void openWith(message.image);
   });
   const stopKeys = canSendFeedback() ? listenVolumeKeys(openFeedback, (said) => { draftText.value = joinSaid(draftText.peek(), said); }) : () => undefined;
-  return () => { window.removeEventListener('online', online); stop(); stopOpen(); stopKeys(); };
+  let at = route.peek();
+  const stopRoute = effect(() => {
+    if (route.value === at) return;
+    at = route.value;
+    if (isMobile.peek()) feedbackOpen.value = false;
+  });
+  return () => { window.removeEventListener('online', online); stop(); stopOpen(); stopKeys(); stopRoute(); };
 }
 
 /** Tests: a fresh page over `kv`. */
@@ -177,4 +193,5 @@ export function resetFeedback(kv: KeyValue | null): void {
   unsent.value = [];
   draftText.value = '';
   draftImage.value = undefined;
+  feedbackOpen.value = false;
 }

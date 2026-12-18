@@ -8,7 +8,7 @@
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
 //   * Skills & memory: the library switch, and its change in the Security history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
-//   * Feedback: the page without a report list; Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
+//   * Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Nothing is downloaded here.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -283,7 +283,6 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await until(async () => !('Local test' in (await mcp())), 'out of the file');
   await appRow.waitFor({ state: 'detached', timeout: 20_000 });
 
-  // Feedback: its own page – no list of reports (every device sends its own; Einfach-Runde 29.11.2026).
   // 17.11.2026: sharing in the public library has its switch (on by default; since 17.12.2026 on Skills & memory, the
   // company's); off lands in settings.json and in Security's Changes group, with the person named.
   await open('skills');
@@ -305,11 +304,6 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await open('skills');
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === true, 'library.publish true again');
-
-  await open('feedback');
-  await page.locator('#settings-feedback').waitFor({ timeout: 10_000 });
-  assert.equal(await page.locator('#settings-feedback .set-row', { hasText: 'A whole idea' }).count(), 0, 'no list of reports');
-  await shot('settings-feedback');
 
   // B-078: the Voice page joined Models – the model on this PC is listed once in its last group, with Remove; it goes.
   await open('models');
@@ -359,7 +353,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width}×${height} (${overflow}px)`);
-    for (const section of ['secrets', 'apps', 'devices', 'feedback', 'about']) {
+    for (const section of ['secrets', 'apps', 'devices', 'about']) {
       await open(section);
       await shot(`settings-${section}-${width}`);
       const wide = await page.evaluate(() => { const body = document.querySelector('.settings-body'); return [document.documentElement.scrollWidth - document.documentElement.clientWidth, body ? body.scrollWidth - body.clientWidth : 0]; });

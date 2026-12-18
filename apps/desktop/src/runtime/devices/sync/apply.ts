@@ -90,6 +90,7 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
 async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
+  if (kind.skips?.(id, ctx)) return 'same';
   const gone = (value: State | null | undefined) => !value || Boolean(kind.removal?.(value));
   const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : '' });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */

@@ -26,7 +26,7 @@ import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
-import { Unreadable, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
+import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
@@ -167,7 +167,7 @@ export class DeviceSync {
       this.feed.bump(['home', 'browser'], agent.id);
       this.poke();
     }));
-    const changed = (kind: string, key: string, gone?: boolean) => { void this.touch(kind, key, gone); };
+    const changed: Changed = (kind, key, gone, quiet) => { void this.touch(kind, key, gone, quiet); };
     const known = new Set(this.feed.names());
     for (const kind of this.kinds.values()) {
       // Table rows are noted by their triggers, so the event only says "tell the others". Not for a row that can be kept on
@@ -183,7 +183,7 @@ export class DeviceSync {
       if (kind.listen) {
         // What a kind reports while it starts, before it has any line, is what was here already: look() notes it at 0.
         let starting = true;
-        offs.push(kind.listen((name, key, gone) => { if (!starting || known.has(name)) changed(name, key, gone); }));
+        offs.push(kind.listen((name, key, gone, quiet) => { if (!starting || known.has(name)) changed(name, key, gone, quiet); }));
         starting = false;
       }
     }
@@ -254,13 +254,13 @@ export class DeviceSync {
     return true;
   }
 
-  /** A local change of a thing that is no table row (the reads and the keychain kinds too). */
-  touch(name: string, key: string, gone = false): Promise<void> {
+  /** A local change of a thing that is no table row (the reads and the keychain kinds too); `quiet`: see kinds/kind.ts Changed. */
+  touch(name: string, key: string, gone = false, quiet = false): Promise<void> {
     const kind = this.kinds.get(name);
     if (!kind || !key) return Promise.resolve();
     const failed = (error: unknown) => this.s.log.warn('sync change not noted', { kind: name, key, error: errorText(error) });
     if (!kind.async) {
-      try { this.note(kind, key, gone, gone ? undefined : kind.read(key) as State | undefined); } catch (error) { failed(error); }
+      try { this.note(kind, key, gone, gone ? undefined : kind.read(key) as State | undefined, quiet); } catch (error) { failed(error); }
       return Promise.resolve();
     }
     const id = `${name}/${key}`;
@@ -269,7 +269,7 @@ export class DeviceSync {
       try {
         const state = gone ? undefined : await kind.read(key);
         if (this.stopped) return;
-        this.note(kind, key, gone, state);
+        this.note(kind, key, gone, state, quiet);
         // It reads again: the others' positions are past its line, so that goes to the end of the list.
         if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
       } catch (error) {
@@ -281,7 +281,7 @@ export class DeviceSync {
     return next;
   }
 
-  private note(kind: Kind, key: string, goneHere: boolean, state: State | undefined): void {
+  private note(kind: Kind, key: string, goneHere: boolean, state: State | undefined, quiet: boolean): void {
     let gone = goneHere;
     if (!gone && !state) {
       const line = this.feed.get(kind.name, key);
@@ -290,9 +290,11 @@ export class DeviceSync {
     }
     if (state && kind.removal?.(state)) gone = true;
     this.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
+    const h = state ? hashState(kind, state) : '';
+    if (quiet) { this.feed.settle(kind.name, key, h); return; }
     const by = selfId(this.s.db);
     const own = kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1), at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
-    if (this.feed.touch(kind.name, key, { gone, h: state ? hashState(kind, state) : '', by }, own)) this.poke();
+    if (this.feed.touch(kind.name, key, { gone, h, by }, own)) this.poke();
   }
 
   /** The version of a thing's first line: 0, so any real change wins – or 1 for the decision a kind knows of (Kind.since); one made here is never below 2 (note). */

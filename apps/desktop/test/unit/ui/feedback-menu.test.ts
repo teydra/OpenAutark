@@ -17,7 +17,7 @@ g.window = Object.assign(new EventTarget(), {
 });
 let open = false;
 
-const { openFeedback } = await import('../../../src/ui/feedback/feedback.ts');
+const { closeFeedback, openFeedback } = await import('../../../src/ui/feedback/feedback.ts');
 const { addBackLayer } = await import('../../../src/ui/lib/back-layers.ts');
 const source = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
 
@@ -25,6 +25,7 @@ addBackLayer({ open: () => open, close: () => { open = false; log.push('menu clo
 addBackLayer({ open: () => true, close: () => { log.push('panel closed'); } });
 
 async function press(): Promise<string[]> {
+  closeFeedback(); // an open form takes no second picture
   log.length = 0;
   open = true;
   await openFeedback().catch(() => undefined);

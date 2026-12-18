@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { MODEL_USES, chosenFor, isProviderChoice, modelsFor, servesUse, useValue } from '../../../src/shared/model/models-uses.ts';
 import { validateRouting } from '../../../src/runtime/routing/uses-settings.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
-import { settingsText } from '../../../src/runtime/settings/schema.ts';
+import { settingsText } from '../../../src/runtime/settings/schema-text.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { RoutingSettings } from '../../../src/shared/model/system.ts';
 

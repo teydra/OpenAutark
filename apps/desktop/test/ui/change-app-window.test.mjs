@@ -1,5 +1,5 @@
 // Owns: Electron checks that the app-change entry points stay removed (profile menu, palette, Plus menu) and that the
-// header's feedback cell opens the one feedback page. Never: sends feedback; uses an isolated demo profile.
+// header's feedback cell opens the feedback form beside the view. Never: sends feedback; uses an isolated demo profile.
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('app-change entry points are removed; the megaphone opens the feedback page', { timeout: 240_000 }, async (t) => {
+test('app-change entry points are removed; the megaphone opens the feedback form', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-change-app-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -52,11 +52,12 @@ test('app-change entry points are removed; the megaphone opens the feedback page
   assert.equal(await page.getByRole('button', { name: 'Change this app…', exact: true }).count(), 0);
   assert.equal(await page.locator('[aria-label="Use my changes"]').count(), 0, 'no customize section');
   await shot('change-removed-settings');
-  // The header's megaphone opens the one feedback page: a field and Send (not pressed – it writes to the real project).
+  // The header's megaphone opens the feedback form where the person is: a field and Send (not pressed – it writes to the real project).
   await page.locator('.frame-feedback-cell').getByRole('button', { name: 'Feedback', exact: true }).click();
+  assert.equal(await page.locator('.panel-host .feedback-form').count(), 1, 'in the window\'s fixed area');
   await page.getByRole('textbox', { name: 'Feedback' }).fill('The sidebar width needs attention');
   assert.equal(await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true);
   assert.equal(await page.locator('dialog[open]').count(), 0, 'no overlay');
-  await shot('feedback-page');
+  await shot('feedback-form');
   assert.deepEqual(errors, []); t.diagnostic(`screenshots: ${shots}`);
 });

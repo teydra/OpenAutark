@@ -6,7 +6,8 @@
 // known section this PC does not know (a newer PC's) is left out of the patch and kept with the section; 22.11.2026: one
 // rule across versions – the sections keep the form PCs since 0.3.13 send (pinned below), every other key is its own
 // unit, and what this PC does not know is kept as it came and travels on; a kept unit this PC learns (a later version)
-// moves into settings.json without a change of its own. The security section stays on each PC, as does the Audio Port of calls.
+// moves into settings.json without a change of its own. The security section stays on each PC, as does the Audio Port of calls
+// (what belongs to one PC or one person: sync-scope.test.ts).
 
 import { test } from 'node:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,30 +20,14 @@ import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync
 import { followProfile, localProfile, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
-import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
-import { withSettings } from './sync-kinds-rig.ts';
+import { scopeOf } from '../../../src/shared/model/settings-scope.ts';
+import { link, makePc, Net, relink } from './sync-net.ts';
+import { edit, heldOf, send, settled, unit, withSettings, withStore, type SettingsPc } from './sync-kinds-rig.ts';
 import { UsageCount } from '../../../src/runtime/usage/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const AVATAR = 'a'.repeat(64);
-type SettingsPc = Pc & { store: { current: Settings } };
-
-/** A device with a settings store, its sync started again so the settings kind is on. */
-function withStore(net: Net, id: string, settings: Record<string, unknown>): SettingsPc {
-  const pc = makePc(net, id);
-  const store = withSettings(pc, settings);
-  pc.restart();
-  return Object.assign(pc, { store });
-}
 const profileOf = (pc: SettingsPc) => pc.store.current.profile as unknown as Record<string, unknown>;
-/** A settings edit on `pc`, `later` ms after now (any keys: the fake store takes them like the real one's patch). */
-const edit = (pc: SettingsPc, patch: Record<string, unknown>, later = 1) => { pc.h.clock.advance(later); pc.h.services.settings.update(patch as never); };
-const settled = async () => { for (let i = 0; i < 4; i++) await settle(); };
-/** A unit as `from` would send it (its stamp `c`, its time `later` ms after now). */
-const unit = (from: Pc, name: string, value: unknown, c: number, later: number) => ({ k: 'settings', id: name, l: c, by: from.id, at: from.h.clock.now() + later, s: { value } });
-const send = (to: Pc, from: Pc, rows: unknown[]) => to.sync.receive(rows, from.id);
-/** What `pc` holds of a unit (what goes on from it). */
-const heldOf = async (pc: Pc, name: string) => (await pc.sync.core.kinds.get('settings')!.read(name))?.value;
 
 test('a PC that joins as CEO adopts the company name, the owner and the picture – its own devices change stays', async () => {
   const net = new Net();
@@ -127,24 +112,25 @@ test('at the first sync an empty name never clears the joiner\'s name – it goe
 });
 
 test('a text cleared later travels like any change and stays cleared on the PC that cleared it', async () => {
-  const voice = { realtime: 'off', localStt: 'whisper', vocabulary: ['x'] };
+  const profile = { name: 'Alex', company: 'Berger', timezone: 'Europe/Vienna' };
+  const cleared = { name: 'Alex', company: '' };
   const net = new Net();
-  const a = withStore(net, 'dev_a', { voice });
-  const b = withStore(net, 'dev_b', { voice });
+  const a = withStore(net, 'dev_a', { profile });
+  const b = withStore(net, 'dev_b', { profile });
   link(a, b);
   await settled();
-  edit(a, { voice: { localStt: '', vocabulary: null } }); // no local speech recognition, a key cleared
+  edit(a, { profile: { company: '', timezone: null } }); // a text emptied, a key cleared
   await settled();
-  for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, { realtime: 'off', localStt: '' }, `${pc.id}: at once`);
-  edit(b, { voice: { localStt: 'whisper', vocabulary: ['x'] } }, 10);
+  for (const pc of [a, b]) assert.deepEqual(profileOf(pc), cleared, `${pc.id}: at once`);
+  edit(b, { profile: { company: 'Berger', timezone: 'Europe/Vienna' } }, 10);
   await settled();
-  for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, voice, `${pc.id}: set again on B`);
+  for (const pc of [a, b]) assert.deepEqual(profileOf(pc), profile, `${pc.id}: set again on B`);
   net.part(a, b);
-  edit(a, { voice: { localStt: '', vocabulary: null } }, 100); // A clears them while B is away
+  edit(a, { profile: { company: '', timezone: null } }, 100); // A clears them while B is away
   net.together(a, b);
   relink(net);
   await settled();
-  for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, { realtime: 'off', localStt: '' }, `${pc.id}: after the link-up`);
+  for (const pc of [a, b]) assert.deepEqual(profileOf(pc), cleared, `${pc.id}: after the link-up`);
 });
 
 test('a retired voice key (the reading voice, 17.12.2026) an older PC still sends is left out of the patch; the rest of its voice section arrives', () => {
@@ -163,7 +149,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   const notes = { profile: { name: 'Alex', notes: 'du' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'pointer.pace': null, 'ai.partsAtOnce': null, 'ai.taskSpendUsd': null,
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'ai.partsAtOnce': null, 'ai.taskSpendUsd': null,
     'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
@@ -225,42 +211,16 @@ test('22.11.2026: a kept unit this PC knows now (a later version) moves into set
   assert.deepEqual(a.sync.core.feed.get('settings', 'profile.notes'), before, 'the same version: no change of its own');
 });
 
-/** The pointer speed of a device (main 266c38ee: an optional section added after BASE, it travels as the unit pointer.pace). */
-const paceOn = (pc: SettingsPc) => (pc.store.current as unknown as { pointer?: { pace?: number } }).pointer?.pace;
-
-test('the pointer speed follows to the other PC, and "Default" (the speed cleared) clears it there too', async () => {
-  const net = new Net();
-  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
-  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
-  link(a, b);
-  await settled();
-  edit(a, { pointer: { pace: 0.5 } });
-  await settled();
-  assert.equal(paceOn(b), 0.5);
-  edit(a, { pointer: { pace: null } }, 10);
-  await settled();
-  assert.equal(paceOn(b), undefined, 'cleared there');
-  assert.equal(paceOn(a), undefined, 'and the old speed does not come back');
-});
-
-test('a joining PC keeps a pointer speed only it had', async () => {
-  const net = new Net();
-  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
-  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' }, pointer: { pace: 0.7 } });
-  link(a, b);
-  await settled();
-  assert.equal(paceOn(b), 0.7, 'the joiner keeps it');
-  assert.equal(paceOn(a), 0.7, 'and it travels back');
-});
 /**
  * 22.11.2026: the form of each section as PCs since 0.3.13 send it (frozen: devices/sync/settings.ts BASE). Every other
- * key of a section travels as its own unit without an entry anywhere – today profile.notes and notifications.computerUse.
+ * key of a section travels as its own unit – today profile.notes or usage.count –, but for what belongs to one PC
+ * (shared/model/settings-scope.ts 'device' and 'here').
  */
 const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
-  preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
+  preferences: ['theme', 'enterSends'], // openAtLogin is each PC's own: only a copy as received names it
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
-  voice: ['vocabulary', 'realtime', 'localStt'], // BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here (nor does its feedback section)
+  voice: ['vocabulary', 'realtime'], // localStt is each PC's own, like openAtLogin. BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here (nor does its feedback section)
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
@@ -268,7 +228,7 @@ const SECTION_FORM: Record<string, string[]> = {
   library: ['publish'],
   onboarding: ['completed', 'step'],
 };
-const LOCAL_PREFERENCE_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'relistCodexOnQuickRestart'];
+const staysHere = (path: string): boolean => ['device', 'here'].includes(scopeOf(path) ?? '');
 
 test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other key – a new one too – is its own unit', () => {
   const settings = Object.fromEntries(SECTIONS.map((section) => [section.key, section.free ? { prv_1: { kind: 'openai' } } : Object.fromEntries(section.keys.map((key) => [key.key, `${section.key}.${key.key}`]))]));
@@ -282,13 +242,14 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { feedback: { includeDiagnostics: false } }), {}, 'the section an older PC still sends changes nothing here');
   const units: string[] = [];
   for (const section of SECTIONS) {
-    if (['devices', 'pwa', 'security'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }
+    if (['devices', 'pwa', 'security', 'pointer'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }
     if (section.free) { assert.deepEqual(shared[section.key], { prv_1: { kind: 'openai' } }, `${section.key} travels whole`); continue; }
     assert.deepEqual(Object.keys((shared[section.key] ?? {}) as object).sort(), [...(SECTION_FORM[section.key] ?? [])].sort(), `${section.key}: the frozen form (a section added later: units only)`);
-    for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !(section.key === 'preferences' && LOCAL_PREFERENCE_KEYS.includes(key.key)) && !(section.key === 'calls' && (key.key.startsWith('audioPort') || key.key === 'phone')) && !(section.key === 'ai' && key.key === 'memoryGb')) units.push(`${section.key}.${key.key}`);
+    for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !staysHere(`${section.key}.${key.key}`)) units.push(`${section.key}.${key.key}`);
   }
   assert.deepEqual(Object.keys(shared).filter((name) => name.includes('.')).sort(), units.sort(), 'each other key as its own unit');
-  assert.ok(units.includes('profile.notes') && units.includes('notifications.computerUse'), 'the two keys older PCs know as units');
+  assert.ok(units.includes('profile.notes'), 'a key older PCs know as a unit');
+  assert.ok(!units.includes('notifications.computerUse') && !units.includes('preferences.keepPcAwake'), 'what belongs to one PC is no unit any more');
   assert.ok(units.includes('usage.count'), 'the usage switch (10.12.2026) travels as its own unit');
 });
 

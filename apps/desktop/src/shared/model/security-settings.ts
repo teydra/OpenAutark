@@ -7,7 +7,7 @@
 // Topic texts: <data>/security/<mode>/<topic>.md (absent = the default in resources/security/<mode>/<topic>.md; `{{name}}`
 // stands for the person's name). One file per text field.
 // Umzug 21.11.2026 (PCSEC): the section belongs to this PC – each of the person's PCs keeps its own mode and switches
-// (devices/sync/settings.ts LOCAL_SECTIONS), and an agent works under the rules of the PC its tool call runs on.
+// (settings-scope.ts: nothing of it travels), and an agent works under the rules of the PC its tool call runs on.
 // Whether agents may work on this PC at all is no key here but the device's own switch (runtime/devices/comm-only.ts).
 // Owns: these shapes, the ids, the defaults per mode and which texts need a double confirm. Never: reads files, decides a
 // call (runtime/security/policy.ts) or holds a text.
@@ -93,6 +93,15 @@ export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'message' |
 /** Who uses this PC (absent: the person too). */
 export function pcUseOf(settings: Pick<SecuritySettings, 'pcUse'> | undefined): PcUse {
   return settings?.pcUse === 'team' ? 'team' : 'shared';
+}
+
+/**
+ * The section as settings.update gets it whole, with `change` in it (lists are replaced whole). `pcUse` is in it only when
+ * it was chosen: it holds for every company of the PC, and sent along with another switch it would answer for all of them.
+ */
+export function securityChange(current: SecuritySettings, change: Partial<SecuritySettings> = {}): SecuritySettings {
+  const { pcUse: _pcUse, ...own } = current;
+  return { ...own, ...change };
 }
 
 /** The variant of a topic's standard text the settings choose ('team' for a PC_USE_TOPICS topic on a team PC; undefined: the plain text). */

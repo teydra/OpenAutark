@@ -249,13 +249,16 @@ export function PxField(props: { value: number; min: number; max: number; label:
   );
 }
 
-/** `mark`: a ✓ slot before each label (Security's mode row). A click on the chosen option changes nothing. */
-export function Segmented<T extends string>(props: { value: T; options: ReadonlyArray<Option<T>>; disabled?: boolean; onChange: (value: T) => void; label: string; mark?: boolean }) {
+/**
+ * `mark`: a ✓ slot before each label (Security's mode row). A click on the chosen option changes nothing, unless `again`:
+ * then it counts as the choice too (who uses this PC: the answer when another company of the PC says otherwise).
+ */
+export function Segmented<T extends string>(props: { value: T; options: ReadonlyArray<Option<T>>; disabled?: boolean; onChange: (value: T) => void; label: string; mark?: boolean; again?: boolean }) {
   return (
     <div class="segmented" role="radiogroup" aria-label={props.label} aria-disabled={props.disabled}>
       {props.options.map((option) => (
         <button key={option.value} type="button" role="radio" disabled={props.disabled} aria-checked={option.value === props.value}
-          class={option.value === props.value ? 'selected' : ''} onClick={() => { if (option.value !== props.value) props.onChange(option.value); }}>
+          class={option.value === props.value ? 'selected' : ''} onClick={() => { if (props.again || option.value !== props.value) props.onChange(option.value); }}>
           {props.mark && <span class="sec-mode-mark" aria-hidden="true">{option.value === props.value && '✓'}</span>}
           {option.label}
         </button>

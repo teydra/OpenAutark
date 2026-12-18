@@ -37,11 +37,12 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
 import { offerMoment } from '../../offers/offers.ts';
+import { SETTINGS_SCOPE, scopeOf } from '../../../shared/model/settings-scope.ts';
 
 /** The settings sections a phone/browser changes over plain LAN http (over a secure transport: every section). */
 const PLAIN_SECTIONS: ReadonlySet<string> = new Set(['preferences', 'notifications']);
-/** Preferences that change the PC itself (login item, updates, keeping it awake): over a secure transport only. */
-const PC_PREFERENCES: ReadonlySet<string> = new Set(['openAtLogin', 'keepPcAwake', 'relistCodexOnQuickRestart', 'wakeForWork']);
+/** The preferences that belong to the PC itself (login item, keeping it awake …): over a secure transport only. */
+const PC_PREFERENCES: ReadonlySet<string> = new Set(Object.keys(SETTINGS_SCOPE.preferences).filter((key) => scopeOf(`preferences.${key}`) === 'device'));
 const MAX_TOPICS = 256;
 const MAX_DRAFT = 100_000;
 /** The answer to every caller of system.prepareRestart but main's own link – read by the agent whose script called it. */

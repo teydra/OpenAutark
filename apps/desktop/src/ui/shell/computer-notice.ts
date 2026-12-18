@@ -15,7 +15,7 @@ import { NOTICE_PRIORITY, registerNotice, type Notice } from './notices.ts';
 export const COMPUTER_NOTICE_ID = 'computer-use';
 
 /** The line while an agent uses this PC (and computer use is not stopped), or null. `shown`: the person asked for it
- *  (Settings › General › Notifications; off by default – feedback 17.11.2026: "keine nervige Meldung", the agents use the PC all day). */
+ *  (Settings › General › Behavior; off by default – feedback 17.11.2026: "keine nervige Meldung", the agents use the PC all day). */
 export function computerNotice(state: ComputerActivityState | null, canWatch: boolean, watch: () => void, shown = true): Notice | null {
   if (!shown || !state?.active || state.stopped) return null;
   const text = `${state.agent ?? 'An agent'} is using this PC${state.summary ? ` · ${state.summary}` : ''}`;

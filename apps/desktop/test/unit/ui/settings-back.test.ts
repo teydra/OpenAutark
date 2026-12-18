@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { closeMeetingSettings, closeSettings, formatRoute, go, leaveSettings, navigate, parseRoute, settingsOriginBehind, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { openMemberProfile } from '../../../src/ui/lib/shell-state.ts';
 import { route } from '../../../src/ui/lib/store.ts';
+import { closeFeedback, feedbackOpen } from '../../../src/ui/feedback/feedback.ts';
 import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
@@ -159,27 +160,19 @@ const shellBack = () => {
   assert.ok(script);
   return new Function(`return ${script}`) as () => boolean;
 };
-for (const how of ['system', 'header'] as const) test(`feedback over a parked pairing: ${how} Back is a step back in the history that lands after the answer (apps/android FeedbackLeft)`, async (t) => {
+test('feedback over a parked pairing: Back closes the form and leaves the page where it was; the form\'s own word brings the pairing back, not this answer', (t) => {
   const seen = phone(t, { view: 'tasks' });
-  go.settings('feedback');
-  assert.equal(seen.entries.length, 2, 'an entry of its own, so leaving it steps back');
-  const { history, location } = globalThis as unknown as { history: { back(): void }; location: { hash: string } };
-  const land = history.back;
-  let asked = 0;
-  const landed = new Promise<void>((resolve) => {
-    history.back = () => { asked++; setImmediate(() => { land(); resolve(); }); }; // a WebView's back() lands in a later task
-  });
-  (window as unknown as { autarkBack: () => boolean }).autarkBack = autarkBack;
-  if (how === 'system') assert.equal(shellBack()(), true, 'this answer comes too early to bring the pairing back');
-  else leaveSettings();
-  assert.deepEqual([asked, location.hash], [1, '#/settings/feedback']);
-  await landed;
-  assert.equal(location.hash, '#/tasks');
-  assert.equal(seen.entries.length, 1);
+  t.after(() => { feedbackOpen.value = false; });
+  feedbackOpen.value = true;
+  (window as unknown as { autarkBack: () => boolean }).autarkBack = () => { closeFeedback(); return true; }; // the panel's Back layer (lib/panel.tsx)
+  assert.equal(shellBack()(), true);
+  assert.equal(feedbackOpen.value, false);
+  assert.deepEqual([seen.entries.length, location.hash, seen.left], [1, '#/tasks', 0]);
 });
 
 test('feedback over a parked pairing in an older interface, whose Back opens the settings list at once: the answer itself brings the pairing back', (t) => {
-  phone(t, { view: 'settings', section: 'feedback' });
+  phone(t, { view: 'tasks' });
+  location.hash = '#/settings/feedback'; // its feedback was a settings page
   (window as unknown as { autarkBack: () => boolean }).autarkBack = () => { navigate({ view: 'settings' }); return true; };
   assert.equal(shellBack()(), false);
 });
