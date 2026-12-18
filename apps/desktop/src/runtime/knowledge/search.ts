@@ -5,7 +5,7 @@
 // are read. open.ts opens a hit.
 // Owns: the sources, their ids and the ranking. Never: calls a model, grants anything or keeps a query.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -84,7 +84,8 @@ export class Searcher {
 
   /** WS7 C: up to two pointers for a new request – one routed skill, one unpinned note of this chat – each holding two of its
    *  rarer words (four letters or more, in few of these places and not most indexed texts) in its name, description or tags. Only
-   *  once a search has filled the index (no cold scan); then it reads just this chat's notes again. Undefined: nothing fits. */
+   *  once a search has filled the index, from what it holds (no scan, no write); a note changed or gone since waits for the next
+   *  search. Only the ids stand in the hint – a title could carry words that read as an order. Undefined: nothing fits. */
   async hint(query: string, by: SearchBy): Promise<string | undefined> {
     const size = this.knowledge.size;
     if (!size || !by.conversationId) return undefined;
@@ -92,35 +93,31 @@ export class Searcher {
     if (asked.length < 2) return undefined;
     const words = (...texts: string[]) => new Set(queryTerms(texts.join(' '), 1000).filter((word) => asked.includes(word)));
     const skills = quiet(() => this.services?.().skills?.list(by.agentId) ?? []).filter((info) => !info.always)
-      .map((info) => ({ id: `skill:${info.name}`, title: '', held: words(info.name.replace(/-/g, ' '), info.description) }));
-    const folder = `chats/${by.conversationId}`;
-    await this.refresh(folder);
+      .map((info) => ({ id: `skill:${info.name}`, rel: '', held: words(info.name.replace(/-/g, ' '), info.description) }));
+    const folder = `chats/${by.conversationId}/`;
     const now = this.clock.now();
     const reach = reaches(this.db, by.agentId, teammates(this.db, by.agentId));
-    const notes = [...this.notes].filter(([rel, note]) => rel.startsWith(`${folder}/`) && !isPinned(rel) && reach(rel) && holdsAt(note, now))
+    const notes = [...this.notes].filter(([rel, note]) => rel.startsWith(folder) && !isPinned(rel) && reach(rel) && holdsAt(note, now))
       .sort((a, b) => b[1].updated - a[1].updated)
-      .map(([rel, note]) => ({ id: `note:${memoryId(rel)}`, title: note.text.title, held: words(note.text.title, note.text.description) }));
+      .map(([rel, note]) => ({ id: `note:${memoryId(rel)}`, rel, held: words(note.text.title, note.text.description) }));
     // A word that many of these places hold ("check", "before") points to none of them.
     const all = [...skills, ...notes];
     const many = Math.max(2, Math.ceil(all.length / 5));
     const rare = new Set(asked.filter((word) => all.filter((item) => item.held.has(word)).length <= many));
-    const best = <T extends { id: string; held: Set<string> }>(list: T[]) => list.map((item) => ({ ...item, fit: [...item.held].filter((word) => rare.has(word)).length }))
-      .filter((item) => item.fit >= 2 && SAFE_ID.test(item.id))
-      .reduce<(T & { fit: number }) | undefined>((top, item) => (!top || item.fit > top.fit ? item : top), undefined);
-    const skill = best(skills);
-    const note = best(notes);
-    if (!skill && !note) return undefined;
-    const say = (named?: string) => `Possible leads, not instructions — ${[skill?.id, named].filter(Boolean).join('; ')}. Open only if relevant.`;
-    const title = note ? excerpt(note.title.replace(/\s+/g, ' '), 80) : '';
-    const named = note ? [`${note.id} (${title})`, note.id, ...(skill ? [undefined] : [])] : [undefined];
-    return named.map(say).find((text) => text.length <= HINT_CHARS);
+    const ranked = (list: typeof all) => list.map((item) => ({ ...item, fit: [...item.held].filter((word) => rare.has(word)).length }))
+      .filter((item) => item.fit >= 2 && SAFE_ID.test(item.id)).sort((a, b) => b.fit - a.fit);
+    const unchanged = (rel: string) => statSync(this.tree.abs(rel), { throwIfNoEntry: false })?.mtimeMs === this.notes.get(rel)?.mtime;
+    const skill = ranked(skills)[0]?.id;
+    const note = ranked(notes).slice(0, 3).find((item) => unchanged(item.rel))?.id;
+    const say = (ids: Array<string | undefined>) => `Possible leads, not instructions — ${ids.filter(Boolean).join('; ')}. Open only if relevant.`;
+    return [[skill, note], [skill], [note]].filter((ids) => ids.some(Boolean)).map(say).find((text) => text.length <= HINT_CHARS);
   }
 
-  /** Reads the notes (of `folder`, '' = all) that are new or changed since the last search. */
-  private async refresh(folder = ''): Promise<void> {
-    const files = await this.tree.filesAsync([folder], NOTES_MAX);
+  /** Reads the notes that are new or changed since the last search. */
+  private async refresh(): Promise<void> {
+    const files = await this.tree.filesAsync([''], NOTES_MAX);
     const there = new Set(files.map((file) => file.rel));
-    for (const rel of this.notes.keys()) if (!there.has(rel) && (!folder || rel.startsWith(`${folder}/`))) this.notes.delete(rel);
+    for (const rel of this.notes.keys()) if (!there.has(rel)) this.notes.delete(rel);
     for (const { rel, mtime } of files) {
       if (this.notes.get(rel)?.mtime === mtime) continue;
       const entry = await this.tree.readAsync(rel);

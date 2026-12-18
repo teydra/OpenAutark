@@ -168,7 +168,7 @@ export class RunningTurns {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
       ...(snapshot && group.conversationId ? { initiator: { ...snapshot, runId: entry.runId, agentId: agent.id, conversationId: group.conversationId } } : {}),
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
-      notes: notesOf(group),
+      notes: notesOf(group), ...(entry.attempts > 1 ? { redelivered: true } : {}),
     });
   }
 

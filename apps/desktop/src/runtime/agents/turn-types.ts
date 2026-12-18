@@ -95,6 +95,8 @@ export interface TurnRequest {
   notes: Array<{ text: string; at: number; reason?: WakeReason }>;
   /** An earlier attempt in this same run failed; the next input can explain its retry. */
   interruption?: { at: number; reason: string; /** The restart line the retry reads (agents/restart-note.ts). */ note?: string };
+  /** WS7 C: a wake of this run was claimed before (a redelivery after a failed or stopped run). */
+  redelivered?: boolean;
   signal: AbortSignal;
   control: TurnControl;
   /** Short live status ("running tests"). */
