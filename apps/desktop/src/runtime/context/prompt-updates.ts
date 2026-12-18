@@ -17,7 +17,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
-import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, AGENT_LEVEL, standardFile, type PromptName, type PromptTemplates } from './templates.ts';
+import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, AGENT_LEVEL, standardFile } from './templates.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
@@ -147,11 +147,16 @@ function tellOwners(s: Services, item: Reviewable, beforeFor: (agent: Agent) => 
   }
 }
 
+/** The team's reviewer (its manager, else the top agent) when at home on this PC; B-080: one at home on another PC hears it there. */
+function reviewerHere(s: Services, active: readonly Agent[]): Agent | undefined {
+  const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
+  return reviewer && !homeElsewhere(s, reviewer.id) ? reviewer : undefined;
+}
+
 /** The company's copy of one text is edited and its standard changed: the team's reviewer hears it once. */
 function offerReview(s: Services, item: Reviewable, after: string, active: readonly Agent[], before: string | undefined): boolean {
-  const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
-  // Without a recipient nothing was offered; retry at the next look. B-080: a reviewer at home on another PC gets the offer there.
-  if (!reviewer || homeElsewhere(s, reviewer.id)) return false;
+  const reviewer = reviewerHere(s, active);
+  if (!reviewer) return false; // without a recipient nothing was offered; retry at the next look
   const secure = item.security?.mode === 'secure' || (item.security && securityOf(s.settings.get()).mode === 'secure');
   const lines = before ? changeLines(s, item.label, before, after) : [`The new standard: ${promptUpdateReference(s.paths, item.label, after)}`];
   const note = [
@@ -243,8 +248,8 @@ function portOldStandards(s: Services, active: readonly Agent[]): void {
       const file = path.join(s.paths.data, 'prompts', `${old}.md`);
       const text = copyOf(file);
       if (!text) continue;
-      const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
-      if (!reviewer || homeElsewhere(s, reviewer.id)) continue;
+      const reviewer = reviewerHere(s, active);
+      if (!reviewer) continue;
       const kept = promptUpdateReference(s.paths, `${old}-before-one-standard`, text);
       rmSync(file, { force: true }); // the reference keeps the text
       s.wakes.wake({
@@ -260,5 +265,3 @@ function portOldStandards(s: Services, active: readonly Agent[]): void {
     }
   }
 }
-
-export type { PromptName, PromptTemplates };

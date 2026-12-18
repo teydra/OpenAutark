@@ -39,7 +39,7 @@ export const isQuest = (task: Pick<TaskView, 'kind' | 'steps'>): boolean => task
  * My open work: the quests I own or hold an open to-do in (open ones, oldest first), and my lone to-dos. A4 (04.12.2026,
  * one owner): work I gave away is no longer mine here – the closing line of "## My quests" counts it (givenAway).
  */
-export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; other: TaskView[] } {
+function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; other: TaskView[] } {
   const ids = new Set<string>();
   const other: TaskView[] = [];
   for (const task of s.tasks.openFor(agentId)) {
@@ -72,7 +72,7 @@ const GIVEN_READ = 500;
  * STUCK_SHOWN of them that are stuck (shared/model/task-stuck.ts, the one rule), the longest first –
  * `<id> "<title>" – Lea, stuck since Tue 13 Oct`. Nothing else of given work costs tokens; none when I gave nothing.
  */
-export function givenAway(s: QuestDeps, agentId: string, names: NoteNames, now: number, mine?: ReadonlySet<string>): string[] {
+function givenAway(s: QuestDeps, agentId: string, names: NoteNames, now: number, mine?: ReadonlySet<string>): string[] {
   const given = givenWork(s, agentId, mine);
   if (!given.length) return [];
   const stuck = given.map((task) => ({ task, stuck: stuckOf(task, now) })).filter((item): item is { task: TaskView; stuck: Stuck } => item.stuck !== null)
@@ -169,9 +169,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   const now = s.clock.now();
   const names = namesFor(s, zone);
   const { quests, other } = myWork(s, agentId);
-  const lines = quests.map((quest) => {
-    return questLine(quest, agentId, names, now, nextNoteOn(s, noteIdsOf(quest)), showAge);
-  });
+  const lines = quests.map((quest) => questLine(quest, agentId, names, now, nextNoteOn(s, noteIdsOf(quest)), showAge));
   if (other.length) {
     lines.push('Other:');
     for (const task of other.slice(0, OTHER_MAX)) {

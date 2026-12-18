@@ -119,9 +119,7 @@ test('the manager sees which model answers decisions, by name', () => {
 
   // A long case (labels up to 40 characters, a gone pin) keeps the pointer to settings.json.
   const label = 'Codex work plan of the company team 2026';
-  const long = renderSetupFacts({ uses: {
-    decision: `GPT-6 Luna on ${label} (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now)`,
-  } });
+  const long = renderSetupFacts({ uses: `GPT-6 Luna on ${label} (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now)` });
   assert.ok(long.endsWith('(settings.json routing.decision)'), long);
 });
 

@@ -1,5 +1,5 @@
 // The app's live state, for the read tool app.status (tools/builtin/app-status.ts): first run, spaces, agents per space
-// with their managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers. No turn
+// with their managers, accounts, usable strong models, paid use, linked PCs, paired phones/browsers. No turn
 // carries the list. The decision models stand by name (usesLine). Every prompt carries one models line (modelsFactsLine:
 // price, AA index, plan/key/local) as its own volatile section ('models'), so a catalog change renews no session.
 // context/environment.ts reuses cleanLabel and linkedPcs. An account shows what holds it (accounts/plan-hold.ts): "at its
@@ -35,9 +35,9 @@ export interface SetupFacts {
   /** B-080: `hold` – what holds a plan account (accounts/plan-hold.ts). */
   accounts?: Array<{ provider: ProviderId; label: string; state: AccountState; plan?: string; hold?: string }>;
   models?: { strong: string[]; other: string[] };
-  routing?: { costMode: string; paidFallback: boolean };
-  /** What answers decisions now, in words (useWords). */
-  uses?: UseWords;
+  routing?: { paidFallback: boolean };
+  /** What answers decisions now, in words (decisionWords). */
+  uses?: string;
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** B-078 (D5): access is the accepted rows – `bind` only when browsers reach this PC beyond itself (lan, tailscale). */
   phones?: { bind?: string; paired: number };
@@ -45,9 +45,6 @@ export interface SetupFacts {
 
 /** An account label without e-mail addresses (accounts/plan-hold.ts); also context/environment.ts, accounts/relogin.ts, the accounts tools. */
 export { cleanLabel };
-
-/** What answers decisions now, in a few words. */
-export interface UseWords { decision: string }
 
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
@@ -60,7 +57,8 @@ function onAccount(services: RuntimeServices, model: string, accountId: string |
 /** A model made for decisions: one of a decision connection, or a decision family a server lists (nimble, tev1 …). */
 export const isDecisionModel = (model: Pick<ModelInfo, 'provider' | 'model'>): boolean => model.provider === DECISION_PROVIDER || isDecisionModelName(model.model);
 
-/** A decision connection, else the chat model that stands in: a model chosen for decisions, else the helper default's. */
+/** What answers decisions now, in a few words: a decision connection, else the chat model that stands in – a model chosen for
+ *  decisions, else the helper default's. Read now without a route (a turn's router can differ for a moment, routing/helper-default.ts helperModel). */
 function decisionWords(services: RuntimeServices): string {
   const connection = decisionConnection(services);
   if (connection) return `${onAccount(services, connection.model, connection.account.id, connection.account.provider)} (a decision model)`;
@@ -75,16 +73,11 @@ function decisionWords(services: RuntimeServices): string {
   return `${onAccount(services, pick.model.name, pick.accountId, pick.model.provider)} (${kind}${gone})`;
 }
 
-/** Read now without a route (a turn's router can differ for a moment, routing/helper-default.ts helperModel). */
-export function useWords(services: RuntimeServices): UseWords {
-  return { decision: decisionWords(services) };
-}
-
-const usesText = (uses: UseWords) => `Decisions: ${uses.decision} (settings.json routing.decision)`;
+const usesText = (words: string) => `Decisions: ${words} (settings.json routing.decision)`;
 
 /** The live line of this use, by model name (the manager's turn, app.status, models.list). */
 export function usesLine(services: RuntimeServices): string {
-  return usesText(useWords(services));
+  return usesText(decisionWords(services));
 }
 
 function agentFacts(services: RuntimeServices): NonNullable<SetupFacts['agents']> {
@@ -162,11 +155,8 @@ export function collectSetupFacts(services: RuntimeServices): SetupFacts {
     });
   });
   read('models', () => modelFacts(services));
-  read('routing', () => {
-    const routing = services.settings.get().routing;
-    return { costMode: routing.costMode, paidFallback: Boolean(routing.allowPaidFallback) };
-  });
-  read('uses', () => useWords(services));
+  read('routing', () => ({ paidFallback: Boolean(services.settings.get().routing.allowPaidFallback) }));
+  read('uses', () => decisionWords(services));
   read('linkedPcs', () => linkedPcs(services));
   read('phones', () => {
     const settings = services.settings.get();
@@ -208,7 +198,7 @@ function lines(facts: SetupFacts): string[] {
   const out: string[] = [];
   const add = (budget: number, line: string) => out.push(excerpt(`- ${line}`, budget));
   if (facts.onboarding) add(70, `First run: ${facts.onboarding.completed ? 'finished' : 'not finished'}`);
-  if (facts.spaces) out.push(listLine('- Spaces: ', facts.spaces.map((space) => `${name(space.name)} (${space.kind})`), 150, ', ', 'none'));
+  if (facts.spaces) out.push(listLine('- Spaces: ', facts.spaces.map((space) => `${name(space.name)} (${space.kind})`), 150));
   if (facts.agents) {
     const managersOf = (list: string[]) => {
       const names = list.slice(0, 2).map(name).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '');
@@ -216,7 +206,7 @@ function lines(facts: SetupFacts): string[] {
     };
     const [only] = facts.agents.bySpace;
     if (facts.agents.bySpace.length === 1 && !only.space) add(230, `Agents: ${facts.agents.active} active${managersOf(only.managers)}`);
-    else out.push(listLine(`- Agents: ${facts.agents.active} active – `, facts.agents.bySpace.map((group) => `${name(group.space)} ${group.count}${managersOf(group.managers)}`), 230, ' · ', 'none'));
+    else out.push(listLine(`- Agents: ${facts.agents.active} active – `, facts.agents.bySpace.map((group) => `${name(group.space)} ${group.count}${managersOf(group.managers)}`), 230, ' · '));
   }
   if (facts.accounts) {
     const accounts = facts.accounts.map((account) => `${account.label} (${[account.provider, account.state, account.plan ? `plan ${account.plan}` : '', account.hold ?? ''].filter(Boolean).join(', ')})`);

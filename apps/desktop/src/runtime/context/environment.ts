@@ -54,6 +54,8 @@ export function offeredTools(services: RuntimeServices, agent: Agent, mode: Mode
 }
 
 const any = (offered: ReadonlySet<string>, prefix: string): boolean => [...offered].some((name) => name.startsWith(prefix));
+/** Whether it can browse (browser.show alone only shows a page). */
+const browses = (offered: ReadonlySet<string>): boolean => [...offered].some((name) => name.startsWith('browser.') && name !== 'browser.show');
 
 /** "Windows 11 Pro (10.0.26300)", "macOS (Darwin 24.1.0)", "Linux 6.8.0". */
 export function osName(system: SystemFacts): string {
@@ -84,7 +86,7 @@ function webLine(offered: ReadonlySet<string>, engine?: string, own = false): st
 }
 
 function screenLine(offered: ReadonlySet<string>): string {
-  const browser = [...offered].some((name) => name.startsWith('browser.') && name !== 'browser.show');
+  const browser = browses(offered);
   const computer = any(offered, 'computer.');
   // B-080: where: 'chrome' is the person's own Chrome (browser/tools.ts browser.open), computer.* works in its window.
   if (browser && computer) return 'Screen: browser.* browses websites (the person can watch and take over; where: \'chrome\' is the person\'s own Chrome with their logins), computer.* operates this PC\'s screen, mouse and keyboard.';
@@ -164,7 +166,7 @@ export function environmentSection(services: RuntimeServices, input: { agent: Ag
     memoryLine(services, tools),
     webLine(tools, input.route?.engine, own), // E1: the engine's own search first
     screenLine(tools),
-    [...tools].some((name) => name.startsWith('browser.') && name !== 'browser.show') ? `Browser, where: ${whereHint(any(tools, 'computer.'))}` : '',
+    browses(tools) ? `Browser, where: ${whereHint(any(tools, 'computer.'))}` : '',
     INSTRUCTION_FILES_LINE,
   ];
   return lines.filter(Boolean).join('\n');
