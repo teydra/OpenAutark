@@ -8,24 +8,23 @@
 //   What can never be read or applied as it is waits without being asked for until its cause changes (stuck.ts).
 // - feed.changed says "ask me" or carries a fleeting value directly: nothing to store, forward or replay.
 // Access is by user (access.ts), never by link. A member's device whose chats changed starts from zero (its list id says so).
-// Owns: serving, applying and pulling. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
+// Owns: noting changes, pulling and the links. Serving is serve.ts, applying apply.ts. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
-import { mayHave, reached, shapeOut, outgoing, type Self } from './access.ts';
+import type { Self } from './access.ts';
 import { applyLines, hashState } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
-import { Feed, hashOf, type Entry } from './feed.ts';
+import { Feed } from './feed.ts';
 import { selfId } from './home.ts';
-import { FeedNotices, HAS_NS } from './notices.ts';
-import { filesIn } from './kinds/rows.ts';
+import { FeedNotices } from './notices.ts';
 import { Unreadable, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
+import { servePage, wireOf, type Ask, type Page } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
 import { TABLE } from './tables.ts';
@@ -51,25 +50,12 @@ export function leftAgainIn(tries: number, rarely: boolean, random?: () => numbe
   return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
 }
 export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
-/** Lines of one answer at most, and its size (the channel takes frames up to 8 MiB). */
+export type { Has, Page } from './serve.ts';
+/** Lines of one answer at most. */
 export const PAGE = 500;
-export const PAGE_CHARS = 1_000_000;
 /** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
 export const POSITION_NS = 'sync.pos';
-/** What a phone or browser keeps (ui/pwa/units.ts). */
-const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'agents', 'tasks', 'messages', 'reads']);
-
-/** A request for lines, and its answer. */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
-/** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
-export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; skipped?: Array<[string, string]> }
 interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean }
-/**
- * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
- * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
- */
-export interface Has { after: number; at: number; replay?: number; unread?: number }
-
 
 export class DeviceSync {
   readonly notices: FeedNotices;
@@ -79,7 +65,7 @@ export class DeviceSync {
   readonly kinds = new Map<string, Kind>();
   /** The kind order: what a thing names is applied before it. */
   readonly order: Map<string, number>;
-  private readonly pageSize: number;
+  readonly pageSize: number;
   /** Lists exchanged on this link. */
   private readonly greeted = new Set<string>();
   private readonly pulls = new Map<string, { again: boolean; done: Promise<boolean> }>();
@@ -94,7 +80,7 @@ export class DeviceSync {
   private readonly listeners = new Set<(peer: string) => void>();
   /** Called after the numbers lists changed by an exchange or a join (lists.ts): each device row's relation follows them. */
   onLists?: () => void;
-  private ready: Promise<void> = Promise.resolve();
+  ready: Promise<void> = Promise.resolve();
   private warned = false;
 
   constructor(s: RuntimeServices, numbers: Numbers, kinds: Kind[], options: { pageSize?: number; pokeMs?: number } = {}) {
@@ -214,7 +200,7 @@ export class DeviceSync {
   }
 
   /** Whether `error` says this can never be read as it is; then it waits (stuck.ts), said once in the log. */
-  private unreadable(kind: string, key: string, error: unknown): boolean {
+  unreadable(kind: string, key: string, error: unknown): boolean {
     if (!(error instanceof Unreadable)) return false;
     if (this.stuck.mark('unreadable', kind, key)) this.s.log.warn('sync: cannot be read here, not sent until it can', { kind, key, error: errorText(error) });
     return true;
@@ -258,94 +244,14 @@ export class DeviceSync {
 
   // ---------------------------------------------------------------- serving
 
-  /** 'feed.pull': the lines after the asker's position that its user may have. */
-  async serve(params: unknown, id: string): Promise<Page> {
-    const peer = this.peer(id);
-    if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
-    await this.ready;
-    const self = this.self();
-    if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
-    const ask = (params ?? {}) as Ask;
-    const epoch = this.epochFor(self, peer);
-    const latest = this.feed.latest();
-    const after = ask.epoch === epoch && Number.isSafeInteger(ask.after) && ask.after! >= 0 && ask.after! <= latest ? ask.after! : 0;
-    const replay = this.has(peer, after);
-    const rows: Wire[] = [];
-    const out: Wire[] = [];
-    const added = new Set<string>();
-    const skipped: Array<[string, string]> = [];
-    let chars = 0;
-    const add = async (kind: string, key: string, line = this.feed.get(kind, key)): Promise<void> => {
-      if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
-      if (kind === 'area' && !mayHave(this.s, { k: kind, id: key, s: null }, self, peer)) return;
-      added.add(`${kind}/${key}`);
-      let wire: Wire | undefined;
-      try {
-        wire = await this.wireOf(line);
-      } catch (error) { // the position moves past it: the asker keeps it and asks for it again – unless that can change nothing
-        if (this.unreadable(kind, key, error)) return;
-        this.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
-        skipped.push([kind, key]);
-        return;
-      }
-      if (!wire) return;
-      wire = outgoing(this.s, wire, self, peer);
-      if (!mayHave(this.s, wire, self, peer)) return;
-      for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey);
-      const shaped = shapeOut(this.s, wire, self, peer);
-      chars += JSON.stringify(shaped).length;
-      rows.push(shaped);
-      out.push(wire);
-    };
-    for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, this.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
-    let next = after;
-    for (const line of this.feed.after(after, this.pageSize)) {
-      next = line.seq;
-      if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
-      await add(line.kind, line.id, line);
-      if (chars > PAGE_CHARS) break;
-    }
-    if (out.length) reached(this.s, out, self, peer);
-    if (skipped.length) { // has() wrote this answer's position without a count: none is the default
-      const kv = new KvRepo(this.s.db);
-      const now = kv.get<Has>(HAS_NS, String(peer.device.n));
-      if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, this.s.clock.now());
-    }
-    return { rows, next, more: next < this.feed.latest(), epoch, ...(skipped.length ? { skipped: skipped.slice(0, this.pageSize) } : {}) };
-  }
-
-  /** This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined). */
-  private epochFor(self: Self, peer: Peer): string {
-    if (self.user.role === 'member' && peer.user.role === 'ceo') return this.feed.epoch() + '.areas';
-    if (peer.user.role === 'ceo' || peer.user.n === self.user.n) return this.feed.epoch();
-    const chats = this.s.db.all<{ id: string }>('SELECT conversation_id AS id FROM members WHERE member_id = ? AND left_at IS NULL ORDER BY 1', [peer.user.ref]);
-    return `${this.feed.epoch()}.${hashOf(chats.map((chat) => chat.id)).slice(0, 12)}`;
-  }
-
-  /** Keeps what `peer` has of this list (the delivery ticks and STATUS.md read it); returns how far lines are replayed to it. */
-  private has(peer: Peer, after: number): number {
-    const kv = new KvRepo(this.s.db);
-    const before = kv.get<Has>(HAS_NS, String(peer.device.n));
-    const replay = before && after < before.after ? this.feed.latest() : before?.replay ?? 0;
-    kv.set(HAS_NS, String(peer.device.n), { after, at: this.s.clock.now(), ...(replay > after ? { replay } : {}) } satisfies Has, this.s.clock.now());
-    if (after > (before?.after ?? 0)) this.s.bus.emit('sync.seen', {});
-    return replay;
-  }
-
-  /** A line's state as it is here now; undefined: it stays here. */
-  private async wireOf(line: Entry): Promise<Wire | undefined> {
-    const kind = this.kinds.get(line.kind);
-    if (!kind) return undefined;
-    const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
-    if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
-    return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state };
-  }
+  /** 'feed.pull': the lines after the asker's position that its user may have (serve.ts). */
+  serve(params: unknown, id: string): Promise<Page> { return servePage(this, params, id); }
 
   /** One thing as it travels, noted first when it never was (a media tab of another device takes a stored file's row along, paths.ts). */
   async itemOf(name: string, key: string): Promise<Wire | undefined> {
     if (!TABLE.has(name)) await this.touch(name, key);
     const line = this.feed.get(name, key);
-    return line && !line.gone ? this.wireOf(line) : undefined;
+    return line && !line.gone ? wireOf(this, line) : undefined;
   }
 
   // ---------------------------------------------------------------- applying
@@ -461,21 +367,6 @@ export class DeviceSync {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }
-}
-
-/** What a row points at, sent ahead of it: its chat, parent task, manager, space and the stored files it names. */
-function needs(wire: Wire): Array<[string, string]> {
-  const row = wire.s;
-  if (!row || !TABLE.has(wire.k)) return [];
-  const out: Array<[string, string]> = [];
-  const add = (kind: string, key: unknown) => { if (typeof key === 'string' && key) out.push([kind, key]); };
-  if (wire.k === 'messages' || wire.k === 'tasks' || wire.k === 'chat_notes') add('conversations', row.conversation_id);
-  if (wire.k === 'tasks') add('tasks', row.parent_id);
-  if (wire.k === 'calendar_events') add('tasks', row.task_id);
-  if (wire.k === 'agents') add('agents', row.manager_id);
-  if (wire.k === 'agents' || wire.k === 'conversations') add('spaces', row.space_id);
-  if (wire.k !== 'files') for (const file of filesIn(row)) add('files', file);
-  return out;
 }
 
 /** The running sync of each runtime (rpc/handlers/receipts.ts serves a phone's or browser's requests). */
