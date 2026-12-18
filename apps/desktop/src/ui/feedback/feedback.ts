@@ -5,6 +5,7 @@
 
 import { effect, signal } from '@preact/signals';
 import { IMAGE_MAX, sendFeedback, type FeedbackTarget } from '../../shared/feedback.ts';
+import { closeFloating } from '../lib/back-layers.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { Outbox, pageStorage, type KeyValue } from '../lib/outbox.ts';
 import { bridge } from '../lib/platform.ts';
@@ -127,15 +128,15 @@ async function captureWindow(): Promise<string | null> {
   return hasNativePort() ? requestNativeShot() : null;
 }
 
-/** The megaphone: a screenshot of what is on screen now, then the feedback page. */
+/** The megaphone: a screenshot of what is on screen now, an open menu included, then the feedback page without that menu. */
 export async function openFeedback(): Promise<void> {
   if (!canSendFeedback()) return;
   if (!(typeof location !== 'undefined' && location.hash.startsWith('#/settings/feedback'))) {
     try {
-      const shot = await captureWindow();
+      const shot = await captureWindow().finally(closeFloating);
       if (shot) draftImage.value = await shrink(shot);
     } catch { /* the page opens without a screenshot */ }
-  }
+  } else closeFloating();
   go.settings('feedback');
 }
 

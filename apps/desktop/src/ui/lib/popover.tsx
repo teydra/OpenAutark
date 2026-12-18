@@ -116,7 +116,7 @@ function Floating(props: PopoverProps) {
 
   const close = useRef(props.onClose); // Back calls the newest one
   close.current = props.onClose;
-  useEffect(() => (props.open ? addBackLayer({ open: () => !covered(ref.current), close: () => close.current() }) : undefined), [props.open]);
+  useEffect(() => (props.open ? addBackLayer({ open: () => !covered(ref.current), close: () => close.current(), floating: true }) : undefined), [props.open]);
 
   useEffect(() => {
     const anchor = props.anchor;
