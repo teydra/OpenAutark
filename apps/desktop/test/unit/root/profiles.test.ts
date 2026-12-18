@@ -139,7 +139,7 @@ test('companies of different persons already bound to "legacy": a new company an
   assert.deepEqual(ownLoginFiles(profileLogins(here)!, { ...account, home: path.join(dir, 'codex', 'acc_1') }, []), []);
 });
 
-test('a "legacy" profile already saved under one name leaves a company that shows somebody else alone', () => {
+test('a "legacy" profile already saved under one name is one company\'s; the others, also of that name, are left alone', () => {
   const { dir, all } = boundLegacy('saved', ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
   mkdirSync(path.join(dir, '.profiles'));
   writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'Stan Hees' }));
@@ -147,12 +147,12 @@ test('a "legacy" profile already saved under one name leaves a company that show
   assert.deepEqual(all.map(started), ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
   // Another person, or the same one before a rename? Not known: every company keeps the store it runs in, and no one is taken for another.
   assert(all.every((company) => profileLogins(company) === path.join(dir, 'logins')));
-  const [isa, stan, stan2, kim] = all.map((company) => localProfile(company)!.id);
-  assert.deepEqual([stan, stan2], ['legacy', 'legacy']);
-  assert.equal(new Set([isa, stan, kim]).size, 3);
+  const ids = all.map((company) => localProfile(company)!.id);
+  assert.equal(ids[1], 'legacy');
+  assert.equal(new Set(ids).size, 4, 'that profile wrote its name into other companies, so the name proves nothing');
   saveProfile(all[0]!, 'Isa B.');
   saveProfile(all[1]!, 'Stanislaus Hees');
-  assert.deepEqual(all.map(started), ['Isa B.', 'Stanislaus Hees', 'Stanislaus Hees', 'Kim']);
+  assert.deepEqual(all.map(started), ['Isa B.', 'Stanislaus Hees', 'Stan Hees', 'Kim']);
 });
 
 test('a rename while two companies were closed, one of them joined with that profile, before the update: all keep their store, none is taken for the other', async () => {
@@ -161,12 +161,13 @@ test('a rename while two companies were closed, one of them joined with that pro
   writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'A. Lane', username: 'alex.lane' }));
   for (const company of all) assert.equal(profileLogins(company), path.join(dir, 'logins'), 'every company keeps its sign-ins');
   const ids = all.map((company) => localProfile(company)!.id);
-  assert.deepEqual([ids[0], ids[3], ids[1] === ids[2], ids[1] === 'legacy'], ['legacy', 'legacy', true, false], 'the missed name may be another person\'s');
+  assert.equal(ids[0], 'legacy');
+  assert.equal(new Set(ids).size, 4, 'the missed name may be another person\'s, the pushed one too');
   const { asked, call } = siblings(app, other);
   await laterCompanies({ app, numbers: numbersOf({ user: 1 }, 'A. Lane'), scope, call, runs: () => true }, handset, []);
-  assert.deepEqual(asked.sort(), ['company-4'], 'a linked phone reaches only what is surely its person\'s');
-  saveProfile(other('company-2'), 'A. Lane');
-  assert.deepEqual(all.map(started), Array(4).fill('A. Lane'), 'the name missed is given once, for both');
+  assert.deepEqual(asked, [], 'a linked phone reaches only what is surely its person\'s');
+  saveProfile(app, 'Alex L.');
+  assert.deepEqual(all.map(started), ['Alex L.', 'Alex Lane', 'Alex Lane', 'A. Lane'], 'and no name goes to a company that is not');
 });
 
 test('a join is marked as this profile\'s: a rename while it is closed reaches it, whatever name it shows', () => {

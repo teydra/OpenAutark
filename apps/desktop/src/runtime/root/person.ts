@@ -80,23 +80,31 @@ function look(app: App): { seen: Seen; clear: boolean; lost: boolean } {
   const { dir } = app.companies!;
   const old: string[] = [];
   let lost = hadOwners(dir);
+  let chosen = false;
   for (const entry of listCompanies(app)) {
     const dataDir = companyFolder(app, entry.id)!;
     if (!used(dataDir)) continue;
     try {
       const own = written({ ...app, dataDir });
       if (!own) old.push(dataDir);
-      else if (own.written === 'whole') lost = true;
+      else {
+        chosen ||= own.id === LEGACY; // made for that profile by its person's choice (createForProfile)
+        lost ||= own.written === 'whole';
+      }
     } catch { /* its own start says so */ }
   }
   const named = (data: string) => nameKey(nameOf(data) ?? '');
+  // Once that profile was saved, its name went into every company bound to it, whoever's they were (0.3.61–0.3.66): equal
+  // names prove nothing then. One company keeps the profile, the others are on their own until their person joins them.
   const saved = existsSync(profileFile(dir, LEGACY));
+  const keeper = old.length === 1 ? old[0] : saved && !chosen ? old.find((data) => named(data) === savedOwner(dir)) : undefined;
   const first = old.find((data) => nameOf(data) !== ''); // an unreadable one may be the owner's
-  const owner = (saved ? savedOwner(dir) : first && named(first)) || undefined;
-  const clear = Boolean(owner) && !saved && !lost; // a saved profile can be a rename the closed companies missed
+  const owner = first && named(first);
+  const clear = Boolean(owner) && !saved && !lost;
   const judge = (data: string) => {
     const name = named(data);
-    if (lost || !name) return apart(data);
+    if (!lost && data === keeper) return { id: LEGACY, storeId: LEGACY };
+    if (lost || saved || !name) return apart(data);
     if (name === owner) return { id: LEGACY, storeId: LEGACY };
     const id = idFrom('autark-profile:' + name);
     return { id, storeId: clear ? id : LEGACY };

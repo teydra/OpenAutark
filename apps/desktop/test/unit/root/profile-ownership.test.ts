@@ -68,10 +68,8 @@ test('finding 1: persons who share the old plan store are not one person – no 
   const stans = p.home('acc_stan');
   p.book(2, [stans]);
   assert.deepEqual([1, 2, 3].map(p.start), Array(3).fill(p.logins), 'nobody loses the store their accounts point to');
-  assert.notEqual(p.person(1), p.person(2), 'calendar, phone and picker compare this id');
-  assert.equal(p.person(2), p.person(3));
-  assert.deepEqual(p.offered(1), []);
-  assert.deepEqual(p.offered(3), ['acc_stan'], 'his other company still gets it');
+  assert.equal(new Set([1, 2, 3].map(p.person)).size, 3, 'calendar, phone and picker compare this id');
+  assert.deepEqual([1, 2, 3].map(p.offered), [[], ['acc_stan'], []], 'a name alone gives company 3 nothing once the old profile was saved');
 });
 
 test('finding 2: a home stays its person\'s after the last row, and after the company itself, is gone', () => {
@@ -208,6 +206,7 @@ test('finding 7: each person\'s binding has an id of its own that an older app r
   writeFileSync(path.join(p.company(2).dataDir, '.local-profile.json'), JSON.stringify({ id: 'legacy', shown }));
   assert.equal(p.start(2), p.logins);
   assert.equal(p.person(2), shown);
+  assert.deepEqual(p.bindingOf(2), { id: shown, storeId: 'legacy' }, '0.3.67 would read the id written then as the shared old person');
 });
 
 test('finding 8: companies starting at once come to one person, whatever their names are a moment later', async () => {
@@ -313,6 +312,28 @@ for (const [label, gone, left] of [
     for (const id of ['acc_stan', 'acc_kim']) assert.equal(usedByAnotherPerson(p.company(3), path.join(p.logins, 'claude', id)), true, 'who else ran it is not known any more');
   });
 }
+
+test('third review 3: a name the shared old profile may have written into a company is no proof of its person', () => {
+  const p = pc('overwritten', ['Isa', 'Isa', 'Stan Hees', 'Stan Hees', 'Isa']);
+  savedLegacy(p.dir, 'Isa'); // a rename reached company 2, whoever its person is, and missed 3 and 4
+  writeFileSync(path.join(p.company(5).dataDir, '.local-profile.json'), '{"id":"legacy","company":"Made for her"}');
+  for (const n of [1, 2, 3, 4]) p.book(n, [p.home('acc_' + n)]);
+  for (const n of [1, 2, 3, 4, 5]) assert.equal(p.start(n), p.logins, 'every company keeps the store it runs in');
+  assert.equal(new Set([1, 2, 3, 4, 5].map(p.person)).size, 5);
+  assert.equal(p.person(5), 'legacy', 'this one was made for that profile by the person\'s own choice');
+  for (const n of [1, 2, 3, 4]) assert.deepEqual(p.offered(n), ['acc_' + n], 'and what it uses');
+  for (const n of [1, 2, 3, 4]) assert.equal(usedByAnotherPerson(p.company(n), path.join(p.logins, 'claude', 'acc_' + (n % 4 + 1))), true);
+});
+
+test('third review 3: the only old company is the old profile\'s, so one made for that profile is the same person\'s', () => {
+  const p = pc('only-old', ['Alex Lane', 'Alex Lane']);
+  savedLegacy(p.dir, 'A. Lane');
+  writeFileSync(path.join(p.company(2).dataDir, '.local-profile.json'), '{"id":"legacy","company":"Made for them"}');
+  p.book(1, [p.home('acc_one')]);
+  for (const n of [1, 2]) p.start(n);
+  assert.deepEqual([1, 2].map(p.person), ['legacy', 'legacy']);
+  assert.deepEqual(p.offered(2), ['acc_one']);
+});
 
 test('one person with several companies shares every sign-in, also from 0.3.66, and a second start changes nothing', () => {
   const p = pc('single', Array(3).fill('Alex Lane'));
