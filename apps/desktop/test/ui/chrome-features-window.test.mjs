@@ -35,7 +35,7 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   const address = `http://127.0.0.1:${server.address().port}`;
   let launchedAt = 0; // a restart reads the runtime.json of its own start (lib/runtime-info.mjs)
   const launch = (flags = []) => { launchedAt = Date.now(); return electron.launch({
-    executablePath: path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+    executablePath: process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
     args: [...flags, root], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
   }); };
