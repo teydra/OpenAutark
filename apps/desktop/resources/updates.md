@@ -17,6 +17,7 @@ here before it ships (the release check looks for it).
 - Android: a saved file can be opened from the chat. iPhone: consent is asked before content goes to an AI provider.
 - Android: a company is added with its ID alone. After a Company ID the phone asks which of its accounts joins, or makes a new one; no QR code follows. Phone and PC show the same 4 digits, and someone in the company accepts on a PC. A QR code can also be read from a picture in the gallery.
 - A linked phone gets its account's later companies from its PC, within what was accepted there; a device name no longer picks a person. Check: a phone linked before 0.3.67, or accepted on another device, does not get later companies by itself. Fix: link it once more and accept it on the PC.
+- Accept names the person a device will belong to, and an Accept on a row that changed meanwhile is refused. A device already listed in a company joins there only as its own person. Check: "This device already belongs to …" when joining. Fix: join as the person it names, or with that person's My ID. While one of the two devices is older than 0.3.67, the person compares the name on both screens before Accept.
 - Context view: what the model really received in a turn – system prompt, tools and chat – with a side bar to jump between the parts, and Copy as file.
 - Android: volume up and down pressed together open feedback again; held, they dictate into it.
 - Meetings: own addresses for Teams, Zoom and others in Settings, for the person's own agents; Invite guests on the Meetings page makes a browser link.

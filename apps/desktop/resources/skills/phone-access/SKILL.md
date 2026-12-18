@@ -17,9 +17,13 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   offers its own updates.
 - Joining is the same for every device: on any device of the company, Settings › Devices › **Add a device** shows the
   **Company ID** and the person's **My ID**, each with its QR code on demand. In the app the person chooses **Enter a
-  code** and types their My ID (the phone becomes one of their devices) – a new colleague types the Company ID – or scans
-  the QR code with the camera (it opens the app). Both screens show the same 4-digit code; the person taps **Accept** on
-  a device of the company. That tap is theirs – comparing the code is the proof that the phone is theirs.
+  code** and types their My ID (the phone becomes one of their devices) or the Company ID, or scans the QR code with the
+  camera (it opens the app). After a Company ID the Android app asks **Who joins?**: one of the phone's accounts or a new
+  one; the iPhone app does not ask and joins as a new person named after the phone, so there My ID is the way for
+  somebody the company already has. Both screens show the same 4-digit code; the person taps **Accept** on a device of
+  the company. That tap is theirs – comparing the code is the proof that the phone is theirs.
+- A name the company already has means that person: the row to accept says whose device it becomes. A device already
+  listed there joins only as its own person; another name is refused, and the message says whose device it is.
 - The app reaches the PC straight to its peer port whenever one of the PC's addresses answers (the same Wi-Fi,
   Tailscale, the router's mapped port, IPv6), otherwise through the meeting server – end to end encrypted either way,
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
