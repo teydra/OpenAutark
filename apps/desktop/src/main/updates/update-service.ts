@@ -13,14 +13,15 @@
 // focus and the background retry. A failure has one path (the rejected call; the updater's 'error' event only while no
 // call runs), and the log keeps only news: an update found, the first failed check of a streak and its recovery, a
 // download/restart failure, the install steps, and checks a person asked for. A failed download tries again by itself with
-// a growing gap, and a pressed Update (`wanted`) holds through it up to the install.
+// a growing gap, and a pressed Update (`wanted`) holds through it up to the install; on a full disk it waits for the next
+// click, and only the slow background check tries again by itself.
 // Owns: UpdateState, check/download/install/apply/defer, when to check, the automatic-restart countdown.
 // Never: an import of electron or electron-updater (both are injected), a relaunch before prepareInstall() drained the app.
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
-import { failureText, MESSAGES, type UpdaterCall } from './failures.ts';
+import { diskFull, failureText, MESSAGES, type UpdaterCall } from './failures.ts';
 import { openManualDownload } from './manual-download.ts';
 import { COUNTDOWN_MS, evaluateGate } from './restart-gate.ts';
 import type { GateInput } from './restart-gate.ts';
@@ -38,6 +39,8 @@ export interface Updater {
   on(event: string, listener: (value: unknown) => void): unknown;
   checkForUpdates(): Promise<unknown>;
   downloadUpdate(): Promise<unknown>;
+  /** Ends a running download; what is there stays for the next one (resume-download.ts). */
+  cancelDownload?(): void;
   quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void;
   /** Pinned-library adapter: allow a later explicit attempt after an error or watchdog. */
   resetInstallAttempt?(): void;
@@ -165,7 +168,7 @@ export class UpdateService {
   /** Arms the first check (shortly after start); every check arms the next background one. */
   start(firstDelayMs = 3000): void { if (this.active) this.armCheck(firstDelayMs); }
 
-  dispose(): void { this.disposed = true; this.timers.clear('check'); this.timers.clear('restart'); this.timers.clear('install'); }
+  dispose(): void { this.disposed = true; this.updater.cancelDownload?.(); this.timers.clear('check'); this.timers.clear('restart'); this.timers.clear('install'); }
 
   /** A window gained focus: checks when the last check is at least gap() old, else nothing. */
   focused(): Promise<UpdateState> {
@@ -255,6 +258,7 @@ export class UpdateService {
     if (this.value.status === 'available' && !this.value.automaticInstall) return this.openDownload();
     if (this.value.status === 'downloaded') await this.install(false);
     else if (this.value.availableVersion && this.value.status !== 'installing') {
+      if (this.value.message === MESSAGES.diskFull && !this.busy) return this.state; // still full within this click
       this.wanted = true;
       if (this.value.status === 'error') this.armCheck(againIn(Math.max(this.failures, this.brokenDownloads), PACE.send)); // it broke again within this click
       else await this.download(true);
@@ -292,6 +296,7 @@ export class UpdateService {
         this.emit({ status: 'downloaded' });
         return;
       }
+      if (this.disposed) throw new Error('The app quits.');
       await authorized?.run();
       this.startInstaller();
     } catch (error) {
@@ -387,13 +392,16 @@ export class UpdateService {
     if (installing) this.options.cancelInstall?.(); // asynchronous installer errors must undo the drain too
     this.timers.clear('install');
     if (call === 'check') this.failures += 1;
-    if (call === 'download') this.armCheck(againIn(this.brokenDownloads += 1, this.wanted ? PACE.send : PACE.work));
-    const failure = installing ? 'restart' : call ?? (this.value.status === 'downloading' ? 'download' : this.value.failure ?? 'check');
     const code = (error as { code?: unknown } | null | undefined)?.code;
+    const full = call === 'download' && diskFull(code);
+    if (full) this.wanted = false; // its text asks for the next click
+    if (call === 'download') this.brokenDownloads += 1;
+    if (call === 'download') this.armCheck(full ? CHECK_INTERVAL_MS : againIn(this.brokenDownloads, this.wanted ? PACE.send : PACE.work));
+    const failure = installing ? 'restart' : call ?? (this.value.status === 'downloading' ? 'download' : this.value.failure ?? 'check');
     const quiet = call === 'check' && by === 'background' && this.failures > 1;
     if (!quiet) this.options.log?.(`update ${failure} failed${typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? ` (${code})` : ''}`);
     if (call === 'check' && this.value.status === 'available') return; // the found update stays offered
-    this.emit({ status: installing ? 'downloaded' : 'error', failure, restartAt: undefined, message: installing ? MESSAGES.restart : failureText(call, this.value) });
+    this.emit({ status: installing ? 'downloaded' : 'error', failure, restartAt: undefined, message: installing ? MESSAGES.restart : full ? MESSAGES.diskFull : failureText(call, this.value) });
   }
 
   private startInstaller(): void {

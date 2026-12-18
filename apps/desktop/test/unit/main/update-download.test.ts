@@ -1,20 +1,29 @@
 // The update's download (src/main/updates/resume-download.ts) with the real electron-updater and a local feed: a broken one
-// goes on where it stopped, one click carries through breaks up to the install, a finished one is used again by the next
-// owner, and an older Autark that empties its own folder beside it takes nothing away. Then the answers a server may give.
+// goes on where it stopped, one click carries through breaks up to the install, a company that quits stops writing and the
+// next owner goes on from there or uses the finished file, an older Autark that empties its own folder beside it takes
+// nothing away, and a full disk says so. Then the answers a server may give.
 // Owns: these assertions only, in folders of the test. Never: the person's own updater cache, GitHub, an install.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { resumeDownload, withResume, type Fetch, type ResumableUpdater } from '../../../src/main/updates/resume-download.ts';
 import { UpdateService } from '../../../src/main/updates/update-service.ts';
 import { fakeClock, settle, until } from './update-fakes.ts';
-import { cacheFolder, feed, realUpdater, type RealUpdater } from './update-real.ts';
+import { MESSAGES } from '../../../src/main/updates/failures.ts';
+import { CancellationToken, cacheFolder, feed, realUpdater, type RealUpdater } from './update-real.ts';
 
 const nodeFetch: Fetch = (url, init) => fetch(url, init);
-const resumable = (url: string, base: string): RealUpdater => withResume(realUpdater(url, base) as RealUpdater & ResumableUpdater, nodeFetch);
+const resumable = (url: string, base: string): RealUpdater => withResume(realUpdater(url, base) as RealUpdater & ResumableUpdater, nodeFetch, CancellationToken);
+/** One company's service over its updater; nothing to drain. */
+const serviceOf = (updater: RealUpdater, hooks: ReturnType<typeof fakeClock>['hooks']) => new UpdateService(updater, {
+  packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0', autoDownload: () => false,
+  facts: async () => ({ rendererReady: true, idleSeconds: 0, runtimeReady: true }),
+  prepareInstall: async () => {}, openExternal: () => {}, changed: () => {}, ...hooks,
+});
+const partName = (sha: string) => `${createHash('sha256').update(sha).digest('hex').slice(0, 24)}.part`;
 
 /** Bytes of the broken download kept in the cache folder. */
 function kept(base: string): number {
@@ -54,11 +63,7 @@ test('one click goes through two breaks to the install, without starting over', 
   const updater = resumable(server.url, cache.base);
   let installs = 0;
   updater.quitAndInstall = () => { installs += 1; };
-  const service = new UpdateService(updater, {
-    packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0', autoDownload: () => false,
-    facts: async () => ({ rendererReady: true, idleSeconds: 0, runtimeReady: true }),
-    prepareInstall: async () => {}, openExternal: () => {}, changed: () => {}, ...clock.hooks,
-  });
+  const service = serviceOf(updater, clock.hooks);
   try {
     await service.check();
     void service.apply();
@@ -76,6 +81,46 @@ test('one click goes through two breaks to the install, without starting over', 
     await until(() => installs === 1, 'the install');
     assert.deepEqual(server.transfers.map((transfer) => transfer.from), [0, 100_000, 250_000]);
     assert.equal(service.state.status, 'installing');
+  } finally { service.dispose(); server.close(); cache.remove(); }
+});
+
+test('a company that quits in the middle of a download writes nothing more, and the next owner goes on from there', async () => {
+  const cache = cacheFolder();
+  const server = await feed({ hold: true });
+  const service = serviceOf(resumable(server.url, cache.base), fakeClock().hooks);
+  try {
+    await service.check();
+    const broken = service.download();
+    await server.asked(1);
+    server.transfers[0].send(100_000);
+    await until(() => kept(cache.base) === 100_000, 'the first part');
+    service.dispose();
+    server.transfers[0].send(50_000); // a quit takes seconds: the line would bring more
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(kept(cache.base), 100_000);
+    await broken;
+    const next = resumable(server.url, cache.base);
+    await next.checkForUpdates();
+    const rest = next.downloadUpdate();
+    await server.asked(2);
+    assert.equal(server.transfers[1].range, 'bytes=100000-');
+    server.transfers[1].finish();
+    await rest;
+    assert.deepEqual(readFileSync(finished(cache.base, server.name)), server.bytes);
+  } finally { service.dispose(); server.close(); cache.remove(); }
+});
+
+test('a disk that fills up during the download says so', { skip: existsSync('/dev/full') ? false : 'no /dev/full here' }, async () => {
+  const cache = cacheFolder();
+  const server = await feed();
+  const service = serviceOf(resumable(server.url, cache.base), fakeClock().hooks);
+  try {
+    const folder = path.join(cache.base, 'autark-updater', 'part');
+    mkdirSync(folder, { recursive: true });
+    symlinkSync('/dev/full', path.join(folder, partName(server.sha512)));
+    await service.check();
+    await service.apply();
+    assert.deepEqual([service.state.status, service.state.message], ['error', MESSAGES.diskFull]);
   } finally { service.dispose(); server.close(); cache.remove(); }
 });
 
@@ -140,7 +185,7 @@ const sha512 = createHash('sha512').update(bytes).digest('base64');
 async function attempt(had: string | undefined, answer: (range: string | undefined) => Response | Promise<Response>, stallMs?: number) {
   const cache = cacheFolder();
   const folder = path.join(cache.base, 'part');
-  const part = path.join(folder, `${createHash('sha256').update(sha512).digest('hex').slice(0, 24)}.part`);
+  const part = path.join(folder, partName(sha512));
   const file = path.join(cache.base, 'file');
   mkdirSync(folder);
   if (had !== undefined) writeFileSync(part, had);

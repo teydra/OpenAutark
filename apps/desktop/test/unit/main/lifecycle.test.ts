@@ -249,6 +249,22 @@ test('a drained update attests only its own attempt synchronously and never drai
   }
 });
 
+test('only the install\'s own quit of a drained company counts as one for the install', async () => {
+  for (const [source, forInstall] of [['person', false], ['system', false], ['update', true]] as const) {
+    const seen: boolean[] = [];
+    const q = stopHarness(tmp, { updates: { phase: 'drained', commitQuit(install) { seen.push(install); } } });
+    q.stop.requestStop(source);
+    await q.done;
+    assert.deepEqual(seen, [forInstall], source);
+  }
+  const seen: boolean[] = [];
+  const q = stopHarness(tmp, { updates: { phase: 'drained', commitQuit(install) { seen.push(install); } } });
+  q.stop.beforeUpdate(); // the library's own installer, when the helper could not start
+  q.stop.beforeQuit(q.event);
+  await q.done;
+  assert.deepEqual(seen, [true], 'the fallback install');
+});
+
 test('one update phase: active → paused → drained → committed; one drain, no rollback after the commit', async () => {
   const fake = fakeUpdater();
   const seen: string[] = [];

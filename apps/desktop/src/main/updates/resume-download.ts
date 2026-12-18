@@ -1,7 +1,8 @@
 // A download of the update that goes on where it broke off. electron-updater starts every full download from zero and keeps
 // nothing of a broken one, so one drop of the line near the end cost the whole file again (and again). Here the bytes go
 // into a part file named after the file's SHA-512, beside the updater's own folder; the next try asks only for the rest
-// (HTTP Range) and the whole file is checked before the updater gets it.
+// (HTTP Range) and the whole file is checked before the updater gets it. An app that quits ends its download (cancelDownload),
+// so the next company on this PC is the only one that writes to the part.
 // Owns: the part file, the Range request, the check, and the updater's own folder for a finished download. Never: when to
 // download or to try again (update-service.ts), the block-wise download of a changed installer (the library's, tried first).
 
@@ -30,10 +31,14 @@ interface DownloadOptions {
 }
 type Download = (url: URL, destination: string, options: DownloadOptions) => Promise<string>;
 interface DownloadHelper { cacheDir: string; cacheDirForPendingUpdate: string }
+/** electron-updater's CancellationToken class. */
+export type Cancellation = new () => { cancel(): void };
 /** The parts of electron-updater this file steps into (6.8.9; update-download.test.ts runs them for real). */
 export interface ResumableUpdater {
   httpExecutor: { download: Download };
   getOrCreateDownloadHelper(): Promise<DownloadHelper>;
+  downloadUpdate(token?: object): Promise<unknown>;
+  cancelDownload?(): void;
 }
 
 const sizeOf = (file: string) => stat(file).then((found) => found.size, () => 0);
@@ -91,8 +96,12 @@ export async function resumeDownload(fetch: Fetch, folder: string, url: string, 
   await rename(part, destination);
 }
 
-/** Gives a real electron-updater the resumable download and a folder of its own for the finished file. */
-export function withResume<T extends ResumableUpdater>(updater: T, fetch: Fetch): T {
+/** Gives a real electron-updater the resumable download, a way to end it and a folder of its own for the finished file. */
+export function withResume<T extends ResumableUpdater>(updater: T, fetch: Fetch, Token: Cancellation): T {
+  const download = updater.downloadUpdate.bind(updater);
+  let token: InstanceType<Cancellation> | undefined;
+  updater.downloadUpdate = () => download(token = new Token());
+  updater.cancelDownload = () => token?.cancel();
   const whole = updater.httpExecutor.download.bind(updater.httpExecutor);
   const helperOf = updater.getOrCreateDownloadHelper.bind(updater);
   updater.getOrCreateDownloadHelper = async () => {

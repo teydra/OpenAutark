@@ -1,7 +1,8 @@
 // One update service for every company on a PC (src/main/updates/update-share.ts over update-link.ts): one company checks
 // and downloads, all show the same, a click anywhere installs; every company stops its work first and all take it back when
 // one cannot, with its name in the text; an owner that goes is replaced and a pressed Update goes on; a version that failed
-// once and a running install hold the next owner back; foreign or broken lines change nothing.
+// once and a running install hold the next owner back; a company the person quits while all stop for an install brings the
+// others back; foreign or broken lines change nothing.
 // Real local sockets on addresses only this test uses (a named pipe, on Linux an abstract socket) with scripted updaters.
 // Owns: these assertions only. Never: the address or the download folder of a running Autark.
 
@@ -182,6 +183,39 @@ test('a company that starts while the others stop is asked too', { skip }, async
   assert.equal(first.calls.install, 1);
 });
 
+test('called off and asked again while a company still stops: it stops once and goes with the second install', { skip }, async (t) => {
+  const { all: [first, second, third] } = await running(t, ['Alpha', 'Beta', 'Gamma']);
+  await checks(first);
+  let go = () => {};
+  third.can.drain = new Promise((resolve) => { go = resolve; });
+  second.can.refuses = 'A draft is not saved.';
+  await assert.rejects(first.share.apply(), /“Beta” cannot restart now/);
+  second.can.refuses = '';
+  const again = first.share.apply();
+  await first.share.facts(); // asked after the second drain on the same line: Gamma has heard it
+  go();
+  await again;
+  assert.deepEqual(third.order, ['drain:0.3.0']);
+  assert.equal(first.calls.install, 1);
+});
+
+test('the owner is asked again while it still stops for a round that was called off: it stops once', { skip }, async (t) => {
+  const { all: [first, second, third] } = await running(t, ['Alpha', 'Beta', 'Gamma']);
+  let go = () => {};
+  first.can.drain = new Promise((resolve) => { go = resolve; });
+  const file = second.share.drainAll();
+  file.catch(() => {});
+  await until(() => third.order.length > 0, 'the round');
+  second.share.leave(false);
+  await until(() => third.order.includes('resume'), 'the round to be called off');
+  const click = first.share.drainAll('0.3.0');
+  go();
+  await click;
+  await settle();
+  assert.deepEqual(first.order, ['drain:undefined'], 'the end of the first round takes nothing back from the second');
+  assert.deepEqual(third.order, ['drain:undefined', 'resume', 'drain:0.3.0']);
+});
+
 test('a build from a file started in a follower stops every company, and an install that does not come gives all back', { skip }, async (t) => {
   const { all: [first, second, third] } = await running(t, ['Alpha', 'Beta', 'Gamma']);
   await second.share.drainAll();
@@ -313,21 +347,33 @@ const SETUP = 'C:\\Users\\me\\dist\\autark-windows-x64.exe';
 async function desktop(t: TestContext, address: string, id: string | null, name: string, setTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms / 50)) {
   const { updater, calls } = fakeUpdater();
   const log: string[] = [];
+  const can = { stop: Promise.resolve(), installing: false };
   const h = desktopDeps({
     updater, autoDownload: () => false, log: (line) => { log.push(line); },
     setTimer, clearTimer: (handle) => { clearTimeout(handle as NodeJS.Timeout); },
-    share: { address, companyId: id, company: () => name, installing: () => false, quit: () => { h.order.push('quit'); } },
+    share: { address, companyId: id, company: () => name, installing: () => can.installing, quit: () => { h.order.push('quit'); } },
     install: {
       pid: 4242, exe: 'C:\\Autark\\Autark.exe', logs: 'C:\\Autark\\logs', exists: (file) => file === SETUP,
       spawn: (_launch, _logs, events) => { h.order.push('helper'); events.started(); }, quit: () => { h.order.push('quit'); },
     },
   });
+  h.deps.runtime.stop = async () => { await can.stop; h.order.push('stop'); };
   const updates = new DesktopUpdates(h.deps);
   t.after(() => updates.dispose());
   updates.start();
   await until(() => log.some((line) => /this company checks|another company has them/.test(line)), `${name} to connect`);
-  return { updates, calls, order: h.order };
+  return { updates, calls, can, order: h.order };
 }
+/** Three companies; the one at `slow` stays in the middle of its stop until `go`. */
+async function stopping(t: TestContext, slow: 0 | 1 | 2) {
+  const address = testAddress();
+  const all = [await desktop(t, address, null, 'Alpha'), await desktop(t, address, 'b', 'Beta'), await desktop(t, address, 'c', 'Gamma')];
+  let go = () => {};
+  all[slow].can.stop = new Promise((resolve) => { go = resolve; });
+  const stopped = () => until(() => all.every((one, at) => one.updates.phase === (at === slow ? 'paused' : 'drained')), 'all but one to stop');
+  return { all, go: () => go(), stopped };
+}
+const resumed = (...some: Array<{ order: string[] }>) => until(() => some.every((one) => one.order.at(-1) === 'start'), 'the others to go on');
 
 test('wired: Update pressed on another PC reaches a follower, and the owner checks, downloads and installs', { skip }, async (t) => {
   const address = testAddress();
@@ -341,8 +387,63 @@ test('wired: Update pressed on another PC reaches a follower, and the owner chec
     assert.equal(one.updates.phase, 'drained');
   }
   assert.equal(first.updates.reopens, 'b');
-  first.updates.commitQuit();
+  first.updates.commitQuit(true);
   await until(() => second.order.at(-1) === 'quit', 'the other company to close');
+});
+
+test('wired: the person quits the owner while another company still stops for the install: nothing installs, the others go on', { skip }, async (t) => {
+  const { all: [first, second, third], go, stopped } = await stopping(t, 2);
+  await first.updates.check();
+  const click = first.updates.apply();
+  click.catch(() => {});
+  await stopped();
+  first.updates.commitQuit(false);
+  go();
+  await resumed(second, third);
+  for (const other of [second, third]) {
+    assert.ok(!other.order.includes('quit'));
+    assert.equal(other.updates.phase, 'active');
+  }
+  assert.equal(first.calls.install, 0, 'no installer starts behind the quit');
+});
+
+for (const slow of [0, 2] as const) {
+  test(`wired: the person quits the follower that asked while ${slow === 0 ? 'the owner' : 'another follower'} still stops: the others go on`, { skip }, async (t) => {
+    const { all: [first, second, third], go, stopped } = await stopping(t, slow);
+    const install = second.updates.installFile(SETUP);
+    install.catch(() => {});
+    await stopped();
+    second.updates.commitQuit(false);
+    go();
+    await assert.rejects(install);
+    await resumed(first, third);
+    for (const other of [first, third]) {
+      assert.ok(!other.order.includes('quit'));
+      assert.equal(other.updates.phase, 'active');
+    }
+    assert.ok(!second.order.includes('helper'), 'no installer starts behind the quit');
+  });
+}
+
+test('wired: the owner goes while a follower prepares a build from a file: it does not install over the companies that go on', { skip }, async (t) => {
+  const { all: [first, second, third], stopped } = await stopping(t, 0);
+  const install = second.updates.installFile(SETUP);
+  install.catch(() => {});
+  await stopped();
+  first.updates.commitQuit(false);
+  await assert.rejects(install, /closed in the middle of the preparation/);
+  await resumed(second, third);
+  assert.ok(!second.order.includes('helper'));
+});
+
+test('wired: a quit while the installer runs on this PC still closes every company', { skip }, async (t) => {
+  const { all: [first, second, third], go } = await stopping(t, 2);
+  go();
+  await first.updates.check();
+  await first.updates.apply();
+  first.can.installing = true;
+  first.updates.commitQuit(false); // Windows: the installer's own close request looks like the person's quit
+  await until(() => second.order.at(-1) === 'quit' && third.order.at(-1) === 'quit', 'the others to close');
 });
 
 test('wired: an owner that says nothing leaves the other PC with an answer', { skip }, async (t) => {
@@ -362,7 +463,7 @@ test('wired: a build from a file started in a follower stops and closes every co
   await second.updates.installFile(SETUP);
   assert.deepEqual(second.order, ['drafts', 'pause', 'stop', 'helper', 'quit']);
   for (const other of [first, third]) assert.deepEqual(other.order, ['drafts', 'pause', 'stop']);
-  second.updates.commitQuit();
+  second.updates.commitQuit(true);
   await until(() => first.order.at(-1) === 'quit' && third.order.at(-1) === 'quit', 'the others to close');
 });
 

@@ -37,7 +37,7 @@ function installing(platform = 'win32', helper: 'starts' | 'fails' = 'starts') {
 test('installFile: quit during draft save prevents a late install or resume', async () => {
   const h = installing();
   const install = h.updates.installFile(INSTALLER);
-  h.updates.commitQuit();
+  h.updates.commitQuit(false);
   await assert.rejects(install, /quitting/);
   assert.deepEqual(h.order, ['drafts']);
 });
@@ -81,7 +81,7 @@ test('installFile: a committed, drained quit cannot resume the runtime while the
   const fns: Array<() => void> = [];
   h.deps.setTimer = (fn, ms) => { if (ms === INSTALL_FILE_WATCHDOG_MS) fns.push(fn); return 0; };
   await h.updates.installFile(INSTALLER);
-  h.updates.commitQuit();
+  h.updates.commitQuit(true);
   assert.equal(fns.length, 1);
   fns[0]!();
   assert.equal(h.updates.phase, 'committed', 'no rollback after the commit');

@@ -50,7 +50,7 @@ export function desktopStop(deps: DesktopStop) {
     const deadline = now() + (drained ? 10_000 : 20_000);
     const left = (limit: number) => Math.max(1, Math.min(limit, deadline - now()));
     marks.quit(by);
-    updates.commitQuit();
+    updates.commitQuit(source === 'update');
     if (drained && readyLine) log.lineNow(readyLine); // the Windows helper needs this exact attempt
     if (by === 'system') log.lineNow(SESSION_END_LINE);
     log.line(`quitting: ${by}`);

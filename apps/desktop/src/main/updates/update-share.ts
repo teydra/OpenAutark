@@ -1,7 +1,8 @@
 // One update service for all of this person's companies on a PC. Each company runs its own app process, but the install and
 // its download folder are one: the company that owns the link (update-link.ts) runs the real updater; every other one shows
 // the owner's state and hands it its clicks. An install drains every running company first and closes them together; one
-// that cannot stop now brings all of them back. An owner that goes is replaced, and a click it did not finish goes on.
+// that cannot stop now, or that the person quits meanwhile, brings the others back. An owner that goes is replaced, and a
+// click it did not finish goes on.
 // Owns: the words between the companies, whose state shows here, the common drain and its way back. Never: checks or
 // downloads by itself (update-service.ts), what a drain does (updates-wiring.ts), a path or address to another company.
 
@@ -62,6 +63,8 @@ export class UpdateShare {
   private asking = 0;
   private held: 'no' | 'draining' | 'taken-back' | 'drained' = 'no';
   private round: Round | undefined;
+  /** This company's own stop, while it runs. */
+  private draining: Promise<void> | undefined;
   private readonly companies = new Map<LinkPeer, { id: string | null; name: string }>();
   private readonly open = new Map<number, { peer: LinkPeer; done(answer: Answer): void }>();
   private ids = 0;
@@ -164,20 +167,31 @@ export class UpdateShare {
   /** Stops the work of every running company, or throws with the one that could not (the caller then calls resumeAll). */
   async drainAll(to?: string): Promise<void> {
     if (this.owns) return this.drainRound(to, undefined);
-    if (!this.owner) return this.host.drain(to);
-    const [here, there] = await Promise.all([this.host.drain(to).then(() => undefined, said), this.ask(this.owner, { t: 'drain-all', to }, DRAIN_WAIT_MS + FACTS_WAIT_MS)]);
+    if (!this.owner) return this.drainHere(to);
+    const [here, there] = await Promise.all([this.drainHere(to).then(() => undefined, said), this.ask(this.owner, { t: 'drain-all', to }, DRAIN_WAIT_MS + FACTS_WAIT_MS)]);
     if (here) throw this.refusal(this.host.company(), here);
     if (there.error) throw new InstallRefused(there.error, 'retry');
+    if (there.gone) throw new InstallRefused('Another company closed in the middle of the preparation. Please try again.', 'retry'); // the others take their work back
+  }
+
+  /** Stops this company's work, one stop at a time: asked again while it runs, it is the same one, and a call-off before that no longer holds. */
+  private drainHere(to?: string): Promise<void> {
+    if (this.held === 'taken-back') this.held = 'no';
+    return this.draining ??= this.host.drain(to).finally(() => { this.draining = undefined; });
   }
 
   private async drainRound(to: string | undefined, by: LinkPeer | undefined): Promise<void> {
     if (this.round) throw new InstallRefused('Another update is being installed right now.', 'retry');
     const round: Round = { to, by, asked: new Set(by ? [by] : []), answers: [] };
     this.round = round;
-    round.answers.push(this.host.drain(to).then(() => undefined, (error: unknown) => this.refusal(this.host.company(), said(error)).message));
+    round.answers.push(this.drainHere(to).then(() => undefined, (error: unknown) => this.refusal(this.host.company(), said(error)).message));
     for (const peer of this.link?.peers ?? []) this.askDrain(round, peer);
     let refused: string | undefined;
     for (let next = 0; next < round.answers.length; next += 1) refused ??= await round.answers[next]; // one that starts meanwhile joins (hello)
+    if (this.left || this.round !== round) { // called off while this company still stopped, or it quits
+      if (!this.round) this.host.resume();
+      throw new InstallRefused('The update was called off.', 'retry');
+    }
     if (refused) { if (by) this.resumeAll(by); throw new InstallRefused(refused, 'retry'); }
   }
 
@@ -198,7 +212,7 @@ export class UpdateShare {
     this.round = undefined;
     this.reopen = undefined;
     this.others({ t: this.owns ? 'resume' : 'resume-all' });
-    return this.host.resume();
+    return this.draining ? false : this.host.resume(); // one that still stops takes its work back once it has (drainRound)
   }
 
   // ── the two roles ──
@@ -311,11 +325,10 @@ export class UpdateShare {
       case 'facts': void this.host.facts().then((facts) => reply({ facts }), () => reply({})); return;
       case 'drain':
         this.held = 'draining';
-        void this.host.drain(text(message.to, 40)).then(() => {
-          const back = this.held !== 'draining';
-          this.held = 'drained';
-          if (back) this.takeBack();
-          reply(back ? { error: 'The update was called off.' } : {});
+        void this.drainHere(text(message.to, 40)).then(() => {
+          if (this.held === 'taken-back') { this.held = 'drained'; this.takeBack(); }
+          if (this.held === 'draining') this.held = 'drained';
+          reply(this.held === 'drained' ? {} : { error: 'The update was called off.' });
         }, (error: unknown) => { this.held = 'no'; this.host.resume(); reply({ error: said(error) }); });
         return;
       case 'resume': this.takeBack(); return;

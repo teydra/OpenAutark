@@ -25,7 +25,7 @@ import { runCommand, type LauncherDeps } from './launcher-tasks.ts';
 import { useDebSelfUpdate } from './updates/deb-self-update.ts';
 import { DEB_BY_HAND } from '../shared/model/autark-releases.ts';
 import { appBundleOf, macSelfUpdater, settleMacUpdate, type FeedFile } from './updates/mac-self-update.ts';
-import { withResume, type Fetch, type ResumableUpdater } from './updates/resume-download.ts';
+import { withResume, type Cancellation, type Fetch, type ResumableUpdater } from './updates/resume-download.ts';
 import { UpdateService } from './updates/update-service.ts';
 import { UpdateShare, type HostFacts, type ShareHost } from './updates/update-share.ts';
 import type { Updater } from './updates/update-service.ts';
@@ -77,13 +77,15 @@ export const ANSWER_FIRST_MS = 3_000;
  * the company to open after the install, read when it starts.
  */
 export async function loadUpdater(quit: (launch?: HelperLaunch) => void, log?: (line: string) => void, args: () => readonly string[] = () => []): Promise<Updater> {
-  const loaded = await import('electron-updater') as unknown as { autoUpdater?: Updater; default?: { autoUpdater?: Updater } };
+  type Library = { autoUpdater?: Updater; CancellationToken?: Cancellation };
+  const loaded = await import('electron-updater') as unknown as Library & { default?: Library };
   const updater = loaded.autoUpdater ?? loaded.default?.autoUpdater;
-  if (!updater) throw new Error('The updater is not available.');
+  const token = loaded.CancellationToken ?? loaded.default?.CancellationToken;
+  if (!updater || !token) throw new Error('The updater is not available.');
   if (process.platform === 'win32') allowInstallerRetry(updater);
   if (process.platform === 'darwin') return selfUpdatingMac(updater, quit, log, args());
   const { app, net } = await electronMain();
-  withResume(updater as unknown as ResumableUpdater, (url, init) => net.fetch(url, init));
+  withResume(updater as unknown as ResumableUpdater, (url, init) => net.fetch(url, init), token);
   if (process.platform === 'linux' && installedFromDeb()) useDebSelfUpdate(updater, { logs: path.join(app.getPath('userData'), 'logs'), get args() { return args(); }, quit, log }); // pkexec installs it
   else if (process.platform === 'win32' || process.platform === 'linux') await relaunchingHelper(updater, quit, log, args);
   return updater;
@@ -284,11 +286,16 @@ export class DesktopUpdates {
 
   get phase(): UpdatePhase { return this.current; }
 
-  /** The app quits (shutdown.ts, right after its mark): from here nothing installs or resumes. */
-  commitQuit(): void {
-    this.share?.leave(this.current === 'drained');
+  /**
+   * The app quits (shutdown.ts, right after its mark): from here nothing installs or resumes. `forInstall`: the drained
+   * install's own quit – then, or while an install runs on this PC, the other companies close with it. A quit of the
+   * person's that comes while they all stop for an install gives the others their work back.
+   */
+  commitQuit(forInstall: boolean): void {
+    const held = this.current;
     this.current = 'committed';
-    this.dispose();
+    this.service.dispose(); // ends a download before another company takes it over
+    this.share?.leave(held === 'drained' && (forInstall || !!this.deps.share?.installing()));
   }
 
   state(): UpdateState { return this.way.state; }
@@ -329,7 +336,7 @@ export class DesktopUpdates {
   private timer(fn: () => void, ms: number): void { timersOf(this.deps).set(fn, ms); }
   defer(): UpdateState { return this.way.defer(); }
   start(): void { this.way.start(); }
-  dispose(): void { this.share?.leave(false); this.service.dispose(); }
+  dispose(): void { this.service.dispose(); this.share?.leave(false); }
   /** The window gained focus: a check when the last one is old enough (update-service.ts FOCUS_GAP_MS). */
   focused(): void { void this.way.focused()?.catch(() => {}); }
   /** The system woke: a check shortly after (the network first). */

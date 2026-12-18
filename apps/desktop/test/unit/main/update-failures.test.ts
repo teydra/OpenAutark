@@ -1,7 +1,7 @@
 // UpdateService after failures (SM12 review): a failure's text names the call that failed – a
 // failed check after a failed download or browser open says it could not check, not the earlier
-// text –, a failed background check keeps a found update offered, and a "Download" click on macOS
-// opens the download page also while a background check runs.
+// text –, a full disk says so and waits for a click instead of trying again and again, a failed background check keeps a
+// found update offered, and a "Download" click on macOS opens the download page also while a background check runs.
 // Owns: these assertions. Never: electron, network or real timers.
 
 import { test } from 'node:test';
@@ -35,6 +35,49 @@ test('a check that fails after a failed download says it could not check; the ne
   await h.service.check();
   assert.equal(h.service.state.status, 'available');
   assert.equal(h.service.state.message, undefined);
+  h.service.dispose();
+});
+
+test('a full disk says so and does not try again by itself soon; a click once there is space installs', async () => {
+  for (const [code, automatic] of [['ENOSPC', true], ['EDQUOT', false]] as const) {
+    const h = harness({ autoDownload: () => automatic });
+    const works = h.updater.downloadUpdate;
+    let space = false;
+    h.updater.downloadUpdate = () => {
+      if (space) return works();
+      h.calls.download += 1;
+      return Promise.reject(Object.assign(new Error('write'), { code }));
+    };
+    await h.service.check();
+    for (const click of [1, 2]) {
+      await h.service.apply();
+      assert.deepEqual([h.service.state.status, h.service.state.failure, h.service.state.message], ['error', 'download', MESSAGES.diskFull], `click ${click}`);
+      const tried = h.calls.download;
+      for (let minute = 0; minute < 120; minute += 1) await h.clock.advance(60_000);
+      assert.equal(h.calls.download, tried, 'no try in the next two hours');
+    }
+    space = true;
+    await h.service.apply();
+    assert.equal(h.calls.install, 1);
+    h.service.dispose();
+  }
+});
+
+test('a click on a full disk while a check runs is not lost', async () => {
+  const script: { hold?: Promise<void> } = {};
+  const h = harness({ script });
+  const works = h.updater.downloadUpdate;
+  h.updater.downloadUpdate = () => Promise.reject(Object.assign(new Error('write'), { code: 'ENOSPC' }));
+  await h.service.check();
+  await h.service.apply();
+  h.updater.downloadUpdate = works; // there is space again
+  let release!: () => void;
+  script.hold = new Promise<void>((resolve) => { release = resolve; });
+  const checking = h.service.check();
+  await h.service.apply();
+  release();
+  await checking;
+  assert.equal(h.calls.install, 1);
   h.service.dispose();
 });
 

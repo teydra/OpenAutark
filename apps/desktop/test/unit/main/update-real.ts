@@ -13,6 +13,8 @@ import type { Updater } from '../../../src/main/updates/update-service.ts';
 
 const load = createRequire(import.meta.url);
 const { NsisUpdater } = load('electron-updater/out/NsisUpdater') as { NsisUpdater: new (options: object | null, app: object) => RealUpdater };
+/** The library's own, from where the app takes it (updates-wiring.ts loadUpdater). */
+export const { CancellationToken } = load('electron-updater') as { CancellationToken: new () => { cancel(): void } };
 const { HttpExecutor, configureRequestOptions, configureRequestUrl } = load('builder-util-runtime') as {
   HttpExecutor: new () => { doDownload(request: object, task: object, redirects: number): void };
   configureRequestOptions(options: object): void;
