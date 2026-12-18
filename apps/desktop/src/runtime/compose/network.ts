@@ -112,7 +112,6 @@ export function createNetwork(options: NetworkOptions): Network {
   createTeamStart(s, services); // F-51: team patterns
   startFeedbackReceiver(services); // the developer company only: new reports become tasks
   const portability = new Portability({ services });
-  for (const tool of core.media.tools()) s.tools.register(tool); // media.*
 
   const network = {} as Network;
   const restartPause = new RestartPause({

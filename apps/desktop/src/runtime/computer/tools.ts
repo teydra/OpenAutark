@@ -33,7 +33,8 @@ import type { ToolDef, ToolOutput } from '../tools/types.ts';
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { resolvePath } from '../tools/builtin/files.ts';
-import type { ComputerService, Screenshot, WindowInfo } from './service.ts';
+import type { Screenshot } from './capture.ts';
+import type { ComputerService, WindowInfo } from './service.ts';
 import { deviceAction as device, labelWords, onThisPc, RefLabels, WindowApps } from './seen.ts';
 import { actTool } from './act-tool.ts';
 import { ANCHOR_SCHEMA, dragPoints, OFFSET_SCHEMA, resolveAnchor, type Anchor, type Offset } from './anchors.ts';
@@ -47,8 +48,6 @@ import { batchTool, waitTool } from './flow-tools.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
-
-export { idWords, onThisPc, RefLabels, WindowApps } from './seen.ts';
 
 const COORDS = { type: 'string', enum: ['screen', 'screenshot'], description: 'screen (default) or screenshot: pixels of my last computer.screenshot.' };
 const WINDOW = { type: 'integer', description: 'From computer.windows.' };

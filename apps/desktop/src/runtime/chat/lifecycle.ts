@@ -222,7 +222,7 @@ async function storeOutputs(core: ChatCore, message: Message, refs: boolean, fil
   const stored: string[] = [];
   try {
     if (refs) {
-      const imported = await importOutputs(deps, { body, agentId: message.authorId, conversationId: message.conversationId }); // F-52: files its readers may see
+      const imported = await importOutputs(deps, { body, agentId: message.authorId }); // F-52: files its readers may see
       body = imported.body;
       notes.push(...imported.notes);
       stored.push(...imported.files.map((file) => file.id));

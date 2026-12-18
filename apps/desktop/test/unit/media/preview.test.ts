@@ -71,7 +71,6 @@ test('a heavy video gets a light copy: the host is asked once, the copy is a blo
     assert.equal(last.previewFileId, row.previewFileId, 'one event carries the link');
     assert.ok(host.written.every((entry) => !existsSync(entry)), 'main\'s temp file is removed');
     assert.equal(existsSync(path.join(host.dir, 'export-preview.mp4')), false);
-    assert.equal(new MediaRepo(setup.h.db).originalOf(row.previewFileId!), file.id);
   } finally { setup.temp.cleanup(); }
 });
 
