@@ -32,6 +32,7 @@ import { recordModelRequest } from '../context/model-request.ts';
 import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
+import { boundKey } from './session-key.ts';
 import { compactNudge } from './compact.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
@@ -250,12 +251,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           break;
         case 'session': { // B-080: the engine's fresh session is bound now (as finishTurn binds it) – a kill or restart mid-turn resumes it
           if (!turn.engine.caps.sessions) break;
-          // S2: a new ref started with this turn's prompt and gets its start record with its binding; the session the turn
-          // resumed keeps the key it was bound with (a session from before the record takes this turn's only once a turn ran through).
-          const fresh = event.ref !== turn.session?.ref;
           new SessionStore(services.db).save({
             agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id, accountId: turn.account.id, ref: event.ref, generation: event.generation,
-            cursorSeq: plan.memberCursor, model: turn.route.modelId, updatedAt: services.clock.now(), promptKey: fresh ? turn.promptKey : turn.session?.promptKey ?? turn.promptKey, mode: plan.mode.key,
+            cursorSeq: plan.memberCursor, model: turn.route.modelId, updatedAt: services.clock.now(), promptKey: boundKey(turn, event.ref), mode: plan.mode.key,
           });
           break;
         }

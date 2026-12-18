@@ -64,6 +64,7 @@ import { effectsKnown } from '../context/recent-actions.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SessionStore } from './sessions.ts';
+import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
@@ -157,7 +158,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       ref: result.session.ref, generation: result.session.generation,
       cursorSeq: stop === 'done' ? Math.max(had, readTo) : plan.memberCursor,
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
-      promptKey: turn.promptKey, mode: plan.mode.key,
+      promptKey: boundKey(turn, result.session.ref), mode: plan.mode.key,
     });
     // Package C: the engine's running total of this session, kept with its binding – a session bound only now had no row to keep it in.
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
