@@ -2,9 +2,9 @@
 // password logins over IMAP/SMTP for most accounts). It is the calendar's OAuth island again
 // (calendar/sources/oauth-account.ts): the consent in the system browser on the loopback (apps/oauth/loopback.ts, PKCE),
 // the code exchanged, the refresh token stored in the vault, access tokens kept in memory and renewed before they expire –
-// with the same client as the calendar sign-in (built-in-clients.ts: the person's own app, else Autark's built-in one).
+// with the same client as the calendar sign-in (built-in-clients.ts: the company's own app, else Autark's built-in one).
 // imap.ts / smtp.ts send the access token with SASL XOAUTH2. Google's mail scope is restricted: Autark's built-in Google
-// app shows Google's "unverified app" warning until it passes Google's verification; the person's own app avoids it.
+// app shows Google's "unverified app" warning until it passes Google's verification; the company's own app avoids it.
 // Owns: the mail scopes and these sign-ins. Never: a token in a log, an error text or the UI.
 
 import { WorkforceError } from '../../../shared/errors.ts';

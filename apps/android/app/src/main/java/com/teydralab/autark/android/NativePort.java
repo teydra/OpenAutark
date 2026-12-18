@@ -5,7 +5,7 @@
 // 'save' {url, name, mime} (1.12.2026: the app fetches that stored file of the PC into Downloads itself, going on after a
 // lost connection – PhoneDownloads; 'status' says save:true so the page asks), 'haptic' and 'shot' (16.11.2026: a picture of the app's own window for a feedback report – PixelCopy, longest side
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget',
-// 'refused' (the PC refused the page) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
+// 'refused' (the PC refused the page), 'feedback.closed' (18.12.2026: the person closed the feedback form) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
@@ -95,6 +95,8 @@ final class NativePort {
         void addCompany();
         /** Forget this phone (the current company): the same confirm as autark-app:forget. */
         void forget();
+        /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
+        void feedbackClosed();
         /** The PC refused the page (4401): the page goes to the next PC of the company that has not refused. */
         void refused();
         /** W: wake the PC `id` whose wake helper key is `key`; the answer goes back with woken(). */
@@ -393,7 +395,7 @@ final class NativePort {
         try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
     }
 
-    /** The feedback page opens, with `image` (a data URL, or null) as its picture – now, or once a page has its port. Main thread. */
+    /** The page's feedback form opens, with `image` (a data URL, or null) as its picture – now, or once a page has its port. Main thread. */
     void openFeedback(String image) {
         feedbackOpen = message("feedback.open", "image", image);
         sendFeedbackOpen();
@@ -462,6 +464,7 @@ final class NativePort {
             case "add": listener.addCompany(); break;
             case "forget": listener.forget(); break;
             case "refused": listener.refused(); break;
+            case "feedback.closed": listener.feedbackClosed(); break;
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
             case "shot": shot(); break;
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }

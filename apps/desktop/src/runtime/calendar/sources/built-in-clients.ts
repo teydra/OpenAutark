@@ -1,6 +1,6 @@
 // Autark's default desktop sign-in for Google and Microsoft (calendars and mailboxes), and which client a sign-in uses.
 // The tagged release builds inject Google's Desktop app values (only into the local Node runtimes).
-// Source builds without the Google values use the person's own app instead. Microsoft's Entra registration
+// Source builds without the Google values use the company's own app instead. Microsoft's Entra registration
 // is a multi-tenant public client (including personal accounts), so its public ID can live here with no secret.
 // Settings (calendar.googleClientId / googleSecretId / microsoftClientId) and environment overrides take precedence;
 // WORKFORCE_OAUTH_BUILT_IN=off disables the defaults.
@@ -30,7 +30,7 @@ export function builtInClients(env: Env = {}): BuiltInClients {
   };
 }
 
-/** The client id to sign in with: the person's own app (settings, then the environment), else Autark's built-in one. */
+/** The client id to sign in with: the company's own app (settings, then the environment), else Autark's built-in one. */
 export function configuredClientId(kind: 'google' | 'microsoft', c: Pick<ClientSources, 'settings' | 'env'>): string | undefined {
   let fromSettings: string | undefined;
   try { const calendar = c.settings?.get().calendar; fromSettings = (kind === 'google' ? calendar?.googleClientId : calendar?.microsoftClientId)?.trim() || undefined; } catch { /* no settings: the environment only */ }

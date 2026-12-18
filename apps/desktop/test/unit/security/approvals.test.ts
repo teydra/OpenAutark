@@ -11,6 +11,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
+import { sharedValueFile } from '../../../src/shared/model/settings-files.ts';
 import { withCaller } from '../../../src/runtime/rpc/caller.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -63,6 +64,15 @@ test('a closed switch asks: a request and a to-do with the choice; "once" lets t
   assert.match((declined as { text: string }).text, /Mia declined "Run: npm install"/);
 });
 
+test('the settings all companies of this PC share are setup here too: the service knows the folder from the app', () => {
+  const h = setup({ write: 'all' });
+  const dir = path.join(root, 'companies');
+  h.services.host = { ...h.services.host, app: { ...h.services.host?.app, companies: { first: path.join(root, 'data'), dir } } } as RuntimeServices['host'];
+  const write = (file: string) => h.sec.check({ agentId: 'ag_tom', capability: 'write', path: file, fingerprint: 'f' });
+  assert.equal(write(sharedValueFile(dir, 'preferences.openAtLogin')), 'ask');
+  assert.equal(write(path.join(dir, 'notes.md')), 'open', 'beside it the write setting counts');
+});
+
 test('identical pending steps in different runs remain separate', async () => {
   const h = setup();
   const a = h.sec.gate(req({ runId: 'run_a' }));
@@ -93,6 +103,20 @@ test('no answer in time: the call ends with my text, the request stays; the late
   assert.equal((await h.sec.gate(req())).ok, true, 'the grant lets the identical call through');
   const other = await h.sec.gate(req({ fingerprint: 'fp_2' }));
   assert.equal(other.ok, false, 'another call still asks');
+});
+
+test('"always" writes the switch and says nothing about who uses this PC: that value holds for every company here', async () => {
+  const h = setup({ pcUse: 'shared' });
+  const sent: object[] = [];
+  const update = h.settings.update.bind(h.settings);
+  h.settings.update = (patch) => { sent.push(patch.security!); return update(patch); };
+  const pending = h.sec.gate(req());
+  h.sec.answer(h.sec.requests()[0].id, 'setting');
+  assert.equal((await pending).ok, true);
+  assert.equal(sent.length, 1);
+  assert.equal('pcUse' in sent[0]!, false);
+  assert.equal(securityOf(h.settings.get()).commands, 'yes');
+  assert.equal(securityOf(h.settings.get()).pcUse, 'shared', 'what stood there stays');
 });
 
 test('"always the setting" opens the switch; "always the place" adds the folder', async () => {

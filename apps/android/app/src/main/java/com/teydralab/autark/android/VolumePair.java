@@ -2,7 +2,7 @@
 // Tastenkombination … Wenn man die drückt, kann man direkt Feedback reinsprechen"): volume up and volume down pressed
 // together – the second key down while the first is held, within WINDOW_MS of it – is one press:
 // `feedback` +1 when the pair goes down, -1 when the first of the two is let go (MainActivity tells the page
-// {t:'feedback', down}; short opens the feedback page, held talks – ui/feedback/volume-keys.ts). One key alone stays the volume: its press
+// {t:'feedback', down}; short opens the feedback form, held talks – ui/feedback/volume-keys.ts). One key alone stays the volume: its press
 // waits WINDOW_MS – or its release, whichever is first – for the other key, then changes the volume once (`volume`), and
 // once more for each repeat while it is held. Pure Java on the events' times (tested on the host, test/VolumePairTest).
 // Never: Android, timers or the volume itself – the activity applies each Step and calls expired() after `waitMs`.

@@ -40,6 +40,8 @@
 // KI-Runde 17.11.2026 (kept.ts): a helper turn with `keep` – a call's voice – runs in one process kept for the call: the
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
+// 18.12.2026 (bodies.ts): a turn that is recorded for the context view has the CLI write its request bodies into a temp folder of
+// its own; they are read while it runs and go with it.
 // 0.3.19 (managed-session.ts): a session resumes natively only while ManagedSessions trusts it – an own turn marks it pending at
 // its start and seals its transcript at its end (so does a fork's first turn); else it is renewed (details.rebase).
 // Never: reads CLAUDE_CONFIG_DIR files or tokens but the transcript of a session the app created (its size and tail hash, for the
@@ -64,7 +66,8 @@ import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
-import { AGENT_ENV, CORE_TOOLS, CliFlags, LEAN_ENV, NO_HUB, baseArgs, hubConfig, promptArgs } from './lean.ts';
+import { AGENT_ENV, CORE_TOOLS, CliFlags, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
+import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
 import { ClaudeKept, KEPT_GONE } from './kept.ts';
@@ -185,6 +188,7 @@ export class ClaudeEngine implements Engine {
     const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
     const mcpFile = `${base}.mcp.json`;
     const temp = [promptFile, input.mcp ? mcpFile : undefined].filter((file): file is string => Boolean(file));
+    const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
     const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { void this.turns.steer(input.runId, gateSteer(note)).catch(() => undefined); }) : undefined; // 11.12.2026: the agent is told a step waited too
@@ -206,12 +210,14 @@ export class ClaudeEngine implements Engine {
       if (input.outputSchema) args.push('--json-schema', JSON.stringify(input.outputSchema));
       args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])] : ['--session-id', sessionId]));
       const content = await this.content(input);
-      const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
+      if (bodies) await this.files.mkdir(bodies.dir).catch(() => {});
+      const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...(bodies ? bodiesEnv(bodies.dir) : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
       const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
       if (fresh || resume) this.trust.opened(input.account, fresh?.ref ?? resume!); // pending until the turn's end seals it
-      ran = await this.turns.attempt(exe.command, args, env, input, content, fresh, secure);
+      ran = await this.turns.attempt(exe.command, args, env, input, content, fresh, secure, bodies);
     } finally {
+      await bodies?.remove();
       for (const file of temp) await this.files.rm(file).catch(() => {});
     }
     const { parser, broken, interrupted } = ran;

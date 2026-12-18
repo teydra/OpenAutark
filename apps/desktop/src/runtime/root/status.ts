@@ -82,7 +82,7 @@ export interface StatusFacts {
 /** What holds the turns, in the words of the gate's own reason (agents/dispatch-memory.ts short()). */
 const MEMORY_SHORT: Record<NonNullable<MemoryWaitState['short']>, string> = {
   ram: 'RAM is full', commit: "Windows' commit limit is nearly used up", pressure: 'the system reports memory pressure',
-  busy: 'Autark is busy with many turns',
+  busy: 'Autark is busy with many turns', budget: 'Autark uses all the memory it may',
 };
 
 function memoryLine(wait: MemoryWaitState): StatusLine {

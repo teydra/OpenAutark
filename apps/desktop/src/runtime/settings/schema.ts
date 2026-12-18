@@ -1,20 +1,19 @@
 // settings.json described in ONE place: every section and key of the app's settings – what it does, the allowed
-// values and the default – and the two texts made from it: <data>/settings.json itself (JSON with a comment line
-// above every key, like VS Code's settings.json, always written whole with the current values) and
-// <data>/settings.schema.json (JSON Schema of the same keys for editors and scripts; settings.json names it in
-// "$schema"). Reading the text back drops the comments and trailing commas (no dependency). defaults.ts builds the
-// defaults from these definitions; validate.ts takes the known keys, the options, ranges and patterns from here.
-// Owns: the definitions, both texts and how the text is read. Never: reads or writes files, decides what applies.
+// values and the default (whom each counts for: shared/model/settings-scope.ts). schema-text.ts makes the two texts
+// from it, settings.json itself and settings.schema.json; reading the text back drops the comments and trailing commas
+// (no dependency). defaults.ts builds the defaults from these definitions; validate.ts takes the known keys, the
+// options, ranges and patterns from here.
+// Owns: the definitions and how the text is read. Never: reads or writes files, decides what applies.
 
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
-import { ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
+import { MEMORY_MAX_GB, ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
 import { localSpeechIds } from '../../shared/model/local-speech-models.ts';
 import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse } from '../../shared/model/models-uses.ts';
-import { KEY_HANDLE, PROVIDER_ID, PROVIDER_PROTOCOLS, providerNotes } from '../../shared/model/provider-entries.ts';
+import { providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts';
@@ -22,9 +21,9 @@ import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
 
-type Plain = Record<string, unknown>;
+export type Plain = Record<string, unknown>;
 type Literal = string | number | boolean;
-const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The JSON Schema written beside settings.json. */
 export const SETTINGS_SCHEMA_FILE = 'settings.schema.json';
@@ -210,6 +209,8 @@ export const SECTIONS: readonly SectionDef[] = [
     int('partsAtOnce', 'How many parts of itself an agent runs at once (agents.split); more wait for one to end. Each part is an engine of its own: while this PC is low on memory, a part waits for it before it starts', PARTS_AT_ONCE.min, PARTS_AT_ONCE.max, PARTS_AT_ONCE.default),
     // 16.12.2026 (research: cost while it runs): past it the task brake pauses a task with one question (tasks/ownership.ts spentCheck)
     int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
+    // 18.12.2026 (owner: Autark takes all the memory it can): the budget of all companies on this PC (system/pc-memory.ts)
+    int('memoryGb', 'GB of memory all of Autark may use on this PC; over it, parts nobody waits for start later (never a person\'s line, never running work); 0 = automatic: half of the RAM; never less than 3 GB', 0, MEMORY_MAX_GB, 0),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
@@ -261,176 +262,6 @@ export function rangeOf(path: string): [number, number] {
 export function defaultOf(def: KeyDef, pc: PcDefaults): unknown {
   const value = typeof def.default === 'function' ? (def.default as (pc: PcDefaults) => unknown)(pc) : def.default;
   return value === undefined ? undefined : structuredClone(value);
-}
-
-// ---------------------------------------------------------------- settings.json
-
-const HEADER = [
-  '// Autark settings: every setting of the app with its current value.',
-  '// Above each key: what it does, the allowed values and the default. Change a value and save; the app applies it',
-  '// within a second. An invalid value is not applied (the last good value stays) and a short notice says why.',
-  '// null means the default. The app writes this file again after each change, so these lines stay current.',
-];
-
-/** A value on one line ({ "a": 1 }, ["x", "y"]). */
-function oneLine(value: unknown): string {
-  if (Array.isArray(value)) return value.length ? `[${value.map(oneLine).join(', ')}]` : '[]';
-  if (isPlain(value)) {
-    const entries = Object.entries(value).filter(([, item]) => item !== undefined);
-    return entries.length ? `{ ${entries.map(([key, item]) => `${JSON.stringify(key)}: ${oneLine(item)}`).join(', ')} }` : '{}';
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-
-/** A value as written after its key: one line when short, else indented JSON. */
-function valueText(value: unknown, indent: string): string {
-  const line = oneLine(value);
-  return line.length <= 100 ? line : JSON.stringify(value, null, 2).replace(/\n/g, `\n${indent}`);
-}
-
-const shown = (value: unknown): string => (typeof value === 'string' ? (value === '' ? '""' : value) : oneLine(value));
-const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
-
-/** The allowed values of `def` in words. */
-function allowedText(def: KeyDef): string | undefined {
-  if (def.type === 'number' || def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
-  if (def.options && def.type === 'array') return `Any of: ${def.options.join(', ')}`;
-  if (def.options) return `Options: ${def.options.map(shown).join(' | ')}`;
-  return def.allowed ? capital(def.allowed) : undefined;
-}
-
-/** The comment line of a key: what it does, the allowed values, the default. */
-export function commentOf(def: KeyDef, pc: PcDefaults): string {
-  const parts = [def.about, allowedText(def)];
-  if (!def.keys) {
-    const value = defaultOf(def, pc);
-    parts.push(`Default: ${value === undefined ? 'null' : shown(value)}${typeof def.default === 'function' ? ' (this PC)' : ''}`);
-  }
-  return parts.filter(Boolean).join('. ');
-}
-
-interface Member { comments: string[]; key: string; lines: string[] }
-
-/**
- * The members of an object: with `defs`, every defined key in their order with its comment (`asWritten`: only the
- * keys `value` has, as it has them) and then keys no definition knows; without, the value's own keys.
- */
-function members(value: unknown, defs: readonly KeyDef[] | undefined, indent: string, pc: PcDefaults, asWritten: boolean): Member[] {
-  const object = isPlain(value) ? value : {};
-  const out: Member[] = [];
-  for (const def of defs ?? []) {
-    if (asWritten && !(def.key in object)) continue;
-    const item = object[def.key];
-    const comments = [`${indent}// ${commentOf(def, pc)}`];
-    if (def.keys && (isPlain(item) || item === undefined)) {
-      out.push({ comments, key: def.key, lines: objectLines(item, def.keys, indent, pc, asWritten) });
-    } else {
-      const shownValue = asWritten ? item : item ?? defaultOf(def, pc) ?? null;
-      out.push({ comments, key: def.key, lines: [valueText(shownValue, indent)] });
-    }
-  }
-  for (const [key, item] of Object.entries(object)) {
-    if (defs?.some((def) => def.key === key) || item === undefined) continue;
-    out.push({ comments: [], key, lines: [valueText(item, indent)] });
-  }
-  return out;
-}
-
-/** `{`, the members (comma-separated, each comment above its key), `}` – the first line follows the key. */
-function objectLines(value: unknown, defs: readonly KeyDef[], indent: string, pc: PcDefaults, asWritten: boolean): string[] {
-  const inner = `${indent}  `;
-  const list = members(value, defs, inner, pc, asWritten);
-  if (!list.length) return ['{}'];
-  return ['{', ...joined(list, inner), `${indent}}`];
-}
-
-/** The members as lines: comments, `"key": value`, a comma after each but the last. */
-function joined(list: readonly Member[], indent: string, gap = false): string[] {
-  const lines: string[] = [];
-  list.forEach((member, index) => {
-    if (gap && index > 0) lines.push('');
-    lines.push(...member.comments);
-    const [first, ...rest] = member.lines;
-    const body = [`${indent}${JSON.stringify(member.key)}: ${first}`, ...rest];
-    if (index < list.length - 1) body[body.length - 1] += ',';
-    lines.push(...body);
-  });
-  return lines;
-}
-
-/**
- * The text of settings.json: the header, "$schema", then every section with its comment and every key with its
- * comment and current value (a key not set reads null). A section in `rejected` (not applied) is written as it was
- * written, with the reason above it (`why`: section → reason); sections no definition knows follow at the end.
- */
-export function settingsText(settings: Settings, pc: PcDefaults, rejected: Plain = {}, why: Readonly<Record<string, string>> = {}): string {
-  const top: Member[] = [{ comments: [], key: '$schema', lines: [JSON.stringify(`./${SETTINGS_SCHEMA_FILE}`)] }];
-  const reason = (section: string) => `  // Not applied (${why[section] ?? 'an invalid value'}) – the last good values are used until this is fixed.`;
-  for (const section of SECTIONS) {
-    const written = rejected[section.key];
-    const comments = [`  // ${section.title}`, ...(section.notes ?? []).map((note) => `  // ${note}`)];
-    if (written !== undefined) comments.push(reason(section.key));
-    const lines = written !== undefined && !isPlain(written)
-      ? [valueText(written, '  ')]
-      : objectLines(written ?? (settings as unknown as Plain)[section.key], section.keys, '  ', pc, written !== undefined);
-    top.push({ comments, key: section.key, lines });
-  }
-  for (const [key, written] of Object.entries(rejected)) {
-    if (!BY_SECTION.has(key)) top.push({ comments: [reason(key)], key, lines: [valueText(written, '  ')] });
-  }
-  return [...HEADER, '{', ...joined(top, '  ', true), '}', ''].join('\n');
-}
-
-// ---------------------------------------------------------------- settings.schema.json
-
-function keySchema(def: KeyDef, pc: PcDefaults): Plain {
-  const out: Plain = { description: commentOf(def, pc) };
-  if (def.keys) return { ...out, type: 'object', properties: propertiesOf(def.keys, pc), additionalProperties: false };
-  const value = defaultOf(def, pc);
-  const nullable = value === undefined;
-  if (def.type === 'array') {
-    Object.assign(out, { type: nullable ? ['array', 'null'] : 'array', ...(def.options ? { items: { enum: def.options }, uniqueItems: true } : {}) }); // nullable: security.webDomains
-  } else {
-    out.type = nullable ? [def.type, 'null'] : def.type;
-    if (def.options && def.type !== 'boolean') out.enum = nullable ? [...def.options, null] : def.options;
-  }
-  if (def.min !== undefined) out.minimum = def.min;
-  if (def.max !== undefined) out.maximum = def.max;
-  if (def.maxLength !== undefined) out.maxLength = def.maxLength;
-  if (def.pattern !== undefined) out.pattern = def.pattern;
-  Object.assign(out, def.schema);
-  out.default = value === undefined ? null : value;
-  return out;
-}
-
-function propertiesOf(defs: readonly KeyDef[], pc: PcDefaults): Plain {
-  return Object.fromEntries(defs.map((def) => [def.key, keySchema(def, pc)]));
-}
-
-/** One entry of the providers section (shared/model/provider-entries.ts). */
-const PROVIDER_ENTRY_SCHEMA: Plain = {
-  type: 'object', additionalProperties: false, description: `An API connection; its id matches ${PROVIDER_ID.source}.`,
-  properties: {
-    name: { type: 'string' }, protocol: { enum: PROVIDER_PROTOCOLS }, url: { type: 'string' }, key: { type: 'string', pattern: KEY_HANDLE.source }, planAccountId: { type: 'string' },
-    models: { type: 'array', items: { oneOf: [{ type: 'string' }, { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string' }, name: { type: 'string' }, uses: { type: 'array', items: { enum: MODEL_USES } } } }] } },
-  },
-};
-
-/** The text of settings.schema.json (JSON Schema draft-07; allowComments/allowTrailingCommas let VS Code accept the comments). */
-export function schemaText(pc: PcDefaults): string {
-  const properties: Plain = { $schema: { type: 'string', description: 'This JSON Schema (written by the app).' } };
-  for (const section of SECTIONS) properties[section.key] = { description: section.title, type: 'object', properties: propertiesOf(section.keys, pc), additionalProperties: section.free ? PROVIDER_ENTRY_SCHEMA : false };
-  const schema = {
-    $schema: 'http://json-schema.org/draft-07/schema#',
-    title: 'Autark settings',
-    description: 'Every setting of the app (settings.json beside this file). The app writes this file from the same definitions as the comments in settings.json.',
-    allowComments: true,
-    allowTrailingCommas: true,
-    type: 'object',
-    properties,
-    additionalProperties: false,
-  };
-  return `${JSON.stringify(schema, null, 2)}\n`;
 }
 
 // ---------------------------------------------------------------- reading the text

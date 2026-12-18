@@ -609,9 +609,8 @@ test('a hold never sends the screen of the hold before it', async () => {
   assert.deepEqual(r.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments, []);
 });
 
-test('the page: a move without an answer ends by itself, a drag the system takes over ends, a microphone that never opens is given up', () => {
+test('the page: a drag outlives a lost move (its limit: float-bar-page.test.ts), one the system takes over ends, a microphone that never opens is given up', () => {
   const page = floatPage();
-  assert.match(page, /signal: AbortSignal\.timeout\(MOVE_MS\)/);
   assert.match(page, /finally \{ flight = false; \}/, 'the next move goes out after a lost one');
   assert.match(page, /addEventListener\('pointercancel'/);
   assert.match(page, /taking = openMic\(\)/);
@@ -626,7 +625,8 @@ test('the typed words reach main while typing, so a page that dies does not take
 
 test('one place for the bubble per person, whichever company holds it (desktop.ts)', () => {
   const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
-  assert.match(source, /file: path\.join\(companies\?\.first \?\? paths\.data, 'float-bar\.json'\)/);
+  assert.match(source, /\bfile: [^\n]*bubblePlaceFile\(app\.getPath\('appData'\), productName, app\.isPackaged\)/, 'in no company\'s folder (float-bar-kept.ts)');
+  assert.match(source, /oldFile: path\.join\(companies\?\.first \?\? paths\.data, 'float-bar\.json'\)/, 'the one from before');
   assert.match(source, /powerMonitor\.on\('resume', \(\) => \{[^}]*bubble\.wake\(\)/);
   assert.match(source, /powerMonitor\.on\('unlock-screen', \(\) => \{[^}]*bubble\.wake\(\)/);
   assert.match(source, /wireBubble\([\s\S]*?closing: \(\) => stop\.closing\(\)/);

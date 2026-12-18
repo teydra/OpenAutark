@@ -27,7 +27,7 @@ final class ShotFail extends Exception {
         PROTECTED("This app does not allow screenshots.", PHOTO),
         NO_ACCESS("Android blocks screenshots.", "Switch Autark off and on again in Settings > Accessibility."),
         TOO_SOON("Android allows one screenshot a second.", AGAIN),
-        REFUSED("Android refused the screenshot.", AGAIN);
+        REFUSED("Android refused the screenshot.", "Try again, or switch Autark off and on again in Settings > Accessibility.");
 
         private final String what;
         private final String then;

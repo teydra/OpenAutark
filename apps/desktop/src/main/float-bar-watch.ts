@@ -3,7 +3,8 @@
 // and no tap any more. So a dead page is opened again at once, then at the one pace (shared/flow/again.ts), and a page
 // that shows is asked every few seconds whether it still answers: Electron tells of a killed page, but in the real window
 // it told neither of a forced crash nor of a page stuck in a loop. Two answers in a row must be missing, so a PC that
-// slept or is busy does not lose a live page and the recording in it.
+// slept or is busy does not lose a live page. While the page has a recording or a drag (inHand) it gets a minute, as ending
+// it would throw that away; a page silent for longer is dead whatever it had.
 // Owns: when the page counts as dead and when it is loaded again. Never: the window, the bubble's state or what it draws.
 
 import { againIn, PACE } from '../shared/flow/again.ts';
@@ -13,6 +14,7 @@ export const PING_EVERY_MS = 5_000;
 export const PING_MS = 4_000;
 export const LOAD_MS = 30_000;
 const MISSES = 2;
+const HELD_MISSES = 15; // about a minute
 const LOGGED_TRIES = 3; // then every 50th: a page that never comes does not fill the log
 
 /** What this needs of the window's page. */
@@ -29,6 +31,8 @@ export interface WatchDeps {
   after(ms: number, fn: () => void): () => void;
   /** Whether the bubble shows; a hidden one is asked when it comes out. */
   shown(): boolean;
+  /** Whether the page has a recording or a drag that ends with it. */
+  inHand(): boolean;
   /** A page is there and empty: draw the state. */
   ready(): void;
   log(line: string): void;
@@ -105,7 +109,7 @@ export class PageWatch {
   }
 
   private miss(): void {
-    if (++this.misses < MISSES) this.ask();
+    if (++this.misses < (this.deps.inHand() ? HELD_MISSES : MISSES)) this.ask();
     else this.dead('does not answer', true);
   }
 

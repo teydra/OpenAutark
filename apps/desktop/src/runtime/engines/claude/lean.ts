@@ -59,6 +59,13 @@ export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_
  */
 export const AGENT_ARGS: readonly string[] = ['--autocompact', String(CLAUDE_AUTOCOMPACT)];
 
+/**
+ * Asks a turn's process to write every request body into `dir` before it sends it (bodies.ts; documented variable, run live
+ * 18.12.2026 on 2.1.351 with new and resumed sessions, a web search and 1.5 MB of context). A CLI that doesn't know it, or
+ * can't write there, runs the turn as always.
+ */
+export const bodiesEnv = (dir: string): Record<string, string> => ({ OTEL_LOG_RAW_API_BODIES: `file:${dir}` });
+
 /** 2.1.303 is the first version known to take `--thinking-display` (read from its CLI). */
 export function takesThinkingDisplay(version: string | undefined): boolean {
   const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number);

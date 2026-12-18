@@ -1,17 +1,18 @@
 // Settings › Security (owner 19.11.2026: two modes per company – "Trust AI Mode … der Full Access Mode, den wir aktuell
 // haben" and the Secure mode, "wie beim alten … man kann einzeln einstellen"), a view on settings.json `security`
 // (shared/model/security-settings.ts) and the topic files under <data>/security/<mode>/ (security.topics / saveTopic):
-// (1) Mode – Trust AI | Secure with two reserved lines saying what the mode means; a change needs Edit and then
+// (1) This PC, then this company on it: its Mode – Trust AI | Secure with two reserved
+// lines saying what the mode means; a change needs Edit and then
 // "Yes, change it" every time (security-fields.tsx ModeRow), and the Manager hears of it (onboarding/security-mode.ts).
 // (6, last so an answer moves nothing above it) Waiting requests – what agents need that is closed now (security-requests.tsx). (3) Trust AI: Agreements – one
 // text per topic (each a file), the three switches for the gravest steps (Yes / Ask) with their texts under them.
 // Secure: What the team does on its own – one row per switch with its choices, the folder or app list where it has one
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
-// Umzug 21.11.2026 (PCSEC): the head names this PC ("This PC – <name>") with one line that each PC keeps its own mode, and
-// holds, under the mode in both modes, the device switch "Agents may work on this device" (agents-here.tsx, 17.12.2026) and,
-// right under it, who uses this PC (pcUse: "You too" | "Only the team" – it chooses the standard texts of two topics, the texts
-// reload after a change, a text the person wrote stays; 02.12.2026).
+// 18.12.2026, device and company apart (shared/model/settings-scope.ts): the first group names this PC and holds what counts
+// for every company on it – the device switch "Agents may work on this device" (agents-here.tsx) and, right under it, who uses
+// this PC (pcUse: "You too" | "Only the team" – it chooses the standard texts of two topics, the texts reload after a change, a
+// text the person wrote stays; 02.12.2026); the second is this company's own on this PC – its mode and the report switch.
 // (4) Changes, collapsed until "Show history" (security-changes.tsx). The public library switch is the company's: Skills &
 // memory (17.12.2026); the anonymous usage count is Profile's. A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
@@ -110,12 +111,15 @@ function SecurityBody(props: { settings: Settings }) {
   const share = props.settings.library?.publish !== false;
   const shown: Shown = { mode: security.mode, security, topics: topics ?? undefined, editable, saved };
   const pc = useThisPc();
+  const company = props.settings.profile.company || 'This company';
   return (
     <>
-      <Group title={pc ? `This PC – ${pc}` : 'This PC'} hint="Each of your PCs keeps its own security mode and switches; these count for everything agents do on this PC">
-        <ModeRow mode={security.mode} editable={editable} lockNote={note} />
+      <Group title={pc ? `This PC – ${pc}` : 'This PC'} hint="These count for every company on this PC">
         <AgentsHere />
         <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
+      </Group>
+      <Group title={`${company} on this PC`} hint="Each company keeps its own security mode and switches on each PC">
+        <ModeRow mode={security.mode} editable={editable} lockNote={note} />
         {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
       </Group>
       {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}

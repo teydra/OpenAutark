@@ -1,4 +1,5 @@
-// One connection (plan, API key, local server), compact (15.12.2026): its name, plan tier and state chip, whose login it is,
+// One connection (plan, API key, local server), compact (15.12.2026): its maker's mark (a key, a server: its sign), its name,
+// plan tier and state chip, whose login it is,
 // one hint line (provider, address, when a paused plan is back, models), a line only when something is wrong, a plan's
 // windows one short line each with its reset clock, and one Details disclosure for its models and switches (paid extra
 // usage – "Paid extra usage on" also shows closed; "Share with team" where the company has other people – Account.thisPcOnly
@@ -12,6 +13,7 @@ import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
+import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
@@ -174,7 +176,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
-      label={<><span>{title}</span>{tier && <span class="account-tier"> {tier}</span>} {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
+      label={<>{cli ? <EngineIcon provider={account.provider} size={16} /> : <Icon name={account.auth === 'api_key' || account.auth === 'env' ? 'key' : 'plugs'} size={16} />}<span>{title}</span>{tier && <span class="account-tier"> {tier}</span>} {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
       hint={<>
         {account.email && <div class="account-login">{account.email}</div>}
         {hint && <div class="account-hint" title={hint}>{hint}</div>}

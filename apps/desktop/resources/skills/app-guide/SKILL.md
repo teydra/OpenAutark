@@ -36,7 +36,7 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   above its messages, shared by everyone in that chat – that chat's work goes there (the chat header's Chat tabs cell
   opens it); the pane at the window's right holds the global tabs, the person's own across chats.
 - **Settings**, pages with a left nav and search: General, Models (providers, which model each use takes, voice),
-  Calendar, Secrets, Apps, Skills & memory, Devices, Feedback, About (data folder, settings.json, version, backup). Each page's
+  Calendar, Secrets, Apps, Skills & memory, Devices, About (data folder, settings.json, version, backup). Each page's
   header opens the file behind it.
 
 ## The app is a few files – I change them myself
@@ -108,5 +108,5 @@ would; a guess at how they would answer carries its sources.
   it over; `browser.show` puts it in a person's pane.
 
 ## Feedback
-The megaphone or Settings › Feedback: text, optional screenshot, Send – to Autark's developers. Unsent reports stay
-there with their error and are retried.
+The megaphone in the header opens a form over the current view: text, optional screenshot, Send – to Autark's developers.
+Unsent reports stay there with their error and are retried.

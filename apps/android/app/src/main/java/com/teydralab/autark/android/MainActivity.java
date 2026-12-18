@@ -26,7 +26,7 @@
 // every PC of the company and no PC outranks another).
 // Volume up + down together is the quick way into feedback (VolumePair, FeedbackKeys; NativePort.feedback), one key alone the
 // volume. On a pairing screen (18.12.2026) the current company's page takes it while the pairing is parked: its levels and a
-// running pairing live on out of sight, Back from the feedback page shows them again, and a pairing that finished meanwhile
+// running pairing live on out of sight, closing the feedback form shows them again, and a pairing that finished meanwhile
 // opens its company then.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
 package com.teydralab.autark.android;
@@ -326,7 +326,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PairScreens.show(this, pairHost, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
     }
 
-    /** Volume up + down on a pairing screen: a picture of it, then the current company's feedback page with the levels parked. */
+    /** Volume up + down on a pairing screen: a picture of it, then the current company's feedback form with the levels parked. */
     private void feedbackWhilePairing() {
         FrameLayout host = pairHost;
         String shown = companies.currentId();
@@ -767,12 +767,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 (value) -> { if (!"true".equals(value)) moveTaskToBack(true); });
     }
 
-    /** The page left feedback backwards (its own header's Back too): the pairing parked behind it shows again. */
-    private void feedbackClosed() { if (parked && !setup && forgetting == null) unpark(); }
+    /** The person closed the page's feedback form (NativePort 'feedback.closed'), or an older interface left its feedback page backwards (visited): the pairing parked behind it shows again. */
+    @Override public void feedbackClosed() { if (parked && !setup && forgetting == null) unpark(); }
 
     /** Back while the pairing waits behind the page: the page's layers first; with none left the pairing shows again. The
-     *  feedback page is left by a step in the page's history, which lands after this answer (visited → feedbackClosed); an
-     *  older interface has left it by now. */
+     *  feedback form is such a layer and says itself that it closed (feedbackClosed). An older interface has a feedback page: a
+     *  step in its history leaves it after this answer (visited → feedbackClosed), or it has left it by now. */
     private void backParked() {
         if (forgetting != null) return; // its Forget ends first (reopen)
         if (setup || !pageUp) { unpark(); return; } // the entrance screen, or a page still loading

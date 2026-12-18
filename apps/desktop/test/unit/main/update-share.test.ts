@@ -1,7 +1,7 @@
 // One update service for every company on a PC (src/main/updates/update-share.ts over update-link.ts): one company checks
 // and downloads, all show the same, a click anywhere installs; every company stops its work first and all take it back when
 // one cannot, with its name in the text; an owner that goes is replaced and a pressed Update goes on; a version that failed
-// once and a running install hold the next owner back; a company the person quits while all stop for an install brings the
+// once and a running install hold the next owner back; a form open in any window holds the automatic restart of all back; a company the person quits while all stop for an install brings the
 // others back; foreign or broken lines change nothing.
 // Real local sockets on addresses only this test uses (a named pipe, on Linux an abstract socket) with scripted updaters.
 // Owns: these assertions only. Never: the address or the download folder of a running Autark.
@@ -9,10 +9,12 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { test, type TestContext } from 'node:test';
+import { RendererLink } from '../../../src/main/renderer-link.ts';
 import { openUpdateLink, updateLinkAddress } from '../../../src/main/updates/update-link.ts';
 import { UpdateService } from '../../../src/main/updates/update-service.ts';
 import { UpdateShare } from '../../../src/main/updates/update-share.ts';
 import { ANSWER_WAIT_MS, DesktopUpdates } from '../../../src/main/updates-wiring.ts';
+import { IPC } from '../../../src/shared/api/desktop.ts';
 import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { desktopDeps, fakeClock, fakeUpdater, settle, until } from './update-fakes.ts';
 
@@ -343,14 +345,15 @@ test('split, merged, unknown and broken lines: the good ones count, an endless o
 // ── as the app wires it (src/main/updates-wiring.ts DesktopUpdates) ──
 
 const SETUP = 'C:\\Users\\me\\dist\\autark-windows-x64.exe';
-/** A company's DesktopUpdates on the shared line; its real waits run 50 times faster. */
+/** A company's DesktopUpdates on the shared line with its window's real link, as desktop.ts joins them; its real waits run 50 times faster. */
 async function desktop(t: TestContext, address: string, id: string | null, name: string, setTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms / 50)) {
   const { updater, calls } = fakeUpdater();
   const log: string[] = [];
-  const can = { stop: Promise.resolve(), installing: false };
+  const can = { stop: Promise.resolve(), installing: false, auto: false };
+  const window = new RendererLink({ onReadyChange: () => updates?.reevaluate() });
   const h = desktopDeps({
-    updater, autoDownload: () => false, log: (line) => { log.push(line); },
-    setTimer, clearTimer: (handle) => { clearTimeout(handle as NodeJS.Timeout); },
+    updater, autoDownload: () => can.auto, log: (line) => { log.push(line); }, renderer: window,
+    now: () => Date.now() * 50, setTimer, clearTimer: (handle) => { clearTimeout(handle as NodeJS.Timeout); },
     share: { address, companyId: id, company: () => name, installing: () => can.installing, quit: () => { h.order.push('quit'); } },
     install: {
       pid: 4242, exe: 'C:\\Autark\\Autark.exe', logs: 'C:\\Autark\\logs', exists: (file) => file === SETUP,
@@ -358,11 +361,15 @@ async function desktop(t: TestContext, address: string, id: string | null, name:
     },
   });
   h.deps.runtime.stop = async () => { await can.stop; h.order.push('stop'); };
-  const updates = new DesktopUpdates(h.deps);
+  let updates: DesktopUpdates | undefined;
+  window.attach({ id: 1, isDestroyed: () => false, send: (channel, request) => { if (channel === IPC.prepareRestart) { h.order.push('drafts'); window.ack(Number(request), true); } } });
+  window.finishedLoading();
+  window.setReady(true);
+  updates = new DesktopUpdates(h.deps);
   t.after(() => updates.dispose());
   updates.start();
   await until(() => log.some((line) => /this company checks|another company has them/.test(line)), `${name} to connect`);
-  return { updates, calls, can, order: h.order };
+  return { updates, calls, can, window, order: h.order };
 }
 /** Three companies; the one at `slow` stays in the middle of its stop until `go`. */
 async function stopping(t: TestContext, slow: 0 | 1 | 2) {
@@ -390,6 +397,25 @@ test('wired: Update pressed on another PC reaches a follower, and the owner chec
   first.updates.commitQuit(true);
   await until(() => second.order.at(-1) === 'quit', 'the other company to close');
 });
+
+for (const at of [0, 1] as const) {
+  test(`wired: a form opened in ${at === 0 ? 'the owner' : 'another company'} calls the automatic restart of all off, and closing it lets it go`, { skip }, async (t) => {
+    const address = testAddress();
+    const all = [await desktop(t, address, null, 'Alpha'), await desktop(t, address, 'b', 'Beta')];
+    const [first] = all;
+    const counting = (on: boolean) => all.every(({ updates }) => updates.state().status === 'downloaded' && !!updates.state().restartAt === on);
+    await until(() => first.updates.state().status === 'available', 'the first check');
+    first.can.auto = true;
+    await first.updates.check();
+    await until(() => counting(true), 'the countdown in every window');
+    all[at].window.setReady(false); // what the page says while a panel such as the feedback form is open (ui/boot/readiness.ts)
+    await until(() => counting(false), 'the countdown to end');
+    assert.equal(first.calls.install, 0);
+    all[at].window.setReady(true);
+    await until(() => first.calls.install === 1, 'the install');
+    for (const one of all) assert.equal(one.updates.phase, 'drained');
+  });
+}
 
 test('wired: the person quits the owner while another company still stops for the install: nothing installs, the others go on', { skip }, async (t) => {
   const { all: [first, second, third], go, stopped } = await stopping(t, 2);

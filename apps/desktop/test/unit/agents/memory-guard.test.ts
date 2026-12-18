@@ -15,6 +15,7 @@ import { flush, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import { CRITICAL_BYTES, LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, longWaitLine, systemTurnMemory, type MemoryDeps, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { relieveMemory } from '../../../src/runtime/agents/memory-relief.ts';
+import { criticalMemory } from '../../../src/runtime/agents/runaway.ts';
 import { HeavyApps, MemoryReadings, biggest, commitOf, parsePs, parsePsiFull, parseTasklist, type HeavyApp } from '../../../src/runtime/system/memory-reading.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 
@@ -245,6 +246,25 @@ test('readings: Windows commit from main\'s reading (cached, refreshed in the ba
   assert.equal(new MemoryReadings({ platform: 'darwin', now: () => 0, macLevel: () => 4 }).pressured(), true);
   assert.equal(new MemoryReadings({ platform: 'darwin', now: () => 0, macLevel: () => 2 }).pressured(), false);
   assert.equal(new MemoryReadings({ platform: 'win32', now: () => 0 }).commit(), undefined, 'headless Windows: no commit reading, RAM only');
+});
+
+test('what the whole PC uses: Windows\' commit once it is known, RAM elsewhere; commit alone decides there whether it is critical', async () => {
+  const windows = new MemoryReadings({ platform: 'win32', now: () => 0, freemem: () => 100 * MIB, info: async () => ({ totalKb: 12_300_000, freeKb: 100_000, swapTotalKb: 22_700_000, swapFreeKb: 2_700_000 }) });
+  assert.equal(windows.inUse(), undefined, 'not read yet');
+  await flush();
+  assert.equal(windows.inUse(), 20_000_000 * 1024);
+  assert.equal(criticalMemory(windows), false, 'little RAM but commit left: Windows pages, nothing has to end');
+  const linux = new MemoryReadings({ platform: 'linux', now: () => 0, freemem: () => 3 * GIB, totalmem: () => 8 * GIB, psi: () => undefined });
+  assert.equal(linux.inUse(), 8 * GIB - linux.available());
+  const state = { commit: undefined as number | undefined, free: 4 * GIB, pressured: false };
+  const critical = () => criticalMemory({ commit: () => state.commit, available: () => state.free, pressured: () => state.pressured });
+  assert.equal(critical(), false);
+  state.pressured = true;
+  assert.equal(critical(), true);
+  Object.assign(state, { pressured: false, free: CRITICAL_BYTES - 1 });
+  assert.equal(critical(), true);
+  Object.assign(state, { commit: CRITICAL_BYTES - 1, free: 4 * GIB });
+  assert.equal(critical(), true);
 });
 
 test('the biggest other apps: tasklist in German and English, ps; Autark\'s own and the system\'s left out', async () => {

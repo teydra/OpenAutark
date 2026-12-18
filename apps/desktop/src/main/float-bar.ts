@@ -4,7 +4,7 @@
 // the window itself is out of every capture) and the tab (glued to an edge). Send uploads the shots and posts through the one
 // task door (tasks.addLine from 'float', a kept clientId so a retry never makes a second task); Call also starts the call in
 // the app's page (deps.call). While the page holds a call the dot is the call pill. Unheard recordings are kept and heard
-// again (float-held.ts). Place, look and hidden live in float-bar.json. Hidden (the dot's ×, a drop on its app icon – CEO
+// again (float-held.ts). Place, look and hidden live in float-bar.json (float-bar-kept.ts). Hidden (the dot's ×, a drop on its app icon – CEO
 // 15.12.2026, it snaps there within HOME_SNAP – or the tray): nothing shows; FLOAT_KEYS brings it back with the panel open.
 // 18.12.2026: nothing it waits for lasts forever (SHOT_MS), and it stands on a screen that is there (settle).
 // Owns: the button's state, its actions and their RPC calls. Never: imports electron (the window comes from
@@ -57,6 +57,9 @@ export class FloatBar {
   private from: Rect | null = null;
   /** Counts the panel's cancels of a take being heard: a take heard across one drops its words. */
   private hearing = 0;
+  /** What only the page has: a take main has not heard yet (act 'take'), and a drag it runs. */
+  private recording = false;
+  private dragging = false;
   /** The call the app's page reports, and the one asked for until the page reports it (with its expiry). */
   private call: BubbleCall | null = null;
   private calling: { conversationId: string; cancel(): void } | null = null;
@@ -90,6 +93,9 @@ export class FloatBar {
 
   /** Whether the bubble shows (the tray's Show/Hide entry). */
   get shown(): boolean { return !this.hidden; }
+
+  /** The page has a recording or a drag that would be lost with it (float-bar-watch.ts). */
+  get inHand(): boolean { return this.recording || this.dragging; }
 
   /** The shortcut: a hidden bubble comes back with the panel open; otherwise the panel opens or closes. */
   async toggle(): Promise<FloatView> {
@@ -157,6 +163,7 @@ export class FloatBar {
   /** The bubble's own page died and a new one is there: a drag or a hold the old one held ends as it stands. */
   renewed(): void {
     this.holdShot = null;
+    this.recording = this.dragging = false;
     if (!this.from || this.pulling) return;
     this.dot = { ...this.window.bounds(), ...sizeOf('dot') };
     this.from = null;
@@ -203,11 +210,13 @@ export class FloatBar {
       case 'move': { // always the look's own size: Windows grows a scaled window that is moved by setPosition alone
         const at = { x: Math.round(action.x), y: Math.round(action.y), ...sizeOf(this.look) };
         const rect = inside(at, this.window.workArea(at));
+        this.dragging = true;
         if (this.look === 'dot') this.from ??= this.dot; // near its home spot the dot sits on it (the icon's pull's rule)
         this.window.setBounds(this.look === 'dot' ? snapHome(rect, this.home(), HOME_SNAP) ?? rect : rect);
         break;
       }
       case 'moved': {
+        this.dragging = false;
         const now = { ...this.window.bounds(), ...sizeOf(this.look) };
         if (this.look === 'dot' && snapHome(now, this.home(), HOME_SNAP)) { this.goHome(); break; } // let go on the icon: home, like the ×
         this.from = null;
@@ -217,6 +226,7 @@ export class FloatBar {
         this.keep();
         break;
       }
+      case 'take': this.recording = action.on; break;
       case 'text': this.text = action.text.slice(0, LINE_TEXT_MAX); break;
       case 'hear': await this.hear(action.wav); break;
       case 'unhear': this.hearing++; this.note = undefined; break; // the panel's ×: the words still being heard go nowhere
