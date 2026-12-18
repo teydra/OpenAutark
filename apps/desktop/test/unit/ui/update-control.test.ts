@@ -23,7 +23,11 @@ test('rail: available says "Update" with automatic install and "Download" on mac
 test('rail: progress, ready and restarting keep their behaviour', () => {
   assert.deepEqual(updateControl(state({ status: 'downloading', percent: 41.6 })), { glyph: 'progress', label: 'Downloading (42 %)', action: null, percent: 42 });
   assert.equal(updateControl(state({ status: 'downloading', percent: 140 }))?.percent, 100, 'clamped');
-  assert.deepEqual(updateControl(state({ status: 'downloaded', percent: 100 })), { glyph: 'ready', label: 'Restart to update', action: 'menu', percent: 100 });
+  assert.deepEqual(updateControl(state({ status: 'downloaded', percent: 100 })), { glyph: 'ready', label: 'Restart to update', action: 'apply', percent: 100 });
+  assert.equal(updateControl(state({ status: 'downloaded', percent: 100, message: 'Could not restart to update. Click to try again.' }))?.label,
+    'Could not restart to update. Click to try again.', 'why the last click did not restart');
+  const soon = updateControl(state({ status: 'downloaded', percent: 100, restartAt: 61_500 }), 'win32', 50_000);
+  assert.deepEqual([soon?.label, soon?.action], ['Restarting in 12 s', 'apply'], 'the automatic restart counts down on the button itself');
   assert.deepEqual(updateControl(state({ status: 'installing', percent: 100 })), { glyph: 'restarting', label: 'Autark is installing the update and opens again by itself in about a minute.', action: null, percent: 100 });
 });
 

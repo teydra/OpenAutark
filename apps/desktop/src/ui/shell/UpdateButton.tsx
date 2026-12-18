@@ -5,7 +5,8 @@
 //   available   → blue circle with download arrow ("Update"; "Download" opens the download page
 //                 where the app cannot install by itself, e.g. macOS)
 //   downloading → value-bound ring with the real percentage + black pill tooltip
-//   downloaded  → check; click shows Restart / Later (and the auto-restart countdown). After a closed password window
+//   downloaded  → check; the click restarts at once, and the pill shows the automatic restart's countdown – one button,
+//                 no second one to confirm (the person's word, 18.12.2026). After a closed password window
 //                 the "Update" arrow again, and one status line "Update cancelled"
 //   installing  → spinner; the pill "Autark is installing 0.x and opens again by itself in about a minute" stays
 //                 visible without hover until the window closes (compact: the native title)
@@ -14,8 +15,8 @@
 // (PWA). The compact item uses the native title instead of the side pill.
 // Owns: the control. Never: checks for updates itself (main does, see UpdatesBridge).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { Icon, Popover, Ring, Spinner } from '../lib/ui.tsx';
+import { useEffect, useState } from 'preact/hooks';
+import { Icon, Ring, Spinner } from '../lib/ui.tsx';
 import { systemInfo, updateState } from '../lib/store.ts';
 import { bridge } from '../lib/platform.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -31,10 +32,10 @@ function useNow(active: boolean): number {
   return now;
 }
 
-async function run(action: 'apply' | 'defer'): Promise<void> {
+async function apply(): Promise<void> {
   try {
-    const after = await bridge?.updates?.[action]();
-    if (action === 'apply' && after?.cancelled && after.message) pushToast({ title: after.message });
+    const after = await bridge?.updates?.apply();
+    if (after?.cancelled && after.message) pushToast({ title: after.message });
   } catch (error) {
     toastError(error, 'Update failed');
   }
@@ -42,18 +43,14 @@ async function run(action: 'apply' | 'defer'): Promise<void> {
 
 export function UpdateButton(props: { compact?: boolean }) {
   const state = updateState.value;
-  const ref = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const countdown = state?.status === 'downloaded' && state.restartAt ? state.restartAt : 0;
   const now = useNow(!!countdown);
-  useEffect(() => { if (countdown) setOpen(true); }, [countdown]);
-  const view = updateControl(state, systemInfo.value?.platform);
+  const view = updateControl(state, systemInfo.value?.platform, now);
   if (!state || !view || !bridge?.updates) return null;
   const { status } = state;
   const { glyph, label, percent } = view;
-  const seconds = countdown ? Math.max(0, Math.ceil((countdown - now) / 1000)) : 0;
-  const installing = status === 'installing'; // the pill stays until the window closes: the app comes back by itself
+  const shown = status === 'installing' || countdown > 0; // the pill stays until the window closes: the app comes back by itself
 
   return (
     <div
@@ -62,13 +59,12 @@ export function UpdateButton(props: { compact?: boolean }) {
       onMouseLeave={props.compact ? undefined : () => setHover(false)}
     >
       <button
-        ref={ref}
         type="button"
         class={`update-button status-${status}`}
         aria-label={label}
         title={props.compact ? label : undefined}
         disabled={view.action === null}
-        onClick={() => { if (view.action === 'apply') void run('apply'); else if (view.action === 'menu') setOpen(!open); }}
+        onClick={() => void apply()}
       >
         {glyph === 'download' && <Icon name="download-simple" size={21} />}
         {glyph === 'progress' && <Ring value={percent} size={36} stroke={3}><span class="tabular">{percent}%</span></Ring>}
@@ -76,16 +72,7 @@ export function UpdateButton(props: { compact?: boolean }) {
         {glyph === 'restarting' && <Spinner size={20} label="Installing" />}
         {glyph === 'retry' && <Icon name="arrow-clockwise" size={20} />}
       </button>
-      {!props.compact && (hover || installing) && !open && <span class="rail-tooltip" role={installing ? 'status' : 'tooltip'}>{label}</span>}
-      <Popover anchor={ref.current} open={open && status === 'downloaded'} onClose={() => setOpen(false)} placement={props.compact ? 'bottom-end' : 'right-end'} class="update-popover" label="Update">
-        <p class="update-title">{state.availableVersion ? `Version ${state.availableVersion}` : 'Update ready'}</p>
-        {countdown > 0 && <p class="muted tabular">Restarting in {seconds} s</p>}
-        {countdown === 0 && state.message && <p class="muted">{state.message}</p>}
-        <div class="update-actions">
-          <button type="button" class="button ghost" onClick={() => { setOpen(false); void run('defer'); }}>Later</button>
-          <button type="button" class="button primary" onClick={() => { setOpen(false); void run('apply'); }}>{state.needsPassword ? 'Install' : 'Restart'}</button>
-        </div>
-      </Popover>
+      {!props.compact && (hover || shown) && <span class="rail-tooltip tabular" role={status === 'installing' ? 'status' : 'tooltip'}>{label}</span>}
     </div>
   );
 }
