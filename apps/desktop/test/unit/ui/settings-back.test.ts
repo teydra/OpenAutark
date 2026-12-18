@@ -151,3 +151,35 @@ test('the Meetings header has no gear; each meeting\'s card and the meeting itse
   assert.match(list, /onClick=\{\(\) => navigate\(\{ view: 'calls', settings: chat\.id \}\)\}/);
   assert.match(source('meeting/MeetingView.tsx'), /navigate\(\{ view: 'meeting', chat: conversationId, settings: true \}\)/);
 });
+
+/** MainActivity.backParked's own script: Back while a pairing waits behind the page. 'true': the pairing stays there for now. */
+const shellBack = () => {
+  const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/MainActivity.java', import.meta.url), 'utf8');
+  const script = /void backParked\(\)[\s\S]*?evaluateJavascript\("((?:[^"\\]|\\.)*)"/.exec(java)?.[1];
+  assert.ok(script);
+  return new Function(`return ${script}`) as () => boolean;
+};
+for (const how of ['system', 'header'] as const) test(`feedback over a parked pairing: ${how} Back is a step back in the history that lands after the answer (apps/android FeedbackLeft)`, async (t) => {
+  const seen = phone(t, { view: 'tasks' });
+  go.settings('feedback');
+  assert.equal(seen.entries.length, 2, 'an entry of its own, so leaving it steps back');
+  const { history, location } = globalThis as unknown as { history: { back(): void }; location: { hash: string } };
+  const land = history.back;
+  let asked = 0;
+  const landed = new Promise<void>((resolve) => {
+    history.back = () => { asked++; setImmediate(() => { land(); resolve(); }); }; // a WebView's back() lands in a later task
+  });
+  (window as unknown as { autarkBack: () => boolean }).autarkBack = autarkBack;
+  if (how === 'system') assert.equal(shellBack()(), true, 'this answer comes too early to bring the pairing back');
+  else leaveSettings();
+  assert.deepEqual([asked, location.hash], [1, '#/settings/feedback']);
+  await landed;
+  assert.equal(location.hash, '#/tasks');
+  assert.equal(seen.entries.length, 1);
+});
+
+test('feedback over a parked pairing in an older interface, whose Back opens the settings list at once: the answer itself brings the pairing back', (t) => {
+  phone(t, { view: 'settings', section: 'feedback' });
+  (window as unknown as { autarkBack: () => boolean }).autarkBack = () => { navigate({ view: 'settings' }); return true; };
+  assert.equal(shellBack()(), false);
+});
