@@ -291,7 +291,7 @@ export function signInTool(signIn: RestartSignIn): ToolDef {
       },
       additionalProperties: false,
     },
-    category: 'write_system', requires: 'device',
+    category: 'write_system',
     needs: { gate: 'computer', app: true },
     describe: (args) => ({
       summary: args.off ? 'Turn off the sign-in after a restart' : args.secret ? 'Turn on the sign-in after a restart with a stored Windows password' : args.lockAfter !== undefined ? `${args.lockAfter ? 'Lock' : 'Do not lock'} the screen after the sign-in after a restart` : 'Read the sign-in after a restart',

@@ -15,7 +15,7 @@ const string = (maxLength: number, description?: string) => ({ type: 'string', m
 const enumOf = (...values: string[]) => ({ type: 'string', enum: values });
 const schema = (properties: Schema, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const serial = string(120, 'From phone.devices: an Autark app phone (device ID) for phone.status and phone.logcat over the link, an ADB serial for everything else; required if several phones are attached.');
-const common = { category: 'device', remote: true, requires: 'device', needs: { gate: 'phone' } } as const;
+const common = { category: 'device', remote: true, needs: { gate: 'phone' } } as const;
 const action = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: ctx.deviceId ?? 'this PC', reversible, external: false });
 const label = (value: string | undefined) => (value ?? '').slice(0, 100);
 

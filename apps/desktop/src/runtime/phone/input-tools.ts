@@ -63,7 +63,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
       required: ['name', 'description'],
       additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device',
+    category: 'device', remote: true,
     needs: { gate: 'phone' },
     // The person's own touches go on to the app in front, as they make them.
     describe: (args, ctx) => phone(`Record a private input on the phone as "${String(args.name).slice(0, 60)}"`, ctx, false),
@@ -100,7 +100,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
     name: 'phone.enter_input',
     description: "Enters a stored input recording (phone.record_input) on the phone by its secret:// handle, once. It first checks that the phone shows the recorded screen – size, app, the buttons' places and labels – and touches nothing if they differ (moved layout, shuffled keypad). After a try that seemed to fail the next one needs the person's ✓ in the bubble.",
     inputSchema: { type: 'object', properties: { secret: SECRET, serial: SERIAL }, required: ['secret'], additionalProperties: false },
-    category: 'device', remote: true, requires: 'device',
+    category: 'device', remote: true,
     needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => withHandles(phone('Enter a stored input recording on the phone', ctx, false), judgeHandles(ctx, handlesIn([String(args.secret ?? '')])), 'entered on the phone, never shown'),
     async run(args, ctx) {

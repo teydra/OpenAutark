@@ -49,7 +49,6 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   const tool = tools.get('devices.connect')!;
   assert.ok(tool, 'listed with the device tools');
   assert.equal(tool.remote, undefined, 'it runs on this device');
-  assert.equal(tool.requires, undefined, 'offered in every mode that lists it');
   const schema = tool.inputSchema as { required: string[]; properties: Record<string, unknown> };
   assert.deepEqual(schema.required, ['code']);
   assert.deepEqual(Object.keys(schema.properties), ['code']);
