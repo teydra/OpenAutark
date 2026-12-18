@@ -125,6 +125,16 @@ test('the streaming rows\' index serves the live-row and reconcile reads', () =>
   assert.match(reconcile, /messages_streaming/, reconcile);
 });
 
+test('history lookups skip unrelated journal rows after upgrading an existing database', () => {
+  const db = new Db(':memory:');
+  migrate(db, { until: 146 });
+  migrate(db);
+  const plan = (sql: string) => db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`).map(row => row.detail).join(' | ');
+  assert.match(plan("SELECT data FROM run_items WHERE run_id = 'r' AND kind = 'note' AND name = 'Answer' ORDER BY seq"), /run_items_answers/);
+  assert.match(plan("SELECT data FROM run_items WHERE run_id = 'r' AND kind = 'tool_call' AND name = 'knowledge.open'"), /run_items_opened/);
+  db.close();
+});
+
 test('the split tables are STRICT, keyed and linked: idx unique per group, a group goes with its agent', () => {
   const db = new Db(':memory:');
   migrate(db);

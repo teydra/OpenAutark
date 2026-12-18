@@ -40,6 +40,7 @@ import { sql as splitNotify } from './migrations/143-split-notify.ts';
 import { sql as pendingDeliveries } from './migrations/144-pending-deliveries.ts';
 import { sql as taskPlanGone } from './migrations/145-task-plan-gone.ts';
 import { sql as bridgesGone } from './migrations/146-bridges-gone.ts';
+import { sql as searchHistory } from './migrations/147-search-history.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -110,6 +111,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 144, name: 'pending-deliveries', sql: pendingDeliveries },
   { version: 145, name: 'task-plan-gone', sql: taskPlanGone },
   { version: 146, name: 'bridges-gone', sql: bridgesGone },
+  { version: 147, name: 'search-history', sql: searchHistory },
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;
