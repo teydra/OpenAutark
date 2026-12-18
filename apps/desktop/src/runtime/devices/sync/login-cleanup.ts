@@ -14,6 +14,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { homeKey, loginDir, loginFiles } from '../../accounts/cli-homes.ts';
 import { DB_FILE } from '../../portability/backup.ts';
+import { firstLogins } from '../../system/paths.ts';
 import { isCompanyId, REMOVED_FILE } from '../../../shared/model/companies.ts';
 import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { Account } from '../../../shared/model/providers.ts';
@@ -55,8 +56,8 @@ export function droppedLoginFiles(app: CompanyApp | undefined, accounts: string,
 /** The login files this PC wrote for `account` when it arrived by sync (its own folder in the accounts folder), else none. */
 export function ownLoginFiles(accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>, platform: NodeJS.Platform = process.platform): string[] {
   if (account.auth !== 'cli' || !account.home || !/^[\w-]{1,100}$/.test(account.id) || !/^[\w-]{1,40}$/.test(account.provider)) return [];
-  const own = path.join(accounts, account.provider, account.id);
-  if (homeKey(account.home) !== homeKey(own)) return []; // a default home, another company's folder, a path of the person's own
+  const own = [accounts, firstLogins(accounts)].flatMap((root) => (root ? [path.join(root, account.provider, account.id)] : [])).find((dir) => homeKey(dir) === homeKey(account.home!));
+  if (!own) return []; // a default home, another company's folder, a path of the person's own
   if (others.some((other) => other.id !== account.id && other.home && homeKey(other.home) === homeKey(own))) return []; // another row here uses the same login
   const dir = loginDir({ provider: account.provider, home: own })!; // AF-024: Gemini CLI keeps them in .gemini
   return loginFiles(account.provider, platform).map((name) => path.join(dir, name));

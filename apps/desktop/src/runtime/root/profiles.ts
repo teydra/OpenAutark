@@ -22,23 +22,51 @@ const nameOf = (data: string) => {
   return typeof name === 'string' ? name.trim() : '';
 };
 
-/** A company from before local profiles: the first company's person keeps the old plan store ('legacy'), and so does
- * a company without a name; another person gets a profile of their own – derived from their name, so all their
- * companies land on the same one. Its old sign-ins stay where its accounts point. */
+const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+const companyDirs = (app: App) => listCompanies(app).map((entry) => companyFolder(app, entry.id)!);
+
+/** Whose the old plan store ('legacy') is: the name saved for that profile, else the first company's that has one. */
+function legacyOwner(app: App): string {
+  try {
+    return nameKey(read(profileFile(app.companies!.dir, 'legacy')).name);
+  } catch { return nameKey(companyDirs(app).map(nameOf).find(Boolean) ?? ''); } // none saved, or unreadable: nobody follows it
+}
+
+/** A company from before local profiles: the old plan store's person keeps it ('legacy'), and so does a company
+ * without a name; another person gets a profile of their own – derived from their name, so all their companies land on
+ * the same one. Its old sign-ins stay where its accounts point. */
 function migratedId(app: App): string {
-  const key = (data: string) => nameOf(data).toLowerCase().replace(/\s+/g, ' ');
-  const name = key(app.dataDir);
-  if (!app.companies || !name || !key(app.companies.first) || name === key(app.companies.first)) return 'legacy';
+  const name = nameKey(nameOf(app.dataDir));
+  if (!app.companies || !name || name === legacyOwner(app)) return 'legacy';
   const h = createHash('sha256').update('autark-profile:' + name).digest('hex');
   return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
 }
 
+/** 0.3.61–0.3.66 bound every old company to 'legacy', whoever its person was. Not one made for a profile (`company`). */
+function boundToAll(dir: string): boolean {
+  try {
+    const { id, company } = read(binding(dir));
+    return id === 'legacy' && company === undefined;
+  } catch { return false; } // an unreadable sibling must not stop this company
+}
+
 /** Every old company is bound in one go, from one look at the names: a rename before another company's first start
- * cannot split that one off. */
+ * cannot split that one off. For the same reason those already bound are told apart by name only once per PC: from then
+ * on a company on 'legacy' with another name is one that has yet to follow a rename. */
 function bindOld(app: App): void {
-  const dirs = app.companies ? listCompanies(app).map((entry) => companyFolder(app, entry.id)!) : [];
-  const ids = dirs.filter((dir) => !existsSync(binding(dir))).map((dir) => [dir, localId({ ...app, dataDir: dir })] as const);
-  for (const [dir, id] of ids) if (id) writeAtomic(binding(dir), JSON.stringify({ id }));
+  if (!app.companies) return;
+  const done = path.join(app.companies.dir, '.profiles', 'told-apart.json');
+  const again = !existsSync(done);
+  if (!again && existsSync(binding(app.dataDir))) return;
+  const ids = companyDirs(app).flatMap((dir) => {
+    const bound = existsSync(binding(dir));
+    if (bound && !(again && boundToAll(dir))) return [];
+    const own = { ...app, dataDir: dir };
+    const id = bound ? migratedId(own) : localId(own);
+    return id && !(bound && id === 'legacy') ? [[dir, id] as const] : [];
+  });
+  for (const [dir, id] of ids) writeAtomic(binding(dir), JSON.stringify({ id }));
+  if (again) writeAtomic(done, '{}');
 }
 
 function localId(app: App): string | undefined {
@@ -54,7 +82,7 @@ function localId(app: App): string | undefined {
 export function profileLogins(app: App): string | undefined {
   const root = loginsFolder(app);
   if (!root) return undefined;
-  if (!existsSync(binding(app.dataDir))) bindOld(app);
+  bindOld(app);
   const id = localId(app) ?? randomUUID();
   if (!existsSync(binding(app.dataDir))) writeAtomic(binding(app.dataDir), JSON.stringify({ id }));
   return id === 'legacy' ? root : path.join(root, '.profiles', id);

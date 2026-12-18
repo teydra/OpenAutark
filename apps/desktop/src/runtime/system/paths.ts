@@ -63,12 +63,19 @@ export function enginePromptDir(paths: Pick<Paths, 'data'>): string {
   return path.join(paths.data, 'engine-prompts');
 }
 
+/** The PC's first logins folder for a profile with one of its own in it (<logins>/.profiles/<id>, root/profiles.ts): a
+ * company told apart later still runs the sign-ins it made there. */
+export function firstLogins(accounts: string): string | undefined {
+  const profiles = path.dirname(accounts);
+  return path.basename(profiles) === '.profiles' ? path.dirname(profiles) : undefined;
+}
+
 /**
- * Where this app's own CLI homes lie: the plans' homes (Paths.accounts) and <data>/accounts, where a home of before that
+ * Where this app's own CLI homes lie: the plans' homes (Paths.accounts, firstLogins) and <data>/accounts, where a home of before that
  * did not move to the logins folder on 16.11.2026 stays (macOS Claude Code, Kimi Code, a move refused).
  */
 export function homeRoots(paths: { data?: string; accounts?: string }): string[] {
-  return [paths.accounts, paths.data === undefined ? undefined : path.join(paths.data, 'accounts')].filter((dir): dir is string => dir !== undefined);
+  return [paths.accounts, paths.accounts && firstLogins(paths.accounts), paths.data === undefined ? undefined : path.join(paths.data, 'accounts')].filter((dir): dir is string => dir !== undefined);
 }
 
 /** Creates every writable directory (resources is read-only and never created). */
