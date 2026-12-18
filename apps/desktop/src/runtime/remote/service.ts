@@ -24,7 +24,8 @@ import type { JoinerInfo, PeerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow, type Company } from '../company/index.ts';
-import { acceptDevice } from './accept.ts';
+import { acceptDevice, grantFor } from './accept.ts';
+import type { Later } from './profile-phone.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -81,6 +82,7 @@ const realTimers: Timers = {
 /** Request kinds of POST /peer/pair. */
 export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+const sameName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
 export class RemoteService {
   private readonly deps: RemoteDeps;
@@ -109,7 +111,7 @@ export class RemoteService {
       mayAccept: (decider, forUser, own) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
       link: async (accepted) => {
         const grant = await this.link(accepted);
-        return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : grant;
+        return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : accepted.alone ? { ...grant, alone: true } : grant;
       },
       shown: (view) => deps.notify?.(view),
       changed: () => this.changed(),
@@ -219,13 +221,31 @@ export class RemoteService {
     }, accepted);
   }
 
-  linkPhone(info: JoinerInfo) {
-    const numbers = this.deps.numbers();
+  /**
+   * A phone of this PC's account that a sibling company vouches for (profile-phone.ts): this company's own admission, for
+   * its own person only. `later`: the phone asked itself, with no fresh Accept – then the two companies' person must
+   * also carry one name (a shared profile binding alone mixed up two people once), and a phone removed here stays out.
+   */
+  async linkPhone(info: JoinerInfo, later?: Later) {
+    const { deps } = this;
+    const numbers = deps.numbers();
     const user = numbers?.self()?.user;
-    if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, this.deps.company.selfKey, user)) {
-      throw new WorkforceError('forbidden', 'This company cannot link the phone.');
+    const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the phone.'); };
+    if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
+    const listed = numbers.deviceByKey(info.pub);
+    if (listed && listed.user !== user) return refuse();
+    if (later) {
+      await deps.company.keys.ready();
+      const own = deps.company.keys.pub();
+      const name = sameName(numbers.user(user)?.name ?? '');
+      if (!own || later.have.includes(own) || !name || name !== sameName(later.person)) return refuse();
+      const gone = (device: { user: number; kind: string; name: string; removedAt?: number }) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name);
+      if (numbers.devices({ withRemoved: true }).some(gone)) return refuse();
+      if (listed?.ref) { // its last answer got lost: the same place again, no second row and no second notice
+        return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
+      }
     }
-    return this.link({ kind: 'personal', user, info });
+    return this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info });
   }
 
   /** A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there. */

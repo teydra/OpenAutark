@@ -18,7 +18,7 @@ import { can } from '../lib/session.ts';
 import { Button } from '../lib/ui.tsx';
 import { Row, useBusy } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
-import { acceptDeviceLine, incomingWords, replaceable, replaceText } from './connect-text.ts';
+import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText } from './connect-text.ts';
 
 export function IncomingRow(props: { request: RemoteIncoming }) {
   const { request } = props;
@@ -44,9 +44,10 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const { request } = props;
   const company = request.kind === 'company';
   const [busy, run] = useBusy();
-  // A Company ID join: the name the joining device picked, else its device name (an older app sends none).
-  const as = (request.proposedName ?? '').trim() || request.name.trim();
-  const person = company ? people.value.find((entry) => entry.name.trim().toLowerCase() === as.toLowerCase()) : undefined;
+  // A Company ID join: the name the joining device picked; one that names nobody is a new person called like the device.
+  const named = (request.proposedName ?? '').trim();
+  const as = named || request.name.trim();
+  const person = company && named ? people.value.find((entry) => entry.name.trim().toLowerCase() === named.toLowerCase()) : undefined;
   // main 9b75c069: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
   const [replace, setReplace] = useState(true);
   const shown = request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : person ? replaceable(request.replaces, person.id === 'human' ? '' : person.id) : [];
@@ -60,6 +61,8 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
     <div class="remote-accept" aria-label={`Accept ${request.name}`}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); props.onClose(); } }}>
       <div class="field-label">{company ? acceptDeviceLine({ name: request.name, user: person ? { name: person.name } : undefined }, as) : acceptDeviceLine(request)}</div>
+      {company && !person && request.deviceKind !== 'pc' && <div class="muted">{OWN_PHONE_HINT}</div>}
+      {person && <div class="muted">{existingPersonHint(person.name)}</div>}
       {shown.length > 0 && (
         <label class="remote-replace" title="Removes the older rows from the company; such a phone joins again with a code">
           <input type="checkbox" checked={replace} disabled={busy} onChange={(event) => setReplace((event.currentTarget as HTMLInputElement).checked)} /> {replaceText(shown, listTime)}

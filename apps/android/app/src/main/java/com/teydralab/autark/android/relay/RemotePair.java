@@ -39,6 +39,8 @@ public final class RemotePair {
         public final long user;
         public final String company;
         public final String person;
+        /** The company's people as the other device named them (a Company ID). */
+        final List<String> people = new ArrayList<>();
         final String session;
         final byte[] key;
         final byte[] transcript;
@@ -48,10 +50,10 @@ public final class RemotePair {
             this.kind = kind; this.user = user; this.company = company; this.person = person; this.session = session; this.key = key; this.transcript = transcript;
         }
 
-        /** "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab" (a Company ID). */
-        public String joining() {
+        /** "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab as Ana" (a Company ID: the account picked here). */
+        public String joining(String account) {
             String into = "Joining " + (company.isEmpty() ? "the company" : company);
-            if (!"personal".equals(kind)) return into;
+            if (!"personal".equals(kind)) return account == null ? into : into + " as " + account;
             return into + (person.isEmpty() ? " as a device of person " + user : " as " + person + "'s device");
         }
     }
@@ -135,14 +137,22 @@ public final class RemotePair {
             throw new IOException("The other device could not prove its identity – or one of the two runs an older Autark: update both.");
         }
         byte[] key = Crypto.hkdf(Crypto.x25519(eph[0], ephA), t, "wf-remote-v1 key", 32);
-        return new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", session, key, t);
+        Asked asked = new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", session, key, t);
+        if (first.get("people") instanceof List) for (Object name : (List<?>) first.get("people")) if (name instanceof String) asked.people.add((String) name);
+        return asked;
     }
 
-    /** A local name is only a proposal. My ID already fixes the user; Company ID still needs Accept. */
-    void propose(Asked asked, String name) throws IOException {
-        if ("company".equals(asked.kind) && !name.isEmpty())
-            step(Json.map("kind", "remoteName", "session", asked.session, "name", name,
-                    "mac", mac(asked.key, "remote-name", asked.session, name)), STEP_MS);
+    /**
+     * Names the account that joins with a Company ID (MAC'd, remote/requests.ts onName); the company still decides by its
+     * Accept. A new account never takes the name of someone who is in the company: there it would be that person.
+     */
+    void joinAs(Asked asked, String name, boolean fresh) throws IOException {
+        if (!"company".equals(asked.kind)) return; // My ID names its person itself
+        try {
+            if (fresh) for (String person : asked.people) if (person.trim().equalsIgnoreCase(name))
+                throw new IOException("Someone called " + name + " is already in this company. Use another name – or My ID, if that is you.");
+            step(Json.map("kind", "remoteName", "session", asked.session, "name", name, "mac", mac(asked.key, "remote-name", asked.session, name)), STEP_MS);
+        } catch (IOException failed) { cancel(asked); throw failed; }
     }
 
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */

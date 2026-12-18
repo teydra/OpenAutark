@@ -5,14 +5,16 @@
 // the first sync (both versions from before the sync: the older device's wins, apply.ts arrivingOrder) the joiner merges –
 // what only it had and the texts set there stay – and its merged unit travels back as its own change ('kept'). A unit this
 // PC does not know is kept as it came (kv 'sync.settings', bounded) and travels on as it is; a key it learns later (an
-// update) moves into settings.json when the kind starts (adopt).
+// update) moves into settings.json when the kind starts (adopt). Two CEOs of one company are two people: of the profile
+// each takes only the company's part from the other; a person's new name from their own PC renames their account here too.
 // Owns: the settings units. Never: writes settings.json itself (the store does), or takes a unit that stays on its PC.
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { SettingsPatch } from '../../../../shared/model/system.ts';
 import { unknownKeys } from '../../../settings/validate.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { addPart, FREE, KEPT, MAX_KEPT, MAX_KEPT_CHARS, pick, settingsPatch, syncedSettings, travels, unitOf, type Kept, type Plain } from '../settings.ts';
+import { renamedElsewhere } from '../../../root/profiles.ts';
+import { addPart, FREE, KEPT, MAX_KEPT, MAX_KEPT_CHARS, othersPart, pick, settingsPatch, syncedSettings, travels, unitOf, type Kept, type Plain } from '../settings.ts';
 import type { Changed, Kind } from './kind.ts';
 import { errorText, plain } from '../../basics.ts';
 
@@ -58,7 +60,12 @@ export function settingsKind(s: RuntimeServices): Kind {
     keys: () => Object.keys(shared()),
     write: (name, state, ctx) => {
       if (!travels(name)) return; // this PC's own (an older PC's unit of the security section …): never taken
-      const value = state.value ?? null;
+      const me = s.numbers?.self()?.user;
+      const sender = ctx.from.user?.n;
+      const before = s.settings.get().profile?.name;
+      const taken = me !== undefined && sender !== undefined && me !== sender ? othersPart(name, state.value, s.settings.get()) : state.value;
+      if (taken === undefined && state.value !== undefined) return;
+      const value = taken ?? null;
       const unit = unitOf(name);
       if (!unit) { // a newer version's unit: kept as it came, while there is room
         const room = kept();
@@ -72,6 +79,9 @@ export function settingsKind(s: RuntimeServices): Kind {
       const first = ctx.at === 0; // both from before the sync: the joiner merges
       const patch = settingsPatch(s.settings.get(), { [name]: value }, first);
       if (Object.keys(patch).length) s.settings.update(patch);
+      if (patch.profile?.name && me !== undefined && me === sender) {
+        try { renamedElsewhere(s.host.app, before, patch.profile.name); } catch (error) { s.log.warn('account not renamed', { error: errorText(error) }); }
+      }
       return first ? 'kept' : undefined;
     },
     drop: () => {}, // a unit is never removed, a cleared key travels as null

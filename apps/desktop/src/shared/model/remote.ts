@@ -135,7 +135,7 @@ declare module '../api/methods.ts' {
     'remote.joinAs': { params: { name: string }; result: RemoteOutgoing };
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
-    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object } };
+    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; have: string[] } } };
     'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
     /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
     'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean }; result: { ok: true } };

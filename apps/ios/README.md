@@ -23,7 +23,7 @@ sind **nur gelesen, nicht kompiliert** (kein Mac hier): sie müssen auf einem Ma
 | `Autark/Widgets/` | Widget-Erweiterung `AutarkWidgets` (iOS 18): Live Activity, Sperrbildschirm-Widgets, Steuerzentrale (`ControlWidget`) |
 | `Autark/Share/` | Share-Extension `AutarkShare`: Bilder, Text, Links in einen Chat (App Group, die App sendet) |
 | `Autark/App/Quick/` | `LiveController` (ActivityKit, Token), `QuickCenter` (Schnellzugriffe über die eigenen Aufrufe auf dem Link), `QuickIntents` (App Intents, `AutarkShortcuts`, `ChatEntity`), `DictationView` |
-| `Autark/App/` | SwiftUI: `AutarkApp`, `AppModel`, `Views` (Verbinden · Scanner · Code · Warten · Seite · Eingang belegt · KI-Einwilligung), `QRScanner` (AVFoundation), `PageBridge` (WKWebView, Gate-Cookie, `NativePort`-Kanal, Rahmen der Seite zum Link, Teilen-Dialog für „Save to phone“), `Notifier` (lokale Benachrichtigungen über `UNUserNotificationCenter`) |
+| `Autark/App/` | SwiftUI: `AutarkApp`, `AppModel`, `Views` (Verbinden · Scanner · Code · Warten · Seite · Eingang belegt · KI-Einwilligung), `QRScanner` (AVFoundation), `QRPicture` (QR-Code aus einem Foto, „Choose from gallery“), `PageBridge` (WKWebView, Gate-Cookie, `NativePort`-Kanal, Rahmen der Seite zum Link, Teilen-Dialog für „Save to phone“), `Notifier` (lokale Benachrichtigungen über `UNUserNotificationCenter`) |
 | `Tests/CoreTests/` | XCTest des Kerns (läuft auch unter Linux) inkl. `DesktopVectors.swift` und `CompanyVectors.swift` (vom echten Desktop-Code erzeugt) und den Prozess-internen Gegenstellen (`TestSupport.swift`: Firma, PC-Seite von Handshake, Rahmen und Kopplung, Treffpunkt Protokoll 2) |
 | `Tests/AppTests/` | XCTest nur im Simulator: echte `WKWebView` gegen den lokalen Eingang und den Link, `AppModel`, Keychain |
 | `Tools/` | `build-ui.sh` (die eigene Oberfläche ins Bündel), `embed-vectors.mjs` (Firmen- und Rahmenvektoren des Desktops nach Swift), `link-pc.mjs` + `interop-linux.sh` (Lauf gegen einen echten Desktop), `check-linux.sh`, Simulator-Lauf (`e2e-pc.mjs`, `pc-up.sh`, `e2e-sim.sh`), Runner- und TestFlight-Werkzeuge |
@@ -361,7 +361,7 @@ Belegt (Linux):
 Handy-Bedienung **durch die App** (Androids `UseService`: iOS erlaubt einer App nicht, andere Apps zu bedienen – auf dem iPhone tippt der eigene Runner vom PC
 aus; die App beantwortet nur `say`/`done`), Benachrichtigungen vom PC ohne laufende App (APNs und der Server dazu), Diktat vom Sperrbildschirm ohne Entsperren
 (`AudioRecordingIntent`), Handy-Stimme (`speak`), Hören des Diktats über den eigenen Plan (`hear`), Bildschirmfoto für Feedback (`shot`), Zwischenablage-Bild
-(`clip`), To-do-Blase, Feedback-Tour/-Absturzbericht, Fotoleiste im Scanner, Update-Zeile, das Forget-Journal.
+(`clip`), To-do-Blase, Feedback-Tour/-Absturzbericht, Update-Zeile, das Forget-Journal.
 
 ## Signieren und TestFlight (vorbereitet, noch nie gelaufen)
 

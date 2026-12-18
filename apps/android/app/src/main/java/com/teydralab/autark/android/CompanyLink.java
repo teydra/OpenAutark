@@ -35,6 +35,8 @@ final class CompanyLink {
         void pcs(String company, List<PhoneConnection.Pc> pcs);
         /** identity-sync P5: a phone paired before re-enrolled (certificate, row, company, PCs): the caller stores it for `company`. */
         void enrolled(String company, PhoneConnection.Paired paired);
+        /** A PC let this phone into more companies of its account: the caller stores them. */
+        void companies(List<PhoneConnection.Paired> more);
     }
 
     final String company;
@@ -85,6 +87,7 @@ final class CompanyLink {
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel
         connection.onLinked(events::linked);
         connection.onEnrolled(next -> events.enrolled(company, next));
+        connection.onCompanies(events::companies);
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);

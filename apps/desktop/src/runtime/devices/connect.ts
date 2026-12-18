@@ -20,6 +20,7 @@ import { createCompany } from '../company/compose.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
+import { laterCompanies } from '../remote/profile-phone.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
@@ -230,6 +231,7 @@ export function createDevices(input: DevicesInput): Devices {
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
+    companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers }, devicesRepo.get(deviceId), have),
   });
   const listener = new PeerServer({
     pairing: http, mesh, phones: bridge, log: () => s.log, bus: s.bus, remember: rememberedPeerPort(() => s),

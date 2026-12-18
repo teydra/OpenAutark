@@ -18,7 +18,10 @@ public final class PhoneHarness {
     public static void main(String[] args) throws Exception {
         if (args.length >= 4 && args[0].equals("pair")) {
             try {
-                PhoneConnection.Paired paired = PhoneConnection.pair(args[1], args[2], "Harness phone", new PhoneConnection.Pairing(),
+                PhoneConnection.Pairing pairing = new PhoneConnection.Pairing();
+                // the account picked after a Company ID ("new": one made there), as PairScreens hands it on
+                if (args.length >= 5) pairing.whoJoins = () -> pairing.choose(args[4], args.length >= 6 && args[5].equals("new"));
+                PhoneConnection.Paired paired = PhoneConnection.pair(args[1], args[2], "Harness phone", pairing,
                         (code, pcName, joining) -> System.out.println(Json.write(Json.map("code", code, "pcName", pcName, "joining", joining))));
                 Files.write(Paths.get(args[3]), Json.write(Json.map("relay", paired.relay, "seed", paired.seed, "deviceId", paired.deviceId,
                         "pcs", Json.parse(paired.pcsJson()), "company", paired.company == null ? null : paired.company.json(),
@@ -47,7 +50,7 @@ public final class PhoneHarness {
             connection.stop();
             return;
         }
-        System.err.println("usage: pair <relay> <code> <file> | run <file> <port> <gate>");
+        System.err.println("usage: pair <relay> <code> <file> [account] [new] | run <file> <port> <gate>");
         System.exit(2);
     }
 }

@@ -36,11 +36,17 @@ type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'canc
 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
 export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
-export interface Naming { accountLink?: AccountLink; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
+export interface Naming {
+  accountLink?: AccountLink;
+  /** A phone of the account was accepted for this company only. */
+  alone?: boolean;
+  /** A phone that pairs again: end its older rows (main 9b75c069). */
+  replace?: boolean;
+}
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { accountLink?: AccountLink; alone?: boolean; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -125,19 +131,21 @@ export class TargetRequests {
   /**
    * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
    * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
-   * named – an existing one by that name, else a new person with it (else with the device's name).
+   * named – an existing one by that name, else a new person with it. A device that names
+   * nobody is always a new person, called like it. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
+    const named = request.proposedName?.toLowerCase();
     const name = request.proposedName ?? request.label;
-    const user = personal ? request.meaning.user : this.deps.people().find((person) => person.name.trim().toLowerCase() === name.toLowerCase())?.n;
+    const user = personal ? request.meaning.user : named ? this.deps.people().find((person) => person.name.trim().toLowerCase() === named)?.n : undefined;
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
     if (until !== request.expiresAt) {
       request.expiresAt = until;

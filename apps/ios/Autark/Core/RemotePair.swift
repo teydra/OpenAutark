@@ -42,10 +42,10 @@ public final class RemotePair {
             self.session = session; self.key = key; self.transcript = transcript
         }
 
-        /// "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab" (a Company ID).
+        /// "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab as a new person" (a Company ID: a phone names nobody).
         public var joining: String {
             let into = "Joining " + (company.isEmpty ? "the company" : company)
-            if kind != "personal" { return into }
+            if kind != "personal" { return into + " as a new person" }
             return into + (person.isEmpty ? " as a device of person \(user)" : " as \(person)'s device")
         }
     }
