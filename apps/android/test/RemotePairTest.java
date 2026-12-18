@@ -115,7 +115,7 @@ public final class RemotePairTest {
         ended(twins, "Ana", "More than one person");
         twins.seen.clear();
         ended(twins, "Ana!", "More than one person"); // that Autark cleans the name first: "Ana!" is Ana there
-        for (String[] same : new String[][] { { "Ana!", "Ana" }, { "Ana_May", "Ana May" }, { "Rene\u0301", "Ren\u00e9" }, { "A\u200bna", "A na" } }) {
+        for (String[] same : new String[][] { { "Ana!", "Ana" }, { "Ana_May", "Ana May" }, { "Rene\u0301", "Ren\u00e9" }, { "Rene!\u0301", "Ren\u00e9" }, { "A\u200bna", "A na" } }) {
             StandIn there = new StandIn(id, "company", 0);
             there.people = Arrays.asList(same[1]);
             ended(there, same[0], true, "already in this company");

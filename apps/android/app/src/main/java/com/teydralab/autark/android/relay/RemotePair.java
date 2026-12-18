@@ -229,10 +229,11 @@ public final class RemotePair {
         return message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message;
     }
 
-    /** A name as one plain line of at most 80 characters, "" when nothing readable is left: exactly the desktop's shared/text/device-label.ts. */
+    /** A name as one plain line of at most 80 characters, "" when nothing readable is left: as the desktop's shared/text/device-label.ts leaves it after a second pass. */
     private static String label(String text) {
         String clean = text == null ? "" : Normalizer.normalize(text, Normalizer.Form.NFC).replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}_]", " ")
                 .replaceAll("[^\\p{L}\\p{M}\\p{N} ·.,'’()+-]", "").replaceAll(" +", " ").trim();
+        clean = Normalizer.normalize(clean, Normalizer.Form.NFC); // "e!" + an accent meet once the "!" is gone, and the PC composes them
         return clean.length() > 80 ? clean.substring(0, 80).trim() : clean;
     }
 
