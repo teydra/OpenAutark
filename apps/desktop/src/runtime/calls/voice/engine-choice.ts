@@ -38,7 +38,7 @@ export interface ChoiceInput {
   held?(account: Account): string | undefined;
 }
 
-/** GPT-Live's list price per active minute (OpenAI pricing page, read 07.12.2026). */
+/** GPT-Live's list price per active minute (OpenAI pricing page, read 18.12.2026). */
 export const GPT_LIVE_USD_PER_MIN = 0.05;
 /** What a minute on a socket engine costs, about. */
 const SOCKET_USD_PER_MIN = { 'gpt-realtime': 0.1, 'gemini-live': 0.02 };

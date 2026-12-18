@@ -29,7 +29,7 @@ function base(conversationId: string, now: number): CallLiveState {
       { agentId: 'agent-noel', name: 'Noel', role: 'knocking', by: 'agent:agent-noel', why: 'I built that page', since: now - 8_000 },
     ],
     people: [],
-    voice: { engine: 'codex-live', model: 'gpt-live-1.1-codex', transport: 'webrtc', account: 'ChatGPT plan', paid: 'plan', unofficial: true, mode: 'live', wordsSpoken: 312 },
+    voice: { engine: 'codex-live', model: 'gpt-live-1.2-codex', transport: 'webrtc', account: 'ChatGPT plan', paid: 'plan', unofficial: true, mode: 'live', wordsSpoken: 312 },
     gate: { pending: false },
     caption: [
       { at: now - 9_000, from: 'person', name: 'You', text: 'Nimm den Server, nicht Linux.', source: 'person-mic' },
@@ -74,7 +74,7 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
   }
   if (name === 'meeting' || name === 'meeting-away' || name === 'meeting-share') return meeting(state, name, now);
   if (name === 'api') {
-    state.voice = { engine: 'gpt-live', model: 'gpt-live-1.1', transport: 'webrtc', account: 'OpenAI key', paid: 'api', mode: 'live', wordsSpoken: 98, costUsd: 0.21 };
+    state.voice = { engine: 'gpt-live', model: 'gpt-live-1.2', transport: 'webrtc', account: 'OpenAI key', paid: 'api', mode: 'live', wordsSpoken: 98, costUsd: 0.21 };
     state.seq = 4;
   }
   return state;
@@ -144,8 +144,8 @@ export function fakePictures(share: boolean): { pictures: Array<{ callId: string
 
 /** The engines a call could use now (calls.engines' answer), the plan voice first. */
 export const FAKE_ENGINES: VoiceEngineOffer[] = [
-  { id: 'codex-live', model: 'gpt-live-1.1-codex', label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: true },
-  { id: 'gpt-live', model: 'gpt-live-1.1', label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
+  { id: 'codex-live', model: 'gpt-live-1.2-codex', label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: true },
+  { id: 'gpt-live', model: 'gpt-live-1.2', label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
 ];
 
 /** An agent's ring as calls.live lists it. */

@@ -32,8 +32,9 @@ export interface LiveRoute {
   secrets: string[];
 }
 
-export const CODEX_LIVE_MODEL = 'gpt-live-1.1-codex';
-export const GPT_LIVE_MODEL = 'gpt-live-1.1';
+/** ChatGPT's route opens a call for any id and never names the model that speaks (18.12.2026, real runs). */
+export const CODEX_LIVE_MODEL = 'gpt-live-1.2-codex';
+export const GPT_LIVE_MODEL = 'gpt-live-1.2';
 export const CODEX_CALLS_URL = 'https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas';
 export const LIVE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
 /** Context chunks Live takes per event (codex: tested 500 bytes). */
@@ -329,7 +330,7 @@ export class LiveSideband implements LiveVoiceSession {
   redirect(instructions: string): void {
     if (instructions === this.instructions) return;
     this.instructions = instructions;
-    this.restate(`Background for me, nothing to answer or mention. My standing instructions now, in place of the earlier ones:\n${instructions}`);
+    this.restate(`Background for me, nothing to answer or mention. My standing instructions now, in place of the earlier ones:\n${instructions}${this.quiet ? `\n\n${QUIET_RULE}` : ''}`);
   }
 
   setQuiet(quiet: boolean): void {
@@ -340,7 +341,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private restate(asContext: string): void {
     if (this.codex) { this.context(asContext); return; } // ChatGPT refuses an update ("cannot be updated after initialization")
-    this.send({ type: 'session.update', session: { instructions: this.quiet ? `${this.instructions}\n\n${QUIET_RULE}` : this.instructions } });
+    for (const piece of chunks(asContext, LIVE_CHUNK_BYTES)) this.send({ type: 'session.instructions.append', delegation_id: null, content: piece }); // the API takes no new `instructions` in an update
   }
 
   /**
