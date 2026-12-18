@@ -13,7 +13,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
 import type { DeviceSync } from './pull.ts';
-import { isJoin, joinFor, listsOf, mayJoin, type Join, type Lists } from './switch.ts';
+import { isJoin, joinFor, listsOf, mayJoin, sameCompany, type Join, type Lists } from './switch.ts';
 
 export const LISTS_METHOD = 'sync.lists';
 
@@ -29,7 +29,9 @@ function listsIn(value: unknown, member = false): Lists {
 /** Send my lists, take the other's answer – or the join it placed this device with. */
 export async function takeLists(core: DeviceSync, id: string): Promise<void> {
   const answer = await core.s.devices.call(id, LISTS_METHOD, listsOf(core));
-  if (isJoin(answer)) { // it takes this device for a PC from before: placed when it may place it, never merged
+  // It takes this device for a PC from before: placed when it may place it, never merged. A PC on 0.3.67 also answers so when
+  // only an owner differs in lists of one company (switch.ts sameCompany): those are taken like any others.
+  if (isJoin(answer) && !sameCompany(answer, listsOf(core))) {
     if (joined(core, id, answer)) return;
     throw new WorkforceError('forbidden', 'That device placed this one in the company, but it may not place this device.');
   }
