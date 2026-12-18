@@ -31,13 +31,12 @@ import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
-import { phoneStep } from './step.ts';
+import { phone, phoneStep, SERIAL } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
-const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: 'true: the screen as the person sees it, with Autark’s bubble and to-do button over the app. Default: without them.' };
 const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
@@ -49,7 +48,6 @@ const short = (value: unknown) => String(value ?? '').slice(0, 80);
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
 
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
-const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
 
 /** Autark's own app is no place a yes is kept for: its screen holds the person's asks and settings. */
 const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;

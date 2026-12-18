@@ -8,10 +8,10 @@
 // Owns: the two schemas, their asks and summaries. Never: reads or fires anything itself, or falls back to ADB.
 
 import { defineTool } from '../tools/builtin/util.ts';
-import { failure, text, type ToolContext, type ToolDef } from '../tools/types.ts';
+import { failure, text, type ToolDef } from '../tools/types.ts';
 import { PHONE_LINKED } from './linked.ts';
 import { codeIn, noticesText, type NoticePhone } from './notifications.ts';
-import { phoneStep } from './step.ts';
+import { phone, phoneStep, SERIAL } from './step.ts';
 
 /** The one vault entry phone.code writes – overwritten by each new code, so the catalog keeps one, not one per sign-in. */
 export const CODE_ID = 'phone-code';
@@ -21,9 +21,7 @@ const POLL_MS = 3000;
 /** Notifications whose code was handed out already (serial:key): the next call waits for a new one. */
 const taken = new Set<string>();
 
-const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const NOT_SET_UP = 'Notifications need the Autark app on a phone (skill phone-access); none is set up on this PC.';
-const phone = (summary: string, ctx: ToolContext, reversible: boolean, external = false) => ({ summary, resource: ctx.deviceId ?? 'this PC', reversible, external });
 const short = (value: unknown) => String(value ?? '').slice(0, 60);
 
 export function notificationTools(driver: NoticePhone): ToolDef[] {

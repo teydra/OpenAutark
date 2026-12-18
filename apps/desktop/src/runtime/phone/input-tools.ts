@@ -7,7 +7,7 @@
 // label or the value; reads the screen tree into an output.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { ToolContext, ToolDef } from '../tools/types.ts';
+import type { ToolDef } from '../tools/types.ts';
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { RECORD_SECONDS, planReplay, type Box, type ScreenNow } from '../secrets/input-sequence.ts';
@@ -15,14 +15,11 @@ import { replayInput, saveRecording, inputSecretOf, type InputTarget } from '../
 import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { PHONE_LINKED } from './linked.ts';
-import { phoneStep } from './step.ts';
+import { phone, phoneStep, SERIAL } from './step.ts';
 
-const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the input recording.' };
 /** The wake and the look after it: the lock screen needs a moment before it takes a swipe, then it is looked at every LOOK_MS up to LOCK_WAIT_MS. */
 const WAKE_MS = 600, LOOK_MS = 500, LOCK_WAIT_MS = 5_000;
-const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
-const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
 
 /** A clickable node's label: its own text or description, else the first labelled node inside it (as the phone records it). */
 export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] {
