@@ -31,6 +31,8 @@ export interface PeerMedia {
   voice?: MediaStream;
   voiced: boolean;
   video?: { kind: CallShareKind; stream: MediaStream };
+  /** Their microphone is muted (an older app does not say). */
+  muted?: true;
 }
 
 /** The most each person is sent: the picture's size (it is scaled down to fit), its rate and bits per second. */

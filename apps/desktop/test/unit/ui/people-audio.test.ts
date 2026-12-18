@@ -114,3 +114,64 @@ test('peopleCalls: every running call this window talks in, in any chat; its key
   assert.deepEqual(peopleCalls(calls, talking), [{ callId: 'call_1', conversationId: 'ch_1', key: 'pc_a/device:pc Dominik and Momo' }]);
   assert.notEqual(peopleCalls([{ ...calls[0], device: 'Dominik' }], talking)[0].key, peopleCalls(calls, talking)[0].key);
 });
+
+test('mute is said to each peer once its channel is open, and theirs is told; an app that never says it counts as not muted', async () => {
+  const peers: FakePeer[] = [];
+  const told: Array<true | undefined> = [];
+  const audio = new PeopleAudio({
+    peer: () => { const peer = new FakePeer(); peers.push(peer); return peer; },
+    mic: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) as unknown as MediaStream,
+    play: () => undefined, send: async () => true, wait: async () => undefined,
+    media: (_id, media) => { if (media) told.push(media.muted); },
+  });
+  audio.setMuted(true);
+  audio.update('a', [{ id: 'b', name: 'Mia' }]);
+  for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const channel = peers[0].channel!;
+  const sent: string[] = [];
+  channel.send = (data) => { sent.push(data); };
+  assert.equal(sent.length, 0, 'nothing before the channel is open');
+  channel.readyState = 'open';
+  channel.onopen?.();
+  audio.setMuted(true);
+  audio.setMuted(false);
+  assert.deepEqual(sent.filter((line) => line.startsWith('mute')), ['mute:1', 'mute:0']);
+  channel.onmessage?.({ data: '0:off' });
+  channel.onmessage?.({ data: 'mute:1' });
+  channel.onmessage?.({ data: 'mute:2' });
+  channel.onmessage?.({ data: 'mute:0' });
+  assert.deepEqual(told, [undefined, true, undefined]);
+  assert.equal(peers[0].channels.length, 1, 'no side channel unless asked for');
+  audio.close();
+});
+
+test('the side channel: open once, text both ways, gone with the peer', async () => {
+  const peers: FakePeer[] = [];
+  const opened: Array<[string, boolean]> = [];
+  const got: string[] = [];
+  let send: ((text: string) => boolean) | null = null;
+  const audio = new PeopleAudio({
+    peer: () => { const peer = new FakePeer(); peers.push(peer); return peer; },
+    mic: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) as unknown as MediaStream,
+    play: () => undefined, send: async () => true, wait: async () => undefined,
+    side: { open: (id, line) => { send = line; opened.push([id, line !== null]); }, message: (_id, text) => { got.push(text); } },
+  });
+  audio.update('a', [{ id: 'b', name: 'Mia' }]);
+  for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const [, side] = peers[0].channels;
+  const sent: string[] = [];
+  side.send = (data) => { sent.push(data); };
+  assert.deepEqual(opened, []);
+  side.readyState = 'open';
+  side.onopen?.();
+  side.onopen?.();
+  assert.equal(send!('hello'), true);
+  side.onmessage?.({ data: 'back' });
+  side.onmessage?.({ data: new ArrayBuffer(2) });
+  assert.deepEqual([opened, sent, got], [[['b', true]], ['hello'], ['back']]);
+  const last = send!;
+  audio.update('a', []);
+  assert.deepEqual(opened.at(-1), ['b', false]);
+  assert.equal(last('late'), false);
+  audio.close();
+});

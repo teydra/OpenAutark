@@ -23,7 +23,9 @@ import { focusVoice, stopVoice } from '../chat/composer/voice.ts';
 import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, talking } from '../chat/call/CallHeader.tsx';
-import { registerCallNotices } from '../chat/call/call-notices.ts';
+import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
+import { watchGuests } from '../meeting/guest-host.ts';
+import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
@@ -96,6 +98,8 @@ export function registerShellNotices(): () => void {
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
     registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
+    watchGuests(liveCalls, talking),
+    registerNotice(guestNotices),
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),
