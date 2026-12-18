@@ -2,7 +2,8 @@
 // a ring is due when a to-do's time is reached and the row says it has not rung (ledger.ringedAt – no mark of a PC's own);
 // the stamp goes on the row before the push, so a ring never fires twice and one that could not be stamped comes at the
 // next pass – never lost; a time set more than a minute in the past has passed already and does not ring; a PC that comes
-// back waits for the sync before it rings what came due while it was away. Two PCs: devices/own-pcs-turn.test.ts.
+// back waits for the sync before it rings what came due while it was away. Two PCs: whose turn it is is in
+// devices/own-pcs-turn.test.ts; a time edited while they were apart is here.
 // Owns: these assertions only. Never: real timers, network or engines.
 
 import { test } from 'node:test';
