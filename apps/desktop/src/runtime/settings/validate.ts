@@ -171,6 +171,7 @@ export function validateSettings(s: Settings): void {
   if (step === 'team' || step === 'voice' || step === 'browsers') s.onboarding.step = 'about'; // cards that became "About you", and the saved-passwords card after it (removed 15.12.2026): a first run that stopped there ends with Start
   oneOf(s.onboarding.step, 'onboarding.step'); // B-044 first run
   boolean(s.feedback.includeDiagnostics, 'feedback.includeDiagnostics');
+  boolean(s.feedback.receive, 'feedback.receive');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
   if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.partsAtOnce !== undefined) intIn(s.ai.partsAtOnce, 'ai.partsAtOnce'); if (s.ai.taskSpendUsd !== undefined) intIn(s.ai.taskSpendUsd, 'ai.taskSpendUsd'); } // KI-Texte 02.12.2026; owner 07.12.2026

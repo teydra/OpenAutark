@@ -1,6 +1,7 @@
 // Receiving, in the developer company only: the company whose secrets hold the Firebase service account (its key file,
 // saved as a secret with the id "feedback-service-account", or "sec_feedback-service-account" after a secrets export/import) asks every few minutes for new reports, makes one task of each and
 // deletes it in Firebase. No inbox of its own – the tasks are the list.
+// The setting feedback.receive (on unless set to false) switches this off while the key stays, so another company can take over.
 // Owns: picking reports up and turning each into a task. Never: sending.
 
 import { createPrivateKey, sign } from 'node:crypto';
@@ -33,8 +34,9 @@ async function token(account: { client_email: string; private_key: string }, now
 
 interface Doc { name: string; fields?: Record<string, { stringValue?: string; integerValue?: string } | undefined> }
 
-/** Fetches the new reports, one task each; answers how many. 0 where this company holds no service account. */
+/** Fetches the new reports, one task each; answers how many. 0 where this company holds no service account or has feedback.receive off. */
 export async function receiveFeedback(s: RuntimeServices, run: typeof fetch = fetch): Promise<number> {
+  if (s.settings.get().feedback.receive === false) return 0; // before the key is read: nothing is fetched or deleted
   const to = readReceiver(s);
   const held = new Set(s.secrets.list().map((entry) => entry.id));
   const id = SERVICE_ACCOUNT_IDS.find((candidate) => held.has(candidate));
