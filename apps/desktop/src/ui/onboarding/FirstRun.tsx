@@ -39,7 +39,11 @@ function readPreset(): void {
   if (presetRead || platform !== 'desktop' || !can('companies.list')) return;
   presetRead = true;
   rpc.call('companies.list').then(({ companies }) => {
-    const preset = startPreset(companies.find((company) => company.current)?.start, settings.value?.onboarding.step ?? TOUR_STEP);
+    const start = companies.find((company) => company.current)?.start;
+    const step = settings.value?.onboarding.step ?? TOUR_STEP;
+    // A reload mid-setup (past the choice) keeps the new company's AI card without Back to the choice.
+    if (start === 'new' && step !== 'done') newCompany.value = true;
+    const preset = startPreset(start, step);
     if (preset === 'connect') connecting.value = true;
     if (preset === 'setup') { newCompany.value = true; goStep(nextStep(TOUR_STEP)).catch((error) => toastError(error, 'Could not continue')); }
   }, () => undefined);
