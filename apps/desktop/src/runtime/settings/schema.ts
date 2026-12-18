@@ -135,6 +135,9 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     flag('wakeForWork', 'Windows, with openAtLogin: wake this PC from sleep for work with a time (needs wake timers allowed in the power plan)', true),
+    // 18.12.2026 (owner: nothing takes over by itself): the one PC for the company's once-only work, set on the person's word (devices/sync/home.ts companyPcId).
+    { key: 'companyPc', about: 'The PC that rings your to-dos, places tasks nobody owns and writes the company digest – set only when you ask; while it is off, that work waits for it', type: 'integer', min: 1, max: 1_000_000,
+      allowed: 'the number of one of your own PCs (devices.list), or null (your PC with the smallest number)' },
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
     // does not know are left out there and its new destinations follow the named ones, so any list of keys is fine here.
     { key: 'navOrder', about: 'Your order of the main destinations in the left rail and the phone tabs (drag them in the rail, or right-click › Reset order)', type: 'array',

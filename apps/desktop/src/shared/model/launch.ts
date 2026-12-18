@@ -18,7 +18,7 @@ export const INSTALL_LOCK_STALE_MS = 10 * 60_000;
 
 /**
  * How long an update install may take: while an update quit is younger, a launcher start does not restart the app
- * (main/launcher.ts) and no other PC of mine counts it as gone (runtime/devices/sync/home.ts isGone).
+ * (main/launcher.ts).
  */
 export const UPDATE_GRACE_MS = 10 * 60_000;
 

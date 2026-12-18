@@ -30,7 +30,7 @@ import { startRuntime, connectYes } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
-/** devices/sync/home.ts GONE_MS. */
+/** The old takeover's wait (removed 18.12.2026): a minute, the test waits longer. */
 const GONE_MS = 60_000;
 
 async function until(read, ok, what, timeoutMs = 30_000, stepMs = 250) {

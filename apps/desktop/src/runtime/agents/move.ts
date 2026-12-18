@@ -7,8 +7,8 @@
 //   has new) – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Its parts that had not ended stop with their reason first, and the hand-over answer carries its split groups, parts and
 //   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there.
-//   Part 2: an agent whose row names its homes keeps this PC as one of them (stayHome), and its
-//   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
+//   Part 2: its browser sign-ins and home-project changes still waiting here go to its homes (devices/sync/kinds/homes.ts
+//   homesNow); 18.12.2026: its homes stay as set – a PC left out of them is not added back.
 // - It came here: its native sessions here are stale (the next turn starts fresh from its chats, tasks and memory – the
 //   working context of a session stays on the PC it ran on), and it reads one line – the move line, or, when the PC it came from
 //   is out of reach, a line saying so (review L5). When the PC it came from is one of mine and online,
@@ -32,7 +32,7 @@ import { clockText, profileZone } from '../context/time.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
-import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId, watchAwayFrom } from '../devices/sync/home.ts';
+import { homeElsewhere, isCeoPc, linkOf, selfId } from '../devices/sync/home.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
@@ -137,18 +137,6 @@ const within = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => 
   promise.then(resolve, () => resolve(fallback)).finally(() => clearTimeout(timer));
 });
 
-/** An agent whose row names homes keeps the PC it left as one of them; one that names none is at home there anyway. */
-function stayHome(s: RuntimeServices, agentId: string): void {
-  try {
-    const agent = s.org.get(agentId);
-    const self = selfId(s.db);
-    if (!agent?.homes?.length || !self || agent.homes.includes(self) || !homeElsewhere(s, agentId)) return;
-    s.org.update(agentId, { homes: liveHomes(s.db, [...agent.homes, self]) }, { by: 'system', reason: 'move' }); // a removed PC goes from the list on the way
-  } catch (error) {
-    s.log.warn('home not kept', { agentId, error: String(error) });
-  }
-}
-
 /** The agent now runs on `to`: what it runs here stops, then its wakes go. */
 export function leaveHere(s: RuntimeServices, agentId: string, to: string): Promise<void> {
   const { leaving, leaves, own } = stateOf(s);
@@ -158,7 +146,6 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
     try {
       stopForMove(s, agentId); // its parts that have not ended stop with their reason; the ones that did keep their results for the hand-over
       const stopped = s.dispatcher.leave ? await within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false;
-      stayHome(s, agentId);
       await homesNow(s, agentId);
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
@@ -262,6 +249,5 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
     else void arriveHere(s, agent.id, before.device);
   });
   options.mesh?.register(HANDOVER_METHOD, (params, from) => serveHandover(s, params, from), ['ceo', 'employee']); // 26.11.2026: an employee's PC an agent moved to
-  watchAwayFrom(s.db, s.clock.now()); // since when a PC out of reach counts as gone (the person's to-do rings, home.ts isGone)
   return off;
 }

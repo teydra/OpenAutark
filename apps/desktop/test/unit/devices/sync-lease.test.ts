@@ -9,7 +9,7 @@ import path from 'node:path';
 import { agent } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
-import { GONE_MS, homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
+import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -47,7 +47,7 @@ test('no takeover: her PC out of reach for long, a wake due on another PC she is
   offline(net, c, 'dev_h');
   c.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'the weekly report' });
   await settle();
-  for (let i = 0; i < 10; i++) { c.h.clock.advance(GONE_MS); c.h.bus.emit('device.upserted', { ...new DevicesRepo(c.h.db).get('dev_h')!, status: 'offline' }); await settle(); }
+  for (let i = 0; i < 10; i++) { c.h.clock.advance(60_000); c.h.bus.emit('device.upserted', { ...new DevicesRepo(c.h.db).get('dev_h')!, status: 'offline' }); await settle(); }
   assert.equal(homeElsewhere(c.h.services, MARA), 'dev_h', 'she still runs on H');
   assert.equal(c.h.services.org.get(MARA)?.deviceId, 'dev_h', 'C never wrote itself as her PC');
   assert.equal(c.h.wakes.pending(MARA), 1, 'the wake waits for H');
@@ -95,7 +95,7 @@ test('one spelling for "this PC": an agents row that names this PC\'s own id is 
   assert.equal(net.calls.filter((call) => call.from === 'dev_c' && call.method === 'sync.rows' && JSON.stringify(call.params).includes(MARA)).length, 0, 'no echo back to H');
 });
 
-test('part 2: an agent with homes that moves keeps the PC it left as one of them; one that names none stays without a list', async () => {
+test('part 2 (18.12.2026): a move leaves the agent\'s homes as they were – the PC it left is not added back; one that names none stays without a list', async () => {
   const net = new Net();
   const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_c'] });
   const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_c'] });
@@ -104,9 +104,10 @@ test('part 2: an agent with homes that moves keeps the PC it left as one of them
   h.h.services.org.update(MARA, { deviceId: 'dev_c' }); // the app's "Works on", made on H
   await settle();
   assert.deepEqual(h.left, [MARA]);
-  assert.deepEqual(h.h.services.org.get(MARA)?.homes, ['dev_c', 'dev_h'], 'the set of her homes stays the same');
+  assert.deepEqual(h.h.services.org.get(MARA)?.homes, ['dev_c'], 'her homes stay as set');
   await settle();
-  assert.deepEqual(c.h.services.org.get(MARA)?.homes, ['dev_c', 'dev_h'], 'and it travels');
+  assert.deepEqual(c.h.services.org.get(MARA)?.homes, ['dev_c'], 'on both PCs');
+  assert.equal(homeElsewhere(c.h.services, MARA), undefined, 'and she runs on C');
   off();
 
   const net2 = new Net();

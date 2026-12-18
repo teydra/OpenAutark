@@ -21,7 +21,6 @@ import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { GONE_MS, watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
 import { record } from '../devices/sync-net.ts';
 
 const SYSTEM_MD = (who: string, role: string) => `# Who I am\nI am ${who}.\n\n## My role\n${role}\n\n## What I have here\n- nothing of note`;
@@ -95,15 +94,15 @@ test('a card says its work waits while the agent\'s PC is off – no other PC go
   const pcs = new DevicesRepo(h.db);
   pcs.upsert(record('dev_a', { name: 'desk-1', self: true }));
   pcs.upsert(record('dev_z', { name: 'laptop-1', status: 'offline', lastSeenAt: h.clock.now() }));
-  watchAwayFrom(h.db, h.clock.now());
   Object.assign(h.org.get('ag_jonas')!, { deviceId: 'dev_z', homes: ['dev_z'] });
   Object.assign(h.org.get('ag_leo')!, { deviceId: 'dev_z', homes: ['dev_a'] }); // 17.12.2026: also at home here – no takeover, its work waits too
   const cards = async () => { await h.route({ title: 'Fix the login page' }); return h.asked.at(-1)!.context!; };
   const jonas = /### Jonas – Main builder\nagent · specialist · reports to Konrad · 0 open · free\n/;
 
-  assert.match(await cards(), jonas, 'a PC just out of reach is not off yet');
+  online.add('dev_z');
+  assert.match(await cards(), jonas, 'its PC is there: no extra text');
 
-  h.clock.advance(GONE_MS);
+  online.delete('dev_z');
   const away = await cards();
   assert.match(away, /### Jonas – Main builder\nagent · specialist · reports to Konrad · 0 open · free · on laptop-1 \(offline – its work waits\)\n/);
   assert.match(away, /### Leo – The person's twin\nagent · specialist · reports to Lukas · 0 open · free · on laptop-1 \(offline – its work waits\)\n/);

@@ -251,7 +251,7 @@ export class TaskOwnership implements OwnershipService {
     return work;
   }
 
-  /** Where the task's owner lives: an agent where it runs, a person's work on the CEO PC with the smallest id. */
+  /** Where the task's owner lives: an agent where it runs, a person's work on the company PC (devices/sync/home.ts companyPcId). */
   private here(task: Task): boolean {
     if (task.assigneeKind === 'agent' && task.assigneeId) return !homeElsewhere(this.s, task.assigneeId);
     return companyHere(this.s);

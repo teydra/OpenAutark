@@ -2299,17 +2299,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     does not move itself. Before this PC stops for the person or the system, what runs here moves to its next home at once
     (`handOverAtQuit`, from `devices.bye` – main's goodbye at a quit, and at a session's end also where Windows sends no
     quit; never for an update), waited for at most 5 s; with no other home online the agent stays.
-  * **Going on elsewhere – the lease** (owner 21.11.; identity-sync P6c; `devices/sync/takeover.ts`, `home.ts goesOn`;
-    `home.ts homesOf` – the PCs it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), and with
-    none named all of the person's own PCs as the links say now, one linked later too; the stored copies from before go
-    once, when every own PC runs 0.3.40 and its rows are here, `bridge/homes-follow.ts`): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
-    the holder is a CEO PC gone (`home.ts isGone`: out of reach ≥ 1 min, `TAKEOVER_MS`, from the later of its last-seen time and
-    this runtime's start; after a goodbye for an update not before `UPDATE_GRACE_MS`, 10 min, from that goodbye), the
-    smallest-id online PC among its homes takes the lease – with a wake due or not – by writing `deviceId` itself (the row
-    travels; the PC it left stays one of the homes a row names); no "settled" gate: what the old holder did meanwhile merges with this
-    work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
-    fire where the lease is (`firesHere`). The agent reads "My PC <H> has not been reachable since HH:MM, so I go on on
-    <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.
+  * **The lease – no takeover** (owner 17./18.12.2026; `home.ts homeElsewhere`, `firesHere`; `home.ts homesOf` – the PCs
+    it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), with none named all of the person's own
+    PCs): the agent's lease is its row's device (`deviceId`). Nothing moves by itself: while its PC is off, however long,
+    the agent stays on it and its wakes and schedules wait there; only a move by command (`agents.update device`) changes
+    it, and the move leaves `homes` as set. The company's once-only work (the person's to-do rings, placing ownerless
+    tasks, the digest) runs on one PC, `home.ts companyPcId`: the own PC whose number `preferences.companyPc` names (set
+    via `settings.update` on the person's word), else the own PC with the smallest number; while it is off, that work waits.
   * **The same on every home** (units of the version-vector sync since 02.12.2026: `devices/sync/kinds/home.ts`,
     `home-folder.ts`, `home-take.ts`, `browser.ts`, door `homes.ts`; only between the agent's homes – `access.ts` with
     `files/roots.ts homePeers`, CEO PCs, inside the channel; a device that became a home gets them once, `backfill.ts

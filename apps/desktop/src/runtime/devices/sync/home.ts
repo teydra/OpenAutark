@@ -8,7 +8,6 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';
-import { UPDATE_GRACE_MS } from '../../../shared/model/launch.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { fromEmployer } from './employee.ts';
 import { commOnlyDevice } from '../comm-only.ts';
@@ -87,16 +86,6 @@ export function homeElsewhere(services: Pick<RuntimeServices, 'db' | 'org'>, age
  */
 export const ownWake = (source: string | undefined): boolean => source?.startsWith('system-prompt') ?? false;
 
-/** How long one of my PCs is out of reach here before it counts as gone (the person's to-do rings, waiting work: awaitedPc). */
-export const GONE_MS = 60_000;
-/** Since when this runtime watches its links (agents/move.ts startMoves), by database. */
-const watching = new WeakMap<object, number>();
-
-/** The watch runs from `at` on: a PC out of reach since before counts from then (a start before the links are up counts none gone). */
-export function watchAwayFrom(db: RuntimeServices['db'], at: number): void {
-  watching.set(db, at);
-}
-
 /** `homes`, each once, without the PCs this PC knows as removed or as no PC of mine (one it never linked stays: another of my PCs knows it). */
 export function liveHomes(db: RuntimeServices['db'], homes: readonly string[]): string[] {
   const self = selfId(db);
@@ -119,57 +108,52 @@ export function homesOf(db: RuntimeServices['db'], agent: { id: string; homes?: 
   return fromEmployer(db, agent.id) ? [] : ownPcIds(db);
 }
 
-/**
- * Whether a PC of mine that is out of reach here counts as gone at `now` (the person's to-do rings, firstOwnPc): out
- * of reach for GONE_MS, from the later of its last-seen time and `since`, the start of the watch. One that said goodbye
- * for an update is not gone before UPDATE_GRACE_MS from that goodbye: an install takes longer than a minute.
- */
-export function isGone(record: Pick<Device, 'lastSeenAt' | 'away'>, since: number, now: number): boolean {
-  if (now - Math.max(record.lastSeenAt ?? 0, since) < GONE_MS) return false;
-  return record.away?.reason !== 'update' || now - record.away.at >= UPDATE_GRACE_MS;
-}
-
-/**
- * 24.11.2026 (0.3.20, no main PC): whether `record` – one of my PCs linked here – is out of the person's
- * rings: out of reach and gone (isGone). Without that watch (agents/move.ts startMoves) or
- * without the online view, every PC counts, as before. An agent's work waits for a gone PC too (awaitedPc).
- */
-function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'>>, record: DeviceRecord): boolean {
-  const since = services.db ? watching.get(services.db) : undefined;
-  if (since === undefined || !services.clock || !services.devices || services.devices.online(record.id)) return false;
-  return isGone(record, since, services.clock.now());
-}
-
-/** The PC an agent's work would wait for (task router), else undefined: it runs on another PC that is gone. */
-export function awaitedPc(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'devices'>, agentId: string): DeviceRecord | undefined {
+/** The PC an agent's work would wait for (task router), else undefined: it runs on another PC that is out of reach now. */
+export function awaitedPc(services: Pick<RuntimeServices, 'db' | 'org' | 'devices'>, agentId: string): DeviceRecord | undefined {
   const home = homeElsewhere(services, agentId);
   const record = home ? new DevicesRepo(services.db).get(home) : undefined;
-  return record && gone(services, record) ? record : undefined;
+  return record && services.devices && !services.devices.online(record.id) ? record : undefined;
 }
 
 /**
- * Whether this PC acts for `ownerId`: an agent's watches where the agent runs – its lease (P6c; a move takes them along) –, the person's to-do rings (tasks/due.ts) on the
- * CEO PC with the smallest id among those that are not gone (24.11.2026: a fallback while the smaller PC is out, no fixed
- * main PC; the to-do's ledger.ringedAt in the synced record stamps the one that rang, so a PC coming back does not ring twice).
+ * Whether this PC acts for `ownerId`: an agent's watches where the agent runs – its lease (P6c; a move takes them along) –,
+ * the person's on the company PC (companyPcId; the to-do's ledger.ringedAt in the synced record stamps the one that rang).
  */
-export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partial<Pick<RuntimeServices, 'clock' | 'devices'>>, ownerId: string): boolean {
+export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partial<Pick<RuntimeServices, 'settings'>>, ownerId: string): boolean {
   let agent = false;
   try { agent = Boolean(services.org.get(ownerId)); } catch { agent = false; }
   if (agent) return !homeElsewhere(services, ownerId); // P6c: where the lease is – only a move changes it
   return firstOwnPc(services);
 }
 
-type PcDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'clock' | 'devices'>>;
+type PcDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'settings'>>;
 
-/** Whether this PC has the smallest id among the CEO's own PCs that are not gone. */
+/**
+ * 18.12.2026 (owner: nothing takes over by itself – a notebook with a bad line must not take over from the server): the
+ * id of the CEO's own PC that does the company's once-only work – the one preferences.companyPc names by its number (set by
+ * settings.update on the person's word), else the one with the smallest number (id without numbers). Never another PC
+ * because this one is out of reach: that work waits for it. A pin naming no own PC here (a removed one) counts as unset.
+ */
+export function companyPcId(services: PcDeps): string | undefined {
+  const self = new DevicesRepo(services.db).self();
+  const own: DeviceRecord[] = [...(self ? [self] : []), ...links(services.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record)];
+  let pin: number | null | undefined;
+  try { pin = services.settings?.get().preferences.companyPc; } catch { pin = undefined; }
+  const pinned = pin == null ? undefined : own.find((record) => record.n === pin);
+  if (pinned) return pinned.id;
+  const rank = (record: DeviceRecord) => record.n ?? Number.MAX_SAFE_INTEGER;
+  return own.sort((x, y) => rank(x) - rank(y) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))[0]?.id;
+}
+
+/** Whether this PC is the company PC (companyPcId). */
 function firstOwnPc(services: PcDeps): boolean {
-  const self = selfId(services.db);
-  return links(services.db).every(({ record, link }) => link.kind !== 'ceo' || record.id > self || gone(services, record));
+  const id = companyPcId(services);
+  return !id || id === selfId(services.db);
 }
 
 /**
  * Whether this PC does what the company needs done once: the watcher's rings and ownerless rows – the task router's
- * picks – and the company picture (router/digest.ts). One of the CEO's own PCs (firstOwnPc), never an employee's PC.
+ * picks – and the company picture (router/digest.ts). The company PC (companyPcId), never an employee's PC.
  */
 export function companyHere(services: PcDeps): boolean {
   try { return !isSeat(services.db) && firstOwnPc(services); } catch { return true; } // the devices cannot be read: done here
