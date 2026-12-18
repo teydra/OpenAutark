@@ -127,6 +127,12 @@ public final class RelayLink implements WebSocketClient.Listener {
         try { ws.ping(); } catch (IOException error) { ws.kill(); } // a send stuck here ends with the kill above
     }
 
+    /** Ends the connection at once, also while a write is stuck in it. */
+    void kill() {
+        WebSocketClient ws = socket;
+        if (ws != null) ws.kill();
+    }
+
     public void close() {
         WebSocketClient ws = socket;
         if (ws != null) ws.close();

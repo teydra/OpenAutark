@@ -4,7 +4,8 @@
 // gets no token – its link and row name it), the device number (the numbers island numbers every stored row), its certificate signed with the
 // company key, its list row signed with this device's key, and the grant: the company key and name, the certificate and
 // row, the new device's numbers, the users and devices lists (with addresses and link ids) and the removals – sealed by
-// remote/requests.ts under the session key. The authority rule ran before (requests.ts decide).
+// remote/requests.ts under the session key. The authority rule ran before (requests.ts decide). A grant the new device could
+// not take is refused before anything is stored (refuseTooLong): a device is never in the lists without its answer.
 // The device's number goes to the user Accept named (addPc / addPhone carry it to the numbers door): on a member's device a
 // new member's device is a colleague's, whose row names no person – it is never taken for this device's own.
 // Owns: that one step. Never: runs without a person's Accept, hands a grant to a device it did not store, or one whose
@@ -14,6 +15,9 @@ import type { Db } from '../db/database.ts';
 import type { Logger } from '../contracts.ts';
 import type { NewPerson } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { newId } from '../../shared/ids.ts';
+import { GRANT_MAX, sealedLength, type Cert, type Removal, type RowDevice, type RowUser, type SignedRow } from '../../shared/company/index.ts';
+import { plainLabel } from '../../shared/text/device-label.ts';
 import type { Company } from '../company/index.ts';
 import { relationOf } from '../company/index.ts';
 import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
@@ -44,6 +48,7 @@ export interface AcceptDeps {
 /** Accept: the new device stored here, numbered and certified; returns the grant for it. */
 export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promise<Record<string, unknown>> {
   await deps.company.keys.ready(); // 5.1.7: a stored key the keychain was slow to open is loaded again first
+  if (accepted.wanted?.() === false) throw new WorkforceError('conflict', 'This request ended before the device could be added. Ask again.');
   const numbers = deps.numbers();
   const self = numbers?.self();
   const key = deps.company.keys.grant();
@@ -54,6 +59,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   // a device that joins again takes its old place, and only as the person Accept named
   if (listed && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
   refuseTakenPlace(deps, numbers, accepted);
+  refuseTooLong(deps, numbers, key, accepted); // no await from here to the stored row: the lists stay as measured
   let user = accepted.user;
   if (user === undefined) {
     if (!accepted.newPerson || !deps.createPerson) throw new WorkforceError('bad_request', 'Name the person this device belongs to.');
@@ -98,25 +104,55 @@ function refuseTakenPlace(deps: Pick<AcceptDeps, 'db'>, numbers: Numbers, { info
   }
 }
 
+const BIG = 999_999_999; // the longest number a row takes (shared/company/proofs.ts)
+const LATE = 9_999_999_999_999; // 13 digits, as every time until 2286
+const SIG = '_'.repeat(86);
+
 /**
- * The grant for the listed device with key `key` and row id `ref`: the company
- * key and name, its certificate and row, its numbers, the lists and the removals. Also what a phone paired before P5
- * gets when it re-enrols at its first link (devices/rendezvous/phone.ts {t:'enrol'}).
+ * Before anything is written: the grant as it will be, with the longest value wherever only storing gives the real one (the
+ * numbers, a new person's id) and blanks for the signatures. It may come out a little longer than the real one, never shorter.
  */
-export function grantFor(deps: Pick<AcceptDeps, 'db' | 'company' | 'numbers' | 'companyName'>, key: string, ref: string): Record<string, unknown> {
-  const numbers = deps.numbers();
-  const companyKey = deps.company.keys.grant();
-  const entry = numbers?.deviceByKey(key);
-  const owner = entry ? numbers!.user(entry.user) : undefined;
-  if (!numbers || !companyKey || !entry || entry.removedAt !== undefined || !owner) throw new WorkforceError('unavailable', 'This device has no number or company key here yet.');
+function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey, { info, user, newPerson, alone, room = GRANT_MAX }: Accepted): void {
+  const known = user === undefined ? undefined : numbers.user(user);
+  const owner: RowUser = known ? rowUserOf(known)
+    : { n: BIG, kind: 'human', name: (newPerson?.name ?? '').slice(0, 80), role: 'member', ref: newId('per', LATE), manager: BIG, addedAt: LATE };
+  const device: RowDevice = {
+    n: BIG, user: owner.n, kind: info.kind === 'pc' ? 'pc' : 'phone', name: info.name.slice(0, 60) || 'Device', key: info.pub, ref: info.id,
+    addedAt: LATE, addedBy: BIG, commOnly: true,
+  };
+  const { users, devices, removed } = listsOf(deps, numbers);
+  const length = sealedLength({
+    ...grantOf(deps, companyKey, {
+      cert: { company: info.pub, device: BIG, user: owner.n, key: info.pub, sig: SIG }, // every key is as long as another
+      row: { device, user: owner, by: info.pub, sig: SIG },
+      me: { user: owner.n, device: BIG },
+    }, {
+      users: known ? users : [...users, owner],
+      devices: [...devices.filter((row) => row.key !== info.pub), { ...device, ...(info.kind === 'pc' && info.addresses.length ? { addresses: info.addresses.slice(0, 8) } : {}) }],
+      removed,
+    }),
+    ...(info.kind === 'pc' ? {} : { phone: { deviceId: info.id } }), ...(alone ? { alone: true } : {}),
+  });
+  if (length <= room) return;
+  const name = plainLabel(info.name) || 'this device';
+  throw new WorkforceError('unavailable', length > GRANT_MAX
+    ? `The company's lists of people and devices are too long to send to ${name}.`
+    : `The answer for ${name} is too long for its version of Autark. Update Autark on it, then ask again.`);
+}
+
+type GrantDeps = Pick<AcceptDeps, 'db' | 'company' | 'numbers' | 'companyName'>;
+type CompanyKey = NonNullable<ReturnType<Company['keys']['grant']>>;
+interface Lists { users: RowUser[]; devices: Array<RowDevice & { addresses?: string[] }>; removed: Removal[] }
+
+/** The one shape of a grant: the real one (grantFor) and the one measured before (refuseTooLong). */
+function grantOf(deps: GrantDeps, companyKey: CompanyKey, own: { cert: Cert; row: SignedRow; me: { user: number; device: number } }, lists: Lists): Record<string, unknown> {
+  return { v: 1, company: { key: companyKey, name: deps.companyName().slice(0, 80) }, ...own, ...lists };
+}
+
+function listsOf(deps: GrantDeps, numbers: Numbers): Lists {
   const repo = new DevicesRepo(deps.db);
   const refOf = (pub: string) => repo.list().find((record) => record.publicKey === pub)?.id;
   return {
-    v: 1,
-    company: { key: companyKey, name: deps.companyName().slice(0, 80) },
-    cert: deps.company.certFor(entry.n, entry.user, key),
-    row: deps.company.sign({ device: rowDeviceOf(entry, ref), user: rowUserOf(owner) }),
-    me: { user: entry.user, device: entry.n },
     users: numbers.users().map(rowUserOf),
     devices: numbers.devices().flatMap((device) => {
       const id = device.ref ?? refOf(device.key);
@@ -125,4 +161,22 @@ export function grantFor(deps: Pick<AcceptDeps, 'db' | 'company' | 'numbers' | '
     }),
     removed: deps.company.state.removals(),
   };
+}
+
+/**
+ * The grant for the listed device with key `key` and row id `ref`: the company
+ * key and name, its certificate and row, its numbers, the lists and the removals. Also what a phone paired before P5
+ * gets when it re-enrols at its first link (devices/rendezvous/phone.ts {t:'enrol'}).
+ */
+export function grantFor(deps: GrantDeps, key: string, ref: string): Record<string, unknown> {
+  const numbers = deps.numbers();
+  const companyKey = deps.company.keys.grant();
+  const entry = numbers?.deviceByKey(key);
+  const owner = entry ? numbers!.user(entry.user) : undefined;
+  if (!numbers || !companyKey || !entry || entry.removedAt !== undefined || !owner) throw new WorkforceError('unavailable', 'This device has no number or company key here yet.');
+  return grantOf(deps, companyKey, {
+    cert: deps.company.certFor(entry.n, entry.user, key),
+    row: deps.company.sign({ device: rowDeviceOf(entry, ref), user: rowUserOf(owner) }),
+    me: { user: entry.user, device: entry.n },
+  }, listsOf(deps, numbers));
 }

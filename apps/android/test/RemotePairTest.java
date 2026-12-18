@@ -29,6 +29,8 @@ public final class RemotePairTest {
         accountInReveal();
         personalJoin();
         refusals();
+        longGrant();
+        lostAnswer();
         System.out.println(assertions + " phone pairing (SAS, P5 request and grant) assertions passed.");
     }
 
@@ -199,14 +201,67 @@ public final class RemotePairTest {
         refused(() -> { RemotePair p = new RemotePair(notMine, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(id, PC, COMPANY), () -> false); }, "not for this phone");
     }
 
+    /** 0.3.68: a grant too long for one meeting server frame comes in MAC'd pieces; one that fails is asked for again, and only the whole opens. */
+    private static void longGrant() throws Exception {
+        String code = Crypto.personalId(COMPANY, 2);
+        StandIn pc = new StandIn(code, "personal", 2);
+        pc.partSize = 1_000;
+        pc.failParts = 3;
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        pair.partPauseMs = 1;
+        RemotePair.Accepted accepted = pair.await(pair.ask(code, PC, COMPANY), () -> false);
+        check(accepted.company.user == 2 && accepted.companies.size() == 1 && accepted.missed == 2, "the whole grant opens as before");
+        check(Boolean.TRUE.equals(pc.seen.get(2).get("parts")), "the wait says it takes pieces");
+        equal(pc.parts + 3, pc.seen.size() - 3); // three failures, each asked again
+        check(pc.parts > 2, "several pieces");
+
+        StandIn gone = new StandIn(code, "personal", 2);
+        gone.partSize = 1_000;
+        gone.failParts = 4;
+        refused(() -> { RemotePair p = new RemotePair(gone, PHONE_SEED, "dev_phone0000000000001", "P"); p.partPauseMs = 1; p.await(p.ask(code, PC, COMPANY), () -> false); }, "did not arrive completely");
+        StandIn ended = new StandIn(code, "personal", 2);
+        ended.partSize = 1_000;
+        ended.partsEnded = true; // its request ended: no second try
+        refused(() -> { RemotePair p = new RemotePair(ended, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(code, PC, COMPANY), () -> false); }, "did not arrive completely");
+        equal(4, ended.seen.size());
+        StandIn mixed = new StandIn(code, "personal", 2);
+        mixed.partSize = 1_000;
+        mixed.mixParts = true; // a piece that is not the one asked for never opens
+        refused(() -> { RemotePair p = new RemotePair(mixed, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(code, PC, COMPANY), () -> false); }, "did not open");
+        StandIn endless = new StandIn(code, "personal", 2);
+        endless.partSize = 10;
+        refused(() -> { RemotePair p = new RemotePair(endless, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(code, PC, COMPANY), () -> false); }, "too long for this app");
+        StandIn stopped = new StandIn(code, "personal", 2);
+        stopped.partSize = 1_000;
+        refused(() -> { RemotePair p = new RemotePair(stopped, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(code, PC, COMPANY), () -> stopped.seen.size() > 3); }, "Cancelled.");
+        equal("remoteCancel", stopped.seen.get(stopped.seen.size() - 1).get("kind")); // Back between two pieces: the PC hears it too
+    }
+
+    /** An older Autark's long answer never arrives: the phone names that cause; a failure before that keeps its own words. */
+    private static void lostAnswer() throws Exception {
+        String code = Crypto.personalId(COMPANY, 2);
+        for (long after : new long[] { RemotePair.LOST_MS + 1, 5_000 }) {
+            StandIn pc = new StandIn(code, "personal", 2);
+            pc.silent = true;
+            RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+            RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
+            long[] clock = { 0 };
+            pair.now = () -> clock[0]++ == 0 ? 0 : after;
+            refused(() -> pair.await(asked, () -> false), after > RemotePair.LOST_MS ? "too old for an account with several companies" : "No answer in time.");
+        }
+    }
+
     /** The accepting PC as runtime/remote/requests.ts answers – every message goes through JSON, as on the wire. */
-    private static final class StandIn implements RemotePair.Transport {
+    static final class StandIn implements RemotePair.Transport {
         final String typed, kind;
         final long user;
         final List<Map<String, Object>> seen = new ArrayList<>();
         final Map<String, Object> info = Json.map("id", "dev_pc0000000001", "name", "Büro-PC", "kind", "pc", "pub", PC, "addresses", new ArrayList<Object>(Collections.singletonList("http://192.168.1.2:47812")));
         byte[] certSeed = COMPANY_SEED;
-        boolean sealWrong, takesName;
+        boolean sealWrong, takesName, silent, partsEnded, mixParts;
+        /** Above 0: the grant comes in pieces of this length; `failParts` requests for the second piece fail first. */
+        int partSize, failParts, parts;
+        private String sealed;
         String grantFor = PHONE;
         String role, code, refuse;
         List<String> people = Arrays.asList("Ana");
@@ -216,9 +271,13 @@ public final class RemotePairTest {
 
         StandIn(String typed, String kind, long user) { this.typed = typed; this.kind = kind; this.user = user; }
 
+        String mac(String label) { return RemotePair.mac(key, label, "sess1"); }
+
         @Override public Map<String, Object> send(Map<String, Object> sent, long timeoutMs) throws IOException {
             Map<String, Object> body = Json.object(Json.write(sent));
             seen.add(body);
+            if (silent && "remote3".equals(body.get("kind"))) throw new IOException("No answer in time.");
+            if (Json.num(body, "part", -1) == 1 && failParts > 0) { failParts--; throw new IOException("rate_limited"); }
             return Json.object(Json.write(answer(body)));
         }
 
@@ -244,13 +303,19 @@ public final class RemotePairTest {
                 case "remote2": {
                     if (refuse != null) return Json.map("ok", false, "error", Json.map("code", refuse, "message", "Taken."));
                     byte[] nb = Crypto.fromB64url(Json.str(body, "nb"));
-                    if (!Crypto.verify(Crypto.fromB64url(PHONE), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
+                    if (!Crypto.verify(Crypto.fromB64url(Json.str(phone, "pub")), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
                     code = RemotePair.code(t, na, nb);
                     Map<String, Object> shown = Json.map("ok", true, "na", Crypto.b64url(na), "sig", Crypto.b64url(Crypto.sign(PC_SEED, RemotePair.signed("A", t))));
                     if (takesName && body.containsKey("name")) shown.put("named", true);
                     return shown;
                 }
                 case "remote3": {
+                    if (body.containsKey("part")) {
+                        long part = Json.num(body, "part", -1);
+                        if (partsEnded || !RemotePair.mac(key, "remote-part", "sess1", part).equals(body.get("mac"))) return Json.map("ok", true, "status", "expired");
+                        int from = (int) (mixParts ? 0 : part) * partSize;
+                        return Json.map("ok", true, "status", "part", "part", part, "grant", sealed.substring(from, Math.min(sealed.length(), from + partSize)));
+                    }
                     if (!RemotePair.mac(key, "remote-wait", "sess1").equals(body.get("mac"))) return Json.map("ok", true, "status", "expired");
                     Map<String, Object> main = grant();
                     Map<String, Object> extra = grant();
@@ -261,8 +326,11 @@ public final class RemotePairTest {
                     wrong.put("cert", cert(OTHER_SEED, OTHER, 3, 2, PC));
                     main.put("companies", Arrays.asList(null, extra, wrong));
                     byte[] sealKey = sealWrong ? fill(32, 9) : key;
-                    return Json.map("ok", true, "status", "accepted", "device", info, "mac", RemotePair.mac(key, "remote-accept", info, Crypto.b64url(t)),
-                            "grant", Proofs.sealGrant(sealKey, t, Json.write(main)));
+                    Map<String, Object> accepted = Json.map("ok", true, "status", "accepted", "device", info, "mac", RemotePair.mac(key, "remote-accept", info, Crypto.b64url(t)));
+                    sealed = Proofs.sealGrant(sealKey, t, Json.write(main));
+                    if (partSize > 0 && Boolean.TRUE.equals(body.get("parts"))) accepted.put("parts", parts = (sealed.length() + partSize - 1) / partSize);
+                    else accepted.put("grant", sealed);
+                    return accepted;
                 }
                 default: return Json.map("ok", true);
             }

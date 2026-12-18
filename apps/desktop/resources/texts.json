@@ -142,8 +142,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 9,
-   "sha256": "f61b4393b4b79f5437b6d39b2dd0006b270018854a21256e2c225cea79777c1c",
+   "v": 10,
+   "sha256": "d9058b4cf5aceb5e964ffa1ec7207fb37c4b598a761d9cf829e097daff0857df",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
@@ -167,9 +167,9 @@
    "minApp": "0.3.65"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 15,
-   "sha256": "daf448548185e532026441bea6497582727396eaa69fe70b668a28e2229be794",
-   "minApp": "0.3.66"
+   "v": 16,
+   "sha256": "6fa4efb9c55dbfff980e9a214642de579aabbdb5616103624c60079e31499429",
+   "minApp": "0.3.68"
   },
   "skills/app-look/SKILL.md": {
    "v": 1,
@@ -177,9 +177,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 7,
-   "sha256": "53d991762219b2888bd3de7f7c42cd4f07e8a0d73dd8303c722456d277dbfd4b",
-   "minApp": "0.3.63"
+   "v": 8,
+   "sha256": "8bf2f664dd8302c3239a7c826029c93dd6a32494388e29af0f1af16bde8b9342",
+   "minApp": "0.3.68"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -212,9 +212,9 @@
    "minApp": "0.3.27"
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 4,
-   "sha256": "e3ab4983dcc1a3d23f2f87bac99eb2ac38fbb9f3d034aebc30947cc4c1648df6",
-   "minApp": "0.3.43"
+   "v": 5,
+   "sha256": "6f5ea07f0eb801081491ac5d2b82bd88f6aab7b85f84880b3a3331100f508361",
+   "minApp": "0.3.68"
   },
   "skills/connect-apps/SKILL.md": {
    "v": 14,

@@ -1,7 +1,7 @@
 // Electron window check of the agent's Activity page (#/team/<agentId>/activity) with the demo engine in an isolated profile:
 //   * the newest turn is the first thing on the page – a running turn (a native tool that never ends) above the finished one,
 //     with its Stop button; the Now line says it works;
-//   * the Context area shows the tools, the prompt and the chat of the running turn with its rail and Copy as file, and Stop ends the turn;
+//   * the Context area is one text – the prompt, the tools, the chat of the running turn – with its rail and Copy as file, and Stop ends the turn;
 //   * the profile's Activity row opens the page and the header's back arrow returns to the profile.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -77,14 +77,13 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   await view.getByRole('tab', { name: 'Context' }).click();
   const context = view.locator('.activity-context');
   await context.waitFor({ timeout: 15_000 });
-  assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['Tools', 'System prompt', 'Chat'], 'the rail names the areas in the model\'s order');
-  assert.deepEqual(await context.locator('.ctx-area').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['tools', 'system', 'chat']);
-  assert.ok(await context.locator('.ctx-tool').count() > 5, 'the offered tools are there');
+  assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['System prompt', 'Tools', 'Chat'], 'the rail names the areas in the model\'s order');
+  assert.deepEqual(await context.locator('[data-area]').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['system', 'tools', 'chat'], 'one text: each area starts once');
+  assert.ok(await context.locator('.ctx-block.tool').count() > 5, 'the offered tools are there');
+  assert.equal(await context.locator('details, h4, h5, .ctx-blocks button').count(), 0, 'nothing to open, no headings');
   assert.match(await context.textContent(), /Check the release notes[\s\S]*Ship it[\s\S]*bash/, 'the earlier turn, this one and its running call');
   assert.match(await context.textContent(), /about [\d,]+ tokens/);
-  const tool = context.locator('.ctx-tool').first();
-  await tool.locator('summary').click();
-  await tool.locator('.ctx-inside').waitFor();
+  assert.match(await context.locator('.ctx-block.tool').first().textContent(), /^toolname: [\s\S]*description: [\s\S]*inputSchema:/, 'a tool whole, under the names it was offered with');
   await context.locator('.ctx-stop', { hasText: 'Chat' }).click();
   await context.locator('.ctx-stop[aria-current]', { hasText: 'Chat' }).waitFor();
   assert.ok(await context.getByRole('button', { name: 'Copy as file' }).isEnabled());

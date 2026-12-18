@@ -18,8 +18,9 @@
 .settings-nav-item.selected { background: var(--selected); color: var(--text); }
 .settings-nav-item.selected .icon { opacity: 1; }
 .settings-nav-empty { padding: 10px 20px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
-/* CEO 17.12.2026: the company on top (CompanyHead.tsx) and the three group headings */
+/* CEO 17.12.2026: the company on top (CompanyHead.tsx) and the three group headings; About after them, set apart */
 .settings-nav-group { padding: 14px 20px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.settings-nav-last { margin-top: 14px; }
 .settings-company { display: flex; align-items: center; gap: 10px; padding: 4px 12px 6px 16px; }
 .settings-company-logo { display: flex; padding: 2px; border-radius: 8px; }
 .settings-company-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

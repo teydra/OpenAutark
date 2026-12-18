@@ -6,7 +6,7 @@
 // Owns: the lines from chats.list and messages.list. Never: marks anything read or keeps what it read.
 
 import type { NavigateRequest } from '../shared/api/desktop.ts';
-import type { FloatRpc } from './float-bar.ts';
+import type { FloatRpc } from './float-bar-types.ts';
 
 /** The words both bubbles say (the phone's are pinned to these by test/unit/main/float-quick.test.ts). */
 export const QUICK_WORDS = {
@@ -16,6 +16,7 @@ export const QUICK_WORDS = {
 export const quickMore = (count: number): string => `… and ${count} more in the chats`;
 export const QUICK_MAX = 3; // BubbleQuick.MAX
 const PAGE = 40; // BubbleQuick.PAGE
+const WAIT_MS = 8_000; // each question; the chats are asked at once, so all lines come within the page's wait (float-bar-page.ts)
 const LINE_MAX = 140; // BubbleQuick.LINE_MAX
 
 /** One line of the area: a heading, a line to tap (go: 'chat:<id>', 'chats' or 'tasks') or a plain one. */
@@ -60,12 +61,12 @@ export function quickTarget(go: string): NavigateRequest | null {
 export async function quickLines(rpc: FloatRpc): Promise<QuickLine[]> {
   const lines: QuickLine[] = [{ text: QUICK_WORDS.important, kind: 'head' }];
   try {
-    const all = await rpc.call('chats.list', {});
+    const all = await rpc.call('chats.list', {}, WAIT_MS);
     const chats = importantChats(all).slice(0, QUICK_MAX);
     const count = list(all).reduce((sum, chat) => sum + (chat.archivedAt == null ? Math.max(0, num(chat.importantUnread)) : 0), 0); // BubbleQuick.count
-    for (const chat of chats) {
-      const messages = await rpc.call('messages.list', { conversationId: chat.id, limit: PAGE }).catch(() => null);
-      const words = oneLine(newestImportant(messages) ?? chat.preview);
+    const messages = await Promise.all(chats.map((chat) => rpc.call('messages.list', { conversationId: chat.id, limit: PAGE }, WAIT_MS).catch(() => null)));
+    for (const [index, chat] of chats.entries()) {
+      const words = oneLine(newestImportant(messages[index]) ?? chat.preview);
       lines.push({ text: `● ${chat.title && words ? `${chat.title} · ${words}` : chat.title || words}`, kind: 'row', go: `chat:${chat.id}` });
     }
     if (!chats.length) lines.push({ text: QUICK_WORDS.none, kind: 'row' });

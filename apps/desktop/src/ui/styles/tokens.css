@@ -92,7 +92,6 @@
   /* a height-limited list's foot (team.css .new-agent .template-list): its content fades out over 20 px above
      a 6 px foot (the divider under it is drawn outside the mask, by the list's frame) */
   --mask-fade-foot: linear-gradient(to bottom, #000 calc(100% - 26px), transparent calc(100% - 6px));
-  --mask-fade-cut: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); /* a long text shown in part (activity.css) */
   /* the rail's plan stack (shell.css .usage-stack): an 18 px soft edge where badges are scrolled out of view */
   --mask-fade-stack-below: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
   --mask-fade-stack-above: linear-gradient(to top, #000 calc(100% - 18px), transparent);

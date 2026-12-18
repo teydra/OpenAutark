@@ -1,6 +1,7 @@
 // The phone's quick way into feedback (owner 16.11.2026, F15; back 18.12.2026): the Android app says {t:'feedback', down} when volume
 // up and down go down together and when they are let go (apps/android VolumePair, its own test for one key alone). Short opens
-// the feedback page with a picture of the screen before it; held dictates into the draft until let go; during a call it only opens.
+// the feedback form with a picture of the screen before it, over the place the person is at; held dictates into the draft until
+// let go; during a call it only opens. Closing the form tells the app (a pairing may wait behind the page); walking on does not.
 // Owns: these assertions over the real feedback.ts, volume-keys.ts, voice.ts and dictation.ts with a fake port, microphone and
 // clock. Never: a WebView, a phone or a real microphone.
 
@@ -9,16 +10,16 @@ import assert from 'node:assert/strict';
 import { dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import { cancelDictation, dictating, dictationStarting } from '../../../src/ui/chat/composer/voice.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
-import { draftImage, draftText, resetFeedback, startFeedback } from '../../../src/ui/feedback/feedback.ts';
+import { closeFeedback, draftImage, draftText, feedbackOpen, openFeedback, resetFeedback, startFeedback } from '../../../src/ui/feedback/feedback.ts';
 import { HOLD_MS } from '../../../src/ui/feedback/volume-keys.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
+import { isMobile, route } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 
 const SHOT = 'data:image/jpeg;base64,AAAA';
 const CHAT = '#/chat/c1';
-const PAGE = '#/settings/feedback';
 const globals = globalThis as unknown as Record<string, unknown>;
 const place = { hash: CHAT };
 globals.__FEEDBACK_RECEIVER__ = { project: 'autark-feedback-7', apiKey: 'AIza-test' };
@@ -40,6 +41,8 @@ beforeEach(async () => {
   resetFeedback(null);
   place.hash = CHAT;
   toasts.value = [];
+  isMobile.value = false;
+  route.value = { view: 'chat', id: 'c1' };
   voiceSessions.value = [];
   realtimeChat.value = null;
   session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
@@ -48,7 +51,8 @@ beforeEach(async () => {
 /** The page with the app's port; `open`: how the microphone opens. */
 function phone(t: TestContext, open: () => Promise<void> = async () => undefined) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const asked: string[] = []; // where the page was at each screenshot
+  const asked: boolean[] = []; // whether the form was open at each screenshot
+  const told: string[] = []; // what the page told the app, the screenshots aside
   const mic = { opened: 0, closed: 0, speak: () => undefined as void };
   let cut = false;
   const deps: DictationDeps = {
@@ -66,25 +70,29 @@ function phone(t: TestContext, open: () => Promise<void> = async () => undefined
   (dictation as unknown as { deps: DictationDeps }).deps = deps;
   const port = {
     onmessage: null as ((event: MessageEvent) => void) | null,
-    postMessage(text: string) { if ((JSON.parse(text) as { t: string }).t === 'shot') { asked.push(place.hash); queueMicrotask(() => app({ t: 'shot', data: SHOT })); } },
+    postMessage(text: string) {
+      const { t: type } = JSON.parse(text) as { t: string };
+      if (type === 'shot') { asked.push(feedbackOpen.value); queueMicrotask(() => app({ t: 'shot', data: SHOT })); } else told.push(type);
+    },
     close() { /* nothing to free */ },
   };
   const app = (message: Record<string, unknown>) => port.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
   stop = startFeedback();
   adoptPort(port as unknown as MessagePort);
   return {
-    asked, mic,
+    asked, told, mic,
     down: async () => { app({ t: 'feedback', down: true }); await settle(); },
     up: async () => { app({ t: 'feedback', down: false }); await settle(); },
     hold: async () => { t.mock.timers.tick(HOLD_MS); await settle(); },
   };
 }
 
-test('both keys short: the feedback page opens with a picture of the screen before it, the microphone stays closed', async (t) => {
+test('both keys short: the form opens with a picture of the screen before it, where the person is, the microphone stays closed', async (t) => {
   const p = phone(t);
   await p.down();
-  assert.deepEqual(p.asked, [CHAT], 'the picture is taken before the page changes');
-  assert.equal(place.hash, PAGE);
+  assert.deepEqual(p.asked, [false], 'the picture is taken before the form shows');
+  assert.equal(feedbackOpen.value, true);
+  assert.equal(place.hash, CHAT, 'the person stays where they are');
   assert.equal(draftImage.value, 'data:image/jpeg;base64,SMALL');
   await p.up();
   await p.hold(); // the time passes after the release
@@ -98,8 +106,8 @@ test('both keys held: it listens until they are let go, then the words follow wh
   await p.down();
   assert.equal(dictating.value, null);
   await p.hold();
-  assert.equal(dictating.value, 'feedback', 'the page\'s own field, so its mic button shows it');
-  assert.equal(place.hash, PAGE);
+  assert.equal(dictating.value, 'feedback', 'the form\'s own field, so its mic button shows it');
+  assert.equal(feedbackOpen.value, true);
   p.mic.speak();
   await p.up();
   assert.equal(dictating.value, null);
@@ -108,9 +116,9 @@ test('both keys held: it listens until they are let go, then the words follow wh
   assert.deepEqual(toasts.value, []);
 });
 
-test('on the feedback page already: its screenshot stays, holding still talks', async (t) => {
+test('with the form open already: its screenshot stays, holding still talks', async (t) => {
   const p = phone(t);
-  place.hash = PAGE;
+  feedbackOpen.value = true;
   draftImage.value = SHOT;
   await p.down();
   await p.hold();
@@ -137,7 +145,7 @@ test('let go while the microphone still opens: it closes again, quietly', async 
 test('a release that never came ends with the next press; a release alone does nothing', async (t) => {
   const p = phone(t);
   await p.up();
-  assert.equal(place.hash, CHAT);
+  assert.equal(feedbackOpen.value, false);
   await p.down();
   await p.hold();
   p.mic.speak();
@@ -151,26 +159,26 @@ test('a release that never came ends with the next press; a release alone does n
 for (const [name, start] of [
   ['a voice conversation', () => { voiceSessions.value = [{ conversationId: 'c1', listening: true }] as never; }],
   ['a realtime call', () => { realtimeChat.value = 'c1'; }],
-] as const) test(`during ${name} holding opens the page and leaves the call its microphone`, async (t) => {
+] as const) test(`during ${name} holding opens the form and leaves the call its microphone`, async (t) => {
   const p = phone(t);
   start();
   const before = voiceSessions.value;
   await p.down();
   await p.hold();
   await p.up();
-  assert.equal(place.hash, PAGE);
+  assert.equal(feedbackOpen.value, true);
   assert.equal(draftImage.value, 'data:image/jpeg;base64,SMALL');
   assert.equal(p.mic.opened, 0);
   assert.equal(voiceSessions.value, before);
 });
 
-test('where dictation gives no text, or another field dictates, holding only opens the page', async (t) => {
+test('where dictation gives no text, or another field dictates, holding only opens the form', async (t) => {
   const p = phone(t);
   session.value = null;
   await p.down();
   await p.hold();
   await p.up();
-  assert.equal(place.hash, PAGE);
+  assert.equal(feedbackOpen.value, true);
   assert.equal(p.mic.opened, 0);
   session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
   dictating.value = 'c1';
@@ -189,6 +197,60 @@ test('a version that cannot send feedback ignores the keys', async (t) => {
   const p = phone(t);
   await p.down();
   await p.hold();
-  assert.equal(place.hash, CHAT);
+  assert.equal(feedbackOpen.value, false);
   assert.equal(p.mic.opened, 0);
+});
+
+test('pressed on a pairing screen: the app\'s picture of it comes along, also when the page listens only later', async (t) => {
+  phone(t);
+  const late = { onmessage: null as ((event: MessageEvent) => void) | null, postMessage() { /* not asked */ }, close() { /* nothing */ } };
+  stop();
+  adoptPort(late as unknown as MessagePort);
+  late.onmessage?.({ data: JSON.stringify({ t: 'feedback.open', image: SHOT }) } as MessageEvent);
+  await settle();
+  assert.equal(feedbackOpen.value, false);
+  stop = startFeedback();
+  await settle();
+  assert.equal(feedbackOpen.value, true);
+  assert.equal(draftImage.value, 'data:image/jpeg;base64,SMALL');
+  closeFeedback(); // taken once
+  stop();
+  stop = startFeedback();
+  await settle();
+  assert.equal(feedbackOpen.value, false);
+});
+
+test('pressed before the page listens: feedback opens once it does, letting go meanwhile loses nothing', async (t) => {
+  const p = phone(t);
+  stop();
+  await p.down();
+  await p.up();
+  assert.equal(feedbackOpen.value, false);
+  stop = startFeedback();
+  await settle();
+  assert.equal(feedbackOpen.value, true);
+  assert.equal(p.mic.opened, 0);
+});
+
+test('closing the form tells the app once, so a pairing parked behind the page shows again; the draft stays', async (t) => {
+  const p = phone(t);
+  draftText.value = 'Half a thought';
+  await openFeedback();
+  closeFeedback();
+  closeFeedback(); // closed already
+  assert.equal(feedbackOpen.value, false);
+  assert.deepEqual(p.told.filter((type) => type === 'feedback.closed'), ['feedback.closed']);
+  assert.equal(draftText.value, 'Half a thought');
+});
+
+test('on the phone walking on closes the form – a full screen there – without the app bringing a parked pairing back; beside the chat it stays', async (t) => {
+  const p = phone(t);
+  await openFeedback();
+  route.value = { view: 'tasks' };
+  assert.equal(feedbackOpen.value, true, 'a wide window shows it beside every view');
+  isMobile.value = true;
+  assert.equal(feedbackOpen.value, true, 'a window that gets narrow is no step elsewhere');
+  route.value = { view: 'chat', id: 'c2' }; // an accepted call, a notice's chat
+  assert.equal(feedbackOpen.value, false);
+  assert.ok(!p.told.includes('feedback.closed'));
 });

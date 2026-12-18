@@ -85,7 +85,12 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   };
   const meetingHash = `#/meeting/${design.id}`;
   const view = page.locator('.meeting-view');
-  const tiles = () => page.locator('.meeting-view [data-tile]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile')));
+  /** The grid measures its box before it draws the tiles (stage.ts TileGrid), so the screen stands a moment before them. */
+  const tiles = async () => {
+    const all = page.locator('.meeting-view [data-tile]');
+    await all.first().waitFor({ timeout: 15_000 });
+    return all.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile')));
+  };
   const button = (name) => page.locator('.meeting-controls').getByRole('button', { name, exact: true });
   const words = async () => (await page.locator('.meeting-control > small').allTextContents()).map((word) => word.trim());
   const speakingLook = () => page.evaluate(() => {
@@ -106,6 +111,46 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
     assert.deepEqual(result, { outside: 0, overlaps: 0, controlsShown: true, wide: true }, label);
   };
 
+  /** Owner 18.12.2026: the settings sit at each meeting, opened from its card and inside it; Back, Escape and × show the place under them again. */
+  const ownSettings = async (kind) => {
+    const hash = () => page.evaluate(() => location.hash);
+    const at = (wanted) => page.waitForFunction((value) => location.hash === value, wanted, { timeout: 10_000 });
+    const panel = page.locator('.panel-view.meeting-settings');
+    assert.equal(await page.locator('.frame-header button[aria-label="Meeting settings"], .mobile-top button[aria-label="Meeting settings"]').count(), 0, 'no gear in the top bar');
+    const gear = page.locator(`.meeting-card[data-chat="${design.id}"] .meeting-card-settings`);
+    const inside = page.locator('.meeting-header button[aria-label^="Settings for"]');
+    for (const [from, opener] of [['#/calls', gear], [meetingHash, inside]]) {
+      await go(from, from === '#/calls' ? '.meeting-card' : '.meeting-view');
+      await opener.focus();
+      await page.keyboard.press('Enter');
+      await panel.waitFor({ timeout: 10_000 });
+      assert.equal(await panel.locator('.details-member').count() > 0, true, 'who is in the meeting');
+      for (const label of ['Name', 'Notifications', 'Teams, Zoom and Google Meet', 'Delete meeting']) assert.equal(await panel.locator('.set-row-label', { hasText: label }).count(), 1, label);
+      assert.equal(await panel.evaluate((node) => node.contains(document.activeElement)), true, 'the keyboard is in the settings');
+      assert.equal(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), true, 'nothing is wider than the panel');
+      await shot(`${kind}-settings-${from === '#/calls' ? 'list' : 'meeting'}`);
+      await page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'detached' });
+      await at(from);
+      await page.waitForTimeout(50);
+      assert.equal(await opener.evaluate((node) => node === document.activeElement), true, 'the focus is back on the gear');
+      // the person's own addresses, and back
+      await opener.click();
+      await panel.waitFor();
+      const open = await hash();
+      await panel.locator('.set-row', { hasText: 'Teams, Zoom and Google Meet' }).getByRole('button', { name: 'Open' }).click();
+      await page.locator('.settings-content[data-section="meetings"]').waitFor();
+      if (kind === 'phone') await shot(`phone-addresses-${from === '#/calls' ? 'list' : 'meeting'}`);
+      await page.locator(kind === 'phone' ? '.mobile-top .frame-header-lead button' : '.settings-top .frame-header-lead button').click();
+      await at(open);
+      await panel.waitFor();
+      await panel.locator('.dialog-header button[aria-label="Close"]').click();
+      await panel.waitFor({ state: 'detached' });
+      await at(from);
+    }
+    await go('#/calls', '.meeting-card');
+  };
+
   // ---------------------------------------------------------------- the page: meetings first, who is in, Join
   await size(...PC);
   await demo('meeting-away');
@@ -123,6 +168,9 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.match(await page.locator('.meetings-empty').textContent(), /Join a meeting or start a new one/);
   assert.equal(await page.getByRole('button', { name: /New meeting/ }).count(), 1, 'one New meeting across both panes');
   await shot('pc-page');
+
+  // ---------------------------------------------------------------- a meeting's own settings, on pc
+  await ownSettings('pc');
 
   // ---------------------------------------------------------------- not joined: tiles to look at, one Join
   await card.locator('.meeting-card-open').click();
@@ -259,7 +307,14 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await go(meetingHash, '.meeting-join');
   await shot('phone-not-joined');
   await go('#/calls', '.meeting-card');
+  assert.deepEqual(await page.locator('.meeting-card').evaluateAll((cards) => cards.filter((node) => {
+    const [invite, join] = ['.meeting-invite', '.calls-pill'].map((part) => node.querySelector(part).getBoundingClientRect());
+    return Math.abs(invite.top + invite.height / 2 - join.top - join.height / 2) > 1 || node.scrollWidth > node.clientWidth;
+  }).length), 0, 'Invite and Join stand in one row on every card');
   await shot('phone-page');
+
+  // ---------------------------------------------------------------- a meeting's own settings, on phone
+  await ownSettings('phone');
 
   assert.deepEqual(errors, [], 'no renderer errors');
 });

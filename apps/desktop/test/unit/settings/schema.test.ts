@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { pcOf } from '../../../src/runtime/settings/read.ts';
-import { SECTIONS, defaultOf, commentOf, schemaText, type KeyDef } from '../../../src/runtime/settings/schema.ts';
+import { SECTIONS, defaultOf, type KeyDef } from '../../../src/runtime/settings/schema.ts';
+import { commentOf, schemaText, settingsText } from '../../../src/runtime/settings/schema-text.ts';
 import { checkPatchShape } from '../../../src/runtime/settings/validate.ts';
 import { clock, recordingBus } from '../store/helpers.ts';
 import { MAX_SCOPE_ITEMS, securityDefaults } from '../../../src/shared/model/security-settings.ts';
@@ -65,7 +66,7 @@ test('settings.schema.json carries the same keys, options, ranges, defaults and 
   for (const { path, def } of leaves()) {
     const [section, key, inner] = path.split('.');
     const node = inner ? (schema.properties[section].properties[key].properties as Record<string, Record<string, unknown>>)[inner] : schema.properties[section].properties[key];
-    assert.equal(node.description, commentOf(def, pc), path);
+    assert.ok(String(node.description).startsWith(commentOf(def, pc)), path);
     const value = defaultOf(def, pc);
     assert.deepEqual(node.default, value === undefined ? null : value, path);
     if (def.type === 'integer') assert.deepEqual([node.minimum, node.maximum], [def.min, def.max], path);
@@ -104,4 +105,22 @@ test('owner 19.11.2026: the section security starts as Trust AI mode; lists take
   assert.throws(() => s.update({ security: { computerApps: ['ex\u0007cel'] } }), /security\.computerApps/);
   assert.equal(s.update({ security: { money: 'ask' } }).security?.readFolders.length, 3, 'a patch of one switch keeps the lists');
   assert.equal(s.update({ security: { mode: null as never } }).security?.mode, 'trust', 'null: the default');
+});
+
+test('settings.json and its schema say whom every key counts for: once at a section whose keys agree, else at each key', () => {
+  const says = /For the whole company|For the person, (?:in all their companies|each company keeps its own)|For this PC, in all companies on it|For this company on this PC only/;
+  const text = settingsText(defaults, pc);
+  const schema = JSON.parse(schemaText(pc)) as { properties: Record<string, { description: string; properties: Record<string, { description: string }> }> };
+  for (const section of SECTIONS) {
+    const at = text.indexOf(`\n  "${section.key}": {`);
+    const head = text.slice(text.lastIndexOf('\n\n', at), at);
+    const body = text.slice(at, text.indexOf('\n\n', at)).split('\n');
+    const once = says.test(head);
+    assert.equal(says.test(schema.properties[section.key].description), once, section.key);
+    if (once) assert.ok(!body.some((line) => says.test(line)), `${section.key}: said once`);
+    for (const def of once ? [] : section.keys) {
+      assert.match(body[body.findIndex((line) => line.startsWith(`    "${def.key}": `)) - 1], says, `${section.key}.${def.key}`);
+      assert.match(schema.properties[section.key].properties[def.key].description, says, `${section.key}.${def.key}`);
+    }
+  }
 });

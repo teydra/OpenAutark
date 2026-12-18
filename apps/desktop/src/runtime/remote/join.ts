@@ -19,14 +19,19 @@ import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { certOk, companyIdOf, openGrant, personalIdOf, readCode } from '../../shared/company/index.ts';
+import { GRANT_MAX, certOk, companyIdOf, openGrant, personalIdOf, readCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import { notFoundText, type Proven } from './find.ts';
-import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning, type Timers } from './requests.ts';
+import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning, type Timers } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
+/** A long grant comes in pieces (requests.ts GRANT_PART), up to what openGrant takes. */
+const PARTS_MAX = Math.ceil(GRANT_MAX / GRANT_PART);
+/** One piece is asked for this often; past its burst the meeting server lets one request through every 2 s. */
+const PART_TRIES = 4;
+const PART_PAUSE_MS = 2_500;
 const KNOWN_CODES: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'conflict', 'forbidden', 'rate_limited', 'unavailable']);
 
 export interface JoinDeps {
@@ -291,7 +296,7 @@ export class RemoteJoiner {
       const started = this.deps.now();
       let reply: Record<string, unknown>;
       try {
-        reply = await this.call(out.address, { kind: 'remote3', session: out.session, mac: await sas.mac(out.key, 'remote-wait', out.session) }, WAIT_MAX_MS + 15_000, out.abort.signal);
+        reply = await this.call(out.address, { kind: 'remote3', session: out.session, parts: true, mac: await sas.mac(out.key, 'remote-wait', out.session) }, WAIT_MAX_MS + 15_000, out.abort.signal);
         failures = 0;
       } catch (error) {
         if (out.abort.signal.aborted || this.current !== out) return;
@@ -319,7 +324,10 @@ export class RemoteJoiner {
     if (!info || info.id !== out.info.id || info.pub !== out.info.pub || !sas.macOk(await sas.mac(out.key, 'remote-accept', reply.device, b64url(out.t)), reply.mac)) {
       return this.end(out, 'failed', 'The other device could not prove its identity.');
     }
-    const grant = await openGrant(out.key, out.t, reply.grant);
+    const sealed = reply.parts === undefined ? reply.grant : await this.collect(out, reply.parts);
+    if (this.current !== out) return; // withdrawn while the pieces came
+    if (sealed === undefined) return this.end(out, 'failed', 'The other device accepted, but its answer did not arrive completely. Ask again.');
+    const grant = await openGrant(out.key, out.t, sealed);
     if (grant === undefined) return this.end(out, 'failed', 'The answer did not open with this request\'s key – update Autark on both devices.');
     while (out.naming) await out.naming;
     if (this.current !== out) return; // withdrawn while the answer was checked, or its name stayed unconfirmed
@@ -330,6 +338,28 @@ export class RemoteJoiner {
       return this.end(out, 'failed', `This device could not take the company's answer: ${errorText(error)}`);
     }
     this.end(out, 'accepted');
+  }
+
+  /** The sealed grant from its pieces, undefined when one does not come; only the whole opens. */
+  private async collect(out: Outgoing, parts: unknown): Promise<string | undefined> {
+    if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > PARTS_MAX) return undefined;
+    let sealed = '';
+    for (let part = 0, tries = 0; part < (parts as number);) {
+      try {
+        const body = { kind: 'remote3', session: out.session, part, mac: await sas.mac(out.key, 'remote-part', out.session, part) };
+        const reply = await this.call(out.address, body, STEP_TIMEOUT_MS, out.abort.signal);
+        if (reply.status !== 'part' || reply.part !== part || typeof reply.grant !== 'string') return undefined; // the request ended there
+        sealed += reply.grant;
+        part++;
+        tries = 0;
+      } catch (error) {
+        if (out.abort.signal.aborted) return undefined;
+        this.deps.log.warn('pairing answer: a piece did not come', { part, of: parts, error: errorText(error) });
+        if (++tries >= PART_TRIES) return undefined;
+        await this.pause(PART_PAUSE_MS, out.abort.signal);
+      }
+    }
+    return sealed;
   }
 
   private end(out: Outgoing, status: RemoteOutgoing['status'], reason?: string): void {

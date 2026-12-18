@@ -4,16 +4,17 @@
 // the window itself is out of every capture) and the tab (glued to an edge). Send uploads the shots and posts through the one
 // task door (tasks.addLine from 'float', a kept clientId so a retry never makes a second task); Call also starts the call in
 // the app's page (deps.call). While the page holds a call the dot is the call pill. Unheard recordings are kept and heard
-// again (float-held.ts). Place, look and hidden live in float-bar.json. Hidden (the dot's ×, a drop on its app icon – CEO
+// again (float-held.ts). Place, look and hidden live in float-bar.json (float-bar-kept.ts). Hidden (the dot's ×, a drop on its app icon – CEO
 // 15.12.2026, it snaps there within HOME_SNAP – or the tray): nothing shows; FLOAT_KEYS brings it back with the panel open.
+// 18.12.2026: nothing it waits for lasts forever (SHOT_MS), and it stands on a screen that is there (settle).
 // Owns: the button's state, its actions and their RPC calls. Never: imports electron (the window comes from
 // float-bar-window.ts), keeps a shot after the post, runs the call (the app's page does) or decides who does the task.
 
 import { randomUUID } from 'node:crypto';
-import { FLOAT_KEYS, type BubbleCall, type NavigateRequest } from '../shared/api/desktop.ts';
-import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
+import type { BubbleCall } from '../shared/api/desktop.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
+import type { FloatAction, FloatDeps, FloatShot, FloatView, FloatWindow } from './float-bar-types.ts';
 import { HOME_SNAP } from '../shared/brand/autark-mark.ts';
 import { QUICK_WORDS, quickLines, quickTarget, type QuickLine } from './float-quick.ts';
 import { DOT, dotAt, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
@@ -21,83 +22,14 @@ import { DOT, dotAt, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, 
 export const MAX_SHOTS = 6;
 /** How long the pill says "Calling…" before the page reports the call; a call that never starts drops it then. */
 export const CALL_START_MS = 45_000;
+/** The longest wait for a screenshot: a capture that never answers holds up neither the panel nor a hold's words. */
+export const SHOT_MS = 10_000;
+const SLACK = 2; // DIP a scaled window may report beside the place it was given
 
-export interface FloatPlace { x: number; y: number; look: 'dot' | 'tab'; hidden?: boolean }
-export interface FloatShot { data: Uint8Array; mime: string; thumb: string }
+/** The timer of FloatDeps.after when none is given. */
+export const realAfter = (ms: number, fn: () => void): (() => void) => { const timer = setTimeout(fn, ms); timer.unref?.(); return () => clearTimeout(timer); };
 
-export interface FloatRpc {
-  call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number): Promise<ResultOf<M>>;
-}
-
-/** What the window gives the logic (float-bar-window.ts, a fake in tests). */
-export interface FloatWindow {
-  bounds(): Rect;
-  setBounds(rect: Rect): void;
-  /** The work area of the display holding `point` (DIP). */
-  workArea(point: { x: number; y: number }): Rect;
-  /** The look changed: the page redraws (and the panel gets the keyboard). */
-  show(look: FloatLook, focus: boolean): void;
-  /** The bubble is hidden: nothing shows until the next show. */
-  hide(): void;
-  /** The view changed without a new look: the page redraws, nothing moves or takes focus. */
-  redraw(): void;
-  /** Where the pointer is on the screen (DIP) – the rail icon's pull follows it. */
-  cursor(): { x: number; y: number };
-}
-
-export interface FloatDeps {
-  rpc: FloatRpc;
-  /** A screenshot of the display holding `point`, as JPEG with a small thumbnail. */
-  shot(point: { x: number; y: number }): Promise<FloatShot>;
-  load(): FloatPlace | null;
-  save(place: FloatPlace): void;
-  /** Shows the app window at a chat or task (desktop.ts: the window's navigate). */
-  open(request: NavigateRequest): void;
-  /** Starts the chat's call in the app's page; the window stays as it is (hidden, minimized or behind). */
-  call(conversationId: string): void;
-  /** Ends the page's call in that chat. */
-  endCall(conversationId: string): void;
-  /** The bubble shows (true) or was hidden (false): the tray's Show/Hide entry. */
-  shownChanged?(shown: boolean): void;
-  /** A timer (default setTimeout); returns its cancel. */
-  after?(ms: number, fn: () => void): () => void;
-  /** The bubble's home spot: the middle of the app's sidebar icon on the screen (DIP), or null while it does not show. */
-  home?(): { x: number; y: number } | null;
-  /** The primary display's work area – where a first start puts the dot. */
-  primaryArea(): Rect;
-  log(line: string): void;
-}
-
-/** What the page sees after every action. */
-export interface FloatView {
-  look: FloatLook;
-  shots: string[];
-  text: string;
-  note?: string;
-  done?: boolean;
-  /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
-  call?: { title: string };
-  quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)
-}
-
-export type FloatAction =
-  | { act: 'view' }
-  | { act: 'open' }
-  | { act: 'close' }
-  | { act: 'fold' }
-  | { act: 'unfold' }
-  | { act: 'shot' }
-  | { act: 'drop'; index: number }
-  | { act: 'move'; x: number; y: number }
-  | { act: 'moved' }
-  | { act: 'text'; text: string }
-  | { act: 'hear'; wav: string }
-  | { act: 'unhear' }
-  | { act: 'send'; text: string; call?: boolean }
-  | { act: 'hold' }
-  | { act: 'quick'; wav: string }
-  | { act: 'hide' } | { act: 'app' }
-  | { act: 'hangup' } | { act: 'details' } | { act: 'go'; to: string };
+const near = (a: Rect, b: Rect) => (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(a[key] - b[key]) <= SLACK);
 
 export class FloatBar {
   private look: FloatLook = 'dot';
@@ -125,6 +57,9 @@ export class FloatBar {
   private from: Rect | null = null;
   /** Counts the panel's cancels of a take being heard: a take heard across one drops its words. */
   private hearing = 0;
+  /** What only the page has: a take main has not heard yet (act 'take'), and a drag it runs. */
+  private recording = false;
+  private dragging = false;
   /** The call the app's page reports, and the one asked for until the page reports it (with its expiry). */
   private call: BubbleCall | null = null;
   private calling: { conversationId: string; cancel(): void } | null = null;
@@ -158,6 +93,9 @@ export class FloatBar {
 
   /** Whether the bubble shows (the tray's Show/Hide entry). */
   get shown(): boolean { return !this.hidden; }
+
+  /** The page has a recording or a drag that would be lost with it (float-bar-watch.ts). */
+  get inHand(): boolean { return this.recording || this.dragging; }
 
   /** The shortcut: a hidden bubble comes back with the panel open; otherwise the panel opens or closes. */
   async toggle(): Promise<FloatView> {
@@ -222,6 +160,31 @@ export class FloatBar {
     this.restyle();
   }
 
+  /** The bubble's own page died and a new one is there: a drag or a hold the old one held ends as it stands. */
+  renewed(): void {
+    this.holdShot = null;
+    this.recording = this.dragging = false;
+    if (!this.from || this.pulling) return;
+    this.dot = { ...this.window.bounds(), ...sizeOf('dot') };
+    this.from = null;
+    this.keep();
+  }
+
+  /**
+   * The screens changed or the PC woke up: the bubble stands in a work area that is there, in its own size. Its place is
+   * kept, so it goes back when its screen does. In the hand, or opened and moved, it only comes in from outside.
+   */
+  settle(): void {
+    if (this.pulling) return;
+    const now = this.window.bounds();
+    const seen = inside({ ...now, ...sizeOf(this.look) }, this.window.workArea(now));
+    const free = this.from !== null || this.look === 'panel' || this.look === 'call';
+    const rect = free && near(now, seen) ? now : this.spot();
+    if (near(now, rect)) return;
+    this.deps.log(`float bar moved from ${now.x},${now.y} to ${rect.x},${rect.y}: the screens changed`);
+    this.window.setBounds(rect);
+  }
+
   async act(action: FloatAction): Promise<FloatView> {
     this.done = false;
     switch (action.act) {
@@ -247,11 +210,13 @@ export class FloatBar {
       case 'move': { // always the look's own size: Windows grows a scaled window that is moved by setPosition alone
         const at = { x: Math.round(action.x), y: Math.round(action.y), ...sizeOf(this.look) };
         const rect = inside(at, this.window.workArea(at));
+        this.dragging = true;
         if (this.look === 'dot') this.from ??= this.dot; // near its home spot the dot sits on it (the icon's pull's rule)
         this.window.setBounds(this.look === 'dot' ? snapHome(rect, this.home(), HOME_SNAP) ?? rect : rect);
         break;
       }
       case 'moved': {
+        this.dragging = false;
         const now = { ...this.window.bounds(), ...sizeOf(this.look) };
         if (this.look === 'dot' && snapHome(now, this.home(), HOME_SNAP)) { this.goHome(); break; } // let go on the icon: home, like the ×
         this.from = null;
@@ -261,6 +226,7 @@ export class FloatBar {
         this.keep();
         break;
       }
+      case 'take': this.recording = action.on; break;
       case 'text': this.text = action.text.slice(0, LINE_TEXT_MAX); break;
       case 'hear': await this.hear(action.wav); break;
       case 'unhear': this.hearing++; this.note = undefined; break; // the panel's ×: the words still being heard go nowhere
@@ -282,13 +248,17 @@ export class FloatBar {
     return this.window.workArea(this.middle());
   }
 
+  /** Where the look stands: the dot at its place, the others from there. */
+  private spot(): Rect {
+    const area = this.area();
+    return this.look === 'panel' || this.look === 'call' ? panelAt(this.dot, area, this.look) : this.look === 'tab' ? tabAt(this.dot, area) : inside(this.dot, area);
+  }
+
   /** Shows `look` – the dot is the call pill while a call runs; a hidden bubble only keeps the look for later. */
   private place(asked: FloatLook, focus: boolean): void {
     const look: FloatLook = asked === 'dot' && this.view().call ? 'call' : asked === 'call' && !this.view().call ? 'dot' : asked;
     this.look = this.hidden && look === 'panel' ? 'dot' : look;
-    const area = this.area();
-    const rect = this.look === 'panel' || this.look === 'call' ? panelAt(this.dot, area, this.look) : this.look === 'tab' ? tabAt(this.dot, area) : inside(this.dot, area);
-    this.window.setBounds(rect);
+    this.window.setBounds(this.spot());
     if (this.hidden) this.window.hide();
     else this.window.show(this.look, focus);
     this.keep();
@@ -314,8 +284,7 @@ export class FloatBar {
   }
 
   private later(ms: number, fn: () => void): () => void {
-    const after = this.deps.after ?? ((wait: number, run: () => void) => { const timer = setTimeout(run, wait); timer.unref?.(); return () => clearTimeout(timer); });
-    return after(ms, fn);
+    return (this.deps.after ?? realAfter)(ms, fn);
   }
 
   private addWords(words: string): void { this.text = this.text.trim() ? `${this.text.trimEnd()} ${words}` : words; }
@@ -334,10 +303,17 @@ export class FloatBar {
     this.restyle();
   }
 
+  private shoot(): Promise<FloatShot> {
+    return new Promise((done, fail) => {
+      const stop = this.later(SHOT_MS, () => fail(new Error('the screen did not answer.')));
+      void this.deps.shot(this.middle()).then(done, fail).finally(stop);
+    });
+  }
+
   private async takeShot(): Promise<void> {
     if (this.shots.length >= MAX_SHOTS) { this.note = `${MAX_SHOTS} screenshots at most.`; return; }
     try {
-      this.shots.push(await this.deps.shot(this.middle()));
+      this.shots.push(await this.shoot());
     } catch (error) {
       this.note = 'No screenshot: ' + message(error);
     }
@@ -345,10 +321,10 @@ export class FloatBar {
 
   /** A hold on the dot began: the screen as it is now (the words follow at the release). */
   private async hold(): Promise<void> {
+    this.holdShot = null; // never the one of a hold that became a drag
     try {
-      this.holdShot = await this.deps.shot(this.middle());
+      this.holdShot = await this.shoot();
     } catch (error) {
-      this.holdShot = null;
       this.deps.log(`float bar hold shot failed: ${message(error)}`);
     }
   }

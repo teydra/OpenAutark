@@ -2,11 +2,13 @@
 // (like the real one it reports a failure as event AND rejection; `hold` keeps a check running)
 // and a service harness on win32 that records states, opened URLs and the install order.
 // B-080: desktopDeps – DesktopUpdates' wiring on win32 recording the drain order (with the version a pause names).
-// Owns: these fakes only. Never: electron, network or real timers.
+// until waits in real time for what a real socket or file brings.
+// Owns: these fakes only. Never: electron, network, or a real timer anywhere but in until.
 
 import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { UpdateService } from '../../../src/main/updates/update-service.ts';
-import type { UpdateServiceOptions, Updater } from '../../../src/main/updates/update-service.ts';
+import type { UpdateServiceOptions } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 import { inactiveUpdater, type DesktopUpdatesDeps } from '../../../src/main/updates-wiring.ts';
 
 /** B-080: DesktopUpdates' deps on win32; `order` records drafts, pause[:to], resume, stop and start. */
@@ -33,6 +35,15 @@ export function desktopDeps(overrides: Partial<DesktopUpdatesDeps> = {}) {
 }
 
 export const settle = async () => { for (let n = 0; n < 5; n++) await new Promise((resolve) => setImmediate(resolve)); };
+
+/** Waits until `check` holds; after `ms` it fails and says for `what` it waited. */
+export async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
 
 /** Fake one-shot timers: advance() runs what is due, in order. */
 export function fakeClock() {

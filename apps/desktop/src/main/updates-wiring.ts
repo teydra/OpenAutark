@@ -4,7 +4,8 @@
 // and Linux install through their own relaunch helper (updates/install-helper.ts); settleAfterStart tidies up after a Mac self-update.
 // Drain order: renderer saves drafts (prepareRestart ack) → runtime pauses wakes and checkpoints (system.prepareRestart,
 // with the version it installs) → runtime exits ('update'). installFile (app.install / system.install) installs a build
-// from a file the same way. Every company has its updater; the helper starts the company that installed again (its `args`).
+// from a file the same way. The companies on this PC share one update service (`share`, updates/update-share.ts): one of them
+// checks, downloads and installs, an install drains all of them, and the helper opens the company whose click it was.
 // siblingVersion / installFailed pass a linked PC's version and a not-landed install on to the service. An Update pressed
 // on another own PC (updateNow) answers first, and only ANSWER_FIRST_MS later downloads and installs.
 // Owns: that order and the one update phase (active → paused → drained → committed; a rollback only before the commit), binding
@@ -24,8 +25,10 @@ import { runCommand, type LauncherDeps } from './launcher-tasks.ts';
 import { useDebSelfUpdate } from './updates/deb-self-update.ts';
 import { DEB_BY_HAND } from '../shared/model/autark-releases.ts';
 import { appBundleOf, macSelfUpdater, settleMacUpdate, type FeedFile } from './updates/mac-self-update.ts';
+import { withResume, type Cancellation, type Fetch, type ResumableUpdater } from './updates/resume-download.ts';
 import { UpdateService } from './updates/update-service.ts';
-import type { Updater } from './updates/update-service.ts';
+import { UpdateShare, type HostFacts, type ShareHost } from './updates/update-share.ts';
+import type { Updater } from './updates/updater.ts';
 import { allowInstallerRetry } from './updates/install-retry.ts';
 import { HELPER_LOG, installWithHelper, linuxHelper, spawnHelper, windowsHelper, type HelperLaunch } from './updates/install-helper.ts';
 
@@ -52,6 +55,8 @@ export interface DesktopUpdatesDeps extends TimerHooks {
   };
   /** B-080 (installFile): this app's process, executable, AppImage (Linux) and logs folder, and its quit; absent: no install from a file. */
   install?: { pid: number; exe: string; appImage?: string; logs: string; quit(launch: HelperLaunch): void; spawn?: typeof spawnHelper; exists?(file: string): boolean; args?: readonly string[] }; // F25: args – this company's start arguments
+  /** One update service with the person's other companies on this PC; absent (macOS, development, tests): this company updates by itself. */
+  share?: Pick<ShareHost, 'address' | 'companyId' | 'company' | 'installing' | 'quit'>;
   publish(state: UpdateState): void;
   /** The system browser for the manual download (desktop.ts passes electron's shell; default: loaded on first use). Only https reaches it. */
   openExternal?(url: string): Promise<void>;
@@ -68,27 +73,32 @@ export const ANSWER_FIRST_MS = 3_000;
 
 /**
  * electron-updater's autoUpdater (loaded only for packaged builds). Its export is a getter that
- * Node's CJS export detection misses, so read it from the namespace or the default export.
+ * Node's CJS export detection misses, so read it from the namespace or the default export. `args`: the start arguments of
+ * the company to open after the install, read when it starts.
  */
-export async function loadUpdater(quit: (launch?: HelperLaunch) => void, log?: (line: string) => void, args: readonly string[] = []): Promise<Updater> {
-  const loaded = await import('electron-updater') as unknown as { autoUpdater?: Updater; default?: { autoUpdater?: Updater } };
+export async function loadUpdater(quit: (launch?: HelperLaunch) => void, log?: (line: string) => void, args: () => readonly string[] = () => []): Promise<Updater> {
+  type Library = { autoUpdater?: Updater; CancellationToken?: Cancellation };
+  const loaded = await import('electron-updater') as unknown as Library & { default?: Library };
   const updater = loaded.autoUpdater ?? loaded.default?.autoUpdater;
-  if (!updater) throw new Error('The updater is not available.');
+  const token = loaded.CancellationToken ?? loaded.default?.CancellationToken;
+  if (!updater || !token) throw new Error('The updater is not available.');
   if (process.platform === 'win32') allowInstallerRetry(updater);
-  if (process.platform === 'darwin') return selfUpdatingMac(updater, quit, log, args);
-  if (process.platform === 'linux' && installedFromDeb()) useDebSelfUpdate(updater, { logs: path.join((await electronMain()).app.getPath('userData'), 'logs'), args, quit, log }); // pkexec installs it
+  if (process.platform === 'darwin') return selfUpdatingMac(updater, quit, log, args());
+  const { app, net } = await electronMain();
+  withResume(updater as unknown as ResumableUpdater, (url, init) => net.fetch(url, init), token);
+  if (process.platform === 'linux' && installedFromDeb()) useDebSelfUpdate(updater, { logs: path.join(app.getPath('userData'), 'logs'), get args() { return args(); }, quit, log }); // pkexec installs it
   else if (process.platform === 'win32' || process.platform === 'linux') await relaunchingHelper(updater, quit, log, args);
   return updater;
 }
 
-/** Windows and Linux: quitAndInstall starts the relaunch helper and quits; without it the library's own way runs. F25: `args` – this company's (it starts again). */
-async function relaunchingHelper(updater: Updater, quit: (launch: HelperLaunch) => void, log: ((line: string) => void) | undefined, args: readonly string[]): Promise<void> {
+/** Windows and Linux: quitAndInstall starts the relaunch helper and quits; without it the library's own way runs. */
+async function relaunchingHelper(updater: Updater, quit: (launch: HelperLaunch) => void, log: ((line: string) => void) | undefined, args: () => readonly string[]): Promise<void> {
   const { app } = await electronMain();
   const logs = path.join(app.getPath('userData'), 'logs');
   installWithHelper(updater, {
     platform: process.platform,
     pid: process.pid,
-    args,
+    get args() { return args(); },
     exe: process.execPath,
     appImage: process.env.APPIMAGE,
     logFile: path.join(logs, HELPER_LOG),
@@ -101,7 +111,7 @@ async function relaunchingHelper(updater: Updater, quit: (launch: HelperLaunch) 
 /** What this needs of electron's main module (its exports sit on the namespace or the default export, as for shell below). */
 interface ElectronMain {
   app: { getVersion(): string; getPath(name: 'userData'): string };
-  net: { fetch(url: string): Promise<Response> };
+  net: { fetch(url: string, init?: Parameters<Fetch>[1]): Promise<Response> };
   shell: { trashItem(target: string): Promise<void> };
 }
 
@@ -227,6 +237,9 @@ export class DesktopUpdates {
   readonly service: UpdateService;
   private readonly deps: DesktopUpdatesDeps;
   private readonly deb: boolean;
+  private readonly share: UpdateShare | undefined;
+  /** Where every question and click goes: the PC's one update service, or this company's own. */
+  private readonly way: UpdateShare | UpdateService;
   private current: UpdatePhase = 'active';
   private readonly watchers = new Set<(state: UpdateState) => void>(); // updateNow waits on the states it needs
 
@@ -241,45 +254,69 @@ export class DesktopUpdates {
       version: deps.version,
       deb: this.deb,
       autoDownload: deps.autoDownload,
-      facts: () => this.facts(),
-      prepareInstall: (to) => this.prepareInstall(to),
-      cancelInstall: () => { this.rollback(); },
+      facts: () => (this.share ? this.share.facts() : this.facts()),
+      prepareInstall: (to) => this.drainAll(to),
+      cancelInstall: () => { this.resumeAll(); },
       openExternal: url => openHttps(url, deps.openExternal),
-      changed: state => { for (const watch of [...this.watchers]) watch(state); deps.publish(state); },
+      changed: state => { if (this.share) this.share.changed(state); else this.show(state); },
       log: deps.log,
       now: deps.now,
       setTimer: deps.setTimer,
       clearTimer: deps.clearTimer,
     });
+    this.share = deps.share && new UpdateShare({
+      ...deps.share,
+      service: this.service,
+      facts: () => this.facts(),
+      drain: (to) => this.prepareInstall(to),
+      resume: () => this.rollback(),
+      show: (state) => this.show(state),
+      log: (line) => deps.log?.(line),
+      setTimer: deps.setTimer,
+      clearTimer: deps.clearTimer,
+    });
+    this.way = this.share ?? this.service;
   }
+
+  private show(state: UpdateState): void { for (const watch of [...this.watchers]) watch(state); this.deps.publish(state); }
+  private drainAll(to?: string): Promise<void> { return this.share ? this.share.drainAll(to) : this.prepareInstall(to); }
+  private resumeAll(): boolean { return this.share ? this.share.resumeAll() : this.rollback(); }
+  /** The company the helper opens after the install (null: the first one); undefined: this one. */
+  get reopens(): string | null | undefined { return this.share?.reopens; }
 
   get phase(): UpdatePhase { return this.current; }
 
-  /** The app quits (shutdown.ts, right after its mark): from here nothing installs or resumes. */
-  commitQuit(): void {
+  /**
+   * The app quits (shutdown.ts, right after its mark): from here nothing installs or resumes. `forInstall`: the drained
+   * install's own quit – then, or while an install runs on this PC, the other companies close with it. A quit of the
+   * person's that comes while they all stop for an install gives the others their work back.
+   */
+  commitQuit(forInstall: boolean): void {
+    const held = this.current;
     this.current = 'committed';
-    this.dispose();
+    this.service.dispose(); // ends a download before another company takes it over
+    this.share?.leave(held === 'drained' && (forInstall || !!this.deps.share?.installing()));
   }
 
-  state(): UpdateState { return this.service.state; }
-  apply(): Promise<UpdateState> { return this.service.apply(); }
-  check(): Promise<UpdateState> { return this.service.check(); }
+  state(): UpdateState { return this.way.state; }
+  apply(): Promise<UpdateState> { return this.way.apply(); }
+  check(): Promise<UpdateState> { return this.way.check(); }
   /**
    * 19.11.2026 (host op app.update): the Update button pressed from another own PC. Answers with the first state after a fresh
    * check that says what happens (at most ANSWER_WAIT_MS); after the check, and ANSWER_FIRST_MS later, it downloads and
    * installs what it found (a manual-only update stays offered here).
    */
   async updateNow(): Promise<UpdateState> {
-    const checked = this.service.check();
+    const checked = this.way.check();
     const verdict = this.until((state) => state.status !== 'idle' && state.status !== 'checking');
-    const late = new Promise<UpdateState>((resolve) => this.timer(() => resolve(this.service.state), ANSWER_WAIT_MS));
+    const late = new Promise<UpdateState>((resolve) => this.timer(() => resolve(this.way.state), ANSWER_WAIT_MS));
     const answer = await Promise.race([verdict.state, checked, late]).finally(verdict.stop);
     void checked.then(() => new Promise((resolve) => this.timer(() => resolve(undefined), ANSWER_FIRST_MS)))
       .then(() => this.until((state) => state.status !== 'checking' && state.status !== 'downloading').state)
       .then((state) => {
         // A .deb's password is typed at this PC: asked from elsewhere, it only downloads and waits for the click here.
-        if (state.needsPassword) return state.status === 'available' ? this.service.download() : state;
-        return state.status === 'downloaded' || (state.status === 'available' && state.automaticInstall) ? this.service.apply() : state;
+        if (state.needsPassword) return state.status === 'available' ? this.way.download() : state;
+        return state.status === 'downloaded' || (state.status === 'available' && state.automaticInstall) ? this.way.apply() : state;
       })
       .catch((error: unknown) => this.deps.log?.(`update from another PC did not go on: ${(error as Error)?.message ?? 'error'}`));
     return answer;
@@ -288,7 +325,7 @@ export class DesktopUpdates {
   /** The current state when it is `done`, else the next published one that is (`stop` gives up the wait). */
   private until(done: (state: UpdateState) => boolean): { state: Promise<UpdateState>; stop(): void } {
     let watch: ((state: UpdateState) => void) | undefined;
-    const now = this.service.state;
+    const now = this.way.state;
     const state = done(now) ? Promise.resolve(now) : new Promise<UpdateState>((resolve) => {
       watch = (next) => { if (done(next)) { this.watchers.delete(watch!); resolve(next); } };
       this.watchers.add(watch);
@@ -297,22 +334,22 @@ export class DesktopUpdates {
   }
 
   private timer(fn: () => void, ms: number): void { timersOf(this.deps).set(fn, ms); }
-  defer(): UpdateState { return this.service.defer(); }
-  start(): void { this.service.start(); }
-  dispose(): void { this.service.dispose(); }
+  defer(): UpdateState { return this.way.defer(); }
+  start(): void { this.way.start(); }
+  dispose(): void { this.service.dispose(); this.share?.leave(false); }
   /** The window gained focus: a check when the last one is old enough (update-service.ts FOCUS_GAP_MS). */
-  focused(): void { void this.service.focused().catch(() => {}); }
+  focused(): void { void this.way.focused()?.catch(() => {}); }
   /** The system woke: a check shortly after (the network first). */
-  resumed(): void { this.service.resumed(); }
+  resumed(): void { this.way.resumed(); }
   /** F25: a linked own PC runs `version` (a newer one asks for one check now). */
-  siblingVersion(version: string): void { this.service.siblingVersion(version); }
+  siblingVersion(version: string): void { this.way.siblingVersion(version); }
   /** F25: this start's notice says the install of `version` did not land here. */
-  installFailed(version: string): void { this.service.installFailed(version); }
+  installFailed(version: string): void { this.way.installFailed(version); }
 
-  /** The preference changed elsewhere (settings page) or the UI readiness changed. */
-  reevaluate(): void { void this.service.evaluateRestart().catch(() => {}); }
+  /** The UI readiness changed. */
+  reevaluate(): void { void this.way.evaluateRestart()?.catch(() => {}); }
 
-  private async facts(): Promise<{ rendererReady: boolean; idleSeconds: number; runtimeReady: boolean }> {
+  private async facts(): Promise<HostFacts> {
     const base = {
       rendererReady: this.deps.renderer.rendererReady,
       idleSeconds: this.deps.idleSeconds(),
@@ -338,23 +375,23 @@ export class DesktopUpdates {
       const launch = this.deps.platform === 'win32' ? windowsHelper({ pid: own.pid, installer, exe: own.exe, logFile, args: own.args })
         : own.appImage ? linuxHelper({ pid: own.pid, downloaded: installer, appImage: own.appImage, logFile, args: own.args }) : undefined;
       if (!launch) throw new WorkforceError('unavailable', 'This app was not started from an AppImage, so it cannot replace itself.');
-      await this.prepareInstall();
+      await this.drainAll();
       this.deps.log?.('installing a build from a file');
       (own.spawn ?? spawnHelper)(launch, own.logs, {
         // Recover if the quit request never reaches before-quit.
         // 18.11.2026: an exception in the quit left the app up with the runtime stopped from 13:06 to 22:35. An app still running
         // after the helper's own wait takes its work back and says so; a quit that works ends this process before the timer.
         started: () => {
-          this.timer(() => { if (this.rollback()) this.deps.log?.(`INSTALL FAILED: the app did not end within ${INSTALL_FILE_WATCHDOG_MS / 1000} s; the runtime resumes`); }, INSTALL_FILE_WATCHDOG_MS);
+          this.timer(() => { if (this.resumeAll()) this.deps.log?.(`INSTALL FAILED: the app did not end within ${INSTALL_FILE_WATCHDOG_MS / 1000} s; the runtime resumes`); }, INSTALL_FILE_WATCHDOG_MS);
           own.quit(launch);
         },
-        failed: () => { this.deps.log?.('install helper did not start; resuming'); this.rollback(); },
+        failed: () => { this.deps.log?.('install helper did not start; resuming'); this.resumeAll(); },
         ended: () => {},
       });
     } catch (error) {
       // Nothing held yet: the runtime still hears the cancel – it answers the install record it kept (B-080).
       if (this.current === 'active') void this.deps.runtime.prepareRestart(true).catch(() => {});
-      else this.rollback();
+      this.resumeAll();
       throw error;
     }
   }

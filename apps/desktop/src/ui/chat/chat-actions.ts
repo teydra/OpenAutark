@@ -6,7 +6,7 @@
 // menuOfTask) and of the chat's only Mark read, Mute/Unmute and Export – it lives and goes with its task.
 // Owns: these entries and their handlers. Never: renders a menu itself.
 
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { askText, confirm, type MenuItem, type MenuSection } from '../lib/ui.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
@@ -38,12 +38,12 @@ function away(id: string): void {
   if (activeConversationId.peek() === id) navigate({ view: 'tasks' });
 }
 
-async function rename(chat: ConversationSummary): Promise<void> {
-  const title = await askText({ title: 'Rename chat', label: 'Chat name', value: chatTitle(chat) });
+export async function rename(chat: ConversationSummary, words = { title: 'Rename chat', label: 'Chat name', value: chatTitle(chat) }): Promise<void> {
+  const title = await askText(words);
   if (title && title !== chat.title) await update(chat, { title }, 'Could not rename');
 }
 
-async function changeImage(chat: ConversationSummary): Promise<void> {
+export async function changeImage(chat: ConversationSummary): Promise<void> {
   const [file] = await pickFiles({ accept: 'image/*' });
   if (!file) return;
   try {
@@ -61,14 +61,15 @@ async function exportChat(chat: ConversationSummary): Promise<void> {
   } catch (error) { toastError(error, 'Could not export'); }
 }
 
-async function archive(chat: ConversationSummary): Promise<void> {
+/** `gone`: where the person goes once it happened (default: the Tasks page when the chat was open). */
+export async function archive(chat: ConversationSummary, gone = away): Promise<void> {
   if (!await confirm({ title: 'Archive chat?', body: archiveNote(chat.openTasks), confirmLabel: 'Archive' })) return;
-  try { await rpc.call('chats.archive', { id: chat.id }); away(chat.id); } catch (error) { toastError(error, 'Could not archive'); }
+  try { await rpc.call('chats.archive', { id: chat.id }); gone(chat.id); } catch (error) { toastError(error, 'Could not archive'); }
 }
 
-async function remove(chat: ConversationSummary): Promise<void> {
+export async function remove(chat: ConversationSummary, gone = away): Promise<void> {
   if (!await confirm({ title: 'Delete chat?', body: 'Its messages and tasks are deleted for good.', confirmLabel: 'Delete', danger: true })) return;
-  try { await rpc.call('chats.delete', { id: chat.id }); away(chat.id); } catch (error) { toastError(error, 'Could not delete'); }
+  try { await rpc.call('chats.delete', { id: chat.id }); gone(chat.id); } catch (error) { toastError(error, 'Could not delete'); }
 }
 
 /** Where the last right-click or press was – the spot "Put under…" opens its list of chats at. */
@@ -115,12 +116,17 @@ const leaveEnv: LeaveEnv = {
   failed: (error) => toastError(error, 'Could not leave the chat'),
 };
 
+/** Who may come into its meetings through a guest link. */
+export const setGuests = (chat: ConversationSummary, guests: GuestAccess): Promise<void> => update(chat, { settings: { guests } }, 'Guests not changed');
+/** Mutes or unmutes the chat's notifications. */
+export const setMuted = (chat: ConversationSummary, muted: boolean): Promise<void> => update(chat, { settings: { notifications: muted ? 'off' : 'default' } });
+
 /** Mark read and Mute/Unmute – in every chat's menu, a task's room included. */
 function readAndMute(chat: ConversationSummary): MenuItem[] {
   const muted = chat.settings.notifications === 'off';
   return [
     ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void markRead(chat.id, chat.lastSeq).catch((error: unknown) => toastError(error)) }] : []),
-    ...(can('chats.update') ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void update(chat, { settings: { notifications: muted ? 'default' : 'off' } }) }] : []),
+    ...(can('chats.update') ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void setMuted(chat, !muted) }] : []),
   ];
 }
 

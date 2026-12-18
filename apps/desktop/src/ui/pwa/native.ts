@@ -13,7 +13,7 @@
 // the iPhone app ("AutarkIOS/") serve it from their files, so the page and its app are always one version. The feedback video
 // (F15) has no automatic start on a phone any more (owner 26.11.2026: the feedback bubble is explained in the PC's
 // introduction, not on the phone; 28.11.2026: not over the first screen): neither the web UI nor the Android app plays it
-// on its own; it stays a person's own tap (Settings › Feedback, the palette, the Android pairing screen's link).
+// on its own; it stays a person's own tap (the megaphone, the palette, the Android pairing screen's link).
 // Owns: those facts. Never: talks to the Android app other than through the port or an autark-app: address the person
 // taps (no JavaScript bridge object).
 

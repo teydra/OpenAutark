@@ -55,6 +55,8 @@ class PhoneLink {
   private readonly closers: Array<() => void> = [];
   private ended = false;
   detach: (() => void) | undefined;
+  /** The scope its connection was attached with (rescope compares). */
+  scope: string | undefined;
   readonly calls: PendingCalls<CallMeta>;
   private readonly closed: (link: PhoneLink) => void;
 
@@ -164,6 +166,7 @@ export class PhoneLinks {
     link.add(channel, path);
     if (!link.live) return false;
     if (fresh) {
+      link.scope = JSON.stringify(scope);
       link.detach = this.deps.rpc.attach(link.connection(), scope);
       this.armBeat();
       this.changed(deviceId, true);
@@ -173,6 +176,14 @@ export class PhoneLinks {
 
   /** Whether the phone's row gives it a scope here – asked in its handshake, so a phone without one (removed, or its person revoked) is refused there. */
   may(deviceId: string): boolean { return this.deps.scope(deviceId) !== undefined; }
+
+  /** The devices list changed: a phone whose row gives another scope now (its person changed, company/give.ts) loses its
+   *  channels – it links again with the new one or is refused. */
+  rescope(): void {
+    for (const link of [...this.links.values()]) {
+      if (link.live && JSON.stringify(this.deps.scope(link.deviceId)) !== link.scope) for (const channel of [...link.channels]) channel.close();
+    }
+  }
 
   /** True while a phone has an open channel here. */
   online(deviceId: string): boolean { return Boolean(this.links.get(deviceId)?.live); }

@@ -4,7 +4,7 @@
 // Owns: how a use and an ability look here. Never: which models serve a use (runtime/models/uses.ts) or a route.
 
 import type { Ability, AbilityId } from '../../shared/model/abilities.ts';
-import { USE_ABOUT, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, models, settings } from '../lib/store.ts';
 import { can } from '../lib/session.ts';
@@ -19,9 +19,10 @@ export function useUses(): AsyncState<UseNow[]> {
   return useAsync(async () => (can('models.uses') ? rpc.call('models.uses') : []), changes());
 }
 
-/** The line under a use: what it is for, then what it runs on now (or why not). */
+/** The line under a use: what it is for, then what it runs on now (or why not) – unless the select says it already ("Automatic: …"). */
 function useHint(now: UseNow): string {
-  const runs = now.gone ? `${now.gone} – not available now` : now.name ? `Now: ${now.name}` : now.note;
+  const said = now.name && now.stored === USE_AUTO && now.choices?.some((choice) => choice.value === USE_AUTO && choice.label.endsWith(`: ${now.name}`));
+  const runs = now.gone ? `${now.gone} – not available now` : said ? undefined : now.name ? `Now: ${now.name}` : now.note;
   return [USE_ABOUT[now.use], runs].filter(Boolean).join(' · ');
 }
 

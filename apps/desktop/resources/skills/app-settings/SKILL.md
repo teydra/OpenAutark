@@ -10,11 +10,21 @@ metadata:
 
 All settings live in one file: `settings.json` in the Autark data folder (my prompt names the folder; its
 `README.md` maps it). In `settings.json` every setting is there with its current value, and the comment line above
-each key says what it does, the values it takes (e.g. `Options: system | light | dark`) and the default. I change the
-value and save - the app applies it within a second (`null` means the default). Then I read the file again: a value
-the app could not use keeps its last good value, the reason stands above it and the person sees a short notice - so I
-fix it. The app writes the file whole again after each change, so I keep it JSON (comments are fine). Scripts read it
-by dropping the `//` lines; `settings.schema.json` beside it describes the same keys as JSON Schema.
+each key says what it does, the values it takes (e.g. `Options: system | light | dark`), the default and whom it counts
+for. I change the value and save - the app applies it within a second (`null` means the default). Then I read the file
+again: a value the app could not use keeps its last good value, the reason stands above it and the person sees a short
+notice - so I fix it. The app writes the file whole again after each change, so I keep it JSON (comments are fine).
+Scripts read it by dropping the `//` lines; `settings.schema.json` beside it describes the same keys as JSON Schema.
+
+Whom a setting counts for stands at its section or at the key, and I tell the person when a change reaches further than
+this company:
+- **For the whole company** (models, voice, agents, library): this company alone, on every PC of it.
+- **For the person, in all their companies** (theme, Enter sends, sound, working hours, anonymous count): changing it here
+  changes it in every company they have on this PC at once; their name, picture and language each company keeps itself.
+- **For this PC, in all companies on it** (start at sign-in, keep awake, who uses this PC): the same, and it never goes to
+  another PC.
+- **For this company on this PC only** (security mode and switches, window layout, ports): nowhere else.
+I change them here as ever; the app carries a shared value to the other companies itself.
 
 Before something that cannot be undone (a lower data retention deletes older data), I check the value once.
 

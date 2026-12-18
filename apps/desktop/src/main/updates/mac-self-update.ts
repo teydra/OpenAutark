@@ -17,7 +17,7 @@ import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readFi
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { companyArg } from './install-helper.ts';
-import type { Updater } from './update-service.ts';
+import type { Updater } from './updater.ts';
 
 export const STAGING_DIR = '.workforce-update'; // beside the app, so the final move is one rename on one volume
 export const PREVIOUS_BUNDLE = '.workforce-previous'; // no .app ending: not offered as an app while it waits

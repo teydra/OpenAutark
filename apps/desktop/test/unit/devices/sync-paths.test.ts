@@ -187,7 +187,7 @@ test('feed positions stay on the current CEO link, never replay after reconnecti
   await settle();
   assert.deepEqual(tabPositions(b.h.services).list().map((position) => position.fraction), [0.9]);
   assert.ok(!net.calls.some((call) => call.to === employee.id && call.method === 'feed.changed' && 'position' in (call.params as object)));
-  assert.throws(() => a.sync.core.notices.changed({ position: value }, employee.id), code('forbidden'));
+  await assert.rejects(a.sync.core.notices.changed({ position: value }, employee.id), code('forbidden'));
   net.part(a, b);
   assert.deepEqual(tabPositions(b.h.services).list(), [], 'disconnected positions stay out of tabs.positions');
   assert.equal(hub.list()[0]?.fraction, 0.9, 'local values stay');
@@ -198,6 +198,7 @@ test('a tab\'s view position goes to the CEO PCs under the shared id and arrives
   t.after(done);
   const heard: TabPosition[] = [];
   b.h.bus.on('tabs.position', (position) => heard.push(position));
+  await settle(); // the two agreed whose they are: before that a fleeting value goes nowhere
   tabPositions(a.h.services).report({ tab: 'file:/notes.md', fraction: 0.5, line: 40, from: 'win_a' });
   await settle();
   assert.deepEqual(heard, [{ tab: 'file@dev_a:/notes.md', fraction: 0.5, line: 40, from: 'win_a' }], 'B names A\'s file by A');

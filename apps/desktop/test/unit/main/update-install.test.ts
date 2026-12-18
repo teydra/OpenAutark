@@ -1,4 +1,4 @@
-// Owns: explicit relaunch flags, installer-error recovery, watchdog lifetime and safe diagnostics.
+// Owns: explicit relaunch flags, installer-error recovery, watchdog lifetime, no installer behind a quit, safe diagnostics.
 // Never: runs an installer, accesses accounts or quits Electron (the native installer test does that).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { harness } from './update-fakes.ts';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { allowInstallerRetry } from '../../../src/main/updates/install-retry.ts';
-import type { Updater } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 
 test('the pinned real BaseUpdater permits the next explicit attempt after an async spawn error', async () => {
   const require = createRequire(import.meta.url);
@@ -94,5 +94,14 @@ test('graceful quit clears the installer watchdog, so shutdown cannot start the 
   h.emit('error', { code: 'EACCES' });
   await h.service.evaluateRestart();
   assert.deepEqual(h.order, ['drain']);
+  assert.deepEqual(h.clock.pending(), []);
+});
+
+test('a quit while the install is still being prepared starts no installer', async () => {
+  const h = harness({ prepareInstall: async () => { h.service.dispose(); } });
+  await h.service.check();
+  await assert.rejects(h.service.apply(), /Could not restart/);
+  assert.equal(h.calls.download, 1);
+  assert.equal(h.calls.install, 0);
   assert.deepEqual(h.clock.pending(), []);
 });

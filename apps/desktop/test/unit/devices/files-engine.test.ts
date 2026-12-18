@@ -97,10 +97,10 @@ test('one cap for every walk; the rule newer token keeps an equal or older login
   for (const name of ['a', 'b', 'c']) await writeFile(path.join(dir, name), name);
   assert.equal((await walk(dir, { carries: () => true }, 2)).length, 2);
   assert.equal(MAX_FILES, 200_000);
-  assert.equal(newerToken(undefined, { at: 5 }), 'take');
-  assert.equal(newerToken({ at: 5, who: 'u1' }, { at: 5, who: 'u1' }), 'older');
-  assert.equal(newerToken({ at: 4, who: 'u1' }, { at: 5, who: 'u2' }), 'other');
-  assert.equal(newerToken({ at: 4 }, { at: 5, who: 'u2' }), 'take', 'a login that says nobody');
+  assert.equal(newerToken(undefined, 5), 'take');
+  assert.equal(newerToken(5, 5, true), 'older');
+  assert.equal(newerToken(4, 5, false), 'other');
+  assert.equal(newerToken(4, 5), 'take', 'a login that says nobody');
 });
 
 test('the data root never follows a link inside the data folder: a file behind one is neither served nor written there', async (t) => {

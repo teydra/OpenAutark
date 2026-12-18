@@ -5,7 +5,8 @@
 // "Enter ID": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; 3 the wait while a person accepts on a
 // device of the company ("Joining …", the 4-digit code large, Cancel). Light/dark from uiMode. Back walks the levels. Every
 // way to a code (scan, picture, typing) ends in one callback; the pairing itself, its texts and what follows belong to
-// MainActivity. Never: pairs, stores or sends anything.
+// MainActivity. Parked (feedback by the volume keys, 18.12.2026) the levels live on out of sight: the camera rests and the bar
+// strips are the page's; a typed code stays and a running pairing still moves them on. Never: pairs, stores or sends anything.
 package com.teydralab.autark.android.pair;
 
 import android.app.Activity;
@@ -32,7 +33,8 @@ public final class PairScreens {
     private static Activity activity;
     private static FrameLayout host;
     private static PairLook look;
-    private static boolean cancelable;
+    private static boolean cancelable, parked;
+    private static int barTop, barBottom;
     private static Consumer<String> onCode;
     private static Runnable onCancel;
     private static BiConsumer<String, String> bars;
@@ -81,11 +83,30 @@ public final class PairScreens {
         return false;
     }
 
+    /** True while owner shows the levels (not parked). */
+    public static boolean shown(Activity owner) { return owner == activity && !parked; }
+
+    /** The caller takes the host off the screen for a while; everything on it stays as it is. */
+    public static void park() {
+        if (activity == null) return;
+        parked = true;
+        if (scan != null) scan.stop();
+        keyboard().hideSoftInputFromWindow(host.getWindowToken(), 0);
+    }
+
+    /** The host is on the screen again. */
+    public static void unpark() {
+        if (activity == null) return;
+        parked = false;
+        if (bars != null) bars.accept(PairLook.css(barTop), PairLook.css(barBottom));
+        if (scan != null) scan.start();
+    }
+
     /** Leaves the screens: the camera and the photo thread end, nothing is kept. */
     public static void stop() {
         leaveCamera();
         accounts = null; onAccount = null;
-        activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; level = 0;
+        activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; level = 0; parked = false;
     }
 
     /** Request 44 (camera); true when it was that. */
@@ -180,7 +201,7 @@ public final class PairScreens {
         gallery = new ChooseImage(activity, PairScreens::picked);
         page.addView(gallery.bar(look), PairLook.row(ChooseImage.height(look)));
         put(page, PairLook.CAMERA, PairLook.CAMERA);
-        scan.start();
+        if (!parked) scan.start();
     }
 
     private static void code() { code(true); }
@@ -344,7 +365,8 @@ public final class PairScreens {
     private static void put(View page, int top, int bottom) {
         host.removeAllViews();
         host.addView(page, new FrameLayout.LayoutParams(-1, -1));
-        if (bars != null) bars.accept(PairLook.css(top), PairLook.css(bottom));
+        barTop = top; barBottom = bottom;
+        if (bars != null && !parked) bars.accept(PairLook.css(top), PairLook.css(bottom));
     }
 
     /**

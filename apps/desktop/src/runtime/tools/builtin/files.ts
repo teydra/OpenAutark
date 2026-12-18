@@ -33,7 +33,7 @@ import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
 import { LINE_READ_BYTES, lineWindow } from './file-window.ts';
-import { drainJobOutput, shellJobArgs, shellJobBroker } from '../../system/shell-job.ts';
+import { drainJobOutput, keepShellCommand, shellJobArgs, shellJobBroker } from '../../system/shell-job.ts';
 import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
 import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: files.delete and the kept folders
 import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
@@ -207,6 +207,7 @@ export const defaultShell = (command: string, options: Parameters<ShellSpawn>[1]
     ? broker ? nodeSpawn(broker, shellJobArgs(powershell.file, powershell.args), { ...spawnOptions, stdio: ['pipe', 'pipe', 'pipe'] })
       : nodeSpawn(powershell.file, powershell.args, spawnOptions)
     : nodeSpawn(command, { ...spawnOptions, shell: true });
+  keepShellCommand(child);
   if (broker) drainJobOutput(child);
   const kill = () => {
     if (broker) {

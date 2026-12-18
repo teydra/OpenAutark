@@ -74,6 +74,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'data lifecycle', run: () => s.dataLifecycle?.stop() }, // no retention pass after this
     { name: 'data folder maps', run: () => s.rootMaps?.stop() }, // B-044: README.md / agents/README.md follow the team no longer
     { name: 'device information', run: () => s.deviceInfo?.stop() },
+    { name: 'memory budget', run: () => s.pcMemory?.stop() }, // the ledger of all companies here; this one's entry counts no longer once its process ended
     { name: 'system status', run: () => s.status?.stop() }, // Einfach-Runde 29.11.2026: STATUS.md follows the bus no longer
     { name: 'memory', run: () => core.knowledge?.stopMemory?.() }, // <data>/memory leaves the data folder watcher
     { name: 'secret files', run: () => s.secretFiles?.stop() }, // B-044: <data>/secrets leaves the data folder watcher

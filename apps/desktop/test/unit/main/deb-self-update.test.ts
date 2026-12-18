@@ -16,7 +16,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { authorizeDebInstall, canInstallDeb, DEB_HELPER, DEB_POLICY, debSelfUpdate, PKEXEC, refusal } from '../../../src/main/updates/deb-self-update.ts';
 import type { HelperLaunch } from '../../../src/main/updates/install-helper.ts';
-import { InstallRefused, type Updater } from '../../../src/main/updates/update-service.ts';
+import { InstallRefused, type Updater } from '../../../src/main/updates/updater.ts';
 import { DesktopUpdates, updateFromElsewhere } from '../../../src/main/updates-wiring.ts';
 import { aboutUpdateAction, installingText, updateControl } from '../../../src/ui/shell/update-control.ts';
 import { awayText, type ConnectionFacts } from '../../../src/ui/shell/connection-line.ts';

@@ -11,7 +11,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { CallAgentState, CallLiveState } from '../../shared/model/call-live.ts';
-import { digestLine } from '../calls/in-call-model.ts';
+import { digestLine } from '../calls/digest-line.ts';
 
 export type PictureKind = 'camera' | 'screen';
 
@@ -27,8 +27,10 @@ export interface MeetingTile<S = unknown> {
   /** This device's own person (or its screen). */
   self: boolean;
   speaking: boolean;
-  /** Only ever known for this device's own person. */
+  /** Their microphone is off, as their own window says. */
   muted: boolean;
+  /** Came by the guest link, in a browser (a screen: of somebody who did). */
+  guest?: true;
   /** An agent in the background: present, not speaking. */
   listening: boolean;
   /** An agent the floor picked to speak next. */
@@ -56,6 +58,9 @@ export interface MeetingInput<S = unknown> {
   /** Keys of the shared screens in the order they appeared (trackShares). */
   shareOrder: readonly string[];
   speakingPeople: ReadonlySet<string>;
+  mutedPeople?: ReadonlySet<string>;
+  /** Who came by the guest link: the call's roster does not know them. `id`: the key their pictures and speaking carry. */
+  guests?: ReadonlyArray<{ id: string; name: string }>;
   selfSpeaking: boolean;
   selfMuted: boolean;
 }
@@ -76,12 +81,13 @@ export function trackShares(before: readonly string[], now: readonly string[]): 
   return [...before.filter((key) => now.includes(key)), ...now.filter((key) => !before.includes(key))];
 }
 
-function agentTile<S>(member: CallMember, agent: CallAgentState | undefined, state: MeetingInput<S>['state']): MeetingTile<S> {
+function agentTile<S>(member: CallMember, agent: CallAgentState | undefined, input: MeetingInput<S>): MeetingTile<S> {
+  const { state } = input;
   const id = member.id ?? member.name;
   const busy = !!(agent && (agent.doing || agent.working || agent.held));
   return {
     key: `agent:${id}`, kind: 'agent', id, name: member.name, self: false,
-    speaking: !!agent?.speaking, muted: false, listening: agent?.role === 'listening',
+    speaking: !!agent?.speaking || input.speakingPeople.has(id), muted: false, listening: agent?.role === 'listening',
     ...(agent && !agent.speaking && state?.floor?.next?.agentId === id ? { next: true as const } : {}),
     ...(agent && busy ? { doing: digestLine(agent, state?.stop?.doing[id]) } : {}),
   };
@@ -90,14 +96,15 @@ function agentTile<S>(member: CallMember, agent: CallAgentState | undefined, sta
 /** The people of the roster once each (a person's devices are one tile), this device's own person first. */
 function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
   const tiles = new Map<string, MeetingTile<S>>();
-  const add = (id: string, name: string, self: boolean) => {
+  const add = (id: string, name: string, self: boolean, guest = false) => {
     if (tiles.has(id)) return;
     // this device's own camera wins over one of another device of the same person
     const camera = input.cameras ? input.pictures.find((picture) => picture.personId === id && picture.kind === 'camera') : undefined;
     tiles.set(id, {
       key: `person:${id}`, kind: 'person', id, name: self ? 'You' : name, self,
       speaking: self ? input.selfSpeaking && !input.selfMuted : input.speakingPeople.has(id),
-      muted: self && input.selfMuted, listening: false,
+      muted: self ? input.selfMuted : !!input.mutedPeople?.has(id), listening: false,
+      ...(guest ? { guest: true as const } : {}),
       ...(camera ? { stream: camera.stream } : {}),
     });
   };
@@ -105,6 +112,7 @@ function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
   const own = (one: { member: CallMember; key: string }) => input.joined && (one.key === HUMAN_ID || one.member.name === input.selfName);
   if (input.joined) add(HUMAN_ID, input.selfName, true);
   for (const one of people) if (!own(one)) add(one.key, one.member.name, false);
+  for (const guest of input.guests ?? []) add(guest.id, guest.name, false, true);
   return [...tiles.values()];
 }
 
@@ -112,7 +120,7 @@ function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
 export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
   const persons = personTiles(input);
   const agents = input.members.filter((member) => member.kind === 'agent')
-    .map((member) => agentTile<S>(member, input.state?.agents.find((agent) => agent.agentId === member.id), input.state))
+    .map((member) => agentTile<S>(member, input.state?.agents.find((agent) => agent.agentId === member.id), input))
     .sort((a, b) => Number(a.listening) - Number(b.listening));
 
   const screens: MeetingTile<S>[] = [];
@@ -120,8 +128,11 @@ export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
     const picture = input.pictures.find((one) => one.kind === 'screen' && shareKey(one.personId) === key);
     if (!picture) continue;
     const self = picture.personId === HUMAN_ID;
-    const owner = persons.find((person) => person.id === picture.personId)?.name ?? 'Someone';
-    screens.push({ key, kind: 'screen', id: picture.personId, name: self ? 'Your screen' : `${owner}'s screen`, self, speaking: false, muted: false, listening: false, stream: picture.stream });
+    const owner = persons.find((person) => person.id === picture.personId);
+    screens.push({
+      key, kind: 'screen', id: picture.personId, name: self ? 'Your screen' : `${owner?.name ?? 'Someone'}'s screen`, self, speaking: false, muted: false, listening: false,
+      ...(owner?.guest ? { guest: true as const } : {}), stream: picture.stream,
+    });
   }
   const stage = screens.pop(); // the newest takes the stage
   return { ...(stage ? { stage } : {}), tiles: [...persons, ...screens, ...agents], count: persons.length + agents.length };

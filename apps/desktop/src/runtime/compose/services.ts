@@ -102,6 +102,7 @@ import { watchLoopLag } from '../system/loop-lag.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
+import { createPcMemory } from './pc-memory.ts';
 import { createSplits } from './splits.ts'; // B-057: an agent split into parallel workers (services.splits)
 import { Mcp } from '../mcp/hub.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
@@ -119,6 +120,7 @@ import { LocalSpeech } from '../voice/local/service.ts';
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
 import '../contracts/numbers.ts';
+import { shareAgentsOff } from '../devices/agents-off.ts';
 import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
 export interface CoreOptions {
@@ -182,7 +184,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.rootWatcher.start();
 
   // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
-  const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
+  const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher, app: host.app });
   s.settings = settings;
   // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
   // stampIds (P6, on everywhere since 02.12.2026): the sync takes the lists first at every link (devices/sync/lists.ts), so
@@ -360,6 +362,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const userName = (n: number): string | undefined => { try { return s.numbers?.user(n)?.name; } catch { return undefined; } };
   const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
   s.devices = mesh;
+  // "Agents may work on this device" is one switch for all companies of this PC – settled before an agent is made or runs.
+  shareAgentsOff({ db, clock, numbers: s.numbers, bus, shared: settings.onThisPc, told: (ref) => mesh.emit(ref), log });
 
   // 08.12.2026: the gate counts Windows' commit and Linux/macOS pressure too, frees Autark's own memory before a turn waits
   // (agents/memory-relief.ts) and tells a long wait – in the turn's live line and, through the log's warn, in STATUS.md.
@@ -373,6 +377,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       relieve: () => relieveMemory(s),
       longWait: () => log.warn('turns wait long for memory – see the Memory line'),
       apps: () => heavyApps.list(),
+      pc: createPcMemory(s, { readings, supervisor, companies: host.app.companies }), // 18.12.2026: one budget for all companies here
     },
   ));
   s.memoryWaits = () => memoryGate.state();

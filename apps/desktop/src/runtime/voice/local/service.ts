@@ -28,7 +28,7 @@ import { LocalSpeechEngine } from './engine.ts';
 import { decodeRecording, localFormat, localTranscript, type LocalTranscript } from './hear.ts';
 import { isInstalled } from './store.ts';
 
-const WHERE = 'download one in Settings › Models › Speech models on this PC, or ask the AI to';
+const WHERE = 'download one in Settings › General › Speech models on this PC, or ask the AI to';
 export interface LocalSpeechDeps {
   services: () => RuntimeServices;
   engine?: LocalSpeechEngine;

@@ -14,7 +14,7 @@
 - `ui/repair` - repair screen shown when the app fails to start, with state and texts
 - `ui/boot` - startup: desktop bootstrap, readiness gate, voice-live flag | worth a look: voice-live.ts:1 is 100 lines for one boolean
 - `ui/sandbox` - wf.ts: the workflow API injected into sandboxed mini-app frames
-- `ui/feedback` - page-side feedback draft and unsent-report queue plus the cell component | worth a look: feedback.ts:1 retry queue plus shared/feedback.ts:1 plus settings/FeedbackPage.tsx:1; CEO wants text straight to Firebase
+- `ui/feedback` - page-side feedback draft and unsent-report queue plus the cell component | worth a look: feedback.ts:1 retry queue plus shared/feedback.ts:1 plus feedback/FeedbackPanel.tsx:1; CEO wants text straight to Firebase
 - `ui/App.tsx` - root component choosing shell, first-run, repair or no-access screen
 - `ui/main.tsx` - UI entry point: mounts App and starts boot
 - `ui/preview` - page.ts: preview page builder for a file or page

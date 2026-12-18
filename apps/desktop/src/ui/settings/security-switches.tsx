@@ -1,6 +1,6 @@
 // Settings › Security's switch rows (owner 19.11.2026: "Pro Einstellung Ja/Nein oder fein: Dateien lesen/schreiben –
 // alle / … / ausgewählte Ordner … Computer Use: … andere Apps: alle oder pro App"): one row per switch with its choices
-// (security-model.ts switchChoices) writing settings.json `security` whole; files and apps keep their list under the row
+// (security-model.ts switchChoices) writing settings.json `security` whole (`pcUse` only when chosen: securityChange); files and apps keep their list under the row
 // – always there, quiet while the switch does not use it, so a choice moves nothing. Folders come from the system's
 // folder dialog on the desktop (files.pickFolder 'security'); elsewhere (a phone, a browser) a PC path is typed. Apps come
 // from the apps with a window on the PC right now (security.apps, offered while typing) or are typed. Spending money in
@@ -11,7 +11,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SecurityMode, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
-import { feedbackOf, pcUseOf, SECURITY_LABELS } from '../../shared/model/security-settings.ts';
+import { feedbackOf, pcUseOf, SECURITY_LABELS, securityChange } from '../../shared/model/security-settings.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -23,9 +23,9 @@ import {
   addTo, choiceLabel, cleanApp, cleanFolder, cleanSite, confirmText, listInForce, listKey, MONEY_CLOSED, MONEY_CLOSED_HINT, type RowKey, switchChoices, switchHint,
 } from './security-model.ts';
 
-/** Writes the whole section with one change (lists are replaced whole). */
+/** Writes the whole section with one change. */
 export function saveSecurity(current: SecuritySettings, change: Partial<SecuritySettings>): Promise<void | undefined> {
-  return act(() => updateSettings({ security: { ...current, ...change } }), 'Could not change the security setting');
+  return act(() => updateSettings({ security: securityChange(current, change) }), 'Could not change the security setting');
 }
 
 /** One switch: its choices, or the fixed money note in Secure mode; a read-only word where this session may not change it. */
@@ -45,7 +45,7 @@ export function SwitchRow(props: { mode: SecurityMode; name: RowKey; settings: S
           : !props.editable ? <Note>{choiceLabel(name, value)}</Note>
           : (
             <>
-              <Segmented label={SECURITY_LABELS[name]} value={value} options={switchChoices(name)} disabled={lock.state !== 'open'}
+              <Segmented label={SECURITY_LABELS[name]} value={value} options={switchChoices(name)} disabled={lock.state !== 'open'} again={name === 'pcUse'}
                 onChange={(to) => void saveSecurity(settings, { [name]: to } as Partial<SecuritySettings>).finally(() => lock.lock())} />
               {guarded && <LockButton state={lock.state} onStep={lock.step} onDone={lock.lock} />}
             </>

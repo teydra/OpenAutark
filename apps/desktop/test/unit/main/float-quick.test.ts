@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { QUICK_WORDS, quickLines, quickMore, quickTarget, type QuickLine } from '../../../src/main/float-quick.ts';
-import { FloatBar, type FloatDeps, type FloatView } from '../../../src/main/float-bar.ts';
+import { FloatBar } from '../../../src/main/float-bar.ts';
+import type { FloatDeps, FloatView } from '../../../src/main/float-bar-types.ts';
 import { DOT, type Rect } from '../../../src/main/float-bar-place.ts';
 import { readAction } from '../../../src/main/float-bar-window.ts';
 import { floatPage } from '../../../src/main/float-bar-page.ts';
@@ -49,6 +50,22 @@ test('the lines: Important, up to three chats newest first, "… and N more in t
 test('the lines: nothing unread says so, a failed list says so, Tasks is always there', async () => {
   assert.deepEqual(plain(await quickLines(fakeRpc([chat('a', 0, 1)]))).map((line: QuickLine) => line.text), ['Important', 'Nothing important unread.', 'Tasks']);
   assert.deepEqual(plain(await quickLines(fakeRpc(new Error('away')))).map((line: QuickLine) => line.text), ['Important', 'Not available right now.', 'Tasks']);
+});
+
+test('the lines come within the page\'s wait for them: each question has a limit, the chats are asked at once', async () => {
+  const limits: Array<[string, number | undefined]> = [];
+  let open = 0, most = 0;
+  const { call } = fakeRpc([chat('a', 1, 10), chat('b', 2, 30), chat('c', 1, 20)]);
+  await quickLines({ call: (async (method: any, params: any, timeoutMs?: number) => {
+    limits.push([method, timeoutMs]);
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    return call(method, params);
+  }) as FloatDeps['rpc']['call'] });
+  assert.equal(limits.length, 4);
+  for (const [method, limit] of limits) assert.ok(limit! > 0 && limit! <= 8_000, `${method}: ${limit}`);
+  assert.equal(most, 3);
 });
 
 test('a tapped line opens that chat, the chats or Tasks; anything else goes nowhere', () => {

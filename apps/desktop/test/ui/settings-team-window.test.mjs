@@ -10,7 +10,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
-const executablePath = path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const executablePath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('Settings Team: directory, Add, management and Back at desktop and phone width', { timeout: 120_000 }, async (t) => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'autark-settings-team-'));

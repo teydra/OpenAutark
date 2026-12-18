@@ -3,7 +3,7 @@
 // can install – not on macOS without self-update, not on a Linux PC that cannot install a .deb). Pure: no DOM, no bridge.
 //   available   → download arrow: "Update", or "Download" where the app cannot install by itself
 //                 (the click downloads the new .dmg for the person to open, or the .deb for a terminal)
-//   downloading → progress ring · downloaded → check ("Restart to update"; a .deb: "Install update") · after the person
+//   downloading → progress ring · downloaded → check, one click restarts ("Restart to update"; a .deb: "Install update") · after the person
 //                 closed the password window again "Update", whose click asks again (cancelled) · installing → spinner with
 //                 "Autark is installing 0.x and opens again by itself in about a minute" (installingText; a .deb first
 //                 asks for the password and says so)
@@ -20,7 +20,7 @@ export type UpdateGlyph = 'download' | 'progress' | 'ready' | 'restarting' | 're
 export interface UpdateControlView {
   glyph: UpdateGlyph;
   label: string; // tooltip and accessible name
-  action: 'apply' | 'menu' | null; // menu: Restart / Later popover
+  action: 'apply' | null; // one click does it all: download, install, restart
   percent: number;
 }
 
@@ -37,8 +37,14 @@ export function installingText(state: Pick<UpdateState, 'availableVersion' | 'me
   return `Autark is installing${version} and opens again by itself in ${platform === 'linux' && !state?.needsPassword ? 'a few seconds' : 'about a minute'}.`;
 }
 
+/** A downloaded update: the running countdown, why the last try did not restart, or what the click does. */
+function readyLabel(state: UpdateState, now: number): string {
+  if (state.restartAt) return `Restarting in ${Math.max(0, Math.ceil((state.restartAt - now) / 1000))} s`;
+  return state.message ?? (state.needsPassword ? 'Install update' : 'Restart to update');
+}
+
 /** The rail/compact control, or null when nothing needs the person. */
-export function updateControl(state: UpdateState | null, platform?: string): UpdateControlView | null {
+export function updateControl(state: UpdateState | null, platform?: string, now = Date.now()): UpdateControlView | null {
   if (!state) return null;
   const percent = Math.max(0, Math.min(100, Math.round(state.percent || 0)));
   switch (state.status) {
@@ -46,7 +52,7 @@ export function updateControl(state: UpdateState | null, platform?: string): Upd
     case 'downloading': return { glyph: 'progress', label: `Downloading (${percent} %)`, action: null, percent };
     case 'downloaded': return state.cancelled
       ? { glyph: 'download', label: 'Update', action: 'apply', percent } // no check: nothing is done
-      : { glyph: 'ready', label: state.needsPassword ? 'Install update' : 'Restart to update', action: 'menu', percent };
+      : { glyph: 'ready', label: readyLabel(state, now), action: 'apply', percent };
     case 'installing': return { glyph: 'restarting', label: installingText(state, platform), action: null, percent };
     case 'error': return state.availableVersion && (state.failure === 'download' || state.failure === 'open')
       ? { glyph: 'retry', label: state.message ?? RETRY_LABEL, action: 'apply', percent }

@@ -10,6 +10,11 @@ import type { Settings } from '../model/system.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
 import type { MethodName } from './methods.ts';
 
+/** devices.give: the devices' row ids, the person who gets them, whether they become a CEO with it, the name of the one who is left. */
+export interface DeviceGiveInput { devices: string[]; to: string; ceo?: boolean; name?: string }
+/** devices.given: what giving back would do – to whom, the devices' names, when it was given, and whether the person is a member again. */
+export interface DeviceGift { back?: { to: string; at: number; devices: string[]; member?: true } }
+
 declare module '../api/methods.ts' {
   interface Methods {
     // ----------------------------------------------------------------- devices, phone app
@@ -22,6 +27,14 @@ declare module '../api/methods.ts' {
     'devices.revoke': { params: { id: string }; result: { ok: true } };
     /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
+    /**
+     * Gives devices of one person to another active person of the company (18.12.2026, runtime/company/give.ts) – the person at
+     * a CEO's device only, all or nothing. `devices.giveBack` undoes the last gift the device was in; `devices.given` says what
+     * that would be.
+     */
+    'devices.give': { params: DeviceGiveInput; result: { ok: true } };
+    'devices.giveBack': { params: { id: string }; result: { ok: true } };
+    'devices.given': { params: { id: string }; result: DeviceGift };
     /**
      * Sicher-Runde 19.11.2026: main's own link only, right before a deliberate stop – this PC tells its linked PCs why it goes
      * (device.bye) and, on the person's quit, writes the wake helper's file; `sleeper`: main starts the helper after the stop.

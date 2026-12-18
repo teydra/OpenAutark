@@ -7,7 +7,7 @@
 // of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the call's chat is the phone's own
 // target (BubbleTarget, task_244tjyzf – ui.state's lastConversationId only seeds it once) and its agent, and one silent
 // line with the draft's shots before a call (shotsLine). The head and the hold say where a send goes (destination). Each shot is named for the agent, which reads "[Image: <name>]" with the
-// picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
+// picture: SHOT. The attach menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
 // The words go whole: the phone keeps no length cap of its own (12.12.2026: an 8000 cap cut a 42,000-character dictation);
 // the PC's one limit (desktop shared/model/task-center.ts LINE_TEXT_MAX) refuses a longer line, and a refused send comes back
@@ -34,7 +34,7 @@ final class BubbleChat {
         return index <= 1 ? SHOT + ".jpg" : SHOT + " (" + index + ").jpg";
     }
 
-    /** The plus menu's photo, named for the agent like the shots (owner 24.11.2026, task_r0y9wcex). */
+    /** The composer's photo, named for the agent like the shots (owner 24.11.2026, task_r0y9wcex). */
     static final String PHOTO = "Photo taken with the phone camera";
 
     /** The name of photo `index` (1 …). */

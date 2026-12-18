@@ -131,6 +131,7 @@ export function createNetwork(options: NetworkOptions): Network {
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
         notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
+        ...(s.pcMemory ? { memoryBudgetGb: Math.round(s.pcMemory.budget() / 1024 ** 3 * 10) / 10 } : {}),
       }),
       resources: (): ResourceState => ({
         freeMemoryMb: Math.round(os.freemem() / 1048576), totalMemoryMb: Math.round(os.totalmem() / 1048576),
@@ -171,6 +172,9 @@ export function createNetwork(options: NetworkOptions): Network {
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
+      give: (input) => devices.company.give(input),
+      giveBack: (deviceId) => devices.company.giveBack(deviceId),
+      given: (deviceId) => devices.company.given(deviceId),
     },
     relay: { state: () => devices.meeting.state() }, // the meeting server
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)

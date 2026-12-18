@@ -63,6 +63,7 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
+import { claimDefault, ownsDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -111,14 +112,14 @@ export class AccountServiceImpl implements AccountServiceContract {
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(deps.app), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
     this.acp = new AcpPlans({
-      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed,
+      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
     });
     this.readings = new CheckReadings(deps.log);
     this.installs = new CliInstalls({
@@ -270,26 +271,28 @@ export class AccountServiceImpl implements AccountServiceContract {
    * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode).
    */
   async login(id: string, options: { page?: boolean; away?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
-    const account = this.require(id);
+    const account = await this.homes.forSignIn(this.require(id));
     return AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
   }
 
+  /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
+  forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
+
   /** B-091: the code the Claude sign-in page showed the person, into the running away sign-in; ok = the account works now. */
-  async loginCode(id: string, code: string): Promise<{ ok: boolean }> {
-    this.require(id);
-    return this.signIns.code(id, code);
-  }
+  async loginCode(id: string, code: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code); }
 
   /**
    * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
+   * One another person may run too stays signed in: only this company's account leaves it, for a home of its own.
    */
   async logout(id: string): Promise<void> {
-    const account = this.require(id);
+    let account = this.require(id);
     if (AcpPlans.handles(account.provider)) this.acp.logout(account);
     this.signingOut.add(id); // a check meanwhile sees the CLI signed out: the person's own, no sign-in work (check)
     try {
-      if (await this.signIns.logout(account) === 'window') return;
+      if (sharedWithOthers(this.deps.app, account)) account = await this.homes.leave(account);
+      else if (await this.signIns.logout(account) === 'window') return;
       signedOut.mark(this.deps.db, account, this.now());
       this.save({ ...this.require(id), state: 'needs_login', limits: undefined, email: undefined, plan: undefined });
     } finally { this.signingOut.delete(id); }
@@ -305,6 +308,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     await this.signIns.cancel(id);
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
+    if (options.synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
+      try { withdrawHome(this.deps.app, account.home); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
+    }
     this.forget(account, options);
   }
 

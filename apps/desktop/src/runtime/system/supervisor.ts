@@ -56,6 +56,8 @@ export interface LeaseInfo {
   pid?: number;
   startedAt: number;
   lastActiveAt: number;
+  /** It carries or carried an agent's turn (SpawnInput.turn, Lease.carriesTurn): what runs below it, the turn started. */
+  turn?: boolean;
 }
 
 export interface Lease extends LeaseInfo {
@@ -106,6 +108,15 @@ export interface SupervisorDeps {
 
 /** One line per process: pid, parent pid, creation time in ms, name (Windows PowerShell, always present). */
 const PROCESS_LIST = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), $_.Name }";
+/** Ends each @(pid, start in ms) whose process, held by its handle, started then (2 ms: how the two clocks round); prints how many. */
+const END_LISTED = (named: string[]) => `$ended = 0
+foreach ($one in @(${named.join(',')},$null)) { if (!$one) { continue }
+  try {
+    $process = [Diagnostics.Process]::GetProcessById([int]$one[0]); $null = $process.Handle
+    if ([Math]::Abs(([DateTimeOffset]$process.StartTime).ToUnixTimeMilliseconds() - [long]$one[1]) -le 2) { $process.Kill(); $ended++ }
+  } catch { }
+}
+$ended`;
 /** The browsers a person uses, by process name (Linux cuts a name to 15 characters). */
 const BROWSER = /^(chrome|chromium(-browser?)?|msedge|(firefox|librewolf|waterfox|zen)(-bin|-esr)?|brave(-browser)?|opera|vivaldi(-bin)?|arc)(\.exe)?$/i;
 
@@ -182,21 +193,25 @@ export class Supervisor {
     return orphans.length;
   }
 
+  /** What a short system command printed; empty when it failed or took longer than 20 s. */
+  private output(command: string, args: string[]): Promise<string> {
+    return new Promise((resolve) => {
+      let text = '';
+      const child = this.spawnFn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(''); }, 20_000);
+      timer.unref?.();
+      child.stdout?.on('data', (chunk: Buffer) => { text += chunk.toString('utf8'); });
+      child.once('close', () => { clearTimeout(timer); resolve(text); }); // 'exit' can come before the last output
+      child.once('error', () => { clearTimeout(timer); resolve(''); });
+    });
+  }
+
   /** The processes running now (Windows: PowerShell, Linux: `ps`); empty when they cannot be listed. */
   private async processList(): Promise<ProcessEntry[]> {
     const win = this.os.platform === 'win32';
     const command = win ? 'powershell.exe' : 'ps';
     const args = win ? ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LIST] : ['-A', '-o', 'pid=,ppid=,pgid=,comm='];
-    const out = await new Promise<string>((resolve) => {
-      let text = '';
-      const lister = this.spawnFn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-      const timer = setTimeout(() => { try { lister.kill(); } catch { /* gone */ } resolve(''); }, 20_000);
-      timer.unref?.();
-      lister.stdout?.on('data', (chunk: Buffer) => { text += chunk.toString('utf8'); });
-      lister.once('close', () => { clearTimeout(timer); resolve(text); }); // 'exit' can come before the last output
-      lister.once('error', () => { clearTimeout(timer); resolve(''); });
-    });
-    return out.split(/\r?\n/).flatMap((line) => {
+    return (await this.output(command, args)).split(/\r?\n/).flatMap((line) => {
       const parts = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*\S)/.exec(line);
       if (!parts) return [];
       return [{ pid: Number(parts[1]), parent: Number(parts[2]), name: parts[4]!, ...(win ? { created: Number(parts[3]) } : { group: Number(parts[3]) }) }];
@@ -230,12 +245,11 @@ export class Supervisor {
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let released = false;
     let retiring: Promise<void> | undefined;
-    let turn = input.turn === true;
     let spareBrowsers = false;
     let resolveExit!: (code: number | null) => void;
     const exited = new Promise<number | null>((resolve) => { resolveExit = resolve; });
     const lease: Lease = {
-      id, owner: input.owner, kind: input.kind ?? 'heavy', pid: child.pid, startedAt: this.now(), lastActiveAt: this.now(), child, exited,
+      id, owner: input.owner, kind: input.kind ?? 'heavy', pid: child.pid, startedAt: this.now(), lastActiveAt: this.now(), turn: input.turn === true, child, exited,
       ...(input.group ? { group: input.group } : {}),
       touch: () => {
         lease.lastActiveAt = this.now();
@@ -259,13 +273,13 @@ export class Supervisor {
       releaseAfter: (graceMs) => retiring ??= new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           // a check or reading that hangs (a cold start on a loaded PC) is no signal: only a turn's process warns
-          if (child.exitCode === null) this.log?.[turn ? 'warn' : 'info']?.('process still running after its grace: killing its tree', { owner: input.owner });
+          if (child.exitCode === null) this.log?.[lease.turn ? 'warn' : 'info']?.('process still running after its grace: killing its tree', { owner: input.owner });
           void lease.release();
         }, graceMs);
         timer.unref?.();
         void exited.then(() => { clearTimeout(timer); resolve(); });
       }),
-      carriesTurn: () => { turn = true; },
+      carriesTurn: () => { lease.turn = true; },
       mayOpenBrowser: () => { spareBrowsers = true; },
     };
     const finish = (code: number | null) => {
@@ -276,7 +290,7 @@ export class Supervisor {
       // BEFUND §5: a tree kill reaches a CLI's children only while the CLI lives; one that ended by itself (the normal
       // end after stdin closes) left its background shells, grep and rg running without a parent (12 found 17.11.).
       // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing.
-      if (turn && child.pid && this.reapFn) {
+      if (lease.turn && child.pid && this.reapFn) {
         const root = { pid: child.pid, since: lease.startedAt, until: this.now(), spareBrowsers };
         void this.reapFn(root).then((count) => {
           if (count) this.log?.warn('ended processes a CLI left behind', { owner: input.owner, count });
@@ -291,7 +305,19 @@ export class Supervisor {
   }
 
   leases(): LeaseInfo[] {
-    return [...this.active.values()].map(({ id, owner, kind, pid, startedAt, lastActiveAt }) => ({ id, owner, kind, pid, startedAt, lastActiveAt }));
+    return [...this.active.values()].map(({ id, owner, kind, pid, startedAt, lastActiveAt, turn }) => ({ id, owner, kind, pid, startedAt, lastActiveAt, turn }));
+  }
+
+  /**
+   * Ends exactly these processes, the first one first, and says how many ended (agents/runaway.ts took them from a list read just
+   * now). Windows: each is held by its handle and ends only when it started as listed – a pid can be another program's by now.
+   */
+  async endListed(processes: ReadonlyArray<{ pid: number; created?: number }>): Promise<number> {
+    if (this.os.platform !== 'win32') {
+      return processes.filter(({ pid }) => { try { return process.kill(pid, 'SIGKILL'); } catch { return false; } }).length;
+    }
+    const named = processes.flatMap(({ pid, created }) => (created === undefined ? [] : [`@(${pid},${created})`]));
+    return named.length ? Number((await this.output('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_LISTED(named)])).trim()) || 0 : 0;
   }
 
   /** A lease's process ended (the memory gate wakes on it, agents/dispatch-memory.ts); returns the unsubscribe. */

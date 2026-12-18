@@ -5,12 +5,13 @@
 // 'save' {url, name, mime} (1.12.2026: the app fetches that stored file of the PC into Downloads itself, going on after a
 // lost connection – PhoneDownloads; 'status' says save:true so the page asks), 'haptic' and 'shot' (16.11.2026: a picture of the app's own window for a feedback report – PixelCopy, longest side
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget',
-// 'refused' (the PC refused the page) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
+// 'refused' (the PC refused the page), 'feedback.closed' (18.12.2026: the person closed the feedback form) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
 // CrashReport's Report) once, to the first page that has its port – then the report's file goes,
-// and 'feedback' {down} (16.11.2026: volume up and down pressed together, then let go – VolumePair). Owner
+// and 'feedback' {down} (16.11.2026: volume up and down pressed together, then let go – VolumePair); 'feedback.open' {image?} (18.12.2026:
+// the same press on a pairing screen or while the page loads) waits for the page's port like the crash report. Owner
 // 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
@@ -65,6 +66,7 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.MixedMic;
@@ -93,6 +95,8 @@ final class NativePort {
         void addCompany();
         /** Forget this phone (the current company): the same confirm as autark-app:forget. */
         void forget();
+        /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
+        void feedbackClosed();
         /** The PC refused the page (4401): the page goes to the next PC of the company that has not refused. */
         void refused();
         /** W: wake the PC `id` whose wake helper key is `key`; the answer goes back with woken(). */
@@ -130,6 +134,8 @@ final class NativePort {
     private JSONObject companies;
     private JSONObject status;
     private String crash;
+    /** 'feedback.open' until a page has its port; it goes with the page it waits for (leave). */
+    private JSONObject feedbackOpen;
     /** The page reported live voice (and has not ended it yet). */
     private boolean voice;
     /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
@@ -178,6 +184,7 @@ final class NativePort {
         sendHotword();
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
         sendCrash();
+        sendFeedbackOpen();
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
@@ -388,6 +395,14 @@ final class NativePort {
         try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
     }
 
+    /** The page's feedback form opens, with `image` (a data URL, or null) as its picture – now, or once a page has its port. Main thread. */
+    void openFeedback(String image) {
+        feedbackOpen = message("feedback.open", "image", image);
+        sendFeedbackOpen();
+    }
+
+    private void sendFeedbackOpen() { if (send(feedbackOpen)) feedbackOpen = null; }
+
     PhoneDownloads downloads() { return downloads; }
 
     /** The page's 'open' {file}: answered 'opened' {file}, or with the plain reason it did not open ('gone': save it again). */
@@ -403,8 +418,14 @@ final class NativePort {
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
         BubblePull.unlisten(bubble);
-        close();
+        leave();
         speech.shutdown();
+    }
+
+    /** The page is left for good: a picture that still waits for it never reaches the next page, which may be another company's. */
+    void leave() {
+        feedbackOpen = null;
+        close();
     }
 
     /** The page goes (a new document, the app page left, dispose): its port, voice, speech and half-received file end. */
@@ -443,6 +464,7 @@ final class NativePort {
             case "add": listener.addCompany(); break;
             case "forget": listener.forget(); break;
             case "refused": listener.refused(); break;
+            case "feedback.closed": listener.feedbackClosed(); break;
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
             case "shot": shot(); break;
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
@@ -541,22 +563,27 @@ final class NativePort {
         worker.start();
     }
 
+    private void shot() { copyWindow(this::send); }
+
+    /** The window as it is now, as a data URL (null when Android gave none). Main thread, the answer too. */
+    void picture(Consumer<String> done) { copyWindow((shot) -> main.post(() -> done.accept(text(shot, "data")))); }
+
     /** A picture of the app's own window (main thread): PixelCopy, then scaled and encoded off the main thread. */
-    private void shot() {
+    private void copyWindow(Consumer<JSONObject> done) {
         Window window = activity.getWindow();
         View decor = window == null ? null : window.peekDecorView();
-        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) { send(message("shot", "error", "The app's window is not drawn yet.")); return; }
+        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) { done.accept(message("shot", "error", "The app's window is not drawn yet.")); return; }
         Bitmap full = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
         try {
             PixelCopy.request(window, full, (result) -> {
-                if (result != PixelCopy.SUCCESS) { full.recycle(); send(message("shot", "error", "Android did not copy the window (" + result + ").")); return; }
-                Thread encode = new Thread(() -> send(encoded(full)), "autark-shot");
+                if (result != PixelCopy.SUCCESS) { full.recycle(); done.accept(message("shot", "error", "Android did not copy the window (" + result + ").")); return; }
+                Thread encode = new Thread(() -> done.accept(encoded(full)), "autark-shot");
                 encode.setDaemon(true);
                 encode.start();
             }, main);
         } catch (IllegalArgumentException | IllegalStateException error) {
             full.recycle();
-            send(message("shot", "error", "Android did not copy the window."));
+            done.accept(message("shot", "error", "Android did not copy the window."));
         }
     }
 

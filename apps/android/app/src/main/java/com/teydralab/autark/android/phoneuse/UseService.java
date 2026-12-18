@@ -487,6 +487,7 @@ public final class UseService extends AccessibilityService {
         Bitmap full;
         try { full = capture(session, Long.MAX_VALUE, false, asSeen, observation); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
+        catch (ShotFail none) { android.util.Log.w("autark", "screenshot: " + none.log()); full = null; }
         if (full == null) throw new UseError("unavailable", BubbleTyping.session().exposed
                 ? "No safe screenshot is available after Bubble editing. Use phone.ui_tree."
                 : "Android did not hand over a screenshot right now (at most one per second).");
@@ -509,25 +510,26 @@ public final class UseService extends AccessibilityService {
         return out;
     }
 
-    /** One attempt per attachment. A delayed retry could capture a different page. */
-    Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard) throws InterruptedException {
+    /** One attempt per attachment, never null: no picture is a ShotFail with its reason. A delayed retry could capture a different page. */
+    Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard) throws InterruptedException, ShotFail {
         Bitmap full = capture(session, deadline, waitForKeyboard, false, null);
-        if (full == null) return null;
         int[] size = TodoPlace.shotSize(full.getWidth(), full.getHeight());
         Bitmap image = checkedImage(full, size[0], size[1]);
-        return session == BubbleTyping.session() && current == this && SystemClock.elapsedRealtime() < deadline ? image : null;
+        if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
+        if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);
+        if (image == null) throw ShotFail.of(ShotFail.Why.EMPTY);
+        return image;
     }
 
     /** One gate for both agent modes, manual attachment, Send and hold. Never on the main thread. */
     private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
-                           TypeTarget.Screenshot observation) throws InterruptedException {
-        if (Build.VERSION.SDK_INT < 30) return null; // Both callers need the platform screenshot API, including attachments.
+                           TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
+        if (Build.VERSION.SDK_INT < 30) throw session.denied(Build.VERSION.SDK_INT); // Both callers need the platform screenshot API, including attachments.
         BubbleCapture.Route route = session.route(Build.VERSION.SDK_INT, asSeen);
-        if (route == BubbleCapture.Route.DENY) return null;
+        if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
-            if (session != BubbleTyping.session() || current != this) return null;
+            if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
             BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW ? capturePage(session) : null;
-            if (route == BubbleCapture.Route.WINDOW && page == null) return null;
             if (waitForKeyboard) {
                 boolean waited = false;
                 // Give the page room to resize. IME visibility never authorizes display capture.
@@ -537,8 +539,9 @@ public final class UseService extends AccessibilityService {
                 }
                 if (waited) Thread.sleep(ShotWait.KEYBOARD_SETTLE_MS); // the page below lays itself out again
             }
-            if (SystemClock.elapsedRealtime() >= deadline) return null;
+            if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);
             AtomicReference<Bitmap> shot = new AtomicReference<>();
+            AtomicReference<ShotFail> refused = new AtomicReference<>();
             CountDownLatch done = new CountDownLatch(1);
             UseBubble shown = bubble;
             TodoButton button = todo;
@@ -552,38 +555,44 @@ public final class UseService extends AccessibilityService {
                     if (shown == null) request.confirmed(); else shown.prepareShot(hide);
                     if (button == null) request.confirmed(); else button.prepareShot(hide);
                 });
-                if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) return null;
+                if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(ShotFail.Why.CHANGED, "bubble not hidden in time");
                 if (observation != null) observation.dispatch(screenshotField(page));
-                if (page != null && !page.matches(capturePage(session))) return null;
-                if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) return null;
-                if (session != BubbleTyping.session() || current != this || !request.ready()) return null;
+                if (page != null && !page.matches(capturePage(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
+                if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) throw ShotFail.of(ShotFail.Why.TIMEOUT);
+                if (session != BubbleTyping.session() || current != this || !request.ready()) throw ShotFail.of(ShotFail.Why.CHANGED);
                 TakeScreenshotCallback callback = new TakeScreenshotCallback() {
                     @Override public void onSuccess(ScreenshotResult result) {
                         try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
                             if (!request.ready() || session != BubbleTyping.session() || shown != bubble || button != todo) return;
-                            if (page != null && !page.fits(buffer.getWidth(), buffer.getHeight())) return;
+                            if (page != null && !page.fits(buffer.getWidth(), buffer.getHeight())) {
+                                refused.set(ShotFail.of(ShotFail.Why.TWO_APPS, "picture " + buffer.getWidth() + "x" + buffer.getHeight()
+                                        + " of " + page.width + "x" + page.height));
+                                return;
+                            }
                             Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                             if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
                         } catch (RuntimeException error) {
-                            Log.w("autark", "screen capture conversion failed: " + error.getClass().getName());
+                            refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
                         } finally {
                             done.countDown();
                         }
                     }
-                    @Override public void onFailure(int code) { request.cancel(); done.countDown(); }
+                    @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); request.cancel(); done.countDown(); }
                 };
                 if (route == BubbleCapture.Route.DISPLAY) {
                     takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), callback);
                 } else if (Build.VERSION.SDK_INT >= 34 && page != null) {
                     takeScreenshotOfWindow(page.id, getMainExecutor(), callback);
-                } else return null;
+                } else throw session.denied(Build.VERSION.SDK_INT);
                 if (!done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS)
-                        || SystemClock.elapsedRealtime() >= deadline) return null;
-                if (shot.get() == null || (page != null && !page.matches(capturePage(session)))) return null;
-                return request.ready() && session == BubbleTyping.session() && current == this
-                        && shown == bubble && button == todo ? shot.get() : null;
+                        || SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);
+                if (refused.get() != null) throw refused.get();
+                if (shot.get() == null || (page != null && !page.matches(capturePage(session)))) throw ShotFail.of(ShotFail.Why.CHANGED, "after");
+                if (!request.ready() || session != BubbleTyping.session() || current != this || shown != bubble || button != todo)
+                    throw ShotFail.of(ShotFail.Why.CHANGED);
+                return shot.get();
             } catch (RuntimeException unavailable) {
-                return null;
+                throw ShotFail.of(ShotFail.Why.REFUSED, unavailable.getClass().getName());
             } finally {
                 request.cancel();
                 getMainExecutor().execute(() -> {
@@ -631,30 +640,35 @@ public final class UseService extends AccessibilityService {
                 || bounds.top >= display.bottom - bars.bottom || bounds.left >= display.right - bars.right);
     }
 
-    /** API 34+ only. A window image omits other windows, including keyboard, panel and
-     *  system UI. Never look through a lock screen, a focused system window or another app. */
-    private BubbleCapture.Page capturePage(BubbleCapture.Session session) {
+    /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never
+     *  look through a lock screen, a focused system window, a large cover or another app: that is a ShotFail. */
+    private BubbleCapture.Page capturePage(BubbleCapture.Session session) throws ShotFail {
         try {
-            if (Build.VERSION.SDK_INT < 34 || locked() || !interactive()) return null;
+            if (Build.VERSION.SDK_INT < 34) throw session.denied(Build.VERSION.SDK_INT);
+            if (locked() || !interactive()) throw ShotFail.of(ShotFail.Why.LOCKED);
             int[] size = screen();
             Rect display = new Rect(0, 0, size[0], size[1]);
             BubbleCapture.Windows windows = new BubbleCapture.Windows();
             for (AccessibilityWindowInfo window : getWindows()) {
-                if (window.getDisplayId() != Display.DEFAULT_DISPLAY) return null;
-                if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    windows.other(window.getId(), window.getLayer(), window.isFocused(), knownCover(window, display));
-                    continue;
-                }
+                if (window.getDisplayId() != Display.DEFAULT_DISPLAY) throw ShotFail.of(ShotFail.Why.CHANGED, "another display");
                 AccessibilityNodeInfo root = window.getRoot();
-                if (root == null || root.getWindowId() != window.getId()) return null;
                 Rect bounds = new Rect();
                 window.getBoundsInScreen(bounds);
-                String pkg = str(root.getPackageName());
+                String pkg = root == null ? "" : str(root.getPackageName());
+                if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    windows.other(window.getId(), window.getLayer(), window.isFocused(), knownCover(window, display)
+                            || BubbleCapture.small(bounds.width(), bounds.height(), size[0], size[1]), pkg);
+                    continue;
+                }
+                if (root == null || root.getWindowId() != window.getId()) throw ShotFail.of(ShotFail.Why.CHANGED, "app without content");
                 boolean editor = getPackageName().equals(pkg) && BubbleTyping.class.getName().equals(str(root.getClassName()));
                 windows.application(window.getId(), pkg, window.getLayer(), window.isFocused(), editor, display.equals(bounds));
             }
-            return windows.page(session.editing, size[0], size[1], rotation());
-        } catch (RuntimeException unavailable) { return null; }
+            BubbleCapture.Page page = windows.page(session.editing, size[0], size[1], rotation());
+            if (page != null) return page;
+            ShotFail why = windows.why();
+            throw why.why == ShotFail.Why.COVERED ? ShotFail.covered(appLabel(why.pkg), why.pkg) : why;
+        } catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.CHANGED, unavailable.getClass().getName()); }
     }
 
     /** A keyboard window is on the screen (also TodoButton's watch on Android 10 and older, which give no keyboard insets). */

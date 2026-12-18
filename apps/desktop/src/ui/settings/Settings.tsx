@@ -20,7 +20,6 @@ import { CalendarPage } from './calendar-sources.tsx';
 import { Group } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
-import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
@@ -37,17 +36,15 @@ import { AbilityRows, UseRows, useUses } from './UseRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
 /**
- * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), the
- * decision models (work, decisions), Calling, Capabilities (the media uses, reading voice, the other abilities) and,
- * last, the speech models on this PC (so a removed one moves nothing below it). A session without accounts.detect (a phone)
- * sees all but the providers.
+ * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), Calling and
+ * Capabilities (the media uses, reading voice, the other abilities). A session without accounts.detect (a phone) sees all
+ * but the providers.
  */
 function ModelsPage() {
   const uses = useUses();
   return (
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
-      <Group title="Decision models" id="settings-decisions"><UseRows uses={uses} only={['work', 'decision']} /></Group>
       <CallVoice />
       <Group title="Capabilities" id="settings-capabilities">
         <UseRows uses={uses} only={['stt', 'tts', 'speech', 'image', 'video', 'music', 'sound']} />
@@ -55,28 +52,27 @@ function ModelsPage() {
         <LearnedWordsRow />
         <AbilityRows />
       </Group>
-      <SpeechModelRows />
     </>
   );
 }
 
 function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} showAdd />; }
 
-// CEO 17.12.2026: this device, this user, this company (sections.ts SCOPES); the Audio Port is this PC's, so it sits in General.
+// CEO 17.12.2026: this device, this user, this company (sections.ts SCOPES); the Audio Port and the speech models are this PC's,
+// so they sit in General, the models last (a removed one moves nothing below it).
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
-  general: () => <><GeneralPage />{can('calls.audioPort') && <AudioPortGroup />}</>,
+  general: () => <><GeneralPage />{can('calls.audioPort') && <AudioPortGroup />}<SpeechModelRows /></>,
   security: SecurityPage,
   devices: DevicesGroup,
-  about: AboutPage,
   profile: ProfilePage,
   calendar: CalendarPage,
   meetings: MeetingsPage,
-  feedback: FeedbackPage,
   team: TeamSettingsPage,
   models: ModelsPage,
   skills: SkillsPage,
   secrets: SecretsPage,
   apps: AppsPage,
+  about: AboutPage,
 };
 
 /** The name of the page #/settings/<section> shows on this connection (the phone's top row). */

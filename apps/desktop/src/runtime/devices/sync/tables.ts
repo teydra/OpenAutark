@@ -14,7 +14,6 @@
 // (B-078; a person's stays per PC). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
 // Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
 
-import path from 'node:path';
 import type { SQLInputValue } from 'node:sqlite';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
@@ -29,14 +28,14 @@ import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
-import { onePerPc, sharedHome } from '../../accounts/cli-homes.ts';
+import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { selfId } from './home.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
-import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { toTask } from '../../../shared/model/from-row.ts';
 
 /** A row as it travels: column → JSON value. */
@@ -139,7 +138,14 @@ const spaces: Table = {
 };
 
 const people: Table = {
-  name: 'people', soft: ['updated_at'],
+  name: 'people', soft: ['updated_at', 'scopes', 'manager_id'],
+  // The role, and the rights with the manager, are decided on lines of their own (kinds/assigned.ts): a row brings them only
+  // with a person new here.
+  write: ({ scopes, manager_id, ...row }, { s }, existed) => {
+    const known = existed ? undefined : s.numbers?.userOf(String(row.id));
+    if (known && (known.role === 'ceo') !== (json<{ role?: unknown }>(String(scopes), {}).role === 'ceo') && known.ref !== HUMAN_ID) throw new Error('their role was decided anew: the row comes again with it');
+    upsert(s.db, 'people', existed ? row : { ...row, scopes, manager_id });
+  },
   // People are revoked; F14: one who never joined is removed – here as on my other PC (row, tokens, open code; person.removed).
   drop: (id, { s }) => { if (s.people) s.people.forget(id); else s.db.run('DELETE FROM people WHERE id = ?', [id]); },
   emit: (id, { s }) => { const person = s.people?.get(id); if (person) s.bus.emit('person.upserted', person); },
@@ -273,10 +279,11 @@ const accounts: Table = {
     const { home, ...rest } = row;
     if (existed) { upsert(s.db, 'accounts', rest); return; }
     if (row.auth === 'cli' && sameLogin(s.db, row)) return;
-    const own = row.auth === 'cli' ? !onePerPc(row.provider as ProviderId, Boolean(home)) : Boolean(home);
-    // a plan's home here: the one home of that login on this PC (another company's, by its note's e-mail), else its own folder
-    const shared = own ? sharedHome(s.paths.accounts, row.provider as ProviderId, typeof row.email === 'string' ? row.email : undefined) : undefined;
-    upsert(s.db, 'accounts', { ...rest, home: own ? shared ?? path.join(s.paths.accounts, String(row.provider), String(row.id)) : null });
+    const provider = row.provider as ProviderId;
+    const own = row.auth === 'cli' ? !onePerPc(provider, Boolean(home)) : Boolean(home);
+    const there = own || row.auth === 'cli' ? arrivingHome(s.host?.app, s.paths.accounts, { id: String(row.id), provider, ...(typeof row.email === 'string' ? { email: row.email } : {}) }, own) : null;
+    if (there === undefined) { s.log.info('plan not taken: the one sign-in of its CLI on this PC may be another person\'s', { account: String(row.id), provider }); return; }
+    upsert(s.db, 'accounts', { ...rest, home: there });
   },
   drop: (id, { s }) => {
     // 17.11.2026: the login files this PC copied for it go with the row (login-cleanup.ts), so no token stays where the person did not want it

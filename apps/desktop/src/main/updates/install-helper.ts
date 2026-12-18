@@ -2,7 +2,7 @@
 // writes or names a detached script, starts it, and quits normally once it runs. The helper waits for this process to
 // end, installs, and starts the new version with --updated (a relaunch by NSIS or the AppImage itself could leave the
 // app closed).
-//   Windows: a cmd script beside the downloaded installer (electron-updater's pending folder) runs
+//   Windows: a cmd script beside the downloaded installer (the update folder `ready`, resume-download.ts) runs
 //     `<installer> --updated /S` with start /wait (no --force-run: the helper starts the app itself) and then
 //     `<install dir>\Autark.exe --updated`; one line per step in <userData>/logs/update-helper.log.
 //   Linux: /bin/sh moves the downloaded AppImage over $APPIMAGE (mv -f, chmod +x) and execs it with --updated.
@@ -33,7 +33,7 @@
 // the launcher's hold-off (launcher.ts installHoldOff). After it: an exit code other than 0 is logged as INSTALL FAILED, the
 // installed (old) version starts again and the helper ends with 2 – never "new version started". Whether the new version
 // runs is checked at its start (runtime/system/install-record.ts: the install record's `to` against the running version).
-// A missing installer (pending folder cleaned, quarantined) never reaches `start`: its "cannot find" dialog kept the helper
+// A missing installer (its folder cleaned, quarantined) never reaches `start`: its "cannot find" dialog kept the helper
 // alive; the installed version starts again instead.
 // Owns: the two scripts, their launch values, the install lock, the detached spawn, the quitAndInstall override. Never: imports electron
 // (updates-wiring.ts injects quit), drains the app or decides when to restart (update-service.ts), downloads or verifies
@@ -48,7 +48,7 @@ import { isCompanyId } from '../../shared/model/companies.ts';
 import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS } from '../../shared/model/launch.ts';
 import { COMPANY_FLAG } from '../companies.ts';
 import { WINDOWS_STOP } from './install-stop.ts';
-import type { Updater } from './update-service.ts';
+import type { Updater } from './updater.ts';
 
 export const HELPER_LOG = 'update-helper.log';
 export const WINDOWS_SCRIPT_NAME = 'update-helper.cmd';

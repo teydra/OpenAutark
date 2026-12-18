@@ -4,7 +4,7 @@
 // keeps what is Microsoft's own: reading the sync window (the whole window every time – syncs are rare), writing an
 // entry into the main calendar (with attendees Outlook sends the invitations; `online` asks for a Teams link), removing
 // it (the organizer's removal cancels it) and answering an invitation. The
-// client id: settings.calendar.microsoftClientId (the person's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
+// client id: settings.calendar.microsoftClientId (the company's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
 // one (built-in-clients.ts). Without any, a
 // connect is refused with the way that works then (MICROSOFT_ICS_WAY: the published ICS address, added by link).
 // Owns: the Microsoft client of the sources. Never: a token in a log or an error text; a client secret.
@@ -53,7 +53,7 @@ export class MicrosoftCalendar implements SignInProvider {
     this.consent = new AccountConsent({ d, preset: MICROSOFT_PRESET, tokens: this.tokens, client: async (clientId) => ({ clientId }), builtIn: (clientId) => clientId === builtInClients(d.env).microsoftClientId, describe: (grant) => this.describe(grant.accessToken) });
   }
 
-  /** The configured client id (the person's own app: settings, then the environment; else Autark's built-in one). */
+  /** The configured client id (the company's own app: settings, then the environment; else Autark's built-in one). */
   clientId(): string | undefined { return configuredClientId('microsoft', { settings: this.d.s.settings, env: this.d.env }); }
 
   /** A public client: the id only, never a secret. */

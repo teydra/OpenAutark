@@ -5,18 +5,22 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { stripJsonc } from '../shared/jsonc.ts';
+import { sharedValueFile } from '../shared/model/settings-files.ts';
 import { companyArgs, remainingCompanies, spawnApp } from './companies.ts';
 import { BACKGROUND_FLAG, LAUNCHER_FLAG, readRunState } from './launcher.ts';
 
 export const LAUNCHER_PEER_FLAG = '--launcher-peer';
 
-function optedInToLogin(dataDir: string): boolean {
-  try {
-    const settings = JSON.parse(stripJsonc(readFileSync(path.join(dataDir, 'settings.json'), 'utf8')).trim());
-    return settings?.preferences?.openAtLogin === true;
-  } catch {
-    return false;
-  }
+/** One value for all companies of this PC (shared/model/settings-scope.ts); until a version that shares it has run, the company's own file says it. */
+function optedInToLogin(companiesDir: string, dataDir: string): boolean {
+  const shared = read(sharedValueFile(companiesDir, 'preferences.openAtLogin'))?.value;
+  if (typeof shared === 'boolean') return shared;
+  return (read(path.join(dataDir, 'settings.json'))?.preferences as { openAtLogin?: unknown } | undefined)?.openAtLogin === true;
+}
+
+function read(file: string): Record<string, unknown> | undefined {
+  try { return JSON.parse(stripJsonc(readFileSync(file, 'utf8')).trim()) as Record<string, unknown>; }
+  catch { return undefined; }
 }
 
 /** Whether the task's own profile may start, after attempting sibling recovery once. */
@@ -31,7 +35,7 @@ export function launchWindowsCompanies(input: {
   const { companies, current, bootAt, start = spawnApp } = input;
   if (!companies) return false;
   if (!input.peer) launchOptedInSiblings(companies, current, bootAt, start);
-  return current !== undefined && optedInToLogin(input.dataDir);
+  return current !== undefined && optedInToLogin(companies.dir, input.dataDir);
 }
 
 function launchOptedInSiblings(
@@ -45,7 +49,7 @@ function launchOptedInSiblings(
     const dir = id === null ? companies.first : path.join(companies.dir, id);
     const previous = readRunState(dir);
     // Do not turn another company's same-boot crash or deliberate quit into a restart.
-    if ((previous && previous.at >= bootAt) || !optedInToLogin(dir)) continue;
+    if ((previous && previous.at >= bootAt) || !optedInToLogin(companies.dir, dir)) continue;
     try { start([BACKGROUND_FLAG, LAUNCHER_FLAG, LAUNCHER_PEER_FLAG, ...companyArgs(id)]); }
     catch { /* a failed spawn does not stop the other companies */ }
   }

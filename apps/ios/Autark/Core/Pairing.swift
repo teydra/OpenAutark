@@ -61,13 +61,36 @@ public struct Paired: Equatable {
 public final class Pairing {
     private let lock = NSLock()
     private var cancelledFlag = false
-    fileprivate var link: RelayLink?
+    private var link: RelayLink?
+    private var found: RelayLink.Found?
+    private var exchange: RemotePair?
 
     public init() {}
 
+    /// Returns at once; the other device hears it on a thread of its own.
     public func cancel() {
-        lock.lock(); cancelledFlag = true; let current = link; lock.unlock()
-        current?.close()
+        lock.lock(); cancelledFlag = true; lock.unlock()
+        spawn("autark-pair-cancel") { self.end() }
+    }
+
+    /// Closes the link; after cancel() only when the device asked was told (≤ 3 s), else an Accept there would still add this phone.
+    fileprivate func end() {
+        lock.lock(); let asked = cancelledFlag ? exchange : nil; let current = link; lock.unlock()
+        asked?.cancel()
+        current?.close() // the one from before the cancel: a link made meanwhile is the pairing thread's to close
+    }
+
+    /// The pairing thread's end. A cancel that met a link already lost goes out once more over a fresh one.
+    fileprivate func finish(fresh: () throws -> (RelayLink, RelayLink.Found)) {
+        end()
+        lock.lock(); let asked = cancelledFlag ? exchange : nil; lock.unlock()
+        if let asked = asked, asked.untold, let (next, target) = try? fresh() {
+            attach(next)
+            finds(target)
+            asked.cancel()
+            next.close()
+        }
+        lock.lock(); exchange = nil; link = nil; found = nil; lock.unlock()
     }
 
     public var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelledFlag }
@@ -77,6 +100,13 @@ public final class Pairing {
     public func resumed() { lock.lock(); let current = link; lock.unlock(); current?.probe() }
 
     fileprivate func attach(_ link: RelayLink) { lock.lock(); self.link = link; lock.unlock() }
+    fileprivate func finds(_ found: RelayLink.Found) { lock.lock(); self.found = found; lock.unlock() }
+    fileprivate func asks(_ exchange: RemotePair) { lock.lock(); self.exchange = exchange; lock.unlock() }
+    fileprivate var current: (link: RelayLink, found: RelayLink.Found)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let link = link, let found = found else { return nil }
+        return (link, found)
+    }
 }
 
 /// Shows the code while a person compares it on a device of the company; `joining`: "Joining Teydra Lab as Ana's device".
@@ -95,7 +125,17 @@ public enum PhonePairing {
         let seed = Crypto.newSeed()
         var link = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
         pairing.attach(link)
-        defer { link.close() }
+        var asking: RelayLink.Found?
+        defer {
+            pairing.finish {
+                let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
+                do {
+                    try next.connect(url: relay)
+                    guard let there = try next.find(code: code).first(where: { $0.fingerprint == asking?.fingerprint }) else { throw AutarkError(notFound) }
+                    return (next, there)
+                } catch { next.close(); throw error }
+            }
+        }
         try link.connect(url: relay)
         let found = try link.find(code: code)
         if found.isEmpty { throw AutarkError(notFound) }
@@ -104,27 +144,39 @@ public enum PhonePairing {
         for device in found { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
             if pairing.cancelled { break }
             var target = device
+            asking = device
+            pairing.finds(device)
             var reconnected = false
-            let send: RemotePair.Transport = { body, timeoutMs in
+            let send: RemotePair.Transport = { [weak pairing] body, timeoutMs in // weak: the pairing holds the exchange that holds this
+                guard let pairing = pairing else { throw AutarkError("Cancelled.") }
+                if body["kind"] as? String == "remoteCancel" { // from cancel()'s thread: it never touches what the wait below changes
+                    guard let now = pairing.current else { throw AutarkError("Cancelled.") }
+                    return try now.link.request(now.found, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs)
+                }
+                if pairing.cancelled { throw AutarkError("Cancelled.") }
                 var tries = 0
                 while true {
                     do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) } catch {
-                        if body["kind"] as? String != "remote3" || pairing.cancelled || tries >= waitReconnects { throw tries > 0 ? AutarkError(lostText) : error }
+                        if body["kind"] as? String != "remote3" || pairing.cancelled || tries >= waitReconnects { throw tries > 0 && !pairing.cancelled ? AutarkError(lostText) : error }
                         tries += 1
                         link.close()
                         if tries > 1 { Thread.sleep(forTimeInterval: Double(tries - 1)) } // the network may need a moment after unlock
+                        if pairing.cancelled { throw AutarkError("Cancelled.") } // finish() tells the other device
                         let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
                         link = next
                         pairing.attach(next)
                         do {
                             try next.connect(url: relay)
                             target = try next.find(code: code).first(where: { $0.fingerprint == target.fingerprint }) ?? target
+                            pairing.finds(target)
                             reconnected = true
                         } catch { if tries >= waitReconnects { throw AutarkError(lostText) } }
+                        if pairing.cancelled { throw AutarkError("Cancelled.") }
                     }
                 }
             }
             let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name)
+            pairing.asks(exchange)
             let asked: RemotePair.Asked
             do { asked = try exchange.ask(code: code, found: device) } catch { if first == nil { first = error }; continue }
             if pairing.cancelled { break }

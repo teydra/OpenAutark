@@ -13,7 +13,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { againIn, PACE } from '../../../src/shared/flow/again.ts';
 import { KEPT_NOTE } from '../../../src/main/float-held.ts';
-import { CALL_START_MS, FloatBar, type FloatDeps, type FloatPlace } from '../../../src/main/float-bar.ts';
+import { CALL_START_MS, FloatBar, SHOT_MS } from '../../../src/main/float-bar.ts';
+import type { FloatDeps, FloatPlace } from '../../../src/main/float-bar-types.ts';
 import { CALL_W, DOT, PANEL_H, PANEL_W, TAB_W, inside, panelAt, tabAt, type FloatLook, type Rect } from '../../../src/main/float-bar-place.ts';
 import { readAction } from '../../../src/main/float-bar-window.ts';
 import { trayMenu } from '../../../src/main/tray.ts';
@@ -23,7 +24,7 @@ import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number } } = {}) {
+function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number }; shot?: 'never' | 'once' } = {}) {
   let bounds: Rect = { x: 0, y: 0, width: DOT, height: DOT };
   const looks: FloatLook[] = [];
   const calls: Array<{ method: string; params: any }> = [];
@@ -56,7 +57,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
         throw new Error(`unexpected ${method}`);
       }) as FloatDeps['rpc']['call'],
     },
-    shot: async () => ({ data: new Uint8Array([++shots]), mime: 'image/jpeg', thumb: `data:image/jpeg;base64,${shots}` }),
+    shot: async () => (options.shot === 'never' || (options.shot === 'once' && shots > 0)) ? new Promise(() => {}) : ({ data: new Uint8Array([++shots]), mime: 'image/jpeg', thumb: `data:image/jpeg;base64,${shots}` }),
     load: () => options.kept ?? null,
     save: (place) => { saved = place; },
     open: (request) => { opened.push(request); },
@@ -576,4 +577,57 @@ test('dispose clears the retry timer; a cancelled take (unhear) is not kept', as
   await late.bar.act({ act: 'unhear' });
   await hearing;
   assert.equal(late.timers.length, 0);
+});
+
+// 18.12.2026 (CEO: the bubble on the PC can no longer be moved or opened): nothing the bubble waits for lasts forever.
+test('a screenshot that never comes: the panel says so and the hold still sends its words', async () => {
+  const open = rig({ shot: 'never' });
+  const opening = open.bar.act({ act: 'open' });
+  assert.equal(open.timers.at(-1)!.ms, SHOT_MS);
+  open.timers.at(-1)!.fn();
+  const view = await opening;
+  assert.equal(view.look, 'panel');
+  assert.match(view.note ?? '', /No screenshot/);
+  const hold = rig({ shot: 'never' });
+  const holding = hold.bar.act({ act: 'hold' });
+  hold.timers.at(-1)!.fn();
+  await holding;
+  assert.equal((await hold.bar.act({ act: 'quick', wav: WAV })).done, true);
+  assert.deepEqual(hold.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments, [], 'the words alone');
+  const well = rig();
+  await well.bar.act({ act: 'open' });
+  assert.equal(well.timers[0]!.cancelled, true, 'no timer stays behind a shot that came');
+});
+
+test('a hold never sends the screen of the hold before it', async () => {
+  const r = rig({ shot: 'once' });
+  await r.bar.act({ act: 'hold' }); // this one became a drag: its shot was not sent
+  const second = r.bar.act({ act: 'hold' });
+  r.timers.at(-1)!.fn();
+  await second;
+  await r.bar.act({ act: 'quick', wav: WAV });
+  assert.deepEqual(r.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments, []);
+});
+
+test('the page: a drag outlives a lost move (its limit: float-bar-page.test.ts), one the system takes over ends, a microphone that never opens is given up', () => {
+  const page = floatPage();
+  assert.match(page, /finally \{ flight = false; \}/, 'the next move goes out after a lost one');
+  assert.match(page, /addEventListener\('pointercancel'/);
+  assert.match(page, /taking = openMic\(\)/);
+  assert.match(page, /if \(late\) take\.stop\(\)/, 'one that opens too late is closed again');
+});
+
+test('the typed words reach main while typing, so a page that dies does not take them along', () => {
+  const page = floatPage();
+  assert.match(page, /\$\('text'\)\.addEventListener\('input', keepText\)/);
+  assert.match(page, /async function post\(call\) \{[\s\S]{0,60}clearTimeout\(typed\)/, 'a sent draft is not written back');
+});
+
+test('one place for the bubble per person, whichever company holds it (desktop.ts)', () => {
+  const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
+  assert.match(source, /\bfile: [^\n]*bubblePlaceFile\(app\.getPath\('appData'\), productName, app\.isPackaged\)/, 'in no company\'s folder (float-bar-kept.ts)');
+  assert.match(source, /oldFile: path\.join\(companies\?\.first \?\? paths\.data, 'float-bar\.json'\)/, 'the one from before');
+  assert.match(source, /powerMonitor\.on\('resume', \(\) => \{[^}]*bubble\.wake\(\)/);
+  assert.match(source, /powerMonitor\.on\('unlock-screen', \(\) => \{[^}]*bubble\.wake\(\)/);
+  assert.match(source, /wireBubble\([\s\S]*?closing: \(\) => stop\.closing\(\)/);
 });

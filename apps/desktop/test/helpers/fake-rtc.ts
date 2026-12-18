@@ -57,8 +57,10 @@ export class FakePeer implements PeerLike {
   onconnectionstatechange: (() => void) | null = null;
   ontrack: PeerLike['ontrack'] = null;
   ondatachannel: PeerLike['ondatachannel'] = null;
+  /** The media channel, the first one made; a side channel comes after it. */
   channel?: FakeChannel;
-  createDataChannel(label: string) { return this.channel = new FakeChannel(label); }
+  readonly channels: FakeChannel[] = [];
+  createDataChannel(label: string) { const made = new FakeChannel(label); this.channels.push(made); this.channel ??= made; return made; }
   private readonly auto: boolean;
   readonly remoteTracks: Array<EventTarget & { id: string; kind: string; muted: boolean; readyState: string }> = [];
 

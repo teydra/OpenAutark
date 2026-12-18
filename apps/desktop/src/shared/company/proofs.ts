@@ -115,6 +115,11 @@ export async function removalOk(value: unknown): Promise<Removal | undefined> {
 
 const grantKey = async (sessionKey: Uint8Array, t: Uint8Array) => aesKey(await hkdf(sessionKey, t, 'wf-pair-v2 grant', 32));
 
+/** The longest sealed grant any device opens (the phones' apps have the same limit). */
+export const GRANT_MAX = 400_000;
+/** How many characters `grant` has once sealed (16 bytes of tag, base64url). */
+export const sealedLength = (grant: unknown): number => Math.ceil((utf8(JSON.stringify(grant)).length + 16) * 4 / 3);
+
 /** The grant sealed under the pairing's session key (one message per key: counter 0). */
 export async function sealGrant(sessionKey: Uint8Array, t: Uint8Array, grant: unknown): Promise<string> {
   return b64url(await seal(await grantKey(sessionKey, t), 0n, utf8(JSON.stringify(grant))));
@@ -122,7 +127,7 @@ export async function sealGrant(sessionKey: Uint8Array, t: Uint8Array, grant: un
 
 /** The opened grant, or undefined when it does not open with this session. */
 export async function openGrant(sessionKey: Uint8Array, t: Uint8Array, sealed: unknown): Promise<unknown> {
-  if (typeof sealed !== 'string' || sealed.length > 400_000) return undefined;
+  if (typeof sealed !== 'string' || sealed.length > GRANT_MAX) return undefined;
   let bytes: Uint8Array;
   try { bytes = fromB64url(sealed); } catch { return undefined; }
   const plainBytes = await open(await grantKey(sessionKey, t), 0n, bytes);

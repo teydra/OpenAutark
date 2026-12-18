@@ -12,7 +12,7 @@ import { EventEmitter } from 'node:events';
 import type WebSocket from 'ws';
 import { b64url, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
-import { PAIR_INFO, boxText, helloText, newBox, sealJson, toBox, tunnelText, type Tunnel } from '../../../src/shared/link/index.ts';
+import { PAIR_INFO, boxText, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Tunnel } from '../../../src/shared/link/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 
 class FakeWs extends EventEmitter {
@@ -110,6 +110,63 @@ test('pins changed while registering reach the relay after ready; tunnels need t
   for (let i = 0; i < 50 && !ws.sent.some((frame) => frame.ref === 2); i++) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(typeof ws.sent.find((frame) => frame.ref === 2)?.c, 'string', 'the reply goes back sealed');
   assert.deepEqual(pairs, [{ from: 'c'.repeat(64), source: '0123456789abcdef' }]);
+  client.stop();
+});
+
+test('0.3.68: a pairing answer too long for the server goes back as a short refusal and is logged; so are a dropped frame and an answer without its connection', async () => {
+  const keys = generateEd25519();
+  const sockets: FakeWs[] = [];
+  const timers = manualTimers();
+  const warned: string[] = [];
+  let reply: unknown;
+  let hold: Promise<void> = Promise.resolve();
+  const client = new RelayClient({
+    identity: { publicKey: rawPublic(keys.publicKey), sign: (data) => signEd25519(keys.privateKey, data) }, timers, random: () => 0.5,
+    log: { ...silentLog, warn: (message: string) => { warned.push(message); } } as typeof silentLog,
+    socket: () => { const ws = new FakeWs(); sockets.push(ws); return ws as unknown as WebSocket; },
+    events: { changed: () => undefined, presence: () => undefined, incoming: () => undefined, pair: async () => { await hold; return reply; } },
+  });
+  client.configure('ws://127.0.0.1:9');
+  const start = async (ws: FakeWs) => { ws.frame({ t: 'challenge', v: 1, n: 'n' }); ws.frame({ t: 'ready', fp: 'me', online: [] }); await drained(client); };
+  await start(sockets[0]);
+  const box = sockets[0].sent[0].box as string;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+  const ask = async (ws: FakeWs, ref: number) => {
+    const { e, cipher } = await toBox(box, PAIR_INFO);
+    ws.frame({ t: 'pair', ref, from: 'c'.repeat(64), src: '0123456789abcdef', e, c: await sealJson(cipher, { op: 'pair' }) });
+    await drained(client);
+    await settle();
+    const frame = ws.sent.find((sent) => sent.ref === ref);
+    return { bytes: JSON.stringify(frame ?? '').length, value: frame && await openJson(cipher, frame.c) as Record<string, unknown> };
+  };
+  reply = { ok: true, grant: 'x'.repeat(12_185) }; // the longest that fits, umlauts counted as bytes
+  const fits = await ask(sockets[0], 1);
+  assert.ok(fits.bytes <= 16_384 && fits.bytes > 16_300, `${fits.bytes}`);
+  assert.deepEqual(fits.value, reply);
+  assert.deepEqual(warned, []);
+  for (const long of ['x'.repeat(12_300), 'ü'.repeat(6_200)]) {
+    reply = { ok: true, grant: long };
+    const refused = await ask(sockets[0], 2);
+    assert.equal(refused.value?.ok, false);
+    assert.match((refused.value?.error as { message: string }).message, /too long for the meeting server/);
+    assert.deepEqual(warned.splice(0), ['pairing answer not sent: too long for the meeting server']);
+    sockets[0].sent.length = 0;
+  }
+  sockets[0].frame({ t: 'error', code: 'bad_request' });
+  await drained(client);
+  assert.deepEqual(warned.splice(0), ['the meeting server dropped a message of this PC']);
+
+  reply = { ok: true };
+  let go = () => undefined as void;
+  hold = new Promise((resolve) => { go = resolve; });
+  assert.equal((await ask(sockets[0], 3)).value, undefined, 'it waits for a person');
+  sockets[0].terminate();
+  timers.fire(1_000);
+  await start(sockets[1]);
+  go();
+  await settle();
+  assert.equal(sockets[1].sent.some((frame) => frame.t === 'pairReply'), false, 'a ref of the old connection is not answered on the new one');
+  assert.deepEqual(warned, ['pairing answer not sent: the meeting server connection ended']);
   client.stop();
 });
 

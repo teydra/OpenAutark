@@ -1,4 +1,4 @@
-// Settings › Models › "Speech models on this PC", the page's last group (so a removed model moves nothing below it): one
+// Settings › General › "Speech models on this PC", the page's last group (so a removed model moves nothing below it): one
 // row per local speech model that is here or on its way – job, languages and size, "In use" or its download's progress,
 // and Remove (voice.removeLocal, after one confirm). The app downloads and chooses them itself; the AI changes the choice.
 // Owns: these rows. Never: downloads a model or decides what it says (speech-models-text.ts).

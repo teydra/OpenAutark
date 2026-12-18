@@ -4,6 +4,7 @@
 // Never: business rules (services validate meaning), logging of values (params may hold secrets).
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { readCode } from '../../shared/company/index.ts';
 
 export type Obj = Record<string, unknown>;
 
@@ -41,6 +42,12 @@ export function text(o: Obj, key: string, options: TextOptions = {}): string {
   if (value.length > max) bad(key, `at most ${max} characters`);
   if (!options.multiline && /[\r\n]/.test(value)) bad(key, 'a single line');
   return value;
+}
+
+/** A Company ID or My ID, typed or as its QR's link: its nine digits. */
+export function pairCode(o: Obj, key: string): string {
+  const typed = text(o, key, { max: 200 });
+  try { return readCode(typed); } catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : String(error)); }
 }
 
 export function optText(o: Obj, key: string, options: TextOptions = {}): string | undefined {

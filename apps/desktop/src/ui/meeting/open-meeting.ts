@@ -56,7 +56,7 @@ export function canInvite(): boolean {
   return !!devices && (devices.relay ?? DEFAULT_RELAY) === DEFAULT_RELAY;
 }
 
-/** The meeting whose screen makes its guest link as it opens (GuestLink.tsx takes it once). */
+/** The meeting whose screen makes its guest link as it opens (MeetingView.tsx takes it once). */
 export const inviteTo = signal<string | undefined>(undefined);
 
 /** Opens the room's meeting screen; `join`: and joins it with this tap; `invite`: and makes its guest link. */

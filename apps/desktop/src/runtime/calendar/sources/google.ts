@@ -6,7 +6,7 @@
 // stays in memory. Reading is incremental with the sync token; a full read (window −7 … +67 days, recurring events as
 // single instances) replaces the rows when there is no token, Google answers 410 (expired) or the window moved past
 // the stored horizon – read() answers either as a ReadResult, the sources service applies it. The client:
-// the person's own app (settings.calendar.googleClientId, its secret in the vault under settings.calendar.googleSecretId)
+// the company's own app (settings.calendar.googleClientId, its secret in the vault under settings.calendar.googleSecretId)
 // or WORKFORCE_GOOGLE_CLIENT_ID / WORKFORCE_GOOGLE_CLIENT_SECRET win; else Autark's own built-in app
 // (built-in-clients.ts). Without any client a connect is refused with the way that works then (GOOGLE_ICS_WAY: the
 // calendar's secret iCal address, added by link). Writes (put, remove, reply)
@@ -78,7 +78,7 @@ export class GoogleCalendar implements SignInProvider {
   /** A consent is open in the browser. */
   get waiting(): boolean { return this.consent.waiting; }
 
-  /** The client id to sign in with: the person's own app (settings, then the environment), else Autark's built-in one. */
+  /** The client id to sign in with: the company's own app (settings, then the environment), else Autark's built-in one. */
   clientId(): string | undefined { return configuredClientId('google', { settings: this.d.s.settings, env: this.d.env }); }
 
   /** The OAuth client: `clientId` (default: the configured one) and its secret, when one is known. */

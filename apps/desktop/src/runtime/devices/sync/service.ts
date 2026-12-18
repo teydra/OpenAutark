@@ -24,6 +24,7 @@ import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
 import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { LISTS_METHOD, receiveLists } from './lists.ts';
+import { isCeoPc } from './home.ts';
 import { DevicesRepo } from '../repo.ts';
 import { settleAll } from '../../company/rows.ts';
 import { errorText } from '../basics.ts';
@@ -31,7 +32,7 @@ import { errorText } from '../basics.ts';
 export interface SyncInput {
   s: RuntimeServices;
   /** Where peer methods are registered (the mesh). */
-  mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[], options?: MethodOptions): void };
+  mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[], options?: MethodOptions): void; agreeFirst(agree: (from: string) => Promise<void>): void };
   /** The data folder watcher's tap, when it has one (live file changes; else the owners' events and each link-up's look). */
   tap?: WatcherTap;
 }
@@ -71,8 +72,9 @@ export function startSync(input: SyncInput): Sync {
   const { s, mesh } = input;
   const sync = startCore(s, mesh.register.bind(mesh), input.tap);
   const core = sync?.core;
+  if (core) mesh.agreeFirst((from) => core.agree(from));
   const paths = new RemotePaths(s, core ? { item: (id) => core.itemOf('files', id), take: (item, from) => { const peer = core.peer(from); return peer ? core.apply([item], peer, false) : undefined; } } : undefined, PATH_OPS);
-  mesh.register('files.path', (params, from) => paths.serve(params, from), EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
+  mesh.register('files.path', async (params, from) => { if (isCeoPc(s.db, from)) await core?.agree(from); return paths.serve(params, from); }, EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
   mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
   const chatLive = chatLiveOf(s.bus);
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;

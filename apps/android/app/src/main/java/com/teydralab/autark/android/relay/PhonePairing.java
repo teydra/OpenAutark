@@ -36,11 +36,16 @@ final class PhonePairing {
             RelayLink over = link;
             for (RelayLink.Found device : found) { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
                 if (pairing.cancelled) break;
-                RemotePair exchange = new RemotePair((body, timeoutMs) -> over.request(device, Json.map("op", "pair", "body", body), timeoutMs), seed, deviceId, name);
+                RemotePair exchange = new RemotePair((body, timeoutMs) -> {
+                    if (pairing.cancelled && !"remoteCancel".equals(body.get("kind"))) throw new IOException("Cancelled.");
+                    return over.request(device, Json.map("op", "pair", "body", body), timeoutMs);
+                }, seed, deviceId, name);
+                pairing.exchange = exchange;
                 RemotePair.Asked asked;
                 try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company, account, pairing.fresh); }
                 catch (RemotePair.AccountRefused refused) { throw refused; } // the company's answer, not this device's: an older one might take the name
                 catch (IOException error) { if (first == null) first = error; continue; }
+                if (pairing.cancelled) break; // no code on a screen that was left
                 if (account != null) exchange.joinAs(asked, account, pairing.fresh);
                 codes.code(asked.code, asked.pcName, asked.joining(account));
                 RemotePair.Accepted accepted = exchange.await(asked, () -> pairing.cancelled);
@@ -54,10 +59,7 @@ final class PhonePairing {
                 return new PhoneConnection.Paired(relay, Crypto.b64url(seed), accepted.deviceId, pcs, accepted.company);
             }
             throw first != null ? first : new IOException("Cancelled.");
-        } finally {
-            RelayLink link = pairing.link;
-            if (link != null) link.close();
-        }
+        } finally { pairing.end(); }
     }
 
     private static RelayLink connect(String relay, byte[] seed, PhoneConnection.Pairing pairing) throws IOException {

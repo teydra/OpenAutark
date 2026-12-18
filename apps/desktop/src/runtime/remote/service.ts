@@ -63,13 +63,15 @@ export interface RemoteDeps {
   lanOpen?(): boolean;
   /** The person looks at this device's codes: the linking window opens (http/peer-server.ts holdFor). */
   linkingWindow?(): void;
+  /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
+  handed?: { code(): string | undefined; drop(): void };
   lan?(): Promise<Candidate[]>;
   meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
   holdListener?(): Promise<(() => void) | undefined>;
   peerPort?(): number | undefined;
   /** A request is shown here: one notification for the person. */
   notify?(view: RemoteIncoming): void;
-  /** A device is now in (here, or this device joined): one important notification. */
+  /** A device is now in (here, or this device joined), or an accepted one could not be added: one important notification. */
   linked?(note: { title: string; body: string }): void;
   timers?: Timers;
 }
@@ -113,8 +115,15 @@ export class RemoteService {
       link: async (accepted) => {
         const grant = await this.link(accepted);
         if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
-        return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : accepted.alone ? { ...grant, alone: true } : grant;
+        if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
+        try {
+          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted) };
+        } catch (error) { // the phone is stored here by now: it gets this company
+          deps.log.warn('the other companies of the account were not linked', { error: errorText(error) });
+          return grant;
+        }
       },
+      notLinked: (note) => deps.linked?.(note),
       shown: (view) => deps.notify?.(view),
       changed: () => this.changed(),
     });
@@ -124,7 +133,7 @@ export class RemoteService {
       refusal: () => joinRefusal(deps.db, deps.company),
       holdListener: () => deps.holdListener?.() ?? Promise.resolve(undefined),
       post: deps.post,
-      find: (code) => findCode({ self: deps.identity.deviceId, lan: deps.lan, meeting: deps.meeting }, code),
+      find: (code) => this.search(code),
       joined: (grant, holder, name) => this.joined(grant, holder, name),
       changed: () => this.changed(),
     });
@@ -148,13 +157,14 @@ export class RemoteService {
     const numbers = this.deps.numbers();
     const mine = this.deps.company.self();
     const ceo = mine && numbers ? isCeo(numbers.user(mine.user)) : false;
+    const enter = this.deps.handed?.code();
     return {
       self: {
         deviceId: self.id, name: self.name, fingerprint: this.deps.identity.fingerprint, findable: this.findable(), ...this.deps.company.ids(),
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
       incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
-      ...(outgoing ? { outgoing } : {}),
+      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}),
     };
   }
 
@@ -193,7 +203,14 @@ export class RemoteService {
   keyReady(): Promise<boolean> { return this.deps.company.keys.ready(); }
 
   /** "Enter a code": this device asks to join the company the code names. */
-  connect(input: ConnectInput): Promise<RemoteOutgoing> { return this.joiner.connect(input); }
+  async connect(input: ConnectInput): Promise<RemoteOutgoing> {
+    const out = await this.joiner.connect(input);
+    this.deps.handed?.drop();
+    return out;
+  }
+  /** Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. */
+  async find(code: string): Promise<void> { await this.search(code); }
+  private search(code: string) { return findCode({ self: this.deps.identity.deviceId, lan: this.deps.lan, meeting: this.deps.meeting }, code); }
   /** The person's yes to an agent's request. */
   confirm(): Promise<RemoteOutgoing> { return this.joiner.confirm(); }
   cancel(): void { this.joiner.cancel(); }

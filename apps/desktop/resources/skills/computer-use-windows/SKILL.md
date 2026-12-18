@@ -98,7 +98,7 @@ change settings rows.
   then use `ctrl+k` and other keys.
 - Into this window I type up to 600 characters per step (longer text: `computer.act` set_value).
 - **I navigate deterministically** with the command palette: `ctrl+k`, then a chat title, an agent's
-  name or a settings page (General, Models, Voice, Calendar, Secrets, Apps, Skills & memory, Devices, Feedback, About); I check the highlighted row in the tree, then
+  name or a settings page (General, Models, Voice, Calendar, Secrets, Apps, Skills & memory, Devices, About); I check the highlighted row in the tree, then
   `enter`. The page's address (the document's value in the UI tree, where shown) ends in the
   route, which tells me where I am:
   `#/tasks` (the Tasks page; `#/tasks/<taskId>` opens a task or quest), `#/chat/<chatId>`,

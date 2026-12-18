@@ -28,7 +28,7 @@ import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
-import { bindModelRequest, finishModelRequest, recordModelRequest } from '../context/model-request.ts';
+import { bindModelRequest, finishModelRequest, journalSeq, recordModelRequest } from '../context/model-request.ts';
 import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
@@ -311,6 +311,14 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     if (!plan.split) recordRequest(services.paths?.data, plan.agent.id, { // as it goes out: context.md; main lane only
       at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: [turn.route.modelId, request.reason, plan.conversationId],
       system: turn.prompt, input: turn.input }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
+    // Where the journal stood when the engine was sent the turn: what comes after is the turn's work in the recorded context, also
+    // when the record itself comes late (Claude Code's at its first answer). Engines without a session send their own request each time.
+    let seq = 0;
+    const mark = () => {
+      if (plan.split || !turn.engine.caps.sessions) return;
+      try { seq = journalSeq(services, request.runId); } catch { /* the view's record never ends a turn */ }
+    };
+    mark();
     const pending = turn.engine.run({
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
@@ -322,7 +330,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           recordModelRequest(services, {
             agentId: plan.agent.id, runId: request.runId, model: turn.route.modelId, modelName: turn.modelName, engine: turn.engine.id,
             at: services.clock.now(), boundary, body,
-            ...(boundary === 'engine' ? { offer: { tools: offered(), session, resumed: session !== undefined && session === turn.session?.ref } } : {}),
+            ...(boundary === 'engine' ? { offer: { tools: offered(), session, resumed: session !== undefined && session === turn.session?.ref, seq } } : {}),
           });
         } catch { services.log.debug('Could not record model request', { runId: request.runId }); }
       },
@@ -341,7 +349,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       },
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
       cwd: splitCwd(services, plan.split) ?? turnCwd(services, plan.task, plan.agent.id), // I02: the task's own worktree once it has one, else (B-044) the agent's home project, else the workspace; B-057: a split's worktree or its group's folder
-      onEvent, signal: watch.signal, beforeDispatch: guard.check,
+      onEvent, signal: watch.signal, beforeDispatch: () => { guard.check(); mark(); },
     });
     result = await (request.control.waitForAttempt?.(pending, watch.signal) ?? pending);
   } catch (error) {

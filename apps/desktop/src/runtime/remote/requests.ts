@@ -8,7 +8,10 @@
 // who is in the company already. A PC names its person after it (remoteName).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
-// row, the lists), sealed under the session key. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
+// row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
+// several companies needs more: a requester that says `parts` collects a long sealed grant piece by piece (MAC'd); one that
+// does not gets its main company alone. An answer it could not take at all stores nothing (accept.ts measures first): both
+// sides hear why. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
 // while findable; 3 open; 5 per address per 10 minutes; one per device; remote2 ≤ 60 s. The first answer wins.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: stores a device without a person's Accept, or keeps nonces/keys beyond the request.
@@ -17,27 +20,18 @@ import { randomBytes } from 'node:crypto';
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { roleText, sealGrant, type Cert } from '../../shared/company/index.ts';
+import { roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
+import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, AddressHits, heldUntil, roomOf, type Way } from './request-limits.ts';
 
-export const REQUEST_TTL_MS = 5 * 60_000;
-export const COMMIT_TTL_MS = 60_000;
-/** How long an accepted answer stays collectable at least (the requester may be between two waits). */
-export const DELIVERY_GRACE_MS = 60_000;
-export const MAX_OPEN = 3;
-export const PER_ADDRESS = 5;
-export const ADDRESS_WINDOW_MS = 10 * 60_000;
-export const WAIT_MAX_MS = 55_000;
-/** The pairing protocol (remote1 `v`): 2 since P5 – a device from before hears to update. */
-export const PAIR_PROTOCOL = 2;
-export const IDENTITY_FAILED = 'The other device could not prove its identity – or one of the two runs an older Autark: update both.';
+export * from './request-limits.ts';
 
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
-export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
+export type AccountLink = (info: JoinerInfo, wanted?: () => boolean) => Promise<unknown[]>;
 export interface Naming {
   accountLink?: AccountLink;
   /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
@@ -51,8 +45,12 @@ export interface Naming {
 }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
-/** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+/**
+ * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
+ * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
+ * request ended (cancelled, expired) – asked after every wait, right before something is stored.
+ */
+export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -62,6 +60,9 @@ interface Request {
   stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
   /** The sealed grant, repeated to a requester that asks again. */
   grant?: string;
+  acceptedAt?: number;
+  /** The pieces of it collected so far: only a new one keeps the answer longer. */
+  collected?: Set<number>;
   accountPhone?: boolean;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
@@ -94,6 +95,8 @@ export interface TargetDeps {
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
+  /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
+  notLinked(note: { title: string; body: string }): void;
   /** A request is shown: tell the person once (a notification). */
   shown(view: RemoteIncoming): void;
   changed(): void;
@@ -107,7 +110,7 @@ export { roleText };
 export class TargetRequests {
   private readonly deps: TargetDeps;
   private readonly bySession = new Map<string, Request>();
-  private readonly hits = new Map<string, { start: number; count: number }>();
+  private readonly hits = new AddressHits();
 
   constructor(deps: TargetDeps) { this.deps = deps; }
 
@@ -127,7 +130,9 @@ export class TargetRequests {
       switch (body.kind) {
         case 'remote1': return await this.onAsk(body, remote.address ?? '');
         case 'remote2': return await this.onReveal(body);
-        case 'remote3': return await this.onWait(body);
+        case 'remote3':
+          if (body.part !== undefined) return await this.onPart(body);
+          return await this.onWait(body, { parts: body.parts === true, relayed: remote.address?.startsWith('relay:') === true });
         case 'remoteCancel': return await this.onCancel(body);
         case 'remoteName': return await this.onName(body);
         default: return fail('bad_request', 'Unknown request.');
@@ -145,6 +150,7 @@ export class TargetRequests {
    * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
+    this.sweep();
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
@@ -161,12 +167,8 @@ export class TargetRequests {
     }
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
     request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
-    const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
-    if (until !== request.expiresAt) {
-      request.expiresAt = until;
-      this.deps.timers.clear(request.timer);
-      request.timer = this.deps.timers.set(() => this.expire(request), until - this.deps.now());
-    }
+    request.acceptedAt = this.deps.now();
+    this.hold(request);
     this.end(request, 'accepted');
   }
 
@@ -225,7 +227,7 @@ export class TargetRequests {
     const self = this.deps.self();
     if (info.id === self.id || info.pub === self.pub) return fail('bad_request', 'A device cannot join itself.');
     const now = this.deps.now();
-    if (!this.take(address || 'unknown', now)) return fail('rate_limited', 'Too many requests from this address. Try again in a few minutes.');
+    if (!this.hits.take(address || 'unknown', now)) return fail('rate_limited', 'Too many requests from this address. Try again in a few minutes.');
     const open = [...this.bySession.values()].filter(isOpen);
     if (open.some((request) => request.info.id === info.id || request.info.pub === info.pub)) return fail('conflict', 'A request from this device already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
@@ -301,7 +303,7 @@ export class TargetRequests {
   }
 
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */
-  private async onWait(body: Record<string, unknown>, maxMs = WAIT_MAX_MS): Promise<Reply> {
+  private async onWait(body: Record<string, unknown>, way: Way, maxMs = WAIT_MAX_MS): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
     if (request.stage === 'shown') {
@@ -312,7 +314,7 @@ export class TargetRequests {
       });
     }
     switch (request.stage) {
-      case 'accepted': return await this.deliver(request);
+      case 'accepted': return await this.deliver(request, way);
       case 'declined': return { ok: true, status: 'declined', reason: request.reason };
       case 'shown': return { ok: true, status: 'pending', expiresAt: request.expiresAt };
       default: return { ok: true, status: 'expired' };
@@ -320,28 +322,59 @@ export class TargetRequests {
   }
 
   /** The requester collects the acceptance: now the device is stored and the grant made (once; a repeated wait gets the same). */
-  private async deliver(request: Request): Promise<Reply> {
+  private async deliver(request: Request, way: Way): Promise<Reply> {
     if (!request.delivered) {
-      const refused = await (request.linking ??= this.linkOnce(request));
+      const refused = await (request.linking ??= this.linkOnce(request, way));
       if (refused) return refused;
     }
-    const t = b64url(request.t!);
-    return { ok: true, status: 'accepted', device: request.mine, mac: await sas.mac(request.key!, 'remote-accept', request.mine, t), grant: request.grant };
+    const sealed = request.grant!;
+    const mac = await sas.mac(request.key!, 'remote-accept', request.mine, b64url(request.t!));
+    const long = way.parts && sealed.length > GRANT_PART;
+    return { ok: true, status: 'accepted', device: request.mine, mac, ...(long ? { parts: Math.ceil(sealed.length / GRANT_PART) } : { grant: sealed }) };
   }
 
-  /** Runs `link` once and seals its grant; a refusal declines the request with its reason. */
-  private async linkOnce(request: Request): Promise<Reply | undefined> {
+  /** One piece of a long grant, for the session key only; the pieces open together or not at all. */
+  private async onPart(body: Record<string, unknown>): Promise<Reply> {
+    const request = this.bySession.get(String(body.session ?? ''));
+    const part = Number.isSafeInteger(body.part) ? body.part as number : -1;
+    if (!request?.key || part < 0 || !sas.macOk(await sas.mac(request.key, 'remote-part', request.session, part), body.mac)) return { ok: true, status: 'expired' };
+    const grant = request.delivered ? request.grant!.slice(part * GRANT_PART, (part + 1) * GRANT_PART) : '';
+    if (!grant) return { ok: true, status: 'expired' };
+    const collected = request.collected ??= new Set();
+    if (!collected.has(part)) { collected.add(part); this.hold(request); }
+    return { ok: true, status: 'part', part, grant };
+  }
+
+  /**
+   * The grant as this requester can take it: an account longer than `room` goes as its main company alone, which `link`
+   * measured before it stored the device (a phone since 0.3.67 asks for the others over its link).
+   */
+  private fitted(request: Request, grant: unknown, room: number): unknown {
+    const { companies, ...main } = grant as { companies?: unknown[] };
+    if (!companies?.length || sealedLength(grant) <= room) return grant;
+    this.deps.log.warn('pairing answer shortened to its main company', { id: request.id, companiesLeftOut: companies.length });
+    return main;
+  }
+
+  /** Runs `link` once and seals its grant (once too: the seal's key and counter serve one text); a refusal declines the request, with one reason for both sides. */
+  private async linkOnce(request: Request, way: Way): Promise<Reply | undefined> {
+    this.hold(request); // linking may outlast what is left of the request
     try {
-      const grant = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted });
-      request.grant = await sealGrant(request.key!, request.t!, grant);
-      request.delivered = true;
+      const room = roomOf(way);
+      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room, wanted: () => this.live(request) && request.stage === 'accepted' });
+      this.hold(request); // linking the account's companies may have taken most of the time
       this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
+      request.grant = await sealGrant(request.key!, request.t!, this.fitted(request, made, room));
+      request.delivered = true;
+      this.hold(request);
       return undefined;
     } catch (error) {
+      if (request.stage === 'cancelled') return { ok: true, status: 'expired' }; // whoever cancelled it knows
       request.stage = 'declined';
-      request.reason = error instanceof WorkforceError ? error.message : 'The other device could not add this device.';
+      const reason = request.reason = error instanceof WorkforceError ? error.message : `${request.label} could not be added to the company.`;
       this.deps.log.warn('pairing request not linked', { id: request.id, error: errorText(error) });
-      return { ok: true, status: 'declined', reason: request.reason };
+      try { this.deps.notLinked({ title: `${request.label} was not added`, body: reason }); } catch { /* the device still hears it */ }
+      return { ok: true, status: 'declined', reason };
     }
   }
 
@@ -354,6 +387,19 @@ export class TargetRequests {
   }
 
   // ---------------------------------------------------------------- lifecycle
+
+  /** Still held and not past its end, also when the timer that ends it is late. */
+  private live(request: Request): boolean { return this.bySession.get(request.session) === request && this.deps.now() < request.expiresAt; }
+
+  /** An accepted answer stays a while longer: at the Accept, once it is sealed and at each new piece, up to its upper limit. */
+  private hold(request: Request): void {
+    const now = this.deps.now();
+    const until = heldUntil(request.expiresAt, request.acceptedAt ?? now, now);
+    if (until === request.expiresAt || !this.live(request)) return;
+    request.expiresAt = until;
+    this.deps.timers.clear(request.timer);
+    request.timer = this.deps.timers.set(() => this.expire(request), until - now);
+  }
 
   /** A decided request stays until its expiry, so a requester that missed the answer gets it again. */
   private end(request: Request, stage: Stage, reason?: string): void {
@@ -379,18 +425,6 @@ export class TargetRequests {
   private drop(request: Request): void {
     this.deps.timers.clear(request.timer);
     this.bySession.delete(request.session);
-  }
-
-  /** Counts one request from `address`; false when over the limit. */
-  private take(address: string, now: number): boolean {
-    let entry = this.hits.get(address);
-    if (!entry || now - entry.start >= ADDRESS_WINDOW_MS) {
-      if (this.hits.size >= 256) for (const [key, value] of this.hits) if (now - value.start >= ADDRESS_WINDOW_MS) this.hits.delete(key);
-      entry = { start: now, count: 0 };
-      this.hits.set(address, entry);
-    }
-    entry.count++;
-    return entry.count <= PER_ADDRESS;
   }
 
   private view(request: Request): RemoteIncoming {

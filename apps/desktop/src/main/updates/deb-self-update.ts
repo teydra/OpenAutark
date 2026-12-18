@@ -26,7 +26,7 @@ import { installedPackageVersion } from '../linux-package.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
 import { DEB_BY_HAND } from '../../shared/model/autark-releases.ts';
 import { companyArg, spawnHelper, type HelperEvents, type HelperLaunch } from './install-helper.ts';
-import { InstallRefused, type AuthorizedInstall, type Updater } from './update-service.ts';
+import { InstallRefused, type AuthorizedInstall, type Updater } from './updater.ts';
 
 export const PKEXEC = '/usr/bin/pkexec';
 /** Where the .deb puts resources/linux/autark-update and its polkit action (package.json build.deb.fpm). */
@@ -181,7 +181,7 @@ export function useDebSelfUpdate(updater: Updater, app: { logs: string; args?: r
   debSelfUpdate(updater, {
     pid: process.pid,
     exe: process.execPath,
-    args: app.args,
+    get args() { return app.args; }, // the company whose click it was is known only then
     installedVersion: () => installedPackageVersion(),
     spawnHelper: (launch, events) => spawnHelper(launch, app.logs, events),
     quit: app.quit,

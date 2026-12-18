@@ -3,16 +3,20 @@
 // the person's name or the folder), the current one is ticked, folders that are no company id are skipped; without AppInfo.companies (a test
 // profile, headless) the list is empty. Another company's workspace is its own <data>/workspace. The RPC methods are
 // owner scope; companies.open checks the id and hands over to the host (unavailable without one).
+// 18.12.2026 remote.find ("+" › Connect to an existing company): the code of this company, or of one running beside it, is told.
 // Owns: these assertions only. Never: starts a company or reads the real data folders.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { companyWorkspace, listCompanies, loginsFolder, withLogos, withOtherFacts } from '../../../src/runtime/root/companies.ts';
+import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts, withPictures } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { companyLabel, isCompanyId, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { companyLabel, isCompanyId, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
+import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-root-companies-'));
@@ -72,7 +76,7 @@ test('CEO 17.12.2026: two companies of the same name stay two, by id, each with 
   settingsIn(path.join(pcDir, 'company-3'), `{ "profile": { "company": "Dojo", "logoFileId": "${'c'.repeat(64)}" } }`); // its file is missing
   withLogo(path.join(pcDir, 'company-4'), 'd'.repeat(64), Buffer.from('not an image'));
   const app = { dataDir: pcFirst, companies: { first: pcFirst, dir: pcDir } };
-  const list = withLogos(app, listCompanies(app));
+  const list = withPictures(app, listCompanies(app));
   assert.deepEqual(list.map((entry) => [entry.id, entry.label]), [[null, 'Dojo'], ['company-2', 'Dojo'], ['company-3', 'Dojo'], ['company-4', 'Dojo']], 'one name four times, no number, each its own id');
   assert.equal(list[0]!.logo, `data:image/png;base64,${png(1).toString('base64')}`);
   assert.equal(list[1]!.logo, `data:image/png;base64,${png(2).toString('base64')}`);
@@ -103,6 +107,44 @@ test("another company's workspace is its own folder; the first keeps the default
   assert.equal(companyWorkspace({ dataDir: first, companies }), undefined);
   assert.equal(companyWorkspace({ dataDir: path.join(dir, 'company-2'), companies }), path.join(dir, 'company-2', 'workspace'));
   assert.equal(companyWorkspace({ dataDir: first }), undefined);
+});
+
+test('remote.find: this company\'s own code and one of a company running here are told apart before anyone is looked for', async (t) => {
+  const own = path.join(tmp, 'find', 'Autark');
+  const beside = own + ' Companies';
+  settingsIn(own, '{ "profile": { "company": "Open" } }');
+  settingsIn(path.join(beside, 'company-2'), '{ "profile": { "company": "Side Shop" } }');
+  settingsIn(path.join(beside, 'company-3'), '{ "profile": { "company": "Not running" } }');
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      asked.push((JSON.parse(body) as { method: string }).method);
+      res.end(JSON.stringify({ id: 1, result: { companyId: { code: '482913076' } } }));
+    });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => server.close());
+  writeFileSync(path.join(beside, 'company-2', RUNTIME_FILE), JSON.stringify({ port: (server.address() as AddressInfo).port, token: 'test', pid: process.pid }));
+  const valid = (from: number) => Array.from({ length: 10 }, (_, i) => String(from + i)).find(validRemoteId)!; // one of ten has the right last digit
+  const codes = { own: valid(100_000_000), elsewhere: valid(200_000_000) };
+  const looked: string[] = [];
+  const find = createHandlerTable().get('remote.find')!;
+  assert.equal(find.rule.secure, true);
+  const ask = async (code: string) => find.handler({ code } as never, {
+    scope: { kind: 'owner', person: true, desktop: true }, signal: new AbortController().signal,
+    services: { host: { app: { dataDir: own, companies: { first: own, dir: beside } } } },
+    extras: { remote: { keyReady: async () => true, ids: () => ({ companyId: codes.own }), find: async (digits: string) => { looked.push(digits); } } },
+  } as never);
+  await assert.rejects(ask('482913070'), { code: 'bad_request', message: /typo/ });
+  await assert.rejects(ask(codes.own), { code: 'conflict', message: /This is your own code.*the other side shows/ });
+  assert.deepEqual(asked, []);
+  await assert.rejects(ask('482 913 076'), { code: 'conflict', message: /Side Shop is on this PC already/ });
+  assert.deepEqual(looked, []);
+  assert.deepEqual(await ask(codes.elsewhere), { ok: true });
+  assert.deepEqual(looked, [codes.elsewhere]);
+  assert.deepEqual(asked, ['remote.qr', 'remote.qr'], 'never remote.state: that opens the linking window there');
 });
 
 test('companies.list / companies.open: secure (the owner and their phone over a secure transport); open checks the id and hands over to the host', async () => {
@@ -192,6 +234,32 @@ test('CEO 17.12.2026: each company with its own logo (profile.logoFileId, its ow
   settingsIn(path.join(others, 'company-2'), `{ "profile": { "company": "Bytes Elsewhere", "logoFileId": "${'cd'.repeat(32)}" } }`);
   settingsIn(path.join(others, 'company-3'), '{ "profile": { "company": "No Logo" } }');
   const app = { dataDir: firstDir, companies: { first: firstDir, dir: others } };
-  const logos = withLogos(app, listCompanies(app)).map((entry) => entry.logo);
+  const logos = withPictures(app, listCompanies(app)).map((entry) => entry.logo);
   assert.deepEqual(logos, [`data:image/png;base64,${png.toString('base64')}`, undefined, undefined]);
+});
+
+test('CEO 18.12.2026: the profile menu shows the person\'s picture as each company has it, else the account\'s photo, else the open company\'s for the same account only', () => {
+  const root = path.join(tmp, 'faces');
+  const firstDir = path.join(root, 'Autark');
+  const others = path.join(root, 'Autark Companies');
+  const jpeg = (tag: number, size = 0) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, tag]), Buffer.alloc(size)]);
+  const url = (bytes: Buffer) => `data:image/jpeg;base64,${bytes.toString('base64')}`;
+  const withFace = (folder: string, id: string, bytes: Buffer) => {
+    settingsIn(folder, `{ "profile": { "company": "Dojo", "avatarFileId": "${id}" } }`);
+    mkdirSync(path.join(folder, 'blobs', id.slice(0, 2), id.slice(2, 4)), { recursive: true });
+    writeFileSync(path.join(folder, 'blobs', id.slice(0, 2), id.slice(2, 4), id), bytes);
+  };
+  const mine = jpeg(1, 600_000); // a usual photo, far over the old 256 KB
+  withFace(firstDir, 'a'.repeat(64), mine);
+  withFace(path.join(others, 'company-2'), 'b'.repeat(64), jpeg(2));
+  for (const id of ['company-3', 'company-4', 'company-5']) settingsIn(path.join(others, id), '{ "profile": { "company": "Dojo" } }');
+  const app = { dataDir: firstDir, companies: { first: firstDir, dir: others } };
+  const account = (id: string, photo?: string) => ({ id, name: 'Mara', username: 'mara', ...(photo ? { photo } : {}) });
+  const accounts = [account('me', 'old'), account('me', 'old'), account('me'), account('other'), account('third', 'theirs')];
+  const photos = () => withPictures(app, listCompanies(app).map((entry, i) => ({ ...entry, profile: accounts[i]! }))).map((entry) => entry.profile?.photo);
+  assert.deepEqual(photos(), [url(mine), url(jpeg(2)), url(mine), undefined, 'theirs']);
+  settingsIn(firstDir, '{ "profile": { "company": "Dojo" } }'); // removed in Settings, the account's photo with it
+  accounts[0] = account('me');
+  assert.deepEqual(photos(), [undefined, url(jpeg(2)), undefined, undefined, 'theirs'], 'a removed picture does not come back');
+  assert.equal(withPictures(app, listCompanies(app))[0]!.profile, undefined, 'no account: none made up');
 });

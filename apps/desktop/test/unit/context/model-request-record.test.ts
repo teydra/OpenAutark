@@ -1,5 +1,6 @@
 // What the runtime keeps for the Context view when an engine has a session of its own (context/model-request.ts): the offered
-// tools, the prompt, the session's earlier turns and the journaled work – per engine, masked, and cut without losing tools.
+// tools as it names them, the prompt, the session's earlier turns and the journaled work – per engine, masked, and cut without
+// losing tools; what the record doesn't hold is said, never filled.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bindModelRequest, finishModelRequest, modelRequest, modelRequestKind, recordModelRequest, type EngineOffer } from '../../../src/runtime/context/model-request.ts';
@@ -13,10 +14,10 @@ function setup() {
   const read = () => JSON.parse(modelRequest(s, id)[0]!.text) as EngineContext & { left_out?: number };
   const begin = (runId: string, engine: string, body: unknown, offer: Partial<EngineOffer> = {}) => {
     s.runs.start({ id: runId, agentId: id, trigger: 'manual' });
-    recordModelRequest(s, { agentId: id, runId, engine, model: 'm', at: 1, boundary: 'engine', body, offer: { tools: TOOLS, resumed: false, ...offer } });
+    recordModelRequest(s, { agentId: id, runId, engine, model: 'm', at: 1, boundary: 'engine', body, offer: { tools: TOOLS, resumed: false, seq: 0, ...offer } });
   };
-  const call = (runId: string, callId: string, name: string, args: unknown, result?: string) => {
-    s.runs.item(runId, { kind: 'tool_call', name, data: { callId, args }, effectStatus: 'none' });
+  const call = (runId: string, callId: string, name: string, args: unknown, result?: string, more: Record<string, unknown> = {}) => {
+    s.runs.item(runId, { kind: 'tool_call', name, data: { callId, args, ...more }, effectStatus: 'none' });
     if (result !== undefined) s.runs.item(runId, { kind: 'tool_result', name, data: { callId, ok: true, output: { content: [{ type: 'text', text: result }] } }, effectStatus: 'none' });
   };
   const note = (runId: string, data: Record<string, unknown>) => s.runs.item(runId, { kind: 'note', data, effectStatus: 'none' });
@@ -30,15 +31,15 @@ const acp = (text: string) => ({ method: 'session/prompt', params: { sessionId: 
 
 test('Claude Code, Codex and an ACP agent: each row has the offered tools, the prompt and the input, and says what stays unknown', () => {
   const cases = [
-    ['claude', claude('Hi'), ['Read', 'Edit'], /Claude Code adds/],
-    ['codex', codex('Hi'), undefined, /Codex adds its own tools/],
-    ['gemini', acp('<my-instructions>\nI am Vic.\n</my-instructions>\n\nHi'), undefined, /This engine adds/],
+    ['claude', claude('Hi'), ['Read', 'Edit'], 'mcp__workforce__chat__send', /^This Claude Code doesn't hand out its request, so from here on this is Autark's own record/],
+    ['codex', codex('Hi'), undefined, 'chat__send', /^Codex doesn't hand out its request, so from here on this is Autark's own record/],
+    ['gemini', acp('<my-instructions>\nI am Vic.\n</my-instructions>\n\nHi'), undefined, 'chat.send', /^This engine doesn't hand out its request, so from here on this is Autark's own record/],
   ] as const;
-  for (const [engine, body, builtIn, unknown] of cases) {
+  for (const [engine, body, builtIn, name, unknown] of cases) {
     const h = setup();
     h.begin('run_1', engine, body);
     const row = h.read();
-    assert.deepEqual(row.tools, [{ name: 'chat.send', description: 'Sends a line', inputSchema: TOOLS[0]!.inputSchema }], engine);
+    assert.deepEqual(row.tools, [{ name, description: 'Sends a line', [engine === 'claude' ? 'input_schema' : 'inputSchema']: TOOLS[0]!.inputSchema }], `${engine}: the schema under its own field`);
     assert.deepEqual([row.system, row.input, row.builtIn, row.earlier], ['I am Vic.', ['Hi'], builtIn && [...builtIn], []], engine);
     assert.match(row.unknown!, unknown);
     assert.equal(row.gap, undefined, 'a fresh session misses nothing');
@@ -50,12 +51,12 @@ test('a running turn shows its work so far; the next turn of the session has the
   h.begin('run_1', 'claude', claude('First'));
   bindModelRequest(h.s, h.id, 'run_1', 'ses_1');
   h.note('run_1', { commentary: true, text: 'On it' });
-  h.call('run_1', 'c1', 'web.fetch', { url: 'https://x' }, 'password hunter2');
+  h.call('run_1', 'c1', 'chat.send', { text: 'Hi' }, 'password hunter2');
   h.note('run_1', { steered: true, said: 'Faster' });
   h.call('run_1', 'c2', 'Read', { file: 'a' });
   assert.deepEqual(h.read().work, [
     { kind: 'update', text: 'On it' },
-    { kind: 'call', name: 'web.fetch', args: '{"url":"https://x"}', result: 'password secret://sec_pw', ok: true },
+    { kind: 'call', name: 'mcp__workforce__chat__send', args: '{"text":"Hi"}', result: 'password secret://sec_pw', ok: true },
     { kind: 'said', text: 'Faster' },
     { kind: 'call', name: 'Read', args: '{"file":"a"}' },
   ]);
@@ -69,6 +70,49 @@ test('a running turn shows its work so far; the next turn of the session has the
   const text = JSON.stringify(modelRequest(h.s, h.id));
   assert.doesNotMatch(text, /hunter2|never stored|ses_1/);
   assert.deepEqual(contextBlocks(modelRequest(h.s, h.id)[0]!.text).filter((block) => block.kind === 'user').map((block) => block.text), ['First', 'Faster', 'Second']);
+});
+
+test('a record made after the first steps has them: its work starts where the journal stood when the engine was sent the turn', () => {
+  const h = setup();
+  h.s.runs.start({ id: 'run_1', agentId: h.id, trigger: 'manual' });
+  h.note('run_1', { steered: true, said: 'went out with the input' });
+  const seq = h.s.runs.items('run_1').at(-1)!.seq;
+  h.call('run_1', 'c1', 'Read', { file: 'a' }, 'text');
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'claude', model: 'm', at: 1, boundary: 'engine', body: claude('First'), offer: { tools: TOOLS, resumed: false, seq } });
+  assert.deepEqual(h.read().work, [{ kind: 'call', name: 'Read', args: '{"file":"a"}', result: 'text', ok: true }]);
+});
+
+test('arguments the journal keeps only in part are marked; a call inside a script shows only where the script itself is not recorded', () => {
+  const h = setup();
+  h.begin('run_1', 'codex', codex('First'));
+  h.call('run_1', 'c1', 'shell', '{"command":"a\n[… 9 characters cut …]\nz"}', 'ok', { argsChars: 2100 });
+  h.call('run_1', 'c2', 'chat.send', '{"text":"abc…');
+  h.call('run_1', 'c3', 'chat.send', '{"text":"and so on…"}');
+  h.call('run_1', 'exec-1', 'chat.send', '{}', 'sent');
+  assert.deepEqual(h.read().work.map((work) => work.kind === 'call' && [work.name, work.cut, work.script]), [['shell', true, undefined], ['chat__send', true, undefined], ['chat__send', undefined, undefined], ['chat__send', undefined, true]]);
+  h.call('run_1', 'c4', 'exec', 'await tools.chat__send({})', 'sent', { own: true });
+  h.call('run_1', 'exec-2', 'shell', '{}', 'inner', { nested: true, parent: 'c4' });
+  assert.deepEqual(h.read().work.map((work) => work.kind === 'call' && work.name), ['shell', 'chat__send', 'chat__send', 'exec'], 'the model has the script and its output, not the calls inside');
+});
+
+test('a provider request is kept as it was sent: only secrets and attachment bytes are masked', () => {
+  const h = setup();
+  const body = {
+    system: 'I am Vic.', tools: [{ name: 'put', input_schema: { properties: { data: { type: 'string' }, api_key: { type: 'string' } } } }],
+    messages: [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'put', input: { data: 'a,b\n1,2', api_key: 'k-1' } }, { type: 'redacted_thinking', data: 'opaque' }] },
+      { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }, { type: 'input_image', image_url: 'data:image/png;base64,BBBB' }, { type: 'text', text: 'hunter2' }] },
+    ],
+  };
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'claude', model: 'm', at: 1, boundary: 'http', body });
+  const want = structuredClone(body) as any;
+  want.messages[0].content[0].input.api_key = want.messages[0].content[1].data = want.messages[1].content[0].source.data = want.messages[1].content[1].image_url = '[redacted]';
+  want.messages[1].content[2].text = 'secret://sec_pw';
+  assert.deepEqual(h.read(), want);
+  h.finish('run_1', 'Done.');
+  assert.deepEqual(h.read(), want, 'the answer was not in the request');
+  h.begin('run_2', 'claude', claude('Second'), { session: 'ses_1', resumed: true });
+  assert.match(h.read().gap!, /aren't recorded here/);
 });
 
 test('a finished turn is taken as it was stored, not read from the journal again; one a restart cut off is read from there', () => {

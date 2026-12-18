@@ -224,6 +224,14 @@ function beginDesktopLoad(port: NonNullable<typeof desktopPort>) {
   };
 }
 
+/** Version, PC and its state (system.info): read at each connect, and by a page that shows a value which changes between. */
+export async function loadSystemInfo(current?: () => boolean): Promise<void> {
+  try {
+    const info = await rpc.call('system.info');
+    if (!current || current()) systemInfo.value = info;
+  } catch { /* the last one stays */ }
+}
+
 /**
  * Loads every snapshot the shell needs (lib/load.ts) and applies them in one batch. Called on
  * first connect and after reconnects. First asks session.info what this connection may call
@@ -241,6 +249,7 @@ export async function loadAll(): Promise<void> {
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;
+  const received = settingsReceived;
   try {
     await loadSession(rpc.call, attempt?.accept);
     if (current && !current()) return;
@@ -248,7 +257,7 @@ export async function loadAll(): Promise<void> {
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), finishedSince: finishedWindow(), local });
     if (current && !current()) return;
     batch(() => {
-      settings.value = snapshot.settings;
+      if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read
       if (!local) {
         conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
         allAgents.value = snapshot.agents;
@@ -276,7 +285,7 @@ export async function loadAll(): Promise<void> {
       putMessage(last, true, false);
       if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
     }
-    void rpc.call('system.info').then((info) => { if (!current || current()) systemInfo.value = info; }).catch(() => undefined);
+    void loadSystemInfo(current);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels(false, current).catch(() => undefined);
   } catch (error) {
@@ -293,10 +302,11 @@ export async function loadAll(): Promise<void> {
 // ------------------------------------------------------------------ settings helpers
 
 let unanswered = 0; // this page's settings changes the PC has not answered yet
+let settingsReceived = 0; // states taken from events and answers: a load that began before one does not undo it
 
 /** The PC's settings, from an event or an answer. Never over a newer change of this page that is still on its way: an older
  *  state would show again for a moment, and the next step (a column divider's arrow key) would start from it (07.12.2026). */
-export function receiveSettings(next: Settings): void { if (!unanswered) settings.value = next; }
+export function receiveSettings(next: Settings): void { if (!unanswered) { settings.value = next; settingsReceived++; } }
 
 /** Optimistic settings change (local first, then persisted; reverts on error). */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {

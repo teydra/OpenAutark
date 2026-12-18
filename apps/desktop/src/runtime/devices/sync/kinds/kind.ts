@@ -48,10 +48,19 @@ export interface Kind {
   /** Every key here – the first noting of what is no table row (tables are noted by feed.ts). */
   keys(): string[];
   /**
+   * A kind whose things are versioned by their own decisions only: a change here counts one more than that thing's own line,
+   * not than the whole list, and at least 2: more than a decision from before the kind had lines, noted at 1. Says when
+   * and where a thing without a line was decided (`heard`: it is new here just now); undefined: no decision is known, any
+   * real one wins.
+   */
+  since?(key: string, heard: boolean): { at: number; by: string } | undefined;
+  /**
    * Writes a change that won; true when a reference it names is not here yet (it was left out); 'kept' when the kind's
    * merge rule kept (part of) what was here – that then travels back as this device's own change. Throws: not applied.
    */
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
+  /** Whether a change from that device holds nothing for this one (another person's own settings): the line here stays as it is. */
+  skips?(key: string, ctx: Ctx): boolean;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept' (async kinds): what is here is newer than the removal and stays. */
@@ -68,8 +77,8 @@ export interface Kind {
   listen?(changed: Changed): () => void;
 }
 
-/** A local change of a thing, as the sync hears it. */
-export type Changed = (kind: string, key: string, gone?: boolean) => void;
+/** A local change of a thing, as the sync hears it; `quiet`: something else already sends it, only the line here follows. */
+export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolean) => void;
 
 /** What a write says (Kind.write). */
 export type Written = boolean | void | 'kept';

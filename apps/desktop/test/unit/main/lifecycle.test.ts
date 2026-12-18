@@ -13,7 +13,7 @@ import { readRunState } from '../../../src/main/launcher.ts';
 import { VoiceHold } from '../../../src/main/window-voice.ts';
 import { DesktopUpdates, inactiveUpdater } from '../../../src/main/updates-wiring.ts';
 import type { DesktopUpdatesDeps } from '../../../src/main/updates-wiring.ts';
-import type { Updater } from '../../../src/main/updates/update-service.ts';
+import type { Updater } from '../../../src/main/updates/updater.ts';
 import { fakeUpdater } from './update-fakes.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-main-'));
@@ -247,6 +247,22 @@ test('a drained update attests only its own attempt synchronously and never drai
     assert.deepEqual(q.calls.slice(-4), ['power', 'tray', 'due:update', 'finished']);
     assert.deepEqual(q.timers.map(t => t.ms), [10_000]);
   }
+});
+
+test('only the install\'s own quit of a drained company counts as one for the install', async () => {
+  for (const [source, forInstall] of [['person', false], ['system', false], ['update', true]] as const) {
+    const seen: boolean[] = [];
+    const q = stopHarness(tmp, { updates: { phase: 'drained', commitQuit(install) { seen.push(install); } } });
+    q.stop.requestStop(source);
+    await q.done;
+    assert.deepEqual(seen, [forInstall], source);
+  }
+  const seen: boolean[] = [];
+  const q = stopHarness(tmp, { updates: { phase: 'drained', commitQuit(install) { seen.push(install); } } });
+  q.stop.beforeUpdate(); // the library's own installer, when the helper could not start
+  q.stop.beforeQuit(q.event);
+  await q.done;
+  assert.deepEqual(seen, [true], 'the fallback install');
 });
 
 test('one update phase: active → paused → drained → committed; one drain, no rollback after the commit', async () => {

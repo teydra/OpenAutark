@@ -1,7 +1,9 @@
 // The rules of settings.json between the CEO users' PCs (pure; its kind of the version-vector sync: kinds/settings.ts).
-// Never travels what belongs to this PC: devices (its listener, requests, meeting server), pwa (who reaches its HTTP
-// port), security (each PC its own mode and switches), the window layout, memory-aware turn admission and the Audio
-// Port of calls and its phone answering (doors into this PC, switched on where they are used).
+// Never travels what belongs to this PC, or to this company on it: scope 'device' or 'here' in the one table of scopes
+// (shared/model/settings-scope.ts). Two such keys sit in a frozen section (preferences.openAtLogin, voice.localStt); an
+// older PC reads a copy without them as "cleared", so they go on as last received – or as this company last sent them,
+// when this version first runs (kinds/settings.ts seed) – and are never applied here, like a newer version's key.
+// From another person's PC only the company's keys are taken: what is a person's (scope 'user') stays with each person.
 // The one rule across versions: a section carries the keys it carried on 22.11.2026 (BASE – what every PC since 0.3.13
 // sends in it, frozen); every other key is its own unit '<section>.<key>' (also every key of a section added later),
 // and a free section (providers) travels whole. So a PC on an older version never sees a key it does not know inside a
@@ -16,6 +18,7 @@
 // Owns: the units' shape, what is kept for a newer version, and the patch. Never: writes settings.json itself.
 
 import type { Settings, SettingsPatch } from '../../../shared/model/system.ts';
+import { SETTINGS_SCOPE, scopeOf } from '../../../shared/model/settings-scope.ts';
 import { SECTIONS } from '../../settings/schema.ts';
 import { isSettingsSection, unknownKeys } from '../../settings/validate.ts';
 import { plain } from '../basics.ts';
@@ -35,31 +38,22 @@ const BASE: Readonly<Record<string, readonly string[]>> = {
   onboarding: ['completed', 'step'],
 };
 
-/** What of the profile is the person's, not the company's: from another CEO's PC it is never taken – each keeps their own. */
-const PERSONAL: readonly string[] = ['name', 'avatarFileId', 'language', 'timezone'];
-const PERSONAL_UNITS: ReadonlySet<string> = new Set(['profile.notes']);
-/** A unit from another person's PC as this PC takes it: the company's part; undefined: all of it is that person's. */
-export function othersPart(name: string, value: unknown, local: Settings): unknown {
-  if (PERSONAL_UNITS.has(name)) return undefined;
-  if (name !== 'profile' || !plain(value)) return value;
-  const mine = pick((local.profile ?? {}) as unknown as Plain, PERSONAL);
-  return { ...Object.fromEntries(Object.entries(value).filter(([key]) => !PERSONAL.includes(key))), ...mine };
-}
-
 /** kv: what arrived that this PC does not know, by unit (`v`: a unit's value; `keys`: a section's keys it lacks). */
 export const KEPT = 'sync.settings';
 export const MAX_KEPT = 100;
 export const MAX_KEPT_CHARS = 64 * 1024;
-const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security']); // usage.count (10.12.2026) is one value for all devices: its own unit
-/** Keys of a travelling section that stay on each PC. */
-const LOCAL_KEYS: ReadonlySet<string> = new Set([
-  'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
-  'preferences.relistCodexOnQuickRestart',
-  'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
-]);
+const local = (scope: unknown): boolean => scope === 'device' || scope === 'here';
+/** Whether section.key belongs to this PC, or to this company on it. */
+const stays = (section: string, key: string): boolean => local(scopeOf(`${section}.${key}`));
+/** Sections with nothing in them that travels. */
+const LOCAL_SECTIONS: ReadonlySet<string> = new Set(Object.entries(SETTINGS_SCOPE)
+  .filter(([, entry]) => (typeof entry === 'string' ? [entry] : Object.values(entry)).every(local)).map(([section]) => section));
+/** This PC's own keys inside a frozen section ('section.key'). */
+export const FROZEN_OWN: readonly string[] = Object.entries(BASE)
+  .flatMap(([section, keys]) => keys.filter((key) => stays(section, key)).map((key) => `${section}.${key}`));
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));
 const KEYS: ReadonlyMap<string, readonly string[]> = new Map(SECTIONS.map((section) => [section.key, section.keys.map((key) => key.key)]));
-/** Optional sections added after BASE (pointer, 21.11.2026): absent while nothing in them is set, so their keys travel as
+/** Optional sections added after BASE (ai, meetings): absent while nothing in them is set, so their keys travel as
  * null then – else the first value set would only be a baseline here, and a cleared one would never arrive there. */
 const LATER: readonly string[] = SECTIONS.filter((section) => section.optional && !section.free && !BASE[section.key] && !LOCAL_SECTIONS.has(section.key)).map((section) => section.key);
 /** A unit's name: 'section' or 'section.key'. */
@@ -69,17 +63,46 @@ export type Plain = Record<string, unknown>;
 /** What is kept of one unit this PC does not know (`v`), or of one section the keys it does not know (`keys`). */
 export interface Kept { v?: unknown; keys?: Plain }
 const setText = (value: unknown) => typeof value === 'string' && value !== '';
-const localKey = (section: string, key: string) => LOCAL_KEYS.has(`${section}.${key}`);
 export const pick = (value: Plain, keys: readonly string[]): Plain => Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)));
 /** Whether a unit may travel at all (a newer PC's too): a plain name, not this PC's own. */
-export const travels = (name: string): boolean => NAME.test(name) && !LOCAL_SECTIONS.has(name.split('.')[0]) && !localKey(name.split('.')[0], name.split('.')[1] ?? '');
+export const travels = (name: string): boolean => NAME.test(name) && !LOCAL_SECTIONS.has(name.split('.')[0]) && !stays(name.split('.')[0], name.split('.')[1] ?? '');
 
 /** The unit `name` is here: a section (its BASE keys, or a free section whole) or one key of a section; undefined: unknown here. */
 export function unitOf(name: string): { section: string; key?: string } | undefined {
   const [section, key, more] = name.split('.');
   if (more !== undefined || LOCAL_SECTIONS.has(section) || !isSettingsSection(section)) return undefined;
   if (key === undefined) return BASE[section] || FREE.has(section) ? { section } : undefined;
-  return FREE.has(section) || BASE[section]?.includes(key) || localKey(section, key) || !KEYS.get(section)?.includes(key) ? undefined : { section, key };
+  return FREE.has(section) || BASE[section]?.includes(key) || stays(section, key) || !KEYS.get(section)?.includes(key) ? undefined : { section, key };
+}
+
+/** The unit that carries 'section.key'. */
+export const unitWith = (path: string): string => {
+  const [section, key] = path.split('.');
+  return FREE.has(section) || BASE[section]?.includes(key) ? section : path;
+};
+
+/** The keys of a section's copy that are kept as received, never applied: unknown here, or this PC's own. */
+export const keptKeys = (section: string, value: Plain): string[] => [
+  ...unknownKeys(section, value), ...(BASE[section] ?? []).filter((key) => Object.hasOwn(value, key) && stays(section, key)),
+];
+
+/** Whether another person's section.key is taken: the company's, and what this version has no scope for. */
+const companys = (section: string, key: string): boolean => [undefined, 'company'].includes(scopeOf(`${section}.${key}`));
+
+/** Whether a unit from another person's PC holds nothing for this one: all of it is that person's, or their PC's. */
+export function theirsAlone(name: string): boolean {
+  const [section, key] = name.split('.');
+  if (key !== undefined) return !companys(section, key);
+  return !FREE.has(section) && BASE[section] !== undefined && !BASE[section].some((each) => companys(section, each));
+}
+
+/** A unit from another person's PC as this PC takes it: the company's keys of it, the others as they are in `mine`. */
+export function othersPart(name: string, value: unknown, mine: unknown): unknown {
+  if (name.includes('.') || FREE.has(name) || !plain(value)) return value;
+  return Object.fromEntries([
+    ...Object.entries(value).filter(([key]) => companys(name, key)),
+    ...Object.entries(plain(mine) ? mine : {}).filter(([key]) => !companys(name, key)),
+  ]);
 }
 
 /** The part of the settings the CEO's PCs share, in units (with what is `kept` for a newer version, as it came). */
@@ -91,9 +114,9 @@ export function syncedSettings(settings: Settings, kept: ReadonlyMap<string, Kep
     if (LOCAL_SECTIONS.has(section) || value === undefined) continue;
     if (FREE.has(section) || !plain(value)) { out[section] = value; continue; }
     const base = BASE[section];
-    if (base) out[section] = pick(value, base);
+    if (base) out[section] = pick(value, base.filter((key) => !stays(section, key)));
     for (const key of KEYS.get(section) ?? []) {
-      if (!base?.includes(key) && !localKey(section, key)) out[`${section}.${key}`] = value[key] ?? null; // a key that is gone travels as null (cleared)
+      if (!base?.includes(key) && !stays(section, key)) out[`${section}.${key}`] = value[key] ?? null; // a key that is gone travels as null (cleared)
     }
   }
   for (const [name, entry] of kept) {
@@ -144,7 +167,7 @@ export function settingsPatch(local: Settings, incoming: Plain, merge = false): 
       continue;
     }
     const change = diff(plain(mine[name]) ? mine[name] : {}, plain(theirs) ? theirs : {}, merge);
-    for (const key of unknownKeys(name, change)) delete change[key]; // a key this PC does not know stays kept (receive)
+    for (const key of keptKeys(name, change)) delete change[key]; // kept as received (kinds/settings.ts)
     if (Object.keys(change).length) addPart(patch, name, change);
   }
   return patch as SettingsPatch;

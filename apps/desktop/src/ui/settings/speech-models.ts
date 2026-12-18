@@ -1,5 +1,5 @@
 // This window's view of the local speech models: voice.localModels (read again when a download ends) and every
-// 'voice.pull' progress event, shared by Settings › Models' speech models, the status line (registerSpeechPullNotice:
+// 'voice.pull' progress event, shared by Settings › General's speech models, the status line (registerSpeechPullNotice:
 // the sound recognizer's download as one line), the call screens and the mic (lib/dictation.ts). Events only.
 // Owns: these signals. Never: the texts (speech-models-text.ts) or rendering.
 

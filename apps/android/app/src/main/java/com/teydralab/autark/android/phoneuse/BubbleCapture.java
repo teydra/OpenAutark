@@ -33,6 +33,17 @@ final class BubbleCapture {
             // A window image cannot promise the overlays requested by bubble=true.
             return sdk >= 34 && !explicit ? Route.WINDOW : Route.DENY;
         }
+
+        /** Why route() denies the person's own picture. */
+        ShotFail denied(int sdk) {
+            return ShotFail.of(sdk < 30 ? ShotFail.Why.OLD_ANDROID : starting ? ShotFail.Why.TYPING : ShotFail.Why.TYPED_BEFORE);
+        }
+    }
+
+    /** A cover of at most a tenth of the page (an edge panel's handle, a chat head). The window picture leaves it out like
+     *  every other window, and the person still sees which page they send; on a larger one only its name helps them. */
+    static boolean small(int width, int height, int pageWidth, int pageHeight) {
+        return width > 0 && height > 0 && (long) width * height <= (long) pageWidth * pageHeight / 10;
     }
 
     /** Only one app, filling the display, with focus on it or on our marked editor above it.
@@ -62,14 +73,18 @@ final class BubbleCapture {
         private final HashSet<Integer> ids = new HashSet<>();
         private int panel = -1, panelLayer, app = -1, appLayer;
         private int unknownLayer = Integer.MIN_VALUE;
-        private String pkg;
-        private boolean invalid, appFocused;
+        private String pkg, unknown, focusedOther;
+        private boolean invalid, appFocused, crowded;
 
-        // Window lists need not arrive in layer order. Only an identified exception
-        // can sit above the page; even an unfocused shade may hide the entire app.
-        void other(int id, int layer, boolean focused, boolean identified) {
+        // Window lists need not arrive in layer order. Only a harmless cover (an identified one,
+        // or a small one) can sit above the page; even an unfocused shade may hide the entire app.
+        void other(int id, int layer, boolean focused, boolean harmless, String name) {
             if (id < 0 || layer < 0 || !ids.add(id) || focused) invalid = true;
-            if (!identified) unknownLayer = Math.max(unknownLayer, layer);
+            if (focused) focusedOther = name == null ? "" : name;
+            if (!harmless && layer > unknownLayer) {
+                unknownLayer = layer;
+                unknown = name;
+            }
         }
 
         void application(int id, String name, int layer, boolean focused, boolean editor, boolean full) {
@@ -79,7 +94,7 @@ final class BubbleCapture {
                 panel = id;
                 panelLayer = layer;
             } else {
-                if (app != -1 || !full) invalid = true;
+                if (app != -1 || !full) invalid = crowded = true;
                 app = id;
                 appLayer = layer;
                 pkg = name;
@@ -91,6 +106,13 @@ final class BubbleCapture {
             if (invalid || app < 0 || unknownLayer >= appLayer || width <= 0 || height <= 0
                     || editing != (panel >= 0) || editing == appFocused || (editing && panelLayer <= appLayer)) return null;
             return new Page(app, pkg, width, height, rotation, panel);
+        }
+
+        /** Why page() gave none: the window over the app first (a fully covered app is not even listed), then a second app. */
+        ShotFail why() {
+            if (focusedOther != null) return ShotFail.covered(focusedOther, focusedOther);
+            if (unknownLayer != Integer.MIN_VALUE && (app < 0 || unknownLayer >= appLayer)) return ShotFail.covered(unknown, unknown);
+            return ShotFail.of(crowded ? ShotFail.Why.TWO_APPS : ShotFail.Why.CHANGED);
         }
     }
 

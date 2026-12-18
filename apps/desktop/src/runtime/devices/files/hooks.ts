@@ -11,8 +11,8 @@
 //   several changes takes the last one without a copy, because its vector holds the ones before.
 // - cookies (browser:<agent>): cookies.ts putIn – three states, no clock.
 // - token (logins:<plan>): a login replaces the one here only when it is newer by the login's own time – never an equal
-//   or older one – and never one of another account when both say whose they are (newerToken: sync/kinds/logins.ts between
-//   devices, accounts/login-file.ts takeLogin from a CLI's default home).
+//   or older one – and never one the two files show to be another person's or account's (newerToken: sync/kinds/logins.ts
+//   between devices, accounts/login-file.ts takeLogin from a CLI's default home).
 // - never (send:<id>): an arriving file takes a free name, nothing is replaced (writer.ts placeFile, placeFolder).
 // Owns: these decisions. Never: reads, writes or sends a file.
 
@@ -64,11 +64,12 @@ export function copyName(rel: string, device: string): string {
   return `${rel.slice(0, at + 1)}${name} (from ${from})${ext}`;
 }
 
-/** A plan login as the 'token' rule compares it: its own time (0: emptied) and whose it is, where the caller counts that. */
-export interface Token { at: number; who?: string }
-
-/** Rule 'token': 'take' when `theirs` replaces the login `here`; 'older' – here is as new or newer; 'other' – another account's. */
-export function newerToken(here: Token | undefined, theirs: Token): 'take' | 'older' | 'other' {
-  if (here && here.at >= theirs.at) return 'older';
-  return here?.who && theirs.who && here.who !== theirs.who ? 'other' : 'take';
+/**
+ * Rule 'token', on the own times of the login `here` (0: emptied, undefined: none) and of `theirs`, and whether both are one
+ * person's same login (accounts/login-file.ts sameOwner): 'take' when theirs replaces the one here; 'older' – here is as
+ * new or newer; 'other' – another person's or account's.
+ */
+export function newerToken(here: number | undefined, theirs: number, same?: boolean): 'take' | 'older' | 'other' {
+  if (here !== undefined && here >= theirs) return 'older';
+  return same === false ? 'other' : 'take';
 }

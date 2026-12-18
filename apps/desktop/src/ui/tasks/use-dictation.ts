@@ -5,7 +5,7 @@
 // A field that goes away mid-dictation or mid-transcription cancels it (the field's text goes with it). While a take
 // starts, records or is transcribed, `cancel` is the line's + turned × (LineExtras.tsx LinePlus). Adding while a take
 // records or is transcribed takes its words with it (settle – feedback FCMWNZ0H 20.11.2026, the composer's Send alike).
-// Owns: the hook, and stopping a field's take (the feedback page's volume keys end theirs with it, too). Never: picks the dictation path or touches the microphone itself.
+// Owns: the hook, and stopping a field's take (the feedback form's volume keys end theirs with it, too). Never: picks the dictation path or touches the microphone itself.
 
 import { useEffect } from 'preact/hooks';
 import { dictationNote } from '../lib/dictation.ts';

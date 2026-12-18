@@ -21,6 +21,7 @@ import {
 } from '../../../src/main/companies.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { launchWindowsCompanies } from '../../../src/main/launcher-companies.ts';
+import { sharedValueFile } from '../../../src/shared/model/settings-files.ts';
 import { writeRunState } from '../../../src/main/launcher.ts';
 import { launcherArgs } from '../../../src/main/launcher-windows.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -277,6 +278,26 @@ test('a Windows launcher recovers only opted-in profiles not yet started this bo
     ['--background', '--launcher', '--launcher-peer'],
     ['--background', '--launcher', '--launcher-peer', '--company=company-4'],
   ]);
+});
+
+test('the PC\'s one "Keep agents running" decides for every company; without a readable one each company\'s own file does', () => {
+  const first = path.join(tmp, 'shared-logon', 'Autark'), dir = companiesDir(first), dataDir = path.join(dir, 'company-2');
+  const other = path.join(dir, 'company-3');
+  for (const folder of [first, dataDir, other]) mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(first, 'settings.json'), '{}');
+  writeFileSync(path.join(dataDir, 'settings.json'), '{"preferences": {"openAtLogin": true}}');
+  writeFileSync(path.join(other, 'settings.json'), '{"preferences": {"openAtLogin": false}}');
+  const file = sharedValueFile(dir, 'preferences.openAtLogin');
+  mkdirSync(path.dirname(file), { recursive: true });
+  const launch = (shared: string) => {
+    writeFileSync(file, shared);
+    const calls: string[][] = [];
+    const self = launchWindowsCompanies({ companies: { first, dir }, current: 'company-2', dataDir, bootAt: 1000, start: args => calls.push(args) });
+    return { self, others: calls.map(args => args.at(-1)) };
+  };
+  assert.deepEqual(launch('{"value":true}\n'), { self: true, others: ['--launcher-peer', '--company=company-3'] }, 'on: all of them, whatever their own files say');
+  assert.deepEqual(launch('{"value":false}\n'), { self: false, others: [] }, 'off: none of them');
+  for (const unread of ['{"val', '{"value":null}\n']) assert.deepEqual(launch(unread), { self: true, others: [] }, `${unread.trim()}: each company's own file`);
 });
 
 test('a company is the only start when First and all siblings opted out; isolated test profiles never start', () => {

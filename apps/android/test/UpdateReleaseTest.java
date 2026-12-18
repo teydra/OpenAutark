@@ -192,7 +192,8 @@ public final class UpdateReleaseTest {
         String card = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUseCard.java");
         check(card.contains("new Intent(activity, UseDisclosure.class)") && !card.contains("ACTION_ACCESSIBILITY_SETTINGS") && card.contains("PhoneUseUpgrade.begin(activity"));
         String again = body(updateCheck, "static void again(");
-        check(again.contains("forget(") && again.contains("look("));
+        check(again.contains("forget(") && again.contains("lookAgain()") && body(updateCheck, "private static void lookAgain(").contains("look(shown"));
+        check(deliver.contains("retry = wanted && !answered") && deliver.contains("Again.againIn(unanswered, Again.SEND)")); // pressed once, it holds
         // Android 12+ honours SelfUpdate's USER_ACTION_NOT_REQUIRED only with this permission declared: the website build
         // (full and lite share src/site) has it, the main manifest and so the Play build do not.
         String own = "<uses-permission android:name=\"android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION\" />";

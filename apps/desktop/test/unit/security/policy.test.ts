@@ -124,6 +124,18 @@ test('Secure mode: a name that starts with two dots stays inside its folder', ()
   assert.equal(verdict(secure(), { agentId: 'ag_a', capability: 'write', path: path.join(root, 'Workforce2', 'x.md') }), 'ask', 'a sibling is outside');
 });
 
+test('the settings all companies of this PC share are Autark\'s setup, also where writing is open', () => {
+  const companies = path.join(root, 'companies');
+  const shared = path.join(companies, '.settings');
+  const write = (settings: SecuritySettings, target: string) => decide(settings, { ...places, shared }, { agentId: 'ag_a', capability: 'write', path: target });
+  for (const file of [path.join(shared, 'device', 'preferences.openAtLogin.json'), path.join(shared, 'people', 'x.json')]) {
+    assert.deepEqual(write(secure({ write: 'all' }), file), { verdict: 'ask', capability: 'setup' });
+    assert.deepEqual(write(secure({ writeFolders: [companies] }), file), { verdict: 'ask', capability: 'setup' });
+    assert.equal(write(secure({ setup: 'yes' }), file).verdict, 'open');
+  }
+  assert.equal(write(secure({ write: 'all' }), path.join(companies, 'notes.md')).verdict, 'open', 'beside it nothing changes');
+});
+
 test('Secure mode: writes into Autark\'s setup are the setup switch; the agent\'s own home and memory stay open', () => {
   const s = secure({ write: 'all' });
   assert.deepEqual(decide(s, places, { agentId: 'ag_a', capability: 'write', path: path.join(places.data, 'settings.json') }), { verdict: 'ask', capability: 'setup' });

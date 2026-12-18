@@ -36,6 +36,10 @@ test('the data folder files: theme.css is watched right after settings.json, the
   assert.match(SERVICES, /\n {2}apps\.start\(\);/);
 });
 
+test('the device switch is shared with the other companies before an agent is made or runs', () => {
+  assert.match(SERVICES, /s\.devices = mesh;\n(?: {2}\/\/.*\n)* {2}shareAgentsOff\(\{ db, clock, numbers: s\.numbers, bus, shared: settings\.onThisPc, told: \(ref\) => mesh\.emit\(ref\), log \}\);/);
+});
+
 test('the device information reads the gate\'s memory readings and tells through the dispatcher', () => {
   const info = SERVICES.match(/s\.deviceInfo = new DeviceInfo\(\{([\s\S]*?)\n {2}\}\);\n {2}s\.deviceInfo\.start\(\);/)?.[1] ?? '';
   assert.match(info, /dir: paths\.data, readings, bus, log, onPower: \(listener\) => host\.onPower\(listener\)/);

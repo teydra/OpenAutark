@@ -102,7 +102,7 @@ test('a failed restart keeps the verified download and the restart action', asyn
   assert.equal(h.service.state.failure, 'restart');
   assert.equal(h.service.state.status, 'downloaded');
   assert.equal(updateControl(h.service.state)?.glyph, 'ready');
-  assert.equal(updateControl(h.service.state)?.action, 'menu');
+  assert.equal(updateControl(h.service.state)?.action, 'apply', 'one more click tries again, no second button');
   assert.equal(h.calls.install, 0, 'never installs without a successful drain');
   h.service.dispose();
 });

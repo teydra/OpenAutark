@@ -15,7 +15,9 @@ test('phone Settings: the company on top, three groups, no PC named', { timeout:
     stdin: { contents: `
       import { h, render } from 'preact';
       import { settings, systemInfo } from './src/ui/lib/store.ts';
+      import { session } from './src/ui/lib/session.ts';
       import { SettingsNav } from './src/ui/settings/SettingsNav.tsx';
+      session.value = { kind: 'device', secure: true, allowedMethods: ['settings.update', 'calendar.sources'] }; // the owner's linked phone
       settings.value = { profile: { company: 'Side Shop' } };
       window.pcIs = (deviceName) => { systemInfo.value = { deviceName }; };
       render(h('main', {}, h(SettingsNav, {})), document.body);

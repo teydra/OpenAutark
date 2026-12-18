@@ -17,18 +17,16 @@ import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/c
 import { MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
-import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
+import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
 
 /** How long the offer waits for its candidates. */
 export const GATHER_MS = 1_000;
-/** How often the meters read the analysers. */
-export const METER_MS = 50;
 /** The voice counts as speaking until it was quiet this long. */
 const QUIET_MS = 600;
 /** A call that left calls.live for this long has ended (one missed list is no end). */
@@ -56,6 +54,7 @@ export interface LegChannel { readonly readyState: string; send(data: string): v
 export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }
 
 /** Reads a stream's level 0..1 (an AnalyserNode on the tap's output, or a test's fake). */
+export { analyserMeter, METER_MS } from './speaking.ts';
 export type LevelReader = () => number;
 
 export interface MediaLegDeps {
@@ -346,19 +345,6 @@ export class MediaLeg {
     this.stop();
     this.events.ended(reason);
   }
-}
-
-/** The level of a stream through an analyser on `output` (not connected to its speakers: the audio element plays). */
-export function analyserMeter(output: AudioContext | null, stream: MediaStream): LevelReader | null {
-  if (!output) return null;
-  try {
-    const source = output.createMediaStreamSource(stream);
-    const analyser = output.createAnalyser();
-    analyser.fftSize = 1024;
-    source.connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    return () => { analyser.getFloatTimeDomainData(samples); return meterLevel(rms(samples)); };
-  } catch { return null; }
 }
 
 /** The page has what a WebRTC leg needs. */

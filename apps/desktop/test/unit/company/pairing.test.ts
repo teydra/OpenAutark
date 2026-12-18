@@ -45,6 +45,38 @@ test('a Company ID join: the new device and the accepting one show the same code
   assert.ok(a.mesh.online(b.identity.deviceId) && b.mesh.online(a.identity.deviceId), 'the two are linked');
 });
 
+test('two companies, one code: the open one only looks and stays as it is; the new one beside it asks with the code it was handed, and is connected', async () => {
+  const { world, a } = await companyOf();
+  const code = a.company.ids().companyId!;
+  const open = await world.add('Open', 'http://10.0.0.2:47812');
+  await settle(); // its own numbers are there
+  const before = open.company.ids();
+  await open.remote.find(code);
+  await settle();
+  assert.equal(a.remote.state().incoming.length, 0, 'looking asks nobody to let anyone in');
+  assert.equal(open.remote.state().outgoing, undefined);
+  a.off = true;
+  await assert.rejects(open.remote.find(code), /no device with this code/i);
+
+  let handed: string | undefined = code;
+  const fresh = await world.add('Fresh', 'http://10.0.0.2:47813', { setUp: false, handed: { code: () => handed, drop: () => { handed = undefined; } } });
+  assert.equal(fresh.remote.state().enter, code);
+  await assert.rejects(world.ask(fresh, code), /no device with this code/i);
+  assert.equal(fresh.remote.state().enter, code, 'nobody answered: the code stays for another try');
+  a.off = false;
+  await world.ask(fresh, fresh.remote.state().enter!, 'Bea');
+  assert.equal(fresh.remote.state().enter, undefined, 'asked: handed over once');
+  const row = a.remote.state().incoming[0]!;
+  assert.equal(row.code, fresh.remote.state().outgoing!.code, 'both ends show the same 4 digits');
+  a.remote.decide(row.id, true);
+  await settle(20);
+  assert.equal(fresh.remote.state().outgoing?.status, 'accepted');
+  assert.equal(fresh.company.ids().companyId, code, 'the new company here is that company');
+  assert.ok(a.mesh.online(fresh.identity.deviceId) && fresh.mesh.online(a.identity.deviceId), 'the two ends are linked');
+  assert.deepEqual(open.company.ids(), before, 'the open company kept its own codes');
+  assert.deepEqual(linkedIds(open), [], 'and is linked to nobody');
+});
+
 test('a My ID join: one of that person\'s devices – no person to name, the device is the same user\'s', async () => {
   const { world, a } = await companyOf();
   await settle();

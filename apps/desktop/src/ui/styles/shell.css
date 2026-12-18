@@ -220,10 +220,6 @@
   padding: 8px 14px; border-radius: 20px; background: var(--tooltip-bg); color: var(--tooltip-fg);
   font-size: calc(12px * var(--ui-text, 1)); font-weight: 500; white-space: nowrap; pointer-events: none;
 }
-.update-popover { padding: 14px 16px; font-size: calc(13px * var(--ui-text, 1)); }
-.update-title { font-weight: 600; }
-.update-popover .muted { margin-top: 2px; font-size: calc(12px * var(--ui-text, 1)); }
-.update-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 /* plan quotas (B-078, shell/QuotaRail.tsx): one compact badge per plan, every part in a fixed slot – the 5-hour ring
    (only for a plan with a 5-hour window) with the weekly % in its middle, both in the provider's colour (no provider

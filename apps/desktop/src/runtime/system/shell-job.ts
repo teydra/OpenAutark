@@ -1,6 +1,8 @@
 // Windows shell ownership via the app's signed desktop broker, launched directly (never through its service).
 // The broker's stdin is a lifetime pipe: the OS closes it if this runtime dies. The shell itself gets NUL.
-// Owns: discovering the wrapper, negotiating its version and bounding pipe drain. Never: touches the installed broker service.
+// On every system it also knows the shell tool's commands that run now (18.12.2026): the memory guard ends only a turn's own
+// command (agents/runaway.ts), and in a process list this runtime's other children look the same.
+// Owns: discovering the wrapper, negotiating its version, bounding pipe drain and that list. Never: touches the installed broker service.
 import { spawnSync, type ChildProcess } from '../../host/child-process.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -41,6 +43,18 @@ function hasShellJobRole(file: string): boolean {
   }
   return supported.get(file) === true;
 }
+
+const running = new Set<number>();
+
+/** The shell tool started this process for a command; it counts until it exits. */
+export function keepShellCommand(child: ChildProcess): void {
+  const { pid } = child;
+  if (!pid) return; // it did not start
+  running.add(pid);
+  child.once('exit', () => { running.delete(pid); });
+}
+
+export const shellCommands = (): ReadonlySet<number> => running;
 
 /**
  * Even a redirected Start-Process can inherit copies of the shell's pipes. Once the owning wrapper

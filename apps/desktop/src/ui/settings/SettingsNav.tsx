@@ -5,7 +5,7 @@
 // stays listed while it holds hits (search-marks.ts pageHits). Enter goes to the open page's next hit, else opens the first
 // other page that matches. No page names a PC (order 14.12.2026). CEO 17.12.2026: the company's logo and name on top
 // (CompanyHead.tsx), then the pages under three headings – this device, this user, this company (sections.ts SCOPES);
-// a heading without matching pages is left out.
+// a heading without matching pages is left out –, and last, without a heading, About.
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
 import { signal } from '@preact/signals';
@@ -17,7 +17,7 @@ import { navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { nextSearchHit, pageHits } from './search-marks.ts';
 import { CompanyHead } from './CompanyHead.tsx';
-import { resolveVisibleSection, SCOPES, searchSections, visibleSections } from './sections.ts';
+import { resolveVisibleSection, SCOPES, searchSections, visibleSections, type SectionInfo } from './sections.ts';
 import { settingsWords, wantSettingsWords } from './settings-words.ts';
 
 /** Shared with Settings.tsx so the content can highlight matching rows. */
@@ -63,6 +63,15 @@ export function SettingsNav() {
   const current = route.value.view === 'settings' && !isMobile.value ? resolveVisibleSection(route.value.section, can).id : null;
   const found = new Set(searchSections(settingsSearch.value, visibleSections(can), settingsWords.value).map((section) => section.id));
   const matches = visibleSections(can).filter((section) => found.has(section.id) || (section.id === current && pageHits.value > 0));
+  const item = (section: SectionInfo) => (
+    <li key={section.id} class={section.scope ? undefined : 'settings-nav-last'}>
+      <button type="button" class={`settings-nav-item${section.id === current ? ' selected' : ''}`} aria-current={section.id === current ? 'page' : undefined}
+        onClick={() => navigate({ view: 'settings', section: section.id }, { replace: !isMobile.value && route.value.view === 'settings' })}>
+        <Icon name={section.icon} size={18} />
+        <span>{section.title}</span>
+      </button>
+    </li>
+  );
   return (
     <nav class="settings-nav" aria-label="Settings pages">
       <CompanyHead />
@@ -71,17 +80,10 @@ export function SettingsNav() {
           const pages = matches.filter((section) => section.scope === scope.id);
           return pages.length > 0 && [
             <li key={scope.id} class="settings-nav-group">{scope.title}</li>,
-            ...pages.map((section) => (
-              <li key={section.id}>
-                <button type="button" class={`settings-nav-item${section.id === current ? ' selected' : ''}`} aria-current={section.id === current ? 'page' : undefined}
-                  onClick={() => navigate({ view: 'settings', section: section.id }, { replace: route.value.view === 'settings' })}>
-                  <Icon name={section.icon} size={18} />
-                  <span>{section.title}</span>
-                </button>
-              </li>
-            )),
+            ...pages.map(item),
           ];
         })}
+        {matches.filter((section) => !section.scope).map(item)}
         {!matches.length && <li class="settings-nav-empty">No matching settings</li>}
       </ul>
     </nav>

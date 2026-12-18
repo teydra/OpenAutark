@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { listProcesses } from '../../../src/runtime/system/pc-usage.ts';
 import { orphansOf, Supervisor, type ChildLike } from '../../../src/runtime/system/supervisor.ts';
 
 test('orphansOf: the root\'s children created while it ran – not older processes, not a reused pid\'s later children', () => {
@@ -40,9 +41,43 @@ test('a lease that carried a turn is reaped when it exits; a check, a reading or
   supervisor.spawn({ command: 'git', args: [], owner: 'git', kind: 'light' });
   supervisor.spawn({ command: 'codex', args: [], owner: 'codex:acc_1', kind: 'heavy' }); // read the limits only
   supervisor.spawn({ command: 'codex', args: [], owner: 'codex:acc_2', kind: 'heavy' }).carriesTurn(); // a turn ran on it
+  assert.deepEqual(supervisor.leases().map((lease) => lease.turn), [true, false, false, true], 'the memory guard reads it (agents/runaway.ts)');
   for (const child of children) { (child as { exitCode: number | null }).exitCode = 0; child.emit('exit', 0, null); }
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(reaped, [300, 303], 'no process listing after the reading (before: one PowerShell listing every 10 min)');
+});
+
+test('ending listed processes: each goes to Windows with its start, one without a start is left alone (agents/runaway.ts)', async () => {
+  const asked: string[] = [];
+  const supervisor = new Supervisor({
+    os: { platform: 'win32' },
+    spawn: (_command, args) => {
+      asked.push(args.at(-1)!);
+      const stdout = new EventEmitter();
+      const child = Object.assign(fakeChild(1), { stdout }) as unknown as ChildLike & EventEmitter;
+      setImmediate(() => { stdout.emit('data', Buffer.from('2\r\n')); child.emit('close', 0, null); });
+      return child;
+    },
+  });
+  assert.equal(await supervisor.endListed([{ pid: 77, created: 1000 }, { pid: 78, created: 1001 }, { pid: 79 }]), 2);
+  assert.match(asked[0]!, /@\(77,1000\),@\(78,1001\),\$null\)/);
+  assert.equal(await supervisor.endListed([{ pid: 79 }]), 0);
+  assert.equal(asked.length, 1);
+});
+
+test('Windows, real processes: a pid ends only when its process started as listed', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  const supervisor = new Supervisor({ log: { warn: () => {} } });
+  const lease = supervisor.spawn({ command: process.execPath, args: ['-e', 'setTimeout(() => {}, 600000)'], owner: 'test', kind: 'light', stdio: ['ignore', 'ignore', 'ignore'] });
+  let gone = false;
+  void lease.exited.then(() => { gone = true; });
+  try {
+    const listed = (await listProcesses())?.find((one) => one.pid === lease.pid);
+    assert.ok(listed?.created, 'the list shows the child and its start');
+    assert.equal(await supervisor.endListed([{ pid: listed.pid, created: listed.created - 1000 }]), 0, 'the pid of a program that ended: what has it now lives on');
+    assert.equal(gone, false);
+    assert.equal(await supervisor.endListed([listed]), 1);
+    await lease.exited;
+  } finally { lease.child.kill(); }
 });
 
 test('a kill after the grace warns only for a turn\'s process; a check that hangs is an info line (point 2)', async () => {

@@ -5,6 +5,23 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.68
+- Android: a phone accepted on the PC really connects, also when its account is used in several companies; before, the phone kept showing the code with only Cancel. Both the PC and the phone need 0.3.68. Check: a phone listed as a device that never synced and still showed its code after Accept. Fix: update both, then link the phone once more and accept it on the PC.
+- Android: volume up and down pressed together open feedback on the screens for adding a company too; Back returns to the waiting pairing.
+- Memory: all companies on a PC share one budget (Settings > General > Memory for Autark; automatic: half of the memory, 3 GB at least). Above it, further parts of a split that nobody waits for start later; running work goes on. A message of the person never waits for memory.
+- Meetings: each meeting has its own settings, on its card and in its header; Back returns to where they were opened. The person's own Teams, Zoom and Meet addresses stay in Settings > Meetings.
+- The profile menu shows the person's own picture, the same as the bubble.
+- Settings > Models: a row without a choice names the model that runs on its own ("Automatic: ...").
+- Settings > Models: the two selects for work and decisions are gone; Autark picks both models itself. Check: `routing.work` or `routing.decision` in settings.json holds something other than "auto" from an earlier pick; it still counts. Fix: set it to "auto" unless the person wants that model.
+- Updates: one service looks for and loads updates for all companies on a PC; before, each company did it for itself. A download that broke off goes on where it stopped, on Android too. One click on Update does everything.
+- Context view: one running text in the order the model receives it, with every part whole; the rail on the side only finds parts.
+- Bubble on the PC: it recovers by itself when its page hangs or closes. Bubble on the phone: a failed screenshot says why; hiding the bubble is a row in its settings, the x only closes the panel.
+- Meetings: a guest opens the link in the browser and gets the app's own meeting screen with camera, screen, sound and chat. Each meeting's settings say whether guests ask first, join directly or cannot join; the host can remove them; guests stay marked as guests.
+- Settings: each value belongs to this PC, to the person or to the company, and one value of a PC or person holds in all companies on that PC. Name, picture, language and the security mode stay per company. "Agents may work on this device" is one switch for all of them, and so is Start at sign-in. Check: a company whose agents rest although nobody switched them off there. Fix: ask the person, then switch it on once; it holds for every company on this PC.
+- Feedback has no settings page any more; it is sent from where the person is.
+- Profiles: a Claude, Codex or other sign-in stays with the person it belongs to and is never copied to another person's profile. Check: a company asks for a sign-in again after the update. Fix: the person signs in once in their own profile.
+- "+" > Connect to an existing company asks for the other side's code and joins from a running company.
+- Devices: a CEO can give a device to another person of the company, and take that back.
 ## 0.3.67
 - Your own PCs are equal: reminders, task placement and the digest are done by whichever of them is on, once and not twice. There is no single company PC any more.
 - Local profiles: each person has their own profile on a PC, instead of one shared by every older company.

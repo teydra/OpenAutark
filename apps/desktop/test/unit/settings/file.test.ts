@@ -18,7 +18,8 @@ import path from 'node:path';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { pcOf, settingsFrom } from '../../../src/runtime/settings/read.ts';
-import { SECTIONS, SETTINGS_SCHEMA_FILE, parseText, settingsText, stripJsonc } from '../../../src/runtime/settings/schema.ts';
+import { SECTIONS, SETTINGS_SCHEMA_FILE, parseText, stripJsonc } from '../../../src/runtime/settings/schema.ts';
+import { settingsText } from '../../../src/runtime/settings/schema-text.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { ROOT_SETTINGS } from '../../../src/runtime/root/layout.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
@@ -63,24 +64,24 @@ test('a first start writes the whole file: every section and key with a comment 
   const data = h.json();
   assert.equal(data.$schema, './settings.schema.json');
   for (const section of SECTIONS) {
-    assert.ok(body.includes([`  // ${section.title}`, ...(section.notes ?? []).map((note) => `  // ${note}`), `  "${section.key}": {`].join('\n')), section.key);
+    assert.ok(body.includes([`  // ${section.title}`, ...(section.notes ?? []).map((note) => `  // ${note}`)].join('\n')), section.key);
     for (const def of section.keys) assert.ok(def.key in data[section.key], `${section.key}.${def.key}`);
   }
-  assert.equal(above(body, 'theme'), '// Colour scheme of the window. Options: system | light | dark. Default: system');
-  assert.equal(above(body, 'sidebarWidth'), '// Width of the sidebar in pixels. From 200 to 420. Default: 288');
-  assert.equal(above(body, 'enterSends'), '// Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends). Options: true | false. Default: true');
-  assert.match(above(body, 'language'), /Default: en$/, 'owner 18.11.2026: English on every PC, no longer from this PC');
+  assert.equal(above(body, 'theme'), '// Colour scheme of the window. Options: system | light | dark. Default: system. For the person, in all their companies');
+  assert.equal(above(body, 'sidebarWidth'), '// Width of the sidebar in pixels. From 200 to 420. Default: 288. For this company on this PC only');
+  assert.equal(above(body, 'enterSends'), '// Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends). Options: true | false. Default: true. For the person, in all their companies');
+  assert.match(above(body, 'language'), /Default: en\. For the person, each company keeps its own$/, 'owner 18.11.2026: English on every PC, no longer from this PC');
   assert.equal(data.preferences.theme, 'system');
   assert.equal(data.notifications.quietHours, null, 'a key not set reads null');
   assert.equal(data.notifications.sound, true, 'notifications sound by default');
-  assert.match(above(body, 'sound'), /^\/\/ A sound with each notification .*Default: true$/, 'the first "sound" key is the notifications one');
+  assert.match(above(body, 'sound'), /^\/\/ A sound with each notification .*Default: true\. For the person, in all their companies$/, 'the first "sound" key is the notifications one');
   assert.deepEqual(data.lifecycle, { retention: { traceDays: 0 } }, 'a section without defaults shows its defaults too');
   assert.deepEqual(settingsFrom(data, defaults, defaults).settings, h.settings.get(), 'what the file says is what applies');
   const schema = JSON.parse(readFileSync(path.join(h.temp.dir, SETTINGS_SCHEMA_FILE), 'utf8')) as { properties: Record<string, { properties: Record<string, Record<string, unknown>> }> };
   assert.deepEqual(Object.keys(schema.properties), ['$schema', ...SECTIONS.map((section) => section.key)]);
   assert.deepEqual(schema.properties.preferences.properties.theme.enum, ['system', 'light', 'dark']);
   assert.equal(schema.properties.preferences.properties.theme.default, 'system');
-  assert.equal(schema.properties.preferences.properties.theme.description, 'Colour scheme of the window. Options: system | light | dark. Default: system');
+  assert.equal(schema.properties.preferences.properties.theme.description, 'Colour scheme of the window. Options: system | light | dark. Default: system. For the person, in all their companies');
 });
 
 test('round trip: settings → text → the same settings and the same text', () => {
@@ -145,7 +146,7 @@ test('update() writes the file whole and survives a restart', (t) => {
   assert.equal(h.json().preferences.enterSends, false);
   assert.equal(h.json().preferences.sidebarWidth, 288, 'the other keys stay in the file');
   assert.equal(h.json().devices.relay, 'wss://relay.example.com');
-  assert.equal(above(h.text(), 'theme'), '// Colour scheme of the window. Options: system | light | dark. Default: system');
+  assert.equal(above(h.text(), 'theme'), '// Colour scheme of the window. Options: system | light | dark. Default: system. For the person, in all their companies');
   h.settings.close();
   const again = h.make();
   assert.equal(again.get().preferences.enterSends, false);
@@ -198,7 +199,7 @@ test('the comments are regenerated: a file without or with stale comments gets t
   assert.equal(h.settings.get().profile.name, 'Grace');
   assert.equal(h.text(), settingsText(h.settings.get(), pc));
   h.edit(h.text().replace('// Colour scheme of the window', '// An old description'));
-  assert.ok(h.text().includes('// Colour scheme of the window. Options: system | light | dark. Default: system'));
+  assert.ok(h.text().includes('// Colour scheme of the window. Options: system | light | dark. Default: system. For the person, in all their companies'));
   assert.equal(h.of('settings.updated').length, 2, 'a comment change alone is no settings change');
 });
 
@@ -257,7 +258,7 @@ test('an invalid value keeps the last good one, stays in the file as written wit
   const notice = h.settings.notice()!;
   assert.match(notice, /^settings\.json: routing was not applied \(routing\.costMode: expected economy \| balanced \| best\)\./);
   assert.equal(h.json().routing.costMode, 'cheapest', 'the text stays as written');
-  assert.ok(h.text().includes('  // Models\n  // Not applied (routing.costMode: expected economy | balanced | best) – the last good values are used until this is fixed.\n  "routing": {'));
+  assert.ok(h.text().includes('  // Models\n  // For the whole company\n  // Not applied (routing.costMode: expected economy | balanced | best) – the last good values are used until this is fixed.\n  "routing": {'));
   assert.match(above(h.text(), 'costMode'), /^\/\/ How models are chosen/, 'its keys keep their comments');
   h.settings.update({ notifications: { sound: false } });
   assert.equal(h.json().routing.costMode, 'cheapest', 'another change keeps the invalid text in the file');

@@ -1,0 +1,315 @@
+// A guest's side of a meeting in a plain browser: joins through the link (guest-link.ts), then talks with everybody in the
+// call over the same connections the app uses (people-audio.ts), and keeps what the screen shows (guest-page.ts draws it).
+// Nothing of the meeting starts before the host let the guest in: no connection, no microphone, no picture goes out.
+// The website ships this file with its types stripped (apps/website/build.mjs): plain modules only, no signals, no JSX.
+// Owns: the guest's state and its media. Never: draws, reaches the company (the link carries only this call), keeps
+// anything after the page is closed.
+
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { CallMember } from '../../shared/model/call.ts';
+import type { CallShareKind } from '../../shared/model/call-share.ts';
+import { DEFAULT_STUN } from '../../shared/model/relay.ts';
+import { microphoneConstraints, openCapture } from '../../shared/voice/capture.ts';
+import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
+import type { PeerMedia } from '../chat/call/people-media.ts';
+import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
+import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
+import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
+import type { LiveLine } from './stage.ts';
+
+/** What the browser gives: devices, sound and connections (a test has its own). */
+export interface GuestMedia {
+  /** What goes out as the guest's voice: one stream for the whole call, silent until `openMic` filled it. */
+  voice(): MediaStream;
+  /** Fails when the browser refuses or `close` came first, and then leaves nothing open. `lost`: it stopped by itself. */
+  openMic(lost: () => void): Promise<void>;
+  openCamera(): Promise<MediaStream>;
+  openScreen(): Promise<MediaStream>;
+  peer(): PeerLike;
+  videoCodecs(): unknown[];
+  /** Plays what `key` sends (null: stops). */
+  play(key: string, stream: MediaStream | null): void;
+  meter(stream: MediaStream): (() => number) | null;
+  /** Releases the microphone and every sound. */
+  close(): void;
+}
+
+export interface GuestState {
+  phase: 'join' | 'joining' | 'waiting' | 'in' | 'over';
+  gone?: GuestGone;
+  /** The host's app knows only the chat (0.3.67 and older). */
+  legacy: boolean;
+  /** Before Join the guest's choice; from then on false only while the microphone is open or Join itself asks for it. */
+  muted: boolean;
+  /** The one picture this guest shows or will show: a page sends camera or screen, as the app does. */
+  picture?: { kind: CallShareKind; stream: MediaStream };
+  people: GuestPerson[];
+  lines: LiveLine[];
+  speaking: ReadonlySet<string>;
+  /** What did not work, in one sentence. */
+  problem?: string;
+}
+
+const MIC_PROBLEM = 'Your browser does not allow the microphone. Allow it for this page, then unmute.';
+const MIC_LOST = 'Your microphone stopped. Unmute to try again.';
+const CAMERA_PROBLEM = 'Your browser does not allow the camera. Allow it for this page, then try again.';
+const LINK_PROBLEM = 'This link is not complete. Ask for a new one.';
+const NAME_PROBLEM = 'Enter your name first.';
+
+export class GuestRoom {
+  state: GuestState = { phase: 'join', legacy: false, muted: false, people: [], lines: [], speaking: new Set() };
+  private session: GuestSession | undefined;
+  private audio: PeopleAudio | undefined;
+  private you = '';
+  /** The one microphone of this try, asked for or open. `release` forgets it: what it still brings counts for nobody. */
+  private mic: Promise<boolean> | undefined;
+  /** Camera and screen are asked for in turn: an answer no newer than `settled` comes too late. */
+  private asks = 0;
+  private settled = 0;
+  private readonly far = new Map<string, PeerMedia>();
+  private shares: string[] = [];
+  private readonly speech = new Speaking();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private said = 0;
+  /** Counts the tries to come in: what an earlier one still brings no longer counts. */
+  private run = 0;
+  private readonly media: GuestMedia;
+  private readonly changed: () => void;
+  private readonly relay: string | undefined;
+
+  constructor(media: GuestMedia, changed: () => void, relay?: string) {
+    this.media = media;
+    this.changed = changed;
+    this.relay = relay;
+  }
+
+  private set(next: Partial<GuestState>): void {
+    this.state = { ...this.state, ...next };
+    this.changed();
+  }
+
+  /** Who is on the screen, by the app's own rules (meeting-model.ts). */
+  scene(): MeetingScene<MediaStream> {
+    const { people, picture, speaking, muted, legacy } = this.state;
+    const pictures: Picture<MediaStream>[] = [...this.far].flatMap(([personId, media]) => (media.video ? [{ personId, kind: media.video.kind, stream: media.video.stream }] : []));
+    if (picture) pictures.unshift({ personId: HUMAN_ID, kind: picture.kind, stream: picture.stream });
+    this.shares = trackShares(this.shares, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
+    const others = people.filter((person) => person.id !== this.you);
+    const members: CallMember[] = others.filter((person) => !person.guest).map((person) => ({ kind: person.agent ? 'agent' : 'person', id: person.id, name: person.name }));
+    const agents = others.filter((person) => person.agent && person.speaking).map((person) => person.id);
+    return meetingScene<MediaStream>({
+      members, keyOf: (member) => member.id ?? member.name, state: undefined, joined: true, selfName: '',
+      pictures, cameras: true, shareOrder: this.shares,
+      speakingPeople: new Set([...speaking, ...agents]),
+      mutedPeople: new Set([...this.far].filter(([, media]) => media.muted).map(([id]) => id)),
+      guests: others.filter((person) => person.guest),
+      selfSpeaking: speaking.has(HUMAN_ID), selfMuted: muted || legacy,
+    });
+  }
+
+  /** Asks to come in. The microphone is asked for here, inside the person's own click; a refusal only leaves it off. */
+  async join(fragment: string, name: string): Promise<void> {
+    if (this.state.phase !== 'join' && this.state.phase !== 'over') return;
+    // nothing is opened for a link or a name that cannot work
+    const problem = !guestInvitation(fragment) ? LINK_PROBLEM : !cleanGuestName(name) ? NAME_PROBLEM : undefined;
+    if (problem) { this.set({ phase: 'join', problem }); return; }
+    this.set({ phase: 'joining', gone: undefined, problem: undefined, people: [], lines: [], legacy: false });
+    const run = ++this.run;
+    const mine = () => run === this.run;
+    try {
+      this.media.voice(); // inside the click: from here the browser lets this page play sound
+      if (!this.state.muted) await this.openMic();
+      if (!mine()) return;
+      const session = await joinAsGuest({
+        waiting: () => { if (mine()) this.set({ phase: 'waiting' }); },
+        inside: ({ you, legacy }) => { if (mine()) this.inside(you, legacy); },
+        people: (people) => { if (mine()) this.roster(people); },
+        signal: (from, signal) => { if (mine()) this.audio?.receive(from, signal); },
+        line: (line) => { if (mine()) this.set({ lines: [...this.state.lines.slice(-199), { ...line, key: `${++this.said}`, own: !!this.you && line.from === this.you }] }); },
+        ended: (why) => { if (mine()) this.over(why); },
+      }, { fragment, name }, this.relay);
+      if (mine()) this.session = session; else session.close();
+    } catch { if (mine()) this.over('refused'); }
+  }
+
+  private inside(you: string, legacy: boolean): void {
+    this.you = you;
+    this.set({ phase: 'in', legacy });
+    if (!legacy) { this.connect(); return; }
+    // only the chat works with this host: nothing here listens or films for nobody
+    this.dropPicture();
+    this.release();
+  }
+
+  private connect(): void {
+    const voice = this.media.voice();
+    const audio = new PeopleAudio({
+      peer: () => this.media.peer(),
+      mic: () => Promise.resolve(voice),
+      play: (id, stream) => { this.media.play(id, stream); this.hear(id, stream); },
+      media: (id, media) => this.received(id, media),
+      videoCodecs: () => this.media.videoCodecs(),
+      send: (to, data) => Promise.resolve(this.session?.signal(to, data) ?? false),
+    });
+    this.audio = audio;
+    audio.setMuted(this.state.muted);
+    this.sendPicture();
+  }
+
+  private roster(people: GuestPerson[]): void {
+    this.set({ people });
+    this.audio?.update(this.you, people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })));
+  }
+
+  private received(id: string, media: PeerMedia | null): void {
+    // the agents' voice comes from the host's window alone: what another guest calls one is not played as theirs
+    const voice = media && !this.state.people.find((person) => person.id === id)?.guest ? media.voice ?? null : null;
+    this.media.play(`${id} voice`, voice);
+    if (media) this.far.set(id, media); else this.far.delete(id);
+    this.changed();
+  }
+
+  private hear(id: string, stream: MediaStream | null): void {
+    const read = stream && this.media.meter(stream);
+    if (read) this.speech.add(id, id, read); else this.speech.remove(id);
+    if (this.speech.size) this.timer ??= setInterval(() => this.listen(performance.now()), METER_MS);
+    else { clearInterval(this.timer); this.timer = undefined; this.listen(performance.now()); }
+  }
+
+  private listen(now: number): void {
+    const next = this.speech.at(now);
+    const last = this.state.speaking;
+    if (next.size !== last.size || [...next].some((id) => !last.has(id))) this.set({ speaking: next });
+  }
+
+  /** Whether the microphone is open; everybody who needs it waits for the same answer of the browser. */
+  private openMic(): Promise<boolean> { return this.mic ??= this.askMic(); }
+
+  private askMic(): Promise<boolean> {
+    const without = (problem: string): boolean => {
+      if (this.mic !== asked) return false;
+      this.mic = undefined;
+      this.hear(HUMAN_ID, null);
+      this.audio?.setMuted(true);
+      this.set({ muted: true, problem });
+      return false;
+    };
+    const asked: Promise<boolean> = this.media.openMic(() => without(MIC_LOST)).then(() => {
+      if (this.mic !== asked) return false;
+      this.hear(HUMAN_ID, this.media.voice());
+      return true;
+    }, () => without(MIC_PROBLEM));
+    return asked;
+  }
+
+  async toggleMute(): Promise<void> {
+    const { phase, muted } = this.state;
+    this.set({ problem: undefined });
+    // outside the meeting this is only the choice: the browser asks for the microphone at Join
+    if (muted && phase !== 'join' && phase !== 'over' && !await this.openMic()) return;
+    this.set({ muted: !muted });
+    this.audio?.setMuted(!muted);
+  }
+
+  /** Camera or screen on, or off when it is the one shown. */
+  async toggle(kind: CallShareKind): Promise<void> {
+    if (this.state.phase === 'over') return;
+    if (this.state.picture?.kind === kind) { this.dropPicture(); return; }
+    const ask = ++this.asks;
+    let stream: MediaStream;
+    try { stream = await (kind === 'camera' ? this.media.openCamera() : this.media.openScreen()); }
+    catch { if (kind === 'camera' && ask > this.settled) this.set({ problem: CAMERA_PROBLEM }); return; } // a closed screen picker is a choice
+    if (ask <= this.settled) { for (const track of stream.getTracks()) track.stop(); return; }
+    this.settled = ask;
+    this.dropPicture();
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (this.state.picture?.stream === stream) this.dropPicture(); });
+    this.set({ picture: { kind, stream }, problem: undefined });
+    this.sendPicture();
+  }
+
+  private dropPicture(): void {
+    for (const track of this.state.picture?.stream.getTracks() ?? []) track.stop();
+    if (this.state.picture) this.set({ picture: undefined });
+    this.sendPicture();
+  }
+
+  private sendPicture(): void {
+    const { picture } = this.state;
+    const track = picture?.stream.getVideoTracks()[0];
+    this.audio?.setVideo(picture && track ? { kind: picture.kind, track } : null);
+  }
+
+  /** A typed line; the host's window sends it back to everybody, this guest too. */
+  say(text: string): boolean { return this.session?.say(text) ?? false; }
+
+  leave(): void { this.session?.close(); this.over(undefined); }
+
+  /** Lets every device go, also those the browser still asks the person for. */
+  private release(): void {
+    this.mic = undefined;
+    this.settled = this.asks;
+    this.hear(HUMAN_ID, null);
+    this.media.close();
+  }
+
+  private over(gone: GuestGone | undefined): void {
+    if (this.state.phase === 'over') return;
+    this.run++;
+    this.session = undefined;
+    this.audio?.close();
+    this.audio = undefined;
+    for (const id of [...this.far.keys()]) this.received(id, null);
+    for (const person of this.state.people) this.hear(person.id, null);
+    for (const track of this.state.picture?.stream.getTracks() ?? []) track.stop();
+    this.release();
+    this.shares = [];
+    this.set({ phase: 'over', gone, picture: undefined, people: [], speaking: new Set(), problem: undefined });
+  }
+}
+
+/** The browser's own devices. Made inside a click, so the browser lets it play sound. */
+export function browserMedia(): GuestMedia {
+  const players = new Map<string, HTMLAudioElement>();
+  let context: AudioContext | undefined;
+  let out: MediaStreamAudioDestinationNode | undefined;
+  let mic: MediaStream | undefined;
+  // the voice goes through one node of its own: a microphone allowed later is heard without a new connection
+  const output = () => {
+    context ??= new AudioContext();
+    void context.resume().catch(() => undefined);
+    return out ??= context.createMediaStreamDestination();
+  };
+  return {
+    voice: () => output().stream,
+    async openMic(lost) {
+      const node = output();
+      const opened = (await openCapture({ mediaDevices: navigator.mediaDevices, constraints: microphoneConstraints() })).stream as MediaStream;
+      try {
+        if (node !== out) throw new Error('Closed meanwhile');
+        context!.createMediaStreamSource(opened).connect(node);
+      } catch (error) { for (const track of opened.getTracks()) track.stop(); throw error; }
+      mic = opened;
+      opened.getAudioTracks()[0]?.addEventListener('ended', () => { if (mic === opened) { mic = undefined; lost(); } });
+    },
+    openCamera: () => navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
+    openScreen: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
+    peer: () => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
+    videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
+    play(key, stream) {
+      const player = players.get(key) ?? (stream ? new Audio() : undefined);
+      if (!player) return;
+      players.set(key, player);
+      player.autoplay = true;
+      if (player.srcObject !== stream) player.srcObject = stream;
+      if (stream) void player.play().catch(() => undefined); else players.delete(key);
+    },
+    meter: (stream) => analyserMeter(context ?? null, stream),
+    close() {
+      for (const track of mic?.getTracks() ?? []) track.stop();
+      for (const player of players.values()) player.srcObject = null;
+      players.clear();
+      void context?.close().catch(() => undefined);
+      mic = undefined; out = undefined; context = undefined;
+    },
+  };
+}

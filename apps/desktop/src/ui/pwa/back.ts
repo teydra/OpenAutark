@@ -1,8 +1,9 @@
 // B-078: one Back on the phone, layer by layer – an open dialog (search, plans, a context menu, a
 // confirm), the global sheet, the chat's Profile page or Details sheet, the chat's
 // area, a pushed screen (a chat → Chats, a Group info member → Group info, other Team details → Settings › Team, an open task → where the person came from, the
-// Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), a settings section →
-// all settings → Tasks, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
+// Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), Settings → where it
+// was opened from (lib/router.ts leaveSettings: any other area, the settings list for a page opened there; else a section →
+// all settings → Tasks), a meeting's settings → the list or the meeting under them, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
 // window.autarkBack() (evaluateJavascript) and puts itself in the background on false – it never closes. In a browser
 // PWA the sheet, the chat's panel (phone layout) and the chat's area get a history entry of their own while open, so
 // the system Back closes them first. Profile search is one nested entry above the panel.
@@ -11,7 +12,7 @@
 
 import { effect } from '@preact/signals';
 import type { Route } from '../lib/router.ts';
-import { back, fromGroupInfo, navigate, teamDirectory } from '../lib/router.ts';
+import { back, closeMeetingSettings, fromGroupInfo, leaveSettings, meetingSettingsOpen, navigate, teamDirectory } from '../lib/router.ts';
 import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-layers.ts';
 import { chatPanel, isChatAreaOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
@@ -38,8 +39,8 @@ export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'p
     case 'tasks': return current.task ? 'task' : false; // an open task closes as its header's Back does; the page is the tab root
     case 'settings': return current.section ? { view: 'settings' } : { view: 'tasks' };
     case 'chats': return { view: 'tasks' };
-    case 'calls': return { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
-    case 'meeting': return current.messages ? { view: 'meeting', chat: current.chat } : { view: 'calls' }; // 3.1.184: the meeting goes on
+    case 'calls': return current.settings ? { view: 'calls' } : { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
+    case 'meeting': return current.messages || current.settings ? { view: 'meeting', chat: current.chat } : { view: 'calls' }; // 3.1.184: the meeting goes on
   }
 }
 
@@ -70,7 +71,9 @@ export function autarkBack(): boolean {
   if (step === 'task') { closeTask(); return true; } // to where the person came from, the Tasks page on a cold start
 
   if (isAndroidApp() && fromGroupInfo(current)) { back(); return true; }
-  navigate(step);
+  if (current.view === 'settings') { leaveSettings(); return true; }
+  if (meetingSettingsOpen(current)) { closeMeetingSettings(); return true; }
+  navigate(step, { up: true });
   return true;
 }
 

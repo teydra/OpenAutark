@@ -65,10 +65,11 @@ tells the AI.
   in a minute show "Try again"), `tray.ts` (Open, Quit, "Stop all agent work"), `work-stop.ts` (global shortcut),
   `companies.ts` (several companies per installation, §3; leaving or deleting one: `company-remove.ts`),
   `host-services.ts` (notifications with their sound, §4.2),
-  `updates/*` (electron-updater state machine; on macOS, where Squirrel.Mac refuses an ad-hoc signed app, an own
-  self-update `updates/mac-self-update.ts`; a Linux `.deb` install – `host/package-format.ts` – only offers the new
-  `.deb` as a download; `linux-package.ts` – a `.deb` not older than the running app moves the terminal installer's
-  `~/.local/share/applications/autark.desktop` aside (only a file exactly as that script wrote it), so the menu and the
+  `updates/*` (electron-updater state machine, one for all companies of the PC, §3: `update-share.ts`; on macOS, where
+  Squirrel.Mac refuses an ad-hoc signed app, an own self-update `updates/mac-self-update.ts`; a Linux `.deb` install –
+  `host/package-format.ts` – only offers the new `.deb` as a download; `linux-package.ts` – a `.deb` not older than the
+  running app moves the terminal installer's `~/.local/share/applications/autark.desktop` aside (only a file exactly as
+  that script wrote it), so the menu and the
   sign-in start mean the package), `keyring-name.ts` (a data folder moved from the old name keeps that name
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
@@ -130,10 +131,15 @@ the folder to the recycle bin (never a hard delete; the first company's entries 
 removed <time>`, and a plain start then opens the next company); the only company is refused, `~/Workforce` and
 `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
 typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
-stages that backup's restore into the next free company folder (`portability/company.ts`). Every company runs the
-updater (16.11.2026, `main/desktop.ts`, `companyArgs`); it checks at start, when its window gains focus (at most every
-15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per streak;
-`updates/update-service.ts`, 30.11.2026); one install runs at a time per PC (`updates/install-helper.ts`:
+stages that backup's restore into the next free company folder (`portability/company.ts`). All companies of a PC
+share one updater (18.12.2026, `updates/update-share.ts` over the local socket of `updates/update-link.ts`): the first
+company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
+when it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS
+has no such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at
+most every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
+streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
+to 1 min. Before an install every company stops its work; when one cannot, all go on and the text names it; when the person quits one meanwhile, the others go on. One install
+runs at a time per PC (`updates/install-helper.ts`:
 the lock folder `%TEMP%\autark-install.lock`; a company that asks while it is held installs nothing, waits and restarts
 with `--updated --company=<id>`; on macOS the swap script restarts the company with `open -n … --args`); after an update
 it starts every other company whose run-state was running, the first included (`wakeCompanies`). A linked own PC's
@@ -287,11 +293,23 @@ watcher's ring and morning-pass timers §4.3).
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
   At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
-  there is no fixed global slot count. The dispatcher holds additional main/split turns only while memory is critical:
+  there is no fixed global slot count. A turn a person waits on never waits for memory. The dispatcher holds other additional
+  main/split turns only while memory is critical:
   available RAM or (Windows) commit still available below 1 GiB (`CRITICAL_BYTES`, with a short reserve for recent starts),
   or the system's own critical signal (Linux PSI, macOS). Held turns are re-checked every 3 s and start as soon as memory
   is back. One turn still starts when none runs, and a parent waiting for parts can start one needed part at a time under
-  pressure. No running work is stopped, and there is no switch to turn this off. Low disk space is information in the agent's
+  pressure. Every company on the PC has a gate of its own; they share a ledger, one small file per company in
+  `<companies>/.memory` (`system/pc-memory.ts`): critical memory counts for the whole PC (another company's turns hold one of a
+  company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
+  one company asks for, every company gives.
+  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM; one value per PC, 3 GB at least).
+  Over it only further splits nobody waits for are held, ten minutes at most; a person's turn, an agent's own turn and an awaited
+  split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
+  trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute, and only while turns work and the PC uses more
+  than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
+  shell, or the shell tool's own, goes when it holds half the budget while memory is critical: its turn hears it first, and 30 s
+  to 2 min later it is ended if a fresh process list still shows it that big below this runtime; an older warning is given anew
+  (`agents/runaway.ts`). Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).
@@ -793,7 +811,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `day.autoPlan`/`day.agentLane`.
 * **Connected calendars** (`calendar/sources/*`): Google two-way (system-browser consent on the one loopback listener
   `apps/oauth/loopback.ts`, shared with the apps' MCP sign-in) and read-only ICS links, managed by agents with
-  `calendar.connect` (list, add, remove, sync, Google sign-in link). Without the person's own Google client the `google`
+  `calendar.connect` (list, add, remove, sync, Google sign-in link). Without the company's own Google client the `google`
   action starts no sign-in and names the iCal way instead – the calendar's secret ICS address, read where that account is
   signed in, then `add_ics` (`GOOGLE_ICS_WAY`, 16.11.). The Google mirror writes the person's to-dos with a time (a
   day-only one as an all-day event) from the same to-do rows (`sources/google-mirror.ts`). Agents read the person's days
@@ -996,12 +1014,15 @@ rewords every scheduled message – an agent's too, still posted under its name 
   keeps up to three lines in its own main skill `briefing-notes` (which reaches everyone below it by skill route), from
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
-* **What was really sent** (B-066; CEO 15.12.2026): `context/context-file.ts` records each request as it is handed to the
-  engine: alone in `agents/<id>/last-request.md` (overwritten; agents.context shows it, then the engine's session file) and
-  appended, with the answer, to `context.md` (system prompt only when changed; past 4 MB whole blocks leave; the skill
-  `system-prompt` hands that file over). Beside them `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
+* **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
+  `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
+  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
+  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
+  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
+  `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
+  prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
-  turns are in the activity log (`agents.log` / `runs.items`). In none of these, as engines add it themselves: their own
+  turns are in the activity log (`agents.log` / `runs.items`). In neither file, as engines add it themselves: their own
   system text, tool schemas and notes, Codex's `~/.codex/AGENTS.md`; our prose was about 15 % (Claude) and 25 % (Codex) of a
   first request, measured 03.11., the rest mostly tool schemas.
 * **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since
@@ -2031,7 +2052,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   managers of existing users and **removals** are taken only from a CEO user's device. Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
   fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
-  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there.
+  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there. **Belongs to** (`devices.give`, company/give.ts) gives devices of one person to another active person, with the CEO role and the name of who is left in the same step, all of it or nothing; only the owner's own window on a CEO's device calls it, this device stays a CEO's, and `devices.giveBack` reverses it from its audit line – never by restoring an older database, which the other devices would merge again. Whose a device is and a person's role are a sync kind of their own (`assigned`, devices/sync/kinds/assigned.ts): its version counts only these decisions, so a rename or a profile edit made elsewhere never undoes one. A person's rights and manager are a line of their own there (`rights:<ref>`), which goes only between CEO users' devices: an edit of them never changes a role, in any order. Two devices exchange no row until both name the same person and role for each other (`who` in sync.lists and feed.pull; `differs` in serve.ts, `agree` in pull.ts): until then the pull says why and goes again, and what was held back follows. Gifts and removals made apart that together would leave a person without a device end the same way on every PC: the gift made last does not hold (devices/sync/keep-one.ts). A PC below link protocol 5 (0.3.67 and older) knows none of this and gets an update-only link (`LINK_FLOOR`, devices/floor.ts).
 * **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device types a code (`join.ts`), finds a device of that
   company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
   state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device
@@ -2043,7 +2064,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   Requests live 5 minutes, at most 3 open, 5 per address in 10 minutes (`requests.ts` – the endpoint faces the internet).
   Accept (`accept.ts`): the accepting device makes the user (if new, once, `people.save`) and the device number, signs the
   certificate and hands the company key and the devices list in a sealed answer that opens with the session key only
-  (`grant.ts`, `shared/company/proofs.ts`); the new device links. A phone is paired by the same flow (QR from `remote.qr`).
+  (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
   `devices.list` also shows `meetingServer` (connected | connecting | off).
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
@@ -2692,11 +2713,11 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the
   ChatGPT plan via Codex, local speech). Seeing and hearing: `media.view`, `look` (keyframes from main's analyzer
   window), `listen` (local hearing report with sound tagging – CED Mini, `sounds.ts`), `transcribe`.
-* **Feedback** (`shared/feedback.ts`): one function, `sendFeedback`, used by the page (desktop, phone, browser) and by an
+* **Feedback** (`shared/feedback.ts`): one function, `sendFeedback`, used by the form (desktop, phone, browser) and by an
   agent's `feedback.report` (Trust AI mode): plain fields – text, time, optional screenshot, app version, device, company –
   as one new document in the maker's Firestore (`resources/feedback/{receiver.json,firestore.rules}`: anyone may create,
-  nobody reads through the rules). Not end-to-end encrypted. The page is Settings › Feedback (`ui/settings/FeedbackPage.tsx`,
-  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window,
+  nobody reads through the rules). Not end-to-end encrypted. The form (`ui/feedback/FeedbackPanel.tsx`,
+  state in `ui/feedback/feedback.ts`) shows in the window's fixed area over whatever is open; the megaphone opens it with a picture of the window,
   on Android so do volume up and down pressed together (`VolumePair` → `ui/feedback/volume-keys.ts`; held, they dictate until let go, but not
   during a call). A report stays in the page's
   storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
@@ -2705,8 +2726,11 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   agent's `feedback.report` answers with) and only then deletes the document; one that cannot become a task stays for the
   next fetch without holding back the others. `feedback.receive: false` in that company's settings stops it while the key stays.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
-  * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
-    with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the
+  * Windows bubble (`main/float-bar*.ts`, `bubble-wiring.ts`): its × or a drop on its app icon hides it
+    (`float-bar.json` `hidden`), back with Ctrl+Alt+N, the app icon or the tray. That file lies in `<appData>/Autark Bubble/`,
+    in no company's folder (`float-bar-kept.ts`). Its page is asked every 5 s whether it
+    answers; a dead or stuck one is ended and loaded again, one that holds a recording or a drag only after about a minute
+    (`float-bar-watch.ts`). One automatic screenshot per draft (only while the draft has none). "Call" starts the
     call in the main page without showing the window (navigate + `callRequest`); the bubble turns into a pill (who,
     Open, End).
   * The page reports live voice (call, conversation, dictation, recording; `ui/boot/voice-live.ts`):
@@ -3258,7 +3282,7 @@ in `side-tabs.json`; some header comments that still name removed modules or onl
 accounts" in several error texts (`routing/unfit.ts` and its test, `tools/builtin/accounts.ts`, a few header comments),
 `agents.derive` in the header of `patterns/tools.ts`, and the stale `test/ui/ui-tour.mjs`; from 16.11.: the field
 `Origin.mailScope` and `mailReplyAttempted` in `agents/dispatch-runs.ts`, and the feedback menu and "Paint over" still
-named in `ui/styles/index.css` and the header of `ui/settings/FeedbackPage.tsx`.
+named in `ui/styles/index.css`.
 
 ## 13. Code conventions
 
@@ -3364,7 +3388,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Rich answers | `shared/blocks/*`, `ui/blocks/*`, `ui/sandbox/wf.ts`, `ui/workspace/path-links.ts` (paths in messages) |
 | Updates, launcher, tray | `main/updates/*`, `main/updates-wiring.ts`, `main/launcher*.ts`, `main/tray.ts` |
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
-| Feedback | `shared/feedback.ts`, `ui/feedback/*`, `ui/settings/FeedbackPage.tsx`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
+| Feedback | `shared/feedback.ts`, `ui/feedback/*`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
 | Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 
