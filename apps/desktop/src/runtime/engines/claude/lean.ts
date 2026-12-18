@@ -48,8 +48,12 @@ export const LEAN_ENV: Readonly<Record<string, string>> = {
  * again whole on every call, so its cache is asked for one hour (Claude Code 2.1.242+). On a plan login that is Claude Code's own
  * default for the main conversation (measured 15.–17.11.2026: all 15,807 calls asked for one hour); on an API-key login it
  * would be five minutes. A helper turn is never resumed and keeps the default.
+ * MCP_TIMEOUT (reports 0f6f4f5f, 3391df8a, 8f122e4f, Dec 2026): Claude Code waits 30 s for the hub at startup; with many turns
+ * starting at once on a loaded PC the hub answered in up to ~30 s, and a turn that gave up ran its whole first stretch without
+ * any workforce tool. HUB_CONNECT_MS: a slow start waits for the hub instead.
  */
-export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' };
+export const HUB_CONNECT_MS = 120_000;
+export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', MCP_TIMEOUT: String(HUB_CONNECT_MS) };
 
 /**
  * An agent turn's own flags (Runde "Halb" 21.11.2026): its session compacts near the run ceiling inside a run, not at about 967k
