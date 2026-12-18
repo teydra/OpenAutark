@@ -73,7 +73,7 @@ export async function hearsAndSees(name, page, count) {
     && all.every((one, at) => one.audio > (before[at]?.audio ?? 0) + 20 && one.energy > 0 && one.frames > (before[at]?.frames ?? 0) + 10));
 }
 
-export const guestBrowser = () => chromium.launch({ channel, headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=user-gesture-required'] });
+export const guestBrowser = () => chromium.launch({ channel, headless: true, args: ['--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=user-gesture-required'] });
 
 /** A person without the app opens the link. `seen` collects the addresses the page asked for and its errors. */
 export async function openGuest(browser, relay, link, options, seen = { asked: [], errors: [] }) {
