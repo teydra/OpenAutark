@@ -9,6 +9,7 @@
 // "Forget this phone".
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
+import type { DeviceGift } from '../../shared/api/methods-devices.ts';
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
@@ -214,6 +215,20 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 export const COMM_ONLY = 'Agents off';
 export const COMM_ONLY_OFF = 'Let agents work here';
+
+/** A device row's menu item that gives the device to another person of the company (BelongsTo.tsx), and what its form says happens. */
+export const BELONGS_TO = 'Belongs to…';
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+/** "Tower and Galaxy will belong to Anna, who becomes a CEO. The person who is left will be called Kim." */
+export function giveText(gift: { devices: string[]; to: string; ceo: boolean; name?: string }): string {
+  return `${listed(gift.devices)} will belong to ${gift.to}${gift.ceo ? ', who becomes a CEO' : ''}.${gift.name ? ` The person who is left will be called ${gift.name}.` : ''}`;
+}
+
+/** "Given 14:02. Tower and Galaxy go back to Kim; Anna is a member again." */
+export function giveBackText(back: NonNullable<DeviceGift['back']>, holder: string, time: (at: number) => string): string {
+  return `Given ${time(back.at)}. ${listed(back.devices)} ${back.devices.length === 1 ? 'goes' : 'go'} back to ${back.to}${back.member ? `; ${holder} is a member again` : ''}.`;
+}
 
 /**
  * G (22.11.2026): a device row's connection now – "45 ms", "1.2 s", "Slow connection · 450 ms" (runtime/devices/

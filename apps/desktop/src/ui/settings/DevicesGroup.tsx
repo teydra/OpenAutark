@@ -3,7 +3,7 @@
 // "This phone" (a phone or browser only): install, notifications, shared files, forget.
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window).
-// "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Wake, Remove.
+// "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.
@@ -26,8 +26,9 @@ import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { ProfileForm } from '../shell/LocalProfile.tsx';
 import { companyList } from './settings-lists.ts';
 import { AddBody } from './AddPanel.tsx';
+import { BelongsTo } from './BelongsTo.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
@@ -49,6 +50,7 @@ function useDevices() {
 function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   const { device } = props;
   const [renaming, setRenaming] = useState(false);
+  const [giving, setGiving] = useState(false);
   const [commOnly, setCommOnly] = useState(device.commOnly === true);
   useEffect(() => { if (device.commOnly !== undefined) setCommOnly(device.commOnly); }, [device.commOnly]);
   const field = useRef<HTMLInputElement>(null);
@@ -69,9 +71,11 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   };
   const wake = () => void inline.run(() => wakePc(device), `Waking ${device.name}`);
   const removable = !device.self && props.ceo && can('devices.revoke'); // only a CEO's device removes devices
+  const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked';
   const sections = (): MenuSection[] => [{ items: [
     ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
     ...(can('devices.commOnly') && device.status !== 'revoked' ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),
+    ...(givable ? [{ label: BELONGS_TO, onSelect: () => setGiving(true) }] : []),
     ...(props.wakes && can('devices.wake') && canWake(device) ? [{ label: 'Wake', onSelect: wake }] : []),
     ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
   ] }];
@@ -83,14 +87,15 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
     : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} {device.name}</>;
   const personName = (id: string) => people.value.find((person) => person.id === id)?.name;
   const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', linkHint(device)];
-  return (
+  return (<>
     <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve menu={sections} inline={inline}>
       {sections()[0]!.items.length > 0 && (
         <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} aria-haspopup="menu" title="More"
           onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
       )}
     </Row>
-  );
+    {givable && <BelongsTo device={device} open={giving} onClose={() => setGiving(false)} />}
+  </>);
 }
 
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */

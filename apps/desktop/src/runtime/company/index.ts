@@ -23,6 +23,9 @@ import { CompanyState, STATE_METHOD } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
 import { isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
+import type { PeopleService } from '../people/service.ts';
+import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
+import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
 import { removalText } from '../../shared/company/index.ts';
 
 export { STATE_METHOD } from './state.ts';
@@ -47,7 +50,11 @@ export interface CompanyDeps {
     register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly ('ceo' | 'employee' | 'employer')[]): void;
     call(deviceId: string, method: string, params: unknown): Promise<unknown>;
     online(deviceId: string): boolean;
+    /** The device's line goes to the clients again (its person changed). */
+    show?(deviceId: string): void;
   };
+  /** The people of the company, once they are there (compose/people.ts). */
+  people?(): PeopleService | undefined;
   /** A removal reached this device: the removed device's links end here, its tokens go (devices/connect.ts). */
   removeHere(key: string, at: number): void;
 }
@@ -192,6 +199,24 @@ export class Company {
     if (!numbers || !device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
     numbers.setCommOnly(device.n, on);
     this.changed();
+  }
+
+  /** Devices go to another person of the company, or back (give.ts); once it is done My ID, the links and the lists follow. */
+  give(input: DeviceGiveInput): void { this.moved(give(this.giving(), input)); }
+  giveBack(ref: string): void { this.moved(giveBack(this.giving(), ref)); }
+  given(ref: string): DeviceGift { return givenWith(this.giving(), ref); }
+
+  private giving(): GiveDeps {
+    const numbers = this.deps.numbers();
+    const people = this.deps.people?.();
+    if (!numbers || !people) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
+    return { db: this.deps.db, clock: this.deps.clock, bus: this.deps.bus, numbers, people };
+  }
+
+  private moved(refs: string[]): void {
+    this.changed();
+    for (const ref of refs) this.deps.mesh.show?.(ref);
+    this.broadcast(); // the rows signed about my devices name their person
   }
 
   /** A link came up: the other device hears the key, a row about it signed here, and my removals. */

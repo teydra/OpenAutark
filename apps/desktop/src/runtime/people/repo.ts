@@ -79,7 +79,16 @@ export class PeopleRepo {
   }
 
   auditOf(personId: string, limit = 100): PersonAudit[] {
-    return this.db.all<Row>('SELECT * FROM people_audit WHERE person_id = ? ORDER BY at DESC, id DESC LIMIT ?', [personId, Math.min(Math.max(limit, 1), 500)])
-      .map((row) => ({ at: Number(row.at), actor: String(row.actor), action: String(row.action) as PersonAudit['action'], details: json<Record<string, unknown>>(row.details, {}) }));
+    return this.db.all<Row>('SELECT * FROM people_audit WHERE person_id = ? ORDER BY at DESC, id DESC LIMIT ?', [personId, Math.min(Math.max(limit, 1), 500)]).map(toAudit);
+  }
+
+  /** Every line with one of these actions, over all people, the newest first. */
+  auditWith(actions: ReadonlyArray<PersonAudit['action']>): Array<PersonAudit & { personId: string }> {
+    return this.db.all<Row>(`SELECT * FROM people_audit WHERE action IN (${actions.map(() => '?').join(', ')}) ORDER BY at DESC, id DESC`, [...actions])
+      .map((row) => ({ ...toAudit(row), personId: String(row.person_id) }));
   }
 }
+
+const toAudit = (row: Row): PersonAudit => ({
+  at: Number(row.at), actor: String(row.actor), action: String(row.action) as PersonAudit['action'], details: json<Record<string, unknown>>(row.details, {}),
+});

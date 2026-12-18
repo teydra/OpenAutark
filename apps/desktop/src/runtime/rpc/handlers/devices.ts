@@ -6,6 +6,7 @@
 // Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
+// devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window only, no phone of theirs (atThisDevice).
 // Everything else (pwa.state/enable, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
 // Never: implements mesh/PWA behaviour.
 
@@ -72,6 +73,11 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
   return { ok: true, sleeper: reason === 'quit' && written };
 }
 
+/** Whose a device is, is the owner's own window alone: no agent, no person of the company, and none of the owner's phones either. */
+function atThisDevice(ctx: HandlerContext): void {
+  if (ctx.scope?.kind !== 'owner' || !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only you, at this device, change whose a device is.');
+}
+
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
   table.add('devices.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
@@ -117,6 +123,47 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     ctx.extras.company.setCommOnly(id(o), optBool(o, 'on') ?? bad('on', 'true or false'));
     return { ok: true };
+  });
+  table.add('devices.give', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Gives devices of one person to another active person of the company, the person\'s alone at a CEO\'s device (18.12.2026). ceo: true makes them a CEO in the same step; name: the name of the person who is left. All of it or nothing.',
+    properties: {
+      devices: { type: 'array', items: { type: 'string', maxLength: 128 }, minItems: 1, maxItems: 100 }, to: { type: 'string', maxLength: 128 },
+      ceo: { type: 'boolean' }, name: { type: 'string', maxLength: 80 },
+    },
+    required: ['devices', 'to'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    atThisDevice(ctx);
+    const o = input(params);
+    onlyKeys(o, ['devices', 'to', 'ceo', 'name']);
+    const devices = o.devices;
+    if (!Array.isArray(devices) || !devices.length || devices.length > 100 || devices.some((entry) => typeof entry !== 'string' || !entry || entry.length > 128)) bad('devices', 'the ids of 1 to 100 devices');
+    const ceo = optBool(o, 'ceo');
+    const name = optText(o, 'name', { max: 80 });
+    ctx.extras.company.give({ devices: devices as string[], to: text(o, 'to', { max: 128 }), ...(ceo !== undefined ? { ceo } : {}), ...(name !== undefined ? { name } : {}) });
+    return { ok: true };
+  });
+  table.add('devices.giveBack', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The reverse of the last devices.give this device was in, the person\'s alone at a CEO\'s device: its devices, the name and the role it changed.',
+    properties: { id: { type: 'string', maxLength: 128 } },
+    required: ['id'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    atThisDevice(ctx);
+    ctx.extras.company.giveBack(id(input(params)));
+    return { ok: true };
+  });
+  table.add('devices.given', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'What devices.giveBack would do for this device; empty when there is nothing to give back.',
+    properties: { id: { type: 'string', maxLength: 128 } },
+    required: ['id'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    atThisDevice(ctx);
+    return ctx.extras.company.given(id(input(params)));
   });
   table.add('devices.bye', { agent: 'setup', secure: true, params: {
     type: 'object',

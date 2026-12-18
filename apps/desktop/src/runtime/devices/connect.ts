@@ -217,6 +217,13 @@ export function createDevices(input: DevicesInput): Devices {
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope({ db: s.db, numbers: () => s.numbers }, deviceId), bus: s.bus, log: s.log });
   mesh.setPhones(links);
+  // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
+  let rescoping = false;
+  const offScopes = s.bus.on('numbers.changed', () => {
+    if (rescoping) return;
+    rescoping = true;
+    queueMicrotask(() => { rescoping = false; links.rescope(); });
+  });
   // A phone's row says whether it is linked here (as a PC's does): the devices list shows it, and the sync hears it (device.upserted)
   const offLinks = links.onChange((deviceId, online) => {
     const next = devicesRepo.seen(deviceId, online ? 'online' : 'offline', s.clock.now());
@@ -293,6 +300,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

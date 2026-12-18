@@ -2031,7 +2031,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   managers of existing users and **removals** are taken only from a CEO user's device. Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
   fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
-  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there.
+  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there. **Belongs to** (`devices.give`, company/give.ts) gives devices of one person to another active person, with the CEO role and the name of who is left in the same step, all of it or nothing; only the owner's own window on a CEO's device calls it, this device stays a CEO's, and `devices.giveBack` reverses it from its audit line – never by restoring an older database, which the other devices would merge again.
 * **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device types a code (`join.ts`), finds a device of that
   company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
   state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device

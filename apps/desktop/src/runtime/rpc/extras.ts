@@ -5,6 +5,7 @@
 // The composition root (compose/network.ts) fills one RpcExtras object.
 // Owns: the interface shapes only. Never: implementations.
 
+import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { LocalSpeechModels } from '../../shared/model/local-speech-models.ts';
 import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts';
@@ -47,6 +48,10 @@ export interface CompanyApi {
   /** Removes the device with this key everywhere (a CEO's device only; throws forbidden otherwise). */
   remove(key: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
+  /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
+  give(input: DeviceGiveInput): void;
+  giveBack(deviceId: string): void;
+  given(deviceId: string): DeviceGift;
 }
 
 export interface OnboardingApi {

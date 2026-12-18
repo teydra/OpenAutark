@@ -5,6 +5,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/numbers.ts'; // RuntimeServices.numbers
+import '../contracts/people.ts'; // RuntimeServices.people
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { DevicesRepo } from '../devices/repo.ts';
@@ -14,7 +15,7 @@ import { admitByRow } from './trust.ts';
 export interface CompanyInput {
   s: RuntimeServices;
   identity: DeviceIdentity;
-  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany'>;
+  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit'>;
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
@@ -32,7 +33,9 @@ export function createCompany(input: CompanyInput): Company {
       register: (method, handler, kinds) => mesh.register(method, handler, kinds),
       call: (deviceId, method, params) => mesh.call(deviceId, method, params),
       online: (deviceId) => mesh.online(deviceId),
+      show: (deviceId) => mesh.emit(deviceId),
     },
+    people: () => s.people,
     removeHere: (key) => {
       const record = repo.list().find((entry) => entry.publicKey === key && !entry.self);
       if (!record) return;
