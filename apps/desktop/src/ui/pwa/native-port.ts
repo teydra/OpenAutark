@@ -2,14 +2,15 @@
 // (NativePort.java) posts the string 'autark-port' with ONE MessagePort to this page's origin (WebView.postWebMessage);
 // messages are JSON strings `{t: <type>, ...}` both ways. No addJavascriptInterface: an agent's sandboxed iframe can
 // neither receive this port (opaque origin) nor hand the page a fake one (only a message from the top window counts).
-// App → page types: companies, status, share, speechDone, saved, resume, shot, crash, feedback {down} (feedback/volume-keys.ts), woken, voice.stop; page → app:
+// App → page types: companies, status, share, speechDone, saved, resume, shot, crash, feedback {down} (feedback/volume-keys.ts), feedback.open {image?} (feedback/feedback.ts), woken, voice.stop; page → app:
 // colors, card, switch, add, forget, pcs, speak, stopSpeech, download, save {url, name, mime} (1.12.: the app fetches
 // the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, wake (W 19.11.: settings/device-wake.ts),
 // voice.live {on, kind} (19.11.: boot/voice-live.ts – the app keeps voice running in the background; voice.stop ends it all,
 // boot/desktop.ts stopAllVoice). Owner 19.11.2026 (the to-do bubble's way back, pwa/bubble-handle.tsx): page → app
 // bubble.pull {x?, y?}, bubble.move {x, y}, bubble.drop {x, y} (CSS px of the viewport), bubble.back; app → page bubble.state
 // {available, out}. The last 'companies', 'status', 'crash' and 'bubble.state' are
-// replayed to a late subscriber, and the local type 'port' tells a subscriber that a (new) port arrived – right away when
+// replayed to a late subscriber – as is 'feedback.open' (18.12.2026: volume up + down on the app's pairing screens or while
+// the page loads), which a 'feedback' press nobody listens to yet becomes here –, and the local type 'port' tells a subscriber that a (new) port arrived – right away when
 // one is already here. Feedback 16.11.2026: {t:'shot'} asks the Android app for a picture of its own window
 // (PixelCopy) and requestNativeShot waits at most SHOT_WAIT_MS for {t:'shot', data} – a JPEG data URL – or {t:'shot',
 // error}; the app sends {t:'crash', text} once the person tapped "Report" on its crash screen (the feedback page takes
@@ -54,7 +55,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'hotword', 'call.native', 'bubble.state']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'call.native', 'bubble.state']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {
@@ -136,7 +137,9 @@ function deliver(msg: NativeMessage): void {
   const type = msg.t;
   if (typeof type !== 'string' || !type || type === 'port') return; // 'port' is only ever local
   if (REPLAYED.has(type)) last.set(type, msg);
-  for (const fn of [...(handlers.get(type) ?? [])]) call(fn, msg);
+  const now = [...(handlers.get(type) ?? [])];
+  if (type === 'feedback' && msg.down === true && !now.length) { deliver({ t: 'feedback.open' }); return; }
+  for (const fn of now) call(fn, msg);
 }
 
 /** One app message (a JSON string; an object is taken as it is). */

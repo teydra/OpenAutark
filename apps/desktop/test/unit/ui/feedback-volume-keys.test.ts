@@ -192,3 +192,34 @@ test('a version that cannot send feedback ignores the keys', async (t) => {
   assert.equal(place.hash, CHAT);
   assert.equal(p.mic.opened, 0);
 });
+
+test('pressed on a pairing screen: the app\'s picture of it comes along, also when the page listens only later', async (t) => {
+  phone(t);
+  const late = { onmessage: null as ((event: MessageEvent) => void) | null, postMessage() { /* not asked */ }, close() { /* nothing */ } };
+  stop();
+  adoptPort(late as unknown as MessagePort);
+  late.onmessage?.({ data: JSON.stringify({ t: 'feedback.open', image: SHOT }) } as MessageEvent);
+  await settle();
+  assert.equal(place.hash, CHAT);
+  stop = startFeedback();
+  await settle();
+  assert.equal(place.hash, PAGE);
+  assert.equal(draftImage.value, 'data:image/jpeg;base64,SMALL');
+  place.hash = CHAT; // taken once
+  stop();
+  stop = startFeedback();
+  await settle();
+  assert.equal(place.hash, CHAT);
+});
+
+test('pressed before the page listens: feedback opens once it does, letting go meanwhile loses nothing', async (t) => {
+  const p = phone(t);
+  stop();
+  await p.down();
+  await p.up();
+  assert.equal(place.hash, CHAT);
+  stop = startFeedback();
+  await settle();
+  assert.equal(place.hash, PAGE);
+  assert.equal(p.mic.opened, 0);
+});
