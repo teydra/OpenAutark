@@ -1,0 +1,66 @@
+// What the Context view rests on besides its blocks: long texts in pieces, the rail's ticks, and the one "Copy as file" control
+// on each platform (ui/team/context-pieces.ts, ui/team/context-file.ts, main/clipboard-file.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { copyAsFile } from '../../../src/main/clipboard-file.ts';
+import { contextFileName as allowedName } from '../../../src/main/ipc-args.ts';
+import { contextFileName, copyContextFile, type ContextFileDeps } from '../../../src/ui/team/context-file.ts';
+import { railIndex, railTicks, textPieces } from '../../../src/ui/team/context-pieces.ts';
+
+test('a long text in pieces is the same text, cut at line ends and never inside a character', () => {
+  const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`).join('\n');
+  const pieces = textPieces(lines);
+  assert.equal(pieces.join(''), lines);
+  assert.ok(pieces.length > 5 && pieces.slice(0, -1).every((piece) => piece.endsWith('\n') && piece.length <= 4000));
+  const faces = `x${'😀'.repeat(6000)}`;
+  assert.equal(textPieces(faces).join(''), faces);
+  assert.ok(textPieces(faces).every((piece) => piece.isWellFormed()));
+  assert.deepEqual(textPieces('short'), ['short']);
+});
+
+test('the rail: a tick per message while there is room, else neighbours share one; every message is reachable', () => {
+  assert.deepEqual(railTicks([true, false, true], 100), [{ at: 0, user: true }, { at: 0.5, user: false }, { at: 1, user: true }]);
+  const many = railTicks(Array.from({ length: 5000 }, (_, i) => i % 50 === 0), 100);
+  assert.equal(many.length, 100);
+  assert.deepEqual([many[0]!.at, many.at(-1)!.at], [0, 1]);
+  assert.deepEqual(railTicks([], 10), []);
+  assert.equal(railIndex(0, 5000), 0);
+  assert.equal(railIndex(1, 5000), 4999);
+  assert.equal(railIndex(-1, 3), 0);
+  assert.equal(railIndex(2, 3), 2);
+});
+
+test('Copy as file: on the clipboard where the system can, else the phone\'s Downloads, else a download; the line says which', async () => {
+  const at = new Date(2026, 11, 18, 9, 5).getTime(), name = 'context-2026-12-18-0905.txt';
+  assert.equal(contextFileName(at), name);
+  assert.equal(allowedName(name), name, 'main takes the name the page gives');
+  const run = async (over: Partial<ContextFileDeps>) => {
+    const log: string[] = [];
+    await copyContextFile('text', at, {
+      toClipboard: async () => false, toPhone: async () => false, blobs: () => true,
+      saveBlob: (blob, file) => { log.push(`saved ${file} ${blob.size}`); }, say: (title) => { log.push(title); }, ...over,
+    });
+    return log;
+  };
+  assert.deepEqual(await run({ toClipboard: async () => true }), ['File copied']);
+  assert.deepEqual(await run({ toPhone: async () => true }), ['Saved to Downloads']);
+  assert.deepEqual(await run({}), [`saved ${name} 4`, 'File downloaded']);
+  await assert.rejects(run({ blobs: () => false }), /cannot save files/);
+});
+
+test('main writes the file and hands its path over outside the script; a failed run or another system answers false', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'ctx-clip-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const runs: Array<{ args: string[]; env: NodeJS.ProcessEnv }> = [];
+  const deps = { platform: 'win32' as const, env: { SystemRoot: 'C:\\Windows', PSModulePath: 'x' }, temp, run: async (_command: string, args: string[], env: NodeJS.ProcessEnv) => { runs.push({ args, env }); } };
+  assert.equal(await copyAsFile('context-1.txt', 'Grüße', deps), true);
+  const file = runs[0]!.env.AUTARK_COPY_FILE!;
+  assert.equal(readFileSync(file, 'utf8'), 'Grüße');
+  assert.equal(runs[0]!.args.join(' ').includes(temp), false);
+  assert.equal('PSModulePath' in runs[0]!.env, false);
+  assert.equal(await copyAsFile('context-1.txt', 'x', { ...deps, run: async () => { throw new Error('no'); } }), false);
+  assert.equal(await copyAsFile('context-1.txt', 'x', { ...deps, platform: 'linux' }), false);
+});

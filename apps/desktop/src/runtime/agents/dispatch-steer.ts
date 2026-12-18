@@ -202,7 +202,7 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
 }
 
 /**
- * Hands `text` to the running turn's engine and journals `note` as a run note (best effort); 'refused' when the engine did not
+ * Hands `text` to the running turn's engine and journals `note` with the text (`said`: the Context view's) as a run note (best effort); 'refused' when the engine did not
  * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
  * unconfirmed, and so unread (turn-types.ts hadTo), until it does.
  */
@@ -216,7 +216,7 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
   }
   if (!ok && pending) run.control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
   if (!ok || !stillRunning()) return 'refused';
-  try { services.runs.item(run.runId, { kind: 'note', data: note, effectStatus: 'none' }); appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: services.secrets.redact(text) }); } catch { /* audit and record are best effort */ }
+  try { services.runs.item(run.runId, { kind: 'note', data: 'text' in note ? note : { ...note, said: services.secrets.redact(text) }, effectStatus: 'none' }); appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: services.secrets.redact(text) }); } catch { /* audit and record are best effort */ }
   return 'all';
 }
 

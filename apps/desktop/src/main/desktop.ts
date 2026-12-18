@@ -18,6 +18,7 @@ import type { MessagePortMain } from 'electron';
 import { IPC, type BubbleHandleState } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
+import { copyAsFile, runHidden } from './clipboard-file.ts';
 import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
 import { electronCompanyMenus } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
@@ -390,6 +391,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     },
     online: () => link.power('online'), // B-044: the window's network came back (chat re-delivery in the runtime)
     clipboardWrite: async text => clipboard.writeText(text),
+    clipboardFile: (name, text) => copyAsFile(name, text, { platform: process.platform, env: process.env, temp: os.tmpdir(), run: runHidden }),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
     voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState, // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
