@@ -2696,7 +2696,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   agent's `feedback.report` (Trust AI mode): plain fields – text, time, optional screenshot, app version, device, company –
   as one new document in the maker's Firestore (`resources/feedback/{receiver.json,firestore.rules}`: anyone may create,
   nobody reads through the rules). Not end-to-end encrypted. The page is Settings › Feedback (`ui/settings/FeedbackPage.tsx`,
-  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window. A report stays in the page's
+  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window,
+  on Android so do volume up and down pressed together (`VolumePair` → `ui/feedback/volume-keys.ts`; held, they dictate until let go, but not
+  during a call). A report stays in the page's
   storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
   (`runtime/feedback/receive.ts`): the company whose vault holds the secret `feedback-service-account` reads the mailbox
   every five minutes, turns each report into one team task (screenshot attached, notes end with `report <id>` – the id an
