@@ -1,0 +1,48 @@
+// What all of Autark holds on this PC and its heaviest command (system/pc-usage.ts), 18.12.2026:
+// - the sum goes over each company's main process and everything below it, without the person's browsers and other programs;
+// - a command is what an engine or the shell tool started, never the engine or its turn (what happens to it: agents/runaway.test.ts).
+// Owns: these assertions only.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { parseUsage, usageOf, type UsageRow } from '../../../src/runtime/system/pc-usage.ts';
+
+const MIB = 1024 ** 2;
+const GIB = 1024 ** 3;
+const row = (pid: number, parent: number, name: string, mib: number, created = pid): UsageRow => ({ pid, parent, name, bytes: mib * MIB, created });
+
+// Two companies: main 10 › runtime 11 › claude 20 › pwsh 30 › node 31; broker 25 › pwsh 26; main 50 › runtime 51.
+const PC: UsageRow[] = [
+  row(1, 0, 'explorer.exe', 300),
+  row(10, 1, 'Autark.exe', 80), row(11, 10, 'Autark.exe', 150), row(12, 10, 'Autark.exe', 70),
+  row(20, 11, 'claude.exe', 200), row(30, 20, 'pwsh.exe', 60), row(31, 30, 'node.exe', 3500),
+  row(25, 11, 'AutarkDesktopBroker.exe', 10), row(26, 25, 'pwsh.exe', 50), row(27, 11, 'AutarkDesktopBroker.exe', 900),
+  row(40, 30, 'chrome.exe', 900), row(41, 40, 'chrome.exe', 700),
+  row(50, 1, 'Autark.exe', 80), row(51, 50, 'Autark.exe', 150),
+  row(60, 1, 'chrome.exe', 2000),
+  row(70, 20, 'node.exe', 5000, 3), // older than its "parent": the pid 20 was another program's
+];
+
+test('the sum: every company with all it started, without browsers, other programs and reused pids', () => {
+  const usage = usageOf(PC, [11, 51]);
+  assert.equal(usage.bytes / MIB, 80 + 150 + 70 + 200 + 60 + 3500 + 10 + 50 + 900 + 80 + 150);
+  assert.equal(usageOf(PC, [51]).bytes / MIB, 230);
+  assert.equal(usageOf(PC, [999]).bytes, 0, 'a runtime that is gone');
+});
+
+test('the heaviest command: below an engine or the shell tool, with its tree and its engine', () => {
+  assert.deepEqual(usageOf(PC, [11, 51]).heavy, { runtime: 11, engine: 20, pid: 30, name: 'node.exe', bytes: 3560 * MIB });
+  const quiet = PC.filter((entry) => entry.pid !== 30 && entry.pid !== 31);
+  assert.deepEqual(usageOf(quiet, [11, 51]).heavy, { runtime: 11, pid: 25, name: 'pwsh.exe', bytes: 60 * MIB }, 'the broker without a shell is no command, whatever it takes');
+  assert.equal(usageOf(PC, [51]).heavy, undefined);
+});
+
+test('a runtime without the app above it (headless) counts itself, not the shell that started it', () => {
+  const list = [row(5, 1, 'bash', 40), row(6, 5, 'node', 120), row(7, 6, 'claude', 200)];
+  assert.equal(usageOf(list, [6]).bytes / MIB, 320);
+});
+
+test('the list of Windows and of ps, names with spaces and broken lines', () => {
+  assert.deepEqual(parseUsage('12 4 1765990000000 1048576 Autark Helper.exe\r\nnonsense\r\n', 'win32'), [{ pid: 12, parent: 4, created: 1765990000000, bytes: 1048576, name: 'Autark Helper.exe' }]);
+  assert.deepEqual(parseUsage('   12     4  2048 /opt/Autark/autark\n', 'linux'), [{ pid: 12, parent: 4, bytes: 2048 * 1024, name: 'autark' }]);
+});

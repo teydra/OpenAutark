@@ -102,6 +102,7 @@ import { watchLoopLag } from '../system/loop-lag.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
+import { createPcMemory } from './pc-memory.ts';
 import { createSplits } from './splits.ts'; // B-057: an agent split into parallel workers (services.splits)
 import { Mcp } from '../mcp/hub.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
@@ -373,6 +374,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       relieve: () => relieveMemory(s),
       longWait: () => log.warn('turns wait long for memory – see the Memory line'),
       apps: () => heavyApps.list(),
+      pc: createPcMemory(s, { readings, supervisor, companies: host.app.companies }), // 18.12.2026: one budget for all companies here
     },
   ));
   s.memoryWaits = () => memoryGate.state();

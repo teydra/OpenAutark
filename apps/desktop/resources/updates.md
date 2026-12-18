@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.68
 - Android: a phone accepted on the PC really connects, also when its account is used in several companies; before, the phone kept showing the code with only Cancel. Both the PC and the phone need 0.3.68. Check: a phone listed as a device that never synced and still showed its code after Accept. Fix: update both, then link the phone once more and accept it on the PC.
 - Android: volume up and down pressed together open feedback on the screens for adding a company too; Back returns to the waiting pairing.
+- Memory: all companies on a PC share one budget (Settings > General > Memory for Autark; automatic: half of the memory). Above it, further parts of a split that nobody waits for start later; running work goes on.
 - Meetings: each meeting has its own settings, on its card and in its header; Back returns to where they were opened. The person's own Teams, Zoom and Meet addresses stay in Settings > Meetings.
 - The profile menu shows the person's own picture, the same as the bubble.
 - Settings > Models: a row without a choice names the model that runs on its own ("Automatic: ...").

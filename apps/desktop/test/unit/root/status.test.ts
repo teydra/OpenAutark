@@ -85,6 +85,13 @@ test('statusText: every state word, with the part and a short reason', () => {
   assert.doesNotMatch(text, /@|token|secret/i);
 });
 
+test('parts waiting for the budget: STATUS.md says it is Autark\'s own limit', () => {
+  const memory = { waiting: 2, waitedMs: 6 * 60_000, freeMiB: 5000, short: 'budget' } as StatusFacts['memory'];
+  const line = statusLines({ problems: [], memory }).find((entry) => entry.part === 'Memory');
+  assert.equal(line?.word, 'waits');
+  assert.match(line!.reason, /^2 turns wait .*Autark uses all the memory it may/);
+});
+
 test('an account in error with another account running is a fallback', () => {
   const lines = statusLines({ problems: [], engines: [{ name: 'A', state: 'error' }, { name: 'B', state: 'ok' }] });
   assert.deepEqual(lines.map((entry) => entry.word), ['ok', 'fallback']);

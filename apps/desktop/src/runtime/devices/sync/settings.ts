@@ -56,6 +56,7 @@ const LOCAL_KEYS: ReadonlySet<string> = new Set([
   'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
   'preferences.relistCodexOnQuickRestart',
   'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
+  'ai.memoryGb',
 ]);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));
 const KEYS: ReadonlyMap<string, readonly string[]> = new Map(SECTIONS.map((section) => [section.key, section.keys.map((key) => key.key)]));

@@ -1,0 +1,323 @@
+// Autark limits its own memory on the whole PC (18.12.2026, Stanislaus: "Die App muss ihre eigenen Claude Codes oder sich selbst
+// begrenzen, dass sie nicht unlimitiert Arbeitsspeicher frisst") – system/pc-memory.ts and what the gate makes of it
+// (agents/dispatch-memory.ts). Several gates on one folder stand for the several companies of one PC:
+// - critical memory: one start per PC, not one per company; another company's recent start counts; nobody stays stuck;
+// - relief asked by one company reaches the others, quiet ones too;
+// - over the budget only further parts wait – a person's turn, an agent's own turn and an awaited part start – and not for ever;
+// - a broken, missing or dead company's file holds nobody.
+// Owns: these assertions only.
+
+import { strict as assert } from 'node:assert';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { flush } from '../dispatcher/fakes.ts';
+import { BUDGET_MAX_MS, CRITICAL_BYTES, LONG_WAIT_MS, OTHERS_MAX_MS, QUEUE_WORDS, RELIEF_MS, TurnMemoryGate, longWaitLine, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { BEAT_MS, MEASURE_MS, PcMemory, STALE_MS, budgetOf } from '../../../src/runtime/system/pc-memory.ts';
+import type { PcUsage } from '../../../src/runtime/system/pc-usage.ts';
+
+const MIB = 1024 ** 2;
+const GIB = 1024 ** 3;
+const TOTAL = 12 * GIB; // teydra-server: the automatic budget is 6 GiB
+
+interface Turn { person?: boolean; parent?: string }
+
+/** One PC: shared free memory, clock and folder; each company has its gate, its ledger file and its own pid. */
+function pc(t: TestContext, options: { folder?: boolean } = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pc-memory-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, gb: 0, dead: new Set<number>(), usage: undefined as PcUsage | undefined, measured: 0, awaited: new Set<string>() };
+  const checks = new Set<() => void>();
+  let pids = 100;
+  const company = (id: string, gb?: number) => {
+    const pid = ++pids;
+    const started: string[] = [];
+    const notes: WaitNote[] = [];
+    const heavy: unknown[] = [];
+    let relieved = 0;
+    const memory = new PcMemory({
+      ...(options.folder === false ? {} : { dir }), id, pid, now: () => state.now, alive: (other) => !state.dead.has(other), total: TOTAL,
+      limitGb: () => gb ?? state.gb, relieve: async () => { relieved += 1; }, inUse: () => state.inUse,
+      measure: async () => { state.measured += 1; return state.usage; }, onHeavy: (found) => heavy.push(found),
+    });
+    const gate = new TurnMemoryGate({
+      free: () => state.free, now: () => state.now, waitingForSplit: (splitId) => state.awaited.has(splitId), pc: memory, relieve: async () => { relieved += 1; return undefined; },
+      schedule: (check) => { checks.add(check); return () => { checks.delete(check); }; },
+    });
+    memory.open();
+    return {
+      id, pid, gate, memory, started, notes, heavy, file: path.join(dir, `${id}.json`),
+      relieved: () => relieved,
+      run: (runId: string, turn: Turn = {}) => gate.acquire({ runId, person: turn.person, ...(turn.parent ? { split: { splitId: runId, parentRunId: turn.parent } } : {}), signal: new AbortController().signal }, (note) => notes.push(note))
+        .then((release) => { if (release) started.push(runId); return release; }),
+    };
+  };
+  const all: Array<ReturnType<typeof company>> = [];
+  return {
+    dir, state,
+    company: (id: string, gb?: number) => { const made = company(id, gb); all.push(made); return made; },
+    /** Time passes: every company's beat, then every gate's re-check. */
+    async pass(ms: number) {
+      for (let left = ms; left > 0; left -= BEAT_MS) {
+        state.now += Math.min(left, BEAT_MS);
+        for (const one of all) if (!state.dead.has(one.pid)) one.memory.beat();
+        await flush();
+        for (const check of [...checks]) check();
+        await flush();
+      }
+    },
+  };
+}
+
+test('critical memory: the whole PC starts one turn, not one per company, and the next follows when it ends', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  f.state.free = 600 * MIB;
+  const release = await a.run('a1');
+  const held = b.run('b1');
+  await flush();
+  assert.deepEqual([a.started, b.started], [['a1'], []], 'before: the gate of company-2 saw no turn of its own and started one more');
+  assert.equal(b.notes[0]?.short, 'ram');
+  release!();
+  await f.pass(3000);
+  assert.deepEqual(b.started, ['b1'], 'the only turn of the PC ended: the next one starts within one re-check');
+  (await held)!();
+});
+
+test('a start of another company counts until the reading shows it', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  f.state.free = CRITICAL_BYTES + 300 * MIB; // room for one more engine, not for two
+  await a.run('a1');
+  void b.run('b1'); // reads the same free memory as a1 did, 350 MiB already promised
+  await flush();
+  assert.deepEqual(b.started, []);
+  await f.pass(6000);
+  assert.deepEqual(b.started, ['b1'], 'the reading now holds it');
+});
+
+test('a company without a turn of its own is held by the others at most a minute', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  f.state.free = 600 * MIB;
+  await a.run('long');
+  void b.run('b1');
+  void b.run('b2');
+  await f.pass(OTHERS_MAX_MS - BEAT_MS);
+  assert.deepEqual(b.started, []);
+  await f.pass(BEAT_MS);
+  assert.deepEqual(b.started, ['b1'], 'one turn per company always runs in the end; the second one waits for memory');
+});
+
+test('the companies the minute held start one after the other, a minute apart, not all at once', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const others = ['company-2', 'company-3', 'company-4', 'company-6'].map((id) => f.company(id));
+  f.state.free = 600 * MIB;
+  await a.run('long');
+  for (const one of others) void one.run(one.id);
+  const started = () => others.filter((one) => one.started.length).length;
+  const seen: number[] = [];
+  for (let minute = 1; minute <= 5; minute++) { await f.pass(OTHERS_MAX_MS); seen.push(started()); }
+  assert.deepEqual(seen, [1, 2, 3, 4, 4], 'one more each minute while memory stays critical');
+});
+
+test('starts elsewhere never hold a company longer than five minutes', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  f.state.free = 600 * MIB;
+  await a.run('long');
+  void b.run('b1');
+  for (let at = 0; at < LONG_WAIT_MS - BEAT_MS; at += BEAT_MS) {
+    a.memory.tell(new Map([[`short-${at}`, 0]])); // the other company starts something all the time
+    await f.pass(BEAT_MS);
+  }
+  assert.deepEqual(b.started, []);
+  a.memory.tell(new Map([['short-last', 0]]));
+  await f.pass(BEAT_MS);
+  assert.deepEqual(b.started, ['b1']);
+});
+test('a company that died, stopped writing or left a broken file holds nobody', async (t) => {
+  const f = pc(t);
+  const dead = f.company('first');
+  const b = f.company('company-2');
+  f.state.free = 600 * MIB;
+  await dead.run('x');
+  f.state.dead.add(dead.pid);
+  await b.run('b1');
+  assert.deepEqual(b.started, ['b1'], 'its process is gone');
+
+  const c = f.company('company-3');
+  writeFileSync(b.file, '{"pid": 102, "turns": "no');
+  await c.run('c1');
+  assert.deepEqual(c.started, ['c1'], 'a file nobody can read counts as no turn');
+
+  const d = f.company('company-4');
+  f.state.dead.add(c.pid); // no beat any more …
+  f.state.now += STALE_MS + 1;
+  f.state.dead.delete(c.pid); // … while its pid lives on in another program
+  await d.run('d1');
+  assert.deepEqual(d.started, ['d1'], 'an entry without a heartbeat is old');
+});
+
+test('a company at work for hours keeps its entry fresh', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  await a.run('long');
+  await f.pass(STALE_MS * 3);
+  f.state.free = 600 * MIB;
+  void b.run('b1');
+  await flush();
+  assert.deepEqual(b.started, []);
+});
+
+test('without a folder for all companies (headless, a test profile) the gate works as it did alone', async (t) => {
+  const f = pc(t, { folder: false });
+  const a = f.company('first');
+  f.state.free = 600 * MIB;
+  await a.run('a1');
+  void a.run('a2');
+  await f.pass(BEAT_MS);
+  assert.deepEqual(a.started, ['a1']);
+  assert.deepEqual(readdirSync(f.dir), []);
+});
+
+test('relief asked by one company makes every company let go, a quiet one too, once', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const quiet = f.company('company-2');
+  await f.pass(BEAT_MS);
+  f.state.free = 600 * MIB;
+  await a.run('a1');
+  assert.equal(a.relieved(), 1);
+  await f.pass(BEAT_MS);
+  assert.equal(quiet.relieved(), 1, 'its idle engines and hidden pages go too');
+  await f.pass(RELIEF_MS - 2 * BEAT_MS);
+  assert.equal(quiet.relieved(), 1, 'one request, one relief');
+  assert.equal(a.relieved(), 1, 'the company that asked does not answer itself');
+});
+
+test('over the budget further parts wait; a person, an agent and an awaited part start; the part follows when there is room', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  await a.run('parent');
+  f.state.usage = { bytes: 6.5 * GIB };
+  await f.pass(BEAT_MS);
+  void a.run('part', { parent: 'parent' });
+  await flush();
+  assert.deepEqual(a.started, ['parent'], 'before: parts went on starting until memory was critical');
+  assert.equal(a.notes.at(-1)?.short, 'budget');
+  f.state.awaited.add('awaited');
+  await a.run('person', { person: true });
+  await a.run('own');
+  await a.run('awaited', { parent: 'parent' });
+  assert.deepEqual(a.started, ['parent', 'person', 'own', 'awaited'], 'a waiting part is in nobody\'s way');
+  f.state.usage = { bytes: 3 * GIB };
+  await f.pass(MEASURE_MS);
+  assert.deepEqual(a.started.at(-1), 'part');
+});
+
+test('the budget is one for the PC: what the others hold counts, and starts since the measurement too', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  await a.run('a1');
+  f.state.usage = { bytes: 5.5 * GIB }; // 512 MiB left: one engine more, not two
+  await f.pass(BEAT_MS);
+  await b.run('b1');
+  void b.run('b-part-1', { parent: 'b1' });
+  await flush();
+  assert.deepEqual(b.started, ['b1'], 'b1 took the room company first measured');
+  assert.equal(f.state.measured, 1, 'one measurement serves every company');
+});
+
+test('a part waits for the budget ten minutes at most, then one a minute starts', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  await a.run('parent');
+  f.state.usage = { bytes: 8 * GIB };
+  await f.pass(BEAT_MS);
+  void a.run('p1', { parent: 'parent' });
+  void a.run('p2', { parent: 'parent' });
+  await f.pass(BUDGET_MAX_MS - BEAT_MS);
+  assert.deepEqual(a.started, ['parent']);
+  await f.pass(BEAT_MS);
+  assert.deepEqual(a.started, ['parent', 'p1']);
+  await f.pass(RELIEF_MS);
+  assert.deepEqual(a.started, ['parent', 'p1', 'p2']);
+});
+
+test('with nothing else at work a part starts whatever the budget says', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const release = await a.run('parent');
+  f.state.usage = { bytes: 8 * GIB };
+  await f.pass(BEAT_MS);
+  void a.run('part', { parent: 'parent' });
+  await flush();
+  release!();
+  await flush();
+  assert.deepEqual(a.started, ['parent', 'part']);
+});
+
+test('nothing is measured while nobody works or while the whole PC uses less than the budget', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  await f.pass(3 * MEASURE_MS);
+  assert.equal(f.state.measured, 0, 'a quiet PC');
+  await a.run('a1');
+  f.state.inUse = 5 * GIB;
+  await f.pass(3 * MEASURE_MS);
+  assert.equal(f.state.measured, 0, 'Autark cannot hold more than the PC does');
+  f.state.inUse = 9 * GIB;
+  f.state.usage = { bytes: 4 * GIB };
+  await f.pass(3 * MEASURE_MS);
+  assert.equal(f.state.measured, 3, 'else once a minute');
+});
+
+test('the heaviest command goes to the company it belongs to, once per measurement', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  await a.run('a1');
+  f.state.usage = { bytes: 5 * GIB, heavy: { runtime: b.pid, pid: 777, name: 'node', bytes: 4 * GIB } };
+  await f.pass(2 * BEAT_MS);
+  assert.deepEqual([a.heavy.length, b.heavy.length], [0, 1]);
+  await f.pass(2 * BEAT_MS);
+  assert.equal(b.heavy.length, 1);
+});
+
+test('the budget: half of the RAM, 3 GB at least, or the number the person set', () => {
+  assert.equal(budgetOf(12 * GIB, 0), 6 * GIB);
+  assert.equal(budgetOf(4 * GIB, 0), 3 * GIB);
+  assert.equal(budgetOf(64 * GIB, 0), 32 * GIB);
+  assert.equal(budgetOf(12 * GIB, 8), 8 * GIB);
+});
+
+test('the budget set in one company holds for every company: the smallest number set counts', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  f.company('company-2', 8);
+  const c = f.company('company-3', 5);
+  assert.deepEqual([a.memory.budget(), c.memory.budget()], [5 * GIB, 5 * GIB], 'an automatic company follows the others');
+  f.state.dead.add(c.pid);
+  assert.equal(a.memory.budget(), 8 * GIB, 'a company that is off sets nothing');
+  f.state.gb = 4; // the person sets it in the first company while nobody works
+  await f.pass(BEAT_MS);
+  assert.equal(JSON.parse(readFileSync(a.file, 'utf8')).gb, 4, 'the others read it at the next look');
+});
+
+test('the ledger holds numbers only, and a wait for the budget has its own words', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  await a.run('run_secret');
+  assert.ok(!readFileSync(a.file, 'utf8').includes('run_secret'));
+  assert.match(QUEUE_WORDS.budget.line, /^Waiting/);
+  assert.match(longWaitLine({ freeMiB: 5000, reservedMiB: 0, targetMiB: 1024, short: 'budget', waitedMs: 300_000 }), /^Waiting 5 min .*It starts by itself\.$/);
+});

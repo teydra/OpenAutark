@@ -45,6 +45,13 @@ test('a lease that carried a turn is reaped when it exits; a check, a reading or
   assert.deepEqual(reaped, [300, 303], 'no process listing after the reading (before: one PowerShell listing every 10 min)');
 });
 
+test('a command that is ended goes with what it started, the browsers below it stay (agents/runaway.ts)', async () => {
+  const ended: unknown[] = [];
+  const supervisor = new Supervisor({ spawn: () => fakeChild(1), os: { platform: 'win32' }, killTree: async (...args) => { ended.push(args); } });
+  await supervisor.endTree(77);
+  assert.deepEqual(ended, [[77, true]]);
+});
+
 test('a kill after the grace warns only for a turn\'s process; a check that hangs is an info line (point 2)', async () => {
   const lines: Array<[string, string, unknown]> = [];
   const children: Array<ChildLike & EventEmitter> = [];

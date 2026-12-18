@@ -5,9 +5,9 @@
 // notifications (the sound – to-dos, blockers and important
 // messages always arrive, notify/service.ts) and behaviour (start at login – desktop window only; closing the window
 // always keeps agents running in the tray, the tray's Quit ends them (20.11.2026: no second toggle for that) –, keep this
-// PC awake without keeping the screen on, Enter sends). The app is English only (CEO 14.12.2026: no language choice); the
-// time zone comes from the PC; the AI notices the language the person speaks and keeps profile.language and
-// profile.notes itself (skill app-settings). The removed rows'
+// PC awake without keeping the screen on, the memory all of Autark may use on this PC (18.12.2026; 0 = automatic), Enter
+// sends). The app is English only (CEO 14.12.2026: no language choice); the time zone comes from the PC; the AI notices
+// the language the person speaks and keeps profile.language and profile.notes itself (skill app-settings). The removed rows'
 // keys stay in settings.json for the AI. Every row is a view on settings.json. A securely paired owner phone
 // also edits profile and day, and (owner 12.11.2026) the PC's own start at login, marked as changing the PC (the automatic
 // update download sits in About, beside the version, on every device); colleagues and plain-LAN devices do not.
@@ -20,7 +20,7 @@
 // 17.12.2026: last, "Connect other apps (Audio Port)" of this PC (CallVoice.tsx AudioPortGroup, placed by Settings.tsx).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
-import type { NotificationSettings, Preferences } from '../../shared/model/system.ts';
+import { aiOf, MEMORY_MAX_GB, type NotificationSettings, type Preferences } from '../../shared/model/system.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { setHotword, useHotword } from '../lib/hotword.ts';
 import { bridge, os } from '../lib/platform.ts';
@@ -58,6 +58,12 @@ export function GeneralPage() {
   const phoneAudio = usePhoneAudio();
   const wake = useHotword();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
+  const { memoryGb } = aiOf(value); // 0 = automatic
+  const setMemory = (gb: number): number => {
+    const next = Math.min(MEMORY_MAX_GB, Math.max(0, Math.round(gb) || 0));
+    if (next !== memoryGb) void act(() => updateSettings({ ai: { memoryGb: next } }), 'Could not save');
+    return next;
+  };
 
   return (
     <>
@@ -94,6 +100,11 @@ export function GeneralPage() {
         {(bridge || remote) && (
           <Row label="Keep this PC awake" hint={onPc('On battery only while agents are working')}>
             <Toggle label="Keep this PC awake" checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
+          </Row>
+        )}
+        {(bridge || remote) && ( // 18.12.2026: one budget for all companies on the PC (runtime/system/pc-memory.ts)
+          <Row label="Memory for Autark" hint={onPc(memoryGb ? 'For all companies; the smallest number counts. Above it, further parts wait' : 'Automatic, half of the memory. Above it, further parts wait')}>
+            <PxField label="Memory for Autark" unit="GB" value={memoryGb} min={0} max={MEMORY_MAX_GB} onCommit={setMemory} />
           </Row>
         )}
         {(bridge || remote) && pcOs === 'windows' && installed && (

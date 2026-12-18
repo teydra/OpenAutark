@@ -314,6 +314,8 @@ export interface RuntimeServices {
   memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
   /** This PC's RAM, disk and power for the agents, with a line to running turns when one turns low (system/device-info.ts). */
   deviceInfo?: import('./system/device-info.ts').DeviceInfo;
+  /** The memory budget all companies of this PC share (compose/pc-memory.ts); the turn gate asks it. */
+  pcMemory?: import('./system/pc-memory.ts').PcMemory;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

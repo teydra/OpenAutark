@@ -294,6 +294,9 @@ export class Supervisor {
     return [...this.active.values()].map(({ id, owner, kind, pid, startedAt, lastActiveAt }) => ({ id, owner, kind, pid, startedAt, lastActiveAt }));
   }
 
+  /** Ends a program an engine started, with what it started, browsers left out (agents/runaway.ts decides which). */
+  endTree(pid: number): Promise<void> { return this.killTreeFn(pid, true); }
+
   /** A lease's process ended (the memory gate wakes on it, agents/dispatch-memory.ts); returns the unsubscribe. */
   onEnd(listener: (lease: LeaseInfo) => void): () => void {
     this.ends.add(listener);

@@ -291,7 +291,16 @@ watcher's ring and morning-pass timers §4.3).
   available RAM or (Windows) commit still available below 1 GiB (`CRITICAL_BYTES`, with a short reserve for recent starts),
   or the system's own critical signal (Linux PSI, macOS). Held turns are re-checked every 3 s and start as soon as memory
   is back. One turn still starts when none runs, and a parent waiting for parts can start one needed part at a time under
-  pressure. No running work is stopped, and there is no switch to turn this off. Low disk space is information in the agent's
+  pressure. Every company on the PC has a gate of its own; they share a ledger, one small file per company in
+  `<companies>/.memory` (`system/pc-memory.ts`): critical memory counts for the whole PC (another company's turns hold one of a
+  company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
+  one company asks for, every company gives.
+  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM, at least 3 GB; the smallest number set counts).
+  Over it only further splits nobody waits for are held, ten minutes at most; a person's turn, an agent's own turn and an awaited
+  split start. What Autark holds is measured along its process trees (`system/pc-usage.ts`), at most twice a minute, and only
+  while turns work and the PC uses more than the budget. No engine and no turn is stopped for memory. Only a command an engine or the
+  shell tool started that holds half the budget while memory is critical goes: its turn hears it first, and it is ended if the
+  next measurement still finds it that big (`agents/runaway.ts`). Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).

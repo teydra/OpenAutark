@@ -154,11 +154,19 @@ export interface AiSettings {
   partsAtOnce?: number;
   /** 16.12.2026: USD one task may use (own turns + split parts, plan turns at list price) before the task brake asks; 0 = none. */
   taskSpendUsd?: number;
+  /** 18.12.2026: GB of memory all of Autark may use on this PC (runtime/system/pc-memory.ts budgetOf); 0 = automatic. Not synced. */
+  memoryGb?: number;
 }
 
-/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit). */
+/** The most ai.memoryGb takes. */
+export const MEMORY_MAX_GB = 1024;
+
+/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit, the automatic memory budget). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  return { partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce), taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0) };
+  return {
+    partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce), taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0),
+    memoryGb: Math.max(0, settings?.ai?.memoryGb ?? 0),
+  };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */
