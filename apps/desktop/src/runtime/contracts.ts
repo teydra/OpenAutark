@@ -242,8 +242,6 @@ export interface Dispatcher {
   tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<unknown>;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
-  /** Holds new turns (update restart); running turns continue. `false` resumes. */
-  setPaused?(paused: boolean): void;
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */
   setCall?(ctx: { agentId: string; runId: string; callId: string }, running: boolean): void;
   /** 17:09: a normal message of the person folded into the agent's running turn in that chat (engine steer); false = it waits for the next turn. */

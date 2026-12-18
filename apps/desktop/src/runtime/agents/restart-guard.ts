@@ -4,17 +4,13 @@
 
 import { KvRepo } from '../store/kv.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import type { WakeReason } from '../../shared/model/runs.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { findDirect } from '../chat/direct.ts';
-import { wakeIds, type WakeGroup } from './dispatch-groups.ts';
+import { AUTOMATIC_REASONS, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 
 export const RESTART_LIMIT = 30;
 export const RESTART_WINDOW_MS = 10 * 60_000;
 export const RESTART_COOLDOWN_MS = 10 * 60_000;
-
-/** Wakes only the agent's own earlier work queues: the ownership loop's retries and re-checks, a lead's pick, a chat retry. */
-export const AUTOMATIC_REASONS: ReadonlySet<WakeReason> = new Set<WakeReason>(['retry', 'review']);
 
 export interface RestartLimit {
   limit: number;

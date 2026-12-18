@@ -8,7 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
 import { WAKE_NOTE_MAX, failure, localAgentTurn, type ToolContext } from '../tools/types.ts';
-import { toErrorData, WorkforceError } from '../../shared/errors.ts';
+import { toErrorData } from '../../shared/errors.ts';
 import { JOURNAL_CHARS, hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { boundOutput } from '../engines/output.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
@@ -49,9 +49,6 @@ export function wakeNoteOf(request: Pick<TurnRequest, 'origin' | 'originNote'>):
   return { wakeNote: line.length > WAKE_NOTE_MAX ? `${line.slice(0, WAKE_NOTE_MAX - 1)}…` : line };
 }
 
-/** B-083: the route fields a turn reports (TurnRoute), with its temperature and whether its engine sends it. */
-export type LiveRoute = TurnRoute;
-
 /** B-083: the temperature a turn runs with – the agent's own request (model.set), else the person's suggestion. */
 export function turnTemperature(plan: Pick<TurnPlan, 'temperature'>, turn: Pick<RoutedTurn, 'route'>): number | undefined {
   return plan.temperature ?? turn.route.temperature;
@@ -63,7 +60,7 @@ export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'ro
 }
 const WORKING = 'Working'; // the plain run's note, written only here (StallWatch says only when a local wait is over)
 /** B-048 E4.5: what the turn runs on, as its activity row reports it (B-080: with its account; B-083: with its temperature). */
-export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
+export function liveRoute(turn: RoutedTurn, temperature: number | undefined): TurnRoute {
   return {
     model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id, ...(localRuntime(turn.account) ? { local: true as const } : {}), // 3.4.77a: lean (context/prompt-stable.ts)
     ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
@@ -346,7 +343,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError };
     else {
       const data = toErrorData(error);
-      result = { text: streamed, stop: data.code === 'rate_limited' ? 'limit' : 'error', error: error instanceof WorkforceError ? data : { ...data, code: data.code } };
+      result = { text: streamed, stop: data.code === 'rate_limited' ? 'limit' : 'error', error: data };
     }
   } finally {
     offCuts();
