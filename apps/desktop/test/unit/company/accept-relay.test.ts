@@ -13,7 +13,7 @@ import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
 import { startRelay } from '../rendezvous/rig.ts';
-import { World, settle, type Dev, type HandTimers } from './rig.ts';
+import { World, linkedIds, settle, type Dev, type HandTimers } from './rig.ts';
 
 type Body = Record<string, unknown>;
 type Grant = { company: { name: string }; companies?: Array<{ company: { name: string } }> };
@@ -21,7 +21,9 @@ interface Size { people: number; pcs: number; removed: number }
 const SMALL: Size = { people: 2, pcs: 2, removed: 1 };
 const USED: Size = { people: 4, pcs: 4, removed: 6 };
 const FRAME_MAX = 16 * 1024; // services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES
-const TOO_LONG = 'pairing answer not sent: too long for the meeting server';
+const NOT_LINKED = 'pairing request not linked';
+/** So many signed removals make a grant longer than the 400,000 sealed characters openGrant takes. */
+const HUGE = 1_450;
 const key = () => b64url(rawPublic(generateEd25519().publicKey));
 const removals = (count: number) => Array.from({ length: count }, () => ({ key: key(), at: 1_797_000_000_000, by: key(), sig: b64url(Buffer.alloc(64, 7)) }));
 
@@ -45,6 +47,7 @@ async function company(n: number, size: Size): Promise<Dev> {
 }
 const account = (count: number, size: Size) => Promise.all(Array.from({ length: count }, (_, i) => company(i + 1, size)));
 const phonesOf = (dev: Dev) => dev.repo.list({ kinds: ['phone'] }).length;
+const peopleOf = (dev: Dev) => dev.db.all('SELECT id FROM people').length;
 
 /** The desk and a phone on one meeting server; `sent`: the size of every text frame the desk sends. */
 async function meet(t: TestContext, desk: Dev) {
@@ -76,7 +79,7 @@ async function meet(t: TestContext, desk: Dev) {
 }
 
 /** A phone's remote1 and remote2 with the desk's My ID, then Accept there for the account's other companies too. */
-async function accepted(t: TestContext, [desk, ...others]: Dev[]) {
+async function accepted(t: TestContext, [desk, ...others]: Dev[], siblings?: () => Promise<unknown[]>) {
   const line = await meet(t, desk);
   const info = { id: 'dev_phone00000000000001', name: 'Samsung SM-S918B', kind: 'phone' as const, pub: b64url(rawPublic(line.keys.publicKey)), addresses: [] };
   const eph = await sas.newEphemeral();
@@ -96,7 +99,7 @@ async function accepted(t: TestContext, [desk, ...others]: Dev[]) {
     return { reply, sealed, grant: await openGrant(secret, transcript, sealed) as Grant | undefined };
   };
   assert.equal((await part(0)).status, 'expired', 'no piece before a person accepts');
-  desk.remote.decide(desk.shown[0].id, true, others.length ? { accountLink: async (phone) => Promise.all(others.map((other) => other.remote.linkPhone(phone))) } : {});
+  desk.remote.decide(desk.shown[0].id, true, siblings ? { accountLink: siblings } : others.length ? { accountLink: async (phone) => Promise.all(others.map((other) => other.remote.linkPhone(phone))) } : {});
   line.sent.length = 0;
   return { ...line, wait, part, collect, secret, transcript, session };
 }
@@ -142,23 +145,109 @@ test('a phone from before 0.3.68 gets a small account whole, of a big one its ma
   assert.deepEqual([reply.status, reply.parts], ['accepted', undefined]);
   const grant = await openGrant(phone.secret, phone.transcript, reply.grant) as Grant;
   assert.deepEqual([grant.company.name, grant.companies], ['Firma 1 Co', undefined]);
-  assert.deepEqual(phone.warned, ['pairing answer shortened for an older app']);
+  assert.deepEqual(phone.warned, ['pairing answer shortened to its main company']);
   assert.equal((await phone.wait()).grant, reply.grant);
 });
 
-test('when not even the main company fits, an older phone hears why at once and the PC logs it; a new one still gets it', async (t) => {
+/** Nothing of the pairing stays at `dev`: no phone, no person, no "is now in the company" – and its person hears the phone's reason, once. */
+function keptOut(dev: Dev, reason: unknown, people: number): void {
+  assert.equal(phonesOf(dev), 0, 'no device in the list');
+  assert.equal(peopleOf(dev), people, 'no new person');
+  assert.deepEqual(dev.notes, [{ title: 'Samsung SM-S918B was not added', body: reason }]);
+}
+
+test('when not even the main company fits, an older phone is not stored and hears why, as the PC does; a new one still gets it', async (t) => {
   const big = { people: 10, pcs: 8, removed: 40 };
-  const phone = await accepted(t, await account(1, big));
+  const devs = await account(1, big);
+  const phone = await accepted(t, devs);
   for (let i = 0; i < 2; i++) {
     const reply = await phone.wait();
     assert.equal(reply.status, 'declined');
-    assert.match(String(reply.reason), /Update Autark on this device/);
+    keptOut(devs[0], reply.reason, big.people);
+    assert.match(String(reply.reason), /Update Autark on it/);
   }
-  assert.deepEqual(phone.warned, [TOO_LONG]);
+  assert.deepEqual(phone.warned, [NOT_LINKED]);
   const updated = await accepted(t, await account(1, big));
   assert.equal((await updated.collect()).grant?.company.name, 'Firma 1 Co');
   assert.deepEqual(updated.warned, []);
 });
+
+test('a company too long for any device (over 400,000 sealed characters) stores no phone either: the same reason on both sides', async (t) => {
+  const devs = await account(1, { ...SMALL, removed: HUGE });
+  const phone = await accepted(t, devs);
+  for (let i = 0; i < 2; i++) {
+    const reply = await phone.wait({ parts: true });
+    keptOut(devs[0], reply.reason, SMALL.people);
+    assert.equal(reply.status, 'declined');
+    assert.match(String(reply.reason), /too long to send/);
+    assert.doesNotMatch(String(reply.reason), /Update/, 'an update would not help');
+  }
+  assert.deepEqual(phone.warned, [NOT_LINKED]);
+});
+
+test('an account too long for any device comes as its main company alone; a sibling too long by itself stores no phone', async (t) => {
+  const phone = await accepted(t, [await company(1, SMALL), ...await Promise.all([2, 3].map((n) => company(n, { ...SMALL, removed: 800 })))]);
+  const reply = await phone.wait({ parts: true });
+  assert.deepEqual([reply.status, reply.parts], ['accepted', undefined]);
+  const grant = await openGrant(phone.secret, phone.transcript, reply.grant) as Grant;
+  assert.deepEqual([grant.company.name, grant.companies], ['Firma 1 Co', undefined]);
+  assert.deepEqual(phone.warned, ['pairing answer shortened to its main company']);
+  const sibling = await company(2, { ...SMALL, removed: HUGE });
+  await assert.rejects(sibling.remote.linkPhone({ id: 'dev_phone00000000000001', name: 'Samsung SM-S918B', kind: 'phone', pub: key(), addresses: [] }), /too long to send/);
+  assert.equal(phonesOf(sibling), 0);
+});
+
+test('siblings that fail altogether do not turn away a phone its main company has stored', async (t) => {
+  const devs = await account(1, SMALL);
+  const phone = await accepted(t, devs, async () => { throw new Error('siblings gone'); });
+  const { reply, grant } = await phone.collect();
+  assert.deepEqual([reply.status, grant?.company.name, grant?.companies], ['accepted', 'Firma 1 Co', undefined]);
+  assert.equal(phonesOf(devs[0]), 1);
+});
+
+test('a new person is not made for a PC whose answer cannot be sent', async () => {
+  const world = new World({ realNumbers: true });
+  const desk = await world.add('Desk', 'http://10.0.0.1:47812');
+  const laptop = await world.add('Laptop', 'http://10.0.0.2:47812', { setUp: false });
+  await settle();
+  new KvRepo(desk.db).set('company', 'removals', removals(HUGE), 1);
+  await world.ask(laptop, desk.company.ids().companyId!, 'Bea');
+  desk.remote.decide(desk.remote.state().incoming[0].id, true);
+  await settle(30);
+  const out = laptop.remote.state().outgoing;
+  assert.equal(out?.status, 'declined');
+  assert.match(out?.reason ?? '', /too long to send/);
+  assert.deepEqual([linkedIds(desk), peopleOf(desk)], [[], 0]);
+  assert.deepEqual(desk.notes.map((note) => note.title), ['Laptop was not added']);
+});
+
+/** Accept with `room` characters for the sealed answer, as requests.ts asks for it. */
+const link = (dev: Dev, input: Body) => (dev.remote as unknown as { link(input: Body): Promise<Body> }).link(input);
+const joiner = (kind: 'pc' | 'phone', name: string) => ({
+  id: 'dev_new0000000000000001', name, kind, pub: key(), addresses: kind === 'pc' ? Array.from({ length: 8 }, (_, i) => `http://192.168.77.${i + 10}:47812`) : [],
+});
+for (const [what, accept] of [
+  ['my own phone', () => ({ kind: 'personal', user: 1, info: joiner('phone', 'Pixel') })],
+  ["a new person's phone", () => ({ kind: 'company', newPerson: { name: 'Žofia "Zoë" Müller-Łukasiewicz' }, info: joiner('phone', 'Žofias Telefon 📱') })],
+  ["a new person's PC", () => ({ kind: 'company', newPerson: { name: 'Bea' }, info: joiner('pc', 'Büro') })],
+  ['a PC that joins again', (dev) => {
+    const { id, name, publicKey, addresses } = dev.repo.get('dev_pc100000000000000')!;
+    return { kind: 'personal', user: 1, info: { id, name, kind: 'pc', pub: publicKey, addresses } };
+  }],
+] as Array<[string, (dev: Dev) => Body]>) {
+  test(`the size measured before anything is stored is never under the real one, and close to it: ${what}`, async () => {
+    const alike = () => company(1, USED); // the same lengths each time, other keys
+    const open = await alike();
+    const real = Math.ceil((Buffer.byteLength(JSON.stringify(await link(open, accept(open)))) + 16) * 4 / 3);
+    const tight = await alike();
+    const before = [tight.repo.list().length, peopleOf(tight)];
+    await assert.rejects(link(tight, { ...accept(tight), room: real - 1 }), /too long for its version/);
+    assert.deepEqual([tight.repo.list().length, peopleOf(tight), tight.notes.length], [...before, 0]);
+    const roomy = await alike();
+    await link(roomy, { ...accept(roomy), room: real + 250 });
+    assert.equal(roomy.notes.length, 1);
+  });
+}
 
 for (const failures of [2, 99]) {
   test(`a PC joins with a long grant in pieces; ${failures === 2 ? 'a piece that fails is asked for again' : 'one that never comes ends the request'}`, async () => {

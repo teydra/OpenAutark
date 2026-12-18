@@ -69,7 +69,7 @@ export interface RemoteDeps {
   peerPort?(): number | undefined;
   /** A request is shown here: one notification for the person. */
   notify?(view: RemoteIncoming): void;
-  /** A device is now in (here, or this device joined): one important notification. */
+  /** A device is now in (here, or this device joined), or an accepted one could not be added: one important notification. */
   linked?(note: { title: string; body: string }): void;
   timers?: Timers;
 }
@@ -113,8 +113,15 @@ export class RemoteService {
       link: async (accepted) => {
         const grant = await this.link(accepted);
         if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
-        return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : accepted.alone ? { ...grant, alone: true } : grant;
+        if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
+        try {
+          return { ...grant, companies: await accepted.accountLink(accepted.info) };
+        } catch (error) { // the phone is stored here by now: it gets this company
+          deps.log.warn('the other companies of the account were not linked', { error: errorText(error) });
+          return grant;
+        }
       },
+      notLinked: (note) => deps.linked?.(note),
       shown: (view) => deps.notify?.(view),
       changed: () => this.changed(),
     });
