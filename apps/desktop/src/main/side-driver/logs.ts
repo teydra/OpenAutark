@@ -103,11 +103,6 @@ export function redactHeaders(headers: Record<string, unknown> | undefined, scru
   return Object.entries(masked).map(([name, value]) => `${scrub(name)}: ${value === HIDDEN ? HIDDEN : clip(scrub(String(value)), 300)}`);
 }
 
-/** A body with the values of its secret JSON fields hidden (shared/secrets/secret-names.ts). */
-export function redactBody(body: string): string {
-  return maskJsonText(body);
-}
-
 interface Request {
   id: string; method: string; url: string; type: string; start: number; wall: number;
   status?: number; statusText?: string; mime?: string; failed?: string; canceled?: boolean; size?: number; end?: number;
@@ -208,7 +203,7 @@ export class NetworkLog {
       if (!textual) lines.push(`Body: binary, ${size(Math.floor((body.body.length * 3) / 4))}`);
       else {
         const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
-        lines.push('Body:', redactBody(scrub(text)));
+        lines.push('Body:', maskJsonText(scrub(text)));
       }
     }
     return clip(lines.join('\n'), SIDE_TEXT_MAX);
