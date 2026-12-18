@@ -63,7 +63,7 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
-import { recordHome, withdrawHome } from './home-access.ts';
+import { ownsDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -114,7 +114,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), taken: (home) => recordHome(deps.app, home), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
@@ -284,13 +284,15 @@ export class AccountServiceImpl implements AccountServiceContract {
   /**
    * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
+   * One another person may run too stays signed in: only this company's account leaves it, for a home of its own.
    */
   async logout(id: string): Promise<void> {
-    const account = this.require(id);
+    let account = this.require(id);
     if (AcpPlans.handles(account.provider)) this.acp.logout(account);
     this.signingOut.add(id); // a check meanwhile sees the CLI signed out: the person's own, no sign-in work (check)
     try {
-      if (await this.signIns.logout(account) === 'window') return;
+      if (sharedWithOthers(this.deps.app, account)) account = await this.homes.leave(account);
+      else if (await this.signIns.logout(account) === 'window') return;
       signedOut.mark(this.deps.db, account, this.now());
       this.save({ ...this.require(id), state: 'needs_login', limits: undefined, email: undefined, plan: undefined });
     } finally { this.signingOut.delete(id); }

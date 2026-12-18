@@ -58,7 +58,7 @@ const stampOf = (data: string): string => {
 /** A person of its own for a company nothing places, the same on every start, in the store it runs in. */
 const apart = (data: string) => ({ id: idFrom(`autark-profile-folder:${path.basename(data)}:${stampOf(data)}`), storeId: LEGACY });
 
-const used = (data: string) => [LOCAL_PROFILE_FILE, ROOT_SETTINGS, DB_FILE].some((name) => existsSync(path.join(data, name)));
+export const used = (data: string) => [LOCAL_PROFILE_FILE, ROOT_SETTINGS, DB_FILE].some((name) => existsSync(path.join(data, name)));
 
 function savedOwner(dir: string): string | undefined {
   try { return nameKey(readJson(profileFile(dir, LEGACY)).name) || undefined; } catch { return undefined; }

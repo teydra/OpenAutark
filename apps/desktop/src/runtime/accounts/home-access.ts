@@ -5,22 +5,45 @@
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { loginsFolder } from '../root/companies.ts';
-import { addUser, homesIn, withdrawCopy, type HomeRecord } from '../root/home-owners.ts';
-import { bound, owners, recorded, type App } from '../root/person.ts';
-import { homeKey, usedByAnotherCompany } from './company-homes.ts';
+import type { Account, ProviderId } from '../../shared/model/providers.ts';
+import { companyFolder, listCompanies, loginsFolder } from '../root/companies.ts';
+import { addUser, homesIn, lostIn, withdrawCopy, type HomeRecord } from '../root/home-owners.ts';
+import { bound, owners, recorded, used, type App } from '../root/person.ts';
+import { defaultKey, homeKey, usedByAnotherCompany } from './company-homes.ts';
 
 const onlyHers = (kept: HomeRecord | undefined, me: string): boolean => kept?.users.size === 1 && kept.users.has(me);
 
 /** The recorded homes (homeKey) this person may be offered – nobody else ever ran them and no PC took them back – and the
- * rest. Having run one is no permission: another person may have signed in there since. */
-export function knownHomes(app: App): { mine: Set<string>; others: Set<string> } {
-  const known = { mine: new Set<string>(), others: new Set<string>() };
+ * rest. Having run one is no permission: another person may have signed in there since. `whole`: nothing was lost before,
+ * so a home it does not name was never anybody else's. */
+export function knownHomes(app: App): { mine: Set<string>; others: Set<string>; whole: boolean } {
+  const known = { mine: new Set<string>(), others: new Set<string>(), whole: false };
   try {
     const me = bound(app)?.id;
-    for (const [home, kept] of recorded(app, homesIn)) known[me && onlyHers(kept, me) && kept.users.get(me) ? 'mine' : 'others'].add(home);
+    const { homes, lost } = recorded(app, (db) => ({ homes: homesIn(db), lost: lostIn(db) }));
+    for (const [home, kept] of homes) known[me && onlyHers(kept, me) && kept.users.get(me) ? 'mine' : 'others'].add(home);
+    known.whole = !lost;
   } catch { /* unknown */ }
   return known;
+}
+
+/**
+ * Whether the sign-in in a CLI's default home is this person's. It is the PC's, so nothing in it says whose: the record
+ * must name them alone for it – or nobody, while no other person is known here.
+ */
+export function ownsDefault(app: App | undefined, provider: ProviderId): boolean {
+  if (!app?.companies) return true;
+  try {
+    const me = bound(app)!.id;
+    const { homes, lost } = recorded(app, (db) => ({ homes: homesIn(db), lost: lostIn(db) }));
+    const kept = homes.get(defaultKey(provider));
+    if (kept) return onlyHers(kept, me);
+    return !lost && [...homes.values()].every(({ users }) => [...users.keys()].every((id) => id === me)) && listCompanies(app).every(({ id }) => {
+      const dataDir = companyFolder(app, id)!;
+      const other = used(dataDir) ? bound({ ...app, dataDir }) : undefined;
+      return !other || (other.id === me && !other.failed);
+    });
+  } catch { return false; }
 }
 
 /** The record of `home` when surely nobody but this person ever ran it. */
@@ -71,20 +94,21 @@ export function claimHome(app: App | undefined, accounts: string, provider: stri
   } catch { return pick((at) => !existsSync(at)); }
 }
 
-/** Whether a new sign-in in `home` could reach another person: one who ran it too, or one the record cannot rule out. */
-export function sharedWithOthers(app: App | undefined, home: string): boolean {
+/** Whether signing in or out in this account's home could reach another person: one who ran it too, or one the record cannot rule out. */
+export function sharedWithOthers(app: App | undefined, { provider, home }: Pick<Account, 'provider' | 'home'>): boolean {
   if (!app?.companies) return false;
   const me = bound(app)?.id;
   if (!me) return false;
+  if (!home) return !ownsDefault(app, provider);
   try {
     return !onlyHers(recorded(app, homesIn).get(homeKey(home)), me);
   } catch { return !homeKey(home).startsWith(homeKey(ownFolder(app, me)) + path.sep); }
 }
 
-/** A sign-in offered here is this person's plan now. */
-export function recordHome(app: App | undefined, home: string): void {
+/** A sign-in offered here, in `home` or in the CLI's default one, is this person's plan now. */
+export function recordHome(app: App | undefined, { provider, home }: Pick<Account, 'provider' | 'home'>): void {
   const me = app?.companies && bound(app)?.id;
-  if (app && me) owners(app, (db) => addUser(db, homeKey(home), me));
+  if (app && me) owners(app, (db) => addUser(db, home ? homeKey(home) : defaultKey(provider), me));
 }
 
 /** The PC this copy came from took it back; its files may still be here. */

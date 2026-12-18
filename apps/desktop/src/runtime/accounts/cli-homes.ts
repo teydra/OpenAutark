@@ -266,12 +266,16 @@ export class CliHomes {
     });
   }
 
-  /** The account to sign in: from a home another person ran too it moves to one of its own first; that home stays as it is. */
+  /** The account to sign in: from a home another person may run too it moves to one of its own first. */
   async forSignIn(account: Account): Promise<Account> {
-    if (account.auth !== 'cli' || !account.home || !sharedWithOthers(this.deps.app, account.home)) return account;
+    return account.auth === 'cli' && ownHomes(account.provider) && sharedWithOthers(this.deps.app, account) ? this.leave(account) : account;
+  }
+
+  /** The account moves to a home of its own, with no sign-in in it yet; the one it ran in stays as it is. */
+  async leave(account: Account): Promise<Account> {
     const home = this.homeFor(account.provider, account.id);
     await this.mkdir(home);
-    return this.deps.save({ ...account, home });
+    return this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
   }
 
   private homeFor(provider: ProviderId, id: string): string {
@@ -307,7 +311,8 @@ export class CliHomes {
     const entries = profileEntries(app, listCompanies(app));
     const own = entries.find((entry) => entry.current)?.profile;
     if (!own) return logins;
-    const { others } = knownHomes(app);
+    const { others, whole } = knownHomes(app);
+    if (!whole) return logins;
     for (const entry of entries) {
       if (entry.current || entry.profile?.id !== own.id) continue;
       const root = path.join(companyFolder(app, entry.id)!, 'accounts');
@@ -330,7 +335,13 @@ export class CliHomes {
 
   /** A found Codex login whose copy failed: the default home's login again when it is newer and the same person's; true when taken. */
   retake(account: Account): boolean {
-    return account.provider === 'codex' && account.detected && Boolean(account.home) && this.take(account.home!);
+    const { provider, home, detected } = account;
+    if (provider !== 'codex' || !detected || !home) return false;
+    if (sharedWithOthers(this.deps.app, { provider })) { // only a login that surely is this same one
+      const who = whoIn('codex', defaultHome('codex', this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir())!);
+      if (!who || who !== whoIn('codex', home)) return false;
+    }
+    return this.take(home);
   }
 
   /** The default Codex home's login into `home` when it is newer there (login-file.ts takeLogin); false when nothing was copied. */

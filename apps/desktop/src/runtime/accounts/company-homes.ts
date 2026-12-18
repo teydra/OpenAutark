@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { isCompanyId, REMOVED_FILE } from '../../shared/model/companies.ts';
+import type { ProviderId } from '../../shared/model/providers.ts';
 import { DB_FILE } from '../portability/backup.ts';
 
 type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
@@ -28,6 +29,9 @@ export function homeKey(dir: string): string {
   return process.platform === 'win32' ? key.toLowerCase() : key;
 }
 
+/** What a CLI's default home is called in the record: one per CLI on this PC, wherever its settings put it. */
+export const defaultKey = (provider: ProviderId): string => provider + ':default';
+
 /** Every other company's folder here; throws when they cannot be listed or one is just being replaced. */
 export function otherCompanies(app: CompanyApp): string[] {
   const info = app.companies;
@@ -42,10 +46,14 @@ export function otherCompanies(app: CompanyApp): string[] {
   return folders.filter((folder) => path.resolve(folder) !== path.resolve(app.dataDir));
 }
 
-/** The homes (homeKey) a company's CLI accounts run in. Throws when they cannot be read. */
+/** The homes (homeKey; defaultKey: a sign-in found on this PC, also one copied from there) a company's CLI accounts run in.
+ * Throws when they cannot be read. */
 export function homesIn(folder: string): Set<string> {
   using db = new DatabaseSync(path.join(folder, DB_FILE), { readOnly: true });
-  return new Set(db.prepare("SELECT home FROM accounts WHERE auth = 'cli' AND home IS NOT NULL").all().map((row) => homeKey(String(row.home))));
+  return new Set(db.prepare("SELECT provider, home, detected FROM accounts WHERE auth = 'cli'").all().flatMap((row) => [
+    ...(row.home === null ? [] : [homeKey(String(row.home))]),
+    ...(row.home === null || (row.provider === 'codex' && row.detected) ? [defaultKey(row.provider as ProviderId)] : []),
+  ]));
 }
 
 /** The same of another company, under its lease; none for a removed one. */

@@ -73,6 +73,9 @@ export function keepSeen(db: DatabaseSync, seen: Seen, lost: boolean): void {
   for (const [folder, { stamp, id, storeId }] of seen) if (stamp) add.run(folder, stamp, id, storeId);
 }
 
+/** Whether the record before this one was lost: what this one does not name may be anybody's. */
+export const lostIn = (db: DatabaseSync): boolean => db.prepare('SELECT lost FROM pc').get()?.lost !== 0;
+
 /** A company of `person` is found running `home`. After a loss nobody knows who else did: that unknown person is one of its users. */
 export function addRun(db: DatabaseSync, home: string, person: string, sure = false): void {
   const unknown = db.prepare('SELECT 1 FROM pc WHERE lost = 1 AND NOT EXISTS (SELECT 1 FROM homes WHERE home = ?)').get(home);

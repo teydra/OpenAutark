@@ -35,8 +35,10 @@ export interface AdoptionDeps {
   found(account: Account): Account;
   /** This PC's plan logins in its logins folder, whichever company made them (cli-homes.ts sharedLogins). */
   shared(): SharedLogin[];
-  /** The person said "Use" to the login in this home: recorded as theirs (home-access.ts). */
-  taken(home: string): void;
+  /** Whether the login in this CLI's default home is this person's (home-access.ts ownsDefault). */
+  ownsDefault(provider: ProviderId): boolean;
+  /** The person said "Use" to the login in this home (none: the CLI's default one): recorded as theirs (home-access.ts). */
+  taken(login: Pick<Account, 'provider' | 'home'>): void;
   /** Whose login a home holds (cli-homes.ts whoseLogin), and the address and workspace of a CLI's default one (defaultLogin). */
   whose(provider: ProviderId, home: string): string | undefined;
   defaultLogin(provider: ProviderId): { email?: string; who?: string };
@@ -149,7 +151,7 @@ export class Adoption {
     }
     for (const cli of report.clis) {
       const provider = cli.provider;
-      if (!CLI_PROVIDERS.has(provider) || !cli.loggedIn || rows.some((a) => a.provider === provider && foundHere(a))) continue;
+      if (!CLI_PROVIDERS.has(provider) || !cli.loggedIn || rows.some((a) => a.provider === provider && foundHere(a)) || !this.deps.ownsDefault(provider)) continue;
       const { email, who } = this.deps.defaultLogin(provider);
       add(provider, email, who);
     }
@@ -191,6 +193,8 @@ export class Adoption {
   private takeDefault(provider: ProviderId): Account {
     const own = this.deps.repo.list().find((a) => a.provider === provider && foundHere(a));
     if (own) return own;
+    if (!this.deps.ownsDefault(provider)) throw new WorkforceError('not_found', `The ${PROVIDER_NAMES[provider]} sign-in on this PC may be another person's. Add the plan and sign in to it yourself.`);
+    this.deps.taken({ provider });
     const adopted = this.deps.save(this.deps.found(this.deps.blank(provider, { auth: 'cli', state: 'ok', detected: true })));
     if (isPlanProvider(provider)) this.deps.checkOnce(adopted.id);
     return adopted;
@@ -203,7 +207,7 @@ export class Adoption {
     if (existing) return existing;
     const same = rows.filter((a) => a.provider === login.provider).length;
     const label = PROVIDER_NAMES[login.provider]!;
-    this.deps.taken(login.home);
+    this.deps.taken(login);
     const adopted = this.deps.save({ ...this.deps.blank(login.provider, { auth: 'cli', state: 'unknown', home: login.home, label: same ? `${label} ${same + 1}` : label, ...(login.email ? { email: login.email } : {}) }), id: login.id });
     this.deps.checkOnce(adopted.id);
     return adopted;

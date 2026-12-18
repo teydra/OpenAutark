@@ -57,7 +57,7 @@ function seed(file, generation, journal = 'WAL') {
   using db = new DatabaseSync(tmp);
   db.exec(`PRAGMA journal_mode=${journal};
     CREATE TABLE meta(key PRIMARY KEY,value);
-    CREATE TABLE accounts(auth,home);
+    CREATE TABLE accounts(auth,home,provider,detected);
     CREATE TABLE kv(ns,key,value,updated_at);
     CREATE TABLE secrets(id,cipher);
     CREATE TABLE devices(id,name,kind,role,fingerprint,public_key,addresses,caps,status,self,paired_at,last_seen_at,revoked_at);
@@ -66,7 +66,7 @@ function seed(file, generation, journal = 'WAL') {
     BEGIN;
     INSERT INTO meta VALUES('schema', ${action === 'aside' ? 90 : 113});`);
   db.prepare("INSERT INTO meta VALUES('generation',?)").run(generation);
-  db.prepare("INSERT INTO accounts VALUES('cli',?)").run(home('used'));
+  db.prepare("INSERT INTO accounts(auth,home) VALUES('cli',?)").run(home('used'));
   db.prepare("INSERT INTO kv VALUES('device','identity',?,1)").run(generation);
   db.exec('COMMIT');
   const suffixes = journal === 'WAL' ? ['', '-wal', '-shm'] : journal === 'PERSIST' ? ['', '-journal'] : [''];

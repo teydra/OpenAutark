@@ -199,8 +199,8 @@ function snapshot(root: string, dir: string, schema: number) {
   const db = new Db(source);
   try {
     db.exec(`CREATE TABLE meta(key, value); INSERT INTO meta VALUES('schema', ${schema});
-      CREATE TABLE accounts(auth, home); PRAGMA wal_checkpoint(TRUNCATE);
-      INSERT INTO accounts VALUES('cli', 'committed in WAL');`);
+      CREATE TABLE accounts(auth, home, provider, detected); PRAGMA wal_checkpoint(TRUNCATE);
+      INSERT INTO accounts(auth, home) VALUES('cli', 'committed in WAL');`);
     for (const suffix of ['', '-wal', '-shm']) copyFileSync(source + suffix, path.join(dir, 'workforce.db' + suffix));
   } finally { db.close(); }
 }
