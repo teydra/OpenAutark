@@ -43,7 +43,7 @@ function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () 
       const session = { config, texts: [] as Array<{ text: string; respond?: boolean }>, closed: false };
       opened.push(session);
       options.beforeOpen?.();
-      return { sendAudio() {}, interrupt() {}, addText: (_role, text, opts) => { session.texts.push({ text, respond: opts?.respond }); }, close: () => { session.closed = true; } };
+      return { sendAudio() {}, interrupt() {}, inform() {}, redirect() {}, setQuiet() {}, addText: (_role, text, opts) => { session.texts.push({ text, respond: opts?.respond }); }, close: () => { session.closed = true; } };
     },
   };
   const log = new CallLog(() => services);

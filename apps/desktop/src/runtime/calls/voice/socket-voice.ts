@@ -95,8 +95,7 @@ class SocketVoiceSession implements LiveVoiceSession {
   }
 
   inform(text: string, key?: string): void {
-    if (this.inner.inform) this.inner.inform(text, key);
-    else this.inner.addText('system', text); // an adapter without it: a quiet note, no answer
+    this.inner.inform(text, key);
   }
 
   typed(text: string): void {
@@ -112,12 +111,11 @@ class SocketVoiceSession implements LiveVoiceSession {
   }
 
   redirect(instructions: string): void {
-    if (this.inner.redirect) this.inner.redirect(instructions);
-    else this.inner.addText('system', `New standing instructions for me from now on – they replace my earlier ones:\n${instructions}`);
+    this.inner.redirect(instructions);
   }
 
   setQuiet(quiet: boolean): void {
-    this.inner.setQuiet?.(quiet);
+    this.inner.setQuiet(quiet);
   }
 
   close(): void {
@@ -135,7 +133,7 @@ function mapEvents(events: LiveVoiceEvents, onAudio: ((pcm: Uint8Array) => void)
     heard: (text) => events.heard(text, source),
     heardPartial: (text) => events.heardPartial(text, source),
     said: (text) => events.said(text, { words: words(text) }),
-    handOver: (request) => { events.delegated(request, 'now'); return { ok: true }; },
+    handOver: (request) => events.delegated(request, 'now'),
     toolCall: async (name, args) => (TOOL_NAMES.has(name) ? events.toolCall(name as VoiceToolName, args) : 'There is no such tool.'),
     error: (message) => events.error(message),
     closed: (reason) => events.closed(reason),
@@ -151,7 +149,6 @@ function engineConfig(config: LiveVoiceConfig, voice: string): VoiceEngineConfig
     voice,
     speed: config.speed,
     history: config.history,
-    handOver: true,
     ...(config.vocabulary ? { vocabulary: config.vocabulary } : {}),
     ...(config.tools ? { tools: VOICE_TOOLS } : {}),
   };

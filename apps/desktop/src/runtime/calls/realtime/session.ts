@@ -269,15 +269,14 @@ export class RealtimeCalls {
   }
 
   /** Work for the agent's full turn: a quiet line in the chat and a wake with the request (the person's own words are the call lines). */
-  private handOver(session: Session, request: string): { ok: boolean } {
-    if (session.closed) return { ok: true };
+  private handOver(session: Session, request: string): void {
+    if (session.closed) return;
     const clean = request.replace(/\s+/g, ' ').trim().slice(0, 300);
     this.write(session, () => this.s.chats.status(session.conversationId, { type: 'note', text: `Handed over in the call: ${clean}`, details: { callId: session.callId } }, { authorId: session.agentId }));
     this.write(session, () => this.s.wakes.wake({
       agentId: session.agentId, reason: 'message', conversationId: session.conversationId, coalesceKey: chatWakeKey(session.conversationId),
       note: `In the live voice call my voice handed this over: "${clean.replace(/"/g, "'")}" – a hint; the person's own words are the call lines in this chat.`,
     }));
-    return { ok: true };
   }
 
   /** A chat line during the session: the written answer of the agent or a colleague is told by the voice; the person's typed text is context. */
