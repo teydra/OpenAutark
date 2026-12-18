@@ -62,7 +62,8 @@ function Switches(props: { room: GuestRoom }): ComponentChild {
 /** Before the meeting: the name and how one comes in; while the host is asked, the same picture with one calm line. */
 function Entry(props: { room: GuestRoom; name: string; setName(name: string): void; join(): void }): ComponentChild {
   const { room, name } = props;
-  const { phase, picture, problem } = room.state;
+  const { phase, picture, problem, asksMic } = room.state;
+  const mic = phase === 'joining' && asksMic;
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
   const asking = phase !== 'join';
@@ -74,8 +75,8 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
       h('div', { class: 'meeting-controls' }, h(Switches, { room }))),
     asking
       ? h('div', { class: 'guest-card', role: 'status' },
-        h('h1', null, phase === 'waiting' ? 'Waiting to be let in' : 'Connecting…'),
-        h('p', null, phase === 'waiting' ? 'The host sees that you are here.' : 'This can take a few seconds.'),
+        h('h1', null, phase === 'waiting' ? 'Waiting to be let in' : mic ? 'Allow your microphone' : 'Connecting…'),
+        h('p', null, phase === 'waiting' ? 'The host sees that you are here.' : mic ? 'Your browser is asking. If you block it, you join muted.' : 'This can take a few seconds.'),
         h('span', { class: 'guest-pulse', 'aria-hidden': 'true' }),
         trouble,
         h('button', { type: 'button', class: 'button secondary', onClick: () => room.leave() }, 'Cancel'))
