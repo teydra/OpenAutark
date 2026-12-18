@@ -223,6 +223,22 @@ test('an "on" that cannot be shared is tried once more, then the PC\'s off holds
   assert.deepEqual([a.off(), b.off(), here.said()], [true, true, true], 'nothing goes on later by itself');
 });
 
+test('an "off" this company cannot store is taken at the next look, never answered with "on" for the whole PC', (t) => {
+  const here = pc(t);
+  const a = here.open('company-1'); const b = here.open('company-2');
+  const store = b.numbers.setCommOnly;
+  let tried = 0;
+  b.numbers.setCommOnly = () => { tried++; throw new Error('SQLITE_BUSY'); };
+  a.flip(true);
+  try { b.look(); } catch { /* who hears the error is the watcher's matter */ }
+  assert.ok(tried > 0, 'the write was tried');
+  assert.deepEqual([b.off(), here.said()], [false, true]);
+  b.numbers.setCommOnly = store;
+  b.bus.emit('numbers.changed', { list: 'devices', n: b.n });
+  a.look();
+  assert.deepEqual([a.off(), b.off(), here.said(), b.agreed()], [true, true, true, true]);
+});
+
 test('another announcement about this device does not undo a change not heard yet', (t) => {
   const here = pc(t);
   const a = here.open('company-1'); const b = here.open('company-2');
