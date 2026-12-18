@@ -319,6 +319,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .file-chip-open:hover { color: var(--text); }
 .file-chip:hover { background: var(--hover); }
 .file-chip-open .icon { opacity: .7; }
+.file-chip-do { flex: none; font-weight: 600; } /* "Open": the app saved this file */
 .file-chip-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-chip-size { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .file-chip > .icon-button.small { margin-right: 3px; }

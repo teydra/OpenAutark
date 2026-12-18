@@ -30,9 +30,9 @@ test('every <audio controls> player takes the same guard', () => {
 
 const STUBS: Record<string, string> = {
   'lib/rpc.ts': 'export const rpc = { call: async () => ({}) };',
-  'lib/toasts.ts': 'export const toastError = () => {};',
+  'lib/toasts.ts': 'export const toastError = (error, title) => { globalThis.toasted.push([title, error.message]); };',
   'pwa/native.ts': 'export const isPhoneApp = () => true; export const isAndroidApp = () => globalThis.android;',
-  'workspace/media-save.ts': 'export const cantSave = () => \'\'; export const saveFile = async () => \'phone\';',
+  'workspace/media-save.ts': 'export const cantSave = () => \'\'; import { streamToPhone } from "../pwa/phone-download.ts"; export const saveFile = async (file) => { await streamToPhone(file.name, file.mime, async (put) => { put(new Uint8Array(5), 5); }, file.id); return \'phone\'; };',
   'lib/files.ts': 'export const PHONE_FILE_MAX = 1; export const toBase64 = () => \'\';',
 };
 
@@ -76,7 +76,7 @@ async function tappedButton(android: boolean, name = 'clip.mp4') {
           const name = path.relative(UI, file).split(path.sep).join('/');
           return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
         });
-        esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js' }));
+        esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.dirname(path.join(UI, args.path)) }));
       },
     }],
   });
@@ -85,10 +85,12 @@ async function tappedButton(android: boolean, name = 'clip.mp4') {
     createElementNS: (_: string, name: string) => new El(name),
     createTextNode: (data: string) => Object.assign(new El('#text'), { nodeType: 3, data }),
   };
-  const context = vm.createContext({ android, document, setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms).unref(), clearTimeout, queueMicrotask, console });
+  const toasted: string[][] = [];
+  const sent: Record<string, unknown>[] = [];
+  const context = vm.createContext({ toasted, android, document, setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms).unref(), clearTimeout, queueMicrotask, console });
   vm.runInContext(bundle.outputFiles[0]!.text, context);
   const page = (context as unknown as { page: { h: Function; render: Function; SaveButton: unknown; adoptPort: (port: unknown) => void } }).page;
-  const port = { postMessage: () => undefined, close: () => undefined, onmessage: null as ((event: { data: string }) => void) | null };
+  const port = { postMessage: (data: string) => { sent.push(JSON.parse(data) as Record<string, unknown>); }, close: () => undefined, onmessage: null as ((event: { data: string }) => void) | null };
   page.adoptPort(port);
   const root = new El('div');
   page.render(page.h(page.SaveButton, { file: { id: 'a'.repeat(64), name, mime: 'video/mp4', size: 5, createdAt: 0 } }), root);
@@ -99,7 +101,9 @@ async function tappedButton(android: boolean, name = 'clip.mp4') {
   await settle();
   assert.equal(root.textContent, 'Save to phone', 'bytes sent are not yet a saved file');
   const answer = async (saved: string) => { port.onmessage!({ data: JSON.stringify({ t: 'saved', name: saved }) }); await settle(); };
-  return { text: () => root.textContent, answer };
+  const say = async (msg: Record<string, unknown>) => { port.onmessage!({ data: JSON.stringify(msg) }); await settle(); };
+  const open = async () => { const second = root.childNodes[1]!; second.listeners.click!.call(second, { type: 'click' }); await settle(); };
+  return { text: () => root.textContent, answer, say, open, sent, toasted };
 }
 
 test('after a save the Android button says "Saved to Downloads" – only once the app said it wrote the file', async () => {
@@ -122,4 +126,43 @@ test('on iPhone the person picked the place in the share sheet: the button says 
   const button = await tappedButton(false);
   await button.answer('clip.mp4');
   assert.equal(button.text(), 'Saved');
+});
+
+const FILE = 'a'.repeat(64);
+
+test('an app that names the saved file back can open it: "Open" stands beside the button and asks for exactly that file', async () => {
+  const button = await tappedButton(true);
+  assert.equal(button.sent.find((msg) => msg.t === 'download')!.file, FILE, 'the download names the stored file');
+  await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
+  assert.equal(button.text(), 'Saved to DownloadsOpen');
+  await button.open();
+  assert.deepEqual(button.sent.at(-1), { t: 'open', file: FILE });
+  await button.say({ t: 'opened', file: FILE });
+  assert.deepEqual(button.toasted, []);
+  assert.equal(button.text(), 'Saved to DownloadsOpen');
+});
+
+test('an older app names no file: saved as before, no "Open"', async () => {
+  const button = await tappedButton(true);
+  await button.say({ t: 'saved', name: 'clip.mp4' });
+  assert.equal(button.text(), 'Saved to Downloads');
+});
+
+test('another file saved offers no "Open" here', async () => {
+  const button = await tappedButton(true);
+  await button.say({ t: 'saved', name: 'other.mp4', file: 'b'.repeat(64) });
+  assert.doesNotMatch(button.text(), /Open/);
+});
+
+test('no app for the file: its plain reason shows and "Open" stays; a file that is gone takes "Open" away', async () => {
+  const button = await tappedButton(true);
+  await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
+  await button.open();
+  await button.say({ t: 'opened', file: FILE, error: 'No app on this phone can open this file.' });
+  assert.deepEqual(button.toasted.map((line) => [...line]), [["Couldn't open the file", 'No app on this phone can open this file.']]);
+  assert.equal(button.text(), 'Saved to DownloadsOpen');
+  await button.open();
+  await button.say({ t: 'opened', file: FILE, error: 'The file is no longer in Downloads.', gone: true });
+  assert.equal(button.toasted.length, 2);
+  assert.equal(button.text(), 'Saved to Downloads');
 });
