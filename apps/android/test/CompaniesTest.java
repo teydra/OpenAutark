@@ -174,6 +174,44 @@ public final class CompaniesTest {
         check(old.current().company == null, "another seed's pairing never lands in this record");
         old.setCompany(id, new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a, b), member));
         check(old.current().company != null && old.current().pcs.size() == 2 && "dev_p".equals(old.current().deviceId), "the record has its company and pins, its id unchanged");
+        later(seed, phone, company, member);
+    }
+
+    /** A company the account got later: it comes in behind the one on screen, once; a forgotten one comes back by a pairing only. */
+    private static void later(String seed, String phone, String company, Membership member) {
+        byte[] secondSeed = Crypto.random(32);
+        String second = Crypto.b64url(Crypto.ed25519Public(secondSeed));
+        PhoneConnection.Pc a = pc("PC A"), b = pc("PC B");
+        PhoneConnection.Paired extra = new PhoneConnection.Paired("wss://relay.test", seed, "dev_later", Arrays.asList(b), Membership.of(grant(secondSeed, second, phone), phone));
+        // an update from old data: a list stored without any of this keeps its record as it is, and asks once its company is known
+        MapStore store = new MapStore();
+        Companies before = new Companies(store, new MapStore());
+        before.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a)));
+        check(store.get("forgotten") == null);
+        Companies companies = new Companies(store, new MapStore());
+        check(companies.known() == null, "a record that does not know its company yet: no question");
+        companies.setCompany("c1", new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(a), member));
+        equal(Arrays.asList(company), companies.known());
+        check(companies.addLater(extra) && !companies.addLater(extra), "once");
+        equal("c1", companies.currentId());
+        companies = new Companies(store, new MapStore());
+        equal(2, companies.size());
+        equal("c1", companies.currentId());
+        equal(47920, companies.port());
+        equal(47921, companies.portOf("c2"));
+        equal(Arrays.asList(company, second), companies.known());
+        check(companies.removeNow("c2"));
+        companies = new Companies(store, new MapStore());
+        equal(Arrays.asList(company, second), companies.known());
+        check(!companies.addLater(extra) && companies.size() == 1, "forgotten here: it does not come back by itself");
+        equal("c3", companies.add(extra));
+        check(store.get("forgotten") == null, "a pairing brings it back");
+        // "This company only": while it is on screen nothing is asked
+        Map<String, Object> only = grant(secondSeed, second, phone);
+        only.put("alone", true);
+        MapStore single = new MapStore();
+        new Companies(single, new MapStore()).add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(b), Membership.of(only, phone)));
+        check(new Companies(single, new MapStore()).known() == null, "accepted alone: no question, also after a restart");
     }
 
     private static Map<String, Object> grant(byte[] companySeed, String company, String phone) {

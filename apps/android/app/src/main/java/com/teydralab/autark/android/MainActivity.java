@@ -73,6 +73,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         @Override public void linked() { on(shown -> shown.port.resume()); }
         @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
         @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
+        @Override public void companies(List<PhoneConnection.Paired> more) { on(shown -> { for (PhoneConnection.Paired one : more) shown.companies.addLater(one); shown.sendCompanies(); }); }
     };
 
     private WebView web;
@@ -568,7 +569,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> UpdateCheck.now(this, updates));
     }
 
-    private void sendCompanies() { port.companies(companies.listJson(link == null ? null : link.pcName())); }
+    private void sendCompanies() {
+        port.companies(companies.listJson(link == null ? null : link.pcName()));
+        askForMore();
+    }
+
+    /** The link asks its PCs for the account's companies this phone lacks, by the list as it is now. */
+    private void askForMore() { if (link != null) link.connection.have(link.company.equals(companies.currentId()) ? companies.known() : null); }
 
     private static void on(Consumer<MainActivity> step) {
         MainActivity shown = current;
@@ -707,7 +714,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> AppNotices.clear(this));
         showIncomingCall();
         optional(this::offerFullScreenCalls);
-        if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        if (link != null) { askForMore(); link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));

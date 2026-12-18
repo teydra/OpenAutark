@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { laterCompanies, linkProfile, takePhone, approvedPhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, renamedElsewhere, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import { rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
@@ -106,6 +106,18 @@ test('a new company from one already shared as "legacy" takes the name this comp
   assert.deepEqual(localProfile(created), { id: 'legacy', name: 'Stan Hees', username: 'stan.hees' });
   saveProfile(here, 'Stanislaus Hees');
   assert.equal(localProfile(app)!.username, 'stanislaus.hees');
+});
+
+test('a new name from another PC renames the account only where this company ran under that account\'s name', () => {
+  const { app, other } = fixture('renamed', ['Alex Lane', 'Alex Lane', 'Kim', 'Alex Lane']);
+  for (const company of [app, other('company-2'), other('company-3'), other('company-4')]) profileLogins(company);
+  saveProfile(app, 'Alex Lane');
+  renamedElsewhere(other('company-2'), 'Isa', 'Isa B.'); // it showed somebody else
+  renamedElsewhere(app, undefined, 'Nobody');
+  renamedElsewhere(app, 'Alex Lane', ' ');
+  assert.equal(localProfile(app)!.name, 'Alex Lane');
+  renamedElsewhere(other('company-2'), 'Alex Lane', 'A. Lane');
+  assert.deepEqual([app, other('company-2'), other('company-3'), other('company-4')].map((company) => localProfile(company)!.name), ['A. Lane', 'A. Lane', 'Kim', 'A. Lane']);
 });
 
 test('choose an existing profile or a separate one before startup; reject empty and unknown selections', () => {
