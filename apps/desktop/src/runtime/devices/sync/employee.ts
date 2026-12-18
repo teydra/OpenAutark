@@ -157,7 +157,7 @@ export function seatAt(db: Db, peer: string, now = Date.now()): boolean {
  * change of a task from there that is theirs, or (D20, seat PCs only) a shared open to-do of their own: once
  * it went there, its later changes (done) follow it.
  */
-export function goesBack(item: Unit, peer: string, db: Db, now = Date.now()): boolean {
+export function goesBack(item: Unit, peer: string, db: Db, now: number): boolean {
   const row = item.row;
   // The company calendar goes both ways; a removal names no owner – the company's PC drops only a company appointment.
   if (item.t === 'calendar_events') return item.gone || row?.owner_id === 'company';
@@ -242,14 +242,11 @@ export function heldStatus<T extends Unit>(db: Db, item: T, moves: StatusMove[],
 /** Runs a held status change as the person (their phone's path: the follow-ups, the creator's wake). */
 export function moveStatus(s: Pick<RuntimeServices, 'tasks' | 'log'>, move: StatusMove, personId: string): void {
   try {
-    if (move.status === 'done') {
+    if (move.status === 'open') s.tasks.update(move.id, { status: 'open' }, personId);
+    else if (move.status === 'done' || move.status === 'dropped' || move.status === 'cancelled') {
+      const status = move.status === 'done' ? 'done' : 'dropped';
       const summary = (move.result as { summary?: unknown } | undefined)?.summary;
-      s.tasks.finish(move.id, { status: 'done', summary: typeof summary === 'string' && summary.trim() ? summary : 'Done' }, personId);
-    } else if (move.status === 'dropped' || move.status === 'cancelled') {
-      const summary = (move.result as { summary?: unknown } | undefined)?.summary;
-      s.tasks.finish(move.id, { status: 'dropped', summary: typeof summary === 'string' && summary.trim() ? summary : 'Dropped' }, personId);
-    } else if (move.status === 'open') {
-      s.tasks.update(move.id, { status: 'open' }, personId);
+      s.tasks.finish(move.id, { status, summary: typeof summary === 'string' && summary.trim() ? summary : status === 'done' ? 'Done' : 'Dropped' }, personId);
     }
   } catch (error) {
     s.log.warn('synced task status not applied', { taskId: move.id, error: String((error as Error)?.message ?? error) });
@@ -260,7 +257,7 @@ export function moveStatus(s: Pick<RuntimeServices, 'tasks' | 'log'>, move: Stat
  * On the CEO's PC: whether a row from the PC of `personId` (`from`; already in this PC's ids) is that person's to change –
  * or (Konrad 26.11.2026, company move point 2) a finished line of an agent of this company that runs on that very PC.
  */
-export function takenFrom(item: Unit, personId: string, db: Db, from?: string): boolean {
+export function takenFrom(item: Unit, personId: string, db: Db, from: string): boolean {
   const row = item.row;
   if (item.t === 'calendar_events') {
     const here = db.get<{ owner_id: string }>('SELECT owner_id FROM calendar_events WHERE id = ?', [item.id]);
@@ -276,7 +273,7 @@ export function takenFrom(item: Unit, personId: string, db: Db, from?: string): 
     const here = db.get<{ author_id: string; conversation_id: string; kind: string }>('SELECT author_id, conversation_id, kind FROM messages WHERE id = ?', [item.id]);
     const author = String(row.author_id);
     const theirs = row.author_kind === 'human' ? author === personId
-      : row.author_kind === 'agent' && from !== undefined && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id = ? AND archived_at IS NULL', [author, from]));
+      : row.author_kind === 'agent' && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id = ? AND archived_at IS NULL', [author, from]));
     return theirs && row.kind === 'text' && row.state === 'final'
       && Boolean(membership(db, author, chat)) && !db.get('SELECT 1 FROM conversations WHERE id = ? AND archived_at IS NOT NULL', [chat])
       && (!here || (here.author_id === author && here.conversation_id === chat && here.kind === 'text'));

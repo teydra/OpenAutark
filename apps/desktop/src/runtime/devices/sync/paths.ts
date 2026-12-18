@@ -32,7 +32,8 @@ import { isCeoPc, linkOf } from './home.ts';
 import { refuseAgentsOff } from '../comm-only.ts';
 import { reach } from '../../pane/shares.ts';
 import { callPc } from '../../pane/relay.ts';
-/** How a stored file's row comes along (the version-vector sync: engine.ts unitOf, apply.ts receiveUnits). */
+import { plain } from '../basics.ts';
+/** How a stored file's row comes along (the units of the sync, apply.ts). */
 export interface FileRows { item(id: string): unknown; take(item: unknown, from: string): unknown }
 
 export type PathOp = 'read' | 'write' | 'list' | 'store' | 'root';
@@ -42,7 +43,6 @@ export type PathOps = Record<'read' | 'write' | 'list', (o: Obj) => Promise<unkn
 /** Who asks for another PC's file: the person, one of the company's agents, or a session that names neither (a script). */
 export type PathCaller = { person: true } | { agentId: string; agentName?: string } | Record<string, never>;
 
-const plain = (value: unknown): value is Obj => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** What a request or an answer between PCs may hold, under the mesh's 8 MiB frame (channel.ts) with room for the rest. */
 const FRAME_ROOM = 7 * 1024 * 1024;
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8');

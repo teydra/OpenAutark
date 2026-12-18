@@ -2,8 +2,7 @@
 // name, how the person is named there, the company's people). identity-sync P5 (30.11.2026): the machine that asked for
 // it – 'company.facts' at every link-up and sync round, with the Remote ID and the chain hand-over – is gone; trust is the
 // devices list and the company key travels in runtime/company. What an employee's PC stored then (kv 'company.employer')
-// is still read, so its colleagues keep their names, until the version-vector sync (P6) brings the users list as a unit
-// and people.list reads that instead (runtime/numbers users()).
+// is still read, so its colleagues keep their names.
 // Owns: reading the stored facts. Never: asks, answers or writes facts.
 
 import type { RuntimeServices } from '../contracts.ts';

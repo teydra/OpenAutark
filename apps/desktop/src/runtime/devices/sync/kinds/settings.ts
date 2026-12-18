@@ -12,10 +12,9 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { SettingsPatch } from '../../../../shared/model/system.ts';
 import { unknownKeys } from '../../../settings/validate.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { addPart, FREE, KEPT, MAX_KEPT, MAX_KEPT_CHARS, pick, plain, settingsPatch, syncedSettings, travels, unitOf, type Kept, type Plain } from '../settings.ts';
+import { addPart, FREE, KEPT, MAX_KEPT, MAX_KEPT_CHARS, pick, settingsPatch, syncedSettings, travels, unitOf, type Kept, type Plain } from '../settings.ts';
 import type { Changed, Kind } from './kind.ts';
-
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+import { errorText, plain } from '../../basics.ts';
 
 export function settingsKind(s: RuntimeServices): Kind {
   const kv = new KvRepo(s.db);

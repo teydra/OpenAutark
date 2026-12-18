@@ -18,7 +18,8 @@ import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (modu
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import { mayHave, reached, shapeOut, outgoing, type Self } from './access.ts';
-import { applyLines, errorText, hashState } from './apply.ts';
+import { applyLines, hashState } from './apply.ts';
+import { errorText, unref } from '../basics.ts';
 import { Feed, hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices, HAS_NS } from './notices.ts';
@@ -449,7 +450,7 @@ export class DeviceSync {
       if (!this.s.devices.online(id)) return;
       if (this.notices.linked.has(id)) void this.pull(id); else this.online(id);
     }, wait(tries));
-    (timer as { unref?: () => void }).unref?.();
+    unref(timer);
     this.timers.set(id, timer);
   }
 

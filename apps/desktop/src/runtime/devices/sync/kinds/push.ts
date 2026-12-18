@@ -17,8 +17,11 @@ import { parseSubscription } from '../../../pwa/push.ts';
 import { heldSubs, KEYS_NS, localSubs, ownPub, SUBS_NS, type HeldSub } from '../../../pwa/held.ts';
 import '../../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import type { Changed, Kind, State } from './kind.ts';
+import { errorText } from '../../basics.ts';
 
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+/** A subscription as it travels. */
+const stateOf = (sub: Pick<HeldSub, 'data' | 'key' | 'device' | 'person'>): State =>
+  ({ data: sub.data, key: sub.key, ...(sub.device !== undefined ? { device: sub.device } : {}), ...(sub.person ? { person: sub.person } : {}) } as unknown as State);
 
 /** This PC's own subscriptions as they travel: with the phone's number; a device without one stays here (it could be anyone's). */
 function ownSubs(s: RuntimeServices): Map<string, State> {
@@ -28,7 +31,7 @@ function ownSubs(s: RuntimeServices): Map<string, State> {
   for (const sub of localSubs(s.db, pub, s.clock.now())) {
     const device = sub.deviceId ? s.numbers?.deviceByRef(sub.deviceId)?.n : undefined;
     if (sub.deviceId && device === undefined) continue;
-    out.set(sub.endpoint, { data: sub.data, key: sub.key, ...(device !== undefined ? { device } : {}), ...(sub.person ? { person: sub.person } : {}) } as unknown as State);
+    out.set(sub.endpoint, stateOf({ ...sub, device }));
   }
   return out;
 }
@@ -42,7 +45,7 @@ function pushKind(s: RuntimeServices): Kind {
     read: (endpoint) => {
       if (ownRow(endpoint)) return ownSubs(s).get(endpoint);
       const sub = held(endpoint);
-      return sub ? { data: sub.data, key: sub.key, ...(sub.device !== undefined ? { device: sub.device } : {}), ...(sub.person ? { person: sub.person } : {}) } as unknown as State : undefined;
+      return sub && stateOf(sub);
     },
     has: (endpoint) => ownRow(endpoint) || Boolean(held(endpoint)),
     keys: () => [...ownSubs(s).keys(), ...heldSubs(s.db).map((sub) => sub.endpoint)],

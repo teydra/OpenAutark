@@ -10,9 +10,9 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { readSideTabs, sideTabsFile, writeSideTabs } from '../../root/side-tabs.ts';
 import { selfId } from './home.ts';
 import { applyPhone, phoneSpaces } from './tabs-map.ts';
+import { errorText } from '../basics.ts';
 
 type Plain = Record<string, unknown>;
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
 /** This PC's side pane as its phone shows it. */
 export function paneTabs(s: Pick<RuntimeServices, 'db' | 'paths'>): PaneTabs {

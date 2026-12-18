@@ -42,7 +42,7 @@ import { cleanLabel } from '../context/setup-facts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { DueTimer } from '../people/due-timer.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { planLink, planPeers } from '../devices/sync/plan-peers.ts';
+import { planPeers } from '../devices/sync/plan-peers.ts';
 
 export const RELOGIN_NS = 'relogin';
 /** Sign-in tasks for one account within DAY_MS before the person gets the to-do instead. */
@@ -136,7 +136,7 @@ export class Relogin implements ReloginService {
   private waits(s: RuntimeServices, account: Account): boolean {
     if (s.clock.now() >= this.backAt + SYNC_WAIT_MS) return false;
     let peers: string[] = [];
-    try { peers = planPeers(s.db).filter((peer) => planLink(s.db, peer, account)); } catch { /* no device table: no linked PC */ }
+    try { peers = planPeers(s.db, account); } catch { /* no device table: no linked PC */ }
     return peers.some((peer) => !this.claims.has(peer));
   }
 

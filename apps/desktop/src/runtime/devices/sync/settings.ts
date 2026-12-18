@@ -18,6 +18,7 @@
 import type { Settings, SettingsPatch } from '../../../shared/model/system.ts';
 import { SECTIONS } from '../../settings/schema.ts';
 import { isSettingsSection, unknownKeys } from '../../settings/validate.ts';
+import { plain } from '../basics.ts';
 
 /** The keys each section carries as one unit – what PCs since 0.3.13 send in it (frozen 22.11.2026: never changed). */
 const BASE: Readonly<Record<string, readonly string[]>> = {
@@ -56,7 +57,6 @@ const NAME = /^[a-z][A-Za-z0-9]{0,40}(\.[A-Za-z][A-Za-z0-9_]{0,60})?$/;
 export type Plain = Record<string, unknown>;
 /** What is kept of one unit this PC does not know (`v`), or of one section the keys it does not know (`keys`). */
 export interface Kept { v?: unknown; keys?: Plain }
-export const plain = (value: unknown): value is Plain => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const setText = (value: unknown) => typeof value === 'string' && value !== '';
 const localKey = (section: string, key: string) => LOCAL_KEYS.has(`${section}.${key}`);
 export const pick = (value: Plain, keys: readonly string[]): Plain => Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)));

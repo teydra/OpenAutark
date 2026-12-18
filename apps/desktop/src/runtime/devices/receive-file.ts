@@ -1,5 +1,5 @@
-// The peer method 'files.put' – the receiving side of devices.send_file (send-file.ts), the root send:<id> of the one
-// file engine (devices/files/roots.ts): a file or a whole folder from a linked PC, one piece of at most 1 MiB at a time,
+// The peer method 'files.put' – the receiving side of devices.send_file (send-file.ts), through the one
+// file engine (devices/files/): a file or a whole folder from a linked PC, one piece of at most 1 MiB at a time,
 // each following the last one (files/engine.ts appendPiece). Umzug 21.11.2026 (PCSEC): a transfer starts with `begin`,
 // which is refused while agents are off here for a file an agent sends (comm-only.ts refuseAgentsOff), picks the place (landing.ts) and
 // refuses with the numbers when the announced size does not fit the free space there. A file grows as `.<id>.part` and
@@ -19,6 +19,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { decodeBase64 } from '../rpc/uploads.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { unref } from './basics.ts';
 import { refuseAgentsOff } from './comm-only.ts';
 import { appendPiece, hashFile, placeFile, placeFolder } from './files/index.ts';
 import { clean, freeBytes, landing, sizeText } from './landing.ts';
@@ -45,11 +46,11 @@ function openOf(services: RuntimeServices): Open {
   return entry;
 }
 
-/** Keeps `transfer` open, with the idle check running while any transfer is. */
-function keep(services: RuntimeServices, id: string, transfer: Transfer): void {
+/** The idle check runs while a transfer is open or kept as finished, and only then. */
+function idleCheck(services: RuntimeServices): void {
   const entry = openOf(services);
-  entry.map.set(id, transfer);
-  if (!entry.timer) { entry.timer = setInterval(() => void dropIdle(services), 60_000); entry.timer.unref?.(); }
+  if (entry.map.size || entry.finished.size) entry.timer ??= unref(setInterval(() => void dropIdle(services), 60_000));
+  else { clearInterval(entry.timer); entry.timer = undefined; }
 }
 
 /** Ends a transfer and removes what it wrote (its part file or its working folder). */
@@ -57,7 +58,7 @@ async function discard(services: RuntimeServices, id: string): Promise<void> {
   const entry = openOf(services);
   const transfer = entry.map.get(id);
   entry.map.delete(id);
-  if (!entry.map.size && !entry.finished.size && entry.timer) { clearInterval(entry.timer); entry.timer = undefined; }
+  idleCheck(services);
   if (!transfer) return;
   if (transfer.work) await rm(transfer.work, { recursive: true, force: true, maxRetries: 3 });
   else await rm(path.join(transfer.dir, `.${id}.part`), { force: true });
@@ -70,7 +71,7 @@ export async function dropIdle(services: RuntimeServices, idleMs = IDLE_MS): Pro
   for (const [id, done] of entry.finished) if (now - done.at >= idleMs) entry.finished.delete(id);
   const idle = [...entry.map].filter(([, transfer]) => now - transfer.lastAt >= idleMs).map(([id]) => id);
   for (const id of idle) await discard(services, id).catch(() => undefined);
-  if (!entry.map.size && !entry.finished.size && entry.timer) { clearInterval(entry.timer); entry.timer = undefined; }
+  idleCheck(services);
   return idle.length;
 }
 
@@ -164,7 +165,8 @@ async function begin(services: RuntimeServices, id: string, ask: Begin, from: st
   await mkdir(place.dir, { recursive: true });
   const work = ask.folder ? path.join(place.dir, `.${id}.partdir`) : undefined;
   if (work) await mkdir(work);
-  keep(services, id, { dir: place.dir, name: clean(ask.name, ask.folder ? 'folder' : 'file'), ...(work ? { work } : {}), files: 0, lastAt: Date.now(), placed: new Map(), queue: Promise.resolve() });
+  openOf(services).map.set(id, { dir: place.dir, name: clean(ask.name, ask.folder ? 'folder' : 'file'), ...(work ? { work } : {}), files: 0, lastAt: Date.now(), placed: new Map(), queue: Promise.resolve() });
+  idleCheck(services);
   return { ok: true, landing: place.dir, ...(place.note ? { note: place.note } : {}) };
 }
 
@@ -173,9 +175,8 @@ const inboxOf = (services: RuntimeServices, from: string): string => path.join(s
 /** Ends a complete transfer: closed, and kept IDLE_MS as finished for a resume whose answer was lost. */
 async function finish(services: RuntimeServices, id: string, done: Omit<Finished, 'at'>): Promise<void> {
   await discard(services, id);
-  const entry = openOf(services);
-  entry.finished.set(id, { ...done, at: Date.now() });
-  if (!entry.timer) { entry.timer = setInterval(() => void dropIdle(services), 60_000); entry.timer.unref?.(); }
+  openOf(services).finished.set(id, { ...done, at: Date.now() });
+  idleCheck(services);
 }
 
 /** Where a file of an open transfer stands: in place already (its path), or the bytes held of it so far. */

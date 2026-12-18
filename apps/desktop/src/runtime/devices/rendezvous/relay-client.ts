@@ -259,8 +259,6 @@ export class RelayClient {
       default: {
         const pending = typeof frame.ref === 'number' ? this.pending.get(frame.ref) : undefined;
         if (!pending || (frame.t !== pending.expect && frame.t !== 'error')) return;
-        this.pending.delete(frame.ref as number);
-        this.timers.clear(pending.handle);
         if (frame.t === 'error' && (frame.code === 'quota' || frame.code === 'off')) this.hold(frame.code);
         if (frame.t === 'error') pending.reject(unavailable(`The meeting server refused this (${String(frame.code).slice(0, 20)}).`));
         else pending.resolve(frame);
@@ -391,9 +389,9 @@ export class RelayClient {
     this.watchdog = this.timers.set(() => { this.watchdog = undefined; if (this.ws === ws) ws?.terminate(); }, RELAY_WATCHDOG_MS);
   }
 
-  /** The socket ended: everything on it ends, and (still configured) a reconnect is scheduled. */
   private hold(why: 'quota' | 'off'): void { this.held = { why, day: today(this.deps.now?.() ?? Date.now()) }; }
 
+  /** The socket ended: everything on it ends, and (still configured) a reconnect is scheduled. */
   private closed(code: number): void {
     const wasReady = this.ready;
     this.drop();

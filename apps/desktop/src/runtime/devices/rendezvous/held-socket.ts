@@ -23,13 +23,11 @@ export class HeldSocket implements SocketLike {
   private readonly inner: SocketLike;
   private readonly listeners: Array<(data: Uint8Array, isText: boolean) => void> = [];
   private queue: Array<[Uint8Array, boolean]> = [];
-  private started = false;
 
   constructor(inner: SocketLike) { this.inner = inner; }
 
   start(data: Uint8Array, isText: boolean): void {
     this.queue.push([data, isText]);
-    this.started = true;
     this.inner.onMessage((more, text) => this.deliver(more, text));
   }
 
@@ -43,7 +41,6 @@ export class HeldSocket implements SocketLike {
   onClose(listener: (code?: number) => void): void { this.inner.onClose(listener); }
   onMessage(listener: (data: Uint8Array, isText: boolean) => void): void {
     this.listeners.push(listener);
-    if (!this.started) return;
     const queued = this.queue;
     this.queue = [];
     for (const [data, isText] of queued) listener(data, isText);

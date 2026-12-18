@@ -14,6 +14,7 @@ import { stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { exists } from './basics.ts';
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
@@ -32,7 +33,6 @@ export function localAbsolute(target: string): boolean {
   return process.platform === 'win32' ? /^[A-Za-z]:[\\/]/.test(target) : target.startsWith('/');
 }
 
-const exists = async (target: string): Promise<boolean> => Boolean(await stat(target).catch(() => undefined));
 const isFolder = async (target: string): Promise<boolean> => Boolean((await stat(target).catch(() => undefined))?.isDirectory());
 
 export interface LandingAsk { at?: string; from?: string; agentId?: string }
