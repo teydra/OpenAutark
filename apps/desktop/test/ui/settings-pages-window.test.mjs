@@ -29,7 +29,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
-const PAGES = ['General', 'Security', 'Devices', 'About', 'Profile', 'Calendar', 'Meetings', 'Feedback', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps'];
+const PAGES = ['General', 'Security', 'Devices', 'Profile', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'About'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -305,8 +305,8 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === true, 'library.publish true again');
 
-  // B-078: the Voice page joined Models – the model on this PC is listed once in its last group, with Remove; it goes.
-  await open('models');
+  // 18.12.2026: the speech models belong to this PC – listed once in General's last group, with Remove; it goes.
+  await open('general');
   const here = page.locator('#settings-speech-models .speech-model-row', { hasText: fc.label });
   await here.waitFor({ timeout: 10_000 });
   assert.equal(await page.locator('#settings-speech-models').getByRole('button', { name: 'Download', exact: true }).count(), 0);

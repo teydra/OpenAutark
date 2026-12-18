@@ -54,6 +54,7 @@ test('app-change entry points are removed; the megaphone opens the feedback form
   await shot('change-removed-settings');
   // The header's megaphone opens the feedback form where the person is: a field and Send (not pressed – it writes to the real project).
   await page.locator('.frame-feedback-cell').getByRole('button', { name: 'Feedback', exact: true }).click();
+  await page.locator('.panel-host .feedback-form').waitFor({ timeout: 20_000 }); // it opens once the window's screenshot is taken
   assert.equal(await page.locator('.panel-host .feedback-form').count(), 1, 'in the window\'s fixed area');
   await page.getByRole('textbox', { name: 'Feedback' }).fill('The sidebar width needs attention');
   assert.equal(await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true);
