@@ -5,6 +5,17 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.67
+- Your own PCs are equal: reminders, task placement and the digest are done by whichever of them is on, once and not twice. There is no single company PC any more.
+- Local profiles: each person has their own profile on a PC, instead of one shared by every older company.
+- Agents know their device: one live line about it, and one alert when memory, disk or power runs low.
+- Claude Code turns wait up to 120 s for Autark's tools at startup instead of starting without them after 30 s.
+- Split results survive an agent's move to another PC: finished parts always return.
+- Sync: an edit made while the link was down no longer undoes a reminder that already rang; a secret that cannot be read is no longer asked for again and again.
+- Setup: a new company goes straight into setup, and the question about importing passwords comes only for somebody new to Autark.
+- Feedback: a report that cannot become a task stays stored and no longer holds up the ones after it.
+- Android: a saved file can be opened from the chat. iPhone: consent is asked before content goes to an AI provider.
+- Unsent recordings older than a week are cleared at every start; a long Google or Outlook event title is no longer cut inside an emoji.
 ## 0.3.66
 - Links that hold: a PC joining a company by its ID no longer fails with "UNIQUE constraint failed: feed.kind, feed.id"; link retries spread ±20% so many devices do not knock at once; a sync pull the other side refuses waits 1 min, doubling up to 30 min, instead of asking again every 30 s. 0.3.65 and 0.3.66 PCs still hand wakes to each other.
 - Agents never move to another PC by themselves: the automatic takeover after 60 s offline is gone. An agent whose PC is off waits for it; only "Works on" (agents.update device) moves it. Check: an agent that moved on its own before the update still works on the PC it moved to – if its person wants it back, set Works on.
