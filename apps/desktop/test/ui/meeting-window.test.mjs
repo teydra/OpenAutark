@@ -85,7 +85,12 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   };
   const meetingHash = `#/meeting/${design.id}`;
   const view = page.locator('.meeting-view');
-  const tiles = () => page.locator('.meeting-view [data-tile]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile')));
+  /** The grid measures its box before it draws the tiles (stage.ts TileGrid), so the screen stands a moment before them. */
+  const tiles = async () => {
+    const all = page.locator('.meeting-view [data-tile]');
+    await all.first().waitFor({ timeout: 15_000 });
+    return all.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile')));
+  };
   const button = (name) => page.locator('.meeting-controls').getByRole('button', { name, exact: true });
   const words = async () => (await page.locator('.meeting-control > small').allTextContents()).map((word) => word.trim());
   const speakingLook = () => page.evaluate(() => {
