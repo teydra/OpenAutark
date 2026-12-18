@@ -1,8 +1,10 @@
 // Voice-over (record block with video + cues; task_2xr88cmc): the lines, the moment, the pace, the tape and the WAV.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { CUE_LIMITS, parseCues, secondsOf } from '../../../src/shared/blocks/cues.ts';
 import { encodeWav } from '../../../src/shared/voice/wav.ts';
+import { openIfWanted } from '../../../src/ui/blocks/ui/recorder.ts';
 import { SampleTape, momentAt, paceHint, targetWpm, wavSeconds, wordCount } from '../../../src/ui/blocks/ui/voiceover.ts';
 
 const cues = [
@@ -39,12 +41,11 @@ test('parseCues: overlap up to 0.3 s is rounding, more is a problem that names b
 });
 
 test('momentAt: the line, its progress, the next line and the gaps between', () => {
-  assert.deepEqual(momentAt(cues, 1.5), { current: 0, next: 1, fraction: 0.5, remaining: 1.5, waiting: false });
-  assert.equal(momentAt(cues, 3).waiting, true, 'at 3.0 the first line is over (end is exclusive), the second starts in 0.5 s');
-  assert.deepEqual(momentAt(cues, 3), { current: -1, next: 1, fraction: 0, remaining: 0.5, waiting: true });
+  assert.deepEqual(momentAt(cues, 1.5), { current: 0, next: 1, fraction: 0.5, remaining: 1.5 });
+  assert.deepEqual(momentAt(cues, 3), { current: -1, next: 1, fraction: 0, remaining: 0.5 }, 'at 3.0 the first line is over (end is exclusive), the second starts in 0.5 s');
   assert.equal(momentAt(cues, 3.5).current, 1);
   assert.equal(momentAt(cues, 13).next, -1, 'the last line has no next');
-  assert.deepEqual(momentAt(cues, 20), { current: -1, next: -1, fraction: 0, remaining: 0, waiting: false });
+  assert.deepEqual(momentAt(cues, 20), { current: -1, next: -1, fraction: 0, remaining: 0 });
   assert.deepEqual(momentAt(cues, -2).next, 0, 'before the first line it waits for it');
   assert.equal(momentAt(cues, 0).current, 0, 'a line is on from its start second');
 });
@@ -69,7 +70,7 @@ test('words and pace: a line asks for words per minute, rounded to 5; the hint c
 test('the tape cuts at the sample the video began; slices cross block borders', () => {
   const tape = new SampleTape(8);
   tape.push(Float32Array.from([0, 1, 2, 3]));
-  const began = tape.mark();
+  const began = tape.length;
   tape.push(Float32Array.from([4, 5, 6]));
   tape.push(Float32Array.from([7, 8, 9, 10]));
   assert.equal(began, 4);
@@ -79,6 +80,30 @@ test('the tape cuts at the sample the video began; slices cross block borders', 
   assert.deepEqual([...tape.slice(9, 100)], [9, 10]);
   assert.deepEqual([...tape.slice(50)], []);
   assert.deepEqual([...tape.slice(-5, 2)], [0, 1]);
+});
+
+test('a microphone that opens after the person left or cancelled is closed at once; one still wanted stays open', async () => {
+  let wanted = true;
+  let allow: (stream: string) => void = () => undefined;
+  const closed: string[] = [];
+  const prompt = () => openIfWanted(new Promise<string>((resolve) => { allow = resolve; }), () => wanted, (stream) => closed.push(stream));
+  const stays = prompt();
+  allow('first');
+  assert.equal(await stays, 'first');
+  assert.deepEqual(closed, []);
+  const late = prompt();
+  wanted = false; // the widget went away while the permission prompt was open
+  allow('second');
+  assert.equal(await late, undefined);
+  assert.deepEqual(closed, ['second']);
+  await assert.rejects(openIfWanted(Promise.reject(new Error('denied')), () => true, () => undefined), /denied/);
+});
+
+test('the voice-over opens its stream and its tap only through that guard', () => {
+  const source = readFileSync(new URL('../../../src/ui/blocks/ui/Voiceover.tsx', import.meta.url), 'utf8');
+  assert.match(source, /openIfWanted\(openStream\(/);
+  assert.match(source, /openIfWanted\(tap, alive,/);
+  assert.doesNotMatch(source, /await (openStream|openMicrophone)\(/);
 });
 
 test('encodeWav: a 44-byte header, 16-bit mono, clipped samples, exact length', () => {
