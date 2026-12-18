@@ -1,5 +1,7 @@
 // Settings › Profile (CEO 17.12.2026: settings split into this device, this user and this company): the person's own rows –
-// their picture (profile.avatarFileId), their name (profile.name) and "Count my use anonymously" (usage.count: one value
+// their picture (profile.avatarFileId), their name (profile.name), their preferences (18.12.2026: the theme – on the PC's window
+// only, a phone follows its own light/dark; finer looks are <data>/theme.css –, Enter sends and the sound; to-dos, blockers
+// and important messages always arrive, notify/service.ts) and, last, "Count my use anonymously" (usage.count: one value
 // for every device of the person, usage-count.ts; the Android app follows it). A securely paired owner phone edits them
 // too; colleagues and plain-LAN devices see them locked. On the PC the name is the account's (profiles.save): all its
 // companies here take it. PictureRow also sets the company logo (CompanyHead.tsx).
@@ -9,11 +11,11 @@ import type { ComponentChildren } from 'preact';
 import { OwnFace } from '../shell/LocalProfile.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
-import { platform } from '../lib/platform.ts';
+import { bridge, platform } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { act, CLEAR, Group, Row, TextField, Toggle } from './controls.tsx';
+import { act, CLEAR, Group, Row, Segmented, TextField, Toggle } from './controls.tsx';
 import { companyList } from './settings-lists.ts';
 import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
@@ -44,10 +46,13 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
   );
 }
 
+const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
+
 export function ProfilePage() {
   const value = settings.value;
   companyList.use(platform === 'desktop');
   if (!value) return null;
+  const prefs = value.preferences;
   const locked = !canEditOwnerSettings();
   const save = (patch: Parameters<typeof updateSettings>[0]) => act(() => updateSettings(patch), 'Could not save');
   const account = companyList.items.value.find((entry) => entry.current)?.profile;
@@ -55,14 +60,32 @@ export function ProfilePage() {
     ? act(async () => { await rpc.call('profiles.save', { name }); companyList.reload(); }, 'Could not save')
     : save({ profile: { name } });
   return (
-    <Group title="You" hint={locked ? settingsLockNote() : undefined}>
-      <PictureRow label="Your picture" field="avatarFileId" face={<OwnFace size={36} />} />
-      <Row label="Your name">
-        <TextField label="Your name" value={value.profile.name} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
-      </Row>
-      <Row label={COUNT_LABEL} hint={COUNT_HINT}>
-        <Toggle label={COUNT_LABEL} checked={value.usage?.count !== false} disabled={locked} onChange={(count) => { if (!locked) void save({ usage: { count } }); }} />
-      </Row>
-    </Group>
+    <>
+      <Group title="You" hint={locked ? settingsLockNote() : undefined}>
+        <PictureRow label="Your picture" field="avatarFileId" face={<OwnFace size={36} />} />
+        <Row label="Your name">
+          <TextField label="Your name" value={value.profile.name} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
+        </Row>
+      </Group>
+
+      <Group title="Preferences" hint="These count in all your companies">
+        {bridge && ( // feedback 16.11.2026 F15: a phone follows its own light/dark (lib/theme.ts), so the setting is the PCs'
+          <Row label="Theme" hint="Ask your AI for other looks" reserve>
+            <Segmented label="Theme" value={prefs.theme} options={[...THEMES]} onChange={(theme) => void save({ preferences: { theme } })} />
+          </Row>
+        )}
+        {bridge && ( // 26.11.2026, owner: no "Enter sends" on the phone – it is a keyboard setting of the PC
+          <Row label="Enter sends" hint={prefs.enterSends ? 'Shift+Enter for a new line' : 'Ctrl+Enter sends'}>
+            <Toggle label="Enter sends" checked={prefs.enterSends} onChange={(enterSends) => void save({ preferences: { enterSends } })} />
+          </Row>
+        )}
+        <Row label="Sound" hint="Important alerts always arrive">
+          <Toggle label="Sound" checked={value.notifications.sound} onChange={(sound) => void save({ notifications: { sound } })} />
+        </Row>
+        <Row label={COUNT_LABEL} hint={COUNT_HINT}>
+          <Toggle label={COUNT_LABEL} checked={value.usage?.count !== false} disabled={locked} onChange={(count) => { if (!locked) void save({ usage: { count } }); }} />
+        </Row>
+      </Group>
+    </>
   );
 }

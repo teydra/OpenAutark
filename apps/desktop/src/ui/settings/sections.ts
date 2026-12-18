@@ -3,7 +3,8 @@
 // (a phone lists only the pages it may use; rows inside gate themselves) and the file behind the page (its header's one
 // way to open it: settings.json, a folder of the data folder, connectors/mcp.json – "nicht irgendwo versteckt im PC").
 // F20 (16.11.2026): the search also matches what a page holds right now (settings-words.ts), so a secret's or an app's name
-// finds its page. CEO 17.12.2026: three groups – this device, this user, this company (SCOPES); the nav shows them in order.
+// finds its page. CEO 17.12.2026: three groups – this device, this user, this company (SCOPES); the nav shows them in order,
+// and a page's rows fit its group as shared/model/settings-scope.ts says. 18.12.2026: About belongs to none and stands last.
 // Owns: page order, groups, searchable vocabulary, the gates and the file names. Never: renders or holds values, or loads a list.
 
 import type { MethodName } from '../../shared/api/methods.ts';
@@ -11,7 +12,7 @@ import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 
-/** Whose settings a page holds: this device's (security mode, calls from other PCs, who uses it), the person's, or the company's (agents, AI, library). */
+/** Whose settings a page holds: this device's (also what a company keeps for this PC alone, such as its security mode), the person's, or the company's (agents, AI, library). */
 export type SettingsScope = 'device' | 'user' | 'company';
 export const SCOPES: ReadonlyArray<{ id: SettingsScope; title: string }> = [
   { id: 'device', title: 'This device' }, { id: 'user', title: 'This user' }, { id: 'company', title: 'This company' },
@@ -21,7 +22,8 @@ export interface SectionInfo {
   id: SettingsPage;
   title: string;
   icon: IconName;
-  scope: SettingsScope;
+  /** Its group; none: About, the app itself. */
+  scope?: SettingsScope;
   keywords: string[];
   /** Listed only where the session may call every one of these ([] = everywhere). */
   requires: readonly MethodName[];
@@ -34,10 +36,9 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' };
 export const SECTIONS: readonly SectionInfo[] = [
   // This device
   { id: 'general', title: 'General', icon: 'gear-six', scope: 'device', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
-    'appearance', 'theme', 'dark', 'light', 'text size', 'labels',
-    'enter sends', 'send', 'tray', 'close', 'login', 'startup', 'start with windows', 'notifications', 'sound', 'phone audio', 'hey autark', 'wake word',
-    'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen', 'memory', 'wait',
-    'audio port', 'connect other apps',
+    'appearance', 'text size', 'labels', 'tray', 'close', 'login', 'startup', 'start with windows', 'phone audio', 'hey autark', 'wake word',
+    'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen', 'while an agent uses this pc', 'watch',
+    'audio port', 'connect other apps', 'speech models', 'remove model', 'parakeet', 'canary', 'fastconformer',
   ] },
   // Owner 19.11.2026: the security mode – Trust AI or Secure – its switches and agreements, calls from other PCs, who uses this PC.
   { id: 'security', title: 'Security', icon: 'shield', scope: 'device', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
@@ -51,12 +52,10 @@ export const SECTIONS: readonly SectionInfo[] = [
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
     'device name', 'add a colleague',
   ] },
-  { id: 'about', title: 'About', icon: 'info', scope: 'device', file: SETTINGS_FILE, requires: [], keywords: [
-    'version', 'update', 'download', 'restart', 'auto-download', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
-  ] },
   // This user
   { id: 'profile', title: 'Profile', icon: 'user', scope: 'user', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
-    'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'count my use', 'usage', 'anonymous',
+    'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications',
+    'count my use', 'usage', 'anonymous',
   ] },
   { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', scope: 'user', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
@@ -79,8 +78,8 @@ export const SECTIONS: readonly SectionInfo[] = [
     'add connection', 'decision models', 'work and decisions', 'decisions', 'work model', 'calling', 'capabilities', 'images', 'music', 'video', 'sound effects', 'voiceovers',
     'speech to text', 'text to speech', 'see images', 'use websites', 'details', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
     // B-078: the Voice page joined Models
-    'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
-    'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary', 'speech models', 'remove model',
+    'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
+    'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
   ] },
   { id: 'skills', title: 'Skills & memory', icon: 'folder', scope: 'company', file: { path: 'skills', label: 'Open the skills folder', base: 'workspace' }, requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',
@@ -90,6 +89,9 @@ export const SECTIONS: readonly SectionInfo[] = [
   ] },
   { id: 'apps', title: 'Apps', icon: 'squares-four', scope: 'company', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
+  ] },
+  { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: [
+    'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
   ] },
 ];
 

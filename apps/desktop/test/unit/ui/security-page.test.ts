@@ -56,11 +56,12 @@ test('the page is a view on settings.json and the topic files: the mode behind t
   assert.match(read('settings/Settings.tsx'), /security: SecurityPage,/);
 });
 
-test('the head names this PC and says each PC keeps its own mode; the device switch "Agents may work on this device" sits under the mode', () => {
+test('the first group names this PC and holds what counts for every company on it; the mode stands in the company\'s own group', () => {
   const page = read('settings/SecurityPage.tsx');
   assert.ok(page.includes("title={pc ? `This PC – ${pc}` : 'This PC'}"));
-  assert.match(page, /hint="Each of your PCs keeps its own security mode/);
-  assert.match(page, /<ModeRow [^>]*\/>\s*<AgentsHere \/>/, 'one fixed place in the head, whatever the mode');
+  assert.match(page, /hint="These count for every company on this PC"/);
+  assert.match(page, /<AgentsHere \/>\s*<SwitchRow [^>]*name="pcUse"/, 'one fixed place in the head, whatever the mode');
+  assert.match(page, /title=\{`\$\{company\} on this PC`\} hint="Each company keeps its own security mode and switches on each PC">\s*<ModeRow /);
   const row = read('settings/agents-here.tsx');
   assert.match(row, /'Agents may work on this device'/);
   assert.match(row, /rpc\.call\('devices\.commOnly', \{ id: self\.id, on: !value \}\)/, 'on = agents may work: the flag is its opposite');
