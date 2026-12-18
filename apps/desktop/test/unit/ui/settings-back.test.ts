@@ -6,7 +6,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { closeMeetingSettings, formatRoute, go, leaveSettings, navigate, parseRoute, settingsOriginBehind, startRouter, type Route } from '../../../src/ui/lib/router.ts';
+import { closeMeetingSettings, closeSettings, formatRoute, go, leaveSettings, navigate, parseRoute, settingsOriginBehind, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { openMemberProfile } from '../../../src/ui/lib/shell-state.ts';
 import { route } from '../../../src/ui/lib/store.ts';
 import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
@@ -88,6 +88,18 @@ test('another page in the same entry (the computer\'s page list) has no place ri
   go.settings('meetings');
   navigate({ view: 'settings', section: 'devices' }, { replace: true });
   assert.equal(settingsOriginBehind(route.value), false);
+});
+
+test('the computer\'s Back from Settings adds no entry, so closing the meeting\'s settings then shows the list', (t) => {
+  const seen = phone(t, { view: 'calls' });
+  navigate({ view: 'calls', settings: 'ch_a' });
+  go.settings('meetings');
+  navigate({ view: 'settings', section: 'devices' }, { replace: true });
+  closeSettings();
+  assert.deepEqual(route.value, { view: 'calls', settings: 'ch_a' });
+  closeMeetingSettings();
+  assert.deepEqual(route.value, { view: 'calls' });
+  assert.deepEqual([seen.left, seen.entries.length], [0, 1]);
 });
 
 test('Back from a Team profile to the directory never loops between the two', (t) => {

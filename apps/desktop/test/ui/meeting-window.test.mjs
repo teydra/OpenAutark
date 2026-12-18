@@ -302,6 +302,10 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await go(meetingHash, '.meeting-join');
   await shot('phone-not-joined');
   await go('#/calls', '.meeting-card');
+  assert.deepEqual(await page.locator('.meeting-card').evaluateAll((cards) => cards.filter((node) => {
+    const [invite, join] = ['.meeting-invite', '.calls-pill'].map((part) => node.querySelector(part).getBoundingClientRect());
+    return Math.abs(invite.top + invite.height / 2 - join.top - join.height / 2) > 1 || node.scrollWidth > node.clientWidth;
+  }).length), 0, 'Invite and Join stand in one row on every card');
   await shot('phone-page');
 
   // ---------------------------------------------------------------- a meeting's own settings, on phone

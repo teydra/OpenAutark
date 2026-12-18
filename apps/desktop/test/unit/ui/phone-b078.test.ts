@@ -208,10 +208,10 @@ test('removing a person replaces the profile and keeps the workspace return', (t
 });
 
 test('removal after native Back clears only the removed profile’s Settings return', (t) => {
-  phoneHistory(t, { view: 'calls' }, { android: true });
+  const { back } = phoneHistory(t, { view: 'calls' }, { android: true });
   go.person('per_one');
   go.settings();
-  closeSettings();
+  back(closeSettings);
   assert.deepEqual(route.value, { view: 'team', personId: 'per_one' }, 'Settings returns to a live profile');
   assert.equal(autarkBack(), true);
   personRemoved('per_other');
