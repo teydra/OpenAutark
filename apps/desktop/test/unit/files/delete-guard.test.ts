@@ -236,6 +236,14 @@ test('M5: dataCopy lifts nothing outside the temp folder and the workspaces (the
   assert.match(dry.content[0].type === 'text' ? dry.content[0].text : '', /does not go this way/);
 });
 
+test('beside the companies lie the plan logins and the memory ledger: neither is taken for a company', (t) => {
+  const w = world(t);
+  for (const beside of ['logins', '.memory']) mkdirSync(path.join(w.companies, beside));
+  const zones = deleteZones({ platform: process.platform, data: w.data, workspace: w.workspace, temp: path.join(w.data, 'tmp'), companies: { first: w.first, dir: w.companies }, home: path.join(w.base, 'home'), env: {}, tmp: path.join(w.base, 'only-temp') });
+  const named = [...JSON.stringify(zones).matchAll(/the (?:workspace|scratch folder) of company ([^"]+)/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(named)], ['company-2']);
+});
+
 test('L4: a junction to a kept folder goes as a link alone, by its own path; the folder it points to stays whole', async (t) => {
   const w = world(t);
   const intoFirst = path.join(w.workspace, 'to first');

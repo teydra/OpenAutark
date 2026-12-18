@@ -194,7 +194,7 @@ export class RunningTurns {
       if (!request.signal.aborted && this.deps.memoryGate) {
         let queued = false;
         entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, signal: request.signal }, (note) => {
-          const hold: 'memory' | 'busy' = note.short === 'busy' ? 'busy' : 'memory';
+          const hold = note.short === 'busy' || note.short === 'budget' ? note.short : 'memory';
           entry.queued = hold;
           if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
           queued = true;

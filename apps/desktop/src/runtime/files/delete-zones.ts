@@ -15,6 +15,7 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isCompanyId } from '../../shared/model/companies.ts';
 
 export interface Zone { dir: string; what: string; /** A browser profile: the browser's name (shell-searches.ts names it). */ browser?: string }
 export interface OpenZone extends Zone {
@@ -124,7 +125,7 @@ export function deleteZones(input: ZoneInput): DeleteZones {
     keep(input.companies.first, "the first company's data folder");
     keep(input.companies.dir, "the folder of this PC's other companies and their plan logins");
     opening(m.join(input.companies.first, 'tmp'), "the first company's scratch folder", true);
-    for (const id of subfolders(input.companies.dir)) {
+    for (const id of subfolders(input.companies.dir).filter(isCompanyId)) { // not the logins or the memory ledger beside them
       opening(m.join(input.companies.dir, id, 'workspace'), `the workspace of company ${id}`, false);
       opening(m.join(input.companies.dir, id, 'tmp'), `the scratch folder of company ${id}`, true);
     }

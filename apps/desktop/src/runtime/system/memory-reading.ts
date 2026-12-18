@@ -14,7 +14,7 @@
 // Owns: those readings and their parsing. Never: closes, signals or changes another program.
 
 import { readFileSync } from 'node:fs';
-import { freemem } from 'node:os';
+import { freemem, totalmem } from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from '../../host/child-process.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -41,8 +41,9 @@ export interface ReadingDeps {
   macLevel?: () => number | undefined;
   /** macOS: `vm_stat` output (tests inject it). */
   vmStat?: () => string | undefined;
-  /** os.freemem (tests inject it). */
+  /** os.freemem and os.totalmem (tests inject them). */
   freemem?: () => number;
+  totalmem?: () => number;
 }
 
 export class MemoryReadings {
@@ -84,6 +85,13 @@ export class MemoryReadings {
   commitUsed(): number | undefined {
     const value = this.commitValue;
     return value && value.limit > 0 ? 1 - value.available / value.limit : undefined;
+  }
+
+  /** What all programs on this PC hold, in the unit pc-usage.ts counts: Windows' commit (undefined while unknown), else RAM. */
+  inUse(): number | undefined {
+    if (this.deps.platform !== 'win32') return (this.deps.totalmem ?? totalmem)() - this.available();
+    this.refreshCommit();
+    return this.commitValue && this.commitValue.limit - this.commitValue.available;
   }
 
   /** Linux/macOS: the system already reclaims hard (PSI full avg10 ≥ 10 %, macOS critical) – no turn should start on top. */
