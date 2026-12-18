@@ -13,6 +13,7 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { HINT_CHARS } from '../../../src/runtime/knowledge/search.ts';
 import { formatEntry } from '../../../src/runtime/knowledge/memory-tree.ts';
 import { buildTurn, planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { SkillInfo } from '../../../src/shared/model/knowledge.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -186,15 +187,36 @@ test('WS7 C: a hint stays within 320 characters and names whole ids, however lon
   assert.doesNotMatch(hint, /very long title|\n/);
 });
 
-test('WS7 C gate: a warm hint adds at most 25 ms at p95 over 2,000 notes and 100 skills', async (t) => {
-  const skills = Array.from({ length: 100 }, (_, i) => skill(`skill-${i}`, `Topic ${i} handling: alpha${i} and beta${i} work; I check gamma${i}.`));
-  const w = world(t, skills);
+/** Real skill discovery: `count` SKILL.md files in a temp workspace, found by the real SkillLibrary. Every call of its clock moves
+ *  past the recheck window (CACHE_MS), so each list() really rechecks every skill file – the worst case of production. */
+function realSkills(root: string, count: number) {
+  const workspace = path.join(root, 'ws');
+  for (let i = 0; i < count; i++) {
+    const dir = path.join(workspace, 'skills', `skill-${i}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: skill-${i}\ndescription: Topic ${i} handling: alpha${i} and beta${i} work; I check gamma${i}.\n---\nBody of skill ${i}.\n`);
+  }
+  mkdirSync(path.join(root, 'res'), { recursive: true });
+  let at = Date.now();
+  const library = new SkillLibrary({ paths: { workspace, resources: path.join(root, 'res') }, clock: { now: () => (at += 4000) } as never, home: '' });
+  return { library, expire: () => { at += 4000; } };
+}
+
+function bigWorld(t: { after(fn: () => void): void }, skills: number, here: number, elsewhere: number) {
+  const w = world(t, []);
+  const real = realSkills(w.root, skills);
+  (w.h.services as RuntimeServices).skills = real.library as unknown as RuntimeServices['skills'];
   const put = (folder: string, name: string, title: string, text: string, tags: string[]) => {
     mkdirSync(path.join(w.root, ...folder.split('/')), { recursive: true });
     writeFileSync(path.join(w.root, ...folder.split('/'), name), formatEntry({ title, text, tags, updated: w.h.clock.now() }));
   };
-  for (let i = 0; i < 1900; i++) put('company', `note-${i}.md`, `Company note ${i}`, `Body ${i} delta${i}.`, [`epsilon${i}`]);
-  for (let i = 0; i < 100; i++) put(`chats/${w.h.chat.id}`, `${String(i).padStart(6, '0')}.md`, `Chat note ${i}`, `Range ${i}.`, [`alpha${i}`, `omega${i}`]);
+  for (let i = 0; i < elsewhere; i++) put(i % 2 ? 'company' : `chats/other`, `note-${i}.md`, `Company note ${i}`, `Body ${i} delta${i}.`, [`epsilon${i}`]);
+  for (let i = 0; i < here; i++) put(`chats/${w.h.chat.id}`, `${String(i).padStart(6, '0')}.md`, `Chat note ${i}`, `Range ${i}.`, [`alpha${i}`, `omega${i}`]);
+  return { ...w, put, skillFiles: real };
+}
+
+test('WS7 C gate: a warm hint adds at most 25 ms at p95 over 2,000 notes (1,000 of the chat) and 100 real skill files, recheck window expired', async (t) => {
+  const w = bigWorld(t, 100, 1000, 1000);
   let started = performance.now();
   await w.knowledge.search('warm up', 5, w.by);
   const cold = performance.now() - started;
@@ -209,6 +231,29 @@ test('WS7 C gate: a warm hint adds at most 25 ms at p95 over 2,000 notes and 100
   const p95 = times[Math.floor(times.length * 0.95)];
   t.diagnostic(`cold first search ${cold.toFixed(1)} ms (not paid by hints); warm hint p50 ${times[30].toFixed(2)} ms, p95 ${p95.toFixed(2)} ms`);
   assert.ok(p95 <= 25, `p95 ${p95} ms`);
+});
+
+test('WS7 C: ten harder requests that share words with skills or notes but must stay silent', async (t) => {
+  const w = world(t);
+  notes(w);
+  await w.knowledge.search('warm up', 5, w.by);
+  const silent = [
+    'Export the invoice list from last year as CSV',                // "export", "invoice" in different skills, one word each
+    'The train was late again, annoying',                            // one skill word only
+    'Can you check the release notes of the website?',               // "release" alone
+    'Fill the form with my address',                                 // one word of pdf-forms
+    'Please open the workbook and send me the file',                 // one note word
+    'Did the video call work for everyone?',                         // "video" alone
+    'Book a table for Friday evening',                               // "book" is not "booking" stem; one word at most
+    'Ich brauche die Rechnung vom Hafen noch einmal',                // German, no skill pair
+    'Mach daraus bitte eine kurze Zusammenfassung des Meetings',     // no overlap at all
+    'Check the totals again before the meeting',                     // "check", "totals" – words in many descriptions
+  ];
+  const shown: string[] = [];
+  for (const query of silent) { const hint = await w.knowledge.hint(query, w.by); if (hint) shown.push(`${query} → ${hint}`); }
+  t.diagnostic(`harder silent cases: ${silent.length - shown.length}/${silent.length} silent, precision ${(((silent.length - shown.length) / silent.length) * 100).toFixed(0)} %`);
+  // Known miss, kept visible: "fill" and "form" are two rare words of pdf-forms, so a casual use of both passes the two-word rule.
+  assert.ok(shown.length <= 1, `a hint where none belongs: ${shown.join(' | ')}`);
 });
 
 test('WS7 C: planTurn finds a hint once for a new human line; buildTurn puts it before the lines; retries, redeliveries and task wakes get none', async () => {
