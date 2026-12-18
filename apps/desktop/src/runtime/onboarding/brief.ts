@@ -9,7 +9,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { languageName } from '../context/prompt-stable.ts';
+import { languageName } from '../context/environment.ts';
 import { renderTemplate } from '../context/templates.ts';
 import { securityOf } from '../../shared/model/system.ts';
 

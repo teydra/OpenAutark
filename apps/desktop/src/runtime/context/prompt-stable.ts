@@ -40,8 +40,6 @@ import { localRuntime } from '../engines/provider-outage.ts';
 const MAX_REPORTS = 15;
 const SKILL_DESCRIPTION_CHARS = 300;
 
-export { languageName };
-
 function safe<T>(fn: () => T, fallback: T): T {
   try { return fn(); } catch { return fallback; }
 }

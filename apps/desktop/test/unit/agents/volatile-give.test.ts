@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { myQuestsSection } from '../../../src/runtime/context/quest-text.ts';
-import { forgetSent, recordSent, sentTo, volatileDelta, type SentKey, type VolatileSection } from '../../../src/runtime/agents/volatile-delta.ts';
+import { forgetSent, recordSent, sentTo, volatileDelta, type SentKey } from '../../../src/runtime/agents/volatile-delta.ts';
+import type { VolatileSection } from '../../../src/runtime/context/prompt-volatile.ts';
 import { center, company } from '../task-center/fixture.ts';
 
 const NOW: VolatileSection = { name: 'now', text: '## Now\nThu 03 Dec 2026, 10:00' };

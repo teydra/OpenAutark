@@ -180,8 +180,8 @@ export class AttachmentTexts {
   }
 
   /** Caches a file's text as the file has it. */
-  private remember(fileId: string, text: string, more?: string): string {
-    const value = clip(text, more);
+  private remember(fileId: string, text: string): string {
+    const value = clip(text);
     this.boundedSet(this.cache, fileId, value);
     return value;
   }
