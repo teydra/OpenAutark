@@ -108,6 +108,7 @@ export class RemoteService {
       company: () => deps.companyName(),
       person: (user) => numbers()?.user(user)?.name ?? '',
       people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
+      listedUser: (pub) => { const listed = numbers()?.deviceByKey(pub); return listed?.removedAt === undefined ? listed?.user : undefined; },
       mayAccept: (decider, forUser, own) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
       link: async (accepted) => {
         const grant = await this.link(accepted);

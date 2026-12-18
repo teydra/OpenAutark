@@ -88,6 +88,8 @@ export interface TargetDeps {
   person(user: number): string;
   /** The company's people (humans) a Company ID join may join as; their names go to the joining side in the answer to remote1. */
   people(): Array<{ n: number; name: string }>;
+  /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
+  listedUser(pub: string): number | undefined;
   /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
@@ -140,7 +142,7 @@ export class TargetRequests {
    * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
    * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
    * named – an existing one by that name, else a new person with it. A device that names
-   * nobody is always a new person, called like it. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
+   * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
@@ -151,7 +153,7 @@ export class TargetRequests {
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
-    const clash = personal ? undefined : this.clash(request.proposedName, request.newAccount);
+    const clash = personal ? undefined : this.clash(request.info.pub, request.proposedName, request.newAccount);
     if (clash) throw new WorkforceError('conflict', clash);
     if (naming.as !== undefined && naming.as !== this.shownAs(request)) {
       this.deps.changed(); // the row as it is now
@@ -171,7 +173,7 @@ export class TargetRequests {
   /** Whose device Accept makes it – for decide and for every screen that shows the request; undefined: a new person. */
   private userOf(request: Request): number | undefined {
     if (request.meaning.kind === 'personal') return request.meaning.user;
-    return request.proposedName ? this.peopleCalled(request.proposedName)[0]?.n : undefined;
+    return request.proposedName ? this.peopleCalled(request.proposedName)[0]?.n : this.deps.listedUser(request.info.pub);
   }
 
   /** Who joins, as the row shows it; an Accept sends it back (Naming.as). */
@@ -183,8 +185,18 @@ export class TargetRequests {
     return this.deps.people().filter((person) => same(person.name) === wanted);
   }
 
-  /** Why nobody can join under this name, else undefined: a new account with a name that is taken, or a name two people share. */
-  private clash(name: string | undefined, newAccount?: boolean): string | undefined {
+  /**
+   * Why this device cannot join under this name, else undefined: it is someone else's device here already, a new account
+   * with a name that is taken, or a name two people share.
+   */
+  private clash(pub: string, name: string | undefined, newAccount?: boolean): string | undefined {
+    const listed = name ? this.deps.listedUser(pub) : undefined;
+    if (listed !== undefined) {
+      const called = this.peopleCalled(name!);
+      if (!newAccount && called.length === 1 && called[0].n === listed) return undefined;
+      const owner = plainLabel(this.deps.person(listed), 80);
+      return this.peopleCalled(owner).length === 1 ? `This device already belongs to ${owner} here. Join as ${owner}.` : 'This device already belongs to someone here. Join with My ID instead.';
+    }
     const same = name ? this.peopleCalled(name).length : 0;
     if (newAccount && same) return `Someone called ${name} is already in this company. Use another name – or My ID, if that is you.`;
     return same > 1 ? `More than one person here is called ${name}. Join with My ID instead.` : undefined;
@@ -243,7 +255,7 @@ export class TargetRequests {
     const name = plainLabel(body.name, 80);
     if ((request.stage as Stage) !== 'shown') return fail('not_found', 'This request is no longer open.'); // answered during the check, under the name before
     if (request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
-    const clash = this.clash(name, request.newAccount);
+    const clash = this.clash(request.info.pub, name, request.newAccount);
     if (clash) {
       // a phone before 0.3.67 gives up here without a cancel: its request must not stay on the screens
       if (request.info.kind === 'phone' && !request.proposedName) this.end(request, 'declined', clash);
@@ -273,7 +285,7 @@ export class TargetRequests {
     }
     if (request.stage !== 'committed' || this.bySession.get(request.session) !== request) return fail('not_found', 'This request is no longer open.');
     const proposedName = named ? plainLabel(body.name as string, 80) || undefined : undefined;
-    const clash = this.clash(proposedName, newAccount);
+    const clash = this.clash(request.info.pub, proposedName, newAccount);
     if (clash) {
       this.drop(request);
       return fail('conflict', clash);
