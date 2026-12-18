@@ -7,7 +7,7 @@
 //    logged done); B's record goes on after A's last ids, and that turn reads the move line.
 // 0. Homes (part 2) – each agent makes itself at home on both PCs with one call (agents.update {homes}); the row travels.
 //    (identity-sync P6c: no "settled" announcement any more – the record entries are units of the sync.)
-// 3. No takeover (17.12.2026, owner) – A's process gone, a message to the agent on B: after GONE_MS and more B still
+// 3. No takeover (17.12.2026, owner) – A's process gone, a message to the agent on B: after WAIT_MS and more B still
 //    names A as the agent's PC (no 'agent lease taken'); then agents.update {deviceId: B} on B moves it by command and B
 //    runs the turn, which reads that A cannot be reached. Part 2: Jonas is in the middle of a turn on A when A goes
 //    ([[hang:…]]) – moved by command too; what A did meanwhile joins his record at their next link-up.
@@ -31,7 +31,7 @@ import { startRuntime, connectYes } from './lib/runtime-client.mjs';
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
 /** The old takeover's wait (removed 18.12.2026): a minute, the test waits longer. */
-const GONE_MS = 60_000;
+const WAIT_MS = 60_000;
 
 async function until(read, ok, what, timeoutMs = 30_000, stepMs = 250) {
   const deadline = Date.now() + timeoutMs;
@@ -233,7 +233,7 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     await live.b.client.call('messages.send', { conversationId: chatJ.id, body: 'Jonas while A is gone' });
     const wakesOnB = () => query(dirB, 'SELECT reason, due_at, claimed_at, attempts FROM wakes WHERE agent_id = ?', ida.id);
     t.diagnostic(`3: Ida's wakes on B after the message: ${JSON.stringify(await until(async () => wakesOnB(), (rows) => rows.length > 0, 'a wake on B', 5_000).catch(() => wakesOnB()))}`);
-    await new Promise((resolve) => setTimeout(resolve, GONE_MS + 30_000));
+    await new Promise((resolve) => setTimeout(resolve, WAIT_MS + 30_000));
     assert.equal(await writerOn(live.b, bId, ida.id), aId, 'B still names A as Ida\'s PC');
     assert.equal(logLines(dirB, 'agent lease taken', ida.id).length, 0, 'nobody took her');
     await live.b.client.call('agents.update', { id: ida.id, patch: { deviceId: bId } }); // the move by command

@@ -126,6 +126,20 @@ test('the extra Codex check requires a boolean opt-in and survives a restart', (
   assert.equal(again.get().preferences.relistCodexOnQuickRestart, true);
 });
 
+test('preferences.companyPc (18.12.2026): unset by default, a PC number survives a restart, null clears it again', (t) => {
+  const h = setup();
+  t.after(h.done);
+  assert.equal(h.settings.get().preferences.companyPc ?? null, null);
+  assert.throws(() => h.settings.update({ preferences: { companyPc: 0 } }), /preferences\.companyPc/);
+  h.settings.update({ preferences: { companyPc: 8 } });
+  h.settings.close();
+  const again = h.make();
+  t.after(() => again.close());
+  assert.equal(again.get().preferences.companyPc, 8);
+  again.update({ preferences: { companyPc: null } });
+  assert.equal(again.get().preferences.companyPc ?? null, null, 'the handoff can always clear a pin that names a removed PC');
+});
+
 test('update() writes the file whole and survives a restart', (t) => {
   const h = setup();
   t.after(h.done);

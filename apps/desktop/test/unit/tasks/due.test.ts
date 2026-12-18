@@ -137,9 +137,9 @@ test('two devices of one company (18.12.2026): only the company PC rings – the
   for (const pc of [a, b]) assert.equal(ringOf(pc), 0, 'nothing is left to ring');
 });
 
-test('preferences.companyPc names the company PC by its number on every PC; a number no own PC carries counts as unset', async () => {
+test('preferences.companyPc names the company PC by its number on every PC; a number no own PC carries: nobody takes over, the work waits until it is cleared', async () => {
   const { a, b, both } = twoPcs();
-  let pin = 2;
+  let pin: number | null = 2;
   for (const pc of [a, b]) {
     (pc.h.services as unknown as Record<string, unknown>).settings = { get: () => ({ preferences: { companyPc: pin } }) };
   }
@@ -153,9 +153,22 @@ test('preferences.companyPc names the company PC by its number on every PC; a nu
   const next = a.h.tasks.create({ title: 'Steuer', assigneeKind: 'human', createdBy: HUMAN_ID, at: a.h.clock.now() + H });
   await settle();
   both(H + 1000);
-  assert.deepEqual([ringOf(a), ringOf(b)], [1, 0], 'no PC 9: the smallest number, dev_a');
+  assert.deepEqual([ringOf(a), ringOf(b)], [0, 0], 'no PC 9 (a removed one): no PC takes over, the ring waits');
+  pin = null; // the handoff clears it (settings.update preferences.companyPc null)
+  assert.deepEqual([ringOf(a), ringOf(b)], [1, 0], 'cleared: the smallest number, dev_a, rings it');
   await settle();
   assert.equal(total([a, b], next.id), 1);
+});
+
+test('without a pin, a PC agents may not work on is passed over for the company PC', async () => {
+  const { a, b, both } = twoPcs();
+  for (const pc of [a, b]) pc.h.db.run("UPDATE devices SET comm_only = 1 WHERE id = 'dev_a'");
+  const todo = a.h.tasks.create({ title: 'Zahnarzt', assigneeKind: 'human', createdBy: HUMAN_ID, at: a.h.clock.now() + H });
+  await settle();
+  both(H + 1000);
+  assert.deepEqual([ringOf(a), ringOf(b)], [0, 1], 'dev_a (number 1) is comm-only: dev_b rings');
+  await settle();
+  assert.equal(total([a, b], todo.id), 1);
 });
 
 test('an agent\'s task wakes its owner when its time comes: once, and a wait on the world opens', () => {

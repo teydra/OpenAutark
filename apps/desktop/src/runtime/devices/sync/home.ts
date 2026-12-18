@@ -131,24 +131,26 @@ type PcDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'setti
 /**
  * 18.12.2026 (owner: nothing takes over by itself – a notebook with a bad line must not take over from the server): the
  * id of the CEO's own PC that does the company's once-only work – the one preferences.companyPc names by its number (set by
- * settings.update on the person's word), else the one with the smallest number (id without numbers). Never another PC
- * because this one is out of reach: that work waits for it. A pin naming no own PC here (a removed one) counts as unset.
+ * settings.update on the person's word), else the one with the smallest number (id without numbers) among those agents may
+ * work on. Never another PC because this one is out of reach: that work waits for it. null: the pin names no own PC known
+ * here (a removed one, or its number has not arrived) – no PC takes over, the work waits until the pin is set anew or
+ * cleared (settings.update preferences.companyPc). undefined: no own PC is known at all (a PC on its own).
  */
-export function companyPcId(services: PcDeps): string | undefined {
+export function companyPcId(services: PcDeps): string | null | undefined {
   const self = new DevicesRepo(services.db).self();
   const own: DeviceRecord[] = [...(self ? [self] : []), ...links(services.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record)];
   let pin: number | null | undefined;
   try { pin = services.settings?.get().preferences.companyPc; } catch { pin = undefined; }
-  const pinned = pin == null ? undefined : own.find((record) => record.n === pin);
-  if (pinned) return pinned.id;
+  if (pin != null) return own.find((record) => record.n === pin)?.id ?? null;
   const rank = (record: DeviceRecord) => record.n ?? Number.MAX_SAFE_INTEGER;
-  return own.sort((x, y) => rank(x) - rank(y) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))[0]?.id;
+  const open = own.filter((record) => !record.commOnly);
+  return (open.length ? open : own).sort((x, y) => rank(x) - rank(y) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))[0]?.id;
 }
 
 /** Whether this PC is the company PC (companyPcId). */
 function firstOwnPc(services: PcDeps): boolean {
   const id = companyPcId(services);
-  return !id || id === selfId(services.db);
+  return id === undefined || id === selfId(services.db);
 }
 
 /**

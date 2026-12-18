@@ -11,7 +11,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { firesHere } from '../devices/sync/home.ts';
 
 export type WatchDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'org' | 'chats' | 'tasks' | 'wakes' | 'scheduler'>
-  & Partial<Pick<RuntimeServices, 'devices' | 'log' | 'security' | 'phones'>>;
+  & Partial<Pick<RuntimeServices, 'devices' | 'log' | 'security' | 'phones' | 'settings'>>;
 
 type Kind = 'page' | 'folder' | 'mail' | 'notification' | 'hook';
 /** A running watch: its task, its owner and what it looks at; `key` changes with a new watch, so a baseline starts over. */

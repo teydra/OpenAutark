@@ -2289,7 +2289,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     link-up). `flushLedger` (a leave) stamps the changes of this moment and pushes them. Gone: the cursors, owed rows,
     `becameWriter`, branches (`ledger-branch.ts`) and the busy/settled announcements (`ledger-settled.ts`,
     `settled-state.ts`; migration 124 drops their kv).  * **Moving** (`agents/move.ts`, one watcher on `agent.upserted` for every cause – the tool, the app's "Works on",
-    a synced row, a takeover): leaving this PC stops the agent's main turn at once like the person's Stop (its own
+    a synced row): leaving this PC stops the agent's main turn at once like the person's Stop (its own
     `agents.update device` call runs to its end, `movingMyself`), stops its parts, flushes the record and sends its
     waiting wakes on; arriving here marks it `arriving` (the dispatcher starts no turn) and asks the PC it came from
     `agents.handover` – that PC answers when its leave is done, with the repair notes still waiting there; at the answer,
@@ -2305,7 +2305,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     the agent stays on it and its wakes and schedules wait there; only a move by command (`agents.update device`) changes
     it, and the move leaves `homes` as set. The company's once-only work (the person's to-do rings, placing ownerless
     tasks, the digest) runs on one PC, `home.ts companyPcId`: the own PC whose number `preferences.companyPc` names (set
-    via `settings.update` on the person's word), else the own PC with the smallest number; while it is off, that work waits.
+    via `settings.update` on the person's word), else the own PC with the smallest number that agents may work on; while it
+    is off, that work waits. A pin naming no own PC known here (a removed one) makes no PC take over: the work waits until
+    the pin is set anew or cleared with null.
   * **The same on every home** (units of the version-vector sync since 02.12.2026: `devices/sync/kinds/home.ts`,
     `home-folder.ts`, `home-take.ts`, `browser.ts`, door `homes.ts`; only between the agent's homes – `access.ts` with
     `files/roots.ts homePeers`, CEO PCs, inside the channel; a device that became a home gets them once, `backfill.ts
@@ -2333,8 +2335,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     a network path or one not absolute on the receiver's OS goes to the inbox untouched; the landing folder must be
     open to the sending agent under the receiver's rules, else the inbox with the reason. A receiver before this version
     takes single files into its inbox only.
-  * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, takeover after 60 s,
-    merge after a split).
+  * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, no takeover while a
+    PC is gone, merge after a split).
 * **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
   on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
   re-enrols at its first link with `{t:'enrol'}` (`rendezvous/phone.ts`) and gets its certificate and rows; access exists exactly while its accepted device row exists (no "Phone access"
