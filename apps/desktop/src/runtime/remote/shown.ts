@@ -112,7 +112,13 @@ export class ShownRequests {
   constructor(deps: ShownDeps) {
     this.deps = deps;
     deps.mesh.register(REQUESTS_METHOD, async (params, from) => this.received(params, from), EVERY);
-    deps.mesh.register(DECIDE_METHOD, async (params, from) => { deps.decide(readDecide(params), from); return { ok: true }; }, EVERY);
+    deps.mesh.register(DECIDE_METHOD, async (params, from) => {
+      try { deps.decide(readDecide(params), from); } catch (error) {
+        if (error instanceof WorkforceError && error.code === 'conflict') this.send(from); // it answered an older row: the list as it is now, also when the last one got lost
+        throw error;
+      }
+      return { ok: true };
+    }, EVERY);
     this.offs = [deps.bus.on('device.upserted', (device) => this.linkChanged(device))];
   }
 
@@ -154,6 +160,7 @@ export class ShownRequests {
       if (!only && this.sent.get(device.id) === textNow) continue;
       this.sent.set(device.id, textNow);
       void this.deps.mesh.call(device.id, REQUESTS_METHOD, { at: this.deps.now(), requests: rows }, undefined, SEND_MS).catch((error: unknown) => {
+        if (this.sent.get(device.id) === textNow) this.sent.delete(device.id); // it may not have it: the next change sends it again
         this.deps.log.warn('pairing requests not shown there', { deviceId: device.id, error: errorText(error) });
       });
     }

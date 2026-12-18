@@ -47,8 +47,8 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   // A Company ID join: the name the joining device picked; one that names nobody is a new person called like the device.
   const named = (request.proposedName ?? '').trim();
   const as = named || request.name.trim();
-  // The device holding the request says who that is (request.user); one before 0.3.67 does not – then the same name counts
-  const called = (request.user?.name ?? named).trim().toLowerCase();
+  // The device holding the request says who that is (request.user); one before 0.3.67 (no request.as) does not – it takes whoever has the name, a nameless device's own name too
+  const called = (request.user?.name ?? (request.as === undefined ? as : '')).trim().toLowerCase();
   const known = company && called ? people.value.find((entry) => entry.name.trim().toLowerCase() === called) : undefined;
   const person = company ? request.user ?? known : undefined;
   // main 9b75c069: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
