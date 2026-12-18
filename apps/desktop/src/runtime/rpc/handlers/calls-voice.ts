@@ -8,7 +8,8 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { audioPortInfo } from '../../calls/audio-port/wiring.ts';
-import { fallbackLine, TRANSPORT } from '../../calls/voice/engine-choice.ts';
+import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { TRANSPORT } from '../../calls/voice/engine-choice.ts';
 import { lastFailure, recordNow, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
