@@ -127,7 +127,7 @@ test('the device list: Remove only on a CEO\'s device, Agents off per device wit
 
 test('"Belongs to…" stands in the same menu, only on a computer of a CEO; its form says what changes before Give', () => {
   const group = code('settings/DevicesGroup.tsx');
-  assert.match(group, /const givable = platform === 'desktop' && props\.ceo && can\('devices\.give'\) && device\.status !== 'revoked';/);
+  assert.match(group, /const givable = platform === 'desktop' && props\.ceo && can\('devices\.give'\) && device\.status !== 'revoked' && device\.kind !== 'browser';/, 'a browser belongs to whoever signed in there');
   assert.match(group, /givable \? \[\{ label: BELONGS_TO/);
   const form = code('settings/BelongsTo.tsx');
   assert.match(form, /giveText\(/, 'one sentence of what changes');
