@@ -54,7 +54,8 @@ test('claude lean: a new hub turn – the stable prompt only, the live context f
   for (const [name, value] of Object.entries(LEAN_ENV)) assert.equal(call.options.env?.[name], value, `${name}=${value}`);
   assert.deepEqual(Object.keys(LEAN_ENV).sort(), ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS', 'CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP']);
   assert.equal(LEAN_ENV.CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP, '1');
-  assert.deepEqual(AGENT_ENV, { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' });
+  assert.deepEqual(AGENT_ENV, { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', MCP_TIMEOUT: '120000' });
+  assert.equal(call.options.env?.MCP_TIMEOUT, '120000', 'a loaded PC: the turn waits for the hub instead of starting without tools after 30 s');
   assert.equal(call.options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h', 'KI-Runde 17.11.2026: an agent turn asks for the one-hour cache, whatever login the account has');
   assert.equal(call.options.env?.CLAUDE_CODE_DISABLE_CRON, '1', 'the CLI cron stays off');
   assert.equal(call.args.includes('--autocompact'), false, 'no CLI version known yet: the turn runs as before');
