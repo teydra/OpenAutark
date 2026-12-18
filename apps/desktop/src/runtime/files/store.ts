@@ -26,7 +26,8 @@ import { BlobCleanup, graceFromEnv, type Reclaimer } from './cleanup.ts';
 import { detectMime, imageSize, isTextMime } from './mime.ts';
 import { blobParts } from '../../shared/files/serving.ts';
 import { extractPdfText, PDF_LIMITS, type PdfTextExtractor } from './pdf.ts';
-import { OFFICE_LIMITS, officeKind, officeText } from './office.ts';
+import { OFFICE_LIMITS } from './office-package.ts';
+import { officeKind, officeText } from './office.ts';
 
 export interface FileStoreDeps {
   db: Db;

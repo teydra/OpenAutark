@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OFFICE_LIMITS, officeKind, officeText } from '../../../src/runtime/files/office.ts';
+import { OFFICE_LIMITS } from '../../../src/runtime/files/office-package.ts';
+import { officeKind, officeText } from '../../../src/runtime/files/office.ts';
 import { Package } from '../../../src/runtime/files/office-package.ts';
 import { ZIP_LIMITS, ZipError, readEntry, zipBudget, zipEntries } from '../../../src/runtime/files/zip.ts';
 import { resolvePart, xmlTokens } from '../../../src/runtime/files/xml-scan.ts';
