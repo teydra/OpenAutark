@@ -2,12 +2,12 @@
 // hub's line log; each delivery renders the lines after it (delta-render.ts) and moves it, so an agent never reads a
 // line twice or misses one. Per `in` agent: its turn runs → dispatcher.relay at the end of each person utterance
 // (final + 700 ms quiet, coalesced) and of each voice answer (false: the cursor stays, the lines come with the next
-// section or wake); it is idle → woken only on a hand-over (pass_on, a delegation, the talker's <main>), when the Gate
+// section or wake); it is idle → woken only on a hand-over (pass_on, a delegation), when the Gate
 // says the person addressed it, or on a resume – never per utterance. Listening agents: nothing live; their section at
 // the next turn, the lines after their cursor at the end. "Now" = relay 'now' + cutting a tool that only waits. A turn
 // that ends before it reported a step never read its section: its cursor goes back. Only a hand-over makes the call's chat
 // the agent's next one; a plain delta stays a note in the turn it runs. At the end of a live voice's call it asks the
-// verdict the talker asks for its own calls (call-end.ts).
+// closing verdict (call-end.ts).
 // Owns: the cursors, when a delta goes, the section's and the end block's lines. Never: the text (delta-render.ts),
 // stops and holds (stop.ts), roles (hub.ts).
 
@@ -34,8 +34,6 @@ import { durationClock } from '../../../shared/text/media-ref.ts';
 export const UTTERANCE_QUIET_MS = 700;
 /** A section rendered again within this (the prompt is built more than once per turn start) shows the same lines. */
 const SECTION_SAME_MS = 30_000;
-/** How long an ended call's end blocks are kept. */
-const END_KEPT_MS = 120_000;
 /** The coalesce key of a call's hand-over wake. */
 export const handOverKey = (callId: string): string => `call:${callId}`;
 /** What shows that a turn's model has read its prompt (not the runtime's own notes before it). */
@@ -69,7 +67,6 @@ export class Bridge {
   private readonly offs: Array<() => void> = [];
   private readonly quietTimers = new Map<string, unknown>();
   private readonly busy = new Map<string, Promise<void>>();
-  private readonly ended = new Map<string, { at: number; blocks: Map<string, string | null>; decided: ReadonlySet<string> }>();
 
   constructor(deps: BridgeDeps) {
     this.deps = deps;
@@ -120,7 +117,7 @@ export class Bridge {
   }
 
   /**
-   * The voice hands work over (talker <main>, GPT-Live delegation, pass_on): the agent is in, and it gets the delta with the
+   * The voice hands work over (GPT-Live delegation, pass_on): the agent is in, and it gets the delta with the
    * voice's read – relayed into its running turn, else woken. False when there is no such live call.
    */
   async voiceRead(callId: string, agentId: string, text: string, mode: 'next' | 'now'): Promise<boolean> {
@@ -183,19 +180,10 @@ export class Bridge {
     });
   }
 
-  /** The end block of an ended call for one agent: its lines after its cursor; null: nothing new for it; undefined: unknown call. */
-  endBlock(callId: string, agentId: string): string | null | undefined {
-    const ended = this.ended.get(callId);
-    if (!ended) return undefined;
-    return ended.blocks.get(agentId) ?? null;
-  }
-
-  /** Whether the call's end already decided what this agent does (its stop, stop.ts): no verdict wakes it. */
-  decided(callId: string, agentId: string): boolean {
-    return this.ended.get(callId)?.decided.has(agentId) === true;
-  }
-
-  /** The call ended: every agent of its chat gets the lines after its cursor (the hand-over). */
+  /**
+   * The call ended: every agent of its chat gets the lines after its cursor (the hand-over). `decided`: the agents whose
+   * stop already settled what they do (stop.ts) – no verdict wakes them.
+   */
   end(entry: LiveEntry, handOver: boolean, decided: readonly string[] = []): void {
     const callId = entry.state.callId;
     this.deps.timers.clear(this.quietTimers.get(callId));
@@ -206,19 +194,16 @@ export class Bridge {
       blocks.set(agent.agentId, renderEndBlock(lines, this.view(entry, agent.agentId)) ?? null);
     }
     for (const key of [...this.cursors.keys()]) if (key.startsWith(`${callId} `)) { this.cursors.delete(key); this.sections.delete(key); }
-    const now = this.s.clock.now();
-    for (const [id, item] of this.ended) if (now - item.at > END_KEPT_MS) this.ended.delete(id);
-    this.ended.set(callId, { at: now, blocks, decided: new Set(decided) });
     if (!handOver) return;
     for (const [agentId, block] of blocks) {
       if (block) { try { saveRepairNotes(this.s, agentId, MAIN_THREAD, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
     }
     const voice = entry.state.voice;
-    if (voice) void this.verdict(entry, blocks).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
+    if (voice) void this.verdict(entry, blocks, decided).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
   }
 
   /** A live voice has no session of ours to ask: the lines go to a small model, with who has them all already. */
-  private async verdict(entry: LiveEntry, blocks: ReadonlyMap<string, string | null>): Promise<void> {
+  private async verdict(entry: LiveEntry, blocks: ReadonlyMap<string, string | null>, decided: readonly string[]): Promise<void> {
     const { callId, conversationId, agents } = entry.state;
     const lines = renderEndBlock(entry.lines, this.view(entry, ''));
     if (!lines || !agents.length || !entry.lines.some((line) => line.who === 'person' || line.who === 'caller' || line.who === 'app')) return;
@@ -227,7 +212,7 @@ export class Bridge {
       agents: agents.map((agent) => ({ id: agent.agentId, name: agent.name })),
       have: agents.filter((agent) => agent.role === 'in' && !blocks.get(agent.agentId)).map((agent) => agent.name),
       fallback: agents.filter((agent) => agent.role === 'in' && blocks.get(agent.agentId)).map((agent) => agent.agentId),
-      skip: (agentId) => this.decided(callId, agentId),
+      skip: (agentId) => decided.includes(agentId),
     });
   }
 
