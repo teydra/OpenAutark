@@ -150,6 +150,7 @@ export class TargetRequests {
    * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
+    this.sweep();
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
@@ -360,6 +361,7 @@ export class TargetRequests {
     try {
       const room = roomOf(way);
       const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room, wanted: () => this.live(request) && request.stage === 'accepted' });
+      this.hold(request); // linking the account's companies may have taken most of the time
       this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
       request.grant = await sealGrant(request.key!, request.t!, this.fitted(request, made, room));
       request.delivered = true;
@@ -385,7 +387,8 @@ export class TargetRequests {
 
   // ---------------------------------------------------------------- lifecycle
 
-  private live(request: Request): boolean { return this.bySession.get(request.session) === request; }
+  /** Still held and not past its end, also when the timer that ends it is late. */
+  private live(request: Request): boolean { return this.bySession.get(request.session) === request && this.deps.now() < request.expiresAt; }
 
   /** An accepted answer stays a while longer: at the Accept, once it is sealed and at each new piece, up to its upper limit. */
   private hold(request: Request): void {

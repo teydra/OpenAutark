@@ -176,12 +176,15 @@ public final class RemotePair {
         return sealed
     }
 
-    /// Tells the other device this request ends, once (≤ 3 s, errors ignored); whoever comes second waits until that is done.
+    /// A request the other device still holds open: cancel() has not reached it.
+    var untold: Bool { lock.lock(); defer { lock.unlock() }; return open != nil }
+
+    /// Tells the other device this request ends, once (≤ 3 s); one that did not arrive can be sent again. Whoever comes second waits until that is done.
     public func cancel() {
         lock.lock(); defer { lock.unlock() }
         guard let asked = open else { return } // nothing a person there could accept
-        open = nil
-        _ = try? transport(["kind": "remoteCancel", "session": asked.session, "mac": RemotePair.mac(key: asked.key, label: "remote-cancel", parts: [asked.session])] as JSONObject, 3_000)
+        let told = try? transport(["kind": "remoteCancel", "session": asked.session, "mac": RemotePair.mac(key: asked.key, label: "remote-cancel", parts: [asked.session])] as JSONObject, 3_000)
+        if told != nil { open = nil }
     }
 
     private func step(_ body: JSONObject, _ timeoutMs: Int) throws -> JSONObject {

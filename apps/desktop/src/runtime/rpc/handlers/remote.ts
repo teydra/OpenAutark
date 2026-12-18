@@ -56,6 +56,8 @@ export function register(table: HandlerTable): void {
   // linkPhone: an Accept chose this company; linkLater: the phone asked itself, so the stricter checks must run
   for (const method of ['profiles.linkPhone', 'profiles.linkLater'] as const) table.add(method, internal, async ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    // the slow part first: the ticket is redeemed last, when the issuer still knows whether the phone wants this
+    if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
     const { phone, later, except } = await approvedPhone(ctx.services.host.app, ticket, folder);
     if ((method === 'profiles.linkLater') !== Boolean(later)) throw new WorkforceError('forbidden', 'This company cannot link the phone.');
     return { grant: await ctx.extras.remote.linkPhone(phone, later, except) };
