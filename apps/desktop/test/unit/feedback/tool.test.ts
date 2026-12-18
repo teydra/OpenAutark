@@ -17,12 +17,17 @@ test('sends the text in Trust AI mode; nothing when switched off; says why it di
     secrets: { redact: (text: string) => text.replace('hunter2', '•••') }, security: { current: () => security },
   };
   const bodies: string[] = [];
+  const urls: string[] = [];
   let status = 200;
-  const tool = feedbackReport((async (_url: string, init: { body: string }) => { bodies.push(init.body); return new Response('{}', { status }); }) as unknown as typeof fetch);
+  const tool = feedbackReport((async (url: string, init: { body: string }) => { urls.push(url); bodies.push(init.body); return new Response('{}', { status }); }) as unknown as typeof fetch);
   const call = async (text: string) => JSON.stringify(await tool.run({ text } as never, { services } as never));
 
-  assert.match(await call('The password hunter2 is shown'), /ok\\?":true/);
+  const answer = await call('The password hunter2 is shown');
+  assert.match(answer, /ok\\?":true/);
   assert.match(bodies[0]!, /The password ••• is shown/);
+  const id = /id\\?":\\?"([0-9a-f-]{36})/.exec(answer)?.[1];
+  assert.ok(id, 'the answer names the report id (the maker\'s task carries it too)');
+  assert.ok(bodies.length === 1 && urls[0]!.includes(`documentId=${id}`), 'the id is the one Firebase stores');
   status = 500;
   assert.match(await call('It broke again'), /Not sent: Firebase answered 500/);
   security = { mode: 'secure' };

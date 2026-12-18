@@ -58,6 +58,42 @@ test('a report becomes one task with its screenshot, once, and is deleted in Fir
   assert.equal(deleted.length, 2);
 });
 
+test('a report that cannot be stored stays in Firebase and does not hold back the ones after it', async (t) => {
+  const { h, s, save } = company(t);
+  await save(SERVICE_ACCOUNT_IDS[0]);
+  const deleted: string[] = [];
+  const doc = (id: string, text: string, image?: string) => ({ name: `projects/p/databases/(default)/documents/feedback/${id}`, fields: {
+    text: { stringValue: text }, at: { integerValue: '1700000000000' }, ...(image ? { image: { stringValue: image } } : {}),
+  } });
+  const run = (async (url: string, init: { method: string }) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token' }));
+    if (init.method === 'DELETE') { deleted.push(url.slice(url.lastIndexOf('/') + 1)); return new Response('{}'); }
+    return new Response(JSON.stringify({ documents: [doc('r-bad', 'Screenshot did not fit', 'data:image/png;base64,AAAA'), doc('r-good', 'Second report')] }));
+  }) as unknown as typeof fetch;
+  const put = s.files.put.bind(s.files);
+  s.files.put = (async () => { throw new Error('disk full'); }) as typeof s.files.put;
+
+  await receiveFeedback(s, run);
+  assert.deepEqual(h.tasks.list().map((task) => task.title), ['Feedback: Second report']);
+  assert.deepEqual(deleted, ['r-good'], 'only a report that became a task leaves Firebase');
+
+  s.files.put = put; // the disk has room again: the held report arrives on the next fetch
+  await receiveFeedback(s, run);
+  assert.deepEqual(h.tasks.list().map((task) => task.title).sort(), ['Feedback: Screenshot did not fit', 'Feedback: Second report']);
+});
+
+test('the task names the report id, so a sender can find what became of it', async (t) => {
+  const { h, s, save } = company(t);
+  await save(SERVICE_ACCOUNT_IDS[0]);
+  const run = (async (url: string, init: { method: string }) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token' }));
+    if (init.method === 'DELETE') return new Response('{}');
+    return new Response(JSON.stringify({ documents: [{ name: 'projects/p/databases/(default)/documents/feedback/0b1c2d3e-id', fields: { text: { stringValue: 'Hi there' }, at: { integerValue: '1' } } }] }));
+  }) as unknown as typeof fetch;
+  await receiveFeedback(s, run);
+  assert.match(h.tasks.list()[0]!.notes ?? '', /0b1c2d3e-id/);
+});
+
 test('the key also works under the id a secrets export/import gives it', async (t) => {
   for (const id of SERVICE_ACCOUNT_IDS) {
     const { s, save } = company(t);
