@@ -23,7 +23,7 @@ import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
 import { bad, capJson, id, input, notFound, onlyKeys, optId, optNum, optOneOf, optText, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { addLine } from '../tasks/line.ts';
-import { attachmentsOf } from '../rpc/handlers/chats.ts';
+import { attachmentsOf } from '../rpc/handlers/messages.ts';
 import { LINE_KEYS, lineOf } from '../rpc/handlers/task-center.ts';
 import { filterOf as taskFilter } from '../rpc/handlers/tasks.ts';
 import { chatAccess, readsTask, uploadedBy } from './access.ts';
