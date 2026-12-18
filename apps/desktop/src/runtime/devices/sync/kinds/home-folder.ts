@@ -25,6 +25,7 @@ import { KvRepo } from '../../../store/kv.ts';
 import { localAbsolute } from '../../landing.ts';
 import { homePeers, rootId } from '../../files/index.ts';
 import { homeElsewhere } from '../home.ts';
+import { fold } from '../../basics.ts';
 
 const FOLDER_NS = 'sync.home.folder';
 const WORD_NS = 'sync.home.word';
@@ -43,7 +44,6 @@ export interface Folder { agentId: string; mode: Mode; home: string; root: strin
 /** What this device keeps of an agent's folder: the path and folder it mirrors, a fresh start owed, why it went. */
 interface Kept { home: string; id: string; fresh?: true; lost?: string }
 
-const fold = (text: string) => (process.platform === 'win32' || process.platform === 'darwin' ? text.toLowerCase() : text);
 const within = (root: string, target: string): boolean => { const rel = path.relative(fold(root), fold(target)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
 const isDir = (target: string): boolean => { try { return statSync(target).isDirectory(); } catch { return false; } };
 
@@ -116,7 +116,7 @@ export class Folders {
         return held(kept.lost!);
       }
       let file = false;
-      try { file = statSync(root).isFile() || !statSync(root).isDirectory(); } catch { file = false; }
+      try { file = !statSync(root).isDirectory(); } catch { file = false; }
       if (file) return held(`${home} is a file on ${me}`);
       if (!isDir(path.dirname(root))) return held(`the folder above ${home} does not exist on ${me}`);
       try { mkdirSync(root); } catch (error) { return held(`${home} could not be made on ${me} (${(error as NodeJS.ErrnoException).code ?? 'error'})`); }

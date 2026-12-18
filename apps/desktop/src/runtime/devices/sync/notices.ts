@@ -1,5 +1,4 @@
-// One notification on a link: ask for new rows, take an ephemeral snapshot right now, or take the wakes handed over
-// for an agent that runs here (wakes.ts) – the one peer method for everything that is not a row.
+// One notification on a link: ask for new rows, or take an ephemeral snapshot (live runs, a tab position) right now.
 // Owns: feed.changed for all devices and the CEO link gate for snapshots. Never: replays or forwards them.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -10,6 +9,7 @@ import type { LiveSync } from './live.ts';
 import { tabPositions } from './positions.ts';
 import type { AgentActivity } from '../../../shared/model/runs.ts';
 import type { TabPosition } from '../../../shared/api/methods-tabs.ts';
+import { unref } from '../basics.ts';
 
 export const CHANGED_METHOD = 'feed.changed';
 export const HAS_NS = 'sync.has';
@@ -61,6 +61,7 @@ export class FeedNotices {
     return this.core.peer(id)?.device.kind === 'pc';
   }
 
+  /** Whether a PC was there to tell: live runs pulse only then (live.ts attach). */
   private broadcast(notice: Notice): boolean {
     let sent = false;
     for (const id of this.linked) if (this.ownPc(id)) {
@@ -96,7 +97,7 @@ export class FeedNotices {
         this.tell(id);
       }
     }, this.pokeMs);
-    (this.poking as { unref?: () => void }).unref?.();
+    unref(this.poking);
   }
 
   stop(): void {

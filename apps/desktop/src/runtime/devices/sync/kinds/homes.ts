@@ -7,6 +7,7 @@
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
+import { unref } from '../../basics.ts';
 
 /** One kind's part: a piece for another home, and what goes at a leave. */
 export interface HomePart {
@@ -41,5 +42,5 @@ export async function homesNow(s: RuntimeServices, agentId: string): Promise<voi
   const mine = parts.get(s);
   if (!mine) return;
   const done = Promise.all([...mine.values()].map((part) => part.now(agentId).catch(() => undefined))).catch(() => undefined);
-  await Promise.race([done, new Promise<void>((resolve) => { (setTimeout(resolve, NOW_MS) as { unref?: () => void }).unref?.(); })]);
+  await Promise.race([done, new Promise<void>((resolve) => { unref(setTimeout(resolve, NOW_MS)); })]);
 }

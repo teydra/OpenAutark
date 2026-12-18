@@ -163,7 +163,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
     /** Brings the link to `peer` up (again) and waits until what it has is here. */
     catchUp: async (peer: string, _since?: number): Promise<boolean> => { core.online(peer); await core.pull(peer); await settle(); return h.services.devices.online(peer); },
     /** `peer`'s link-up reached its wakes. */
-    resume: (peer?: string) => wakes.resume(peer),
+    resume: (peer: string) => wakes.resume(peer),
     /** Lines as `from` would answer them, applied here. */
     receive: async (rows: unknown[], from: string) => core.apply(rows, core.peer(from)!, false),
     /** A stored file's row as it travels, and taking one (paths.ts FileRows). */

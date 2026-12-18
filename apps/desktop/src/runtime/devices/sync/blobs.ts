@@ -15,14 +15,13 @@ import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
 import { ROOTS, pull, putInPlace, readPiece, type Piece } from '../files/index.ts';
+import { errorText } from '../basics.ts';
 
 const BLOBS = ROOTS.blobs;
 /** Running pulls by blob path (one data folder per runtime, so one entry per blob). */
 const pulling = new Map<string, Promise<boolean>>();
 
 export type BlobServices = Pick<RuntimeServices, 'db' | 'files' | 'devices' | 'log' | 'paths'>;
-
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
 /** Who hears that pulled bytes landed here, per file store (one runtime's store, never another's). */
 const arrivals = new WeakMap<object, (id: string) => void>();

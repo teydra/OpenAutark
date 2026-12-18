@@ -16,8 +16,7 @@ import { selfId } from './home.ts';
 import { Refused, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
-
-export const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+import { errorText } from '../basics.ts';
 
 /** What two states of a thing are compared by. */
 export const hashState = (kind: Kind, state: State): string => hashOf(kind.compared ? kind.compared(state) : state);

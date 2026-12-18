@@ -11,6 +11,7 @@
 // Owns: these mappings and the merge. Never: reads or writes the file, or sends anything.
 
 import { isSpace, keptAddress, pathTabId, remoteTabId, type SideEntry, type SideSpace, type SideSpaces } from '../../../shared/api/workspace-browser.ts';
+import { plain } from '../basics.ts';
 
 const WEB_ID = /^web-[a-zA-Z0-9-]{1,80}$/;
 /** A stored file's id (sha256): a media tab by id shows the same on every PC. */
@@ -22,7 +23,6 @@ const ENTRY_MAX = 2000;
 const URL_MAX = 1500;
 
 type Plain = Record<string, unknown>;
-const plain = (value: unknown): value is Plain => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export const isWeb = (entry: SideEntry): boolean => entry.panel === undefined;
 
 /** The path a file, folder or media-by-path panel shows on its PC; undefined for every other entry. */

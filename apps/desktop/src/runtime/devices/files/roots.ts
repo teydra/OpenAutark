@@ -1,7 +1,7 @@
 // The roots of the one file engine (rebuild identity-sync P7, 30.11.2026; plan §3.6) – configuration: one entry per kind
-// of file that moves between linked devices, with which of its paths travel, who holds it, what wins when two devices
-// hold a file differently (hooks.ts) and whether it is a secret. The engine moves the bytes (engine.ts, scan.ts,
-// writer.ts); each caller reads its root here:
+// of file that moves between linked devices, with which of its paths travel. Who holds it and what wins when two devices
+// hold a file differently (hooks.ts) is the caller's; send-file.ts needs no entry. The engine moves the bytes (engine.ts,
+// scan.ts, writer.ts); each caller reads its root here:
 //
 //   root             holders                        conflict           caller (mesh method)
 //   data             the CEO's own PCs              newer wins         sync/kinds/files.ts (units 'file'; 'sync.file' get)
@@ -19,7 +19,7 @@
 // plan's login files (accounts/cli-homes.ts loginFiles), each at most 256 KiB, mode 0600, never logged. send: a file or
 // folder an agent sends, each name made one every system can hold (landing.ts clean).
 // Holders are as this device sees them; every receiver checks its own and refuses a device that is none.
-// Owns: this table, the roots' path rules and their holders. Never: moves a byte or writes a file.
+// Owns: this table, the roots' path rules, and which PCs an agent is at home on (homePeers). Never: moves a byte or writes a file.
 
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -28,23 +28,12 @@ import { MAX_LOGIN_FILE } from '../../accounts/login-file.ts';
 import { topicOfRel } from '../../security/topics.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { homesOf, isCeoPc, links, selfId } from '../sync/home.ts';
-import { planLink, planPeers } from '../sync/plan-peers.ts';
 import type { Tree } from './scan.ts';
+import { SHA256 } from '../basics.ts';
 
-/** What wins when two devices hold a file differently (hooks.ts). */
-export type Conflict = 'newer' | 'content' | 'both' | 'cookies' | 'token' | 'never';
-
-/** What the holders are read from (a root that needs no agents or plans is asked without them). */
-type Holders = Pick<RuntimeServices, 'db' | 'devices'> & Partial<Pick<RuntimeServices, 'org' | 'accounts'>>;
-
-export interface Root extends Tree {
-  readonly conflict: Conflict;
-  /** The ending of a pull's temp file (its walks and watchers pass such a name by). */
-  readonly part: string;
-  /** A secret: written with mode 0600, never logged. */
-  readonly secret?: boolean;
-  /** The devices that hold it, as this device sees them (`key`: the root's agent, plan or target). */
-  holders(s: Holders, key?: string): string[];
+interface Root extends Tree {
+  /** The ending of a pull's temp file (its walks and watchers pass such a name by); none: pulled into memory or never pulled. */
+  readonly part?: string;
 }
 
 /** My own (CEO) PCs linked here. */
@@ -94,14 +83,13 @@ function homeCarries(rel: string): boolean {
   return rel.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && !SKIP.has(part) && !UNPORTABLE.test(part));
 }
 
-const SHA256 = /^[a-f0-9]{64}$/;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** An agent's id: an old one (g_…) or, since identity-sync P4, a stamp (1.1.5, shared/stamp.ts). */
 export const isAgentId = (id: string): boolean => AGENT_ID.test(id) || isStamp(id);
 
 export const ROOTS = {
   data: {
-    conflict: 'newer', part: '.tmp', carries: (rel: string) => dataCarries(rel), holders: ceoPcs,
+    part: '.tmp', carries: (rel: string) => dataCarries(rel), holders: ceoPcs,
     /** Its top entries (files or folders), in <data> or – skills – in the workspace. */
     tops: [...DATA_TOPS, ...WORKSPACE_TOPS] as readonly string[],
     /** Whether `rel` is in the root or a folder above some of it (a change reported there is looked at). */
@@ -116,22 +104,13 @@ export const ROOTS = {
     },
   },
   blobs: {
-    conflict: 'content', part: '.part', carries: (rel: string) => SHA256.test(rel),
-    holders: (s: Holders) => ceoPcs(s).sort((a, b) => Number(s.devices.online(b)) - Number(s.devices.online(a))),
+    part: '.part', carries: (rel: string) => SHA256.test(rel),
+    holders: (s: Pick<RuntimeServices, 'db' | 'devices'>) => ceoPcs(s).sort((a, b) => Number(s.devices.online(b)) - Number(s.devices.online(a))),
   },
-  home: { conflict: 'both', part: PART, carries: homeCarries, maxBytes: 256 * 1024 * 1024, holders: (s: Holders, agentId?: string) => homePeers(s, agentId ?? '') },
-  browser: {
-    conflict: 'cookies', part: '.tmp', secret: true, carries: isAgentId, maxBytes: 32 * 1024 * 1024,
-    holders: (s: Holders, agentId?: string) => homePeers(s, agentId ?? ''),
-  },
+  home: { part: PART, carries: homeCarries, maxBytes: 256 * 1024 * 1024 },
+  browser: { carries: isAgentId, maxBytes: 32 * 1024 * 1024 },
   logins: {
-    conflict: 'token', part: '.tmp', secret: true, maxBytes: MAX_LOGIN_FILE,
+    maxBytes: MAX_LOGIN_FILE,
     carries: (name: string) => Boolean(name) && !/[\\/\u0000]/.test(name) && name !== '.' && name !== '..',
-    /** The PCs that share the plan (plan-peers.ts); a login that names no plan here goes only to my own PCs. */
-    holders(s: Holders, accountId?: string): string[] {
-      const account = accountId ? s.accounts?.get(accountId) : undefined;
-      return account ? planPeers(s.db).filter((peer) => planLink(s.db, peer, account)) : ceoPcs(s);
-    },
   },
-  send: { conflict: 'never', part: '.part', carries: (rel: string) => rel.length > 0 && rel.length <= 2048, holders: (_s: Holders, target?: string) => (target ? [target] : []) },
 } as const satisfies Record<string, Root & Readonly<Record<string, unknown>>>;

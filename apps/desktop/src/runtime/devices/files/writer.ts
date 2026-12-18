@@ -3,7 +3,7 @@
 // its target under a temp name and is put in place by a rename, so nobody ever reads half a file. Where Windows refuses
 // the rename (EPERM, EBUSY, EACCES: the target is open elsewhere, e.g. by a virus scanner) the bytes are copied over the
 // target instead – in one synchronous step only up to SYNC_COPY_MAX (a bigger one waits for its next try). A secret
-// (roots.ts `secret`: logins, browser states) is written with mode 0600, set again after the write. The rule 'never
+// (logins, browser states: the caller passes `mode`) is written with mode 0600, set again after the write. The rule 'never
 // overwrite' (root send:<id>): placeFile creates the final name exclusively first and fills it, so two landings never
 // overwrite each other; placeFolder takes the first free folder name.
 // Owns: these writes and the free names. Never: decides which paths may be written (the roots and the guard do) or
@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, copyFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { chmod, copyFile, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { exists } from '../basics.ts';
 
 const REFUSED: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
 /** At most this many bytes are copied in one synchronous step; a bigger file waits for its next try (sync/kinds/files.ts). */
@@ -69,8 +70,6 @@ export function writeWholeSync(file: string, bytes: Uint8Array | string, { mode 
     rmSync(temp, { force: true });
   }
 }
-
-const exists = async (target: string): Promise<boolean> => Boolean(await stat(target).catch(() => undefined));
 
 /** The n-th candidate: "name", "name (2).ext", … ("name (2)" for a folder). */
 function candidate(dir: string, name: string, n: number, folder: boolean): string {

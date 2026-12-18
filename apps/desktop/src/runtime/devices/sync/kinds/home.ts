@@ -30,6 +30,7 @@ import { complete, firstVv, seenOf, stateOf, type Entry, type FileState, type Ta
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import { keyedQueue } from '../../../../shared/serial.ts';
+import { errorText, SHA256, unref } from '../../basics.ts';
 
 const HOME = ROOTS.home;
 const NS = 'sync.home';
@@ -39,7 +40,6 @@ export const LOOK_MS = 500;
 const REFRESH_MS = 300;
 /** How long an arriving file may go by the folder read for the one before (a look, a take's checks read it anew). */
 const CACHE_MS = 1000;
-const SHA256 = /^[a-f0-9]{64}$/;
 
 export type Watch = (root: string, changed: (rel: string) => void) => { close(): void } | undefined;
 export interface HomeOptions {
@@ -57,9 +57,6 @@ const watchFolder: Watch = (root, changed) => {
     return undefined; // no watch on this system: link-ups and leaves still carry the changes
   }
 };
-
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-const unref = (timer: ReturnType<typeof setTimeout>) => { (timer as { unref?: () => void }).unref?.(); return timer; };
 
 /** A unit's key: a file '<agent>:<path>' or a device's word '<agent>@<n>'. */
 function parse(key: string): { agentId: string; rel?: string; n?: number } | undefined {

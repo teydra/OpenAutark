@@ -31,6 +31,7 @@ import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } fr
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import '../../../contracts/numbers.ts'; // services.numbers (module augmentation)
+import { unref } from '../../basics.ts';
 
 const LOGINS = ROOTS.logins;
 
@@ -183,7 +184,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       const soon = (id: string) => {
         if (timers.has(id)) return;
         const timer = setTimeout(() => { timers.delete(id); changed('logins', id); }, SETTLE_MS);
-        (timer as { unref?: () => void }).unref?.();
+        unref(timer);
         timers.set(id, timer);
       };
       const watchHomes = () => {
