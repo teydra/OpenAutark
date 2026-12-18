@@ -16,7 +16,7 @@ import { personalCalendar } from '../../../src/runtime/calendar/personal.ts';
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-profiles-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-function fixture(label: string) {
+function fixture(label: string, names = Array(4).fill('Alex Lane')) {
   const first = path.join(tmp, label, 'Autark');
   const dir = first + ' Companies';
   const companies = { first, dir };
@@ -25,7 +25,7 @@ function fixture(label: string) {
   for (const [i, company] of ['YMAD', 'Company 2', 'ORENDA', 'Teydra Lab'].entries()) {
     const data = i ? other('company-' + (i + 1)).dataDir : first;
     mkdirSync(data, { recursive: true });
-    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane', company } }));
+    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: names[i], company } }));
   }
   const entries = () => profileEntries(app, listCompanies(app));
   return { app, other, entries, dir };
@@ -44,14 +44,67 @@ test('migration keeps the old settings and plan home; saved changes reach every 
     assert.equal(profileLogins(company), old);
     assert.equal(localProfile(company)?.name, 'Alex Lane');
   }
-  const username = localProfile(app)!.username;
   saveProfile(app, 'A. Lane', 'data:image/jpeg;base64,abcd');
   assert(entries().every(({ profile }) => profile?.name === 'A. Lane' && profile.photo));
-  assert.equal(localProfile(other('company-2'))!.username, username);
+  assert.equal(localProfile(other('company-2'))!.username, 'a.lane', 'a rename renames the username everywhere');
   saveProfile(app, 'Alex', null);
   assert.equal(localProfile(other('company-2'))?.photo, undefined);
   assert.deepEqual(readFileSync(settings), before);
   assert.equal(readFileSync(path.join(old, 'marker'), 'utf8'), 'keep');
+});
+
+test('old companies of different persons get their own profiles; a new company and a rename stay with that person', () => {
+  const { app, other } = fixture('persons', ['Isa', 'Alex Lane', 'Kim', 'Alex Lane']);
+  const [isa, alex, kim, alex2] = [app, other('company-2'), other('company-3'), other('company-4')];
+  const old = profileLogins(isa);
+  for (const company of [alex, kim, alex2]) profileLogins(company);
+  const id = (company: typeof app) => localProfile(company)!.id;
+  assert.equal(id(isa), 'legacy', 'the first company\'s person keeps the old plan store');
+  assert.equal(id(alex), id(alex2), 'one person, one profile');
+  assert.equal(new Set([id(isa), id(alex), id(kim)]).size, 3, 'three persons, three profiles');
+  assert.notEqual(profileLogins(alex), old);
+  const entries = (from: typeof app) => profileEntries(from, listCompanies(from));
+  assert.deepEqual(entries(isa).map(({ profile }) => profile?.name), ['Isa', 'Alex Lane', 'Kim', 'Alex Lane']);
+
+  const studio = other(createForProfile(alex, entries(alex), { company: 'Studio', profileId: id(alex) }));
+  assert.deepEqual(localProfile(studio), { id: id(alex), name: 'Alex Lane', username: 'alex.lane.' + id(alex).slice(0, 6) });
+  saveProfile(alex, 'Stan Hees');
+  for (const company of [alex, alex2, studio]) assert.equal(localProfile(company)!.username, 'stan.hees.' + id(alex).slice(0, 6));
+  assert.deepEqual([localProfile(isa)!.name, localProfile(kim)!.name], ['Isa', 'Kim'], 'no other person is renamed');
+  for (const [company, name] of [[isa, 'Isa'], [kim, 'Kim'], [alex2, 'Stan Hees']] as const) {
+    followProfile(company, (pushed) => assert.equal(pushed, name), assert.fail)();
+  }
+});
+
+test('the first start binds every old company at once: a rename before another one starts does not split it off', () => {
+  const { app, other, dir } = fixture('rename-first');
+  const old = profileLogins(app);
+  saveProfile(app, 'A. Lane');
+  writeFileSync(path.join(app.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. Lane', company: 'YMAD' } })); // followProfile's push
+  for (const id of ['company-2', 'company-3', 'company-4']) {
+    assert.equal(profileLogins(other(id)), old, `${id} keeps the old plan store`);
+    assert.equal(localProfile(other(id))?.name, 'A. Lane');
+  }
+  assert.equal(path.join(dir, 'logins'), old);
+});
+
+test('an old company without a name, or with the same name spelled differently, stays with the first person', () => {
+  const { app, other } = fixture('spelling', ['Alex Lane', '', ' alex  LANE', 'Kim']);
+  const old = profileLogins(app);
+  assert.deepEqual(['company-2', 'company-3'].map((id) => profileLogins(other(id))), [old, old]);
+  assert.notEqual(profileLogins(other('company-4')), old);
+});
+
+test('a new company from one already shared as "legacy" takes the name this company shows, not the first one\'s', () => {
+  const { app, other } = fixture('shared', ['Isa', 'Stan Hees', 'Stan Hees', 'Stan Hees']);
+  for (const company of [app, other('company-2'), other('company-3'), other('company-4')]) {
+    writeFileSync(path.join(company.dataDir, '.local-profile.json'), '{"id":"legacy"}'); // bound by 0.3.61–0.3.66
+  }
+  const here = other('company-3');
+  const created = other(createForProfile(here, profileEntries(here, listCompanies(here)), { company: 'Teydra', profileId: 'legacy' }));
+  assert.deepEqual(localProfile(created), { id: 'legacy', name: 'Stan Hees', username: 'stan.hees' });
+  saveProfile(here, 'Stanislaus Hees');
+  assert.equal(localProfile(app)!.username, 'stanislaus.hees');
 });
 
 test('choose an existing profile or a separate one before startup; reject empty and unknown selections', () => {
