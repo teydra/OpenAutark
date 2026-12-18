@@ -157,7 +157,7 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
     if (raw.signIn !== undefined && !signIn) problems.push(`${MAIL_FILE}: "${name}": "signIn" must be "google" or "microsoft".`);
     connectors.push({
       id: freeId(name, taken), name, transport: 'mail', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
-      mail: { address, password, ...(signIn ? { signIn } : {}), ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
+      mail: { address, password, ...(signIn ? { signIn } : {}), ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.name) ? { name: text(raw.name) } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
     });
   }
   return { connectors, problems };

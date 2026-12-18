@@ -38,6 +38,8 @@ export interface ConnectionDeps {
   /** A mailbox's servers: its entry's, else looked up from the address. */
   identity?(connector: Connector, servers: { imap: MailServer; smtp: MailServer; user?: string }): string | undefined;
   mailServers(connector: Connector): Promise<{ imap: MailServer; smtp: MailServer; user?: string }>;
+  /** The person's name, the sender name of a mailbox whose entry has none. */
+  senderName?(): string | undefined;
   /** An access token of a mailbox's account sign-in (vault entry `secretId`; mail/sign-in.ts). */
   mailToken?(kind: MailSignInKind, secretId: string, fresh?: boolean): Promise<string>;
   oauth: Pick<AppOAuth, 'authHeaders'>;
@@ -265,7 +267,7 @@ export class AppConnections {
     assertCurrent();
     return {
       assertCurrent,
-      kind: 'mail', contactStopFile: mail.contactStopFile === undefined ? undefined : contactStopPath(mail.contactStopFile, this.d.workspace), address: mail.address, imap: { ...servers.imap }, smtp: { ...servers.smtp },
+      kind: 'mail', contactStopFile: mail.contactStopFile === undefined ? undefined : contactStopPath(mail.contactStopFile, this.d.workspace), address: mail.address, fromName: () => mail.name ?? this.d.senderName?.(), imap: { ...servers.imap }, smtp: { ...servers.smtp },
       series: this.loginSeries(connector),
       login: async (fresh) => {
         assertCurrent();

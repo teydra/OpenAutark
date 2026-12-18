@@ -206,7 +206,8 @@ async function deliver(ctx: MailContext, raw: Buffer, recipients: MailAddress[],
 }
 
 async function compose(ctx: MailContext, args: Args, mode: 'draft' | 'send' | 'reply'): Promise<McpCallResult> {
-  const own = { address: ctx.target.address };
+  const name = ctx.target.fromName?.();
+  const own = { address: ctx.target.address, ...(name ? { name } : {}) };
   let to: MailAddress[];
   let cc: MailAddress[];
   let bcc: MailAddress[] = [];

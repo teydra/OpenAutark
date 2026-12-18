@@ -81,6 +81,8 @@ export interface MailTarget {
   /** Runtime-owned incarnation check; no connector-file field can set it. */
   assertCurrent?: () => void;
   address: string;
+  /** The sender name of mail written here (its entry's, else the person's), read when a mail is composed. */
+  fromName?: () => string | undefined;
   imap: { host: string; port: number; tls: 'implicit' | 'starttls' };
   smtp: { host: string; port: number; tls: 'implicit' | 'starttls' };
   /** Login user (usually the address) and the app password, or with `bearer` an account sign-in access token (XOAUTH2),
@@ -231,9 +233,9 @@ export interface Connector {
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
-  /** mail: the mailbox; servers are looked up from the address when not given; `agent` (id or name) is woken by new mail.
+  /** mail: the mailbox; `name` is the sender name (default the person's); servers are looked up from the address when not given; `agent` (id or name) is woken by new mail.
    *  With `signIn` the `password` is the vault handle of the account's sign-in (refresh token), used over XOAUTH2. */
-  mail?: { contactStopFile?: string; address: string; user?: string; password: string; signIn?: MailSignInKind; imap?: MailServer; smtp?: MailServer; agent?: string };
+  mail?: { contactStopFile?: string; address: string; name?: string; user?: string; password: string; signIn?: MailSignInKind; imap?: MailServer; smtp?: MailServer; agent?: string };
   /** Local allowlist by exact MCP tool name; null is an invalid declaration. */
   resultProjection?: ResultProjections | null;
   /** What its tools cost, from its entry only (tool-price.ts). */
