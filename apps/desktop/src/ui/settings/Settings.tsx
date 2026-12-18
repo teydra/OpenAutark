@@ -24,6 +24,7 @@ import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
+import { MeetingsPage } from './MeetingsPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
 import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
@@ -69,6 +70,7 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   about: AboutPage,
   profile: ProfilePage,
   calendar: CalendarPage,
+  meetings: MeetingsPage,
   feedback: FeedbackPage,
   team: TeamSettingsPage,
   models: ModelsPage,

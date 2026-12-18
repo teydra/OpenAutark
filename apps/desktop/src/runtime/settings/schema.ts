@@ -17,6 +17,7 @@ import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUs
 import { KEY_HANDLE, PROVIDER_ID, PROVIDER_PROTOCOLS, providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
+import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
@@ -210,6 +211,12 @@ export const SECTIONS: readonly SectionDef[] = [
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
+  ] },
+  { key: 'meetings', title: 'Meetings – your own addresses on other platforms (Settings › Meetings)', optional: true, keys: [
+    { key: 'addresses', about: 'Your own meeting links or IDs (Teams, Zoom, Google Meet or any other name); agents read them with calendar.list. No passwords here', type: 'array',
+      allowed: `a list of up to ${MEETING_ADDRESS_LIMITS.entries} { "name", "address" } entries, each name once`,
+      schema: { maxItems: MEETING_ADDRESS_LIMITS.entries, items: { type: 'object', additionalProperties: false, required: ['name', 'address'], properties: {
+        name: { type: 'string', minLength: 1, maxLength: MEETING_ADDRESS_LIMITS.name }, address: { type: 'string', minLength: 1, maxLength: MEETING_ADDRESS_LIMITS.address } } } } },
   ] },
   // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts). 10.12.2026: one value for all devices, Settings › Profile.
   { key: 'usage', title: 'Anonymous usage count', keys: [
