@@ -99,7 +99,7 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   // a resize remounts the view: the marker must stay (the last answer), not fall back to the state chip until a fresh one
   assert.equal(await chip.count(), 1, 'the marker survives a remount');
 
-  const labels = async (provider) => (await group.locator(`.account-row.provider-${provider} .set-row-label > span:first-child`).allTextContents()).map((text) => text.trim());
+  const labels = async (provider) => (await group.locator(`.account-row.provider-${provider} .set-row-label > :is(.engine-logo, .icon) + span`).allTextContents()).map((text) => text.trim());
   assert.deepEqual(await labels('claude'), ['Claude Code 5', 'hello', 'Team plan', 'Claude Code 2'], 'the week that resets first on top, the used-up plan after the usable ones');
   assert.deepEqual(await labels('codex'), ['Codex', 'Codex 2'], 'the switched-off plan last');
   const busy = group.locator('.account-row.provider-claude').first();
