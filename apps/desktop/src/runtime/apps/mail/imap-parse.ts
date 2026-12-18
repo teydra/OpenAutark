@@ -135,8 +135,7 @@ export function fetchMap(values: ImapValue[]): Map<string, ImapValue> {
 
 export interface ImapAddress { name?: string; address: string }
 export interface Envelope {
-  date?: string; subject?: string; from: ImapAddress[]; sender: ImapAddress[]; replyTo: ImapAddress[];
-  to: ImapAddress[]; cc: ImapAddress[]; bcc: ImapAddress[]; inReplyTo?: string; messageId?: string;
+  date?: string; subject?: string; from: ImapAddress[]; to: ImapAddress[];
 }
 
 function addresses(value: ImapValue | undefined): ImapAddress[] {
@@ -157,8 +156,7 @@ function addresses(value: ImapValue | undefined): ImapAddress[] {
 export function parseEnvelope(value: ImapValue | undefined): Envelope {
   const v = Array.isArray(value) ? value : [];
   return {
-    date: str(v[0]), subject: str(v[1]), from: addresses(v[2]), sender: addresses(v[3]), replyTo: addresses(v[4]),
-    to: addresses(v[5]), cc: addresses(v[6]), bcc: addresses(v[7]), inReplyTo: str(v[8]), messageId: str(v[9]),
+    date: str(v[0]), subject: str(v[1]), from: addresses(v[2]), to: addresses(v[5]),
   };
 }
 

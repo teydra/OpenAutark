@@ -1,7 +1,7 @@
 // B-053 track D: writing one RFC 5322 message – From/To/Cc (display names quoted or RFC 2047 encoded), Subject
-// (encoded words when not ASCII), Date, Message-ID, In-Reply-To, References (folded), MIME-Version, a text/plain
-// UTF-8 quoted-printable body and an optional text/html alternative; and the reply fields (Re: subject, who to,
-// threading ids, the quoted original). Bcc never goes into the headers (SMTP carries it). CRLF line ends throughout.
+// (encoded words when not ASCII), Date, Message-ID, In-Reply-To, References (folded), MIME-Version and a text/plain
+// UTF-8 quoted-printable body; and the reply fields (Re: subject, who to, threading ids, the quoted original).
+// Bcc never goes into the headers (SMTP carries it). CRLF line ends throughout.
 // B-059: a mail sent in a run a mail started carries "Auto-Submitted: auto-replied" (RFC 3834; loops.ts).
 // Owns: these builders (pure apart from the random Message-ID). Never: puts a header value in without stripping CR/LF.
 
@@ -15,7 +15,6 @@ export interface OutgoingMail {
   cc?: MailAddress[];
   subject: string;
   text: string;
-  html?: string;
   inReplyTo?: string;
   references?: string[];
   date?: Date;
@@ -91,9 +90,6 @@ export function newMessageId(from: string): string {
   return `<${Date.now().toString(36)}.${randomBytes(9).toString('hex')}@${domain}>`;
 }
 
-const textPart = (type: string, text: string): string =>
-  `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n${encodeQuotedPrintable(text)}\r\n`;
-
 /** The message bytes and its Message-ID. */
 export function buildMessage(mail: OutgoingMail): { raw: Buffer; messageId: string } {
   const messageId = mail.messageId ?? newMessageId(mail.from.address);
@@ -108,16 +104,10 @@ export function buildMessage(mail: OutgoingMail): { raw: Buffer; messageId: stri
     ...(mail.references?.length ? [fold('References', mail.references.map(oneLine).join(' '))] : []),
     ...(mail.autoReplied ? ['Auto-Submitted: auto-replied'] : []),
     'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: quoted-printable',
   ];
-  let body: string;
-  if (mail.html === undefined) {
-    body = textPart('text/plain', mail.text);
-  } else {
-    const boundary = `=_wf_${randomBytes(12).toString('hex')}`;
-    body = `Content-Type: multipart/alternative; boundary="${boundary}"\r\n\r\n`
-      + `--${boundary}\r\n${textPart('text/plain', mail.text)}--${boundary}\r\n${textPart('text/html', mail.html)}--${boundary}--\r\n`;
-  }
-  return { raw: Buffer.from(`${headers.join('\r\n')}\r\n${body}`, 'utf8'), messageId };
+  return { raw: Buffer.from(`${headers.join('\r\n')}\r\n\r\n${encodeQuotedPrintable(mail.text)}\r\n`, 'utf8'), messageId };
 }
 
 // ------------------------------------------------------------------ replies
