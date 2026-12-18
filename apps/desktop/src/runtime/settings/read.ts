@@ -49,8 +49,8 @@ export function settled(settings: Settings, pc: PcDefaults): Settings {
   return settings;
 }
 
-/** This PC's language and time zone as the defaults hold them. */
-export const pcOf = (defaults: Settings): PcDefaults => ({ language: defaults.profile.language, timezone: defaults.profile.timezone });
+/** This PC's time zone as the defaults hold it. */
+export const pcOf = (defaults: Settings): PcDefaults => ({ timezone: defaults.profile.timezone });
 
 /** One section of the file that is not applied (its last good value stays), with a short reason. */
 export interface FileProblem {
