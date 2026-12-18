@@ -24,7 +24,10 @@
 // goes through PhoneUseUpgrade.begin, and resumed() continues it after Android's "install unknown apps" switch.
 // The page loads with every PC off; its data paths go through the PC it is on (one PC per page; the app is linked to
 // every PC of the company and no PC outranks another).
-// Volume up + down together on the page is the quick way into feedback (VolumePair; NativePort.feedback), one key alone the volume.
+// Volume up + down together is the quick way into feedback (VolumePair, FeedbackKeys; NativePort.feedback), one key alone the
+// volume. On a pairing screen (18.12.2026) the current company's page takes it while the pairing is parked: its levels and a
+// running pairing live on out of sight, Back from the feedback page shows them again, and a pairing that finished meanwhile
+// opens its company then.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
 package com.teydralab.autark.android;
 
@@ -81,7 +84,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     private WebView web;
     private PhoneChrome chrome;
-    private FrameLayout content, incomingCard;
+    private FrameLayout content, incomingCard, pairHost;
+    /** The pairing levels (in pairHost) wait behind the page; `joined`: the company a parked pairing added meanwhile. */
+    private boolean parked;
+    private String joined;
     private UpdateBar updates;
     private LinearLayout sharedFilesPrompt;
     private String sharedFilesOffered;
@@ -95,7 +101,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
     private ShareIn.Shared pendingShare;
-    /** Volume up + down together on the page: feedback; one key alone waits here for the other, on `keys`. */
+    /** Volume up + down together: feedback; one key alone waits here for the other, on `keys`. */
     private final VolumePair volume = new VolumePair();
     private final Handler keys = new Handler(Looper.getMainLooper());
     private long stoppedAt = -1;
@@ -257,7 +263,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Starts (or reuses) the current company's link, lets only this WebView through its local entrance, opens the PC's UI. */
     private void open(PhoneConnection.Paired paired) {
         if (forgetting != null && forgetting.equals(companies.currentId())) return; // its Forget runs: its page never loads again
-        PairScreens.stop();
+        if (!parked) PairScreens.stop();
         String gate = CompanyLink.gate(preferences);
         if (link == null || !link.company.equals(companies.currentId())) {
             teardown();
@@ -269,6 +275,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         origin = link.origin;
         linkStatus(link.pcName() != null);
         PhoneWeb.admit(origin, gate);
+        loadPage();
+        optional(() -> AppNotices.askOnce(this, preferences));
+        optional(this::offerFullScreenCalls);
+    }
+
+    /** The open link's page takes the screen. */
+    private void loadPage() {
         chrome.cancelMedia();
         setup = false;
         pageUp = false;
@@ -278,8 +291,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         resetHistory = true;
         // identity-sync P8: the page reaches the company over this app's link, which names the phone (no token); a place follows in pageReady.
         web.loadUrl(origin + "/");
-        optional(() -> AppNotices.askOnce(this, preferences));
-        optional(this::offerFullScreenCalls);
     }
 
     /** The old company's page and link go; the link's sockets close on a thread of their own (CompanyLink.stop: the main
@@ -296,6 +307,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void switchTo(String id) {
         if (forgetting != null) return; // a running Forget ends first (its company stays current and linked until then)
         if (!companies.setCurrent(id)) return;
+        if (id.equals(joined)) { joined = null; parked = false; }
         teardown();
         open(companies.current());
     }
@@ -304,7 +316,41 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void showPair(String code, boolean adding) {
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
-        PairScreens.show(this, content, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
+        parked = false;
+        joined = null;
+        pairHost = new FrameLayout(this);
+        content.removeAllViews();
+        content.addView(pairHost, new FrameLayout.LayoutParams(-1, -1));
+        PairScreens.show(this, pairHost, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
+    }
+
+    /** Volume up + down on a pairing screen: a picture of it, then the current company's feedback page with the levels parked. */
+    private void feedbackWhilePairing() {
+        port.picture((image) -> {
+            if (!inFront()) return;
+            if (setup && (!PairScreens.shown(this) || !companyOpen())) return; // a Forget or a closed entrance took the screen meanwhile
+            if (setup) { parked = true; PairScreens.park(); loadPage(); }
+            port.openFeedback(image);
+        });
+    }
+
+    /** The current company's link is open, so its page can load. */
+    private boolean companyOpen() { return link != null && forgetting == null && link.company.equals(companies.currentId()); }
+
+    /** Back to the parked pairing as it was left – or, when it finished meanwhile, into the company it added. */
+    private void unpark() {
+        if (joined != null) {
+            String added = joined;
+            joined = null;
+            parked = false;
+            switchTo(added);
+            return;
+        }
+        leaveWeb();
+        parked = false;
+        content.removeAllViews();
+        content.addView(pairHost, new FrameLayout.LayoutParams(-1, -1));
+        PairScreens.unpark();
     }
 
     /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
@@ -317,17 +363,26 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             pairing = null;
             if (paired != null) {
                 PairScreens.stop();
+                String shown = companies.currentId();
                 for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
-                switchTo(companies.add(paired));
+                String added = companies.add(paired);
+                if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
+                    joined = added;
+                    sendCompanies();
+                    Toast.makeText(this, "The company is connected. Back opens it.", Toast.LENGTH_LONG).show();
+                } else {
+                    parked = false;
+                    switchTo(added);
+                }
                 if (running[0].missed > 0) android.widget.Toast.makeText(this, "Some companies could not be linked. Open them on the PC and try again.", android.widget.Toast.LENGTH_LONG).show();
-            }
+            } else if (parked) Toast.makeText(this, "Adding the company did not work. Back shows why.", Toast.LENGTH_LONG).show();
         });
     }
 
     /** The company's local entrance could not open its port: the reason, and the company opens again every few seconds. */
     private void entranceClosed(String reason) {
         leaveWeb();
-        PairScreens.stop();
+        if (!parked) PairScreens.stop();
         EntranceScreen.show(this, content, reason, () -> {
             PhoneConnection.Paired paired = companies.current();
             if (!paused && link == null && paired != null) open(paired);
@@ -480,7 +535,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (next != null) { open(next); return; }
         KeepAlive.stop(this);
         preferences.edit().remove("gate").apply();
-        showPair(null, false);
+        if (parked && joined == null) unpark(); else showPair(null, false);
     }
 
     /** What the phone kept for the forgotten company besides its web storage; `rows` are the companies (the forgotten one may be off
@@ -643,7 +698,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void switchCompany(String id) { if (!id.equals(companies.currentId())) switchTo(id); }
 
-    @Override public void addCompany() { showPair(null, true); }
+    @Override public void addCompany() { if (parked && joined == null) unpark(); else showPair(null, true); }
 
     @Override public void forget() { confirmForget(); }
 
@@ -677,7 +732,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The Activity has really left the screen, not just lost focus to a dialog. Main thread only. */
     boolean updateIdleNow(long now) {
-        return !isFinishing() && !isDestroyed() && UpdateIdle.quiet(stoppedAt, now) && !voiceLive && pairing == null
+        return !isFinishing() && !isDestroyed() && UpdateIdle.quiet(stoppedAt, now) && !voiceLive && pairing == null && !parked
                 && pendingShare == null && (chrome == null || !chrome.updateBusy())
                 && (setup ? PairScreens.updateIdle(this) : pageUp && web != null && web.getProgress() == 100);
     }
@@ -696,12 +751,21 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Back: the pairing levels walk back; a native screen returns to the app; the web UI goes back one layer; with none left the app goes to the background. */
     private void goBack() {
         if (port == null) { moveTaskToBack(true); return; } // the crash report's screen
+        if (parked) { backParked(); return; }
         if (setup && PairScreens.back()) return;
         PhoneConnection.Paired paired = companies.current();
         if (setup && paired != null && pairing == null) { open(paired); return; }
         if (setup) { moveTaskToBack(true); return; }
         web.evaluateJavascript("(function(){try{return window.autarkBack?window.autarkBack():false}catch(e){return false}})()",
                 (value) -> { if (!"true".equals(value)) moveTaskToBack(true); });
+    }
+
+    /** Back while the pairing waits behind the page: the page's layers first; leaving the feedback page, or with none left, the pairing shows again. */
+    private void backParked() {
+        if (forgetting != null) return; // its Forget ends first (reopen)
+        if (setup) { unpark(); return; } // the entrance screen
+        web.evaluateJavascript("(function(){try{var f=function(){return location.hash.indexOf('#/settings/feedback')===0},was=f();return !!window.autarkBack&&window.autarkBack()&&!(was&&!f())}catch(e){return false}})()",
+                (value) -> { if (parked && !"true".equals(value)) unpark(); });
     }
 
     // API 33+ uses the OnBackInvokedDispatcher above; this callback covers Android 8–12.
@@ -740,20 +804,32 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode(), action = event.getAction();
         if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
-        if (port == null || !pageUp || setup) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }
+        if (port == null || feedbackTo() == FeedbackKeys.To.ANDROID) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }
         VolumePair.Step step = volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,
                 action == KeyEvent.ACTION_DOWN, event.getRepeatCount(), event.getEventTime());
         volumeStep(step);
         return step.consumed || super.dispatchKeyEvent(event);
     }
 
-    /** What the keys came to: the volume Android would change now (a call's, else the media's), the page's message, the wait. */
+    private FeedbackKeys.To feedbackTo() { return FeedbackKeys.to(setup, PairScreens.shown(this), pageUp, companyOpen()); }
+
+    /** The pair went down, or was let go (which only the page needs: it ends its dictation). */
+    private void feedbackKeys(boolean down) {
+        FeedbackKeys.To to = feedbackTo();
+        if (to == FeedbackKeys.To.PAGE) port.feedback(down);
+        else if (!down) return;
+        else if (to == FeedbackKeys.To.WHEN_LOADED) port.openFeedback(null);
+        else if (to == FeedbackKeys.To.BEHIND_PAIRING) feedbackWhilePairing();
+        else if (to == FeedbackKeys.To.NO_COMPANY) Toast.makeText(this, FeedbackKeys.NO_COMPANY_TEXT, Toast.LENGTH_LONG).show();
+    }
+
+    /** What the keys came to: the volume Android would change now (a call's, else the media's), the feedback, the wait. */
     private void volumeStep(VolumePair.Step step) {
         if (step.volume != 0) {
             AudioManager audio = getSystemService(AudioManager.class);
             if (audio != null) audio.adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
         }
-        if (step.feedback != 0 && port != null) port.feedback(step.feedback > 0);
+        if (step.feedback != 0 && port != null) feedbackKeys(step.feedback > 0);
         if (step.waitMs > 0) keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs);
     }
 

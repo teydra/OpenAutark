@@ -142,6 +142,14 @@ export async function openFeedback(): Promise<void> {
   go.settings('feedback');
 }
 
+/** The feedback page with the picture the app took before the page was up. */
+async function openWith(image: unknown): Promise<void> {
+  if (typeof image === 'string' && image.startsWith('data:image/')) {
+    try { draftImage.value = await shrink(image); } catch { /* the page opens without a screenshot */ }
+  }
+  go.settings('feedback');
+}
+
 /** Once per page: send what an earlier run left, take over the Android app's crash report, and listen to its volume keys. */
 export function startFeedback(): () => void {
   if (iosStoreTextOnly()) return () => undefined;
@@ -154,8 +162,12 @@ export function startFeedback(): () => void {
     draftText.value = `Autark crashed:\n${message.text.slice(0, 12_000)}`;
     go.settings('feedback');
   });
+  const stopOpen = onNative('feedback.open', (message) => { // the keys were pressed where no page was up
+    consumeNative('feedback.open');
+    if (canSendFeedback()) void openWith(message.image);
+  });
   const stopKeys = canSendFeedback() ? listenVolumeKeys(openFeedback, (said) => { draftText.value = joinSaid(draftText.peek(), said); }) : () => undefined;
-  return () => { window.removeEventListener('online', online); stop(); stopKeys(); };
+  return () => { window.removeEventListener('online', online); stop(); stopOpen(); stopKeys(); };
 }
 
 /** Tests: a fresh page over `kv`. */
