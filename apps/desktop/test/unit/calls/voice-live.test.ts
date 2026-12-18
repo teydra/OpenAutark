@@ -307,7 +307,7 @@ test('sideband: the public dialect skips the same standing text too', () => {
   session.redirect('You are Ava.'); // what it opened with
   session.redirect('I am Ava. Ben has joined.');
   session.redirect('I am Ava. Ben has joined.');
-  assert.deepEqual(socket.sent.slice(before), [{ type: 'session.update', session: { instructions: 'I am Ava. Ben has joined.' } }]);
+  assert.deepEqual(socket.sent.slice(before), [{ type: 'session.instructions.append', delegation_id: null, content: 'Background for me, nothing to answer or mention. My standing instructions now, in place of the earlier ones:\nI am Ava. Ben has joined.' }]);
   session.close();
 });
 
