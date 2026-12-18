@@ -126,7 +126,7 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
       ? `Batch: ${done} of ${steps.length} steps done – stopped before step ${done + 1} (${summaries[done]}) because one call's time was up: ${range(done + 1, steps.length)} did not run. ${done === 1 ? 'Step 1' : `Steps 1–${done}`} ran and must not be sent again; send only ${range(done + 1, steps.length)} as a new batch.`
       : headOf(done, result.ok ? undefined : result.error ?? 'unknown');
     return {
-      ...text(pageText(ctx, place, page, result.changes ?? result.text ?? '', head)),
+      ...text(pageText(ctx, place, page, [result.changes, result.text].filter(Boolean).join('\n'), head)),
       ...(done === 0 && !result.ok ? { isError: true } : {}),
       effect: outside ? { status: done === steps.length || sent(done) ? 'unknown' : 'failed' } : undefined, structured: { url: page.url, tab: page.tab, done, total: steps.length, ...(result.timeUp ? { timeUp: true } : {}) },
     };

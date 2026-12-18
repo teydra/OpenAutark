@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const executablePath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -45,6 +47,11 @@ test('labels and text size; weekly ring without a 5-hour window', { timeout: 240
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const size = (w, h) => app.evaluate(({ BrowserWindow }, [width, height]) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(320, 300); win.setSize(width, height); }, [w, h]);
   await size(1280, 820);
+  const info = await runtimeInfo(profile);
+  const rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // past the first run, which hides the sidebar
+  rpc.close();
+  await page.locator('.sidebar .chat-rows').waitFor({ timeout: 20_000 });
 
   // the weekly-only plan: a ring with the weekly arc, 64 % in it, "3d 4h" under it
   const badge = page.locator('.usage-badge:visible').first();
