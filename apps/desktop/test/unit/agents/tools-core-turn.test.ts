@@ -90,6 +90,21 @@ test('every turn, resumed or fresh, is offered the same core set', async () => {
   assert.equal(h.calls[2].session, undefined, 'the context renewal starts a fresh session');
   assert.deepEqual(toolsOf(h.calls[2]), CORE, 'with the same tools');
 });
+test('an edited SYSTEM.md reaches a Codex agent on its next turn: that turn starts a new session, the one after resumes it', async () => {
+  const h = setup();
+  h.send('Hello');
+  await h.turn();
+  h.org.add({ ...h.vic, instructions: 'Prefer long cuts from now on.' });
+  h.send('Cut the trailer');
+  await h.turn();
+  assert.equal(h.calls[1].session, undefined, 'a loaded thread would go on with the prompt it started with');
+  assert.ok(h.calls[1].system.stable.includes('Prefer long cuts from now on.'));
+  assert.equal(h.binding()?.ref, 'codex-s2');
+  h.send('And the teaser');
+  await h.turn();
+  assert.equal(h.calls[2].session?.ref, 'codex-s2', 'nothing changed since: it goes on');
+});
+
 test('a tools.call counts and shows as the tool it runs (progress, asking the person)', async () => {
   const h = turnSetup({ dynamicTools: true });
   const statuses: string[] = [];
