@@ -64,11 +64,14 @@ public final class RemotePairTest {
         check("phone".equals(device.get("kind")) && PHONE.equals(device.get("pub")) && ((List<?>) device.get("addresses")).isEmpty() && "Pixel 8".equals(device.get("name")), "the phone's device info");
         equal(pc.code, asked.code);
         equal("company", pc.role);
-        equal("Joining Teydra Lab", asked.joining());
+        equal("Joining Teydra Lab", asked.joining(null));
+        equal("Joining Teydra Lab as Isa", asked.joining("Isa"));
         equal("Büro-PC", asked.pcName);
-        pair.propose(asked, "Ana");
-        equal("remoteName", pc.seen.get(2).get("kind"));
-        equal(RemotePair.mac(pc.key, "remote-name", "sess1", "Ana"), pc.seen.get(2).get("mac"));
+        refused(() -> pair.joinAs(asked, "ana", true), "already in this company"); // a new account never becomes someone who is there
+        equal("remoteCancel", pc.seen.get(2).get("kind"));
+        pair.joinAs(asked, "Ana", false); // the account already on this phone
+        equal("remoteName", pc.seen.get(3).get("kind"));
+        equal(RemotePair.mac(pc.key, "remote-name", "sess1", "Ana"), pc.seen.get(3).get("mac"));
         RemotePair.Accepted accepted = pair.await(asked, () -> false);
         equal(0, accepted.companies.size());
         equal("dev_phone0000000000001", accepted.deviceId);
@@ -98,9 +101,9 @@ public final class RemotePairTest {
         RemotePair.Asked asked = pair.ask(code, PC, COMPANY);
         equal("personal:2", pc.role);
         equal(pc.code, asked.code);
-        equal("Joining Teydra Lab as Ana's device", asked.joining());
-        pair.propose(asked, "Another user");
-        equal(2, pc.seen.size()); // My ID must never send a proposed name
+        equal("Joining Teydra Lab as Ana's device", asked.joining("Isa"));
+        pair.joinAs(asked, "Isa", false);
+        equal(2, pc.seen.size()); // My ID fixes the person: no name is sent
         RemotePair.Accepted accepted = pair.await(asked, () -> false);
         check(accepted.company.user == 2, "the grant opens");
         equal(1, accepted.companies.size());
@@ -168,6 +171,7 @@ public final class RemotePairTest {
                     Map<String, Object> reply = Json.map("ok", true, "session", "sess1", "device", info, "eph", Crypto.b64url(eph[1]), "commit", commit,
                             "kind", kind, "company", "Teydra Lab", "cert", cert(certSeed, companyPub, 1, 1, PC));
                     if ("personal".equals(kind)) { reply.put("user", user); reply.put("person", "Ana"); }
+                    else reply.put("people", Arrays.asList("Ana"));
                     return reply;
                 }
                 case "remote2": {

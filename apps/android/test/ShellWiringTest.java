@@ -84,7 +84,12 @@ public final class ShellWiringTest {
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
         int scrollAt = pair.indexOf("private static ScrollView scrolling(");
         check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
-        check(start.indexOf("look.primary(\"Scan QR code\"") > 0 && start.indexOf("look.quiet(\"Enter a code instead\"") > start.indexOf("look.primary(\"Scan QR code\""), "both ways to pair stay on the scrolled first level");
+        check(start.indexOf("look.primary(\"Enter ID\"") > 0 && start.indexOf("look.quiet(\"Scan QR code\"") > start.indexOf("look.primary(\"Enter ID\""), "the ID is the first way, the scan stays below it on the scrolled first level");
+        // 18.12.2026 (CEO): a picture of the code counts on the first level too, and the setup has no name field or user button next to the ID.
+        check(start.contains("look.quiet(ChooseImage.LABEL, look.link, gallery::choose)") && pair.contains("gallery.bar(look)"), "a picture from the gallery is one tap on the first level and under the scanner");
+        check(!start.contains("EditText") && !start.contains("accounts"), "the first level has no field and no accounts");
+        // 18.12.2026 (CEO): after a Company ID the phone asks which of its accounts joins, or makes a new one; the ID alone opens nothing.
+        check(pair.contains("if (accounts.isEmpty()) name(); else who();") && pair.contains("look.quiet(\"Create new account\", look.link, PairScreens::name)") && source("pair/PairRun.java").contains("running.whoJoins ="), "a Company ID asks who joins");
         // 29.11.2026 (S9 density 640, rc1): the refusal under the code field was cut after "accepting" by a fixed 64 dp row,
         // and the keyboard covered it. The status line grows with its text and a refusal puts the keyboard away.
         int codeAt = pair.indexOf("private static void code()");

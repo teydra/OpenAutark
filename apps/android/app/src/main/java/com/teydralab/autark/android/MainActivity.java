@@ -298,7 +298,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void showPair(String code, boolean adding) {
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
-        PairScreens.show(this, content, code, adding, companies.users(), this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
+        PairScreens.show(this, content, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
     }
 
     /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
@@ -306,7 +306,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pairing != null) { pairing.cancel(); pairing = null; }
         if (id == null) return;
         PhoneConnection.Pairing[] running = new PhoneConnection.Pairing[1];
-        running[0] = pairing = PairRun.start(this, id, (paired) -> {
+        running[0] = pairing = PairRun.start(this, id, companies.users(), (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
             if (paired != null) {

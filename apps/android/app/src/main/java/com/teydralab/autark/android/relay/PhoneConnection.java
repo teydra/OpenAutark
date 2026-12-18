@@ -101,10 +101,17 @@ public final class PhoneConnection {
     public static final class Pairing {
         public final List<Paired> companies = new java.util.ArrayList<>();
         public int missed;
-        public String proposedName = "";
+        /** Runs on the pairing's thread when the code is a Company ID: the person picks the account that joins, then choose(). Null: no account is named. */
+        public Runnable whoJoins;
+        private final java.util.concurrent.CompletableFuture<String> account = new java.util.concurrent.CompletableFuture<>();
+        volatile boolean fresh;
         volatile boolean cancelled;
         volatile RelayLink link;
-        public void cancel() { cancelled = true; RelayLink current = link; if (current != null) current.close(); }
+        /** The account's name; created: a new one, so it must not be someone's the company already has. */
+        public void choose(String name, boolean created) { fresh = created; account.complete(name); }
+        /** Waits for choose(); null once cancelled. */
+        String account() { whoJoins.run(); return account.join(); }
+        public void cancel() { cancelled = true; account.complete(null); RelayLink current = link; if (current != null) current.close(); }
         public boolean cancelled() { return cancelled; }
     }
 

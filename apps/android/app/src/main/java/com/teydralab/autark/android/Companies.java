@@ -109,7 +109,7 @@ final class Companies {
         return out;
     }
 
-    /** Only the names already paired here, never a remote company's directory. */
+    /** The accounts on this phone: each person's name in the companies it is in, once. */
     List<String> users() {
         List<String> names = new ArrayList<>();
         for (Map<String, Object> row : list) {

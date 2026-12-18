@@ -36,7 +36,7 @@ final class MoreCompanies {
     }
 
     /** These channels are asked (again), one after the other. */
-    synchronized void due(List<PeerChannel> channels) { due.addAll(channels); }
+    synchronized void due(List<PeerChannel> channels) { due.removeIf(PeerChannel::isClosed); due.addAll(channels); }
 
     /** Asks the next channel when no question is open. Connection thread: the send runs outside the lock the app's main thread takes. */
     void ask(long now) {

@@ -164,7 +164,7 @@ public final class CompaniesTest {
         companies.add(back.withPcs(Arrays.asList(b)));
         Companies both = new Companies(store, new MapStore());
         equal(2, both.size());
-        equal(Arrays.asList("Ana"), both.users());
+        equal(Arrays.asList("Ana"), both.users()); // one account in two companies
         equal("c1", both.currentId());
         // a phone paired before: a re-enrolment fills its record and its pins
         Companies old = new Companies(new MapStore(), new MapStore());

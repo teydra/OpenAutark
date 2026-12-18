@@ -131,14 +131,16 @@ export class TargetRequests {
   /**
    * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
    * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
-   * named – an existing one by that name, else a new person with it (else with the device's name).
+   * named – an existing one by that name, else a new person with it. A device that names
+   * nobody is always a new person, called like it. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
+    const named = request.proposedName?.toLowerCase();
     const name = request.proposedName ?? request.label;
-    const user = personal ? request.meaning.user : this.deps.people().find((person) => person.name.trim().toLowerCase() === name.toLowerCase())?.n;
+    const user = personal ? request.meaning.user : named ? this.deps.people().find((person) => person.name.trim().toLowerCase() === named)?.n : undefined;
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
