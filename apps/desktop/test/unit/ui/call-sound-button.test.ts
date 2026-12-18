@@ -5,12 +5,12 @@
 // children, stores and the native port are stubbed – the port records what the page sends the app.
 // Owns: these assertions. Never: lays anything out or routes real audio (the app's CallAudioRoute does, host-tested in Java).
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build } from '../../helpers/esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 

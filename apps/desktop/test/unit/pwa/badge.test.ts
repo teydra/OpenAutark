@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { buildSync } from 'esbuild';
+import { buildSync, esbuildBlocked } from '../../helpers/esbuild-gate.ts';
 import { noticeCount, syncAppBadge } from '../../../src/ui/pwa/badge.ts';
 import { closeReadNotices } from '../../../src/ui/pwa/install.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
@@ -59,7 +59,7 @@ test('older notifications count once, bundled chats retain their count, and clea
   for (const count of [-1, NaN, Infinity, '4', 1.5]) assert.equal(noticeCount([{ data: { count } }]), 1);
 });
 
-test(`several messages, chats and other notices add up; replacements and duplicate deliveries count once`, async () => {
+test(`several messages, chats and other notices add up; replacements and duplicate deliveries count once`, { skip: esbuildBlocked }, async () => {
   const sw = worker();
   const message = { title: 'First', body: 'Older text', tag: 'chat:one', id: 'first', url: '/#/chat/one' };
   await sw.send(message);
@@ -79,14 +79,14 @@ test(`several messages, chats and other notices add up; replacements and duplica
   assert.equal(sw.tray.find((notice) => notice.tag === 'chat:one')?.data?.count, 2);
 });
 
-test(`overlapping pushes retain both messages`, async () => {
+test(`overlapping pushes retain both messages`, { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await Promise.all([sw.send({ tag: 'chat:one', id: 'one' }), sw.send({ tag: 'chat:one', id: 'two' })]);
   assert.equal(sw.tray.length, 1);
   assert.equal(sw.badges.at(-1), 2);
 });
 
-test(`dismissing and tapping remove their counts; the final dismissal clears the icon`, async () => {
+test(`dismissing and tapping remove their counts; the final dismissal clears the icon`, { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await sw.send({ tag: 'chat:one', id: 'one' });
   await sw.send({ tag: 'chat:one', id: 'two' });
@@ -98,7 +98,7 @@ test(`dismissing and tapping remove their counts; the final dismissal clears the
   assert.equal(sw.opened.length, 1, 'the tap still opens the app');
 });
 
-test(`a chat read elsewhere removes its messages without counting the iOS compatibility notification`, async () => {
+test(`a chat read elsewhere removes its messages without counting the iOS compatibility notification`, { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await sw.send({ tag: 'chat:one', id: 'one' });
   await sw.send({ tag: 'chat:one', id: 'two' });
@@ -109,7 +109,7 @@ test(`a chat read elsewhere removes its messages without counting the iOS compat
   assert.equal(sw.badges.at(-1), 0);
 });
 
-test(`browsers without the badge API and a refused badge keep delivering notifications`, async () => {
+test(`browsers without the badge API and a refused badge keep delivering notifications`, { skip: esbuildBlocked }, async () => {
   const unsupported = worker(false);
   await unsupported.send({ tag: 'chat:one' });
   assert.equal(unsupported.tray.length, 1);
@@ -119,7 +119,7 @@ test(`browsers without the badge API and a refused badge keep delivering notific
   assert.equal(denied.warnings.length, 1);
 });
 
-test('page-side closing of read chat notices queues the worker badge refresh using the same tray', async () => {
+test('page-side closing of read chat notices queues the worker badge refresh using the same tray', { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await sw.send({ tag: 'chat:read', id: 'one' });
   await sw.send({ tag: 'chat:read', id: 'two' });
@@ -133,7 +133,7 @@ test('page-side closing of read chat notices queues the worker badge refresh usi
   assert.equal(sw.badges.at(-1), 1);
 });
 
-test('a fresh worker reconstructs the icon from existing notifications without another push', async () => {
+test('a fresh worker reconstructs the icon from existing notifications without another push', { skip: esbuildBlocked }, async () => {
   const badges: number[] = [];
   const reg = { getNotifications: async () => [{ data: { count: 3 } }, {}] };
   await syncAppBadge(reg as unknown as ServiceWorkerRegistration, { setAppBadge: async (n: number) => badges.push(n) });

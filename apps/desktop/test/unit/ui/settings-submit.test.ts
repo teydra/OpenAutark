@@ -5,13 +5,13 @@
 // in node:vm over a small DOM stand-in); rpc and settings are stubs that record each call.
 // Owns: these assertions. Never: talks to a runtime.
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build } from '../../helpers/esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const REAL = /(settings[\\/](calendar-sources|controls|calendar-model)\.tsx?|lib[\\/](ui|dialog|panel)\.tsx)$/;

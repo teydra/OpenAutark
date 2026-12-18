@@ -5,12 +5,12 @@
 // stand-in); what they only read from – store, rpc, the app's port – is stubbed.
 // Owns: these assertions. Never: lays anything out, or knows what a phone's WebView sends on a tap.
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build } from '../../helpers/esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 
