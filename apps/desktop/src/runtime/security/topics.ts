@@ -90,19 +90,19 @@ function shippedDefault(resourcesDir: string, mode: SecurityMode, topic: Securit
   return (variant ? read(`${topic}.${variant}`) : '') || read(topic);
 }
 
+function checkText(topic: SecurityTopic, text: string | null): void {
+  if (text === null || (text.length <= MAX_TOPIC_TEXT && !CONTROL.test(text))) return;
+  throw new WorkforceError('bad_request', `A security text is plain text of at most ${MAX_TOPIC_TEXT} characters.`, { details: { topic } });
+}
+
 export class SecurityTopics {
   private readonly deps: TopicsDeps;
   private readonly docs = new Map<string, TextDoc>();
-  private readonly off?: () => void;
 
   constructor(deps: TopicsDeps) {
     this.deps = deps;
     try { this.reconcile(); } catch (error) { deps.log.warn('security texts not checked', { error: String((error as Error)?.message ?? error) }); }
-    try { this.off = deps.root?.register(SECURITY_DIR, () => this.reconcile()); } catch (error) { deps.log.warn('security folder not watched', { error: String((error as Error)?.message ?? error) }); }
-  }
-
-  close(): void {
-    this.off?.();
+    try { deps.root?.register(SECURITY_DIR, () => this.reconcile()); } catch (error) { deps.log.warn('security folder not watched', { error: String((error as Error)?.message ?? error) }); }
   }
 
   /** The topic's own file text, or null without a usable file (then the default stands). */
@@ -138,9 +138,7 @@ export class SecurityTopics {
     if (mode !== 'trust' || securityOf(this.deps.settings.get()).mode !== 'trust') return null;
     const file = this.agentFile(topic, agentId);
     if (!file) return null;
-    let doc = this.docs.get(file);
-    if (!doc) { doc = new TextDoc({ file, limits: LIMITS, clock: this.deps.clock, writes: this.deps.root }); this.docs.set(file, doc); }
-    const read = doc.safeCheck();
+    const read = this.docAt(file).safeCheck();
     return read.kind === 'ok' && norm(read.text) ? norm(read.text) : null;
   }
 
@@ -150,17 +148,12 @@ export class SecurityTopics {
    */
   saveAgent(topic: SecurityTopic, agentId: string, text: string | null): TopicText {
     if (securityOf(this.deps.settings.get()).mode !== 'trust') throw new WorkforceError('forbidden', 'In Secure mode every agent reads the company\'s security texts; an agent\'s own copy needs Trust AI mode.');
-    if (text !== null && (text.length > MAX_TOPIC_TEXT || CONTROL.test(text))) {
-      throw new WorkforceError('bad_request', `A security text is plain text of at most ${MAX_TOPIC_TEXT} characters.`, { details: { topic } });
-    }
+    checkText(topic, text);
     const file = this.agentFile(topic, agentId);
     if (!file) throw new WorkforceError('bad_request', 'Invalid agent folder.');
     const company = this.text('trust', topic);
     const clean = text === null ? null : norm(text);
-    const doc = this.docs.get(file) ?? new TextDoc({ file, limits: LIMITS, clock: this.deps.clock, writes: this.deps.root });
-    this.docs.set(file, doc);
-    if (clean === null || clean === norm(company)) { rmSync(file, { force: true }); doc.forget(); this.deps.root?.wrote(file, null); }
-    else doc.write(`${clean}\n`);
+    this.writeDoc(this.docAt(file), clean === norm(company) ? null : clean);
     const mine = this.agentText('trust', topic, agentId);
     return { topic, text: mine ?? company, isDefault: mine === null };
   }
@@ -175,9 +168,7 @@ export class SecurityTopics {
    * default stands again). Logged with `by`. An edit on disk not handed over yet is looked at first.
    */
   save(mode: SecurityMode, topic: SecurityTopic, text: string | null, by: SecurityActor | (() => SecurityActor)): TopicText {
-    if (text !== null && (text.length > MAX_TOPIC_TEXT || CONTROL.test(text))) {
-      throw new WorkforceError('bad_request', `A security text is plain text of at most ${MAX_TOPIC_TEXT} characters.`, { details: { topic } });
-    }
+    checkText(topic, text);
     this.reconcile();
     const before = this.fileText(mode, topic);
     const clean = text === null ? null : norm(text);
@@ -267,18 +258,21 @@ export class SecurityTopics {
   }
 
   private doc(mode: SecurityMode, topic: SecurityTopic): TextDoc {
-    const rel = topicPath(mode, topic);
-    let doc = this.docs.get(rel);
-    if (!doc) {
-      doc = new TextDoc({ file: path.join(this.deps.dataDir, ...rel.split('/')), limits: LIMITS, clock: this.deps.clock, writes: this.deps.root });
-      this.docs.set(rel, doc);
-    }
+    return this.docAt(path.join(this.deps.dataDir, ...topicPath(mode, topic).split('/')));
+  }
+
+  private docAt(file: string): TextDoc {
+    let doc = this.docs.get(file);
+    if (!doc) this.docs.set(file, (doc = new TextDoc({ file, limits: LIMITS, clock: this.deps.clock, writes: this.deps.root })));
     return doc;
   }
 
   /** Writes the topic's file (null: removes it), as the app's own write. */
   private put(mode: SecurityMode, topic: SecurityTopic, text: string | null): void {
-    const doc = this.doc(mode, topic);
+    this.writeDoc(this.doc(mode, topic), text);
+  }
+
+  private writeDoc(doc: TextDoc, text: string | null): void {
     if (text !== null) { doc.write(`${text}\n`); return; }
     rmSync(doc.file, { force: true });
     doc.forget();

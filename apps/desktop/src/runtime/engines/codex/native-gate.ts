@@ -73,7 +73,7 @@ export interface NativeStep extends NativeTurn {
  * Native steps that were held for the person's permission and let through (11.12.2026, task 24.4.44, after #478 did it for
  * Autark's own tools): an engine runs its own tool after its permission callback and reports the result itself, so that
  * result said nothing of the wait – and an agent could claim the step "ran straight away". The gate's `note` (the one text,
- * security/wait-notes.ts) is kept under the step's call id and put first in that call's `tool_end` output, where the ledger
+ * security/gate-words.ts) is kept under the step's call id and put first in that call's `tool_end` output, where the ledger
  * and the person's view read the result. One instance per turn; `stamp` is the turn's emit filter.
  */
 export class WaitedSteps {
