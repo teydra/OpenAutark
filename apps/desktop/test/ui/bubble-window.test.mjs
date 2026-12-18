@@ -60,12 +60,17 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
   await bubble.waitForTimeout(400);
   await bubble.screenshot({ path: path.join(shots, 'bubble-02-panel.png') });
 
-  // Its window is hidden, not closed: the tray, the app icon and the shortcut bring the same one back.
+  // The panel's × closes only the panel; the dot stays and its own × puts the bubble away. The window is then hidden, not
+  // closed: the tray, the app icon and the shortcut bring the same one back.
   const win = await app.browserWindow(bubble);
   assert.equal(await win.evaluate((w) => w.isVisible()), true, 'the panel shows before Close');
   await bubble.locator('#close').click();
+  await dot.waitFor({ state: 'visible', timeout: 20_000 });
+  assert.equal(await win.evaluate((w) => w.isVisible()), true, "the panel's × leaves the dot");
+  await dot.hover();
+  await bubble.locator('#hide').click();
   const gone = Date.now() + 20_000;
   while (await win.evaluate((w) => w.isVisible()) && Date.now() < gone) await main.waitForTimeout(100);
-  assert.equal(await win.evaluate((w) => w.isVisible()), false, 'Close puts the bubble away');
+  assert.equal(await win.evaluate((w) => w.isVisible()), false, "the dot's × puts the bubble away");
   assert.equal(await win.evaluate((w) => w.isDestroyed()), false, 'its window stays for the next time');
 });

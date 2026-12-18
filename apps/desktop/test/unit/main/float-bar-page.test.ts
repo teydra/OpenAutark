@@ -87,14 +87,14 @@ async function page(options: { silent?: string[]; mic?: 'opens' | 'refuses' } = 
 test('every action goes out through one door, with a limit', async () => {
   assert.equal(SCRIPT.match(/\bfetch\(/g)?.length, 1);
   const p = await page();
-  for (const id of ['shot', 'details', 'app', 'end', 'mic', 'mic', 'send', 'close']) await p.tap(id);
+  for (const id of ['shot', 'details', 'app', 'end', 'mic', 'mic', 'send', 'close', 'hide']) await p.tap(id);
   p.$('text').fire('input');
   await p.point('dot', 'pointerdown');
   await p.point('dot', 'pointermove', 50, 50);
   await p.point('dot', 'pointerup', 50, 50);
   await p.pass(1000);
   const seen = new Set(p.sent.map((one) => one.act));
-  for (const act of ['view', 'shot', 'details', 'app', 'hangup', 'text', 'hear', 'send', 'hide', 'move', 'moved']) assert.ok(seen.has(act), act);
+  for (const act of ['view', 'shot', 'details', 'app', 'hangup', 'text', 'hear', 'send', 'close', 'hide', 'move', 'moved']) assert.ok(seen.has(act), act);
   for (const one of p.sent) assert.ok(one.limit! > 0, `${one.act} has a limit`);
   assert.equal(p.acts('move')[0]!.limit, 2000, 'a lost move holds the drag up only briefly');
 });

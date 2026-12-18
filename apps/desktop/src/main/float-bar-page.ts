@@ -209,7 +209,7 @@ function openMic() { // one that does not open in time is given up, and closed a
 let rec = null, hearing = null, takes = 0; // hearing: the stopped take's words on their way ({ n, done })
 function takeState() { // while a take runs the × cancels it
   const on = !!rec || !!hearing, close = $('close');
-  close.title = on ? 'Cancel dictation' : 'Put away (Ctrl+Alt+N)'; close.setAttribute('aria-label', close.title);
+  close.title = on ? 'Cancel dictation' : 'Close'; close.setAttribute('aria-label', close.title);
 }
 async function micToggle() {
   if (rec) {
@@ -303,7 +303,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('mic').onclick = micToggle;
   $('call').onclick = () => post(true);
   $('send').onclick = () => post(false);
-  $('close').onclick = () => { if (!cancelTake()) act({ act: 'hide' }); }; // CEO 17.12.2026: the × puts the bubble away; Escape folds to the dot
+  $('close').onclick = () => { if (!cancelTake()) act({ act: 'close' }); }; // CEO 18.12.2026: the panel's × closes only the panel, like Escape and like the phone; the dot's × puts the bubble away
   $('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(false); }
   });
@@ -327,7 +327,7 @@ const BODY = `
     <button id="details" data-icon="up" title="${QUICK_WORDS.show}" aria-label="${QUICK_WORDS.show}"></button>
     <span id="note" role="status">${QUICK_WORDS.to}</span>
     <button id="call" data-icon="call" title="Call" aria-label="Call"></button>
-    <button id="close" data-icon="close" title="Put away (Ctrl+Alt+N)" aria-label="Put away"></button>
+    <button id="close" data-icon="close" title="Close" aria-label="Close"></button>
   </div>
   <div class="row" id="input">
     <button id="shot" data-icon="shot" title="Attach a screenshot" aria-label="Attach a screenshot"></button>
