@@ -84,6 +84,9 @@ export function sizeLine(size: string | undefined): string {
   return ` Format: ${w > h ? 'landscape' : w < h ? 'portrait' : 'square'}, ${size} pixels.`;
 }
 
+/** Where this login's Codex saves the images it makes, one folder per thread. */
+const savedImages = (account: Account) => path.join(account.home ?? process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex'), 'generated_images');
+
 /** The image of an imageGeneration item: inline base64 (or a data: URL), or its saved file inside <home>/generated_images. */
 async function imageBytes(file: EngineFile, account: Account): Promise<Uint8Array> {
   if (file.dataBase64) {
@@ -92,8 +95,7 @@ async function imageBytes(file: EngineFile, account: Account): Promise<Uint8Arra
     return Buffer.from(body, 'base64');
   }
   if (!file.path) throw new WorkforceError('unavailable', `${WHAT} returned no image.`);
-  const home = account.home ?? process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex');
-  const root = await realpath(path.join(home, 'generated_images')).catch(() => undefined);
+  const root = await realpath(savedImages(account)).catch(() => undefined);
   const real = await realpath(file.path).catch(() => undefined);
   const rel = root && real ? path.relative(root, real) : '';
   if (!real || !rel || rel.startsWith('..') || path.isAbsolute(rel) || !/\.(png|jpe?g|webp)$/i.test(real)) throw new WorkforceError('unavailable', `${WHAT} saved the image where it is not read.`);
@@ -184,8 +186,7 @@ export async function codexImage(s: CodexImageServices, account: Account, reques
 /** The thread's saved images (<home>/generated_images/<thread>): thread/delete leaves them, and each is 3 MB or more (18.11.2026: three of Theo's sat there). */
 async function dropImages(account: Account, thread: string): Promise<void> {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(thread)) return; // a plain thread id, never a path
-  const home = account.home ?? process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex');
-  await rm(path.join(home, 'generated_images', thread), { recursive: true, force: true }).catch(() => undefined);
+  await rm(path.join(savedImages(account), thread), { recursive: true, force: true }).catch(() => undefined);
 }
 
 /** thread/delete before the call returns (live 29.10.: a delete left running lost the race against the server's end), at most DELETE_MS. */

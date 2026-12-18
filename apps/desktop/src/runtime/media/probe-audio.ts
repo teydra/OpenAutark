@@ -17,7 +17,8 @@ export const ascii = (bytes: Uint8Array, start: number, end: number): string =>
 
 export const viewOf = (bytes: Uint8Array): DataView => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-const ms = (value: number): number | undefined => (Number.isFinite(value) && value > 0 ? Math.round(value) : undefined);
+/** A duration in whole ms, or undefined for one that is none. */
+export const ms = (value: number): number | undefined => (Number.isFinite(value) && value > 0 ? Math.round(value) : undefined);
 
 // ------------------------------------------------------------------------------------ WAV
 
