@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstAnswer, firstAnswered, startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
+import { firstAnswered, startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { clock, memoryDb } from '../store/helpers.ts';
 
@@ -47,15 +47,13 @@ test('the first reply marks it and gives the waiting tasks once – and posts no
   assert.equal(firstAnswered(f.s), true);
   assert.equal(f.given(), 1);
   assert.equal(f.posted.length, 0);
-  assert.equal(firstAnswer(f.s)?.live, true);
 });
 
-test('a company that had replies before this version counts as answered at start: not `live`, tasks given', () => {
+test('a company that had replies before this version counts as answered at start: tasks given', () => {
   const f = setup(true);
   assert.equal(firstAnswered(f.s), true);
   assert.equal(f.given(), 1);
   assert.equal(f.posted.length, 0);
-  assert.equal(firstAnswer(f.s)?.live, undefined);
 });
 
 test('before the first run is through, a reply marks nothing', () => {
@@ -86,5 +84,5 @@ test('a quiet background run\'s line before this version is no answer: the first
   listeners[0](reply);
   assert.equal(posted.length, 0);
   assert.equal(offs, 1, 'it stops listening once marked');
-  assert.deepEqual(Object.keys(new KvRepo(db).get('onboarding', 'first-answer') as object).sort(), ['at', 'live']);
+  assert.deepEqual(Object.keys(new KvRepo(db).get('onboarding', 'first-answer') as object), ['at']);
 });

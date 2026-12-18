@@ -2,8 +2,8 @@
 // from Autark took the first turn (8m57s to start) and two cards stood before the person had anything useful. So whatever
 // asks the person for something waits for the first finished reply of an agent (a message with a run, state final): this
 // module records that (kv 'onboarding' / 'first-answer') and gives the tasks that need 'reply' (texts/tasks.ts). It shows no
-// card itself – offers/offers.ts does, later, in a quiet moment (3.1.176). A company that already had replies when this
-// version first ran counts as answered, without `live`: its greeting asked the password question.
+// card itself – offers/offers.ts does, in a new person's first quiet moment. A company that already had replies when this
+// version first ran counts as answered.
 // Owns: the record. Never: posts a line, or asks for a star or an import.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -15,18 +15,11 @@ const KEY = 'first-answer';
 type Services = RuntimeServices;
 type Light = Pick<RuntimeServices, 'db' | 'clock'>;
 
-/** `live`: the first reply came while this version watched (not read from the past); `cards`: 0.3.43–0.3.45 posted both
- *  cards under it. */
-export interface FirstAnswer { at: number; live?: boolean; cards?: boolean }
-
-export const firstAnswer = (s: Pick<RuntimeServices, 'db'>): FirstAnswer | undefined =>
-  new KvRepo(s.db).get(NS, KEY) as FirstAnswer | undefined;
-
 /** Whether this company has had its first finished agent reply (or had one before this version). */
-export const firstAnswered = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(firstAnswer(s));
+export const firstAnswered = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(new KvRepo(s.db).get(NS, KEY));
 
-function mark(s: Light, live: boolean): void {
-  new KvRepo(s.db).set(NS, KEY, { at: s.clock.now(), ...(live ? { live: true } : {}) } satisfies FirstAnswer, s.clock.now());
+function mark(s: Light): void {
+  new KvRepo(s.db).set(NS, KEY, { at: s.clock.now() }, s.clock.now());
 }
 
 /** The one rule for a first answer: a reply an agent finished – made by a run, final, a text with words, and one the person
@@ -40,13 +33,13 @@ export function startFirstAnswer(s: Services, then: () => void): () => void {
   if (!firstAnswered(s)) {
     try {
       const row = s.db.get<{ n: number }>(FIRST_ANSWER_SQL);
-      if ((row?.n ?? 0) > 0 && Boolean(s.settings.get().onboarding.completed)) { mark(s, false); then(); return () => undefined; }
+      if ((row?.n ?? 0) > 0 && Boolean(s.settings.get().onboarding.completed)) { mark(s); then(); return () => undefined; }
     } catch (error) { s.log.warn('first answer: past replies not read', { error: String(error) }); }
   }
   const off = s.bus.on('message.created', (message) => {
     if (firstAnswered(s) || !isAnswer(message)) return;
     try { if (!s.settings.get().onboarding.completed) return; } catch { return; } // before the layer is through nobody has met the greeting
-    mark(s, true);
+    mark(s);
     off();
     then();
   });
