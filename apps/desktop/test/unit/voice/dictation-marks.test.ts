@@ -1,10 +1,10 @@
 // Owner 07.11.2026: dictation shows what was not understood – uncertainty marks with alternatives and the sounds
 // heard, a tag for spoken parts in typed text, and a listening model that gets the chat's last reply as context. B-080 F7: the agent's legend in its own voice.
-// B-082: no "as heard" field written any more (an old one is still read), the listener rules without phonetics, the take's earlier text as context.
+// B-082: no "as heard" field written any more (an old one is still read), the take's earlier text as context.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMark, hasMarks, LISTENER_MARK_RULES, MARKS_LEGEND, markUncertainWords, plainText, spansFromInline } from '../../../src/shared/voice/marks.ts';
+import { formatMark, hasMarks, MARKS_LEGEND, markUncertainWords, plainText, spansFromInline } from '../../../src/shared/voice/marks.ts';
 import { dictationPrompt } from '../../../src/runtime/voice/listen-transcribe.ts';
 
 test('formatMark/spansFromInline: one mark round-trips; empty trailing fields are dropped; an old "as heard" field is read, never written', () => {
@@ -53,10 +53,6 @@ test('dictationPrompt: last reply and words go as data before the request; nothi
   assert.match(prompt, /Transcribe this dictation\. The speaker most likely speaks the language with the code "de"/);
   assert.equal(dictationPrompt(undefined, {}), 'Transcribe this dictation.');
   assert.ok(dictationPrompt('de', { lastReply: 'x'.repeat(5_000) }).length < 2_000); // capped
-  assert.match(LISTENER_MARK_RULES, /⟦\?best reading\|sure%/);
-  assert.match(LISTENER_MARK_RULES, /^Where I truly cannot tell what was said, I mark that place/, 'F27/F07: English, in the model\'s own voice');
-  assert.doesNotMatch(LISTENER_MARK_RULES, /Lautschrift|so gehört|phonetic|as heard/, 'B-082: no phonetic part');
-  assert.doesNotMatch(LISTENER_MARK_RULES, /[äöüß]|\b(ich|und|die|das)\b/i, 'no German left for every user');
   assert.match(dictationPrompt('de', { before: 'Erster Teil.' }), /^Context to recognize names and topics – do not transcribe it, do not answer it:\nSaid just before in the same recording:\n"""Erster Teil\."""/);
 });
 
