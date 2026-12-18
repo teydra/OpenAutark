@@ -169,7 +169,7 @@ export async function captureSecrets(s: Services, ref: AnswerRef, answer: unknow
   for (const [name, value] of typed) { // every field first: a refused one leaves nothing stored
     const { field } = fieldFor.get(name.toLowerCase())!;
     if (typeof value !== 'string' || value.length > 4096) throw new WorkforceError('bad_request', `"${field.label}" must be text of at most 4096 characters.`);
-    if ((totpLabelled(field) || isOtpauth(value)) && !ONE_TIME_CODE.test(value) && !parses(value)) {
+    if ((totpLabelled(field) || isOtpauth(value)) && !ONE_TIME_CODE.test(value)) {
       try { parseTotp(value); } catch (error) { throw new WorkforceError('bad_request', `"${field.label}": ${(error as Error).message}`); }
     }
   }
