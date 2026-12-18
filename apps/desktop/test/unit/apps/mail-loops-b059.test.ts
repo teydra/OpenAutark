@@ -148,6 +148,29 @@ test('sending: a run a mail started sends with Auto-Submitted (reply and send, n
   } finally { await m.close(); }
 });
 
+test('a reply, a send and a draft carry the sender name, read at each call; the envelope stays the bare address', async () => {
+  let name: string | undefined = 'Jörg Müller';
+  const m = await mailbox({ fromName: () => name });
+  const from = (raw: Uint8Array | string) => parseMessage(Buffer.from(raw as Uint8Array)).from;
+  try {
+    m.imap.add('INBOX', PERSON());
+    const reply = await m.conn.callTool('reply', { id: 'INBOX/7000/1', text: 'Here it is.', [AUTO_REPLY_ARG]: true });
+    assert.equal(reply.isError, undefined, textOf(reply));
+    const sent = parseMessage(Buffer.from(m.smtp.mails[0].message));
+    assert.deepEqual([sent.from].flat()[0], { name: 'Jörg Müller', address: 'me@example.com' });
+    assert.deepEqual(sent.headers.get('auto-submitted'), ['auto-replied'], 'the loop mark stays');
+    assert.equal(m.smtp.mails[0].from, 'me@example.com', 'the envelope');
+    name = 'Alex Kern';
+    await m.conn.callTool('send', { to: 'maria@client.example', subject: 'Plain', text: 'x' });
+    assert.equal([from(m.smtp.mails[1].message)].flat()[0]?.name, 'Alex Kern', 'a changed name needs no new connection');
+    await m.conn.callTool('draft', { to: 'maria@client.example', subject: 'Draft', text: 'x' });
+    assert.equal([from(m.imap.folders.get('Drafts')!.messages[0].raw)].flat()[0]?.name, 'Alex Kern');
+    name = undefined;
+    await m.conn.callTool('send', { to: 'maria@client.example', subject: 'Bare', text: 'x' });
+    assert.ok(![from(m.smtp.mails[2].message)].flat()[0]?.name, 'no name known: the address alone, as before');
+  } finally { await m.close(); }
+});
+
 test('search and read say when a message was sent automatically', async () => {
   const m = await mailbox();
   try {

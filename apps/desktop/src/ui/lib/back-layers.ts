@@ -5,7 +5,7 @@
 
 import { signal } from '@preact/signals';
 
-interface BackLayer { open: () => boolean; close: () => void; historyChat?: string }
+interface BackLayer { open: () => boolean; close: () => void; historyChat?: string; floating?: boolean }
 
 /** A full-screen child of a chat panel also needs a browser history entry. */
 export const chatHistoryLayer = signal<BackLayer | null>(null);
@@ -26,6 +26,11 @@ export function addBackLayer(layer: BackLayer): () => void {
 /** Whether a menu or a confirm is open now. */
 export function backLayerOpen(): boolean {
   return layers.some((layer) => layer.open());
+}
+
+/** Closes every floating menu and popover, a covered one too; the panel, a dialog and a call stay. */
+export function closeFloating(): void {
+  for (const layer of [...layers]) if (layer.floating) layer.close();
 }
 
 /** Closes what is open (a confirm counts as cancelled). */

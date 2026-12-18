@@ -1820,7 +1820,7 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
 
 * `<data>/connectors/mcp.json` – `{"mcpServers": {"<name>": {"url", "headers"} | {"command", "args", "env", "cwd"}}}`
   (the map Claude Code, Cursor and Codex use; `"disabled": true` turns one off). `mail.json` – mailboxes (address,
-  password, agent, optional imap/smtp). Optional `contactStopFile` names a local JSON DNC array
+  password, agent, optional imap/smtp and `name`, the sender name, else the person's from the settings). Optional `contactStopFile` names a local JSON DNC array
   (`status: "DNC"`, `addresses`, `organization_domains`) – workspace-relative (`communication/campaign-dnc.json`, read from
   the company workspace of the PC that sends, so the synced mail.json works on every PC) or absolute; mail delivery reads it before login and SMTP,
   checks the whole envelope and fails closed on invalid configuration. Domain entries include subdomains.
@@ -2703,7 +2703,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`runtime/feedback/receive.ts`): the company whose vault holds the secret `feedback-service-account` reads the mailbox
   every five minutes, turns each report into one team task (screenshot attached, notes end with `report <id>` – the id an
   agent's `feedback.report` answers with) and only then deletes the document; one that cannot become a task stays for the
-  next fetch without holding back the others.
+  next fetch without holding back the others. `feedback.receive: false` in that company's settings stops it while the key stays.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
   * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
     with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the

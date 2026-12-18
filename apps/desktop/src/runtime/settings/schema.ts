@@ -196,6 +196,9 @@ export const SECTIONS: readonly SectionDef[] = [
       int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),
     ] },
   ] },
+  { key: 'feedback', title: 'Feedback reports', keys: [
+    flag('receive', 'Only for a company whose secrets hold the feedback-service-account key: it fetches new reports and makes each a task. Off: it fetches and deletes none, the key stays', true),
+  ] },
   SECURITY_SECTION, // owner 19.11.2026: Trust AI mode or Secure mode (security-keys.ts)
   { key: 'library', title: 'Public skill library', keys: [ // 04.12.2026: no server of ours – an index on GitHub (runtime/library/hub.ts)
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),

@@ -278,7 +278,7 @@ test('unknown keys: a key no section knows and a retired section are left out; a
   assert.equal(data.voice.realtime, 'auto');
   assert.equal('recognizer' in data.voice, false, 'the unknown key is left out');
   assert.equal('org' in data, false, 'the retired section is left out');
-  assert.equal('feedback' in data, false, 'so is the unused feedback section');
+  assert.equal('includeDiagnostics' in (data.feedback ?? {}), false, 'so is the unused feedback key');
   assert.deepEqual(data.pwa, { bind: 'lan' }, 'the unused pwa.enabled goes, the chosen bind stays');
   assert.deepEqual(data.permissions, { mode: 'x' }, 'the unknown section stays as written');
   assert.equal(data.$schema, './settings.schema.json', '"$schema" is the app\'s');
