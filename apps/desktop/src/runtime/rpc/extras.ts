@@ -104,6 +104,8 @@ export interface RemoteApi {
   ids(): { companyId?: string; myId?: string };
   /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
   keyReady(): Promise<boolean>;
+  /** Is a device of the company this code (nine digits) names reachable? None: not_found. Asks nobody to accept. */
+  find(code: string): Promise<void>;
   /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
   connect(input: { code: string; name?: string }): Promise<RemoteOutgoing>;
   /** The person's yes to an agent's request. */

@@ -22,6 +22,7 @@ import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
 import { laterCompanies, scopeOf } from '../remote/profile-phone.ts';
 import { KvRepo } from '../store/kv.ts';
+import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
@@ -53,6 +54,7 @@ import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
+import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -135,6 +137,15 @@ export function isSetUp(s: Pick<RuntimeServices, 'settings' | 'db'>): boolean {
   return true;
 }
 
+/**
+ * How this company was asked for under "+": this start's `--start=`, or the join it was made for while its first run
+ * stands at the first card – a restart (a crash, an update) comes without the flag.
+ */
+export function askedStart(s: Pick<RuntimeServices, 'settings' | 'db' | 'host'>): CompanyStart | undefined {
+  if (s.host.app.start) return s.host.app.start;
+  return madeToJoin(s.host.app) && s.settings.get().onboarding.step === 'tour' && !isSetUp(s) ? 'join' : undefined;
+}
+
 /** Other PCs find and ask this PC only while requests are on, the listener may open, and the company exists. */
 export function findableNow(s: Pick<RuntimeServices, 'settings' | 'db'>, peer: PeerMode): boolean {
   return s.settings.get().devices.findable !== false && peer !== 'off' && isSetUp(s);
@@ -187,6 +198,7 @@ export function createDevices(input: DevicesInput): Devices {
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
     lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
+    handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),

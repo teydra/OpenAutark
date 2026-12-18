@@ -20,6 +20,7 @@ import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-clean
 import { OldDb } from '../../../src/runtime/old-data/read-db.ts';
 import { stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { dataSchema } from '../../../src/runtime/repair/diagnostics.ts';
+import { syncedCopy } from '../accounts/synced-copy.ts';
 
 const child = fileURLToPath(new URL('./ownership-child.mjs', import.meta.url));
 const conflict = { code: 'conflict' };
@@ -101,7 +102,7 @@ for (const entry of ['restore', 'repair']) {
     mkdirSync(companies.dir);
     const accounts = path.join(companies.dir, 'logins');
     const app = { companies, dataDir: path.join(companies.dir, 'company-2') };
-    const account = { id: 'a', provider: 'codex', auth: 'cli', home: path.join(accounts, 'codex', 'a') } as const;
+    const account = { id: 'a', provider: 'codex', auth: 'cli', home: syncedCopy(app, 'codex', 'a') } as const;
     const cleanup = () => droppedLoginFiles(app, accounts, account, []);
     assert.ok(cleanup().length);
     {
@@ -198,8 +199,8 @@ function snapshot(root: string, dir: string, schema: number) {
   const db = new Db(source);
   try {
     db.exec(`CREATE TABLE meta(key, value); INSERT INTO meta VALUES('schema', ${schema});
-      CREATE TABLE accounts(auth, home); PRAGMA wal_checkpoint(TRUNCATE);
-      INSERT INTO accounts VALUES('cli', 'committed in WAL');`);
+      CREATE TABLE accounts(auth, home, provider, detected); PRAGMA wal_checkpoint(TRUNCATE);
+      INSERT INTO accounts(auth, home) VALUES('cli', 'committed in WAL');`);
     for (const suffix of ['', '-wal', '-shm']) copyFileSync(source + suffix, path.join(dir, 'workforce.db' + suffix));
   } finally { db.close(); }
 }
@@ -215,7 +216,8 @@ for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
       t.after(() => rmSync(root, { recursive: true, force: true }));
       const more = path.join(root, 'companies');
       const dir = path.join(more, 'second');
-      const home = path.join(more, 'logins', 'codex', 'a');
+      const first = path.join(root, 'first');
+      const home = syncedCopy({ companies: { first, dir: more }, dataDir: first }, 'codex', 'a');
       mkdirSync(home, { recursive: true });
       writeFileSync(path.join(home, 'auth.json'), 'keep');
       mkdirSync(dir);
@@ -293,7 +295,8 @@ test('preexisting synthetic intent blocks startup and login cleanup through a ju
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const more = path.join(root, 'companies');
   const dir = path.join(more, 'second');
-  const home = path.join(more, 'logins', 'codex', 'a');
+  const first = path.join(root, 'first');
+  const home = syncedCopy({ companies: { first, dir: more }, dataDir: first }, 'codex', 'a');
   mkdirSync(home, { recursive: true });
   writeFileSync(path.join(home, 'auth.json'), 'keep');
   mkdirSync(dir);

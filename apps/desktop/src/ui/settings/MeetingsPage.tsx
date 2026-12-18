@@ -2,7 +2,7 @@
 // the person's own addresses on Teams, Zoom, Google Meet and any other platform (settings.meetings.addresses), what the
 // agents can do with them today, and where the guest link is. A meeting's own
 // settings are at the meeting (meeting/MeetingSettings.tsx), which links here.
-// Owns: these rows. Never: joins a meeting or makes a guest link (meeting/GuestLink.tsx).
+// Owns: these rows. Never: joins a meeting or makes a guest link (meeting/MeetingGuests.tsx).
 
 import { useState } from 'preact/hooks';
 import { MEETING_ADDRESS_LIMITS, MEETING_PLATFORMS, meetingAddress, withMeetingAddress } from '../../shared/model/meeting-addresses.ts';

@@ -35,6 +35,7 @@ import { startOldData } from './old-data/consent.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
+import { askedStart } from './devices/connect.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
@@ -129,8 +130,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // start talking right away – is the one default 1:1 made here (chat/direct.ts firstDirect; empty, unread nothing, wakes
   // nobody). Every other one is found or made on first open or first line (chats.direct), never at a hire or a start.
   // F14 / Eine-ID 22.11.2026: a company started to connect with an ID ('join') gets its agents with the link – no Manager
-  // of its own (a later start without the flag still seeds an empty company).
-  const seeded = options.host.app.start !== 'join' ? s.org.ensureSeed() : undefined;
+  // of its own, also after a restart before it is connected (askedStart); set up as a company of its own instead, it gets
+  // the Manager at Start (onboarding/service.ts).
+  const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
   if (seeded) firstDirect(s, seeded.id);
   const offDirects = keepArchivedDirects(s);
   const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer)); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins

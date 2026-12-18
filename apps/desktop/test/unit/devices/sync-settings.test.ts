@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
-import { followProfile, localProfile, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { followProfile, localProfile, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
 import { scopeOf } from '../../../src/shared/model/settings-scope.ts';
@@ -84,6 +84,7 @@ test('one account on both PCs: a new name from the person\'s own PC renames thei
     const app = { dataDir: first, companies: { first, dir: first + ' Companies' } };
     mkdirSync(first, { recursive: true });
     writeFileSync(path.join(first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' } }));
+    profileLogins(app); // the start binds it
     saveProfile(app, 'Alex', 'data:image/jpeg;base64,abcd');
     const net = new Net();
     const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger' } });

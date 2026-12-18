@@ -34,7 +34,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -57,6 +57,7 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   delete out.mode; // the mode is the agent's own (agents.update), never a chat's
   if (out.image !== undefined) text(out, 'image', { max: 120 });
   if (out.parentId !== undefined) id(out, 'parentId');
+  if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
   return out as Partial<ConversationSettings>;
 }
 

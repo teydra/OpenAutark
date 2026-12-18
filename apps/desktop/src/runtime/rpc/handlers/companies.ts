@@ -13,14 +13,14 @@
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';
-import { profileEntries, createForProfile, saveProfile } from '../../root/profiles.ts';
+import { profileEntries, createForProfile, joinProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
-import { bad, input, optBool, optObj, optText, text } from '../params.ts';
+import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { MeshApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
@@ -52,12 +52,22 @@ export function register(table: HandlerTable): void {
     ctx.services.settings.update({ profile: { name: saved.name } });
     return saved;
   });
+  table.add('profiles.join', { agent: 'person', secure: true, params: {
+    type: 'object', properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
+  } }, (params, ctx) => {
+    if (!desktop(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
+    const { app } = ctx.services.host;
+    const joined = joinProfile(app, profileEntries(app, listCompanies(app)), params.profileId);
+    ctx.services.settings.update({ profile: { name: joined.name } });
+    return joined;
+  });
   table.add('profiles.createCompany', { agent: 'person', secure: true, params: {
-    type: 'object', properties: { start: { type: 'string', enum: ['join'] }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
+    type: 'object', properties: { start: { type: 'string', enum: ['join'] }, code: { type: 'string', maxLength: 200 }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
   } }, (params, ctx) => {
     const { host } = ctx.services;
     if (!desktop(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
-    const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), params);
+    const wanted = params.code === undefined ? params : { ...params, code: pairCode(input(params), 'code') };
+    const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), wanted);
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
   });

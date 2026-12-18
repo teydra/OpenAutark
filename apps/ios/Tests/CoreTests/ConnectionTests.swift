@@ -169,9 +169,8 @@ final class PairingAndConnectionTests: XCTestCase {
     }
 
     /// Pairs the way the app does (the code, accept on a device of the company) and returns what the app would keep.
-    private func pair(_ w: World, code: String? = nil, accept: Bool = true) throws -> Paired {
+    private func pair(_ w: World, code: String? = nil, accept: Bool = true, pairing: Pairing = Pairing()) throws -> Paired {
         let codes = Locked([String]())
-        let pairing = Pairing()
         let done = Future<Paired>()
         let typed = code ?? w.company.companyId
         spawn("pair-test") {
@@ -252,6 +251,34 @@ final class PairingAndConnectionTests: XCTestCase {
         w.pc.remote.decision.complete(true)
         let paired = try done.get(timeout: 15)
         XCTAssertEqual(paired.company?.companyPub, w.company.pub)
+    }
+
+    /// Back while the wait registers again: the closed link cannot carry the cancel, so a fresh one does, and nothing is asked after it.
+    func testBackWhileTheWaitRegistersAgainStillTellsTheOtherDevice() throws {
+        let w = world()
+        let pairing = Pairing()
+        let codes = Locked([String]())
+        let done = Future<Bool>()
+        spawn("pair-lost-cancel") {
+            do { _ = try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _ in codes.with { $0.append(c) } }); done.complete(true) }
+            catch { done.complete(false) }
+        }
+        eventually(5, "code shown") { !codes.value.isEmpty }
+        w.relay.killAllSockets()
+        pairing.cancel()
+        XCTAssertEqual(try done.get(timeout: 15), false)
+        XCTAssertTrue(w.pc.remote.wasCancelled, "the PC heard it over a fresh link")
+    }
+
+    func testAPairingIsFreedOnceItEnded() throws {
+        let w = world()
+        weak var left: Pairing?
+        do {
+            let pairing = Pairing()
+            left = pairing
+            XCTAssertThrowsError(try pair(w, accept: false, pairing: pairing))
+        }
+        eventually(5, "nothing holds it") { left == nil }
     }
 
     func testAMyIdOnACeosDeviceJoinsAsThatPerson() throws {

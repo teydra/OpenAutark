@@ -4,11 +4,13 @@
 // and important messages always arrive, notify/service.ts) and, last, "Count my use anonymously" (usage.count: one value
 // for every device of the person, usage-count.ts; the Android app follows it). A securely paired owner phone edits them
 // too; colleagues and plain-LAN devices see them locked. On the PC the name is the account's (profiles.save): all its
-// companies here take it. PictureRow also sets the company logo (CompanyHead.tsx).
+// companies here take it, and a company that runs under another profile of the same person joins it here. PictureRow also
+// sets the company logo (CompanyHead.tsx).
 // Owns: these rows and the picture upload. Never: the company's name or logo rows (CompanyHead.tsx).
 
 import type { ComponentChildren } from 'preact';
-import { OwnFace } from '../shell/LocalProfile.tsx';
+import { useState } from 'preact/hooks';
+import { JoinProfileForm, otherProfiles, OwnFace } from '../shell/LocalProfile.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { bridge, platform } from '../lib/platform.ts';
@@ -51,6 +53,7 @@ const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: '
 export function ProfilePage() {
   const value = settings.value;
   companyList.use(platform === 'desktop');
+  const [joining, setJoining] = useState(false);
   if (!value) return null;
   const prefs = value.preferences;
   const locked = !canEditOwnerSettings();
@@ -66,6 +69,10 @@ export function ProfilePage() {
         <Row label="Your name">
           <TextField label="Your name" value={value.profile.name} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
         </Row>
+        {platform === 'desktop' && !locked && otherProfiles(companyList.items.value).length > 0 && <Row label="Another profile on this PC is yours too" hint="This company joins it: one name, calendar and plan sign-ins">
+          <button type="button" class="button secondary small" onClick={() => setJoining(true)}>Join…</button>
+        </Row>}
+        {joining && <JoinProfileForm entries={companyList.items.value} close={() => setJoining(false)} />}
       </Group>
 
       <Group title="Preferences" hint="These count in all your companies">

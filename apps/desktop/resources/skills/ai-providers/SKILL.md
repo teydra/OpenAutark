@@ -112,7 +112,9 @@ models in at once. Removing the entry removes the account; the person's catalog 
 `wf call models.setUse '{"use":"stt","value":"codex"}'` sets one use to one value in one call – the same change the selects
 make, a local model's download included – and answers with the uses again.
 
-A use is one key in `settings.json`, in the Models section, the same one the selects in Settings › Models write:
+A use is one key in `settings.json`, in the Models section, the same one the selects in Settings › Models write
+(`routing.work` and `routing.decision` have no select: on `"auto"` Autark picks both itself, and I write a model there only
+when the person asks for one):
 
 ```
 routing.work  routing.decision  routing.voice  routing.stt  routing.tts  routing.speech
@@ -156,5 +158,5 @@ picked. Provider price pages and `models.list` (`relCost`, tier) give me the ref
 ## Finish by looking
 
 I read `models.uses` (or `app.status` for decisions and search) again. The use shows my model and account, and `gone` is
-empty: done. I tell the person in a line what now runs where. Settings › Models shows the same rows; a row's model cell has
+empty: done. I tell the person in a line what now runs where. Settings › Models shows the same rows, all but work and decisions; a row's model cell has
 "Other…" for a name of my own, and its right-click copies its key.

@@ -103,11 +103,9 @@ final class BubbleQuick {
         return text.length() <= LINE_MAX ? text : text.substring(0, LINE_MAX - 1).trim() + "…";
     }
 
-    /** The row's text: the chat's title, then the words. */
-    static String row(Chat chat, String words) {
-        String text = line(words != null ? words : chat.preview);
-        if (chat.title.isEmpty()) return text;
-        return text.isEmpty() ? chat.title : chat.title + " · " + text;
+    /** The row's words: the newest important message, else the chat's last preview (its title stands above them). */
+    static String words(Chat chat, String newest) {
+        return line(newest != null ? newest : chat.preview);
     }
 
     /** The lock screen's line: how many important messages wait (no words). */

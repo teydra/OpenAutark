@@ -45,12 +45,16 @@ export function readCode(value: string): { digits?: string; problem?: string } {
   return validRemoteId(digits) ? { digits } : { problem: 'A digit is off – check the code' };
 }
 
+/** "+" › Connect to an existing company (shell/LocalProfile.tsx): where the code to type stands. */
+export const FIND_CODE_HINT = 'It stands in Settings › Devices on a device of that company. The link of its QR works too.';
 /** The "Enter a code" row's hint while nothing runs. */
 export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
 
 /** The Company ID and My ID rows (each with its QR on show and Copy). */
 export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
+/** Settings › Devices: these codes are for others; entering one is elsewhere. */
+export const OWN_CODES_HINT = 'These are the codes of this company, for others to enter. To connect to another company, click + beside the company name.';
 /** What the two IDs are, in one line each place that shows them: Devices, Team's "+" and a person's "Add a device". */
 export const IDS_HELP = 'Company ID is for new people. My ID is for more devices of the same person.';
 export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it when the codes match.';

@@ -24,7 +24,7 @@ import { roleText, sealGrant, sealedLength, type Cert } from '../../shared/compa
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
-import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, PER_ADDRESS, ADDRESS_WINDOW_MS, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, heldUntil, roomOf, type Way } from './request-limits.ts';
+import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, AddressHits, heldUntil, roomOf, type Way } from './request-limits.ts';
 
 export * from './request-limits.ts';
 
@@ -110,7 +110,7 @@ export { roleText };
 export class TargetRequests {
   private readonly deps: TargetDeps;
   private readonly bySession = new Map<string, Request>();
-  private readonly hits = new Map<string, { start: number; count: number }>();
+  private readonly hits = new AddressHits();
 
   constructor(deps: TargetDeps) { this.deps = deps; }
 
@@ -150,6 +150,7 @@ export class TargetRequests {
    * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
+    this.sweep();
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
@@ -226,7 +227,7 @@ export class TargetRequests {
     const self = this.deps.self();
     if (info.id === self.id || info.pub === self.pub) return fail('bad_request', 'A device cannot join itself.');
     const now = this.deps.now();
-    if (!this.take(address || 'unknown', now)) return fail('rate_limited', 'Too many requests from this address. Try again in a few minutes.');
+    if (!this.hits.take(address || 'unknown', now)) return fail('rate_limited', 'Too many requests from this address. Try again in a few minutes.');
     const open = [...this.bySession.values()].filter(isOpen);
     if (open.some((request) => request.info.id === info.id || request.info.pub === info.pub)) return fail('conflict', 'A request from this device already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
@@ -357,9 +358,11 @@ export class TargetRequests {
 
   /** Runs `link` once and seals its grant (once too: the seal's key and counter serve one text); a refusal declines the request, with one reason for both sides. */
   private async linkOnce(request: Request, way: Way): Promise<Reply | undefined> {
+    this.hold(request); // linking may outlast what is left of the request
     try {
       const room = roomOf(way);
       const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room, wanted: () => this.live(request) && request.stage === 'accepted' });
+      this.hold(request); // linking the account's companies may have taken most of the time
       this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
       request.grant = await sealGrant(request.key!, request.t!, this.fitted(request, made, room));
       request.delivered = true;
@@ -385,7 +388,8 @@ export class TargetRequests {
 
   // ---------------------------------------------------------------- lifecycle
 
-  private live(request: Request): boolean { return this.bySession.get(request.session) === request; }
+  /** Still held and not past its end, also when the timer that ends it is late. */
+  private live(request: Request): boolean { return this.bySession.get(request.session) === request && this.deps.now() < request.expiresAt; }
 
   /** An accepted answer stays a while longer: at the Accept, once it is sealed and at each new piece, up to its upper limit. */
   private hold(request: Request): void {
@@ -421,18 +425,6 @@ export class TargetRequests {
   private drop(request: Request): void {
     this.deps.timers.clear(request.timer);
     this.bySession.delete(request.session);
-  }
-
-  /** Counts one request from `address`; false when over the limit. */
-  private take(address: string, now: number): boolean {
-    let entry = this.hits.get(address);
-    if (!entry || now - entry.start >= ADDRESS_WINDOW_MS) {
-      if (this.hits.size >= 256) for (const [key, value] of this.hits) if (now - value.start >= ADDRESS_WINDOW_MS) this.hits.delete(key);
-      entry = { start: now, count: 0 };
-      this.hits.set(address, entry);
-    }
-    entry.count++;
-    return entry.count <= PER_ADDRESS;
   }
 
   private view(request: Request): RemoteIncoming {

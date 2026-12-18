@@ -58,10 +58,10 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   assert.match(text, /IDS_HELP = 'Company ID is for new people\. My ID is for more devices of the same person\.'/);
 });
 
-test('"Enter a code" is only where no company exists yet: the first run\'s Connect card, not the Devices page', () => {
+test('"Enter a code" is the first run\'s Connect card (and the "+" of a running company, profile-sheet.test.ts), not the Devices page', () => {
   assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /JoinCode|remote\.connect/);
   const card = code('onboarding/ConnectCard.tsx');
-  assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} \/>\}/);
+  assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} code=\{remote\.data\?\.enter\} \/>\}/, 'the code typed under "+" › Connect comes along');
   assert.match(card, /title="Connect to an existing company"/);
   assert.doesNotMatch(card, /goStep|IncomingRow|IdRows/, 'no step written here; a company being set up has no codes and takes no requests');
   assert.match(card, /const done = settings\.value\?\.onboarding\.step === 'done';\n\s*useEffect\(\(\) => \{ if \(done\) props\.onClose\(\); \}, \[done\]\);/);

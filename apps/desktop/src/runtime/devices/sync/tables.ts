@@ -14,7 +14,6 @@
 // (B-078; a person's stays per PC). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
 // Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
 
-import path from 'node:path';
 import type { SQLInputValue } from 'node:sqlite';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
@@ -29,7 +28,7 @@ import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
-import { onePerPc, sharedHome } from '../../accounts/cli-homes.ts';
+import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { selfId } from './home.ts';
@@ -273,10 +272,11 @@ const accounts: Table = {
     const { home, ...rest } = row;
     if (existed) { upsert(s.db, 'accounts', rest); return; }
     if (row.auth === 'cli' && sameLogin(s.db, row)) return;
-    const own = row.auth === 'cli' ? !onePerPc(row.provider as ProviderId, Boolean(home)) : Boolean(home);
-    // a plan's home here: the one home of that login on this PC (another company's, by its note's e-mail), else its own folder
-    const shared = own ? sharedHome(s.paths.accounts, row.provider as ProviderId, typeof row.email === 'string' ? row.email : undefined) : undefined;
-    upsert(s.db, 'accounts', { ...rest, home: own ? shared ?? path.join(s.paths.accounts, String(row.provider), String(row.id)) : null });
+    const provider = row.provider as ProviderId;
+    const own = row.auth === 'cli' ? !onePerPc(provider, Boolean(home)) : Boolean(home);
+    const there = own || row.auth === 'cli' ? arrivingHome(s.host?.app, s.paths.accounts, { id: String(row.id), provider, ...(typeof row.email === 'string' ? { email: row.email } : {}) }, own) : null;
+    if (there === undefined) { s.log.info('plan not taken: the one sign-in of its CLI on this PC may be another person\'s', { account: String(row.id), provider }); return; }
+    upsert(s.db, 'accounts', { ...rest, home: there });
   },
   drop: (id, { s }) => {
     // 17.11.2026: the login files this PC copied for it go with the row (login-cleanup.ts), so no token stays where the person did not want it

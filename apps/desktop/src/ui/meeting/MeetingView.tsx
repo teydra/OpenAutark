@@ -26,7 +26,7 @@ import { StopBanner } from '../calls/StopBanner.tsx';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
-import { peopleSpeaking, peopleVideo, tileKey } from '../chat/call/people-call.ts';
+import { peopleMuted, peopleSpeaking, peopleVideo, tileKey } from '../chat/call/people-call.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveMiss } from '../chat/call/realtime-call.ts';
 import { ChatView } from '../chat/ChatView.tsx';
@@ -38,15 +38,17 @@ import { navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { meetingScene, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
-import { joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
+import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
-import { GuestLink } from './GuestLink.tsx';
+import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
+import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
-import { Grid, ScreenTile, TileView } from './MeetingTiles.tsx';
+import { look, ScreenTile } from './MeetingTiles.tsx';
+import { SharedStage, TileGrid } from './stage.ts';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const { conversationId, phone } = props;
@@ -60,12 +62,18 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const [adding, setAdding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const [chatWith, setChatWith] = useState<'team' | 'guests'>('team');
 
   // a room the chat list leaves out (agent-only, the company room before its first line) is fetched on demand
   const missing = !chat;
   useEffect(() => { if (missing) void ensureConversation(conversationId).catch(() => undefined); }, [conversationId, missing]);
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
 
+  const wanted = inviteTo.value === conversationId; // Invite on the Meetings page or in the meeting's settings
+  useEffect(() => { if (wanted) { inviteTo.value = undefined; setInviting(true); } }, [wanted]);
+
+  const guests = guestRoom(conversationId);
   const muted = callMuted.value;
   const selfSpeaking = useSelfSpeaking(joined && !muted);
   const pictures = usePictures(conversationId, callId, joined);
@@ -74,6 +82,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const scene = meetingScene<MediaStream>({
     members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, cameras: !phone, shareOrder: order.current,
     speakingPeople: !joined ? NOBODY : demo ? DEMO_SPEAKING : peopleSpeaking.value, selfSpeaking, selfMuted: muted,
+    mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [],
   });
   // only once the roster is here: the people already in are no news
   useJoinLeaveTones(joined && members.length ? scene.tiles.filter((tile) => tile.kind === 'person').map((tile) => tile.id) : undefined);
@@ -88,12 +97,24 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
     joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined')).finally(() => setJoining(false));
   };
   const toList = () => navigate({ view: 'calls' });
+  // the guests' chat is a second one beside the team's, there while guests are; on a phone it lies over the stage
+  const guestChat = joined && (guests.inside.length > 0 || guests.lines.length > 0);
+  const unseen = guests.lines.length > guests.seen;
+  const chatShown = chatOpen && (!phone || guestChat);
+  const tab = guestChat ? chatWith : 'team';
+  const teamPage = () => navigate({ view: 'meeting', chat: conversationId, messages: true });
   const openChat = () => {
-    if (phone) navigate({ view: 'meeting', chat: conversationId, messages: true });
-    else setChatOpen(!chatOpen);
+    if (phone && !guestChat) return teamPage();
+    if (!chatOpen && (phone || unseen)) setChatWith('guests');
+    setChatOpen(!chatOpen);
   };
+  const chooseChat = (value: 'team' | 'guests') => { if (phone && value === 'team') { setChatOpen(false); teamPage(); } else setChatWith(value); };
+  const onRemove = guests.hosting ? (id: string, who: string) => {
+    if (hasGuest(conversationId, id)) { removeGuest(conversationId, id); pushToast({ title: `${who} was removed` }, 4000); }
+  } : undefined;
 
   const cells: HeaderCell[] = [
+    ...(chat?.settings.room && canInvite() ? [{ id: 'guests', icon: 'user-plus' as const, label: 'Invite guests', onClick: () => setInviting(true) }] : []),
     ...(joined && state ? [{ id: 'add', icon: 'plus' as const, label: 'Add to the meeting', onClick: () => setAdding(!adding) }] : []),
     ...(chat ? [{ id: 'meeting-settings', icon: 'gear-six' as const, label: `Settings for ${name}`, onClick: () => navigate({ view: 'meeting', chat: conversationId, settings: true }) }] : []),
     ...(phone ? phoneFeedbackCells() : []),
@@ -116,7 +137,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const loadingVoice = joined && cannotSpeak.value && voiceSessions.value.some((one) => one.conversationId === conversationId);
 
   return (
-    <div class={`meeting-view${phone ? ' phone' : ''}${chatOpen && !phone ? ' with-chat' : ''}`} data-meeting={conversationId} data-joined={joined ? '' : undefined}>
+    <div class={`meeting-view${phone ? ' phone' : ''}${chatShown && !phone ? ' with-chat' : ''}`} data-meeting={conversationId} data-joined={joined ? '' : undefined}>
       <Header
         zone={phone ? 'phone' : 'main'} twoLine class="meeting-header" lead={lead} cells={cells}
         title={state ? titleLine(name, state.startedAt, now) : name}
@@ -124,7 +145,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       />
       <div class="meeting-body">
         <section class="meeting-stage" aria-label={`Meeting in ${name}`}>
-          {chat?.settings.room && <GuestLink key={conversationId} conversationId={conversationId} joined={joined} />}
           {(agents || miss || (joined && state)) && (
             <div class="meeting-top">
               <p class="meeting-notice" role={miss ? 'status' : undefined}>
@@ -144,24 +164,18 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
               {joinRow}
             </div>
           ) : scene.stage ? (
-            <div class="meeting-shared">
-              <div class="meeting-screen">
-                <ScreenTile tile={scene.stage} conversationId={conversationId} />
-              </div>
-              <ul class="meeting-strip" aria-label="In the meeting">
-                {scene.tiles.map((tile) => <TileView key={tile.key} tile={tile} face={48} />)}
-              </ul>
-            </div>
+            <SharedStage screen={<ScreenTile tile={scene.stage} conversationId={conversationId} />} tiles={scene.tiles} look={look} onRemove={onRemove} />
           ) : (
-            <Grid tiles={scene.tiles} phone={phone} />
+            <TileGrid tiles={scene.tiles} phone={phone} look={look} onRemove={onRemove} />
           )}
 
           {(scene.count > 0 || scene.stage) && joinRow}
 
-          {joined && state && (
+          {(guests.asking.length > 0 || (joined && state)) && (
             <div class="meeting-asks">
-              {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
-              <FloorQueue state={state} />
+              <GuestAsks conversationId={conversationId} />
+              {joined && state && knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
+              {joined && state && <FloorQueue state={state} />}
             </div>
           )}
           {joined && state?.stop && <div class="meeting-stop"><StopBanner state={state} /></div>}
@@ -177,22 +191,23 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
           {joined && (
             <Controls
-              conversationId={conversationId} phone={phone} muted={muted} chatOpen={chatOpen && !phone} unread={chat?.unread ?? 0}
+              conversationId={conversationId} phone={phone} muted={muted} chatOpen={chatShown} unread={(chat?.unread ?? 0) + (unseen ? 1 : 0)}
               onChat={openChat} onLeave={() => { hangUp(conversationId, callId); setChatOpen(false); }}
             />
           )}
         </section>
-        {chatOpen && !phone && (
-          <aside class="meeting-chat" aria-label="Meeting chat">
+        {chatShown && (
+          <aside class="meeting-chat" aria-label={tab === 'guests' ? 'Chat with guests' : 'Meeting chat'}>
             <header class="meeting-chat-head">
-              <h3>Chat</h3>
+              {guestChat ? <ChatTabs value={tab} unseen={unseen && tab !== 'guests'} onChange={chooseChat} /> : <h3>Chat</h3>}
               <IconButton icon="x" label="Close chat" size="small" onClick={() => setChatOpen(false)} />
             </header>
-            <ChatView conversationId={conversationId} embedded />
+            {tab === 'guests' ? <GuestChat conversationId={conversationId} /> : <ChatView conversationId={conversationId} embedded />}
           </aside>
         )}
       </div>
       {route.value.view === 'meeting' && route.value.settings && <MeetingSettings conversationId={conversationId} />}
+      {chat && <GuestSheet conversationId={conversationId} open={inviting} onClose={() => setInviting(false)} />}
       {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />}
     </div>
   );

@@ -2,7 +2,7 @@
 // each with the file id once a call's line took it), the client id of the call's line (a Send's entry in the Outbox has
 // its own, made once and the same on every retry until Autark took it – Einfach-Runde 2 point 26; it becomes the task's
 // own client id – tasks.addLine keeps line n under `<id>:n` – so a resend answers the first task, never a second one –
-// rebuild tasks P7) and the upload frames. Since the plus menu (owner 24.11.2026, task_r0y9wcex: "Foto
+// rebuild tasks P7) and the upload frames. Since the attach menu (owner 24.11.2026, task_r0y9wcex: "Foto
 // aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
 // phone's picker – each a file in the app's cache (BubblePick, AudioNote) with its name for the agent; they go up in
@@ -53,7 +53,7 @@ final class TodoPost {
     void missingPage(boolean missing) { missingPage = missing; }
     Page withoutScreenshot() { return missingPage ? new Page(null) : null; }
 
-    /** One file of the plus menu: what it is, where the phone keeps it, its name for the agent, its type and size; its file id once uploaded. */
+    /** One file of the attach menu: what it is, where the phone keeps it, its name for the agent, its type and size; its file id once uploaded. */
     static final class Item {
         static final String PHOTO = "photo", AUDIO = "audio", FILE = "file";
         final String kind;
@@ -91,7 +91,7 @@ final class TodoPost {
 
     synchronized List<Shot> shots() { return Collections.unmodifiableList(new ArrayList<>(shots)); }
 
-    /** Adds a file of the plus menu: null, or why not (TOO_MANY, TOO_BIG, TOO_MUCH) – then nothing changed. */
+    /** Adds a file of the attach menu: null, or why not (TOO_MANY, TOO_BIG, TOO_MUCH) – then nothing changed. */
     synchronized String attach(Item item) {
         if (files.size() >= FILES_MAX) return TOO_MANY;
         if (item.bytes > FILE_MAX_BYTES) return TOO_BIG;
@@ -155,7 +155,7 @@ final class TodoPost {
     }
 
     /** The file id in files.upload's answer – the stored file's `id` (FileRef), or `fileId` – or in the final files.uploadChunk
-     *  answer {received, file: FileRef} (30.11.2026: that one was read at its top, so every file of the plus menu came back
+     *  answer {received, file: FileRef} (30.11.2026: that one was read at its top, so every file of the attach menu came back
      *  "not taken"); null when none is there. */
     static String fileId(Object result) {
         if (!(result instanceof Map)) return null;

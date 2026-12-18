@@ -14,6 +14,8 @@ import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 import type { CallAgentState, CallCaptionLine, CallLiveState, CallVoiceState } from '../../shared/model/call-live.ts';
 import { time } from '../lib/format.ts';
 
+export { digestLine } from './digest-line.ts';
+
 /**
  * 3.4.69: the card's note that no model can answer because paid use is off (runtime/calls/no-lane.ts sayNoLane writes it with
  * details.allow 'paid'): its words, shown under the title with [Allow] while paid use still is off; undefined once it is on.
@@ -48,16 +50,6 @@ export function listeningLine(state: Pick<CallLiveState, 'agents'>, shown = 2): 
   if (!names.length) return undefined;
   const head = names.slice(0, shown).join(', ');
   return `Listening: ${head}${names.length > shown ? ` +${names.length - shown}` : ''}`;
-}
-
-/** The line under a face: on hold (with what it was doing), its Digest line, "working", or "idle". */
-export function digestLine(agent: Pick<CallAgentState, 'doing' | 'working' | 'held'>, stopDoing?: string): string {
-  if (agent.held) {
-    const was = stopDoing ?? agent.doing;
-    return was ? `on hold (was: ${was})` : 'on hold';
-  }
-  if (agent.doing) return agent.doing;
-  return agent.working ? 'working' : 'idle';
 }
 
 /** "Ava", "Ava and Ben", "Ava, Ben and Cleo". */

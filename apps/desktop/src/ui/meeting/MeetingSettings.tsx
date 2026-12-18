@@ -2,11 +2,11 @@
 // image and notifications, who is in it – people and AI agents –, its guest link, archive and delete. The gear on the
 // meeting's card and in the meeting's header open it by its address (lib/router.ts `settings`), so one Back, Escape or ×
 // shows the list or the meeting again, and a page opened from here comes back here.
-// Owns: these rows. Never: stores anything itself (chat/chat-actions.ts, chat/details/Members.tsx, GuestLink.tsx), or the
+// Owns: these rows. Never: stores anything itself (chat/chat-actions.ts, chat/details/Members.tsx, MeetingGuests.tsx), or the
 // person's own Teams, Zoom and Google Meet addresses (settings/MeetingsPage.tsx).
 
 import { useEffect } from 'preact/hooks';
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { archive, changeImage, remove, rename, setMuted } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
@@ -14,7 +14,8 @@ import { Panel } from '../lib/panel.tsx';
 import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, ensureConversation } from '../lib/store.ts';
-import { ActionButton, Group, Row, Toggle } from '../settings/controls.tsx';
+import { ActionButton, Group, Row, Segmented, Toggle } from '../settings/controls.tsx';
+import { chooseGuests, guestAccess } from './guest-host.ts';
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
 
 export function MeetingSettings(props: { conversationId: string }) {
@@ -28,6 +29,13 @@ export function MeetingSettings(props: { conversationId: string }) {
     </Panel>
   );
 }
+
+export const GUEST_CHOICES: ReadonlyArray<{ value: GuestAccess; label: string }> = [
+  { value: 'ask', label: 'Ask to join' }, { value: 'direct', label: 'Join directly' }, { value: 'off', label: 'Off' },
+];
+export const GUEST_HINT: Record<GuestAccess, string> = {
+  ask: 'You let each guest in', direct: 'Anyone with the link comes straight in', off: 'Nobody can join with a link',
+};
 
 /** The guest link is made on the meeting's screen: already there, the settings only close. */
 function invite(conversationId: string): void {
@@ -47,6 +55,7 @@ function Rows(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const name = meetingName(chat);
   const editable = can('chats.update');
+  const guests = guestAccess(chat.id);
   const kept = chat.settings.defaultRoom === true; // the company room always stays (runtime/chat/default-room.ts)
   return (
     <>
@@ -60,7 +69,12 @@ function Rows(props: { chat: ConversationSummary }) {
             <Toggle label="Notifications" checked={chat.settings.notifications !== 'off'} onChange={(on) => void setMuted(chat, !on)} />
           </Row>
         )}
-        {canInvite() && (
+        {editable && (
+          <Row label="Guests" hint={GUEST_HINT[guests]}>
+            <Segmented label="Guests" value={guests} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />
+          </Row>
+        )}
+        {canInvite() && guests !== 'off' && (
           <Row label="Guest link" hint="Guests join in their browser, no app or account needed">
             <ActionButton label="Invite guests" onClick={() => invite(chat.id)} />
           </Row>

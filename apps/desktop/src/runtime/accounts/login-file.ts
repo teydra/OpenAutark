@@ -1,13 +1,14 @@
 // What a CLI plan's login file says, read the same way wherever a login is copied: between the CEO's PCs
 // (devices/sync/kinds/logins.ts) and from a CLI's default home into the account's own home here (takeLogin). The deciding file
 // (the first of cli-homes.ts loginFiles) holds the login: whether it can still be refreshed, the token it refreshes with,
-// its own time (Codex last_refresh, Claude Code's and Gemini CLI's token expiry, else the file's mtime), whose it is
-// (Codex tokens.account_id, else the id token's subject) and the e-mail it names (Codex: the id token's).
+// its own time (Codex last_refresh, Claude Code's and Gemini CLI's token expiry, else the file's mtime), the account it is
+// for (identity: Codex tokens.account_id, else the id token's subject), the e-mail it names (Codex: the id token's) and
+// whether two files are one person's same login (sameOwner) – a Codex account is a workspace, which several people share.
 // Grok Build's auth.json is a map of sign-in scopes ("https://auth.x.ai::<client>") to logins: the newest one that can be
-// refreshed is the login; its create_time (stamped at each refresh), principal_id or user_id and email are read
+// refreshed is the login; its create_time (stamped at each refresh), principal_id, user_id and email are read
 // (xai-org/grok-build, xai-grok-login/src/model.rs).
-// Owns: these readings and takeLogin's copy. Never: logs, returns or shows a file's content, or writes into the folder it
-// takes a login from.
+// Owns: these readings, that comparison and takeLogin's copy. Never: logs, returns or shows a file's content, or writes
+// into the folder it takes a login from.
 
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -59,7 +60,7 @@ export function loginTime(provider: string, file: Json, mtime: number): number {
   return Number.isFinite(at) && at > 0 ? at : Math.floor(mtime);
 }
 
-/** Whose login it is, where the file says so. */
+/** The account a login is for, where the file says so; for Codex the workspace, so not whose login it is (sameOwner). */
 export function identity(provider: string, file: Json): string | undefined {
   if (provider === 'grok-cli') { const login = grokLogin(file); return text(login?.principal_id) ?? text(login?.user_id); }
   if (provider === 'codex') return isJson(file.tokens) ? text(file.tokens.account_id) : undefined;
@@ -77,6 +78,31 @@ export function loginEmail(provider: string, file: Json): string | undefined {
   return provider === 'codex' && isJson(file.tokens) ? text(claims(file.tokens.id_token)?.email) : undefined;
 }
 
+/** The user a login names, apart from the account it is for. */
+function userOf(provider: string, file: Json): string | undefined {
+  if (provider === 'grok-cli') return text(grokLogin(file)?.user_id);
+  return text(claims(provider === 'codex' && isJson(file.tokens) ? file.tokens.id_token : file.id_token)?.sub);
+}
+
+/**
+ * Whether two login files are one person's same login: true when they prove it – one refresh token, or one user in one
+ * account –, false when they name two users or two accounts, undefined when they do not say enough. The e-mail speaks
+ * where no user is named; one e-mail under two user ids (two ways to sign in) does not tell.
+ */
+export function sameOwner(provider: string, a: Json | undefined, b: Json | undefined): boolean | undefined {
+  if (!a || !b) return undefined;
+  const token = refreshToken(provider, a);
+  if (token && token === refreshToken(provider, b)) return true;
+  const equal = (read: (provider: string, file: Json) => string | undefined) => {
+    const [one, other] = [read(provider, a), read(provider, b)];
+    return one && other ? one === other : undefined;
+  };
+  const [account, user, email] = [equal(identity), equal(userOf), equal((...of) => loginEmail(...of)?.toLowerCase())];
+  const person = user === false && email ? undefined : user ?? email;
+  if (account === false || person === false) return false;
+  return person && (account || (!identity(provider, a) && !identity(provider, b))) ? true : undefined;
+}
+
 /** The deciding login file `name` in `home` with its time (0: no login in it, e.g. emptied); undefined when there is none. */
 export function loginIn(provider: ProviderId, home: string, name: string): { json: Json; at: number; bytes: Buffer } | undefined {
   const file = readSmall(path.join(home, name));
@@ -86,16 +112,18 @@ export function loginIn(provider: ProviderId, home: string, name: string): { jso
 
 /**
  * Copies the login files `names` (the deciding one first) of `from` (a CLI's default home, only read) into `home` when
- * its login is one the CLI can refresh, newer than the one there and – when both say whose they are – the same person's.
- * True when it copied. The files are written whole (a temp file beside them, mode 0600).
+ * its login is one the CLI can refresh, newer than the one there and not known to be another's (sameOwner); `proven`: only
+ * when both prove to be one person's same login. True when it copied. The files are written whole (a temp file beside
+ * them, mode 0600).
  */
-export function takeLogin(provider: ProviderId, names: readonly string[], from: string, home: string): boolean {
+export function takeLogin(provider: ProviderId, names: readonly string[], from: string, home: string, proven = false): boolean {
   if (!names.length || path.resolve(from) === path.resolve(home)) return false;
   const theirs = loginIn(provider, from, names[0]);
   if (!theirs?.at) return false;
   const mine = loginIn(provider, home, names[0]);
-  // the root logins:<plan>'s rule (devices/files/hooks.ts): newer by its own time, never another person's
-  if (newerToken(mine && { at: mine.at, who: mine.at ? identity(provider, mine.json) : undefined }, { at: theirs.at, who: identity(provider, theirs.json) }) !== 'take') return false;
+  const same = mine?.at ? sameOwner(provider, mine.json, theirs.json) : undefined;
+  // the root logins:<plan>'s rule (devices/files/hooks.ts): newer by its own time, never another's
+  if ((proven && !same) || newerToken(mine?.at, theirs.at, same) !== 'take') return false;
   mkdirSync(home, { recursive: true });
   for (const [index, name] of names.entries()) {
     const bytes = index === 0 ? theirs.bytes : readSmall(path.join(from, name))?.bytes;

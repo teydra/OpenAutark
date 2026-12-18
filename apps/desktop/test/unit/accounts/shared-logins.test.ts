@@ -15,7 +15,10 @@ import path from 'node:path';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { attachRelogin } from '../../../src/runtime/accounts/failure.ts';
-import { CliHomes, readNote, signedOut } from '../../../src/runtime/accounts/cli-homes.ts';
+import { CliHomes, readNote, sharedHome, signedOut } from '../../../src/runtime/accounts/cli-homes.ts';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { harness, row } from './harness.ts';
@@ -153,6 +156,49 @@ test('signing out in one company signs the one login out for both: no linked PC\
   assert.equal(signedOut.has(first.db, first.service.get('acc_lena')!), false, 'a working login ends the mark for both');
 });
 
+test('persons told apart on one PC: a sign-in in the old shared folder is offered to the person whose company uses it, not to the other one', async (t) => {
+  const { root, logins, home } = pc(t);
+  const first = path.join(root, 'first');
+  const companies = { dir: root, first };
+  const folder = { isa: first, stan: path.join(root, 'company-2'), stan2: path.join(root, 'company-3') };
+  const names = { isa: 'Isa', stan: 'Stan Hees', stan2: 'Stan Hees' };
+  for (const key of ['isa', 'stan', 'stan2'] as const) {
+    mkdirSync(folder[key]);
+    writeFileSync(path.join(folder[key], 'settings.json'), JSON.stringify({ profile: { name: names[key], company: key } }));
+    writeFileSync(path.join(folder[key], LOCAL_PROFILE_FILE), '{"id":"legacy"}');
+  }
+  const theirs = home('acc_stan', credentials('r1'), 'stan@example.com');
+  const both = home('acc_both', credentials('r2'), 'both@example.com');
+  home('acc_loose', credentials('r3'), 'loose@example.com'); // no company's account names it
+  const book = (dir: string, homes: string[]) => {
+    const db = new Db(path.join(dir, 'workforce.db'));
+    migrate(db);
+    for (const at of homes) new AccountRepo(db).save(row(path.basename(at), { provider: 'claude', auth: 'cli', home: at }));
+    db.close();
+  };
+  book(folder.stan, [theirs, both]);
+  book(folder.isa, [both]);
+  const found = async (dataDir: string) => {
+    const app = { dataDir, companies };
+    const accounts = profileLogins(app)!;
+    const h = harness({ app, accounts, homeDir: path.join(root, 'user') });
+    h.login.codex = false;
+    return { h, accounts, app, keys: (await h.service.detect()).found?.map((login) => login.key).sort() };
+  };
+  const isa = await found(folder.isa);
+  const stan = await found(folder.stan2);
+  assert.notEqual(stan.accounts, logins, 'two persons, two plan stores');
+  assert.deepEqual(stan.keys, ['claude:acc_stan'], 'what only his other company runs: not the one Isa runs too, nor one nobody can place');
+  assert.deepEqual(isa.keys, [], 'nothing another person runs, and not the one nobody can place');
+  assert.equal((await stan.h.service.useFound('claude:acc_stan')).home, theirs, 'the same home, no second sign-in');
+  // A plan that arrives from a linked PC takes the home its person has here already, never another person's.
+  assert.equal(sharedHome(stan.accounts, 'claude', 'stan@example.com', stan.app), theirs);
+  assert.equal(sharedHome(isa.accounts, 'claude', 'stan@example.com', isa.app), undefined);
+
+  writeFileSync(path.join(folder.stan, 'workforce.db'), 'not a database');
+  assert.deepEqual((await found(folder.isa)).keys, [], 'also while another company cannot be read');
+});
+
 test('older company homes: only other companies of this local profile, read-only until Use', async (t) => {
   const { root, logins } = pc(t);
   const first = path.join(root, 'first');
@@ -161,7 +207,7 @@ test('older company homes: only other companies of this local profile, read-only
   const make = (data: string, id: string) => {
     const home = path.join(data, 'accounts', 'claude', id);
     mkdirSync(home, { recursive: true });
-    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { company: 'Studio' } }));
+    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Lena', company: 'Studio' } }));
     writeFileSync(path.join(home, '.autark-login.json'), JSON.stringify({ email: id + '@example.com' }));
     writeFileSync(path.join(home, '.credentials.json'), credentials('test-' + id));
     return home;
@@ -184,7 +230,7 @@ test('older company homes: only other companies of this local profile, read-only
   make(other, 'default'); // reserved for the CLI's actual default home
   const linked = path.join(root, 'company-6');
   mkdirSync(linked);
-  writeFileSync(path.join(linked, 'settings.json'), '{}');
+  writeFileSync(path.join(linked, 'settings.json'), JSON.stringify({ profile: { name: 'Lena' } }));
   symlinkSync(path.join(separate, 'accounts'), path.join(linked, 'accounts'), 'junction');
   assert.equal(profileLogins(app), logins);
   const h = harness({ app, accounts: logins, homeDir: path.join(root, 'user') });

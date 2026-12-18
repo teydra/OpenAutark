@@ -4,8 +4,10 @@
 // session of its own ('wf-float'): wf-file://float/ serves the page and /act the actions; every other request is
 // cancelled; the only permission is the microphone (audio only) for dictation. No preload, no node, no devtools, no
 // popups, no navigation. The dot and the tab show without taking focus; the panel takes the keyboard.
-// startFloatBar is desktop.ts's one call (the screen, the capture, the place file float-bar.json). A hidden bubble is a
-// hidden window. 15.12.2026: no native pop-up menu any more – the dot's × hides it, the panel does the rest.
+// startFloatBar is bubble-wiring.ts's one call (the screen, the capture, the place file float-bar.json). A hidden bubble is a
+// hidden window. 15.12.2026: no native pop-up menu any more – the dot's × hides it, the panel does the rest. 18.12.2026:
+// it recovers by itself – a dead page is loaded again (float-bar-watch.ts) and drawn as it was; when the screens change
+// or the PC wakes up (wake) it stands on a screen, on top and with its shortcut; closing it (Alt+F4) only closes the panel.
 // Owns: the window, its session and the shortcut. Never: imports electron values (desktop.ts injects them) or decides
 // anything about the post.
 
@@ -13,18 +15,24 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type { BrowserWindow, BrowserWindowConstructorOptions, NativeImage, Session } from 'electron';
 import { FLOAT_KEYS, IPC, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { Capture } from './capture.ts';
-import { FloatBar, type FloatAction, type FloatDeps, type FloatPlace, type FloatWindow } from './float-bar.ts';
+import { FloatBar, realAfter } from './float-bar.ts';
+import type { FloatAction, FloatDeps, FloatPlace, FloatWindow } from './float-bar-types.ts';
 import type { FloatLook, Rect } from './float-bar-place.ts';
 import { floatPage } from './float-bar-page.ts';
+import { PageWatch } from './float-bar-watch.ts';
 
 export const FLOAT_PARTITION = 'wf-float';
 export const FLOAT_ORIGIN = 'wf-file://float';
 const MAX_BODY = 16 * 1024 * 1024; // a two-minute dictation as base64 WAV is about 5 MB
+const SCREENS = ['display-added', 'display-removed', 'display-metrics-changed'] as const;
+const SCREENS_MS = 300; // one change of the screens comes as several events
+
+interface ScreenEvents { on(event: typeof SCREENS[number], listener: () => void): unknown; off(event: typeof SCREENS[number], listener: () => void): unknown }
 
 export interface FloatElectron {
   BrowserWindow: new (options: BrowserWindowConstructorOptions) => BrowserWindow;
   fromPartition(partition: string, options: { cache: boolean }): Session;
-  screen: { getDisplayNearestPoint(point: { x: number; y: number }): { workArea: Rect }; getCursorScreenPoint(): { x: number; y: number } };
+  screen: { getDisplayNearestPoint(point: { x: number; y: number }): { workArea: Rect }; getCursorScreenPoint(): { x: number; y: number } } & ScreenEvents;
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
 }
 
@@ -49,8 +57,19 @@ export function readAction(value: unknown): FloatAction | null {
   }
 }
 
-/** Opens the button. Returns its close (quit). */
-export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(): void; bar: FloatBar } {
+export interface OpenFloatBar {
+  bar: FloatBar;
+  /** The PC woke up or was unlocked, or its screens changed: the bubble stands there and answers. */
+  wake(): void;
+  /** Quit. */
+  close(): void;
+}
+
+/**
+ * Opens the button. `closing`: the app quits or installs an update – then the window may be closed. `kill` ends a process
+ * (default SIGKILL; a fake in tests).
+ */
+export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void }): OpenFloatBar {
   const session = electron.fromPartition(FLOAT_PARTITION, { cache: false });
   session.setPermissionRequestHandler((_contents, permission, callback, details) => {
     const media = details as { mediaTypes?: string[] };
@@ -76,9 +95,28 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('page-title-updated', (event) => event.preventDefault());
 
-  let loaded = false;
+  const after = deps.after ?? realAfter;
   let look: FloatLook = 'dot';
   let hidden = false;
+  let focusNext = false; // the panel was asked for while no page was there
+  const watch = new PageWatch({
+    load: () => win.loadURL(`${FLOAT_ORIGIN}/`),
+    alive: () => contents.executeJavaScript('typeof window.render === "function"') as Promise<boolean>,
+    end: () => { // a kill: after forcefullyCrashRenderer() the process stood there idle and the next page never loaded
+      const pid = contents.getOSProcessId();
+      if (pid <= 0) return;
+      try { (deps.kill ?? ((id: number) => process.kill(id, 'SIGKILL')))(pid); } catch { /* it ended by itself meanwhile */ }
+    },
+  }, {
+    after, log: deps.log, shown: () => !hidden,
+    ready: () => {
+      bar.renewed();
+      if (hidden) render(); // drawn for later, not shown
+      else window.show(look, focusNext);
+    },
+  });
+  contents.on('did-finish-load', () => watch.loaded());
+  contents.on('render-process-gone', (_event, details) => watch.gone(details.reason));
   const render = () => { void contents.executeJavaScript(`window.render && window.render(${JSON.stringify(bar.view())})`).catch(() => undefined); };
   const window: FloatWindow = {
     bounds: () => win.getBounds(),
@@ -88,16 +126,20 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
     show: (next, focus) => {
       look = next;
       hidden = false;
-      if (win.isDestroyed() || !loaded) return;
-      win.setFocusable(next === 'panel');
-      if (focus) { win.show(); win.focus(); } else win.showInactive();
-      render();
+      if (win.isDestroyed()) return;
+      focusNext = focus && !watch.up;
+      if (watch.up) {
+        win.setFocusable(next === 'panel');
+        if (focus) { win.show(); win.focus(); } else win.showInactive();
+        render();
+      }
+      watch.check();
     },
     hide: () => {
       hidden = true;
       if (!win.isDestroyed()) win.hide();
     },
-    redraw: () => { if (!win.isDestroyed() && loaded) render(); },
+    redraw: () => { if (!win.isDestroyed() && watch.up) render(); },
   };
   const bar = new FloatBar(deps, window);
 
@@ -119,17 +161,36 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
     return new Response(null, { status: 404 });
   });
 
-  contents.once('did-finish-load', () => {
-    loaded = true;
-    if (hidden) render(); // drawn for later, not shown
-    else window.show(look, false);
+  win.on('close', (event) => { // Alt+F4 on the panel: without this the bubble was gone until the next start
+    if (deps.closing?.()) return;
+    event.preventDefault();
+    void bar.act({ act: 'close' });
   });
-  win.loadURL(`${FLOAT_ORIGIN}/`).catch((error: unknown) => deps.log(`float bar page not loaded: ${error instanceof Error ? error.message : 'error'}`));
-  const keyed = electron.globalShortcut.register(FLOAT_KEYS, () => { void bar.toggle(); });
+  watch.start();
+
+  let keyed = false;
+  const takeKeys = () => { keyed ||= electron.globalShortcut.register(FLOAT_KEYS, () => { void bar.toggle(); }); }; // another program may hold it for now
+  takeKeys();
+  const wake = () => {
+    if (win.isDestroyed()) return;
+    takeKeys();
+    win.setAlwaysOnTop(true, 'floating');
+    bar.settle();
+    if (!hidden && watch.up && !win.isVisible()) win.showInactive();
+    contents.invalidate(); // painted anew, as after a sleep that lost the surface
+    watch.check();
+  };
+  let cancelWake = () => {};
+  const screens = () => { cancelWake(); cancelWake = after(SCREENS_MS, wake); };
+  for (const event of SCREENS) electron.screen.on(event, screens);
 
   return {
     bar,
+    wake,
     close: () => {
+      for (const event of SCREENS) electron.screen.off(event, screens);
+      cancelWake();
+      watch.dispose();
       if (keyed) electron.globalShortcut.unregister(FLOAT_KEYS);
       bar.dispose(); // no retry timer outlives the window
       if (!win.isDestroyed()) win.destroy();
@@ -140,7 +201,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
 interface DisplayAt { id: number; workArea: Rect }
 
 /**
- * desktop.ts's one call: the button with this PC's screen, capture, RPC and its place file. Open shows the app window at
+ * bubble-wiring.ts's one call: the button with this PC's screen, capture, RPC and its place file. Open shows the app window at
  * the chat or task; Call loads the app's page without showing the window and starts the call there (IPC navigate with
  * call); End goes to the page as IPC bubbleEnd (queued while the page loads, after its navigate); the page gone ends the
  * pill; the tray's Show/Hide entry follows the bubble.
@@ -149,7 +210,7 @@ export function startFloatBar(
   electron: {
     BrowserWindow: FloatElectron['BrowserWindow'];
     session: { fromPartition(partition: string, options: { cache: boolean }): Session };
-    screen: { getDisplayNearestPoint(point: { x: number; y: number }): DisplayAt; getCursorScreenPoint(): { x: number; y: number }; getPrimaryDisplay(): DisplayAt };
+    screen: { getDisplayNearestPoint(point: { x: number; y: number }): DisplayAt; getCursorScreenPoint(): { x: number; y: number }; getPrimaryDisplay(): DisplayAt } & ScreenEvents;
     globalShortcut: FloatElectron['globalShortcut'];
     nativeImage: { createFromBuffer(buffer: Buffer): NativeImage };
   },
@@ -159,8 +220,9 @@ export function startFloatBar(
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
     tray: { setBubble(shown: boolean | null): void };
     home?: FloatDeps['home']; // 15.12.2026: the rail icon's middle on the screen – the dot snaps onto it
+    closing(): boolean;
   },
-): { close(): void; bar: FloatBar } {
+): OpenFloatBar {
   const { window, renderer } = deps;
   const { screen } = electron;
   const { BrowserWindow, globalShortcut } = electron;
@@ -180,6 +242,7 @@ export function startFloatBar(
     shownChanged: (shown) => { deps.tray.setBubble(shown); renderer.send(IPC.bubbleState, { available: true, out: shown }); }, // and the rail icon (0.3.20)
     primaryArea: () => screen.getPrimaryDisplay().workArea,
     home: deps.home,
+    closing: deps.closing,
     log: deps.log,
   });
   window.onPageGone(() => opened.bar.pageGone()); // the window closed or its renderer died: the call it held is over
