@@ -111,8 +111,8 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
-  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept. */
-  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later): Promise<Record<string, unknown>>;
+  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept; `except`: the companies its Accept left out. */
+  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[]): Promise<Record<string, unknown>>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
   decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */

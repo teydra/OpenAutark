@@ -2,23 +2,36 @@
 // chosen siblings (linkProfile), and a phone already linked that asks for the companies it lacks (laterCompanies).
 // Either way each sibling gets one short-lived capability. A loopback token alone never authorizes a phone: the other
 // runtime must redeem the random ticket at its issuer, and then decides by its own rules (service.ts linkPhone).
+// What the Accept covered stays here per phone key (keepScope): without it – "This company only", a Company ID join, a
+// phone linked before 0.3.67 – the phone gets no later company, whatever it says itself.
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
+import type { Db } from '../db/database.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { callCompany, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
+import { KvRepo } from '../store/kv.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** A linked phone asks without a fresh Accept: whose it is, and the companies (their keys) it has or was told to forget. */
 export interface Later { person: string; have: string[] }
-interface Approval { phone: JoinerInfo; later?: Later }
+/** `except`: the account's companies (folders) the person left out when they accepted the phone. */
+interface Approval { phone: JoinerInfo; later?: Later; except?: string[] }
 const pending = new Map<string, Approval & { folder: string }>();
 const deny = (): never => { throw new WorkforceError('forbidden', 'Approve linking this phone on the profile’s PC.'); };
 const HAVE_MAX = 100;
+const SCOPE = 'profile-phone';
+
+/** The newest Accept of this phone (its key): for the account except these folders, or – undefined – for this company only. */
+export function keepScope(db: Db, key: string, except: string[] | undefined, at: number): void {
+  const kv = new KvRepo(db);
+  if (except) kv.set(SCOPE, key, except, at); else kv.delete(SCOPE, key);
+}
+export const scopeOf = (db: Db, key: string): string[] | undefined => new KvRepo(db).get<string[]>(SCOPE, key) ?? undefined;
 
 function profile(app: App) {
   const entries = profileEntries(app, listCompanies(app));
@@ -28,9 +41,11 @@ function profile(app: App) {
   return { folder: own.folder, others };
 }
 
-/** The account has other companies on this PC: an Accept without them is a choice for this company only. */
-export function hasSiblings(app: App): boolean {
-  try { return profile(app).others.length > 0; } catch { return false; }
+/** What an Accept on this PC covers: the account except the companies not chosen; with none of several chosen, this one alone. */
+export function acceptScope(app: App, folders: string[] = []): { alone?: true; except?: string[] } {
+  let others: string[];
+  try { others = profile(app).others.map((entry) => entry.folder); } catch { return {}; }
+  return others.length && !folders.length ? { alone: true } : { except: others.filter((folder) => !folders.includes(folder)) };
 }
 
 /** One sibling's grant for the phone, or null: it does not run, or refuses. */
@@ -38,7 +53,8 @@ async function grantOf(app: App, folder: string, entry: CompanyEntry, approval: 
   const ticket = randomBytes(32).toString('hex');
   pending.set(ticket, { ...approval, folder: entry.folder, phone: { ...approval.phone, id: 'dev_' + randomBytes(10).toString('hex') } });
   try {
-    const reply = await call(companyFolder(app, entry.id)!, 'profiles.linkPhone', { folder, ticket }, { timeoutMs: 8000 });
+    // a method of its own: a sibling still running an older version would not see `later` and admit without its checks
+    const reply = await call(companyFolder(app, entry.id)!, approval.later ? 'profiles.linkLater' : 'profiles.linkPhone', { folder, ticket }, { timeoutMs: 8000 });
     return (reply as { grant: object }).grant;
   } catch { return null; }
   finally { pending.delete(ticket); }
@@ -48,6 +64,7 @@ export function linkProfile(app: App, folders: string[], open?: (id: string | nu
   const { folder, others } = profile(app);
   const selected = others.filter((entry) => folders.includes(entry.folder));
   if (selected.length !== folders.length) return deny();
+  const { except } = acceptScope(app, folders);
   return async (info: JoinerInfo) => Promise.all(selected.map(async (entry) => {
     try {
       const dir = companyFolder(app, entry.id)!;
@@ -56,28 +73,31 @@ export function linkProfile(app: App, folders: string[], open?: (id: string | nu
         for (let i = 0; i < 80 && !companyRuns(dir); i++) await delay(250);
       }
     } catch { return null; } // the phone reports a partial link; keep the primary grant
-    return grantOf(app, folder, entry, { phone: info }, call);
+    return grantOf(app, folder, entry, { phone: info, ...(except ? { except } : {}) }, call);
   }));
 }
 
 /**
  * A linked phone asks for the account's companies it lacks: the grants of the siblings that run here now and admit it.
- * Only this company's own person's phone is answered – an employee's or a removed one gets nothing.
+ * Only this company's own person's phone is answered, and only within what its Accept covered (`scope`) – an employee's,
+ * a removed one or one accepted for this company only gets nothing.
  */
 export async function laterCompanies(
-  deps: { app: App; numbers?: Numbers; call?: typeof callCompany; runs?: typeof companyRuns },
+  deps: { app: App; numbers?: Numbers; scope(key: string): string[] | undefined; call?: typeof callCompany; runs?: typeof companyRuns },
   phone: { name: string; publicKey?: string } | undefined, have: unknown,
 ): Promise<object[]> {
   const { app, numbers, call = callCompany, runs = companyRuns } = deps;
   const user = numbers?.self()?.user;
   const listed = phone?.publicKey ? numbers?.deviceByKey(phone.publicKey) : undefined;
   if (!numbers || !user || !phone?.publicKey || !listed || listed.removedAt !== undefined || listed.user !== user) return [];
+  const except = deps.scope(phone.publicKey);
+  if (!except) return [];
   const person = numbers.user(user)?.name.trim() ?? '';
   if (!person || !Array.isArray(have) || have.length > HAVE_MAX || !have.every((key) => typeof key === 'string' && key.length <= 64)) return [];
   const { folder, others } = profile(app);
   const info: JoinerInfo = { id: '', name: phone.name.trim().slice(0, 60) || 'Phone', kind: 'phone', pub: phone.publicKey, addresses: [] };
-  const grants = await Promise.all(others.filter((entry) => runs(companyFolder(app, entry.id)!))
-    .map((entry) => grantOf(app, folder, entry, { phone: info, later: { person, have } }, call)));
+  const grants = await Promise.all(others.filter((entry) => !except.includes(entry.folder) && runs(companyFolder(app, entry.id)!))
+    .map((entry) => grantOf(app, folder, entry, { phone: info, later: { person, have }, except }, call)));
   return grants.filter((grant): grant is object => grant !== null);
 }
 
@@ -85,7 +105,8 @@ export function takePhone(ticket: string, folder: string): Approval {
   const approval = pending.get(ticket);
   if (!approval || folder !== approval.folder) return deny();
   pending.delete(ticket);
-  return { phone: approval.phone, ...(approval.later ? { later: approval.later } : {}) };
+  const { phone, later, except } = approval;
+  return { phone, ...(later ? { later } : {}), ...(except ? { except } : {}) };
 }
 
 export async function approvedPhone(app: App, ticket: string, issuer: string, call = callCompany): Promise<Approval> {
@@ -94,5 +115,5 @@ export async function approvedPhone(app: App, ticket: string, issuer: string, ca
   if (!from) return deny();
   const reply = await call(companyFolder(app, from.id)!, 'profiles.takePhone', { ticket, folder }, { timeoutMs: 3000 }) as Approval;
   const phone = parseJoiner(reply.phone);
-  return phone?.kind === 'phone' ? { phone, ...(reply.later ? { later: reply.later } : {}) } : deny();
+  return phone?.kind === 'phone' ? { phone, ...(reply.later ? { later: reply.later } : {}), ...(Array.isArray(reply.except) ? { except: reply.except.map(String) } : {}) } : deny();
 }

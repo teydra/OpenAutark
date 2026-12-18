@@ -38,7 +38,7 @@ final class PhonePairing {
                 if (pairing.cancelled) break;
                 RemotePair exchange = new RemotePair((body, timeoutMs) -> over.request(device, Json.map("op", "pair", "body", body), timeoutMs), seed, deviceId, name);
                 RemotePair.Asked asked;
-                try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company); }
+                try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company, account, pairing.fresh); }
                 catch (IOException error) { if (first == null) first = error; continue; }
                 if (account != null) exchange.joinAs(asked, account, pairing.fresh);
                 codes.code(asked.code, asked.pcName, asked.joining(account));

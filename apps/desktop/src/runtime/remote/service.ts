@@ -25,7 +25,7 @@ import { DevicesRepo } from '../devices/repo.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow, type Company } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
-import type { Later } from './profile-phone.ts';
+import { keepScope, type Later } from './profile-phone.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -111,6 +111,7 @@ export class RemoteService {
       mayAccept: (decider, forUser, own) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
       link: async (accepted) => {
         const grant = await this.link(accepted);
+        if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
         return accepted.accountLink ? { ...grant, companies: await accepted.accountLink(accepted.info) } : accepted.alone ? { ...grant, alone: true } : grant;
       },
       shown: (view) => deps.notify?.(view),
@@ -226,7 +227,7 @@ export class RemoteService {
    * its own person only. `later`: the phone asked itself, with no fresh Accept – then the two companies' person must
    * also carry one name (a shared profile binding alone mixed up two people once), and a phone removed here stays out.
    */
-  async linkPhone(info: JoinerInfo, later?: Later) {
+  async linkPhone(info: JoinerInfo, later?: Later, except?: string[]) {
     const { deps } = this;
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
@@ -242,10 +243,13 @@ export class RemoteService {
       const gone = (device: { user: number; kind: string; name: string; removedAt?: number }) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name);
       if (numbers.devices({ withRemoved: true }).some(gone)) return refuse();
       if (listed?.ref) { // its last answer got lost: the same place again, no second row and no second notice
+        keepScope(deps.db, info.pub, except, deps.clock.now());
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
       }
     }
-    return this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info });
+    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info });
+    keepScope(deps.db, info.pub, except, deps.clock.now());
+    return grant;
   }
 
   /** A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there. */

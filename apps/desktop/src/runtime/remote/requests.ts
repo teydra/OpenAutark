@@ -4,6 +4,8 @@
 // existing person) or a Personal ID it answers for (one of that person's devices) – anything else is refused; the answer
 // carries this device's certificate, so the new device checks that the code is really this company's. After remote2 the
 // request shows here and on every device that may accept (remote/shown.ts) with the 4-digit code the new device shows too.
+// A phone names its account in remote2 itself, so nobody can accept before the name is here; `new` never becomes someone
+// who is in the company already. A PC names its person after it (remoteName).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
@@ -38,6 +40,8 @@ type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'canc
 export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
 export interface Naming {
   accountLink?: AccountLink;
+  /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
+  except?: string[];
   /** A phone of the account was accepted for this company only. */
   alone?: boolean;
   /** A phone that pairs again: end its older rows (main 9b75c069). */
@@ -46,7 +50,7 @@ export interface Naming {
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { accountLink?: AccountLink; alone?: boolean; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -58,6 +62,8 @@ interface Request {
   grant?: string;
   accountPhone?: boolean;
   proposedName?: string;
+  /** The joining phone made a new account: it never joins as someone who is here. */
+  newAccount?: boolean;
   linking?: Promise<Reply | undefined>;
   waiters: Set<() => void>;
 }
@@ -138,14 +144,15 @@ export class TargetRequests {
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
-    const named = request.proposedName?.toLowerCase();
     const name = request.proposedName ?? request.label;
-    const user = personal ? request.meaning.user : named ? this.deps.people().find((person) => person.name.trim().toLowerCase() === named)?.n : undefined;
+    const user = personal ? request.meaning.user : request.proposedName ? this.peopleCalled(request.proposedName)[0]?.n : undefined;
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
+    const clash = personal ? undefined : this.clash(request.proposedName, request.newAccount);
+    if (clash) throw new WorkforceError('conflict', clash);
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
     if (until !== request.expiresAt) {
       request.expiresAt = until;
@@ -153,6 +160,18 @@ export class TargetRequests {
       request.timer = this.deps.timers.set(() => this.expire(request), until - this.deps.now());
     }
     this.end(request, 'accepted');
+  }
+
+  private peopleCalled(name: string): Array<{ n: number; name: string }> {
+    const wanted = name.trim().toLowerCase();
+    return this.deps.people().filter((person) => person.name.trim().toLowerCase() === wanted);
+  }
+
+  /** Why nobody can join under this name, else undefined: a new account with a name that is taken, or a name two people share. */
+  private clash(name: string | undefined, newAccount?: boolean): string | undefined {
+    const same = name ? this.peopleCalled(name).length : 0;
+    if (newAccount && same) return `Someone called ${name} is already in this company. Use another name – or My ID, if that is you.`;
+    return same > 1 ? `More than one person here is called ${name}. Join with My ID instead.` : undefined;
   }
 
   /** Requests were turned off: every open request ends, declined. */
@@ -207,6 +226,8 @@ export class TargetRequests {
     if (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(request.key, 'remote-name', request.session, body.name), body.mac)) return fail('forbidden', 'Not your request.');
     const name = plainLabel(body.name, 80);
     if (request.stage !== 'shown' || request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
+    const clash = this.clash(name, request.newAccount);
+    if (clash) return fail('conflict', clash);
     request.proposedName = name || undefined;
     this.deps.changed();
     return { ok: true };
@@ -223,15 +244,27 @@ export class TargetRequests {
     }
     const key = await sas.sessionKey(request.eph, request.ephB, t);
     const code = await sas.matchCode(t, request.na, nb);
+    const named = request.meaning.kind === 'company' && body.name !== undefined;
+    const newAccount = body.new === true;
+    if (named && (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(key, 'remote-name', request.session, body.name, newAccount), body.mac))) {
+      this.drop(request);
+      return fail('forbidden', 'Not your request.');
+    }
     if (request.stage !== 'committed' || this.bySession.get(request.session) !== request) return fail('not_found', 'This request is no longer open.');
-    Object.assign(request, { t, key, code, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
+    const proposedName = named ? plainLabel(body.name as string, 80) || undefined : undefined;
+    const clash = this.clash(proposedName, newAccount);
+    if (clash) {
+      this.drop(request);
+      return fail('conflict', clash);
+    }
+    Object.assign(request, { t, key, code, proposedName, newAccount: named && newAccount, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
     this.deps.timers.clear(request.timer);
     request.timer = this.deps.timers.set(() => this.expire(request), REQUEST_TTL_MS);
     const view = this.view(request);
     try { this.deps.shown(view); } catch { /* the request still shows on the Devices page */ }
     this.deps.log.info('pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
     this.deps.changed();
-    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(sas.signedBytes('A', t))) };
+    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(sas.signedBytes('A', t))), ...(named ? { named: true } : {}) };
   }
 
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */

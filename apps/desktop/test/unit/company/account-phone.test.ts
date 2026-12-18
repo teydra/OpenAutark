@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
+import { scopeOf } from '../../../src/runtime/remote/profile-phone.ts';
 import { World, type Dev } from './rig.ts';
 
 const pub = (seed: number) => b64url(Buffer.alloc(32, seed));
@@ -49,4 +50,14 @@ test('a key listed as another person\'s device is refused, with an Accept too', 
   assert.notEqual(dev.numbers.deviceByKey(pub(4))!.user, dev.numbers.self()!.user);
   await assert.rejects(dev.remote.linkPhone(info(4)), /cannot link/);
   await assert.rejects(dev.remote.linkPhone(info(4), later()), /cannot link/);
+});
+
+test('what the Accept covered is kept per phone key, and the newest Accept counts', async () => {
+  const dev = await desk();
+  await dev.remote.linkPhone(info(5), undefined, ['company-3']);
+  assert.deepEqual(scopeOf(dev.db, pub(5)), ['company-3']);
+  await dev.remote.linkPhone(info(5), later(), []);
+  assert.deepEqual(scopeOf(dev.db, pub(5)), []);
+  await dev.remote.linkPhone(info(5));
+  assert.equal(scopeOf(dev.db, pub(5)), undefined);
 });
