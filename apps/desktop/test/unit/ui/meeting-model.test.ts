@@ -147,3 +147,13 @@ test('at most one tone a second', () => {
   const gate = cueGate();
   assert.deepEqual([0, 100, 999, 1000, 1500, 2100].map((at) => gate(at)), [true, false, false, true, false, true]);
 });
+
+test('guests are tiles like everybody, marked, after the people; who is muted shows; a guest\'s screen takes the stage', () => {
+  const guest = { id: 'guest:jo', name: 'Mia' }; // the name of a member: still a tile of its own
+  const scene = meetingScene(input({ guests: [guest], mutedPeople: new Set(['guest:jo']), speakingPeople: new Set(['leg:Cleo']), pictures: [{ personId: 'guest:jo', kind: 'camera', stream: 'cam' }] }));
+  assert.deepEqual(keys(scene).slice(0, 3), ['person:human', 'person:leg:Cleo', 'person:guest:jo']);
+  assert.deepEqual(scene.tiles.slice(0, 3).map((tile) => [tile.guest, tile.muted, tile.speaking, tile.stream]), [[undefined, false, false, undefined], [undefined, false, true, undefined], [true, true, false, 'cam']]);
+  assert.equal(scene.count, 5);
+  const shared = meetingScene(input({ guests: [guest], shareOrder: [shareKey('guest:jo')], pictures: [{ personId: 'guest:jo', kind: 'screen', stream: 'scr' }] }));
+  assert.equal(shared.stage?.stream, 'scr');
+});
