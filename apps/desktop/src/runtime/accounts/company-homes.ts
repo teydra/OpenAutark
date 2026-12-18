@@ -1,24 +1,35 @@
-// Which CLI homes the companies on this PC run, read from each company's own account rows: persons told apart
-// (root/profiles.ts) once shared one plan store, so a folder's place alone does not say whose sign-in it holds.
-// Owns: reading other companies' account homes, under their lease. Never: writes into a company, or takes an
+// Which CLI homes the companies on this PC run now, read from each company's own account rows. Rows say who uses a home
+// today, not who ever did: that is this PC's record (root/home-owners.ts, home-access.ts).
+// Owns: reading companies' account homes, others under their lease. Never: writes into a company, or takes an
 // unreadable one for an empty one.
 
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { isCompanyId, REMOVED_FILE } from '../../shared/model/companies.ts';
 import { DB_FILE } from '../portability/backup.ts';
-import { relation } from '../root/profiles.ts';
 
 type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 
-/** One path spelled one way (Windows paths ignore case). */
-export const homeKey = (dir: string): string => (process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+/** One folder spelled one way, through links, also when it is not there yet (Windows paths ignore case). */
+export function homeKey(dir: string): string {
+  let at = path.resolve(dir);
+  const rest: string[] = [];
+  for (;;) {
+    try { at = realpathSync.native(at); break; } catch { /* not there: its parent */ }
+    const up = path.dirname(at);
+    if (up === at) break;
+    rest.unshift(path.basename(at));
+    at = up;
+  }
+  const key = path.join(at, ...rest);
+  return process.platform === 'win32' ? key.toLowerCase() : key;
+}
 
 /** Every other company's folder here; throws when they cannot be listed or one is just being replaced. */
-function otherCompanies(app: CompanyApp): string[] {
+export function otherCompanies(app: CompanyApp): string[] {
   const info = app.companies;
   if (!info) return [];
   // The UI list omits absent folders and swallows enumeration errors. A
@@ -31,42 +42,21 @@ function otherCompanies(app: CompanyApp): string[] {
   return folders.filter((folder) => path.resolve(folder) !== path.resolve(app.dataDir));
 }
 
-/** The homes (homeKey) a company's CLI accounts run in; none for a removed one. Throws when they cannot be read. */
-function homesOf(folder: string, leases: DisposableStack): Set<string> {
-  leases.use(companyOwnership(folder, 'shared'));
-  if (existsSync(path.join(folder, REMOVED_FILE))) return new Set();
+/** The homes (homeKey) a company's CLI accounts run in. Throws when they cannot be read. */
+export function homesIn(folder: string): Set<string> {
   using db = new DatabaseSync(path.join(folder, DB_FILE), { readOnly: true });
   return new Set(db.prepare("SELECT home FROM accounts WHERE auth = 'cli' AND home IS NOT NULL").all().map((row) => homeKey(String(row.home))));
 }
 
-/** Whether another company here has a plan account on `home` – also true when its accounts cannot be read. */
-export function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack): boolean {
+/** The same of another company, under its lease; none for a removed one. */
+export function homesOf(folder: string, leases: DisposableStack): Set<string> {
+  leases.use(companyOwnership(folder, 'shared'));
+  return existsSync(path.join(folder, REMOVED_FILE)) ? new Set() : homesIn(folder);
+}
+
+/** Whether another company here has a plan account on `home` – also true when its accounts cannot be read. `mine`: companies not to ask. */
+export function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack, mine: (folder: string) => boolean = () => false): boolean {
   try {
-    return otherCompanies(app).some((folder) => homesOf(folder, leases).has(homeKey(home)));
+    return otherCompanies(app).some((folder) => !mine(folder) && homesOf(folder, leases).has(homeKey(home)));
   } catch { return true; } // missing DB, lock conflict or unreadable accounts
-}
-
-/** The same, of the companies that are not surely this one's own person's. */
-export function usedByAnotherPerson(app: CompanyApp, home: string): boolean {
-  using leases = new DisposableStack();
-  try {
-    return otherCompanies(app).some((folder) => !relation(app, folder)?.person && homesOf(folder, leases).has(homeKey(home)));
-  } catch { return true; }
-}
-
-/** The homes run by the companies of this one's plan store (itself too) and by the others; `theirs` undefined: not all could be read. */
-export function homesByStore(app: CompanyApp): { mine: Set<string>; theirs?: Set<string> } {
-  const mine = new Set<string>();
-  let theirs: Set<string> | undefined = new Set();
-  let others: string[] = [];
-  try { others = otherCompanies(app); } catch { theirs = undefined; }
-  for (const folder of [app.dataDir, ...others]) {
-    const same = folder === app.dataDir || relation(app, folder)?.plans;
-    try {
-      if (!existsSync(path.join(folder, DB_FILE))) continue; // not started yet: no accounts
-      using leases = new DisposableStack();
-      for (const home of homesOf(folder, leases)) (same ? mine : theirs)?.add(home);
-    } catch { if (!same) theirs = undefined; }
-  }
-  return { mine, ...(theirs ? { theirs } : {}) };
 }

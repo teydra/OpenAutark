@@ -23,8 +23,9 @@ import * as path from 'node:path';
 import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
-import { firstLogins } from '../system/paths.ts';
-import { homeKey, homesByStore } from './company-homes.ts';
+import { loginStores } from '../system/paths.ts';
+import { homeKey } from './company-homes.ts';
+import { claimHome, knownHomes } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
@@ -150,17 +151,13 @@ export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = proc
 export const oneLogin = (a: string | undefined, b: string | undefined): boolean => !a || !b || a === b;
 
 /**
- * The logins this company's person may run here. Persons told apart (root/profiles.ts) once shared the first folder, and
- * their accounts still point there: a home in it is another profile's only where one of that profile's companies runs it,
- * and the first profile is not offered one that only others run. One that no company runs stays with the first profile.
+ * The logins this company's person may run here: those this PC's record names them for (home-access.ts), in whichever
+ * store they are – persons once shared the first one, so a home's place does not say whose it is. Unknown ones: nobody's.
  */
 export function personLogins(accounts: string, app?: AccountServiceDeps['app']): SharedLogin[] {
-  const own = sharedLogins(accounts);
-  if (!app?.companies) return own;
-  const { mine, theirs } = homesByStore(app);
-  const first = firstLogins(accounts);
-  if (first) return [...own, ...sharedLogins(first).filter((login) => mine.has(homeKey(login.home)))];
-  return own.filter((login) => mine.has(homeKey(login.home)) || (theirs && !theirs.has(homeKey(login.home))));
+  if (!app?.companies) return sharedLogins(accounts);
+  const { mine } = knownHomes(app);
+  return loginStores(accounts).flatMap((store) => sharedLogins(store)).filter((login) => mine.has(homeKey(login.home)));
 }
 
 /** The home here that holds the login of `email` (its note says so); undefined: none yet. */
@@ -270,7 +267,7 @@ export class CliHomes {
   }
 
   private homeFor(provider: ProviderId, id: string): string {
-    return path.join(this.deps.accounts, provider, id);
+    return claimHome(this.deps.app, this.deps.accounts, provider, id);
   }
 
   private mkdir(dir: string): Promise<void> {
@@ -302,11 +299,12 @@ export class CliHomes {
     const entries = profileEntries(app, listCompanies(app));
     const own = entries.find((entry) => entry.current)?.profile;
     if (!own) return logins;
+    const { others } = knownHomes(app);
     for (const entry of entries) {
       if (entry.current || entry.profile?.id !== own.id) continue;
       const root = path.join(companyFolder(app, entry.id)!, 'accounts');
       for (const login of sharedLogins(root)) {
-        if (login.signedIn === false || logins.some((row) => row.id === login.id)) continue;
+        if (login.signedIn === false || others.has(homeKey(login.home)) || logins.some((row) => row.id === login.id)) continue;
         // A pre-profile home can predate our note. Read the CLI's account label from that folder only.
         const email = login.email ?? defaultLogin(login.provider, { CODEX_HOME: login.home, CLAUDE_CONFIG_DIR: login.home }).email;
         if (login.signedIn || email) logins.push({ ...login, email, company: entry.label });

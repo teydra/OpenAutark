@@ -189,7 +189,7 @@ test('persons told apart on one PC: a sign-in in the old shared folder is offere
   const stan = await found(folder.stan2);
   assert.notEqual(stan.accounts, logins, 'two persons, two plan stores');
   assert.deepEqual(stan.keys, ['claude:acc_both', 'claude:acc_stan'], 'what his other company runs, and no login nobody can place');
-  assert.deepEqual(isa.keys, ['claude:acc_both', 'claude:acc_loose'], 'not the one only another person\'s company runs');
+  assert.deepEqual(isa.keys, ['claude:acc_both'], 'not the one only another person\'s company runs, nor the one nobody can place');
   assert.equal((await stan.h.service.useFound('claude:acc_stan')).home, theirs, 'the same home, no second sign-in');
   // A plan that arrives from a linked PC takes the home its person has here already, never another person's.
   assert.equal(sharedHome(stan.accounts, 'claude', 'stan@example.com', stan.app), theirs);
@@ -207,7 +207,7 @@ test('older company homes: only other companies of this local profile, read-only
   const make = (data: string, id: string) => {
     const home = path.join(data, 'accounts', 'claude', id);
     mkdirSync(home, { recursive: true });
-    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { company: 'Studio' } }));
+    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Lena', company: 'Studio' } }));
     writeFileSync(path.join(home, '.autark-login.json'), JSON.stringify({ email: id + '@example.com' }));
     writeFileSync(path.join(home, '.credentials.json'), credentials('test-' + id));
     return home;
@@ -230,7 +230,7 @@ test('older company homes: only other companies of this local profile, read-only
   make(other, 'default'); // reserved for the CLI's actual default home
   const linked = path.join(root, 'company-6');
   mkdirSync(linked);
-  writeFileSync(path.join(linked, 'settings.json'), '{}');
+  writeFileSync(path.join(linked, 'settings.json'), JSON.stringify({ profile: { name: 'Lena' } }));
   symlinkSync(path.join(separate, 'accounts'), path.join(linked, 'accounts'), 'junction');
   assert.equal(profileLogins(app), logins);
   const h = harness({ app, accounts: logins, homeDir: path.join(root, 'user') });

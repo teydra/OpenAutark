@@ -7,12 +7,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { createDataLifecycle } from '../../../src/runtime/compose/data-lifecycle.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { NativeHistory } from '../../../src/runtime/privacy/native-history.ts';
+import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { homeRoots } from '../../../src/runtime/system/paths.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { PURGE_ARGS } from '../../../src/runtime/engines/claude/purge.ts';
@@ -73,7 +75,9 @@ test('Claude Code: a home another person\'s company here also runs is never purg
   mkdirSync(sibling, { recursive: true });
   const bind = (folder: string, value: object) => writeFileSync(path.join(folder, '.local-profile.json'), JSON.stringify(value));
   bind(companies.first, { id: 'legacy', shown: 'legacy' });
-  const own = account({ id: 'acc_own', provider: 'claude', home: path.join(logins, 'claude', 'acc_own') });
+  // Recorded as this person's from the start, so each refusal below comes from the companies' rows as they are now.
+  const own = account({ id: 'acc_own', provider: 'claude', home: claimHome({ dataDir: companies.first, companies }, logins, 'claude', 'acc_own') });
+  assert.equal(own.home, path.join(logins, 'claude', 'acc_own'));
   const book = path.join(sibling, 'workforce.db');
   const adopted = (home: string) => {
     const db = new Db(book);
@@ -114,6 +118,13 @@ test('Claude Code: a home another person\'s company here also runs is never purg
   adopted(own.home);
   bind(sibling, { id: 'legacy', company: 'Mine too' });
   assert.equal((await s.privacy!.purgeProviderHistory('acc_own')).purged, true, 'the same person\'s company');
+
+  bind(sibling, { id: other, company: 'Stan' });
+  profileLogins({ dataDir: sibling, companies }); // that person's company starts with it
+  adopted(path.join(logins, 'claude', 'acc_else'));
+  purged.length = 0;
+  await assert.rejects(s.privacy!.purgeProviderHistory('acc_own'), { code: 'conflict' }, 'their row is gone, their transcripts are not');
+  assert.deepEqual(purged, []);
 });
 
 test('engine: Claude Code runs purge with the account home and reads its answer', async () => {

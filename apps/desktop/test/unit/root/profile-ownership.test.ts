@@ -1,0 +1,257 @@
+// Several persons on one PC: whose a company, a sign-in and its history are, also after rows, names, folders or
+// companies are gone. Each test is one finding of the second review of the profile names (18.12.2026).
+// Owns: these assertions only, on made-up companies in a temp folder. Never: a real company, CLI or login.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
+import { personLogins } from '../../../src/runtime/accounts/cli-homes.ts';
+import { claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
+import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
+import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { row } from '../accounts/harness.ts';
+
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-owners-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** One PC with a started company per name, each bound the way 0.3.66 left it (undefined: no settings file). */
+function pc(label: string, names: Array<string | undefined>) {
+  const first = path.join(tmp, label, 'Autark');
+  const dir = first + ' Companies';
+  const companies = { first, dir };
+  const logins = path.join(dir, 'logins');
+  const company = (n: number) => ({ dataDir: n === 1 ? first : path.join(dir, `company-${n}`), companies });
+  const settings = (n: number, name?: string) => writeFileSync(path.join(company(n).dataDir, 'settings.json'), JSON.stringify({ profile: { name } }));
+  const book = (n: number, homes: string[]) => {
+    const db = new Db(path.join(company(n).dataDir, 'workforce.db'));
+    migrate(db);
+    const repo = new AccountRepo(db);
+    for (const { id } of repo.list()) repo.remove(id);
+    for (const home of homes) repo.save(row(path.basename(home), { provider: 'claude', auth: 'cli', home }));
+    db.close();
+  };
+  const home = (id: string) => {
+    const at = path.join(logins, 'claude', id);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(path.join(at, '.credentials.json'), '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":1793900000000}}');
+    writeFileSync(path.join(at, '.autark-login.json'), JSON.stringify({ email: `${id}@example.com` }));
+    return at;
+  };
+  for (const [i, name] of names.entries()) {
+    mkdirSync(company(i + 1).dataDir, { recursive: true });
+    if (name !== undefined) settings(i + 1, name);
+    writeFileSync(path.join(company(i + 1).dataDir, '.local-profile.json'), '{"id":"legacy"}');
+    book(i + 1, []);
+  }
+  const start = (n: number) => profileLogins(company(n))!;
+  const offered = (n: number) => personLogins(start(n), company(n)).map((login) => login.id).sort();
+  const person = (n: number) => localProfile(company(n))!.id;
+  const bindingOf = (n: number) => JSON.parse(readFileSync(path.join(company(n).dataDir, '.local-profile.json'), 'utf8')) as { id: string; storeId?: string };
+  const entries = (n: number) => profileEntries(company(n), listCompanies(company(n)));
+  return { dir, logins, company, settings, book, home, start, offered, person, bindingOf, entries };
+}
+/** A name was saved before the update: who the other names are stays unclear, so everybody stays in the old plan store. */
+const savedLegacy = (dir: string, name: string) => {
+  mkdirSync(path.join(dir, '.profiles'), { recursive: true });
+  writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name }));
+};
+
+test('finding 1: persons who share the old plan store are not one person – no common id, no offered sign-in', () => {
+  const p = pc('one-store', ['Isa', 'Stan Hees', 'Stan Hees']);
+  savedLegacy(p.dir, 'Isa');
+  const stans = p.home('acc_stan');
+  p.book(2, [stans]);
+  assert.deepEqual([1, 2, 3].map(p.start), Array(3).fill(p.logins), 'nobody loses the store their accounts point to');
+  assert.notEqual(p.person(1), p.person(2), 'calendar, phone and picker compare this id');
+  assert.equal(p.person(2), p.person(3));
+  assert.deepEqual(p.offered(1), []);
+  assert.deepEqual(p.offered(3), ['acc_stan'], 'his other company still gets it');
+});
+
+test('finding 2: a home stays its person\'s after the last row, and after the company itself, is gone', () => {
+  const p = pc('last-row', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const stans = p.home('acc_stan');
+  p.book(2, [stans]);
+  for (const n of [1, 2, 3]) p.start(n);
+  p.book(2, []);
+  assert.deepEqual(p.offered(1), [], 'no row left is no reason to give it to the first person');
+  assert.deepEqual(p.offered(3), ['acc_stan']);
+  rmSync(p.company(2).dataDir, { recursive: true });
+  assert.deepEqual(p.offered(1), []);
+  assert.deepEqual(p.offered(3), ['acc_stan']);
+});
+
+test('finding 2: a sign-in no readable company names is unknown, and unknown is offered to nobody', () => {
+  const p = pc('orphan', ['Isa', 'Stan Hees']);
+  p.home('acc_loose');
+  p.book(2, [p.home('acc_stan')]);
+  const db = path.join(p.company(2).dataDir, 'workforce.db');
+  renameSync(db, db + '.away');
+  assert.deepEqual(p.offered(1), []);
+  renameSync(db + '.away', db);
+  assert.deepEqual(p.offered(1), []);
+  assert.deepEqual(p.offered(2), ['acc_stan'], 'its own company keeps it');
+});
+
+test('finding 3: a home another person ever used, or of unknown use, is not purged and keeps its files', () => {
+  const p = pc('history', ['Isa', 'Stan Hees']);
+  const [both, loose] = [p.home('acc_both'), p.home('acc_loose')];
+  p.book(1, [both]);
+  p.book(2, [both]);
+  for (const n of [1, 2]) p.start(n);
+  p.book(2, []);
+  assert.equal(usedByAnotherPerson(p.company(1), both), true, 'his transcripts are still in it');
+  assert.equal(usedByAnotherPerson(p.company(1), loose), true);
+  for (const home of [both, loose]) {
+    assert.deepEqual(droppedLoginFiles(p.company(1), p.logins, { id: path.basename(home), provider: 'claude', auth: 'cli', home }, []), [], 'not proven to be a copy sync wrote');
+  }
+});
+
+test('finding 3: a new sign-in never goes into a folder that is another person\'s or nobody\'s known; the own one is found again', () => {
+  const p = pc('claim', ['Isa', 'Stan Hees']);
+  savedLegacy(p.dir, 'Isa'); // both in one plan store
+  for (const n of [1, 2]) p.start(n);
+  const claim = (n: number, id: string, synced = false) => claimHome(p.company(n), p.logins, 'claude', id, synced);
+  const isas = claim(1, 'acc_same', true);
+  assert.equal(isas, path.join(p.logins, 'claude', 'acc_same'));
+  p.home('acc_same');
+  assert.equal(claim(1, 'acc_same', true), isas);
+  const apart = (id: string) => path.join(p.logins, '.profiles', p.person(2), 'claude', id);
+  assert.equal(claim(2, 'acc_same'), apart('acc_same'));
+  p.home('acc_loose');
+  assert.equal(claim(2, 'acc_loose'), apart('acc_loose'));
+  const dropped = (n: number, home: string) => droppedLoginFiles(p.company(n), p.logins, { id: 'acc_same', provider: 'claude', auth: 'cli', home }, []);
+  assert.notDeepEqual(dropped(1, isas), [], 'the copy sync made for her alone can go');
+  assert.deepEqual(dropped(2, isas), []);
+  assert.deepEqual(dropped(2, apart('acc_same')), [], 'his own sign-in, no copy');
+});
+
+test('finding 4: the picker has one entry per shown person, and creates the company for exactly that one', () => {
+  const p = pc('picker', ['Isa', 'Stan Hees', 'Kim']);
+  savedLegacy(p.dir, 'Isa');
+  for (const n of [1, 2, 3]) p.start(n);
+  const shown = p.entries(1).map(({ profile }) => profile!);
+  assert.equal(new Set(shown.map(({ id }) => id)).size, 3);
+  for (const { id, name } of shown) {
+    const made = { ...p.company(1), dataDir: path.join(p.dir, createForProfile(p.company(1), p.entries(1), { company: 'New', profileId: id })) };
+    assert.deepEqual([localProfile(made)!.id, localProfile(made)!.name], [id, name]);
+    assert.equal(profileLogins(made), p.logins, 'and it gets the plan store of that person');
+  }
+});
+
+test('finding 5: a missing, blank or malformed name proves nobody – it binds to no one and is judged once it is there', () => {
+  for (const [label, text] of [['missing', undefined], ['blank', '{"profile":{"name":"  "}}'], ['malformed', '{"profile":{"name":7}}']] as const) {
+    const p = pc('name-' + label, ['Isa', undefined, 'Stan Hees']);
+    if (text) writeFileSync(path.join(p.company(2).dataDir, 'settings.json'), text);
+    const own = p.home('acc_late');
+    p.book(2, [own]);
+    p.book(1, [p.home('acc_isa')]);
+    for (const n of [1, 2, 3]) p.start(n);
+    assert.deepEqual(p.bindingOf(2), { id: 'legacy' }, `${label}: nothing is decided`);
+    assert.equal(p.start(2), p.logins);
+    assert(![p.person(1), p.person(3)].includes(p.person(2)), `${label}: nobody's calendar or phone`);
+    assert.deepEqual(p.offered(2), ['acc_late'], `${label}: what it uses today, nothing else`);
+    p.settings(2, 'Stan Hees');
+    p.start(2);
+    assert.equal(p.person(2), p.person(3), `${label}: it finds its person`);
+    assert(p.offered(2).includes('acc_late'));
+    assert.deepEqual(p.offered(1), ['acc_isa']);
+  }
+});
+
+test('finding 6: a new company in a removed one\'s folder is not taken for the old one', () => {
+  const p = pc('reused', ['Isa', 'Stan Hees', 'Stan Hees']);
+  p.start(1);
+  const { dataDir } = p.company(2);
+  renameSync(dataDir, path.join(tmp, 'reused-away')); // kept, so its file number is not given out again
+  mkdirSync(dataDir);
+  p.settings(2, 'Kim');
+  p.book(2, []);
+  writeFileSync(path.join(dataDir, '.local-profile.json'), '{"id":"legacy"}');
+  for (const n of [2, 3]) p.start(n);
+  assert.notEqual(p.person(2), p.person(3));
+  assert.equal(localProfile(p.company(2))!.name, 'Kim');
+});
+
+test('finding 6: a damaged record changes no binding, and is not made up again from today\'s names', () => {
+  const p = pc('damaged-record', ['Isa', 'Stan Hees', 'Kim']);
+  p.book(3, [p.home('acc_kim')]);
+  for (const n of [1, 2]) p.start(n);
+  const before = [1, 2].map(p.bindingOf);
+  p.settings(1, 'Kim');
+  for (const file of ['owners.db', 'told-apart.json']) writeFileSync(path.join(p.dir, '.profiles', file), 'damaged '.repeat(200));
+  assert.deepEqual([1, 2].map((n) => { p.start(n); return p.bindingOf(n); }), before);
+  assert.equal(p.start(3), p.logins);
+  assert.deepEqual(p.bindingOf(3), { id: 'legacy' }, 'who Kim is stays open');
+  assert(![p.person(1), p.person(2)].includes(p.person(3)));
+  assert.deepEqual([1, 2, 3].flatMap(p.offered), [], 'and no sign-in is offered to anybody');
+  assert.equal(usedByAnotherPerson(p.company(3), path.join(p.logins, 'claude', 'acc_kim')), true);
+  let failed = 0;
+  followProfile(p.company(3), assert.fail, () => { failed++; })();
+  assert.equal(failed, 1, 'the log says so');
+});
+
+test('finding 7: each person\'s binding has an id of its own that an older app reads; the plan store stands beside it', () => {
+  const p = pc('old-reader', ['Isa', 'Stan Hees', 'Kim']);
+  savedLegacy(p.dir, 'Isa');
+  for (const n of [1, 2, 3]) p.start(n);
+  assert.equal(new Set([1, 2, 3].map((n) => p.bindingOf(n).id)).size, 3, '0.3.67 compares and renames by this field alone');
+  assert.deepEqual([1, 2, 3].map((n) => p.bindingOf(n).storeId), Array(3).fill('legacy'));
+  const shown = '00000000-0000-4000-8000-00000000000a'; // what the version before this one wrote
+  writeFileSync(path.join(p.company(2).dataDir, '.local-profile.json'), JSON.stringify({ id: 'legacy', shown }));
+  assert.equal(p.start(2), p.logins);
+  assert.equal(p.person(2), shown);
+});
+
+test('finding 8: companies starting at once come to one person, whatever their names are a moment later', async () => {
+  for (let round = 0; round < 6; round++) {
+    const p = pc('race-' + round, Array(4).fill('Alex Lane'));
+    const gate = new Int32Array(new SharedArrayBuffer(4));
+    const workers = [1, 2, 3, 4].map((n) => new Worker(new URL('./profile-start-worker.mjs', import.meta.url), { workerData: { app: p.company(n), gate, name: `Renamed ${n}` } }));
+    const ended = workers.map((worker) => new Promise<void>((resolve, reject) => {
+      worker.once('error', reject);
+      worker.once('exit', (code) => (code ? reject(new Error(`exit ${code}`)) : resolve()));
+    }));
+    await Promise.all(workers.map((worker) => new Promise((resolve) => { worker.once('message', resolve); })));
+    Atomics.store(gate, 0, 1);
+    Atomics.notify(gate, 0);
+    await Promise.all(ended);
+    assert.deepEqual([1, 2, 3, 4].map(p.person), Array(4).fill('legacy'), `round ${round}`);
+  }
+});
+
+test('finding 8: while the decision cannot be kept for all, no company is bound by its own look', () => {
+  const p = pc('not-kept', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const blocked = path.join(p.dir, '.profiles');
+  writeFileSync(blocked, 'no folder');
+  assert.deepEqual([1, 2].map(p.start), [p.logins, p.logins]);
+  assert.deepEqual([1, 2].map(p.bindingOf), [{ id: 'legacy' }, { id: 'legacy' }]);
+  rmSync(blocked);
+  for (const n of [1, 2, 3]) p.start(n);
+  assert.equal(p.person(1), 'legacy');
+  assert.equal(p.person(2), p.person(3));
+  assert.notEqual(p.person(2), p.person(1));
+});
+
+test('one person with several companies shares every sign-in, also from 0.3.66, and a second start changes nothing', () => {
+  const p = pc('single', Array(3).fill('Alex Lane'));
+  const homes = [p.home('acc_one'), p.home('acc_two')];
+  p.book(1, [homes[0]!]);
+  p.book(3, [homes[1]!]);
+  for (const n of [1, 2, 3]) assert.equal(p.start(n), p.logins);
+  for (const n of [1, 2, 3]) assert.deepEqual(p.offered(n), ['acc_one', 'acc_two']);
+  assert.equal(usedByAnotherPerson(p.company(2), homes[0]!), false, 'histories can be deleted as before');
+  const files = [1, 2, 3].map((n) => readFileSync(path.join(p.company(n).dataDir, '.local-profile.json'), 'utf8'));
+  const record = readFileSync(path.join(p.dir, '.profiles', 'owners.db'));
+  saveProfile(p.company(1), 'A. Lane');
+  for (const n of [1, 2, 3]) p.start(n);
+  assert.deepEqual([1, 2, 3].map((n) => readFileSync(path.join(p.company(n).dataDir, '.local-profile.json'), 'utf8')), files);
+  assert.deepEqual(readFileSync(path.join(p.dir, '.profiles', 'owners.db')), record);
+  assert(!existsSync(path.join(p.logins, '.profiles')));
+});

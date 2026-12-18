@@ -42,7 +42,9 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   const join = mode === 'join';
   const choose = create || join;
   const own = entries.find((entry) => entry.current)?.profile;
-  const profiles = new Map(entries.flatMap(({ profile }) => profile?.name ? [[profile.id, profile] as const] : []));
+  // This company first, then the first with an id: the one runtime/root/profiles.ts (createForProfile) takes for it.
+  const profiles = new Map<string, LocalProfile>();
+  for (const profile of [own, ...entries.map((entry) => entry.profile)]) if (profile?.name && !profiles.has(profile.id)) profiles.set(profile.id, profile);
   const [selected, select] = useState(choose && own?.name ? own.id : '');
   const [name, rename] = useState(choose ? '' : own?.name ?? '');
   const [photo, change] = useState(choose ? undefined : own?.photo);

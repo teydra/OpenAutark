@@ -145,22 +145,26 @@ test('a "legacy" profile already saved under one name leaves a company that show
   writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'Stan Hees' }));
   for (const company of all) profileLogins(company);
   assert.deepEqual(all.map(started), ['Isa', 'Stan Hees', 'Stan Hees', 'Kim']);
-  // Another person, or the same one before a rename? Not known: the binding stays, only the names are kept apart.
-  assert(all.every((company) => localProfile(company)!.id === 'legacy' && profileLogins(company) === path.join(dir, 'logins')));
+  // Another person, or the same one before a rename? Not known: every company keeps the store it runs in, and no one is taken for another.
+  assert(all.every((company) => profileLogins(company) === path.join(dir, 'logins')));
+  const [isa, stan, stan2, kim] = all.map((company) => localProfile(company)!.id);
+  assert.deepEqual([stan, stan2], ['legacy', 'legacy']);
+  assert.equal(new Set([isa, stan, kim]).size, 3);
   saveProfile(all[0]!, 'Isa B.');
   saveProfile(all[1]!, 'Stanislaus Hees');
   assert.deepEqual(all.map(started), ['Isa B.', 'Stanislaus Hees', 'Stanislaus Hees', 'Kim']);
 });
 
-test('a rename while two companies were closed, one of them joined with that profile, before the update: no one is split off', async () => {
+test('a rename while two companies were closed, one of them joined with that profile, before the update: all keep their store, none is taken for the other', async () => {
   const { app, other, all, dir } = boundLegacy('missed-rename', ['A. Lane', 'Alex Lane', 'Alex Lane', 'A. Lane']); // 0.3.66 wrote a join like an old company
   mkdirSync(path.join(dir, '.profiles'));
   writeFileSync(path.join(dir, '.profiles', 'legacy.json'), JSON.stringify({ id: 'legacy', name: 'A. Lane', username: 'alex.lane' }));
   for (const company of all) assert.equal(profileLogins(company), path.join(dir, 'logins'), 'every company keeps its sign-ins');
-  assert.deepEqual(all.map((company) => localProfile(company)!.id), Array(4).fill('legacy'));
+  const ids = all.map((company) => localProfile(company)!.id);
+  assert.deepEqual([ids[0], ids[3], ids[1] === ids[2], ids[1] === 'legacy'], ['legacy', 'legacy', true, false], 'the missed name may be another person\'s');
   const { asked, call } = siblings(app, other);
   await laterCompanies({ app, numbers: numbersOf({ user: 1 }, 'A. Lane'), scope, call, runs: () => true }, handset, []);
-  assert.deepEqual(asked.sort(), ['company-2', 'company-3', 'company-4'], 'a linked phone still finds them');
+  assert.deepEqual(asked.sort(), ['company-4'], 'a linked phone reaches only what is surely its person\'s');
   saveProfile(other('company-2'), 'A. Lane');
   assert.deepEqual(all.map(started), Array(4).fill('A. Lane'), 'the name missed is given once, for both');
 });
@@ -212,23 +216,21 @@ test('the first company cannot be read: whose the old plan store is stays open, 
 
 test('two companies start at once: the second one uses what the first one saw, not the names after a rename', (t) => {
   const { app, other, all, dir } = boundLegacy('at-once', Array(4).fill('Alex Lane'));
-  const real = { existsSync: fs.existsSync, readFileSync: fs.readFileSync };
-  const restore = () => { Object.assign(fs, real); syncBuiltinESMExports(); };
+  const real = fs.mkdirSync;
+  const restore = () => { fs.mkdirSync = real; syncBuiltinESMExports(); };
   t.after(restore);
   let met = false;
-  /** company-2 has looked for the record and found none; the first company starts and is renamed before it goes on. */
-  const meanwhile = (file: unknown) => {
-    if (!String(file).endsWith('told-apart.json') || real.existsSync(String(file))) return;
-    restore();
-    met = true;
-    profileLogins(app);
-    saveProfile(app, 'A. Lane');
-    started(app);
-  };
-  fs.existsSync = ((file: string) => { const found = real.existsSync(file); meanwhile(file); return found; }) as typeof fs.existsSync;
-  fs.readFileSync = ((file: string, options: never) => {
-    try { return real.readFileSync(file, options); } catch (error) { meanwhile(file); throw error; }
-  }) as typeof fs.readFileSync;
+  /** company-2 is about to open the PC's record, which is not there yet; the first company starts and is renamed before it goes on. */
+  fs.mkdirSync = ((folder: string, options: never) => {
+    if (path.basename(String(folder)) === '.profiles') {
+      restore();
+      met = true;
+      profileLogins(app);
+      saveProfile(app, 'A. Lane');
+      started(app);
+    }
+    return real(folder, options);
+  }) as typeof fs.mkdirSync;
   syncBuiltinESMExports();
   profileLogins(other('company-2'));
   assert(met, 'the other start came in between');

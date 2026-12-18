@@ -103,12 +103,13 @@ test('another company on the PC is signed in with that home: the row goes here, 
   const services = b.h.services as unknown as { paths: RuntimeServices['paths']; host: { app: typeof app } };
   services.paths = { accounts } as RuntimeServices['paths'];
   services.host = { app };
+  mkdirSync(app.dataDir, { recursive: true });
+  writeFileSync(path.join(app.dataDir, '.local-profile.json'), '{"id":"legacy","storeId":"legacy"}');
   save(a, login());
   await settle();
   const home = at(b)!.home!;
   mkdirSync(home, { recursive: true });
   writeFileSync(path.join(home, 'auth.json'), '{"tokens":{}}');
-  mkdirSync(app.dataDir, { recursive: true });
   mkdirSync(companies.first, { recursive: true });
   const first = new Db(path.join(companies.first, 'workforce.db'));
   migrate(first);
@@ -124,6 +125,10 @@ test('another company on the PC is signed in with that home: the row goes here, 
   const row = { id: 'acc_codex', provider: 'codex', auth: 'cli', home } as const;
   const files = () => droppedLoginFiles(app, accounts, row, []);
   const book = path.join(companies.first, 'workforce.db');
+  const released = new Db(book);
+  new AccountRepo(released).remove('acc_theirs');
+  released.close();
+  assert.deepEqual(files(), [path.join(home, 'auth.json')], 'a copy sync made here, that no company uses any more, goes');
   writeFileSync(book, 'not a database');
   assert.deepEqual(files(), [], 'accounts that cannot be read: in doubt the sign-in stays');
   rmSync(book);

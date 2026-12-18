@@ -12,6 +12,7 @@ import { applyPendingRestore, restoreStatusOf, stageRestore } from '../../../src
 import { BootJournal } from '../../../src/runtime/repair/journal.ts';
 import { RepairService } from '../../../src/runtime/repair/service.ts';
 import { OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
+import { syncedCopy } from '../accounts/synced-copy.ts';
 
 const [scenario, mode, index, state, publication] = process.argv.slice(2);
 const [action, rollback] = scenario.split('-');
@@ -21,6 +22,7 @@ assert.equal(process.platform, 'linux');
 const dataDir = path.join(root, 'first');
 const more = path.join(root, 'more');
 const accounts = path.join(more, 'logins');
+const app = { companies: { first: dataDir, dir: more }, dataDir: path.join(more, 'company-2') };
 const home = id => path.join(accounts, 'codex', id);
 const login = id => path.join(home(id), 'auth.json');
 const dbFile = dir => path.join(dir, 'workforce.db');
@@ -76,7 +78,10 @@ function seed(file, generation, journal = 'WAL') {
 
 function setup() {
   fs.mkdirSync(dataDir);
-  for (const id of ['used', 'unused']) put(login(id), 'keep');
+  for (const id of ['used', 'unused']) {
+    syncedCopy(app, 'codex', id);
+    put(login(id), 'keep');
+  }
   if (action !== 'import') {
     seed(dbFile(dataDir), 'old', action === 'journal' ? 'PERSIST' : 'WAL');
     for (const name of skills) put(path.join(workspace, name), 'old');
@@ -283,7 +288,6 @@ async function restart() {
       assert.deepEqual(journal.problem('test'), published ? undefined : problem);
     }
   }
-  const app = { companies: { first: dataDir, dir: more }, dataDir: path.join(more, 'company-2') };
   for (const id of ['used', 'unused']) {
     using leases = new DisposableStack();
     const account = { id, provider: 'codex', auth: 'cli', home: home(id) };

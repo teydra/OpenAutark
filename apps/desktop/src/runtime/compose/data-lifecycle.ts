@@ -7,7 +7,7 @@ import '../contracts/lifecycle.ts';
 import { PrivacyService } from '../privacy/service.ts';
 import { NativeHistory } from '../privacy/native-history.ts';
 import { homeRoots } from '../system/paths.ts';
-import { usedByAnotherPerson } from '../accounts/company-homes.ts';
+import { usedByAnotherPerson } from '../accounts/home-access.ts';
 
 export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
   // Accounts and engines are built later: late-bound.
