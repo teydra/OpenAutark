@@ -1,7 +1,6 @@
 // Owns: building the static site into dist/ (pages, platform pages, file redirects, crawler files, hosting config).
 // Never: page copy (src/pages, src/data) or names and links (src/config.mjs). No dependencies: `node build.mjs`.
 // Set SITE_URL to build for another address (base '/autark/' or '/'); the website release snapshot is versioned here, with no network fetch.
-import { stripTypeScriptTypes } from 'node:module';
 import { mkdir, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -11,6 +10,7 @@ import { groups, allFeatures, STATUS } from './src/data/features.mjs';
 import { faq } from './src/data/faq.mjs';
 import { MARK_PATH, MARK_DOT } from './src/icons.mjs';
 import { brandFiles } from './src/brand.mjs';
+import { guestAssets, guestModule } from './src/guest-assets.mjs';
 import { validateRelease } from './src/release-check.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -43,13 +43,16 @@ if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { 
 // The guest page uses exactly the desktop link core and WebRTC implementation. No remote scripts.
 // Copy only the browser-safe modules it imports, not a desktop bundle or company RPC client.
 for (const module of [
-  'shared/bytes', 'shared/home-address', 'shared/flow/again', 'shared/model/call', 'shared/model/relay',
-  'shared/link/crypto', 'shared/link/seal', 'shared/link/tunnel',
-  'ui/chat/call/people-audio', 'ui/chat/call/people-media', 'ui/meeting/guest-link',
+  'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/relay', 'shared/text/avatar-looks',
+  'shared/link/crypto', 'shared/link/seal', 'shared/link/tunnel', 'ui/lib/pcm', 'ui/calls/digest-line',
+  'ui/chat/call/people-audio', 'ui/chat/call/people-media', 'ui/chat/call/speaking', 'ui/chat/call/levels',
+  'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
-  await out('meet/' + module + '.js', stripTypeScriptTypes(source).replaceAll(".ts'", ".js'"));
+  await out('meet/' + module + '.js', guestModule(source, module));
 }
+// Its look is the app's own: the same tokens, base styles, meeting screen and icons, and the same Preact (src/vendor).
+for (const [file, text] of Object.entries(await guestAssets(root))) await out('meet/' + file, text);
 
 const fontsCss = (await readFile(join(root, 'src/assets/fonts.css'), 'utf8')).replaceAll('url(./fonts/', 'url(../fonts/');
 // The stylesheet is split by area; joined in this order (the cascade) it is still one request.
@@ -250,7 +253,7 @@ await outRoot('vercel.json', JSON.stringify({
     { source: `${BASE}(llms.txt|llms-full.txt)`, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }] },
     { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
     // Only the guest page can request microphone access.
-    { source: '/meet/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' }] },
+    { source: '/meet/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), display-capture=(self), geolocation=()' }] },
     { source: '/((?!meet/).*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
   ],
 }, null, 2));

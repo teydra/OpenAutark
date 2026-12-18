@@ -1,0 +1,30 @@
+/* The guest page's own screens around the app's meeting screen (apps/desktop/src/ui/meeting/guest-page.ts): the join page,
+   the wait and the info button. Everything in the meeting itself is the app's meeting.css, joined in front of this file.
+   Owns: those rules. Never: colour values (the app's tokens.css). */
+
+#app { display: flex; height: 100dvh; }
+.guest-brand { flex: 1; font-weight: 600; }
+.guest-about { position: relative; flex: none; }
+.guest-about > p { position: absolute; top: 40px; right: 0; z-index: 3; width: min(320px, calc(100vw - 24px)); padding: 12px 14px; border-radius: 12px; background: var(--elevated); color: var(--text); box-shadow: var(--shadow-popover); }
+
+.guest-entry { display: flex; align-items: center; justify-content: center; flex: 1 1 0; gap: 56px; min-height: 0; padding: 16px; overflow-y: auto; }
+.guest-preview { display: flex; flex-direction: column; flex: 0 1 600px; gap: 16px; min-width: 0; }
+.guest-preview > .meeting-tile { aspect-ratio: 16 / 9; }
+.guest-card { display: flex; flex-direction: column; flex: 0 0 300px; gap: 16px; min-width: 0; }
+.guest-card > h1, .meeting-empty > h1 { margin: 0; font-size: calc(24px * var(--ui-text, 1)); font-weight: 600; line-height: 1.25; }
+.guest-card > p { color: var(--secondary); }
+.guest-card > label { display: flex; flex-direction: column; gap: 6px; }
+.guest-card > label > span { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.guest-card .input { height: 48px; border-radius: 12px; font-size: 16px; } /* under 16 px an iPhone zooms the page in */
+.guest-card > .button { align-self: flex-start; min-height: 44px; border-radius: 22px; padding: 0 20px; }
+.guest-card > .guest-problem { color: var(--call-held); }
+.guest-pulse { width: 10px; height: 10px; margin: 4px; border-radius: 50%; background: var(--meeting-speaking); animation: guest-pulse 1.6s ease-in-out infinite; }
+@keyframes guest-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .guest-pulse { animation: none; } }
+
+/* what a guest must read is never cut off */
+.meeting-notice { white-space: normal; }
+
+.meeting-view.phone .guest-entry { flex-direction: column; justify-content: safe center; gap: 24px; padding: 8px; }
+.meeting-view.phone .guest-preview { flex: none; width: 100%; max-width: 420px; }
+.meeting-view.phone .guest-card { flex: none; width: 100%; max-width: 420px; }

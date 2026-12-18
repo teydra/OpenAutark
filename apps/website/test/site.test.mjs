@@ -169,8 +169,36 @@ test('the build keeps the site\'s hosting headers: no camera or microphone anywh
   const vercel = JSON.parse(readFileSync(join(root, 'dist', 'vercel.json'), 'utf8'));
   const policy = (h) => h.headers.find((x) => x.key === 'Permissions-Policy')?.value;
   assert.ok(vercel.headers.some((h) => policy(h) === 'camera=(), microphone=(), geolocation=()'));
+  // the one exception: the guest page of a meeting, for itself only
+  const open = vercel.headers.filter((h) => /camera=\(self\)/.test(policy(h) ?? ''));
+  assert.deepEqual(open.map((h) => [h.source, policy(h)]), [['/meet/(.*)', 'camera=(self), microphone=(self), display-capture=(self), geolocation=()']]);
   assert.ok(!existsSync(join(root, 'dist-app')) && !existsSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'app', 'shell.js')));
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
+});
+
+test('the guest page is whole: every module, style and icon it names is there, and nothing comes from elsewhere', () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
+  const meet = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'meet');
+  const html = readFileSync(join(meet, 'index.html'), 'utf8');
+  const named = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(named, ['./app.css', './ui/meeting/guest-page.js']);
+  const seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const code = readFileSync(file, 'utf8');
+    for (const [, , spec] of code.matchAll(/(^import\s*|\bfrom\s*)['"]([^'"]+)['"]/gm)) {
+      assert.match(spec, /^\.{1,2}\/.+\.js$/, file + ' loads ' + spec);
+      walk(join(file, '..', spec));
+    }
+  };
+  walk(join(meet, 'ui/meeting/guest-page.js'));
+  assert.ok(seen.size > 20, 'walked ' + seen.size);
+  const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
+  for (const icon of ['microphone', 'microphone-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+    assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
+  }
+  assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
 });
 
 // A version switch once left the version beside the home button and on /compare/ behind: every built text names the
