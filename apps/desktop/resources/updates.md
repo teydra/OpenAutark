@@ -5,6 +5,12 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.68
+- Android: a phone accepted on the PC really connects, also when its account is used in several companies; before, the phone kept showing the code with only Cancel. Both the PC and the phone need 0.3.68. Check: a phone listed as a device that never synced and still showed its code after Accept. Fix: update both, then link the phone once more and accept it on the PC.
+- Android: volume up and down pressed together open feedback on the screens for adding a company too; Back returns to the waiting pairing.
+- Meetings: each meeting has its own settings, on its card and in its header; Back returns to where they were opened. The person's own Teams, Zoom and Meet addresses stay in Settings > Meetings.
+- The profile menu shows the person's own picture, the same as the bubble.
+- Settings > Models: a row without a choice names the model that runs on its own ("Automatic: ...").
 ## 0.3.67
 - Your own PCs are equal: reminders, task placement and the digest are done by whichever of them is on, once and not twice. There is no single company PC any more.
 - Local profiles: each person has their own profile on a PC, instead of one shared by every older company.
