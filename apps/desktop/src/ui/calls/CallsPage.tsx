@@ -8,8 +8,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
-import { AgentAvatar, askText, Avatar, Icon } from '../lib/ui.tsx';
+import { AgentAvatar, askText, Avatar, Icon, IconButton } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
 import { conversationMap, conversations, isMobile, route, upsertChat } from '../lib/store.ts';
 import { focusMessage } from '../lib/shell-state.ts';
@@ -21,6 +20,7 @@ import { inCallOpen, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
+import { MeetingSettings } from '../meeting/MeetingSettings.tsx';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
 import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
@@ -43,7 +43,6 @@ export function callsListHeader(): HeaderProps {
       onOpenChange: (open) => { search.value = { ...search.peek(), open, ...(open ? {} : { query: '' }) }; },
     },
     cells: [
-      ...(can('settings.update') ? [{ id: 'meeting-settings', icon: 'gear-six' as const, label: 'Meeting settings', onClick: () => navigate({ view: 'settings', section: 'meetings' }) }] : []),
       { id: 'new-call', icon: 'phone-plus', label: 'New call', class: 'calls-new', onClick: () => { newCall.value = true; } },
     ],
   };
@@ -156,6 +155,7 @@ function Room(props: { chat: ConversationSummary }) {
           )}
         </span>
       </button>
+      <IconButton icon="gear-six" label={`Settings for ${title}`} class="meeting-card-settings" onClick={() => navigate({ view: 'calls', settings: chat.id })} />
       {canInvite() && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
       <button type="button" class="calls-pill join" aria-label={`${joined ? 'Open' : 'Join'} ${title}`} onClick={() => openMeeting(chat.id, { join: !joined })}>{joined ? 'Open' : 'Join'}</button>
     </li>
@@ -230,6 +230,7 @@ export function CallsPage() {
           </section>
         )}
       </div>
+      {current.view === 'calls' && current.settings && <MeetingSettings key={current.settings} conversationId={current.settings} />}
       <CallSheet open={newCall.value} onClose={() => { newCall.value = false; }} wholeSystem />
     </div>
   );

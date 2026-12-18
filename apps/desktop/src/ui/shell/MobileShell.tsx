@@ -16,7 +16,7 @@ import { Icon } from '../lib/ui.tsx';
 import { Header, backCell, searchCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
 import { messagesFor, route } from '../lib/store.ts';
-import { navigate } from '../lib/router.ts';
+import { leaveSettings, settingsOriginBehind } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
@@ -59,8 +59,8 @@ function browserCell(): HeaderCell {
 function TopRow(props: { view: PhoneView }) {
   const { view } = props;
   const nav = view.header?.();
-  const lead = view.back === 'tasks' ? backCell(() => navigate({ view: 'tasks' }))
-    : view.back === 'settings' ? { ...backCell(() => navigate({ view: 'settings' })), label: 'All settings' } : undefined;
+  const lead = !view.back ? undefined
+    : { ...backCell(leaveSettings), ...(view.back === 'settings' && !settingsOriginBehind(route.value) ? { label: 'All settings' } : {}) };
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
