@@ -111,9 +111,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(deps.app), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });

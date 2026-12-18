@@ -26,7 +26,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account } from '../../../../shared/model/providers.ts';
-import { homeKey, loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
+import { loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
+import { homeKey } from '../../../accounts/company-homes.ts';
+import { loginStores } from '../../../system/paths.ts';
 import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
@@ -71,7 +73,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   const selfCeo = (): boolean => { const me = s.numbers?.self(); return me !== undefined && s.numbers?.user(me.user)?.role === 'ceo'; };
   let applying: Promise<unknown> = Promise.resolve();
 
-  /** Another home of the provider here that holds the refresh token of `file` (a plan's of this company, or any in this PC's logins folder). */
+  /** Another home of the provider here that holds the refresh token of `file` (a plan's of this company, or any in this PC's logins folders, whoever's). */
   const heldElsewhere = async (account: Account, file: Json): Promise<{ id: string } | undefined> => {
     const token = refreshToken(account.provider, file);
     const home = homeOf(account);
@@ -81,8 +83,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       const there = other.provider === account.provider ? homeOf(other) : undefined;
       if (there) homes.set(homeKey(there), { id: other.id, home: there });
     }
-    const root = s.paths?.accounts;
-    for (const shared of root ? sharedLogins(root, platform) : []) {
+    for (const shared of s.paths?.accounts ? loginStores(s.paths.accounts).flatMap((root) => sharedLogins(root, platform)) : []) {
       if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home }); // Codex and Claude Code only: home = login folder
     }
     homes.delete(homeKey(home));

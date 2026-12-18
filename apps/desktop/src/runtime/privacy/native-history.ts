@@ -3,7 +3,8 @@
 // transcripts of a config home – only for this app's isolated homes (Paths.accounts/… or <data>/accounts/…, never ~/.claude or a
 // detected login), only while no turn of that account runs; the account's Claude sessions are renewed right
 // before it and the engine holds the account during the purge (ClaudeEngine.purgeHistories). 16.11.2026: a home is the
-// login's on this PC, shared by its companies, so the purge clears that login's histories for every company using it.
+// login's on this PC, shared by its companies, so the purge clears that login's histories for every company of that person; a
+// home that another person's company may run too (accounts/company-homes.ts) is never purged.
 // Owns: the purge preconditions. Never: reads or edits provider files, or runs a CLI the person did not start.
 
 import path from 'node:path';
@@ -21,6 +22,8 @@ export interface NativeHistoryDeps {
   engine: (id: EngineId) => Engine | undefined;
   /** This app's isolated CLI homes lie below these (system/paths.ts homeRoots: this PC's logins folder, <data>/accounts). */
   accountsRoots: readonly string[];
+  /** Whether a company here that may be another person's runs this home too, or that cannot be told. */
+  usedByAnotherPerson?: (home: string) => boolean;
 }
 
 export interface PurgeResult { accountId: string; label: string; purged: boolean; renewed: number; message?: string }
@@ -43,6 +46,7 @@ export class NativeHistory {
     if (!account) throw new WorkforceError('bad_request', "Only Claude Code accounts this app signed in itself (its own account folder on this PC) can be cleared here.");
     const engine = this.d.engine('claude');
     if (!engine?.purgeHistories) throw new WorkforceError('unavailable', 'Claude Code cannot delete histories here.');
+    if (this.d.usedByAnotherPerson?.(account.home!)) throw new WorkforceError('conflict', "Another company on this PC may use this account under another person's name, or its accounts cannot be read now. Nothing was deleted.");
     // One synchronous step up to the engine's hold: no turn of the account runs (checked), its Claude
     // sessions are renewed (the history they would resume goes – also when the purge then fails), and
     // purgeHistories holds the account before it yields, so a turn starting meanwhile waits for the

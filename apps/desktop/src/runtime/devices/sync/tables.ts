@@ -275,7 +275,7 @@ const accounts: Table = {
     if (row.auth === 'cli' && sameLogin(s.db, row)) return;
     const own = row.auth === 'cli' ? !onePerPc(row.provider as ProviderId, Boolean(home)) : Boolean(home);
     // a plan's home here: the one home of that login on this PC (another company's, by its note's e-mail), else its own folder
-    const shared = own ? sharedHome(s.paths.accounts, row.provider as ProviderId, typeof row.email === 'string' ? row.email : undefined) : undefined;
+    const shared = own ? sharedHome(s.paths.accounts, row.provider as ProviderId, typeof row.email === 'string' ? row.email : undefined, s.host?.app) : undefined;
     upsert(s.db, 'accounts', { ...rest, home: own ? shared ?? path.join(s.paths.accounts, String(row.provider), String(row.id)) : null });
   },
   drop: (id, { s }) => {

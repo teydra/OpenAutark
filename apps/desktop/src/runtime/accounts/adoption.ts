@@ -18,7 +18,8 @@ import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } fro
 import { envKey } from './env-keys.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { loginUnknown } from './detect.ts';
-import { homeKey, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
+import { oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
+import { homeKey } from './company-homes.ts';
 
 /** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Antigravity and Copilot CLI only one per PC). */
 export const CLI_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli']);

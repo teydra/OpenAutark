@@ -4,7 +4,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
+import { createDataLifecycle } from '../../../src/runtime/compose/data-lifecycle.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { NativeHistory } from '../../../src/runtime/privacy/native-history.ts';
 import { homeRoots } from '../../../src/runtime/system/paths.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
@@ -53,6 +60,60 @@ test('the app\'s own homes are those in this PC\'s logins folder and those that 
   const code = (accountId: string) => w.history.purgeClaude(accountId).then(() => 'ok', (error: unknown) => (error as WorkforceError).code);
   // An own home passes the home check and reaches the engine (this fake cannot purge); another folder is refused first.
   assert.deepEqual([await code('acc_shared'), await code('acc_mac'), await code('acc_other')], ['unavailable', 'unavailable', 'bad_request']);
+});
+
+test('Claude Code: a home another person\'s company here also runs is never purged; one\'s own companies share theirs', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-purge-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const companies = { first: path.join(root, 'first'), dir: path.join(root, 'more') };
+  const logins = path.join(companies.dir, 'logins');
+  const other = '00000000-0000-0000-0000-000000000002';
+  const sibling = path.join(companies.dir, 'company-2');
+  mkdirSync(companies.first);
+  mkdirSync(sibling, { recursive: true });
+  const bind = (folder: string, value: object) => writeFileSync(path.join(folder, '.local-profile.json'), JSON.stringify(value));
+  bind(companies.first, { id: 'legacy', shown: 'legacy' });
+  const own = account({ id: 'acc_own', provider: 'claude', home: path.join(logins, 'claude', 'acc_own') });
+  const book = path.join(sibling, 'workforce.db');
+  const adopted = (home: string) => {
+    const db = new Db(book);
+    migrate(db);
+    db.run('DELETE FROM accounts');
+    new AccountRepo(db).save(account({ id: 'acc_adopted', provider: 'claude', home }));
+    db.close();
+  };
+  const purged: string[] = [];
+  const db = memoryDb();
+  const s = {
+    db, clock: clock(), paths: { data: companies.first, accounts: logins }, settings: { get: () => ({}) }, accounts: { list: () => [own] },
+    engines: { get: () => ({ purgeHistories: async (item: { id: string }) => { purged.push(item.id); return { purged: true }; } }) },
+    host: { app: { dataDir: companies.first, companies } },
+  } as unknown as RuntimeServices;
+  createDataLifecycle(s);
+  db.run(`INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, cursor_seq, generation, updated_at) VALUES ('ag_a', 'chat_1', 'claude', 'acc_own', 'uuid-a', 0, 0, 1)`);
+  const refused = async (why: string) => {
+    await assert.rejects(s.privacy!.purgeProviderHistory('acc_own'), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict', why);
+    assert.deepEqual(purged, [], why);
+    assert.equal(db.all('SELECT 1 FROM engine_sessions').length, 1, 'its sessions stay too');
+  };
+  adopted(own.home);
+  bind(sibling, { id: other, company: 'Stan' });
+  await refused('another profile runs this home');
+  bind(sibling, { id: 'legacy', shown: other });
+  await refused('one plan store, but another person');
+  writeFileSync(path.join(sibling, '.local-profile.json'), '{');
+  await refused('whose company it is cannot be read');
+  bind(sibling, { id: other, company: 'Stan' });
+  for (const suffix of ['', '-wal', '-shm']) rmSync(book + suffix, { force: true });
+  writeFileSync(book, 'not a database');
+  await refused('its accounts cannot be read');
+
+  rmSync(book);
+  adopted(path.join(logins, 'claude', 'acc_else'));
+  assert.equal((await s.privacy!.purgeProviderHistory('acc_own')).purged, true, 'that person runs another home');
+  adopted(own.home);
+  bind(sibling, { id: 'legacy', company: 'Mine too' });
+  assert.equal((await s.privacy!.purgeProviderHistory('acc_own')).purged, true, 'the same person\'s company');
 });
 
 test('engine: Claude Code runs purge with the account home and reads its answer', async () => {

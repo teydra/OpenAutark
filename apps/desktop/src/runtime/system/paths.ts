@@ -19,7 +19,7 @@
 //   <data>/bin/                the agents' wf shim (engines/wf-shim.ts), first on their PATH
 //   <home>/Workforce/         human/AI-readable workspace (agents' cwd, artifacts)
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Paths } from '../contracts.ts';
@@ -68,6 +68,13 @@ export function enginePromptDir(paths: Pick<Paths, 'data'>): string {
 export function firstLogins(accounts: string): string | undefined {
   const profiles = path.dirname(accounts);
   return path.basename(profiles) === '.profiles' ? path.dirname(profiles) : undefined;
+}
+
+/** Every logins folder on this PC, whoever's: the first one and each profile's in it. */
+export function loginStores(accounts: string): string[] {
+  const first = firstLogins(accounts) ?? accounts;
+  const profiles = path.join(first, '.profiles');
+  try { return [first, ...readdirSync(profiles).map((id) => path.join(profiles, id))]; } catch { return [first]; }
 }
 
 /**

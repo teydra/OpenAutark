@@ -130,6 +130,32 @@ test('another company on the PC is signed in with that home: the row goes here, 
   assert.deepEqual(files(), [], 'a missing database cannot prove the sign-in is unused');
 });
 
+test('a plan that arrives takes the home its person\'s other company runs in the old plan store, not a second one', async (t) => {
+  const { a, b, save, at } = pcs();
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-companies-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const companies = { first: path.join(root, 'first'), dir: path.join(root, 'more') };
+  const id = '00000000-0000-0000-0000-000000000002';
+  const [app, sibling] = ['company-2', 'company-3'].map((name) => ({ dataDir: path.join(companies.dir, name), companies }));
+  for (const { dataDir } of [app!, sibling!]) {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(path.join(dataDir, '.local-profile.json'), JSON.stringify({ id }));
+  }
+  const home = path.join(companies.dir, 'logins', 'codex', 'acc_before');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, '.autark-login.json'), JSON.stringify({ email: 'lena@example.com' }));
+  const book = new Db(path.join(sibling!.dataDir, 'workforce.db'));
+  migrate(book);
+  new AccountRepo(book).save(login({ id: 'acc_before', home }));
+  book.close();
+  const services = b.h.services as unknown as { paths: RuntimeServices['paths']; host: { app: typeof app } };
+  services.paths = { accounts: path.join(companies.dir, 'logins', '.profiles', id) } as RuntimeServices['paths'];
+  services.host = { app };
+  save(a, login());
+  await settle();
+  assert.equal(at(b)?.home, home);
+});
+
 test('login files go only from a home sync made for this very account: not a default home, another folder, a home another row uses, or an odd id', () => {
   const accounts = path.join('data', 'accounts');
   const own = path.join(accounts, 'codex', 'acc_codex');

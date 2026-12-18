@@ -3,7 +3,7 @@
 // signed in (could not start, stopped after the wait, closed) stays the provider's one entry: the next add signs in to it
 // instead of adding another (unfinished). 16.11.2026: <accounts> (Paths.accounts) is this
 // PC's one folder of plan logins, outside every company's data folder (<Autark Companies>/logins): one home per login,
-// shared by every company on this PC. sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
+// shared by every company on this PC that has the same local profile (personLogins). sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
 // one a company has no row for); removing an account drops only its row – the home is the login's, not the row's; signing
 // out signs that login out for every company. Each home carries the app's own note (.autark-login.json): the login's
 // e-mail and the sign-out mark. One e-mail can hold two plans (a personal and a business workspace): where the homes say
@@ -23,6 +23,8 @@ import * as path from 'node:path';
 import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
+import { firstLogins } from '../system/paths.ts';
+import { homeKey, homesByStore } from './company-homes.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
@@ -58,9 +60,6 @@ export function writeNote(home: string, patch: { [K in keyof HomeNote]?: HomeNot
 }
 
 export const sameEmail = (a: string | undefined, b: string | undefined): boolean => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
-
-/** One path spelled one way (Windows paths ignore case). */
-export const homeKey = (dir: string): string => (process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir));
 
 /**
  * The plans the person signed out of on this PC (accounts.logout): `mark` after the sign-out, `has` before a login from
@@ -150,9 +149,23 @@ export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = proc
 /** Two logins of one e-mail are one login: neither says whose it is, or both name the same. */
 export const oneLogin = (a: string | undefined, b: string | undefined): boolean => !a || !b || a === b;
 
+/**
+ * The logins this company's person may run here. Persons told apart (root/profiles.ts) once shared the first folder, and
+ * their accounts still point there: a home in it is another profile's only where one of that profile's companies runs it,
+ * and the first profile is not offered one that only others run. One that no company runs stays with the first profile.
+ */
+export function personLogins(accounts: string, app?: AccountServiceDeps['app']): SharedLogin[] {
+  const own = sharedLogins(accounts);
+  if (!app?.companies) return own;
+  const { mine, theirs } = homesByStore(app);
+  const first = firstLogins(accounts);
+  if (first) return [...own, ...sharedLogins(first).filter((login) => mine.has(homeKey(login.home)))];
+  return own.filter((login) => mine.has(homeKey(login.home)) || (theirs && !theirs.has(homeKey(login.home))));
+}
+
 /** The home here that holds the login of `email` (its note says so); undefined: none yet. */
-export function sharedHome(accounts: string, provider: ProviderId, email: string | undefined): string | undefined {
-  return email ? sharedLogins(accounts).find((login) => login.provider === provider && sameEmail(login.email, email))?.home : undefined;
+export function sharedHome(accounts: string, provider: ProviderId, email: string | undefined, app?: AccountServiceDeps['app']): string | undefined {
+  return email ? personLogins(accounts, app).find((login) => login.provider === provider && sameEmail(login.email, email))?.home : undefined;
 }
 
 /** Whether accounts of `provider` get homes of their own (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME, GROK_HOME); else one sign-in per PC in the default home. */
@@ -199,6 +212,7 @@ export function loginFiles(provider: ProviderId, platform: NodeJS.Platform = pro
 
 export interface CliHomeDeps {
   accounts: string; // the accounts folder (Paths.accounts)
+  app?: AccountServiceDeps['app'];
   /** The env and the user's home folder the CLIs' default homes are found by (CODEX_HOME, else <homeDir>/.codex). */
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
@@ -273,7 +287,7 @@ export class CliHomes {
     const login = from ? loginIn('codex', from, loginFiles('codex')[0])?.json : undefined;
     const who = login && identity('codex', login);
     const used = new Set(this.deps.repo.list().flatMap((other) => (other.home ? [homeKey(other.home)] : [])));
-    const mine = sharedLogins(this.deps.accounts).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
+    const mine = personLogins(this.deps.accounts, this.deps.app).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
       && !used.has(homeKey(shared.home)) && oneLogin(who, whoseLogin('codex', shared.home)));
     const home = mine?.home ?? this.homeFor('codex', account.id);
     if (!this.take(home) && !mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
@@ -281,8 +295,9 @@ export class CliHomes {
   }
 
   /** Current plan homes are profile-wide. Older companies can still hold their own under accounts/. */
-  shared(app?: AccountServiceDeps['app']): SharedLogin[] {
-    const logins = sharedLogins(this.deps.accounts);
+  shared(): SharedLogin[] {
+    const { app } = this.deps;
+    const logins = personLogins(this.deps.accounts, app);
     if (!app?.companies) return logins;
     const entries = profileEntries(app, listCompanies(app));
     const own = entries.find((entry) => entry.current)?.profile;
