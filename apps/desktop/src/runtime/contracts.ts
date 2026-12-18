@@ -314,6 +314,8 @@ export interface RuntimeServices {
   dispatcher: Dispatcher;
   /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
   memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
+  /** This PC's RAM, disk and power for the agents, with a line to running turns when one turns low (system/device-info.ts). */
+  deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

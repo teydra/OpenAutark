@@ -127,6 +127,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['split', () => (split ? splitSection(agent, split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
     ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['environment', () => environmentNow(services, { agent, mode })],
+    ['device', () => services.deviceInfo?.line() ?? ''], // CEO 18.12.2026: this PC's RAM and disk in one line of its own (system/device-info.ts)
     ['models', () => modelsFactsLine(services)], // B-089: the shortlist with prices, AA indices and how a turn is paid (B-078 D16)
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
