@@ -10,7 +10,7 @@ import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { companyFolder, listCompanies, loginsFolder } from '../root/companies.ts';
 import { addUser, homesIn, lostIn, withdrawUse, type HomeRecord } from '../root/home-owners.ts';
 import { bound, owners, recorded, used, type App } from '../root/person.ts';
-import { defaultKey, homeKey, usedByAnotherCompany } from './company-homes.ts';
+import { defaultKey, homeKey, homesOf, otherCompanies, usedByAnotherCompany } from './company-homes.ts';
 
 const onlyHers = (kept: HomeRecord | undefined, me: string): boolean => kept?.users.size === 1 && kept.users.has(me);
 
@@ -47,15 +47,24 @@ export function ownsDefault(app: App | undefined, provider: ProviderId): boolean
   } catch { return false; }
 }
 
+/** Whether no other person's company here runs a CLI's default home by its own rows, which the record may lack when a
+ * company could not be read at first and has not started since. Throws when one cannot be read. */
+function unusedByOthers(app: App, provider: ProviderId, me: string): boolean {
+  using leases = new DisposableStack();
+  return otherCompanies(app).filter(used).every((dataDir) =>
+    !homesOf(dataDir, leases).has(defaultKey(provider)) || bound({ ...app, dataDir })?.id === me);
+}
+
 /**
  * A new account here would run in a CLI's default home: true when that is this person's (ownsDefault) – and recorded as
- * theirs by then. `signedOut`: that CLI says nobody is signed in there, so it is free unless the record names another.
+ * theirs by then. `signedOut`: that CLI says nobody is signed in there, so it is free unless the record or another
+ * company's accounts name another, or a company here cannot be read.
  */
 export function claimDefault(app: App | undefined, provider: ProviderId, signedOut = false): boolean {
   if (!app?.companies) return true;
   try {
     const me = bound(app)!.id;
-    const free = signedOut || ownsDefault(app, provider);
+    const free = signedOut ? unusedByOthers(app, provider, me) : ownsDefault(app, provider);
     return owners(app, (db) => {
       const kept = homesIn(db).get(defaultKey(provider));
       const mine = kept ? onlyHers(kept, me) : free;

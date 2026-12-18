@@ -149,7 +149,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const here = await loginHere(target, path.join(home, names[0]));
     const same = sameOwner(target.provider, here?.json, first);
     const verdict = newerToken(here?.at, login.at, same);
-    if (verdict === 'older') return here && here.at > login.at && target.id === id ? 'kept' : undefined; // newer here: it goes back
+    if (verdict === 'older') return here && here.at > login.at && target.id === id && same !== false ? 'kept' : undefined; // newer here: it goes back, another user's never
     if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
     const twin = await heldElsewhere(target, first);
     if (twin) { s.log.warn('login of another plan here not taken', { account: target.id, holder: twin.id }); return undefined; }

@@ -805,3 +805,32 @@ for (const [label, here, comes] of [['here', undefined, 'stan'], ['arriving', 'i
     assert.deepEqual([one.token(), own[1].service.get('acc_codex')?.home], ['s1', one.home], 'one person\'s companies go on as before');
   });
 }
+
+test('a newer login of another user here is neither overwritten nor sent back', async () => {
+  const p = pc('newer-other', ['Isa', 'Stan Hees']);
+  const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+  const codex = codexHome(p, all);
+  const comes = (who: string, at: number) => arrive(p, 2, all[1], 'acc_codex', 'codex', 'auth.json', codexLogin(who, 'old', 1), at);
+  codex.here(codexLogin('isa', 'r9', 9));
+  assert.equal(await comes('stan', 1), undefined, 'Isa\'s does not travel to Stan\'s PC');
+  assert.equal(await comes('isa', 1), 'kept', 'an older one of the same user still gets the newer one back');
+  assert.equal(codex.token(), 'r9');
+});
+
+test('a signed-out CLI with one sign-in per PC is free only while no unrecorded company here may run it', async () => {
+  const p = pc('unread-company', ['Isa', 'Stan Hees']);
+  const file = path.join(p.company(2).dataDir, 'workforce.db');
+  const whole = readFileSync(file);
+  writeFileSync(file, 'not a database, as long as a header needs to be '.repeat(40));
+  const isa = accountsOf(p, 1, onePerPc('needs_login').options);
+  await assert.rejects(isa.service.add({ provider: 'copilot' }), /another person/, 'his company cannot be read');
+
+  writeFileSync(file, whole);
+  const keep = (change: (repo: AccountRepo) => void) => { const db = new Db(file); change(new AccountRepo(db)); db.close(); };
+  keep((repo) => repo.save(row('acc_his', { provider: 'copilot', auth: 'cli' })));
+  await assert.rejects(isa.service.add({ provider: 'copilot' }), /another person/, 'his account runs on it, though his company has not started since');
+
+  keep((repo) => repo.remove('acc_his'));
+  assert.equal((await isa.service.add({ provider: 'copilot' })).provider, 'copilot', 'nobody else runs it');
+  await isa.settle();
+});
