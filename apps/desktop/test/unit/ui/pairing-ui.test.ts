@@ -93,10 +93,10 @@ test('the codes: Company ID and My ID, each with its QR on show and Copy; no but
 test('a device asking here: its code big, Decline at once, Accept without picking anyone – the joining side picks', () => {
   const incoming = code('settings/connect-incoming.tsx');
   assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: false \}\)/);
-  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, \.\.\.who, \.\.\.\(ends \? \{ replace: true \} : \{\}\) \}\)/);
+  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, \.\.\.who, \.\.\.\(request\.as !== undefined \? \{ as: request\.as \} : \{\}\), \.\.\.\(ends \? \{ replace: true \} : \{\}\) \}\)/);
   assert.doesNotMatch(incoming, /<input (?!type="checkbox")|PersonFields|newPersonOf|Segmented|Select|personId|newPerson/, 'no name, no person pick – only Accept and the replace checkbox');
   assert.match(incoming, /const named = \(request\.proposedName \?\? ''\)\.trim\(\);\s*const as = named \|\| request\.name\.trim\(\);/, 'the person the joining device named, else a new one called like the device');
-  assert.match(incoming, /company && named \? people\.value\.find/, 'a device name never picks an existing person');
+  assert.match(incoming, /const called = \(request\.user\?\.name \?\? named\)[\s\S]{0,120}company && called \? people\.value\.find/, 'who it is comes from the device holding the request; a device name never picks an existing person');
   assert.match(incoming, /request\.deviceKind !== 'pc' && <div class="muted">\{OWN_PHONE_HINT\}/, 'a phone with the Company ID: Accept says which code the own phone takes');
   assert.match(incoming, /\{person && <div class="muted">\{existingPersonHint\(person\.name\)\}/, 'a name that is someone\'s here: Accept says what that opens');
   const rows = code('settings/connect-rows.tsx');

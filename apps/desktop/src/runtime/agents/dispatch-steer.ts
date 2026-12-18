@@ -202,7 +202,7 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
 }
 
 /**
- * Hands `text` to the running turn's engine and journals `note` with the text (`said`: the Context view's) as a run note (best effort); 'refused' when the engine did not
+ * Hands `text` to the running turn's engine and journals `note` with the masked text (`said`; a relay's `text`) as a run note (best effort); 'refused' when the engine did not
  * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
  * unconfirmed, and so unread (turn-types.ts hadTo), until it does.
  */
@@ -218,7 +218,7 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
   if (!ok || !stillRunning()) return 'refused';
   let said: string | undefined;
   try { said = services.secrets.redact(text); } catch { /* never stored unmasked: the note stands without the words */ }
-  try { services.runs.item(run.runId, { kind: 'note', data: 'text' in note || said === undefined ? note : { ...note, said }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
+  try { services.runs.item(run.runId, { kind: 'note', data: said === undefined ? note : { ...note, ['relayed' in note ? 'text' : 'said']: said }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
   try { if (said !== undefined) appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: said }); } catch { /* the record is best effort */ }
   return 'all';
 }
@@ -316,5 +316,5 @@ export async function steerRelay(services: RuntimeServices, run: SteeredRun, tex
   if (!engine?.steer || !text.trim()) return false;
   if (mode === 'next' && !LANDS_AT_NEXT_REQUEST.has(engine.id)) return false;
   // journaled with its text: the ledger keeps it in my record, so a failover, rebuild or fold still has it (context/ledger/capture.ts)
-  return await push(services, run, text, { relayed: { mode, chars: text.length }, text }, stillRunning) === 'all';
+  return await push(services, run, text, { relayed: { mode, chars: text.length } }, stillRunning) === 'all';
 }

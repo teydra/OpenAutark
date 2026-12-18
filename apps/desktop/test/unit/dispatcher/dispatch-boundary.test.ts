@@ -141,7 +141,7 @@ test("the person's normal message reaches a running turn in its chat at the next
   assert.equal(openWakes(h.db).length, 0);
 });
 
-test('the run note of a steered line keeps its words masked, and leaves them out when masking fails', async () => {
+test('the run note of a steered line or a relay keeps its words masked, and leaves them out when masking fails', async () => {
   for (const works of [true, false]) {
     const { h, a } = withTom();
     (h.services as unknown as { secrets: unknown }).secrets = { redact: (text: string) => { if (!works) throw new Error('catalog closed'); return text.replaceAll('plain-old-password', '***'); } };
@@ -154,6 +154,10 @@ test('the run note of a steered line keeps its words masked, and leaves them out
     await flush();
     const note = h.runItems.find((item) => item.kind === 'note' && 'steered' in item.data);
     assert.ok(note, 'the note stands either way');
+    assert.equal(await h.dispatcher.relay('ag_tom', a.id, 'the caller says plain-old-password', 'now'), true);
+    const relay = h.runItems.find((item) => item.kind === 'note' && 'relayed' in item.data);
+    assert.equal(relay?.data.text, works ? 'the caller says ***' : undefined);
+    assert.ok(relay?.data.relayed, 'the relay is noted either way');
     assert.doesNotMatch(JSON.stringify(h.runItems), /plain-old-password/);
     if (works) assert.match(String(note.data.said), /log in with \*\*\*/); else assert.equal('said' in note.data, false);
     call.finish();

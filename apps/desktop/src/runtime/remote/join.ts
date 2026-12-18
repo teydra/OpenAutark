@@ -54,6 +54,8 @@ export interface ConnectInput { code: string; name?: string; agent?: boolean }
 interface Outgoing {
   view: RemoteOutgoing; address: string; session: string; key: Uint8Array; t: Uint8Array; info: JoinerInfo;
   ephA: Uint8Array; ephB: Uint8Array; commit: string; abort: AbortController; release?: () => void; yes?: unknown;
+  /** A name on its way (rename): resolves once it is settled. */
+  naming?: Promise<void>;
 }
 
 /** How long a person's yes may take: within the other device's time for remote2, with a margin for the way. */
@@ -160,10 +162,26 @@ export class RemoteJoiner {
 
   /** The name given with the code. Any failure ends the request: refused, this device would join as a new person; unanswered, under a name it cannot know. */
   private async firstName(out: Outgoing, name: string): Promise<void> {
-    try { await this.sendName(out, name); } catch (error) {
-      if (refused(error)) this.endUnnamed(out, (error as WorkforceError).message);
-      else this.nameUnknown(out, error);
-    }
+    try { await this.rename(out, name); } catch (error) { this.endUnnamed(out, errorText(error)); }
+  }
+
+  /**
+   * Tells the company a name, one at a time. Refused: the name it has stays. No clear answer: the request ends. An
+   * acceptance that arrives meanwhile waits for this (accepted), so it is never applied under a name nobody confirmed.
+   */
+  private rename(out: Outgoing, name: string): Promise<void> {
+    const sent = (out.naming ?? Promise.resolve()).then(async () => {
+      if (this.current !== out) throw new WorkforceError('not_found', 'This request is no longer open.');
+      try { await this.sendName(out, name); } catch (error) {
+        if (refused(error)) throw error;
+        this.nameUnknown(out, error);
+        throw new WorkforceError('unavailable', NAME_UNKNOWN);
+      }
+      if (this.current === out) out.view = { ...out.view, myName: name };
+    });
+    const settled: Promise<void> = sent.catch(() => undefined).then(() => { if (out.naming === settled) out.naming = undefined; });
+    out.naming = settled;
+    return sent;
   }
 
   /** No clear answer to a name: the company may hold it or the one before, so nobody should accept this request. */
@@ -197,14 +215,8 @@ export class RemoteJoiner {
     const out = this.current;
     const label = plainLabel(name, 80);
     if (!out || out.view.kind !== 'company' || !label) throw new WorkforceError('not_found', 'No request of this device asks a company by its Company ID.');
-    if (out.view.status === 'waiting') {
-      try { await this.sendName(out, label); } catch (error) {
-        if (refused(error)) throw error; // the name the company has stays
-        this.nameUnknown(out, error);
-        throw new WorkforceError('unavailable', NAME_UNKNOWN);
-      }
-    }
-    out.view = { ...out.view, myName: label };
+    if (out.view.status === 'waiting') await this.rename(out, label);
+    else out.view = { ...out.view, myName: label };
     this.deps.changed();
     return out.view;
   }
@@ -309,7 +321,8 @@ export class RemoteJoiner {
     }
     const grant = await openGrant(out.key, out.t, reply.grant);
     if (grant === undefined) return this.end(out, 'failed', 'The answer did not open with this request\'s key – update Autark on both devices.');
-    if (this.current !== out) return; // withdrawn while the answer was checked
+    while (out.naming) await out.naming;
+    if (this.current !== out) return; // withdrawn while the answer was checked, or its name stayed unconfirmed
     try {
       await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined);
     } catch (error) {

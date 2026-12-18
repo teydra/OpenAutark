@@ -62,12 +62,13 @@ export function register(table: HandlerTable): void {
   });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Owner: accept or decline a request waiting here or on another device (`via`) – the joining device names its person itself; a phone that pairs again may end its older rows (`replace`).',
+    description: 'Owner: accept or decline a request waiting here or on another device (`via`) – the joining device names its person itself; a phone that pairs again may end its older rows (`replace`). `as`: the row\'s own `as` – refused when who joins has changed since.',
     properties: {
       id: { type: 'string', maxLength: 40 },
       accept: { type: 'boolean' },
       folders: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
       replace: { type: ['boolean', 'null'] },
+      as: { type: 'string', maxLength: 200 },
     },
     required: ['id', 'accept'],
     additionalProperties: false,
