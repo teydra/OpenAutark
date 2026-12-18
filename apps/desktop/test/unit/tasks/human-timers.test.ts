@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { countNow, isLater } from '../../../src/shared/model/todo-later.ts';
-import { isDayOnly, nextWorkStart } from '../../../src/shared/model/day-settings.ts';
+import { isDayOnly } from '../../../src/shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import { dayZone } from '../../../src/runtime/day/clock.ts';
 import { prepareWidget } from '../../../src/runtime/tasks/timers.ts';

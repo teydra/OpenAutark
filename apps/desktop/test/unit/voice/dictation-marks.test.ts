@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMark, hasMarks, MARKS_LEGEND, markUncertainWords, plainText, spansFromInline } from '../../../src/shared/voice/marks.ts';
+import { formatMark, hasMarks, MARKS_LEGEND, markUncertainWords, spansFromInline } from '../../../src/shared/voice/marks.ts';
 import { dictationPrompt } from '../../../src/runtime/voice/listen-transcribe.ts';
 
 test('formatMark/spansFromInline: one mark round-trips; empty trailing fields are dropped; an old "as heard" field is read, never written', () => {
@@ -16,9 +16,9 @@ test('formatMark/spansFromInline: one mark round-trips; empty trailing fields ar
   assert.equal(formatMark({ reading: 'a|b⟧c', alternatives: [] }), '⟦?a b c⟧'); // field separators cannot break a mark
 });
 
-test('plainText: the readings without marks and tags; hasMarks sees both', () => {
+test('spansFromInline: the readings without marks and tags; hasMarks sees both', () => {
   const text = '⟦Diktat⟧Das ist ⟦?Autark|80%|Autarc 10%⟧⟦/Diktat⟧ getippt ⟦?…|0%||blabla⟧.';
-  assert.equal(plainText(text), 'Das ist Autark getippt .');
+  assert.equal(spansFromInline(text).text, 'Das ist Autark getippt .');
   assert.ok(hasMarks(text));
   assert.ok(!hasMarks('nur Text'));
 });

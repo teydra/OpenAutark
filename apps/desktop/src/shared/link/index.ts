@@ -6,11 +6,11 @@
 // the desktop, Android and Swift tests check against it.
 // Owns: what the rest of the app may use of the link core. Never: sockets, storage, timers or trust decisions.
 
-export { SecureChannel, REFUSED_CLOSE, SELF_CLOSE, MAX_FRAME, type Wire, type CloseWhy } from './channel.ts';
-export { dial, answer, type DialOptions, type AnswerOptions } from './dial.ts';
-export { LINK_PROTOCOL, PEER_PROTOCOL, peerVersionOf, type PeerVersion, type Signer, type SessionKeys } from './handshake.ts';
+export { SecureChannel, REFUSED_CLOSE, type Wire, type CloseWhy } from './channel.ts';
+export { dial, answer } from './dial.ts';
+export type { PeerVersion, Signer } from './handshake.ts';
 export { PAIR_INFO, TUNNEL_INFO, helloText, boxText, tunnelText, newBox, boxSigned, toBox, fromSender, sealJson, openJson, type Box, type CounterCipher } from './seal.ts';
-export { Tunnel, HEADER, CHUNK, MAX_TEXT, type TunnelLink } from './tunnel.ts';
+export { Tunnel, HEADER, CHUNK, MAX_TEXT } from './tunnel.ts';
 export * as sas from './sas.ts';
-export { BEAT, FRAMES_PROTOCOL, isBeat, isCall, isCancel, isLive, isReply, type AnswerFrame, type BeatFrame, type CallFrame, type CancelFrame, type ErrorFrame, type Frame, type LiveFrame } from './frames.ts';
-export { newDeviceKey, sign, verify, fingerprint, type DeviceKey, type Key } from './crypto.ts';
+export { BEAT, FRAMES_PROTOCOL, isBeat, isCall, isLive, isReply } from './frames.ts';
+export { newDeviceKey, sign, fingerprint, type DeviceKey, type Key } from './crypto.ts';

@@ -32,7 +32,7 @@ import { loadPeople, personName } from './people.ts';
 import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { isSending, newestStoredSeq } from './chat-order.ts';
+import { isSending } from './chat-order.ts';
 import { behind, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
@@ -41,7 +41,7 @@ import { finishedWindow, replaceTasks, taskViews, tasks, todos } from './task-ma
 import type { Task } from '../../shared/model/tasks.ts';
 
 export { route, isMobile };
-export { isSending, newestStoredSeq };
+export { isSending };
 export {
   dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine, onListChange,
   putMessage, restoreList,
@@ -67,8 +67,6 @@ export const shownConversationId = computed<string | null>(() => {
 export const allAgents = signal<Agent[]>([]);
 /** The agents to work with (not archived). */
 export const agents = computed(() => allAgents.value.filter((agent) => agent.archivedAt === undefined));
-/** Archived agents, newest first: their old chats (the default 1:1 above all) show a name and a picture, Team lists them – never as someone to work with. */
-export const archivedAgents = computed(() => allAgents.value.filter((agent) => agent.archivedAt !== undefined).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)));
 /** The open work and For you: computed from the window's one task map (lib/task-map.ts, Einfach-Runde 2 point 14). */
 export { tasks, todos };
 export const settings = signal<Settings | null>(null);

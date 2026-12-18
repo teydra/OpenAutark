@@ -25,7 +25,7 @@ export interface HumanOptions {
   kind?: 'point' | 'drag';
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** The Fitts duration of the family for distance D and target size W, in ms at pace 1. */
 export function humanDuration(model: HumanModel, distance: number, targetSize: number): number {

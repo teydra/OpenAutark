@@ -61,11 +61,6 @@ function parseInner(inner: string): UncertainMark {
   };
 }
 
-/** The text with every mark replaced by its reading and the dictation tags removed (what was most likely said). */
-export function plainText(text: string): string {
-  return spansFromInline(text).text;
-}
-
 /** Whether a text holds uncertainty marks or dictation tags. */
 export function hasMarks(text: string): boolean {
   return text.includes(MARK_OPEN) || text.includes(DICTATION_OPEN);

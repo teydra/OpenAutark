@@ -8,7 +8,7 @@ import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
 import { callMember, type CallRecord } from '../model/call.ts';
-import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
+import type { Attachment, SpeechMeta } from '../model/chat.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */

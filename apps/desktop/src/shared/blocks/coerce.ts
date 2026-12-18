@@ -88,14 +88,13 @@ export const ENUM_ALIASES: Record<string, string> = {
   day: 'daily', weekday: 'weekdays', week: 'weekly',
 };
 
-
 export function cell(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }
 
-export const CURRENCY_SIGNS: Record<string, string> = { '€': 'EUR', $: 'USD', '£': 'GBP', '¥': 'JPY' };
+const CURRENCY_SIGNS: Record<string, string> = { '€': 'EUR', $: 'USD', '£': 'GBP', '¥': 'JPY' };
 
 /** {value,currency} from 12, "12 €", "€12.50", "USD 5", {value:"12",currency:"eur"}. */
 export function normalizeAmount(value: unknown): { value: number; currency: string } | undefined {
@@ -115,7 +114,7 @@ export function normalizeAmount(value: unknown): { value: number; currency: stri
   return { value: amount, currency: sign ? CURRENCY_SIGNS[sign] : (code ?? 'EUR').toUpperCase() };
 }
 
-export const UNIT_MS: Array<[RegExp, number]> = [
+const UNIT_MS: Array<[RegExp, number]> = [
   [/^(s|secs?|seconds?|sek|sekunden?)$/, 1000],
   [/^(m|mins?|minutes?|minuten?)$/, 60_000],
   [/^(h|hrs?|hours?|std|stunden?)$/, 3_600_000],
