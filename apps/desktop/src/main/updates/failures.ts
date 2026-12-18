@@ -8,7 +8,7 @@ import type { UpdateState } from '../../shared/model/system.ts';
 
 export const MESSAGES = {
   check: 'Could not check for updates. Retrying automatically.',
-  download: 'Download failed. Click to try again.',
+  download: 'Download interrupted. It goes on by itself.',
   restart: 'Could not restart to update. Click to try again.',
 };
 

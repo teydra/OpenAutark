@@ -32,8 +32,8 @@ test('rail: progress, ready and restarting keep their behaviour', () => {
 });
 
 test('rail: only a failed action for a verified available update shows retry', () => {
-  const failed = updateControl(state({ status: 'error', failure: 'download', availableVersion: '0.3.0', message: 'Download failed. Click to try again.' }));
-  assert.deepEqual(failed, { glyph: 'retry', label: 'Download failed. Click to try again.', action: 'apply', percent: 0 });
+  const failed = updateControl(state({ status: 'error', failure: 'download', availableVersion: '0.3.0', message: 'Download interrupted. It goes on by itself.' }));
+  assert.deepEqual(failed, { glyph: 'retry', label: 'Download interrupted. It goes on by itself.', action: 'apply', percent: 0 });
   for (const failure of ['download', 'open'] as const) {
     assert.equal(updateControl(state({ status: 'error', failure, availableVersion: '0.3.0' }))?.label, RETRY_LABEL);
     assert.equal(updateControl(state({ status: 'error', failure })), null, 'no retry without a verified update');

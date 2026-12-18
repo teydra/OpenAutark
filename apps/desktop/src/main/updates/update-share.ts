@@ -1,0 +1,340 @@
+// One update service for all of this person's companies on a PC. Each company runs its own app process, but the install and
+// its download folder are one: the company that owns the link (update-link.ts) runs the real updater; every other one shows
+// the owner's state and hands it its clicks. An install drains every running company first and closes them together; one
+// that cannot stop now brings all of them back. An owner that goes is replaced, and a click it did not finish goes on.
+// Owns: the words between the companies, whose state shows here, the common drain and its way back. Never: checks or
+// downloads by itself (update-service.ts), what a drain does (updates-wiring.ts), a path or address to another company.
+
+import type { UpdateState } from '../../shared/model/system.ts';
+import { timersOf, type TimerHooks } from '../timers.ts';
+import type { GateInput } from './restart-gate.ts';
+import { openUpdateLink, type LinkMessage, type LinkPeer, type UpdateLink } from './update-link.ts';
+import { InstallRefused, type UpdateService } from './update-service.ts';
+
+/** A company that does not say in this time whether it may restart counts as busy; the gate asks again. */
+export const FACTS_WAIT_MS = 3_000;
+/** A company that has not stopped its work by then refuses the install. */
+export const DRAIN_WAIT_MS = 60_000;
+/** A check the owner does not answer. */
+const CHECK_WAIT_MS = 60_000;
+/** While an install runs on this PC a new owner looks again this often. */
+const INSTALLING_RECHECK_MS = 5_000;
+
+export type HostFacts = Pick<GateInput, 'rendererReady' | 'idleSeconds' | 'runtimeReady'>;
+
+/** What one company brings (updates-wiring.ts DesktopUpdates). */
+export interface ShareHost extends TimerHooks {
+  address: string;
+  /** null: the first company, started without an argument. */
+  companyId: string | null;
+  /** The company's name, for a text that says who holds the update back. */
+  company(): string;
+  service: UpdateService;
+  facts(): Promise<HostFacts>;
+  drain(to?: string): Promise<void>;
+  /** Takes a drain back; false: nothing was held. */
+  resume(): boolean;
+  /** Closes this drained company for the install. */
+  quit(): void;
+  /** An install runs on this PC right now (its lock folder is fresh): nobody touches the download. */
+  installing(): boolean;
+  show(state: UpdateState): void;
+  log(line: string): void;
+}
+
+interface Answer { gone?: true; error?: string; wanting?: boolean; facts?: HostFacts }
+interface Round { to: string | undefined; by: LinkPeer | undefined; asked: Set<LinkPeer>; answers: Promise<string | undefined>[] }
+
+const text = (value: unknown, max = 300): string | undefined => (typeof value === 'string' && value ? value.slice(0, max) : undefined);
+const said = (error: unknown) => text((error as Error | undefined)?.message) ?? 'It could not stop its work.';
+
+export class UpdateShare {
+  private readonly host: ShareHost;
+  private link: UpdateLink | undefined;
+  private owns = false;
+  /** The owner's first check is armed (not while an install runs). */
+  private begun = false;
+  private owner: LinkPeer | undefined;
+  /** The owner's state as shown here. */
+  private mirrored: UpdateState | undefined;
+  /** Pressed here and not finished by an owner yet. */
+  private wanted = false;
+  private asking = 0;
+  private held: 'no' | 'draining' | 'taken-back' | 'drained' = 'no';
+  private round: Round | undefined;
+  private readonly companies = new Map<LinkPeer, { id: string | null; name: string }>();
+  private readonly open = new Map<number, { peer: LinkPeer; done(answer: Answer): void }>();
+  private ids = 0;
+  private left = false;
+  /** The company whose click this install answers: it opens in front afterwards. undefined: this one. */
+  private reopen: { id: string | null } | undefined;
+
+  constructor(host: ShareHost) { this.host = host; }
+
+  start(): void {
+    this.link = openUpdateLink({
+      address: this.host.address,
+      onOwn: () => this.own(),
+      onFollow: (owner) => this.follow(owner),
+      onLost: () => this.lost(),
+      onGone: (peer) => this.gone(peer),
+      onMessage: (message, from) => { if (!this.left) this.take(message, from); },
+      log: this.host.log,
+      setTimer: this.host.setTimer,
+      clearTimer: this.host.clearTimer,
+    });
+  }
+
+  /** This company quits. `installing`: for the drained install, so the others go with it. */
+  leave(installing: boolean): void {
+    if (this.left) return;
+    if (installing) this.others({ t: this.owns ? 'quit' : 'quit-all' });
+    this.left = true;
+    for (const { done } of [...this.open.values()]) done({ gone: true });
+    // For an install the line stays until the process ends, so no company takes the updates over before that.
+    if (!installing) this.link?.dispose();
+  }
+
+  get state(): UpdateState {
+    const own = this.host.service.state;
+    return this.mirrored && (!this.owns || own.status === 'idle') ? this.mirrored : own;
+  }
+
+  /** The company to open in front after the install. */
+  get reopens(): string | null { return this.reopen ? this.reopen.id : this.host.companyId; }
+
+  /** The service here changed: only an owner's does, and all show it. */
+  changed(state: UpdateState): void {
+    if (!this.owns) return;
+    this.host.show(state);
+    this.others({ t: 'state', state, wanting: this.host.service.wanting });
+  }
+
+  async apply(): Promise<UpdateState> {
+    if (this.owns && this.begun) {
+      this.reopen = undefined;
+      await this.host.service.apply();
+      return this.state;
+    }
+    this.wanted = true;
+    if (!this.owner) return this.state; // between two owners: the next one gets it
+    this.asking += 1;
+    const answer = await this.ask(this.owner, { t: 'apply' }).finally(() => { this.asking -= 1; });
+    if (answer.gone) return this.state;
+    this.wanted = answer.wanting === true;
+    if (answer.error) throw new Error(answer.error);
+    return this.state;
+  }
+
+  async check(): Promise<UpdateState> { return this.pass('check', () => this.host.service.check()); }
+  async download(): Promise<UpdateState> { return this.pass('download', () => this.host.service.download()); }
+  private async pass(verb: 'check' | 'download', here: () => Promise<UpdateState>): Promise<UpdateState> {
+    if (this.owns) await here();
+    else if (this.owner) await this.ask(this.owner, { t: verb }, CHECK_WAIT_MS);
+    return this.state;
+  }
+
+  focused(): Promise<unknown> | undefined { if (this.owns) return this.host.service.focused(); this.tell({ t: 'focused' }); }
+  resumed(): void { if (this.owns) this.host.service.resumed(); }
+  evaluateRestart(): Promise<void> | undefined { if (this.owns) return this.host.service.evaluateRestart(); this.tell({ t: 'reevaluate' }); }
+  siblingVersion(version: string): void { if (this.owns) this.host.service.siblingVersion(version); else this.tell({ t: 'sibling', version }); }
+  // Said to the own service as well: it knows when this company owns the updates later.
+  installFailed(version: string): void { this.host.service.installFailed(version); this.tell({ t: 'failed', version }); }
+  defer(): UpdateState { this.host.service.defer(); this.tell({ t: 'defer' }); return this.state; }
+
+  /** May every running company restart now? */
+  async facts(): Promise<HostFacts> {
+    const asked = [...(this.link?.peers ?? [])].map(async (peer) => {
+      const answer = await this.ask(peer, { t: 'facts' }, FACTS_WAIT_MS);
+      return answer.gone ? undefined : answer.facts ?? { rendererReady: true, idleSeconds: 0, runtimeReady: false };
+    });
+    const all = [await this.host.facts(), ...(await Promise.all(asked)).filter((facts) => facts !== undefined)];
+    return { rendererReady: all.every((facts) => facts.rendererReady), idleSeconds: Math.min(...all.map((facts) => facts.idleSeconds)), runtimeReady: all.every((facts) => facts.runtimeReady) };
+  }
+
+  /** Stops the work of every running company, or throws with the one that could not (the caller then calls resumeAll). */
+  async drainAll(to?: string): Promise<void> {
+    if (this.owns) return this.drainRound(to, undefined);
+    if (!this.owner) return this.host.drain(to);
+    const [here, there] = await Promise.all([this.host.drain(to).then(() => undefined, said), this.ask(this.owner, { t: 'drain-all', to }, DRAIN_WAIT_MS + FACTS_WAIT_MS)]);
+    if (here) throw this.refusal(this.host.company(), here);
+    if (there.error) throw new InstallRefused(there.error, 'retry');
+  }
+
+  private async drainRound(to: string | undefined, by: LinkPeer | undefined): Promise<void> {
+    if (this.round) throw new InstallRefused('Another update is being installed right now.', 'retry');
+    const round: Round = { to, by, asked: new Set(by ? [by] : []), answers: [] };
+    this.round = round;
+    round.answers.push(this.host.drain(to).then(() => undefined, (error: unknown) => this.refusal(this.host.company(), said(error)).message));
+    for (const peer of this.link?.peers ?? []) this.askDrain(round, peer);
+    let refused: string | undefined;
+    for (let next = 0; next < round.answers.length; next += 1) refused ??= await round.answers[next]; // one that starts meanwhile joins (hello)
+    if (refused) { if (by) this.resumeAll(by); throw new InstallRefused(refused, 'retry'); }
+  }
+
+  private askDrain(round: Round, peer: LinkPeer): void {
+    if (round.asked.has(peer)) return;
+    round.asked.add(peer);
+    round.answers.push(this.ask(peer, { t: 'drain', to: round.to }, DRAIN_WAIT_MS)
+      .then((answer) => (answer.error ? this.refusal(this.companies.get(peer)?.name, answer.error).message : undefined)));
+  }
+
+  private refusal(company: string | undefined, why: string): InstallRefused {
+    return new InstallRefused(`The update waits: ${company ? `“${company}”` : 'another company'} cannot restart now. ${why}`, 'retry');
+  }
+
+  /** Every company takes its work back. A drain another company asked for (`by`) is not this one's to end. */
+  resumeAll(by?: LinkPeer): boolean {
+    if (this.round && this.round.by !== by) return false;
+    this.round = undefined;
+    this.reopen = undefined;
+    this.others({ t: this.owns ? 'resume' : 'resume-all' });
+    return this.host.resume();
+  }
+
+  // ── the two roles ──
+
+  private own(): void {
+    this.owns = true;
+    const later = this.mirrored !== undefined;
+    const begin = () => {
+      if (this.left) return;
+      if (this.host.installing()) { timersOf(this.host).set(begin, INSTALLING_RECHECK_MS); return; }
+      this.begun = true;
+      this.host.service.start(later ? 0 : undefined);
+      if (this.wanted) { this.wanted = false; void this.host.service.want().catch(() => {}); }
+    };
+    begin();
+  }
+
+  private follow(owner: LinkPeer): void {
+    this.owner = owner;
+    owner.send({ t: 'hello', id: this.host.companyId, company: this.host.company(), failed: this.host.service.failedHere });
+    if (this.wanted) void this.apply().catch(() => {});
+  }
+
+  private lost(): void {
+    this.owner = undefined;
+    for (const { done } of [...this.open.values()]) done({ gone: true });
+    if (this.left) return;
+    if (this.held === 'drained' && this.host.installing()) { this.host.quit(); return; } // it went for the install before it could say so
+    this.takeBack();
+    // No frozen "downloading 40 %": what is known stays offered until the next owner says more.
+    const known = this.mirrored?.availableVersion;
+    if (!this.mirrored) return;
+    const { version, automaticInstall, downloadURL, needsPassword } = this.mirrored;
+    this.mirror({ status: known ? 'available' : 'idle', version, percent: 0, automaticInstall, ...(downloadURL ? { downloadURL } : {}), ...(needsPassword ? { needsPassword } : {}), ...(known ? { availableVersion: known } : {}) });
+  }
+
+  private gone(peer: LinkPeer): void {
+    this.companies.delete(peer);
+    for (const { peer: asked, done } of [...this.open.values()]) if (asked === peer) done({ gone: true });
+    if (this.left) return;
+    if (this.round?.by === peer) { if (this.host.installing()) this.quitAll(peer); else this.resumeAll(peer); }
+    void this.evaluateRestart()?.catch(() => {});
+  }
+
+  private mirror(state: UpdateState): void {
+    this.mirrored = { ...state, version: this.host.service.state.version };
+    this.host.show(this.mirrored);
+  }
+
+  private takeBack(): void {
+    if (this.held === 'draining') this.held = 'taken-back';
+    if (this.held === 'drained') { this.held = 'no'; this.host.resume(); }
+  }
+
+  private quitAll(except: LinkPeer): void {
+    for (const peer of this.link?.peers ?? []) if (peer !== except) peer.send({ t: 'quit' });
+    this.host.quit();
+  }
+
+  // ── messages ──
+
+  private take(message: LinkMessage, from: LinkPeer): void {
+    if (message.t === 'reply') { this.open.get(Number(message.id))?.done(message as Answer); return; }
+    if (this.owns) this.fromCompany(message, from); else this.fromOwner(message, from);
+  }
+
+  private fromCompany(message: LinkMessage, from: LinkPeer): void {
+    const { service } = this.host;
+    const version = text(message.version, 40);
+    const reply = (work: Promise<unknown>) => void work.then(() => ({}), (error: unknown) => ({ error: said(error) }))
+      .then((answer) => from.send({ ...answer, t: 'reply', id: message.id, wanting: service.wanting }));
+    switch (message.t) {
+      case 'hello': {
+        this.companies.set(from, { id: text(message.id, 80) ?? null, name: text(message.company, 80) ?? '' });
+        const failed = text(message.failed, 40);
+        if (failed) service.installFailed(failed);
+        from.send({ t: 'state', state: this.state, wanting: service.wanting });
+        if (this.round) this.askDrain(this.round, from);
+        return;
+      }
+      case 'apply':
+        this.reopen = this.companies.get(from);
+        if (!this.begun) { this.wanted = true; reply(Promise.resolve()); return; }
+        reply(service.apply());
+        return;
+      case 'check': reply(service.check()); return;
+      case 'download': reply(service.download()); return;
+      case 'defer': service.defer(); return;
+      case 'focused': void service.focused().catch(() => {}); return;
+      case 'reevaluate': void service.evaluateRestart().catch(() => {}); return;
+      case 'sibling': if (version) service.siblingVersion(version); return;
+      case 'failed': if (version) service.installFailed(version); return;
+      case 'drain-all': reply(this.drainRound(text(message.to, 40), from)); return;
+      case 'resume-all': if (this.round?.by === from) this.resumeAll(from); return;
+      case 'quit-all': if (this.round?.by === from) this.quitAll(from); return;
+      default: // a word of a newer version
+    }
+  }
+
+  private fromOwner(message: LinkMessage, owner: LinkPeer): void {
+    const reply = (answer: Answer) => owner.send({ ...answer, t: 'reply', id: message.id });
+    switch (message.t) {
+      case 'state': {
+        const state = message.state as UpdateState | undefined;
+        if (typeof state?.status !== 'string') return;
+        if (message.wanting !== true && !this.asking) this.wanted = false;
+        this.mirror(state);
+        return;
+      }
+      case 'facts': void this.host.facts().then((facts) => reply({ facts }), () => reply({})); return;
+      case 'drain':
+        this.held = 'draining';
+        void this.host.drain(text(message.to, 40)).then(() => {
+          const back = this.held !== 'draining';
+          this.held = 'drained';
+          if (back) this.takeBack();
+          reply(back ? { error: 'The update was called off.' } : {});
+        }, (error: unknown) => { this.held = 'no'; this.host.resume(); reply({ error: said(error) }); });
+        return;
+      case 'resume': this.takeBack(); return;
+      case 'quit': if (this.held === 'drained') this.host.quit(); return;
+      default: // a word of a newer version
+    }
+  }
+
+  private tell(message: LinkMessage): void { this.owner?.send(message); }
+  /** To every company this one speaks to: an owner's followers, or a follower's owner. */
+  private others(message: LinkMessage): void {
+    if (!this.owns) { this.tell(message); return; }
+    for (const peer of this.link?.peers ?? []) peer.send(message);
+  }
+
+  /** One question: its answer, `{}` when none came in `ms`, `gone` when the other company went. */
+  private ask(peer: LinkPeer, message: LinkMessage, ms?: number): Promise<Answer> {
+    const id = (this.ids += 1);
+    const timers = timersOf(this.host);
+    return new Promise((resolve) => {
+      const late = ms === undefined ? undefined : timers.set(() => done(message.t.startsWith('drain') ? { error: 'It did not answer in time.' } : {}), ms);
+      const done = (answer: Answer) => {
+        if (!this.open.delete(id)) return;
+        if (late !== undefined) timers.clear(late);
+        resolve(answer);
+      };
+      this.open.set(id, { peer, done });
+      peer.send({ ...message, id });
+    });
+  }
+}

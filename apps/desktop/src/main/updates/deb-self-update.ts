@@ -181,7 +181,7 @@ export function useDebSelfUpdate(updater: Updater, app: { logs: string; args?: r
   debSelfUpdate(updater, {
     pid: process.pid,
     exe: process.execPath,
-    args: app.args,
+    get args() { return app.args; }, // the company whose click it was is known only then
     installedVersion: () => installedPackageVersion(),
     spawnHelper: (launch, events) => spawnHelper(launch, app.logs, events),
     quit: app.quit,

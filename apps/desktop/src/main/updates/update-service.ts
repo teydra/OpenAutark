@@ -12,10 +12,10 @@
 // opens must still update (below the identity rebuild's version floor it stops syncing). Failed checks widen the gap on the work pace (againIn, 15 → 30 min) for the
 // focus and the background retry. A failure has one path (the rejected call; the updater's 'error' event only while no
 // call runs), and the log keeps only news: an update found, the first failed check of a streak and its recovery, a
-// download/restart failure, the install steps, and checks a person asked for.
+// download/restart failure, the install steps, and checks a person asked for. A failed download tries again by itself with
+// a growing gap, and a pressed Update (`wanted`) holds through it up to the install.
 // Owns: UpdateState, check/download/install/apply/defer, when to check, the automatic-restart countdown.
-// Never: imports electron or electron-updater (updater and browser opener are injected), never
-// relaunches without prepareInstall() having drained the app.
+// Never: an import of electron or electron-updater (both are injected), a relaunch before prepareInstall() drained the app.
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
@@ -122,6 +122,10 @@ export class UpdateService {
   private lastCheck = -Infinity;
   /** Checks that failed in a row (0 after a good one): widens the gap, keeps a streak to one log line. */
   private failures = 0;
+  /** Downloads that failed in a row: each waits longer before the next try, which goes on where this one broke off. */
+  private brokenDownloads = 0;
+  /** Update was pressed: it holds through a failed check or download up to the install, so one click is enough. */
+  private wanted = false;
   private evaluating = false;
   private disposed = false;
   /** F25: the version whose install did not land here (this start's notice) – a click installs it, nothing else does. */
@@ -152,6 +156,10 @@ export class UpdateService {
   }
 
   get state(): UpdateState { return { ...this.value }; }
+  /** A pressed Update is still on its way to the install. */
+  get wanting(): boolean { return this.wanted; }
+  /** The version whose install did not land here (installFailed). */
+  get failedHere(): string | undefined { return this.failedVersion; }
   private get active(): boolean { return !this.disposed && this.options.packaged && this.options.enabled; }
 
   /** Arms the first check (shortly after start); every check arms the next background one. */
@@ -169,8 +177,7 @@ export class UpdateService {
 
   /**
    * F25 (16.11.2026): another of the person's PCs runs `version`. Newer than this app, it asks for one check now (within
-   * the check throttle) instead of at the next interval, so the rail shows the update; installing stays as it is – by a
-   * click, or by itself only where the person turned automatic updates on.
+   * the check throttle) instead of at the next interval.
    */
   siblingVersion(version: string): void {
     if (!this.active || this.hinted.has(version) || compareAppVersions(version, this.options.version) <= 0) return;
@@ -206,41 +213,38 @@ export class UpdateService {
     if (ok) this.failures = 0;
     if (ok && by === 'person') this.options.log?.(`update check asked: ${this.value.status}${this.value.availableVersion ? ` ${this.value.availableVersion}` : ''}`);
     this.armCheck(this.next());
-    if (this.pendingDownload) {
-      this.pendingDownload = false;
-      await this.download();
-    }
+    const download = this.pendingDownload || (this.wanted && this.value.automaticInstall);
+    this.pendingDownload = false;
+    if (download) await this.download();
     return this.state;
   }
 
-  async download(): Promise<UpdateState> {
+  /** `clicked`: a click waits for it and hears why its install did not happen. */
+  async download(clicked = false): Promise<UpdateState> {
     if (!this.active || !this.value.automaticInstall || this.busy || this.value.status !== 'available') return this.state;
     this.busy = true;
     this.running = 'download';
     this.emit({ status: 'downloading', percent: 0, message: undefined, failure: undefined });
-    try { await this.updater.downloadUpdate(); } catch (error) { this.failed('download', error); } finally { this.busy = false; this.running = undefined; }
-    if (this.state.status === 'downloaded') void this.evaluateRestart(); // 'update-downloaded' came while busy
+    try { await this.updater.downloadUpdate(); this.brokenDownloads = 0; } catch (error) { this.failed('download', error); } finally { this.busy = false; this.running = undefined; }
+    if (this.state.status !== 'downloaded') return this.state;
+    if (this.wanted) await this.install(false).catch((error: unknown) => { if (clicked) throw error; });
+    else void this.evaluateRestart(); // 'update-downloaded' came while busy
     return this.state;
   }
 
   /** "Later": no automatic restart in this process (a click still installs). */
   defer(): UpdateState {
     this.deferred = true;
+    this.wanted = false;
     this.timers.clear('restart');
     if (this.value.restartAt) this.emit({ restartAt: undefined });
     return this.state;
   }
 
-  /** The preference changed: download now if wanted, re-evaluate the restart gate. */
-  autoDownloadChanged(): void {
-    if (this.options.autoDownload() && this.value.status === 'available' && this.automaticFor(this.value.availableVersion)) void this.download();
-    void this.evaluateRestart();
-  }
-
   /**
-   * One user action for the update control: error → check again (and carry on only when an update
-   * was already found), available → download (or open the manual download where the app cannot
-   * install by itself), downloaded → install.
+   * One user action for the update control: error → check again (and carry on only when an update was already found),
+   * available → download (or open the manual download where the app cannot install by itself), downloaded → install.
+   * A click while it downloads, or one whose check or download breaks off, installs as soon as the file is there.
    */
   async apply(): Promise<UpdateState> {
     if (this.value.status === 'error') {
@@ -249,9 +253,19 @@ export class UpdateService {
       if (!found) return this.state; // a failed check is retried as a check; the next click updates
     }
     if (this.value.status === 'available' && !this.value.automaticInstall) return this.openDownload();
-    if (this.value.status === 'available') await this.download();
     if (this.value.status === 'downloaded') await this.install(false);
+    else if (this.value.availableVersion && this.value.status !== 'installing') {
+      this.wanted = true;
+      if (this.value.status === 'error') this.armCheck(againIn(Math.max(this.failures, this.brokenDownloads), PACE.send)); // it broke again within this click
+      else await this.download(true);
+    }
     return this.state;
+  }
+
+  /** A click another company took before it went: looks for the update now and carries it through like apply(). */
+  want(): Promise<UpdateState> {
+    this.wanted = true;
+    return this.run('person');
   }
 
   async install(automatic: boolean): Promise<void> {
@@ -262,6 +276,7 @@ export class UpdateService {
     const password = !!this.value.needsPassword;
     if (automatic && password) return; // a password prompt never opens by itself
     this.busy = true;
+    this.wanted = false;
     this.timers.clear('restart');
     const message = password ? `Type your password in the system window to install ${version ?? 'the update'}.` : undefined;
     this.emit({ status: 'installing', percent: 100, message, cancelled: undefined, failure: undefined, restartAt: undefined });
@@ -297,15 +312,12 @@ export class UpdateService {
   private refused(refusal: InstallRefused): void {
     this.options.cancelInstall?.();
     this.options.log?.(`update not installed (${refusal.next})`);
-    if (refusal.next === 'redownload') this.emit({ status: 'error', failure: 'download', message: refusal.message });
+    if (refusal.next === 'redownload') { this.emit({ status: 'error', failure: 'download', message: refusal.message }); this.armCheck(againIn(1, PACE.send)); }
     else if (refusal.next === 'manual') this.emit({ status: 'available', automaticInstall: false, needsPassword: undefined, failure: undefined, message: refusal.message });
     else this.emit({ status: 'downloaded', message: refusal.message, ...(refusal.quiet ? { cancelled: true, failure: undefined } : { failure: 'restart' }) });
   }
 
-  /**
-   * Re-evaluates the automatic restart. Called on every relevant event (download finished,
-   * renderer readiness changed, preference changed) and by its own timer.
-   */
+  /** Re-evaluates the automatic restart: on every relevant event (download finished, renderer readiness changed) and by its own timer. */
   async evaluateRestart(): Promise<void> {
     if (this.disposed || this.evaluating) return;
     this.evaluating = true;
@@ -351,7 +363,7 @@ export class UpdateService {
       this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, availableVersion: info.version });
       if (this.options.autoDownload() && this.value.automaticInstall && this.automaticFor(info.version)) this.pendingDownload = true;
     }
-    if (event === 'update-not-available') this.emit({ status: 'current', availableVersion: undefined, percent: 0, message: undefined, failure: undefined });
+    if (event === 'update-not-available') { this.wanted = false; this.emit({ status: 'current', availableVersion: undefined, percent: 0, message: undefined, failure: undefined }); }
     if (event === 'download-progress') this.emit({ status: 'downloading', percent: Math.max(0, Math.min(100, Math.round(info.percent ?? 0))) });
     if (event === 'update-downloaded') {
       this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
@@ -375,6 +387,7 @@ export class UpdateService {
     if (installing) this.options.cancelInstall?.(); // asynchronous installer errors must undo the drain too
     this.timers.clear('install');
     if (call === 'check') this.failures += 1;
+    if (call === 'download') this.armCheck(againIn(this.brokenDownloads += 1, this.wanted ? PACE.send : PACE.work));
     const failure = installing ? 'restart' : call ?? (this.value.status === 'downloading' ? 'download' : this.value.failure ?? 'check');
     const code = (error as { code?: unknown } | null | undefined)?.code;
     const quiet = call === 'check' && by === 'background' && this.failures > 1;
@@ -413,7 +426,10 @@ export class UpdateService {
   private gap(): number { return this.failures > 0 ? Math.max(FOCUS_GAP_MS, againIn(this.failures, PACE.work)) : FOCUS_GAP_MS; }
 
   /** The next background check: CHECK_INTERVAL_MS after a good check, the widening gap after a failed one. */
-  private next(): number { return this.failures > 0 ? this.gap() : CHECK_INTERVAL_MS; }
+  private next(): number {
+    if (this.failures === 0) return CHECK_INTERVAL_MS;
+    return this.wanted ? againIn(this.failures, PACE.send) : this.gap(); // someone waits for a pressed Update
+  }
 
   /** The one check timer: start, wake, background and retry all re-arm it; a check that does not run (busy, downloading) re-arms it too. */
   private armCheck(ms: number): void {

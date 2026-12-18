@@ -75,7 +75,7 @@ test('download error: kept message, apply() re-checks, becomes available and con
   assert.equal(h.service.state.status, 'available');
   await h.service.apply();
   assert.equal(h.service.state.status, 'error');
-  assert.equal(h.service.state.message, 'Download failed. Click to try again.', 'the second report keeps the download text');
+  assert.equal(h.service.state.message, 'Download interrupted. It goes on by itself.', 'the second report keeps the download text');
   assert.equal(h.service.state.availableVersion, '0.3.0');
   const before = h.states.length;
   await h.service.apply();
@@ -87,6 +87,23 @@ test('download error: kept message, apply() re-checks, becomes available and con
   assert.equal(h.calls.install, 1);
   assert.equal(h.service.state.message, undefined, 'the error text is gone');
   h.service.dispose();
+});
+
+test('a click whose own check or download breaks off again goes on within seconds, without another click', async () => {
+  for (const broken of ['check', 'download'] as const) {
+    const h = harness({ autoDownload: () => true, script: { downloadFails: 1 } });
+    await h.service.check(); // found, and its automatic download broke off
+    assert.equal(h.service.state.status, 'error');
+    h.fail[broken] = 1;
+    await h.service.apply();
+    assert.equal(h.calls.install, 0);
+    const [wait] = h.clock.pending();
+    assert.ok(wait <= 10_000, `${broken}: the next try comes in ${wait} ms`);
+    await h.clock.advance(wait);
+    await settle();
+    assert.equal(h.calls.install, 1, `${broken}: installed`);
+    h.service.dispose();
+  }
 });
 
 test('check error: retries by itself on the timer, apply() checks at once', async () => {

@@ -1,0 +1,197 @@
+// The update's download (src/main/updates/resume-download.ts) with the real electron-updater and a local feed: a broken one
+// goes on where it stopped, one click carries through breaks up to the install, a finished one is used again by the next
+// owner, and an older Autark that empties its own folder beside it takes nothing away. Then the answers a server may give.
+// Owns: these assertions only, in folders of the test. Never: the person's own updater cache, GitHub, an install.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { resumeDownload, withResume, type Fetch, type ResumableUpdater } from '../../../src/main/updates/resume-download.ts';
+import { UpdateService } from '../../../src/main/updates/update-service.ts';
+import { fakeClock, settle, until } from './update-fakes.ts';
+import { cacheFolder, feed, realUpdater, type RealUpdater } from './update-real.ts';
+
+const nodeFetch: Fetch = (url, init) => fetch(url, init);
+const resumable = (url: string, base: string): RealUpdater => withResume(realUpdater(url, base) as RealUpdater & ResumableUpdater, nodeFetch);
+
+/** Bytes of the broken download kept in the cache folder. */
+function kept(base: string): number {
+  const folder = path.join(base, 'autark-updater', 'part');
+  return existsSync(folder) ? readdirSync(folder).reduce((sum, name) => sum + statSync(path.join(folder, name)).size, 0) : 0;
+}
+const finished = (base: string, name: string) => path.join(base, 'autark-updater', 'ready', name);
+
+test('a download that breaks off goes on where it stopped', async () => {
+  const cache = cacheFolder();
+  const server = await feed({ hold: true });
+  try {
+    const updater = resumable(server.url, cache.base);
+    await updater.checkForUpdates();
+    const broken = updater.downloadUpdate();
+    broken.catch(() => {});
+    await server.asked(1);
+    server.transfers[0].send(200_000);
+    await until(() => kept(cache.base) === 200_000, 'the first part');
+    server.transfers[0].cut();
+    await assert.rejects(broken);
+    const again = updater.downloadUpdate();
+    await server.asked(2);
+    assert.equal(server.transfers[1].range, 'bytes=200000-');
+    server.transfers[1].finish();
+    await again;
+    assert.deepEqual(readFileSync(finished(cache.base, server.name)), server.bytes);
+    assert.equal(updater.downloadedUpdateHelper?.file, finished(cache.base, server.name), 'the install takes this file');
+    assert.equal(kept(cache.base), 0);
+  } finally { server.close(); cache.remove(); }
+});
+
+test('one click goes through two breaks to the install, without starting over', async () => {
+  const cache = cacheFolder();
+  const server = await feed({ hold: true });
+  const clock = fakeClock();
+  const updater = resumable(server.url, cache.base);
+  let installs = 0;
+  updater.quitAndInstall = () => { installs += 1; };
+  const service = new UpdateService(updater, {
+    packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0', autoDownload: () => false,
+    facts: async () => ({ rendererReady: true, idleSeconds: 0, runtimeReady: true }),
+    prepareInstall: async () => {}, openExternal: () => {}, changed: () => {}, ...clock.hooks,
+  });
+  try {
+    await service.check();
+    void service.apply();
+    for (const [at, bytes] of [[0, 100_000], [1, 250_000]] as const) {
+      await server.asked(at + 1);
+      server.transfers[at].send(bytes - kept(cache.base));
+      await until(() => kept(cache.base) === bytes, 'the next part');
+      server.transfers[at].cut();
+      await until(() => service.state.status === 'error', 'the break to show');
+      await settle();
+      await clock.advance(60_000);
+    }
+    await server.asked(3);
+    server.transfers[2].finish();
+    await until(() => installs === 1, 'the install');
+    assert.deepEqual(server.transfers.map((transfer) => transfer.from), [0, 100_000, 250_000]);
+    assert.equal(service.state.status, 'installing');
+  } finally { service.dispose(); server.close(); cache.remove(); }
+});
+
+test('a finished download is used again by the next owner', async () => {
+  const cache = cacheFolder();
+  const server = await feed();
+  try {
+    const first = resumable(server.url, cache.base);
+    await first.checkForUpdates();
+    await first.downloadUpdate();
+    const next = resumable(server.url, cache.base);
+    await next.checkForUpdates();
+    await next.downloadUpdate();
+    assert.equal(server.transfers.length, 1, 'downloaded once');
+    assert.equal(next.downloadedUpdateHelper?.file, finished(cache.base, server.name));
+  } finally { server.close(); cache.remove(); }
+});
+
+test('an older Autark beside it empties its own folder, not this download', async () => {
+  const cache = cacheFolder();
+  const server = await feed({ hold: true });
+  try {
+    const [mine, old] = [resumable(server.url, cache.base), realUpdater(server.url, cache.base)];
+    await mine.checkForUpdates();
+    await old.checkForUpdates();
+    const here = mine.downloadUpdate();
+    await server.asked(1);
+    server.transfers[0].send(200_000);
+    const there = old.downloadUpdate().catch(() => {});
+    await server.asked(2);
+    server.transfers[1].cut();
+    await there;
+    server.transfers[0].finish();
+    await here;
+    assert.deepEqual(readFileSync(finished(cache.base, server.name)), server.bytes);
+  } finally { server.close(); cache.remove(); }
+});
+
+test('what an older version left in `pending` goes after a day, not before', async () => {
+  for (const [hours, stays] of [[2, true], [30, false]] as const) {
+    const cache = cacheFolder();
+    const server = await feed();
+    try {
+      mkdirSync(cache.pending, { recursive: true });
+      const info = path.join(cache.pending, 'update-info.json');
+      writeFileSync(info, '{}');
+      const then = new Date(Date.now() - hours * 3_600_000);
+      utimesSync(info, then, then);
+      const updater = resumable(server.url, cache.base);
+      await updater.checkForUpdates();
+      await updater.downloadUpdate();
+      assert.equal(existsSync(info), stays, `${hours} h old`);
+    } finally { server.close(); cache.remove(); }
+  }
+});
+
+// ── what a server may answer ──
+
+const bytes = Buffer.from('0123456789');
+const sha512 = createHash('sha512').update(bytes).digest('base64');
+/** One try with `had` bytes kept from before and the server's answer. */
+async function attempt(had: string | undefined, answer: (range: string | undefined) => Response | Promise<Response>, stallMs?: number) {
+  const cache = cacheFolder();
+  const folder = path.join(cache.base, 'part');
+  const part = path.join(folder, `${createHash('sha256').update(sha512).digest('hex').slice(0, 24)}.part`);
+  const file = path.join(cache.base, 'file');
+  mkdirSync(folder);
+  if (had !== undefined) writeFileSync(part, had);
+  const percents: number[] = [];
+  try {
+    const error = await resumeDownload(async (_url, init) => answer(init.headers.Range), folder, 'http://feed/file', file, { sha512, onProgress: (progress) => { percents.push(progress.percent); } }, stallMs)
+      .then(() => undefined, (reason: NodeJS.ErrnoException) => reason.code);
+    return { error, file: existsSync(file) ? readFileSync(file, 'utf8') : undefined, part: existsSync(part) ? readFileSync(part, 'utf8') : undefined, percents };
+  } finally { cache.remove(); }
+}
+
+test('the rest is appended and the progress counts what was there', async () => {
+  let asked: string | undefined;
+  const result = await attempt('01234', (range) => { asked = range; return new Response('56789', { status: 206, headers: { 'content-range': 'bytes 5-9/10' } }); });
+  assert.equal(asked, 'bytes=5-');
+  assert.deepEqual([result.error, result.file, result.part, result.percents], [undefined, '0123456789', undefined, [100]]);
+});
+
+test('a server that sends the whole file again replaces the part', async () => {
+  const result = await attempt('01234', () => new Response(bytes, { status: 200, headers: { 'content-length': '10' } }));
+  assert.deepEqual([result.error, result.file], [undefined, '0123456789']);
+});
+
+test('a part that is the whole file already is taken as it is', async () => {
+  const result = await attempt('0123456789', () => new Response(null, { status: 416, headers: { 'content-range': 'bytes */10' } }));
+  assert.deepEqual([result.error, result.file], [undefined, '0123456789']);
+});
+
+test('a part that cannot be continued is dropped, so the next try starts clean', async () => {
+  const answers: Record<string, () => Response> = {
+    'longer than the file': () => new Response(null, { status: 416, headers: { 'content-range': 'bytes */3' } }),
+    'another range': () => new Response('9', { status: 206, headers: { 'content-range': 'bytes 9-9/10' } }),
+    'a range without its place': () => new Response('56789', { status: 206 }),
+  };
+  for (const [what, answer] of Object.entries(answers)) {
+    const result = await attempt('01234', answer);
+    assert.deepEqual([result.error, result.file, result.part], ['EPARTIAL', undefined, undefined], what);
+  }
+});
+
+test('a file that does not match the release is never handed on', async () => {
+  const result = await attempt(undefined, () => new Response('012345678X', { status: 200 }));
+  assert.deepEqual([result.error, result.file, result.part], ['ERR_CHECKSUM_MISMATCH', undefined, undefined]);
+});
+
+test('an error page keeps the part for the next try', async () => {
+  const result = await attempt('01234', () => new Response('busy', { status: 503 }));
+  assert.deepEqual([result.error, result.file, result.part], ['HTTP_503', undefined, '01234']);
+});
+
+test('a line that goes silent ends the try and keeps what came', async () => {
+  const result = await attempt(undefined, () => new Response(new ReadableStream({ start: (controller) => { controller.enqueue(Buffer.from('0123')); } }), { status: 200, headers: { 'content-length': '10' } }), 300);
+  assert.deepEqual([result.error, result.file, result.part], ['ETIMEDOUT', undefined, '0123']);
+});

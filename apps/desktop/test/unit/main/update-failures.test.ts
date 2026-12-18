@@ -27,7 +27,7 @@ test('macOS: a check that fails after a failed open says it could not check', as
 test('a check that fails after a failed download says it could not check; the next good check offers the update again', async () => {
   const h = harness({ script: { downloadFails: 1 } });
   await h.service.check();
-  await h.service.apply();
+  await h.service.download(); // no click: a pressed Update would go on by itself
   assert.equal(h.service.state.message, MESSAGES.download);
   h.fail.check = 1;
   await h.service.check();

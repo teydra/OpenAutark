@@ -37,7 +37,7 @@ import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
 import { storedBrokerVersions } from './broker-setup.ts';
 import { dueFollower } from './launcher-windows.ts';
-import { RunStateMarks, installLockTime } from './launcher.ts';
+import { RunStateMarks, installHoldOff, installLockTime } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
 import { wireRepair } from './repair-wiring.ts';
 import { openMainLog } from './main-log.ts';
@@ -66,6 +66,7 @@ import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
 import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-081
 import { loadWindowState, saveWindowState } from './window-state.ts';
 import { startFloatBar } from './float-bar-window.ts'; // owner 18.11.2026: the floating to-do button
+import { updateLinkAddress } from './updates/update-link.ts';
 import { bubbleLockAddress, holdBubbleLock, runsOnWayland, type BubbleLock } from './bubble-owner.ts'; // 26.11.2026: one bubble per person, the company with the lock; 08.12.: none on Wayland
 
 export interface DesktopOptions {
@@ -267,20 +268,17 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   // ---------------------------------------------------------------- updates
   const quitForHelper = (launch?: { quitReadyLine?: string }) => stop.requestStop('update', launch?.quitReadyLine);
-  let updater = inactiveUpdater();
-  let updaterLoaded = false;
-  if (app.isPackaged && !testMode) { // F25: every company has its updater (one install for all; the helper starts the one that pressed Update again)
-    try {
-      updater = await loadUpdater(quitForHelper, line => log.line(line), companyArgs(company));
-      updaterLoaded = true;
-    } catch (error) {
-      log.line(`updater not available: ${errorText(error)}`); // the app still starts, without updates
-    }
-  }
+  // Every company has its updater, one of them runs it for all (updates/update-share.ts); the helper starts the one that pressed Update again.
+  const updater = app.isPackaged && !testMode
+    ? await loadUpdater(quitForHelper, line => log.line(line), () => companyArgs(updates?.reopens === undefined ? company : updates.reopens))
+      .catch((error: unknown) => { log.line(`updater not available: ${errorText(error)}`); return undefined; }) // the app still starts, without updates
+    : undefined;
+  const updateLink = updater && updateLinkAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
   const desktopUpdates = new DesktopUpdates({
-    updater,
+    updater: updater ?? inactiveUpdater(),
     packaged: app.isPackaged,
-    enabled: updaterLoaded,
+    enabled: !!updater,
+    share: updateLink ? { address: updateLink, companyId: company ?? null, company: () => companyLabel(settings.current?.profile), installing: () => installHoldOff(installLockTime(), Date.now()), quit: () => quitForHelper() } : undefined,
     platform,
     arch: process.arch,
     version: app.getVersion(),

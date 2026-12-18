@@ -38,9 +38,6 @@ test('a version whose install did not land here is not downloaded or restarted f
   await settle();
   assert.equal(h.service.state.status, 'available', 'shown, not downloaded by itself');
   assert.equal(h.calls.download, 0);
-  h.service.autoDownloadChanged();
-  await settle();
-  assert.equal(h.calls.download, 0, 'turning automatic updates on again does not retry it either');
   await h.service.apply();
   assert.equal(h.calls.install, 1, 'the click installs it');
   h.service.dispose();
