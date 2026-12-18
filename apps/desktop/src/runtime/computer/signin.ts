@@ -166,9 +166,14 @@ export class RestartSignIn {
 
   config(): SignInConfig | undefined { return this.deps.kv.get<SignInConfig>(SIGNIN_NS, 'config'); }
 
-  private access(): BrokerAccess {
+  private installed(): BrokerAccess | undefined {
     const access = this.deps.broker();
-    if (!access || !access.reachable()) throw new WorkforceError('unavailable', 'The desktop broker is not installed on this PC, so Autark cannot sign in after a restart here (Windows only; the broker comes with the app and asks Windows once for a Yes).');
+    return access?.reachable() ? access : undefined;
+  }
+
+  private access(): BrokerAccess {
+    const access = this.installed();
+    if (!access) throw new WorkforceError('unavailable', 'The desktop broker is not installed on this PC, so Autark cannot sign in after a restart here (Windows only; the broker comes with the app and asks Windows once for a Yes).');
     return access;
   }
 
@@ -191,8 +196,8 @@ export class RestartSignIn {
 
   async disable(): Promise<SignInStatus | undefined> {
     this.deps.kv.delete(SIGNIN_NS, 'config');
-    const access = this.deps.broker();
-    if (!access || !access.reachable()) return undefined;
+    const access = this.installed();
+    if (!access) return undefined;
     const status = await brokerCall<SignInStatus>(access, this.deps.log, 'signin_clear');
     this.deps.log.info('sign-in after restart disabled');
     return status;
@@ -217,8 +222,8 @@ export class RestartSignIn {
     const wait = this.deps.waitForDesktop ?? (() => delay(5000, undefined, { ref: false }));
     await wait();
     if (!this.started) return;
-    const access = this.deps.broker();
-    if (!access || !access.reachable()) return;
+    const access = this.installed();
+    if (!access) return;
     try {
       const status = await brokerCall<SignInStatus>(access, this.deps.log, 'signin_status');
       if (status.suspended) this.deps.log.warn('sign-in after restart is suspended', { reason: status.reason });

@@ -25,7 +25,6 @@ import type { Generated, GenerationKind, GenerationRequest, MediaAdapter, MediaF
 import { avMime, GENERATED_MAX_BYTES, imageMime, reached, unusable } from './generate-http.ts';
 
 export { generationPhase, imageMime, mayFallBack, type GenerationPhase } from './generate-http.ts';
-export type { Generated, GenerationKind, GenerationRequest } from './providers/types.ts';
 
 export type FetchFn = MediaFetch;
 export type GenerateServices = Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>> & {
