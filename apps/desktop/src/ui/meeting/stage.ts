@@ -1,0 +1,124 @@
+// The meeting screen's parts that the app (MeetingTiles.tsx, MeetingControls.tsx) and the guest page in the browser
+// (guest-page.ts) both draw: the grid, a tile, a picture, a round button and somebody who asks to come in. One markup, one
+// meeting.css – the two screens cannot drift apart. Written with h(): the website ships this file with its types
+// stripped (apps/website/build.mjs), where there is no JSX.
+// Owns: that markup. Never: reads stores, knows who is here (meeting-model.ts) or loads faces and icons itself (Look).
+
+import { h, type ComponentChild, type ComponentType } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { gridLayout, TILE_GAP, type MeetingTile } from './meeting-model.ts';
+
+export type StageTile = MeetingTile<MediaStream>;
+
+/** How the page around it draws an icon and a tile's face. */
+export interface Look<I extends string> {
+  icon: ComponentType<{ name: I; size: number }>;
+  face: ComponentType<{ tile: StageTile; size: number }>;
+}
+type TileIcon = 'microphone-slash' | 'x';
+
+/** One picture, always without sound: that comes from the call's audio. */
+export function Video(props: { stream: MediaStream; mirrored?: boolean }): ComponentChild {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const node = video.current;
+    if (!node) return;
+    node.srcObject = props.stream;
+    node.muted = true;
+    void node.play().catch(() => undefined);
+    return () => { node.srcObject = null; };
+  }, [props.stream]);
+  return h('video', { ref: video, class: props.mirrored ? 'mirrored' : undefined, autoPlay: true, playsInline: true, muted: true });
+}
+
+export interface TileProps<I extends string> { tile: StageTile; face: number; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }
+
+/** One person, agent or further shared screen. `onRemove`: the host's way to put a guest out. */
+export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
+  const { tile, look } = props;
+  const word = tile.listening ? 'listening' : tile.next ? 'speaks next' : '';
+  const badge = tile.kind === 'agent' ? 'AI' : tile.guest ? 'Guest' : '';
+  const classes = ['meeting-tile', tile.kind, tile.speaking && 'speaking', tile.listening && 'listening', tile.stream && 'live', !!tile.doing && 'busy'].filter(Boolean).join(' ');
+  return h('li', { class: classes, 'data-tile': tile.key, 'aria-label': [tile.name, badge, word, tile.muted ? 'muted' : '', tile.speaking ? 'speaking' : ''].filter(Boolean).join(', ') },
+    tile.stream ? h(Video, { stream: tile.stream, mirrored: tile.self && tile.kind === 'person' })
+      : h('span', { class: 'meeting-face' }, h(look.face, { tile, size: props.face })),
+    tile.doing && h('span', { class: 'meeting-doing' }, tile.doing),
+    h('span', { class: 'meeting-name' },
+      h('span', { class: 'meeting-name-text' }, tile.name),
+      badge && h('span', { class: 'meeting-ai' }, badge),
+      word && h('span', { class: 'meeting-word' }, word)),
+    tile.muted && h('span', { class: 'meeting-muted', title: 'Muted' }, h(look.icon, { name: 'microphone-slash', size: 14 })),
+    tile.guest && props.onRemove && h('button', { type: 'button', class: 'meeting-remove', title: `Remove ${tile.name}`, 'aria-label': `Remove ${tile.name}`, onClick: () => props.onRemove?.(tile.id, tile.name) }, h(look.icon, { name: 'x', size: 14 })),
+  );
+}
+
+/** The grid: measured, so tiles are as large as the stage lets all of them be (meeting-model.ts gridLayout). */
+export function TileGrid<I extends string>(props: { tiles: StageTile[]; phone: boolean; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }): ComponentChild {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    const measure = () => setSize({ width: node.clientWidth, height: node.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const layout = gridLayout(props.tiles.length, size.width, size.height, props.phone);
+  const face = Math.round(Math.min(96, Math.max(32, layout.height * 0.42)));
+  const style = { width: `${layout.columns * layout.width + (layout.columns - 1) * TILE_GAP}px`, gap: `${TILE_GAP}px`, '--tile-width': `${layout.width}px`, '--tile-height': `${layout.height}px` };
+  return h('div', { class: 'meeting-grid-box', ref: box }, layout.width > 0 && h('ul', { class: 'meeting-grid', 'aria-label': 'In the meeting', 'data-columns': layout.columns, style },
+    props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face, look: props.look, onRemove: props.onRemove }))));
+}
+
+/** A shared screen large, everyone else in the strip. `screen`: the app puts its own preview with Stop there. */
+export function SharedStage<I extends string>(props: { screen: ComponentChild; tiles: StageTile[]; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }): ComponentChild {
+  return h('div', { class: 'meeting-shared' },
+    h('div', { class: 'meeting-screen' }, props.screen),
+    h('ul', { class: 'meeting-strip', 'aria-label': 'In the meeting' },
+      props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face: 48, look: props.look, onRemove: props.onRemove }))));
+}
+
+/** Somebody else's shared screen on the stage. */
+export function BigScreen(props: { tile: StageTile }): ComponentChild {
+  const { tile } = props;
+  return h('div', { class: 'meeting-tile screen live', 'data-tile': tile.key },
+    tile.stream && h(Video, { stream: tile.stream }),
+    h('span', { class: 'meeting-name' }, h('span', { class: 'meeting-name-text' }, tile.name)));
+}
+
+export interface ButtonProps<I extends string> {
+  icon: I; label: string; on?: boolean; pressed?: boolean; tone?: 'off' | 'leave'; dot?: boolean; word?: string; disabled?: boolean;
+  onClick(): void;
+}
+
+/** A round button with its word under it; Leave carries the word inside. */
+export function RoundButton<I extends string>(props: ButtonProps<I> & { look: Pick<Look<I>, 'icon'> }): ComponentChild {
+  return h('span', { class: 'meeting-control' },
+    h('button', {
+      type: 'button', class: `meeting-button${props.on ? ' on' : ''}${props.tone ? ` ${props.tone}` : ''}`,
+      'aria-label': props.label, title: props.label, 'aria-pressed': props.pressed, disabled: props.disabled, onClick: props.onClick,
+    },
+    h(props.look.icon, { name: props.icon, size: 20 }),
+    props.tone === 'leave' && h('span', { class: 'meeting-leave-word' }, 'Leave'),
+    props.dot && h('span', { class: 'meeting-dot', 'aria-hidden': 'true' })),
+    props.tone !== 'leave' && h('small', { 'aria-hidden': 'true' }, props.word ?? props.label));
+}
+
+export interface LiveLine { key: string; name: string; text: string; own: boolean }
+
+/** The live chat of a call with guests: plain text, gone when the call ends. */
+export function LiveChat(props: { lines: LiveLine[]; empty: string; max: number; disabled?: boolean; send(text: string): boolean }): ComponentChild {
+  const log = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState('');
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [props.lines.length]);
+  const send = () => { if (text.trim() && props.send(text.trim())) setText(''); };
+  return h('div', { class: 'live-chat' },
+    h('div', { class: 'live-chat-log', role: 'log', 'aria-label': 'Messages', ref: log },
+      props.lines.length ? props.lines.map((line, index) => h('p', { key: line.key, class: line.own ? 'own' : undefined },
+        !line.own && props.lines[index - 1]?.name !== line.name && h('b', null, line.name), h('span', null, line.text))) : h('p', { class: 'live-chat-empty' }, props.empty)),
+    h('form', { class: 'live-chat-form', onSubmit: (event: Event) => { event.preventDefault(); send(); } },
+      h('input', { 'aria-label': 'Message', placeholder: 'Message', maxLength: props.max, value: text, disabled: props.disabled, autoComplete: 'off', onInput: (event: Event) => setText((event.currentTarget as HTMLInputElement).value) }),
+      h('button', { type: 'submit', class: 'button primary small', disabled: props.disabled || !text.trim() }, 'Send')));
+}

@@ -157,7 +157,7 @@ function Room(props: { chat: ConversationSummary }) {
       </button>
       <IconButton icon="gear-six" label={`Settings for ${title}`} class="meeting-card-settings" onClick={() => navigate({ view: 'calls', settings: chat.id })} />
       <span class="meeting-card-actions">
-        {canInvite() && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
+        {canInvite() && chat.settings.guests !== 'off' && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
         <button type="button" class="calls-pill join" aria-label={`${joined ? 'Open' : 'Join'} ${title}`} onClick={() => openMeeting(chat.id, { join: !joined })}>{joined ? 'Open' : 'Join'}</button>
       </span>
     </li>
