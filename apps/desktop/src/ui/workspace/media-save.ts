@@ -31,7 +31,7 @@ export interface SaveDeps {
   /** False inside the Android app: its WebView saves no blob: download. */
   blobs(): boolean;
   fetchBlob(url: string): Promise<Blob>;
-  toPhone(blob: Blob, name: string): Promise<boolean>;
+  toPhone(blob: Blob, name: string, fileId?: string): Promise<boolean>;
   follow(url: string, name: string): void;
   /** Saves fetched bytes through a blob: link. */
   saveBlob(blob: Blob, name: string): void;
@@ -55,7 +55,7 @@ const PAGE: SaveDeps = {
   url: streamUrl,
   link: onPhoneLink,
   readLink: (file, progress) => readOverLink(file.id, PHONE_FILE_MAX, progress),
-  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => piecesOverLink(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress)),
+  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => piecesOverLink(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress), file.id),
   appMax: appSaveMax,
   port: hasNativePort,
   blobs: () => !isAndroidApp(),
@@ -102,7 +102,7 @@ export async function saveFile(file: FileRef, deps: SaveDeps = PAGE, progress?: 
   if (!url) throw new Error("This file can't be saved here.");
   if (file.size <= BROWSER_DOWNLOAD_MAX && (deps.port() || deps.blobs())) {
     const blob = await deps.fetchBlob(url);
-    if (deps.port() && await deps.toPhone(blob, file.name)) return 'phone';
+    if (deps.port() && await deps.toPhone(blob, file.name, file.id)) return 'phone';
     if (deps.blobs()) { deps.saveBlob(blob, file.name); return 'link'; }
   }
   deps.follow(downloadUrl(file.id, () => url) ?? url, file.name);

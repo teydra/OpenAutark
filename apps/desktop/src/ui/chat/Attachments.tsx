@@ -3,7 +3,7 @@
 // system app. B-084: on the phone everything the media layer shows (image, video, recording, PDF) opens in the chat's
 // area the same way; any other file is saved – inside the Android app to its Downloads (pwa/phone-download.ts), in a
 // browser as a download (a first tap waits for the bytes, lib/files.ts fileUrlReady; one too big for that read goes the
-// file's own way, media-save.ts). While it saves the chip spins; a picture that cannot load is a chip, not a spinner. B-080: openAttachment and showAttachment (the file in its folder)
+// file's own way, media-save.ts). A file the Android app saved says "Open" on its chip, and the tap opens it. While it saves the chip spins; a picture that cannot load is a chip, not a spinner. B-080: openAttachment and showAttachment (the file in its folder)
 // are also the message menu's "Open <name>" and "Show <name> in folder" (MessageActions.tsx) – one click opens once.
 // B-082 (nothing is lost): a draft's audio chip plays inline (one recording at a time), offers "Transcribe again"
 // (onRetry; the field keeps its focus, so the text goes to its caret) and deletes (x; a chip held in this page,
@@ -28,6 +28,7 @@ import { isRecording, learnFiles, learnKinds, mediaKinds, videoFacts } from '../
 import { heldKey, takeStore } from '../lib/take-store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp } from '../pwa/native.ts';
+import { openable, openSaved } from '../pwa/phone-download.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
@@ -46,6 +47,7 @@ async function openFile(attachment: Attachment): Promise<void> {
   setSaving(attachment.fileId, true);
   try {
     if (platform === 'desktop') { await rpc.call('files.open', { id: attachment.fileId }); return; }
+    if (openable.peek().has(attachment.fileId)) { await openSaved(attachment.fileId); return; }
     // 17.11.2026 (the owner: "Could not open file · Failed to fetch" on an agent's .md): the Android app no longer
     // fetch()es the preview's blob: URL – the page's CSP allowed no connect to blob: – but saves as the Media tab's
     // "Save to phone" does (media-save.ts: to Downloads – identity-sync P8: over the link in a phone app).
@@ -114,6 +116,7 @@ function FileChip(props: { attachment: Attachment; conversationId?: string; onRe
         <span class="file-chip-name">{attachment.name}</span>
         {length ? <span class="file-chip-size tabular">{durationLabel(length)}</span> : null}
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}
+        {openable.value.has(attachment.fileId) && <span class="file-chip-do">Open</span>}
       </button>
       {props.onRemove && <IconButton icon="x" label={`Remove ${attachment.name}`} size="small" iconSize={14} onClick={props.onRemove} />}
     </span>
