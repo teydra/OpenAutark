@@ -11,20 +11,14 @@ const SHARED_SUFFIXES: readonly string[] = [
   'wixsite.com', 'webflow.io', 'surge.sh', 'readthedocs.io', 'ngrok.io', 'ngrok-free.app', 'replit.app', 'repl.co', 'duckdns.org',
 ];
 
-/** The host name of a URL or host: lower-case, without port or trailing dot, www kept (undefined when none). */
-function urlHost(value: string | undefined): string | undefined {
-  const raw = value?.trim().toLowerCase();
-  if (!raw || /\s/.test(raw)) return undefined;
-  try { return new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(raw) ? raw : `http://${raw}`).hostname.replace(/\.$/, '') || undefined; } catch { return undefined; }
-}
-
-const withoutWww = (host: string) => host.replace(/^www\d*\./, '');
-
 /** The host of a URL or host name: lower-case, without port, trailing dot or leading www (undefined when none). */
 export function hostOf(value: string | undefined): string | undefined {
-  const full = urlHost(value);
-  const host = full === undefined ? undefined : withoutWww(full);
-  return host && (host.includes('.') || host.startsWith('[')) ? host : undefined;
+  const raw = value?.trim().toLowerCase();
+  if (!raw || /\s/.test(raw)) return undefined;
+  try {
+    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(raw) ? raw : `http://${raw}`).hostname.replace(/\.$/, '').replace(/^www\d*\./, '');
+    return host.includes('.') || host.startsWith('[') ? host : undefined;
+  } catch { return undefined; }
 }
 
 /**
