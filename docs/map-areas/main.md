@@ -3,6 +3,7 @@
 - `main/float-bar.ts` - state machine of the floating to-do bubble: dot, panel, call pill, edge tab, dictation actions | worth a look: float-bar.ts:252 window.hide; state split from float-bar-window/page/place/held/types/watch (7 files for one button)
 - `main/bubble-wiring.ts` - one company's side of the bubble for desktop.ts: the lock, opening and closing it, what tray, page, rail icon and wake-up tell it
 - `main/float-bar-watch.ts` - keeps the bubble's page alive: asks whether it answers, ends a stuck renderer, loads it again at the one pace | worth a look: ends the renderer by its pid (float-bar-window.ts), as forcefullyCrashRenderer left it standing
+- `main/float-bar-kept.ts` - the file with the bubble's place and hidden state, beside the companies' folders; takes the old one over once
 - `main/float-bar-types.ts` - the types the bubble's files share: window, deps, view, actions
 - `main/desktop.ts` - composition root of the main process: wires runtime, window, tray, IPC, updates, bubble, shutdown; QUITS via app.quit | worth a look: desktop.ts:144 tray Quit, :233 company removal quit, :278 quitForHelper/update quit, :412-429 before-quit handler and before-quit-for-update; 449-line wiring hub with many quit paths
 - `main/host-services.ts` - answers the runtime's host-bridge ops with Electron: notifications, safeStorage, files, repair, updater install | worth a look: host-services.ts:211-214 'repair.relaunch' lets runtime trigger app relaunch; :362 install op drains and quits on next tick

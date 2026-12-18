@@ -2709,8 +2709,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   next fetch without holding back the others. `feedback.receive: false` in that company's settings stops it while the key stays.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
   * Windows bubble (`main/float-bar*.ts`, `bubble-wiring.ts`): its × or a drop on its app icon hides it
-    (`float-bar.json` `hidden`), back with Ctrl+Alt+N, the app icon or the tray. Its page is asked every 5 s whether it
-    answers; a dead or stuck one is ended and loaded again (`float-bar-watch.ts`). One automatic screenshot per draft (only while the draft has none). "Call" starts the
+    (`float-bar.json` `hidden`), back with Ctrl+Alt+N, the app icon or the tray. That file lies in `<appData>/Autark Bubble/`,
+    in no company's folder (`float-bar-kept.ts`). Its page is asked every 5 s whether it
+    answers; a dead or stuck one is ended and loaded again, one that holds a recording or a drag only after about a minute
+    (`float-bar-watch.ts`). One automatic screenshot per draft (only while the draft has none). "Call" starts the
     call in the main page without showing the window (navigate + `callRequest`); the bubble turns into a pill (who,
     Open, End).
   * The page reports live voice (call, conversation, dictation, recording; `ui/boot/voice-live.ts`):

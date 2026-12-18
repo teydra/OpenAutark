@@ -52,6 +52,22 @@ test('the lines: nothing unread says so, a failed list says so, Tasks is always 
   assert.deepEqual(plain(await quickLines(fakeRpc(new Error('away')))).map((line: QuickLine) => line.text), ['Important', 'Not available right now.', 'Tasks']);
 });
 
+test('the lines come within the page\'s wait for them: each question has a limit, the chats are asked at once', async () => {
+  const limits: Array<[string, number | undefined]> = [];
+  let open = 0, most = 0;
+  const { call } = fakeRpc([chat('a', 1, 10), chat('b', 2, 30), chat('c', 1, 20)]);
+  await quickLines({ call: (async (method: any, params: any, timeoutMs?: number) => {
+    limits.push([method, timeoutMs]);
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    return call(method, params);
+  }) as FloatDeps['rpc']['call'] });
+  assert.equal(limits.length, 4);
+  for (const [method, limit] of limits) assert.ok(limit! > 0 && limit! <= 8_000, `${method}: ${limit}`);
+  assert.equal(most, 3);
+});
+
 test('a tapped line opens that chat, the chats or Tasks; anything else goes nowhere', () => {
   assert.deepEqual(quickTarget('chat:ch_1'), { conversationId: 'ch_1' });
   assert.deepEqual(quickTarget('tasks'), { view: 'tasks' });

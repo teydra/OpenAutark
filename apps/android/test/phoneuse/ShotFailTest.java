@@ -35,7 +35,11 @@ public final class ShotFailTest {
         check(ShotFail.refused(2).say().contains("Accessibility"), "no access: the switch to use");
         check(ShotFail.refused(3).say().contains("second"), "too soon: one a second");
         check(ShotFail.refused(6).say().contains("does not allow"), "a protected app is named as such");
-        for (int code : new int[]{1, 4, 5, 99}) check(ShotFail.refused(code).say().contains("(" + code + ")"), "any other code stays readable: " + code);
+        for (int code : new int[]{1, 4, 5, 99}) {
+            String text = ShotFail.refused(code).say();
+            check(text.contains("(" + code + ")"), "any other code stays readable: " + code);
+            check(text.contains("Try again") && text.contains("Accessibility") && text.length() <= 140, "and names the switch that helps when trying again does not: " + code);
+        }
         for (int code = 1; code <= 6; code++) check(ShotFail.refused(code).log().equals("refused " + code), "the log keeps Android's code");
     }
 

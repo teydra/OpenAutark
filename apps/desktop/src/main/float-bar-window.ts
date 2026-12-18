@@ -11,13 +11,13 @@
 // Owns: the window, its session and the shortcut. Never: imports electron values (desktop.ts injects them) or decides
 // anything about the post.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import type { BrowserWindow, BrowserWindowConstructorOptions, NativeImage, Session } from 'electron';
 import { FLOAT_KEYS, IPC, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { Capture } from './capture.ts';
 import { FloatBar, realAfter } from './float-bar.ts';
-import type { FloatAction, FloatDeps, FloatPlace, FloatWindow } from './float-bar-types.ts';
+import type { FloatAction, FloatDeps, FloatWindow } from './float-bar-types.ts';
 import type { FloatLook, Rect } from './float-bar-place.ts';
+import { keptPlace } from './float-bar-kept.ts';
 import { floatPage } from './float-bar-page.ts';
 import { PageWatch } from './float-bar-watch.ts';
 
@@ -36,7 +36,7 @@ export interface FloatElectron {
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
 }
 
-const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go']);
+const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'take', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go']);
 
 /** The page's JSON as an action, or null (anything else is refused). */
 export function readAction(value: unknown): FloatAction | null {
@@ -49,6 +49,7 @@ export function readAction(value: unknown): FloatAction | null {
     case 'drop': { const index = num('index'); return index === null ? null : { act: 'drop', index }; }
     case 'move': { const x = num('x'), y = num('y'); return x === null || y === null ? null : { act: 'move', x, y }; }
     case 'text': { const text = str('text'); return text === null ? null : { act: 'text', text }; }
+    case 'take': return typeof raw.on === 'boolean' ? { act: 'take', on: raw.on } : null;
     case 'hear': { const wav = str('wav'); return wav === null ? null : { act: 'hear', wav }; }
     case 'quick': { const wav = str('wav'); return wav === null ? null : { act: 'quick', wav }; }
     case 'go': { const to = str('to'); return to === null ? null : { act: 'go', to }; }
@@ -108,7 +109,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
       try { (deps.kill ?? ((id: number) => process.kill(id, 'SIGKILL')))(pid); } catch { /* it ended by itself meanwhile */ }
     },
   }, {
-    after, log: deps.log, shown: () => !hidden,
+    after, log: deps.log, shown: () => !hidden, inHand: () => bar.inHand,
     ready: () => {
       bar.renewed();
       if (hidden) render(); // drawn for later, not shown
@@ -215,7 +216,7 @@ export function startFloatBar(
     nativeImage: { createFromBuffer(buffer: Buffer): NativeImage };
   },
   deps: {
-    rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; log(line: string): void;
+    rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; oldFile: string; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
     tray: { setBubble(shown: boolean | null): void };
@@ -234,8 +235,7 @@ export function startFloatBar(
       const thumb = electron.nativeImage.createFromBuffer(Buffer.from(shot.data)).resize({ height: 64 }).toDataURL();
       return { data: shot.data, mime: shot.mime, thumb };
     },
-    load: () => { try { return JSON.parse(readFileSync(deps.file, 'utf8')) as FloatPlace; } catch { return null; } },
-    save: (place) => writeFileSync(deps.file, JSON.stringify(place)),
+    ...keptPlace(deps.file, deps.oldFile),
     open: (request: NavigateRequest) => { window.show(); renderer.sendWhenLoaded(IPC.navigate, request); },
     call: (conversationId) => { window.load(); renderer.sendWhenLoaded(IPC.navigate, { conversationId, call: true } satisfies NavigateRequest); },
     endCall: (conversationId) => renderer.sendWhenLoaded(IPC.bubbleEnd, conversationId), // after a navigate still queued for a loading page
