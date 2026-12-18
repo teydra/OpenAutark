@@ -195,6 +195,50 @@ test('a Company ID join under a name two people share: given with the code it en
   assert.equal(a.numbers.users().filter((user) => user.name === 'Charlie').length, 1);
 });
 
+test('a name whose answer is lost ends the request on both sides: nobody can accept it under a name this device does not show', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  const c = await world.add('Charlie-PC', 'http://10.0.0.2:47812', { setUp: false });
+  let lose = true;
+  c.via = async (target, body) => {
+    const reply = await world.post(c, target, body); // the company has the name
+    if (lose && body.kind === 'remoteName') throw new Error('timeout');
+    return reply;
+  };
+  await world.ask(c, companyId, "Alpha's owner"); // an existing person, given with the code
+  await settle();
+  assert.equal(c.remote.state().outgoing?.status, 'failed');
+  assert.match(c.remote.state().outgoing?.reason ?? '', /did not confirm the name/);
+  assert.equal(a.remote.state().incoming.length, 0, 'the company closed it');
+  lose = false;
+  await world.ask(c, companyId, 'Charlie');
+  lose = true;
+  await assert.rejects(c.remote.joinAs("Alpha's owner"), /did not confirm the name/); // and typed later
+  await settle();
+  assert.equal(c.remote.state().outgoing?.status, 'failed');
+  assert.equal(a.remote.state().incoming.length, 0);
+  assert.equal(a.numbers.users().filter((user) => user.kind === 'human').length, 1, 'nobody joined');
+});
+
+test('a name that only differs in hidden or dropped characters is the person the company has, never a second one', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  const users: number[] = [];
+  for (const [at, name] of ['Ren\u00e9', 'Rene!\u0301'].entries()) {
+    const dev = await world.add(`PC ${at}`, `http://10.0.0.${at + 2}:47812`, { setUp: false });
+    await world.ask(dev, companyId, name);
+    a.remote.decide(a.remote.state().incoming[0].id, true);
+    await settle(20);
+    users.push(dev.numbers.self()!.user);
+    dev.findable = false;
+  }
+  assert.equal(users[0], users[1], 'one person');
+});
+
 test('a My ID join is confirmed only by that person\'s devices – not by a CEO of another person', async () => {
   const world = new World({ realNumbers: true });
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
