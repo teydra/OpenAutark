@@ -2,6 +2,9 @@
    system line (time, its mark, what started it and how it ended), then its step lines; the newest turn first.
    Owns: the Activity page's layout. Never: the profile rows (profile.css). */
 .activity-now { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; padding: 0 4px; font-size: calc(14px * var(--ui-text, 1)); }
+/* One line always: a longer step would push the tabs below it down and up again while the agent works. */
+.activity-now > .activity-doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-now > time { flex: none; }
 .activity-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
 .activity-tab { padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
 .activity-tab[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); }

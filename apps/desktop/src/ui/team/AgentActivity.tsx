@@ -139,7 +139,7 @@ function Now({ agentId }: { agentId: string }) {
   const run = ownRun(agentId);
   return (
     <p class="activity-now">
-      {run ? <><Spinner size={12} label="Working" /> <span>{doingText(run)}</span> <time class="muted tabular">since {time(run.startedAt)}</time></>
+      {run ? <><Spinner size={12} label="Working" /> <span class="activity-doing" title={doingText(run)}>{doingText(run)}</span> <time class="muted tabular">since {time(run.startedAt)}</time></>
         : <span class="muted">Not working right now.</span>}
     </p>
   );
