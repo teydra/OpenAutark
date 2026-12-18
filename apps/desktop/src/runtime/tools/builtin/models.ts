@@ -11,6 +11,7 @@ import { failure, json, text } from '../types.ts';
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import type { Effort, ModelInfo, RouteDecision } from '../../../shared/model/providers.ts';
 import { CATEGORIES } from '../../models/priors.ts';
+import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { modelList } from '../../routing/model-list.ts';
 import { effectivePolicy } from '../../routing/policies.ts';
 import { routeOrder } from '../../routing/pins.ts';
@@ -20,8 +21,6 @@ import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperatu
 import { roomOf } from '../../tasks/thread.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { ask } from './models-ask.ts';
-
-export { TEMPERATURE_FACT };
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
@@ -45,12 +44,10 @@ const listModels = defineTool<{ category?: string; includeUnavailable?: boolean 
   },
 });
 
-const EFFORTS: Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
-
 interface SetArgs { model?: string; account?: string; effort?: Effort; temperature?: number; for?: 'next_step' | 'task'; task?: string; now?: boolean; reason?: string }
 
 /** What model.set says without a task to hold the request for. */
-export const NO_TASK_TEXT = 'This turn has no task of mine – I name it with task: "<id>" (tasks.list), or keep it for my next step here.';
+const NO_TASK_TEXT = 'This turn has no task of mine – I name it with task: "<id>" (tasks.list), or keep it for my next step here.';
 
 const setModel = defineTool<SetArgs>({
   name: 'model.set',
@@ -60,7 +57,7 @@ const setModel = defineTool<SetArgs>({
     properties: {
       model: { type: 'string', description: 'An id from models.list; auto: the company default again.' },
       account: { type: 'string', description: 'An account id from models.list, taken first; auto: the usual order.' },
-      effort: { type: 'string', enum: EFFORTS },
+      effort: { type: 'string', enum: [...EFFORT_ORDER] },
       temperature: { type: 'number', minimum: 0, maximum: 2, description: '0–2; only models that take one.' },
       for: { type: 'string', enum: ['next_step', 'task'], description: 'Effort and temperature: next_step (default), or every turn of the task.' },
       task: { type: 'string', minLength: 1, maxLength: 120, description: "Default this turn's task." },
