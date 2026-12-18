@@ -141,6 +141,26 @@ test("the person's normal message reaches a running turn in its chat at the next
   assert.equal(openWakes(h.db).length, 0);
 });
 
+test('the run note of a steered line keeps its words masked, and leaves them out when masking fails', async () => {
+  for (const works of [true, false]) {
+    const { h, a } = withTom();
+    (h.services as unknown as { secrets: unknown }).secrets = { redact: (text: string) => { if (!works) throw new Error('catalog closed'); return text.replaceAll('plain-old-password', '***'); } };
+    const first = h.chats.send({ conversationId: a.id, body: 'draft the offer', authorId: 'human' });
+    await flush();
+    const call = h.executor.last();
+    steerable(call);
+    call.request.control.lastSeq = first.seq;
+    h.chats.send({ conversationId: a.id, body: 'log in with plain-old-password', authorId: 'human' });
+    await flush();
+    const note = h.runItems.find((item) => item.kind === 'note' && 'steered' in item.data);
+    assert.ok(note, 'the note stands either way');
+    assert.doesNotMatch(JSON.stringify(h.runItems), /plain-old-password/);
+    if (works) assert.match(String(note.data.said), /log in with \*\*\*/); else assert.equal('said' in note.data, false);
+    call.finish();
+    await flush();
+  }
+});
+
 test('a normal message without steering waits for the next turn; an agent\'s normal message is never folded; other chats are untouched', async () => {
   const { h, a, b } = withTom();
   h.chats.send({ conversationId: a.id, body: 'research the market', authorId: 'human' });

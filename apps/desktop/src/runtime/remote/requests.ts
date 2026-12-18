@@ -163,8 +163,9 @@ export class TargetRequests {
   }
 
   private peopleCalled(name: string): Array<{ n: number; name: string }> {
-    const wanted = name.trim().toLowerCase();
-    return this.deps.people().filter((person) => person.name.trim().toLowerCase() === wanted);
+    const same = (value: string) => plainLabel(value, 80).toLowerCase(); // as the joining side saw it
+    const wanted = same(name);
+    return this.deps.people().filter((person) => same(person.name) === wanted);
   }
 
   /** Why nobody can join under this name, else undefined: a new account with a name that is taken, or a name two people share. */

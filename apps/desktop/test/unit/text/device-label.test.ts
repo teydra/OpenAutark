@@ -22,6 +22,7 @@ test('lines, Markdown, HTML, links and invisible characters are removed', () => 
   assert.equal(plainLabel('x'.repeat(80)).length, 60);
   assert.equal(plainLabel('[]()!*'), '()');
   assert.equal(plainLabel('***'), '');
+  assert.equal(plainLabel('Rene!\u0301'), 'Ren\u00e9', 'an accent left beside its letter is composed');
   assert.equal(plainLabel(undefined), '');
   assert.equal(plainLabel(42), '');
 });

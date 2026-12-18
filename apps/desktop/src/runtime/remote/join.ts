@@ -61,6 +61,10 @@ export const CONFIRM_MS = COMMIT_TTL_MS - 10_000;
 /** Refusals after which the next device found is asked (a stale or wrong entry); a busy device or an open request stops the search. */
 const NEXT_ON: ReadonlySet<string> = new Set(['unavailable', 'not_found', 'forbidden', 'bad_request']);
 
+const NAME_UNKNOWN = 'The other device did not confirm the name. Ask again.';
+/** A clear no to a name (taken, or the request is over): the company did not take it. */
+const refused = (error: unknown) => error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'not_found');
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const labelOf = (name: string) => plainLabel(name) || 'Device';
 
@@ -154,18 +158,24 @@ export class RemoteJoiner {
     return out.view;
   }
 
-  /** The name given with the code. A conflict ends the request with its reason: accepted without it, this device would be a new person. */
+  /** The name given with the code. Any failure ends the request: refused, this device would join as a new person; unanswered, under a name it cannot know. */
   private async firstName(out: Outgoing, name: string): Promise<void> {
     try { await this.sendName(out, name); } catch (error) {
-      if (error instanceof WorkforceError && error.code === 'conflict') {
-        this.end(out, 'failed', error.message);
-        void this.tellCancel(out);
-        return;
-      }
-      this.deps.log.warn('proposed name not sent', { error: errorText(error) });
-      out.view = { ...out.view, myName: undefined }; // the other device does not have it: the page asks for it again
-      this.deps.changed();
+      if (refused(error)) this.endUnnamed(out, (error as WorkforceError).message);
+      else this.nameUnknown(out, error);
     }
+  }
+
+  /** No clear answer to a name: the company may hold it or the one before, so nobody should accept this request. */
+  private nameUnknown(out: Outgoing, error: unknown): void {
+    this.deps.log.warn('name not confirmed', { error: errorText(error) });
+    this.endUnnamed(out, NAME_UNKNOWN);
+  }
+
+  private endUnnamed(out: Outgoing, reason: string): void {
+    if (this.current !== out) return; // decided or withdrawn meanwhile
+    this.end(out, 'failed', reason);
+    void this.tellCancel(out);
   }
 
   private async withdraw(): Promise<void> {
@@ -187,7 +197,13 @@ export class RemoteJoiner {
     const out = this.current;
     const label = plainLabel(name, 80);
     if (!out || out.view.kind !== 'company' || !label) throw new WorkforceError('not_found', 'No request of this device asks a company by its Company ID.');
-    if (out.view.status === 'waiting') await this.sendName(out, label); // refused: the name the company has stays
+    if (out.view.status === 'waiting') {
+      try { await this.sendName(out, label); } catch (error) {
+        if (refused(error)) throw error; // the name the company has stays
+        this.nameUnknown(out, error);
+        throw new WorkforceError('unavailable', NAME_UNKNOWN);
+      }
+    }
     out.view = { ...out.view, myName: label };
     this.deps.changed();
     return out.view;
