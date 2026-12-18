@@ -103,12 +103,12 @@ function sanitized(key: string, parse: () => string): string {
 }
 
 /** Block Markdown → sanitized HTML (cached by text). */
-export function renderMarkdown(text: string): string {
+function renderMarkdown(text: string): string {
   return sanitized(`b:${text}`, () => marked.parse(text) as string);
 }
 
 /** Inline Markdown (bold, code, links) → sanitized HTML for strings inside blocks. */
-export function renderInline(text: string): string {
+function renderInline(text: string): string {
   return sanitized(`i:${text}`, () => marked.parseInline(text) as string);
 }
 

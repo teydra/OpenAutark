@@ -42,8 +42,6 @@ const COUNTDOWN = 3;
 const TAIL_MS = 700;
 const BLOCK_MS = 20;
 
-const mmss = (seconds: number): string => duration(Math.max(0, Math.round(seconds)));
-
 function CueStage(props: { cues: readonly Cue[]; time: number; running: boolean; wpm?: number; count: number }) {
   const cues = props.cues;
   const moment = momentAt(cues, props.time);
@@ -65,7 +63,7 @@ function CueStage(props: { cues: readonly Cue[]; time: number; running: boolean;
         {cue && asked > 0 && <span title="Words per minute this line asks for">≈ {asked} wpm</span>}
         {hint && hint !== 'on pace' && <span class="is-hint">{hint === 'faster' ? 'a little faster' : 'a little slower'}</span>}
         {!cue && next && props.running && <span>Next line in {moment.remaining.toFixed(1)} s</span>}
-        {props.running && <span class="muted">{mmss(props.time)}</span>}
+        {props.running && <span class="muted">{duration(props.time)}</span>}
       </div>
       {next && cue && <div class="w-voice-next">{next.text}</div>}
       {props.count > 0 && <div class="w-voice-count" role="status" aria-label={`Starts in ${props.count}`}>{props.count}</div>}
@@ -256,13 +254,13 @@ export function VoiceoverWidget(props: AskWidgetProps) {
       {showStage && <CueStage cues={cues} time={time} running={recording} wpm={words.wpm} count={phase === 'countdown' ? count : 0} />}
       {idle && cues.length > 0 && (
         <ol class="w-voice-lines" aria-label="Lines to speak">
-          {cues.map((cue, index) => <li key={index}><span class="tabular">{mmss(cue.start)}</span>{cue.text}</li>)}
+          {cues.map((cue, index) => <li key={index}><span class="tabular">{duration(cue.start)}</span>{cue.text}</li>)}
         </ol>
       )}
       {phase === 'recorded' && take && (
         <div class="w-voice-playback">
           <audio ref={audio} src={take.url} controls preload="metadata" aria-label="Your voice" {...playerGuard(take.url)} />
-          <div class="w-record-status tabular" role="status"><span>{duration(Math.round(take.seconds))}</span><span class="muted"> · from the first frame of the video</span></div>
+          <div class="w-record-status tabular" role="status"><span>{duration(take.seconds)}</span><span class="muted"> · from the first frame of the video</span></div>
         </div>
       )}
       {error && <p class="w-record-error" role="alert">{error}</p>}

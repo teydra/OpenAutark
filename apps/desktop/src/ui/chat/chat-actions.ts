@@ -80,14 +80,14 @@ if (typeof document !== 'undefined') {
 }
 
 /** B-078: the chats `chat` can go under – every top chat of its list section, no task's room, not itself, without a parent. */
-export function parentChoices(chat: ConversationSummary, all: readonly ConversationSummary[]): ConversationSummary[] {
+function parentChoices(chat: ConversationSummary, all: readonly ConversationSummary[]): ConversationSummary[] {
   const section = listSection(chat);
   if (!section || isTaskRoom(chat) || all.some((other) => other.settings.parentId === chat.id && !isTaskRoom(other))) return [];
   return orderChats(all.filter((other) => other.id !== chat.id && !other.settings.parentId && !isTaskRoom(other) && listSection(other) === section), chatTitle);
 }
 
 /** How many of the most active parents come first in "Put under"; every other one follows A–Z (the menu scrolls). */
-export const RECENT_PARENTS = 8;
+const RECENT_PARENTS = 8;
 
 async function setParent(chat: ConversationSummary, parentId: string | null): Promise<void> {
   try {

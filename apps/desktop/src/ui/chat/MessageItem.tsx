@@ -217,7 +217,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
 export const MessageItem = memo(MessageItemInner);
 
 /** B-080: the task a task_* status line is about (its details' taskId, else the message's own), undefined for any other line. */
-export function statusTaskId(message: Message): string | undefined {
+function statusTaskId(message: Message): string | undefined {
   const status = message.meta.status;
   if (!status?.type.startsWith('task_')) return undefined;
   const id = status.details?.taskId;

@@ -115,7 +115,7 @@ export async function openIfWanted<T>(opening: Promise<T>, wanted: () => boolean
 }
 
 /** Reads a recorded/picked file's duration (seconds) from its metadata. */
-export function mediaDuration(url: string, kind: 'audio' | 'video'): Promise<number> {
+function mediaDuration(url: string, kind: 'audio' | 'video'): Promise<number> {
   return new Promise((resolve) => {
     const el = document.createElement(kind);
     el.preload = 'metadata';
