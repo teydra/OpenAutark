@@ -6,7 +6,7 @@
 // Owns: these rows and the picture upload. Never: the company's name or logo rows (CompanyHead.tsx).
 
 import type { ComponentChildren } from 'preact';
-import { HumanAvatar } from '../lib/avatar.tsx';
+import { OwnFace } from '../shell/LocalProfile.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { platform } from '../lib/platform.ts';
@@ -21,7 +21,12 @@ import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logoFileId'; face: ComponentChildren }) {
   const locked = !canEditOwnerSettings();
   const photoUpload = canUploadOwnerPhoto();
-  const save = (fileId: string | typeof CLEAR) => updateSettings({ profile: { [props.field]: fileId } });
+  const own = props.field === 'avatarFileId' ? companyList.items.value.find((entry) => entry.current)?.profile : undefined;
+  const save = async (fileId: string | typeof CLEAR) => {
+    await updateSettings({ profile: { [props.field]: fileId } });
+    if (own?.name && fileId === CLEAR) await rpc.call('profiles.save', { name: own.name, photo: null }); // removed: the account's older photo does not come back
+    if (platform === 'desktop') companyList.reload(); // the profile menu shows the same picture
+  };
   const pick = () => {
     if (!canUploadOwnerPhoto()) return;
     void pickFiles({ accept: 'image/*' }).then(([file]) => {
@@ -33,7 +38,7 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
       <div class="set-inline">
         {props.face}
         {photoUpload && <button type="button" class="button secondary small" onClick={pick}>Change</button>}
-        {!locked && <button type="button" class="button ghost small" disabled={!settings.value?.profile[props.field]} onClick={() => void act(() => save(CLEAR), 'Could not save')}>Remove</button>}
+        {!locked && <button type="button" class="button ghost small" disabled={!settings.value?.profile[props.field] && !own?.photo} onClick={() => void act(() => save(CLEAR), 'Could not save')}>Remove</button>}
       </div>
     </Row>
   );
@@ -51,7 +56,7 @@ export function ProfilePage() {
     : save({ profile: { name } });
   return (
     <Group title="You" hint={locked ? settingsLockNote() : undefined}>
-      <PictureRow label="Your picture" field="avatarFileId" face={<HumanAvatar size={36} />} />
+      <PictureRow label="Your picture" field="avatarFileId" face={<OwnFace size={36} />} />
       <Row label="Your name">
         <TextField label="Your name" value={value.profile.name} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
       </Row>

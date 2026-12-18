@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { companyWorkspace, listCompanies, loginsFolder, withLogos, withOtherFacts } from '../../../src/runtime/root/companies.ts';
+import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts, withPictures } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { companyLabel, isCompanyId, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
@@ -72,7 +72,7 @@ test('CEO 17.12.2026: two companies of the same name stay two, by id, each with 
   settingsIn(path.join(pcDir, 'company-3'), `{ "profile": { "company": "Dojo", "logoFileId": "${'c'.repeat(64)}" } }`); // its file is missing
   withLogo(path.join(pcDir, 'company-4'), 'd'.repeat(64), Buffer.from('not an image'));
   const app = { dataDir: pcFirst, companies: { first: pcFirst, dir: pcDir } };
-  const list = withLogos(app, listCompanies(app));
+  const list = withPictures(app, listCompanies(app));
   assert.deepEqual(list.map((entry) => [entry.id, entry.label]), [[null, 'Dojo'], ['company-2', 'Dojo'], ['company-3', 'Dojo'], ['company-4', 'Dojo']], 'one name four times, no number, each its own id');
   assert.equal(list[0]!.logo, `data:image/png;base64,${png(1).toString('base64')}`);
   assert.equal(list[1]!.logo, `data:image/png;base64,${png(2).toString('base64')}`);
@@ -192,6 +192,32 @@ test('CEO 17.12.2026: each company with its own logo (profile.logoFileId, its ow
   settingsIn(path.join(others, 'company-2'), `{ "profile": { "company": "Bytes Elsewhere", "logoFileId": "${'cd'.repeat(32)}" } }`);
   settingsIn(path.join(others, 'company-3'), '{ "profile": { "company": "No Logo" } }');
   const app = { dataDir: firstDir, companies: { first: firstDir, dir: others } };
-  const logos = withLogos(app, listCompanies(app)).map((entry) => entry.logo);
+  const logos = withPictures(app, listCompanies(app)).map((entry) => entry.logo);
   assert.deepEqual(logos, [`data:image/png;base64,${png.toString('base64')}`, undefined, undefined]);
+});
+
+test('CEO 18.12.2026: the profile menu shows the person\'s picture as each company has it, else the account\'s photo, else the open company\'s for the same account only', () => {
+  const root = path.join(tmp, 'faces');
+  const firstDir = path.join(root, 'Autark');
+  const others = path.join(root, 'Autark Companies');
+  const jpeg = (tag: number, size = 0) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, tag]), Buffer.alloc(size)]);
+  const url = (bytes: Buffer) => `data:image/jpeg;base64,${bytes.toString('base64')}`;
+  const withFace = (folder: string, id: string, bytes: Buffer) => {
+    settingsIn(folder, `{ "profile": { "company": "Dojo", "avatarFileId": "${id}" } }`);
+    mkdirSync(path.join(folder, 'blobs', id.slice(0, 2), id.slice(2, 4)), { recursive: true });
+    writeFileSync(path.join(folder, 'blobs', id.slice(0, 2), id.slice(2, 4), id), bytes);
+  };
+  const mine = jpeg(1, 600_000); // a usual photo, far over the old 256 KB
+  withFace(firstDir, 'a'.repeat(64), mine);
+  withFace(path.join(others, 'company-2'), 'b'.repeat(64), jpeg(2));
+  for (const id of ['company-3', 'company-4', 'company-5']) settingsIn(path.join(others, id), '{ "profile": { "company": "Dojo" } }');
+  const app = { dataDir: firstDir, companies: { first: firstDir, dir: others } };
+  const account = (id: string, photo?: string) => ({ id, name: 'Mara', username: 'mara', ...(photo ? { photo } : {}) });
+  const accounts = [account('me', 'old'), account('me', 'old'), account('me'), account('other'), account('third', 'theirs')];
+  const photos = () => withPictures(app, listCompanies(app).map((entry, i) => ({ ...entry, profile: accounts[i]! }))).map((entry) => entry.profile?.photo);
+  assert.deepEqual(photos(), [url(mine), url(jpeg(2)), url(mine), undefined, 'theirs']);
+  settingsIn(firstDir, '{ "profile": { "company": "Dojo" } }'); // removed in Settings, the account's photo with it
+  accounts[0] = account('me');
+  assert.deepEqual(photos(), [undefined, url(jpeg(2)), undefined, undefined, 'theirs'], 'a removed picture does not come back');
+  assert.equal(withPictures(app, listCompanies(app))[0]!.profile, undefined, 'no account: none made up');
 });

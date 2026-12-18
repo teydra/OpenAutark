@@ -18,7 +18,7 @@ import '../../../shared/model/companies.ts'; // the method shapes (module augmen
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
-import { callCompany, companyFolder, listCompanies, withLogos, withOtherFacts } from '../../root/companies.ts';
+import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -70,7 +70,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const { app } = ctx.services.host;
     const entries = withOwnFacts(ctx.services, listCompanies(app));
-    const companies = desktop(ctx) ? withLogos(app, profileEntries(app, entries)) : entries; // the logos only for the profile menu, never an agent's answer
+    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : entries; // the pictures only for the profile menu, never an agent's answer
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {
