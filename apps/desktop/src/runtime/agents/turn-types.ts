@@ -128,6 +128,8 @@ export interface TurnPlan {
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */
   focus?: string;
+  /** WS7 C: pointers for a new human line (knowledge hint), found once per plan; buildTurn puts them before the new lines. */
+  hint?: string;
   /** The model the thread's live session is on: the turn stays on it while nothing names another (routing/router.ts). */
   on?: string;
   /** The effort asked for this turn (my next step over my task's). */

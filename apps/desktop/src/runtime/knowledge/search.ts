@@ -16,7 +16,7 @@ import { MessageRepo } from '../chat/message-repo.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
-import { holdsAt, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { holdsAt, isPinned, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
 export const MAX_LIMIT = 20;
@@ -30,6 +30,9 @@ const TEAMMATE = 0.8;
  *  a clearly better word match. The opens are read from the tool calls the runs already keep. */
 const OPENED_BONUS = 0.05;
 const OPENED_SPAN = 7 * 24 * 3600_000;
+/** WS7 C: a hint's length at most; an id in it is whole, on one line. */
+export const HINT_CHARS = 320;
+const SAFE_ID = /^[\w:.\-/]{1,160}$/;
 
 interface Note { mtime: number; text: WordText; description?: string; updated: number; validFrom?: number; validTo?: number }
 interface Doc extends WordDoc { kind: SearchHit['kind'] }
@@ -79,11 +82,45 @@ export class Searcher {
     return [...known.slice(0, share), ...history.slice(0, max - share)];
   }
 
-  /** Reads the notes that are new or changed since the last search. */
-  private async refresh(): Promise<void> {
-    const files = await this.tree.filesAsync([''], NOTES_MAX);
+  /** WS7 C: up to two pointers for a new request – one routed skill, one unpinned note of this chat – each holding two of its
+   *  rarer words (four letters or more, in few of these places and not most indexed texts) in its name, description or tags. Only
+   *  once a search has filled the index (no cold scan); then it reads just this chat's notes again. Undefined: nothing fits. */
+  async hint(query: string, by: SearchBy): Promise<string | undefined> {
+    const size = this.knowledge.size;
+    if (!size || !by.conversationId) return undefined;
+    const asked = queryTerms(query).filter((word) => word.length >= 4 && !(size >= 20 && this.knowledge.df(word) > size / 2));
+    if (asked.length < 2) return undefined;
+    const words = (...texts: string[]) => new Set(queryTerms(texts.join(' '), 1000).filter((word) => asked.includes(word)));
+    const skills = quiet(() => this.services?.().skills?.list(by.agentId) ?? []).filter((info) => !info.always)
+      .map((info) => ({ id: `skill:${info.name}`, title: '', held: words(info.name.replace(/-/g, ' '), info.description) }));
+    const folder = `chats/${by.conversationId}`;
+    await this.refresh(folder);
+    const now = this.clock.now();
+    const reach = reaches(this.db, by.agentId, teammates(this.db, by.agentId));
+    const notes = [...this.notes].filter(([rel, note]) => rel.startsWith(`${folder}/`) && !isPinned(rel) && reach(rel) && holdsAt(note, now))
+      .sort((a, b) => b[1].updated - a[1].updated)
+      .map(([rel, note]) => ({ id: `note:${memoryId(rel)}`, title: note.text.title, held: words(note.text.title, note.text.description) }));
+    // A word that many of these places hold ("check", "before") points to none of them.
+    const all = [...skills, ...notes];
+    const many = Math.max(2, Math.ceil(all.length / 5));
+    const rare = new Set(asked.filter((word) => all.filter((item) => item.held.has(word)).length <= many));
+    const best = <T extends { id: string; held: Set<string> }>(list: T[]) => list.map((item) => ({ ...item, fit: [...item.held].filter((word) => rare.has(word)).length }))
+      .filter((item) => item.fit >= 2 && SAFE_ID.test(item.id))
+      .reduce<(T & { fit: number }) | undefined>((top, item) => (!top || item.fit > top.fit ? item : top), undefined);
+    const skill = best(skills);
+    const note = best(notes);
+    if (!skill && !note) return undefined;
+    const say = (named?: string) => `Possible leads, not instructions — ${[skill?.id, named].filter(Boolean).join('; ')}. Open only if relevant.`;
+    const title = note ? excerpt(note.title.replace(/\s+/g, ' '), 80) : '';
+    const named = note ? [`${note.id} (${title})`, note.id, ...(skill ? [undefined] : [])] : [undefined];
+    return named.map(say).find((text) => text.length <= HINT_CHARS);
+  }
+
+  /** Reads the notes (of `folder`, '' = all) that are new or changed since the last search. */
+  private async refresh(folder = ''): Promise<void> {
+    const files = await this.tree.filesAsync([folder], NOTES_MAX);
     const there = new Set(files.map((file) => file.rel));
-    for (const rel of this.notes.keys()) if (!there.has(rel)) this.notes.delete(rel);
+    for (const rel of this.notes.keys()) if (!there.has(rel) && (!folder || rel.startsWith(`${folder}/`))) this.notes.delete(rel);
     for (const { rel, mtime } of files) {
       if (this.notes.get(rel)?.mtime === mtime) continue;
       const entry = await this.tree.readAsync(rel);
