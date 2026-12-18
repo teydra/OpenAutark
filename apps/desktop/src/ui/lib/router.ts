@@ -163,10 +163,12 @@ const GROUP_PROFILE = 'autark-group-profile';
 
 /** On an entry that opened Settings from another area, or a page from the Settings list: its own address. */
 const ORIGIN = 'autark-settings-origin';
+/** On an entry that opened Settings from another area: that area's address, kept while the computer's page list replaces the page. */
+const WORK_BEHIND = 'autark-settings-work';
 
 function originMark(current: Route, next: Route): Record<string, string> {
   if (next.view !== 'settings' || (current.view === 'settings' && (current.section || !next.section))) return {};
-  return { [ORIGIN]: formatRoute(next) };
+  return { [ORIGIN]: formatRoute(next), ...(current.view === 'settings' ? {} : { [WORK_BEHIND]: formatRoute(current) }) };
 }
 
 /** True when the place Settings was opened from is right behind this entry (a replacement keeps history.state, so the address must still match). */
@@ -207,8 +209,10 @@ export function personRemoved(personId: string): void {
   if (lastWorkRoute.view === 'team' && lastWorkRoute.personId === personId) lastWorkRoute = lastWorkspace;
 }
 
+/** Goes back where that place is right behind: a second entry for it would make its own Back or × open Settings again. */
 export function closeSettings(): void {
-  navigate(lastWorkRoute.view === 'settings' ? { view: 'tasks' } : lastWorkRoute);
+  if (route.value.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[WORK_BEHIND] === formatRoute(lastWorkRoute)) history.back();
+  else navigate(lastWorkRoute.view === 'settings' ? { view: 'tasks' } : lastWorkRoute);
 }
 
 export function toggleSettings(): void {

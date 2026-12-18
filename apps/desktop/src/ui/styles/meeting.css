@@ -129,7 +129,7 @@
 .calls-day > .meeting-new:hover { background: var(--hover); }
 .meeting-invite { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .meeting-invite:hover { background: var(--hover); }
-/* in a computer's narrow list the buttons go under the name, which would be cut to two letters beside them */
+/* in a narrow list (a computer's, a phone) Invite and Join go together under the name, which would be cut to two letters beside them */
 .meeting-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 8px; min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
 .meeting-card.live { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--success) 55%, transparent); }
 .meeting-card-open { display: flex; align-items: center; align-self: stretch; flex: 1 1 190px; gap: 10px; min-width: 0; padding: 8px 0 8px 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
@@ -142,8 +142,9 @@
 /* a computer's main zone while no meeting is open there: one line and the one action */
 
 /* Join and "In meeting": the green's own ink, so the word stays readable on the light green of the dark theme */
-.meeting-card > .calls-pill, .meeting-bar { color: var(--call-main-ink); }
-.meeting-card > :is(.calls-pill, .meeting-invite, .meeting-card-settings) { margin-block: 8px; }
+.meeting-card-actions > .calls-pill, .meeting-bar { color: var(--call-main-ink); }
+.meeting-card > :is(.meeting-card-actions, .meeting-card-settings) { margin-block: 8px; }
+.meeting-card-actions { display: flex; align-items: center; flex: none; gap: 8px; }
 .meeting-card-settings { flex: none; color: var(--secondary); }
 .meeting-settings .set-group { margin-bottom: 8px; }
 
