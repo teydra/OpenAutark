@@ -51,6 +51,13 @@ function followLink(url: string, name: string): void {
   link.click();
 }
 
+/** Saves bytes the page holds through a blob: link. */
+export function saveBlob(blob: Blob, name: string): void {
+  const local = URL.createObjectURL(blob);
+  followLink(local, name);
+  setTimeout(() => URL.revokeObjectURL(local), 60_000); // armed by this save; the download has started by then
+}
+
 const PAGE: SaveDeps = {
   url: streamUrl,
   link: onPhoneLink,
@@ -66,11 +73,7 @@ const PAGE: SaveDeps = {
   },
   toPhone: saveToPhone,
   follow: followLink,
-  saveBlob: (blob, name) => {
-    const local = URL.createObjectURL(blob);
-    followLink(local, name);
-    setTimeout(() => URL.revokeObjectURL(local), 60_000); // armed by this save; the download has started by then
-  },
+  saveBlob,
 };
 
 /** What keeps this page from saving `size` bytes: the limit it is over, and whether a newer app would take the file; null when it can. A browser has no limit of ours. */

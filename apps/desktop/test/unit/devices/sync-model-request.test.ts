@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { modelRequest, recordModelRequest } from '../../../src/runtime/context/model-request.ts';
-import { contextSections } from '../../../src/shared/text/context-text.ts';
+import { contextBlocks } from '../../../src/shared/text/context-text.ts';
 import { link, makePc, Net, relink, settle, unitCalls } from './sync-net.ts';
 
 test('same last dispatch and model via ordinary feed after reconnect; no context for employee or credentials in transit', async () => {
@@ -28,8 +28,8 @@ test('same last dispatch and model via ordinary feed after reconnect; no context
   assert.equal(seen[0]?.modelName, 'Second');
   assert.equal(seen[0]?.model, 'second');
   assert.deepEqual(JSON.parse(seen[0]!.text), { messages: [{ role: 'tool', content: 'returned secret://ref' }], url: '[redacted]' });
-  assert.deepEqual(contextSections(seen[0]!.text), contextSections(modelRequest(a.h.services, agentId)[0]!.text), 'the second PC shows the same context text');
-  assert.deepEqual(contextSections(seen[0]!.text), [{ title: 'Settings', text: 'url: [redacted]' }, { title: 'messages 1 · tool', text: 'returned secret://ref' }]);
+  assert.deepEqual(contextBlocks(seen[0]!.text), contextBlocks(modelRequest(a.h.services, agentId)[0]!.text), 'the second PC shows the same context text');
+  assert.deepEqual(contextBlocks(seen[0]!.text), [{ area: 'chat', kind: 'call', title: 'Tool result', text: '', result: 'returned secret://ref' }]);
   assert.equal(modelRequest(b.h.services, agentId, true)[0]?.text, '');
   assert.deepEqual(modelRequest(employee.h.services, agentId), []);
   assert.doesNotMatch(JSON.stringify(net.calls), /SENSITIVE|IMAGE_BYTES/);

@@ -90,13 +90,13 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await view.locator('.profile-text textarea').first().waitFor();
   await shot('team-03-prompt-open');
   await view.getByRole('button', { name: 'System prompt' }).click();
-  // Activity: its own page – the steps, newest first, and the context the model is sent, with Copy.
+  // Activity: its own page – the steps, newest first, and the context its model has.
   await view.getByRole('button', { name: 'Activity' }).click();
   const activity = page.locator('.agent-activity');
   await activity.getByText('Nothing yet', { exact: false }).or(activity.locator('.log-turn').first()).first().waitFor();
   await shot('team-04-activity');
   await activity.getByRole('tab', { name: 'Context' }).click();
-  await activity.locator('.profile-preview, .profile-raw').first().waitFor();
+  await activity.locator('.profile-preview, .activity-context').first().waitFor();
   await shot('team-05-activity-context');
   await go(`#/team/${lena.id}`);
   await view.getByLabel('Name', { exact: true }).waitFor();

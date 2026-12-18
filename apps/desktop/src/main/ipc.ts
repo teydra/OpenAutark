@@ -49,6 +49,7 @@ export interface IpcDeps {
     open(fileId: string, reveal: boolean): Promise<void>;
   };
   clipboardWrite(text: string): Promise<void>;
+  clipboardFile(name: string, text: string): Promise<boolean>;
   openExternal(url: string): Promise<void>;
   /** The UI's layout for the native caption controls (main/title-bar.ts). */
   titleBarLayout?(layout: TitleBarLayout): void;
@@ -172,6 +173,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   handle(IPC.filesPickFolder, purpose => deps.files.pickFolder(purpose));
   handle(IPC.filesOpen, (id, reveal) => deps.files.open(args.fileId(id), args.optionalFlag(reveal)));
   handle(IPC.clipboardWrite, text => deps.clipboardWrite(args.clipboardText(text)));
+  handle(IPC.clipboardFile, (name, text) => deps.clipboardFile(args.contextFileName(name), args.fileText(text)));
   handle(IPC.openExternal, url => {
     const safe = externalUrl(url, { mailto: true });
     if (!safe) throw new args.IpcArgError('link');
