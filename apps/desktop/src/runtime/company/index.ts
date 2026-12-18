@@ -23,6 +23,7 @@ import { CompanyState, STATE_METHOD } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
 import { isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
+import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts';
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
@@ -174,6 +175,8 @@ export class Company {
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
     const body = { key, at: this.deps.clock.now(), by: this.selfKey };
+    const device = liveDevice(numbers!, key);
+    if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, body.at); // what their person had left then (devices/sync/keep-one.ts)
     this.state.keepRemoval({ ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) });
     this.deps.removeHere(key, body.at);
     this.changed();

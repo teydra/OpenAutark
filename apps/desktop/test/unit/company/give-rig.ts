@@ -20,7 +20,7 @@ export function start(world: World, self: string, seed: Seed = OWN): Pc {
   pc.h.services.settings = settings;
   const people = new PeopleService({ db: pc.h.db, clock: pc.h.clock, bus: pc.h.bus, log: pc.h.services.log, settings, services: () => pc.h.services });
   pc.h.services.people = people;
-  pc.h.services.org = { spaces: () => pc.h.db.all<{ id: string }>('SELECT id FROM spaces WHERE archived_at IS NULL') } as unknown as RuntimeServices['org'];
+  pc.h.services.org = { get: () => undefined, spaces: () => pc.h.db.all<{ id: string }>('SELECT id FROM spaces WHERE archived_at IS NULL') } as unknown as RuntimeServices['org'];
   return Object.assign(pc, { deps: { db: pc.h.db, clock: pc.h.clock, bus: pc.h.bus, numbers: pc.numbers, people } });
 }
 

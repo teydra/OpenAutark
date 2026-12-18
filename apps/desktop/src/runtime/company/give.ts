@@ -6,7 +6,9 @@
 // transaction: the entries go through the numbers door and the people service, whose stamps (devices/sync) are written in it
 // too, so the change travels to the other devices whole or never happened.
 // numbers.join is another thing (it moves every device of a user); a database restored after a gift has travelled undoes it
-// for nobody – giveBack does.
+// for nobody – giveBack does. Each gift notes who gave the device and what they had left then
+// (devices/sync/kinds/assigned.ts), so gifts made apart on two PCs leave nobody without a device
+// (devices/sync/keep-one.ts).
 // Owns: the checks, the order and the audit line of a gift and its reverse. Never: who may call it (rpc/handlers/devices.ts),
 // links (devices/phones rescope), or what a CEO may do (rules.ts).
 
@@ -18,6 +20,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { Feed } from '../devices/sync/feed.ts';
+import { ASSIGNED, deviceKey, leftWith, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -61,19 +64,26 @@ function activeUser(deps: GiveDeps, id: string): UserEntry {
   return user;
 }
 
-/** A device a person is left with: a browser is none. */
-const hasDevice = (numbers: Numbers, user: number, without: ReadonlySet<number>) =>
-  numbers.devices().some((device) => device.user === user && device.kind !== 'web' && !without.has(device.n));
+const hasDevice = (numbers: Numbers, user: number, without: ReadonlySet<number>) => leftWith(numbers, user, without).length > 0;
 
-/** The version of synced things as one text. */
-function versionOf(deps: GiveDeps, ...things: Array<[kind: string, id: string]>): string {
-  const feed = new Feed(deps.db, () => deps.clock.now());
-  return things.map(([kind, id]) => { const line = feed.get(kind, id); return line ? `${line.l}:${line.at}:${line.by}` : ''; }).join(' ');
+/** The version of the last decision about a device's owner or a person's role (devices/sync/kinds/assigned.ts) as a text. */
+function versionOf(deps: GiveDeps, key: string): string {
+  const line = new Feed(deps.db, () => deps.clock.now()).get(ASSIGNED, key);
+  return line ? `${line.l}:${line.at}:${line.by}` : '';
 }
-const deviceVersion = (deps: GiveDeps, n: number) => versionOf(deps, ['devices', String(n)]);
-const personVersion = (deps: GiveDeps, user: UserEntry) => versionOf(deps, ['users', String(user.n)], ['people', user.ref]);
+const deviceVersion = (deps: GiveDeps, n: number) => versionOf(deps, deviceKey(deps.numbers.device(n)!));
+const personVersion = (deps: GiveDeps, user: UserEntry) => versionOf(deps, personKey(user.ref));
 
-const moveTo = (numbers: Numbers, device: DeviceEntry, user: number) => numbers.put({ list: 'devices', entry: { ...numbers.device(device.n)!, user } });
+/** The devices go to `user`. With each goes what their person has left: two PCs may do this apart (devices/sync/keep-one.ts). */
+function moveTo(deps: GiveDeps, devices: readonly DeviceEntry[], user: number): void {
+  const { numbers } = deps;
+  const { n, ref } = numbers.user(devices[0]!.user)!;
+  const keep = leftWith(numbers, n, new Set(devices.map((device) => device.n)));
+  for (const device of devices) {
+    noteGift(deps.db, deviceKey(device), { from: ref, keep }, deps.clock.now());
+    numbers.put({ list: 'devices', entry: { ...numbers.device(device.n)!, user } });
+  }
+}
 
 /** The user's name where it is kept: the first user's in the list (their profile is on their own device), a person's in their row. */
 function rename(deps: GiveDeps, user: UserEntry, name: string): void {
@@ -127,7 +137,7 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
   const alone = !hasDevice(numbers, to.n, new Set());
   whole(deps, [to.ref, left.ref], () => {
     if (becomes) people.save({ id: to.ref, role: 'ceo' }, HUMAN_ID, ONE_LINE); // first: this device is a CEO's at every moment
-    for (const device of chosen) moveTo(numbers, device, to.n);
+    moveTo(deps, chosen, to.n);
     if (name !== undefined) rename(deps, left, name); // last: the first user's name is the profile's while this device is theirs
     record(deps, to.ref, 'devices_given', {
       devices: chosen.map((device) => device.ref!), from: left.ref,
@@ -179,7 +189,7 @@ export function giveBack(deps: GiveDeps, ref: string): string[] {
   const { gift, from, to, devices, member } = lastGift(deps, ref);
   whole(deps, [to.ref, from.ref], () => {
     if (gift.name && numbers.user(from.n)?.name === gift.name.now) rename(deps, from, gift.name.was); // a name changed since stays
-    for (const device of devices) moveTo(numbers, device, from.n);
+    moveTo(deps, devices, from.n);
     if (member) memberAgain(deps, to.ref, gift.before!);
     record(deps, to.ref, 'devices_returned', { devices: gift.devices, from: gift.from });
   });

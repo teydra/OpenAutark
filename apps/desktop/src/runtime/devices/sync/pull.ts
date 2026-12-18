@@ -6,6 +6,8 @@
 //   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request,
 //   and so is what the answering device could not read (`skipped`): the position moves past it, the line is never lost.
 //   What can never be read or applied as it is waits without being asked for until its cause changes (stuck.ts).
+// - Both sides say whose the two devices are and with what role (`who`): nothing is sent or written while that differs. The
+//   lists (lists.ts) settle it; where they cannot, the run is refused with the reason and goes again later.
 // - feed.changed says "ask me" or carries a fleeting value directly: nothing to store, forward or replay.
 // Access is by user (access.ts), never by link. A member's device whose chats changed starts from zero (its list id says so).
 // Owns: noting changes, pulling and the links. Serving is serve.ts, applying apply.ts. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
@@ -19,12 +21,14 @@ import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
 import { applyLines, hashState } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
-import { Feed } from './feed.ts';
+import { Feed, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
+import { keepOne } from './keep-one.ts';
+import { ASSIGNED } from './kinds/assigned.ts';
 import { Unreadable, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
-import { servePage, wireOf, type Ask, type Page } from './serve.ts';
+import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
 import { TABLE } from './tables.ts';
@@ -55,6 +59,8 @@ export type { Has, Page } from './serve.ts';
 export const PAGE = 500;
 /** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
 export const POSITION_NS = 'sync.pos';
+/** Why nothing is exchanged with a PC that sees this one's or its own person or role differently. */
+const UNAGREED = 'The two devices do not agree whose they are or who is a CEO. Nothing is exchanged until a CEO\'s device that both know is linked, or a CEO decides it again.';
 interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean }
 
 export class DeviceSync {
@@ -68,6 +74,9 @@ export class DeviceSync {
   readonly pageSize: number;
   /** Lists exchanged on this link. */
   private readonly greeted = new Set<string>();
+  /** What each linked PC and this one last agreed on (agrees). */
+  private readonly agreements = new Map<string, string>();
+  private readonly waiting = new Map<string, Array<() => void>>();
   private readonly pulls = new Map<string, { again: boolean; done: Promise<boolean> }>();
   private readonly tries = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -120,6 +129,29 @@ export class DeviceSync {
     return { id, device, user };
   }
 
+  /** Whose this device and `id` are and their roles, as it is here (serve.ts Who, this device asking). */
+  private who(id: string): Who | undefined {
+    const peer = this.peer(id);
+    const self = this.self();
+    return peer && self && whoOf(self, peer);
+  }
+  /** `id` just said the same of us two as this device does. */
+  agreed(id: string): void {
+    if (this.agrees(id)) return;
+    this.agreements.set(id, String(this.who(id)));
+    for (const go of this.waiting.get(id) ?? []) go();
+    this.waiting.delete(id);
+    this.notices.agreed(id);
+  }
+  /** Whether that still holds: only then something a person may not see goes to another PC, or is taken from it. */
+  agrees(id: string): boolean { return this.agreements.has(id) && this.agreements.get(id) === String(this.who(id)); }
+  /** Waits until it holds, before a PC's request that only an own PC may make is served or a wake goes there; refused when it does not. */
+  async agree(id: string): Promise<void> {
+    if (this.agrees(id) || this.peer(id)?.device.kind !== 'pc') return;
+    await Promise.race([this.pull(id), new Promise<void>((go) => { this.waiting.set(id, [...(this.waiting.get(id) ?? []), go]); })]);
+    if (!this.agrees(id)) throw new WorkforceError('forbidden', UNAGREED);
+  }
+
   // ---------------------------------------------------------------- local changes
 
   /** Notes every change from now on and what is here already; returns the off switch. */
@@ -168,7 +200,7 @@ export class DeviceSync {
     if (this.stopped) return Promise.resolve();
     const failed = (kind: Kind) => (error: unknown) => this.s.log.warn('sync: not noted', { kind: kind.name, error: errorText(error) });
     const first = (kind: Kind, key: string, state: State | undefined) => {
-      if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { l: 0, at: 0, by: selfId(this.s.db), h: hashState(kind, state) });
+      if (state && !this.feed.get(kind.name, key)) this.feed.put(kind.name, key, { ...this.firstOf(kind, key, false), h: hashState(kind, state) });
     };
     // What a kind that was looked at before finds new is a change of its own; at its very first look everything is at 0.
     const known = new Set(this.feed.names());
@@ -258,7 +290,15 @@ export class DeviceSync {
     }
     if (state && kind.removal?.(state)) gone = true;
     this.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
-    if (this.feed.touch(kind.name, key, { gone, h: state ? hashState(kind, state) : '', by: selfId(this.s.db) })) this.poke();
+    const by = selfId(this.s.db);
+    const own = kind.since && ((old?: Entry) => (old ? { l: Math.floor(old.l) + 1, at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
+    if (this.feed.touch(kind.name, key, { gone, h: state ? hashState(kind, state) : '', by }, own)) this.poke();
+  }
+
+  /** The version of a thing's first line: 0, so any real change wins – or the decision a kind knows of (Kind.since), the first one. */
+  private firstOf(kind: Kind, key: string, heard: boolean): { l: number; at: number; by: string } {
+    const since = kind.since?.(key, heard);
+    return since ? { l: 1, ...since } : { l: 0, at: 0, by: selfId(this.s.db) };
   }
 
   // ---------------------------------------------------------------- serving
@@ -301,6 +341,7 @@ export class DeviceSync {
   offline(id: string): void {
     this.notices.offline(id);
     this.greeted.delete(id);
+    this.agreements.delete(id);
     this.tries.delete(id);
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);
@@ -348,10 +389,23 @@ export class DeviceSync {
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
     let position = kv.get<Position>(POSITION_NS, id) ?? { after: 0, epoch: '', retry: [], first: true };
-    for (;;) {
-      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry } satisfies Ask)) as Page;
+    for (let asked = false; ;) {
+      const who = this.who(id);
+      if (!who) return [];
+      const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from that device');
+      const now = this.who(id);
+      if (!now || !sameWho(page.who, now)) { // one of us decided what the other has not heard: the lists once more, and no row until both say the same
+        this.agreements.delete(id);
+        if (asked) throw new WorkforceError('forbidden', UNAGREED);
+        asked = true;
+        await takeLists(this, id);
+        continue;
+      }
+      asked = false;
+      this.agreed(id);
       const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first);
+      if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
       // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
       const done = !page.more && page.next === position.after && page.epoch === position.epoch;

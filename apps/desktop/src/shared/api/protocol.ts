@@ -17,8 +17,10 @@ export const TOPICS_PER_CALL = 40;
  * 3 since identity-sync P8: a phone link carries the one frame set (shared/link/frames.ts) – PCs at 2 still link with
  * PCs at 3 (the floor stays 2), a phone and a PC below 3 tell each other to update. 4 since 23.1.110 (11.12.2026): a
  * synced change carries its logical time (`l`, runtime/devices/sync/apply.ts newer); PCs below 4 link only for their update (floor.ts).
+ * 5 since 18.12.2026: `sync.lists` carries who decided whose a device is and who is a CEO (`assigned`), `feed.pull` whose
+ * the two devices are (`who`); the floor is 5 with it.
  */
-export const LINK_PROTOCOL = 4;
+export const LINK_PROTOCOL = 5;
 
 /**
  * Fest round 22.11.2026: a page's socket hears a frame from the PC at least every 15 s (its beat, runtime/http/keepalive.ts),

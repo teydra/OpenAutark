@@ -6,8 +6,9 @@
 // member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan; an agent's
 // home project and browser sign-ins only its homes (`beside`, one rule both ways). `taken`: what arrives from a member's
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
-// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender renames itself (roles,
-// managers and removals only from a CEO user).
+// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender renames itself (removals,
+// and what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device
+// is told the role alone).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
@@ -20,6 +21,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
+import { ASSIGNED, roleOnly } from './kinds/assigned.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -67,6 +69,7 @@ export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): 
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
+  if (wire.k === ASSIGNED) return ceo(self.user); // nobody takes it from a member (taken)
   if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
@@ -94,6 +97,7 @@ function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to:
 
 /** The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device. */
 export function shapeOut(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire {
+  if (wire.k === ASSIGNED && wire.s && !ceo(to.user)) return { ...wire, ...roleOnly(wire.s, wire.l) }; // rights and managers stay with CEO users
   if (!wire.s || !TABLE.has(wire.k)) return wire;
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
@@ -113,6 +117,7 @@ export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; perso
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
+  if (wire.k === ASSIGNED) return ceo(from.user) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -150,8 +155,8 @@ function entryTaken(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
   if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
-  const { name: _name, ...rest } = wire.s;
-  const { name: _before, ...kept } = JSON.parse(JSON.stringify(before)) as State;
+  const { name: _name, user: _user, ...rest } = wire.s; // whose it is travels on its own (kinds/assigned.ts) and stays as it is here
+  const { name: _before, user: _owner, ...kept } = JSON.parse(JSON.stringify(before)) as State;
   return JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
 }
 

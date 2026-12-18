@@ -36,7 +36,7 @@ import { selfId } from './home.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
-import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { toTask } from '../../../shared/model/from-row.ts';
 
 /** A row as it travels: column → JSON value. */
@@ -139,7 +139,14 @@ const spaces: Table = {
 };
 
 const people: Table = {
-  name: 'people', soft: ['updated_at'],
+  name: 'people', soft: ['updated_at', 'scopes', 'manager_id'],
+  // The role with its rights and manager is decided on a line of its own (kinds/assigned.ts): a row brings them only with
+  // a person new here.
+  write: ({ scopes, manager_id, ...row }, { s }, existed) => {
+    const known = existed ? undefined : s.numbers?.userOf(String(row.id));
+    if (known && (known.role === 'ceo') !== (json<{ role?: unknown }>(String(scopes), {}).role === 'ceo') && known.ref !== HUMAN_ID) throw new Error('their role was decided anew: the row comes again with it');
+    upsert(s.db, 'people', existed ? row : { ...row, scopes, manager_id });
+  },
   // People are revoked; F14: one who never joined is removed – here as on my other PC (row, tokens, open code; person.removed).
   drop: (id, { s }) => { if (s.people) s.people.forget(id); else s.db.run('DELETE FROM people WHERE id = ?', [id]); },
   emit: (id, { s }) => { const person = s.people?.get(id); if (person) s.bus.emit('person.upserted', person); },

@@ -48,11 +48,14 @@ export class CompanyState {
 
   /**
    * Rows about this device, signed by other devices (shown in the hello to a device that does not know this one). One that
-   * names another user than my list does was signed before this device went to another person (give.ts): not shown.
+   * names another user than my list does, or that user with another role, was signed before this device went to another
+   * person (give.ts) or their role changed: not shown, a device that does not know them would take it as it stands.
    */
   rows(): SignedRow[] {
-    const user = this.deps.numbers()?.deviceByKey(this.deps.selfKey)?.user;
-    return this.kept().filter((row) => user === undefined || row.device.user === user);
+    const numbers = this.deps.numbers();
+    const device = numbers?.deviceByKey(this.deps.selfKey);
+    const role = device && numbers?.user(device.user)?.role;
+    return this.kept().filter((row) => !device || (row.device.user === device.user && (!row.user || row.user.role === role)));
   }
 
   private kept(): SignedRow[] { return new KvRepo(this.deps.db).get<SignedRow[]>(NS, 'rows') ?? []; }
