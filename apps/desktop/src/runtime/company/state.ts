@@ -46,8 +46,19 @@ export class CompanyState {
   private readonly deps: StateDeps;
   constructor(deps: StateDeps) { this.deps = deps; }
 
-  /** Rows about this device, signed by other devices (shown in the hello to a device that does not know this one). */
-  rows(): SignedRow[] { return new KvRepo(this.deps.db).get<SignedRow[]>(NS, 'rows') ?? []; }
+  /**
+   * Rows about this device, signed by other devices (shown in the hello to a device that does not know this one). One that
+   * names another user than my list does, or that user with another role, was signed before this device went to another
+   * person (give.ts) or their role changed: not shown, a device that does not know them would take it as it stands.
+   */
+  rows(): SignedRow[] {
+    const numbers = this.deps.numbers();
+    const device = numbers?.deviceByKey(this.deps.selfKey);
+    const role = device && numbers?.user(device.user)?.role;
+    return this.kept().filter((row) => !device || (row.device.user === device.user && (!row.user || row.user.role === role)));
+  }
+
+  private kept(): SignedRow[] { return new KvRepo(this.deps.db).get<SignedRow[]>(NS, 'rows') ?? []; }
 
   /** The signed removals this device keeps (and passes on). */
   removals(): Removal[] { return new KvRepo(this.deps.db).get<Removal[]>(NS, 'removals') ?? []; }
@@ -55,7 +66,7 @@ export class CompanyState {
   /** Keeps a row about this device (from the pairing grant or a linked device); the newest per signer, at most MAX_ROWS. */
   keepRow(row: SignedRow): boolean {
     if (row.device.key !== this.deps.selfKey) return false;
-    const before = this.rows();
+    const before = this.kept();
     const next = [row, ...before.filter((entry) => entry.by !== row.by)].slice(0, MAX_ROWS);
     if (JSON.stringify(next) === JSON.stringify(before)) return false;
     new KvRepo(this.deps.db).set(NS, 'rows', next, Date.now());

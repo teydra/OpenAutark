@@ -102,7 +102,7 @@ export async function linkVectors(): Promise<Record<string, unknown>> {
   // ---- the peer handshake and the channel's frames (handshake.ts, channel.ts)
   const helloFresh = fixed([INPUT.phoneEph], [INPUT.nonce]);
   const hello = once(helloFresh, await clientHello(phone, helloFresh));
-  // Phones name the frames protocol in their hello, PCs name LINK_PROTOCOL (4 since 23.1.110): the hello is not in the transcript, so only its `p` differs.
+  // Phones name the frames protocol in their hello, PCs name LINK_PROTOCOL (5 since 18.12.2026): the hello is not in the transcript, so only its `p` differs.
   const phoneHello = { ...hello.message, p: FRAMES_PROTOCOL };
   const helloWithApp = await clientHello(pc, fixed([INPUT.phoneEph], [INPUT.nonce]));
   const server = await serverWelcome(pc, phoneHello, fixed([INPUT.pcEph]));

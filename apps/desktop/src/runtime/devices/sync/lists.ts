@@ -5,15 +5,23 @@
 // that moved keep their lines in the change list. One company: every link exchanges them – a member's device too; what a
 // member's device says of users it may not decide is taken as a member (roles come from a CEO user). An employee's PC
 // from before is placed in the company's lists here instead (switch.ts): the answer carries its numbers, and it joins
-// them (numbers.join). After every exchange each device row's relation follows the lists (core.onLists), and the other
-// side's call makes this device ask it for what is new.
+// them (numbers.join). With the lists goes what was decided about their entries – whose a device is, a person's role
+// (kinds/assigned.ts) –, so both sides see the same before any row flows (pull.ts). After every exchange nobody is left without
+// a device by decisions made apart (keep-one.ts), each device row's relation follows the lists (core.onLists), and the
+// other side's call makes this device ask it for what is new.
 // Owns: the lists exchange and carrying out a switch. Never: merges lists (runtime/numbers) or decides who may place
 // whom (switch.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
+import { KvRepo } from '../../store/kv.ts';
+import { mayHave, shapeOut } from './access.ts';
+import { keepOne } from './keep-one.ts';
+import { ASSIGNED } from './kinds/assigned.ts';
+import type { Wire } from './kinds/kind.ts';
 import type { DeviceSync } from './pull.ts';
-import { isJoin, joinFor, listsOf, mayJoin, type Join, type Lists } from './switch.ts';
+import { wireOf } from './serve.ts';
+import { isJoin, joinFor, listsOf, mayJoin, sameCompany, type Join, type Lists } from './switch.ts';
 
 export const LISTS_METHOD = 'sync.lists';
 
@@ -28,26 +36,48 @@ function listsIn(value: unknown, member = false): Lists {
 
 /** Send my lists, take the other's answer – or the join it placed this device with. */
 export async function takeLists(core: DeviceSync, id: string): Promise<void> {
-  const answer = await core.s.devices.call(id, LISTS_METHOD, listsOf(core));
-  if (isJoin(answer)) { // it takes this device for a PC from before: placed when it may place it, never merged
+  const answer = await core.s.devices.call(id, LISTS_METHOD, await listsFor(core, id));
+  // It takes this device for a PC from before: placed when it may place it, never merged. A PC on 0.3.67 also answers so when
+  // only an owner differs in lists of one company (switch.ts sameCompany): those are taken like any others.
+  if (isJoin(answer) && !sameCompany(answer, listsOf(core))) {
     if (joined(core, id, answer)) return;
     throw new WorkforceError('forbidden', 'That device placed this one in the company, but it may not place this device.');
   }
-  renumber(core, core.numbers.take(listsIn(answer, core.peer(id)?.user.role !== 'ceo')));
+  await taken(core, answer, listsIn(answer, core.peer(id)?.user.role !== 'ceo'), id);
+}
+
+/** My lists for `id`, with what was decided about their entries: whose a device is, who is a CEO (kinds/assigned.ts). */
+async function listsFor(core: DeviceSync, id: string): Promise<Lists & { assigned: Wire[] }> {
+  const self = core.self();
+  const peer = core.peer(id);
+  const assigned: Wire[] = [];
+  if (self && peer) for (const line of core.feed.of(ASSIGNED)) {
+    const wire = await wireOf(core, line);
+    if (wire && mayHave(core.s, wire, self, peer)) assigned.push(shapeOut(core.s, wire, self, peer));
+  }
+  return { ...listsOf(core), assigned };
+}
+
+/** The other device's lists and decisions, taken here; from then on both see the same owners and roles – or say that they do not (pull.ts). */
+async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): Promise<void> {
+  renumber(core, core.numbers.take(lists));
+  const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
+  const peer = core.peer(id);
+  if (peer && Array.isArray(assigned)) await core.apply(assigned.filter((wire) => (wire as Wire | null)?.k === ASSIGNED), peer, false);
+  keepOne(core);
   core.onLists?.();
 }
 
 /** 'sync.lists' from a device of this company: its lists taken here, mine answered – or, for a PC from before, its place in mine. */
-export function receiveLists(core: DeviceSync, params: unknown, id: string): Lists | Join {
+export async function receiveLists(core: DeviceSync, params: unknown, id: string): Promise<Lists | Join> {
   const peer = core.peer(id);
   if (!peer) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
   const theirs = listsIn(params, peer.user.role !== 'ceo');
   const join = joinFor(core, theirs, id);
   if (join) { core.s.log.info('a PC from before is placed in the company', { peer: id, user: join.me.user, device: join.me.device }); return join; }
-  renumber(core, core.numbers.take(theirs));
-  core.onLists?.();
+  await taken(core, params, theirs, id);
   void core.pull(id); // its link is up: what it has new is asked for now
-  return listsOf(core);
+  return listsFor(core, id);
 }
 
 /** The switch from this side (an employer's PC this device from before has no number for); true when it placed this device. */
@@ -65,6 +95,8 @@ export async function switchTo(core: DeviceSync, id: string): Promise<boolean> {
 /** A join from `id` taken when this device may (switch.ts mayJoin): numbers.join, the change list's ids with it. */
 function joined(core: DeviceSync, id: string, answer: Join): boolean {
   if (!mayJoin(core, id, answer)) return false;
+  core.s.db.run('DELETE FROM feed WHERE kind = ?', [ASSIGNED]); // decided in a company of its own: the one it joins decides now
+  new KvRepo(core.s.db).deletePrefix(ASSIGNED, '');
   const moved = core.numbers.join({ users: answer.users, devices: answer.devices }, answer.me);
   renumber(core, moved);
   core.onLists?.();

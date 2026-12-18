@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { giveBackText, giveText } from '../../../src/ui/settings/connect-text.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const read = (file: string) => readFileSync(path.join(UI, file), 'utf8');
@@ -122,6 +123,19 @@ test('the device list: Remove only on a CEO\'s device, Agents off per device wit
   assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
   assert.match(group, /inline\.run\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\)\)/);
   assert.match(group, /label: commOnly \? COMM_ONLY_OFF : COMM_ONLY/);
+});
+
+test('"Belongs to…" stands in the same menu, only on a computer of a CEO; its form says what changes before Give', () => {
+  const group = code('settings/DevicesGroup.tsx');
+  assert.match(group, /const givable = platform === 'desktop' && props\.ceo && can\('devices\.give'\) && device\.status !== 'revoked' && device\.kind !== 'browser';/, 'a browser belongs to whoever signed in there');
+  assert.match(group, /givable \? \[\{ label: BELONGS_TO/);
+  const form = code('settings/BelongsTo.tsx');
+  assert.match(form, /giveText\(/, 'one sentence of what changes');
+  assert.match(form, /rpc\.call\('devices\.giveBack', \{ id: device\.id \}\)/, 'and the way back');
+  assert.equal(giveText({ devices: ['Tower', 'Galaxy'], to: 'Anna', ceo: true, name: 'Kim' }), 'Tower and Galaxy will belong to Anna, who becomes a CEO. The person who is left will be called Kim.');
+  assert.equal(giveText({ devices: ['Pixel'], to: 'Anna', ceo: false }), 'Pixel will belong to Anna.');
+  assert.equal(giveBackText({ to: 'Kim', at: 1, devices: ['Tower', 'Galaxy'], member: true }, 'Anna', () => '14:02'), 'Given 14:02. Tower and Galaxy go back to Kim; Anna is a member again.');
+  assert.equal(giveBackText({ to: 'Kim', at: 1, devices: ['Pixel'] }, 'Anna', () => '14:02'), 'Given 14:02. Pixel goes back to Kim.');
 });
 
 // Einfach-Runde 2 (point 20): what needs a secure transport is each method's own rule (session.info tells the UI), so
