@@ -27,6 +27,7 @@ import type { Clock, Logger, RuntimeServices, SettingsService } from '../contrac
 import type { Db } from '../db/database.ts';
 import { defaultAvatar } from '../org/avatar.ts';
 import { employerPeople } from '../devices/company-facts.ts';
+import { keepRights } from '../devices/sync/kinds/assigned.ts';
 import { cleanAvatar, cleanName, cleanText } from '../org/validate.ts';
 import { checkPersonManager } from './manager.ts';
 import { offboard } from './offboard.ts';
@@ -136,6 +137,7 @@ export class PeopleService {
     if (input.managerId !== undefined) next.managerId = checkPersonManager(this.repo, this.deps.services()?.org, id, input.managerId ?? undefined);
     next.updatedAt = now;
     this.deps.db.tx(() => {
+      if (next.role === 'ceo' && id !== HUMAN_ID) keepRights(this.deps.db, id, now);
       this.repo.save(next);
       if (!current) giveUser(this.deps.db, id, 'human', now); // identity-sync P4: a person added is a user with the next free number
       const changed = Object.keys(input).filter((key) => key !== 'id');

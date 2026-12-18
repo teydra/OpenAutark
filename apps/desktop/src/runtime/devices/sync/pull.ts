@@ -291,11 +291,11 @@ export class DeviceSync {
     if (state && kind.removal?.(state)) gone = true;
     this.stuck.clear('refused', kind.name, key); // a change here replaces what another device sent
     const by = selfId(this.s.db);
-    const own = kind.since && ((old?: Entry) => (old ? { l: Math.floor(old.l) + 1, at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
+    const own = kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1), at: this.s.clock.now(), by } : this.firstOf(kind, key, true)));
     if (this.feed.touch(kind.name, key, { gone, h: state ? hashState(kind, state) : '', by }, own)) this.poke();
   }
 
-  /** The version of a thing's first line: 0, so any real change wins – or the decision a kind knows of (Kind.since), the first one. */
+  /** The version of a thing's first line: 0, so any real change wins – or 1 for the decision a kind knows of (Kind.since); one made here is never below 2 (note). */
   private firstOf(kind: Kind, key: string, heard: boolean): { l: number; at: number; by: string } {
     const since = kind.since?.(key, heard);
     return since ? { l: 1, ...since } : { l: 0, at: 0, by: selfId(this.s.db) };

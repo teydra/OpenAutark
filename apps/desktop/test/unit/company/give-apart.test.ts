@@ -10,20 +10,11 @@ import { deviceKey, leftWith, noteGift } from '../../../src/runtime/devices/sync
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { quiet, World } from '../devices/switch-rig.ts';
 import { first, second, SEED, T, type Seed } from '../numbers/rig.ts';
-import { ANNA, off, on, OWN, start, whose, type Pc } from './give-rig.ts';
+import { ANNA, linked, off, on, OWN, rights, role, whose, type Pc } from './give-rig.ts';
 
 const annaPc = SEED.pcs.find((pc) => pc.name === 'Anna PC')!.id;
 /** The founder has the two PCs and nothing else. */
 const PCS: Seed = { ...OWN, phones: [] };
-
-async function linked(t: { after(fn: () => void): void }, ids: string[], seed: Seed = OWN) {
-  const world = new World();
-  const pcs = ids.map((id) => start(world, id, seed));
-  t.after(() => { for (const pc of pcs) pc.stop(); });
-  for (const pc of pcs) for (const other of pcs) if (other !== pc) pc.core.online(other.id);
-  await quiet(world);
-  return { world, pcs: pcs as [Pc, Pc, Pc] };
-}
 
 /** Everything `pc` is told by another device from now on: what it is asked and what it is answered. */
 function heard(world: World, pc: Pc): () => string {
@@ -40,8 +31,6 @@ function heard(world: World, pc: Pc): () => string {
 }
 
 const task = (pc: Pc, title: string, more: { private?: true } = {}) => pc.h.tasks.create({ title, assigneeKind: 'human', createdBy: 'human', ...more });
-const role = (pc: Pc) => pc.numbers.userOf(ANNA)?.role;
-const rights = (pc: Pc) => pc.deps.people.require(ANNA).scopes;
 /** `pc` removes a device, as company/index.ts remove notes it (the rig has no Company). */
 function remove(pc: Pc, id: string): void {
   const device = pc.numbers.deviceByRef(id)!;

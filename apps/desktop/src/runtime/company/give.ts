@@ -20,7 +20,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { Feed } from '../devices/sync/feed.ts';
-import { ASSIGNED, deviceKey, leftWith, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
+import { ASSIGNED, deviceKey, leftWith, memberRights, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -35,8 +35,8 @@ interface Gift {
   from: string;
   /** The name the user who is left got, and the one before. */
   name?: { was: string; now: string };
-  /** The person became a CEO with it: what they were before. */
-  before?: { managerId: string | null; scopes: PersonScopes };
+  /** The person became a CEO with it. */
+  ceo?: true;
   /** The person had no device before it: the reverse may leave them without one again. */
   alone?: true;
   /** The versions (devices/sync/feed.ts) the gift left its devices and the person in: another one now is a later decision, made here or elsewhere. */
@@ -133,7 +133,6 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
   const name = input.name === undefined ? undefined : cleanName(input.name);
   if (name !== undefined && left.ref === HUMAN_ID && me.user.n === left.n && !selfMoves) refuse('bad_request', 'This device stays with that person: their name is the one in the profile.');
 
-  const person = people.require(to.ref);
   const alone = !hasDevice(numbers, to.n, new Set());
   whole(deps, [to.ref, left.ref], () => {
     if (becomes) people.save({ id: to.ref, role: 'ceo' }, HUMAN_ID, ONE_LINE); // first: this device is a CEO's at every moment
@@ -142,7 +141,7 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
     record(deps, to.ref, 'devices_given', {
       devices: chosen.map((device) => device.ref!), from: left.ref,
       ...(name !== undefined ? { name: { was: left.name, now: name } } : {}),
-      ...(becomes ? { before: { managerId: person.managerId ?? null, scopes: person.scopes } } : {}),
+      ...(becomes ? { ceo: becomes } : {}),
       ...(alone ? { alone } : {}),
       left: { devices: chosen.map((device) => deviceVersion(deps, device.n)), person: personVersion(deps, to) },
     });
@@ -164,7 +163,7 @@ function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: 
   const devices = gift.devices.map((id) => numbers.deviceByRef(id));
   if (!devices.every((device) => device && device.removedAt === undefined && device.user === to.n)) refuse('conflict', 'The devices given together are no longer all with that person.');
   const back = devices as DeviceEntry[];
-  const member = gift.before !== undefined && to.role === 'ceo';
+  const member = gift.ceo === true && to.role === 'ceo';
   if (back.some((device, i) => deviceVersion(deps, device.n) !== gift.left?.devices[i]) || (member && personVersion(deps, to) !== gift.left?.person)) {
     refuse('conflict', `${to.name} or the devices were changed since: use Belongs to… for a device, People for the role.`);
   }
@@ -190,19 +189,20 @@ export function giveBack(deps: GiveDeps, ref: string): string[] {
   whole(deps, [to.ref, from.ref], () => {
     if (gift.name && numbers.user(from.n)?.name === gift.name.now) rename(deps, from, gift.name.was); // a name changed since stays
     moveTo(deps, devices, from.n);
-    if (member) memberAgain(deps, to.ref, gift.before!);
+    if (member) memberAgain(deps, to.ref);
     record(deps, to.ref, 'devices_returned', { devices: gift.devices, from: gift.from });
   });
   return refsOf(numbers, from.n, to.n);
 }
 
-/** The role and rights from before the gift; a space or manager that is gone since is left out, never widened. */
-function memberAgain(deps: GiveDeps, id: string, before: NonNullable<Gift['before']>): void {
+/** A member again, with the rights and manager they have as one; a space or manager that is gone since is left out, never widened. */
+function memberAgain(deps: GiveDeps, id: string): void {
+  const { rights, manager } = memberRights(deps.db, id)!;
   const spaces = new Set(deps.db.all<{ id: string }>('SELECT id FROM spaces WHERE archived_at IS NULL').map((row) => row.id));
-  const scopes: PersonScopes = { ...before.scopes, spaces: before.scopes.spaces === 'all' ? 'all' : before.scopes.spaces.filter((space) => spaces.has(space)) };
+  const scopes: PersonScopes = { ...rights, spaces: rights.spaces === 'all' ? 'all' : rights.spaces.filter((space) => spaces.has(space)) };
   const save = (managerId: string | null) => deps.people.save({ id, role: 'member', managerId, scopes }, HUMAN_ID, ONE_LINE);
-  try { save(before.managerId); } catch (error) {
-    if (before.managerId === null || !(error instanceof WorkforceError)) throw error;
+  try { save(manager); } catch (error) {
+    if (manager === null || !(error instanceof WorkforceError)) throw error;
     save(null);
   }
 }

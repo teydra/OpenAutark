@@ -3,7 +3,7 @@
 // personManagerId for the one cycle walk across people and agents, people/manager.ts).
 // The owner's row ('human') holds title, avatar, manager and scopes; its name is the profile name
 // (the service fills it in). F13: a person's role is stored in the scopes column as `role: 'ceo'` (no column of its
-// own, so it travels to my other PCs with the row); the owner's row is always 'ceo'.
+// own; a change of it travels on a line of its own, devices/sync/kinds/assigned.ts); the owner's row is always 'ceo'.
 // Owns: SQL for these two tables. Never: tokens (people/tokens.ts), events or policy.
 
 import { HUMAN_ID } from '../../shared/ids.ts';

@@ -139,8 +139,8 @@ const spaces: Table = {
 
 const people: Table = {
   name: 'people', soft: ['updated_at', 'scopes', 'manager_id'],
-  // The role with its rights and manager is decided on a line of its own (kinds/assigned.ts): a row brings them only with
-  // a person new here.
+  // The role, and the rights with the manager, are decided on lines of their own (kinds/assigned.ts): a row brings them only
+  // with a person new here.
   write: ({ scopes, manager_id, ...row }, { s }, existed) => {
     const known = existed ? undefined : s.numbers?.userOf(String(row.id));
     if (known && (known.role === 'ceo') !== (json<{ role?: unknown }>(String(scopes), {}).role === 'ceo') && known.ref !== HUMAN_ID) throw new Error('their role was decided anew: the row comes again with it');

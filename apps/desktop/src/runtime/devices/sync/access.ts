@@ -8,7 +8,7 @@
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
 // tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender renames itself (removals,
 // and what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device
-// is told the role alone).
+// is told whose a device is and the roles).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
@@ -21,7 +21,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
-import { ASSIGNED, roleOnly } from './kinds/assigned.ts';
+import { ASSIGNED, isRights } from './kinds/assigned.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -69,7 +69,7 @@ export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): 
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
-  if (wire.k === ASSIGNED) return ceo(self.user); // nobody takes it from a member (taken)
+  if (wire.k === ASSIGNED) return ceo(self.user) && (ceo(to.user) || !isRights(wire.id)); // nobody takes it from a member (taken); rights stay with CEO users
   if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
@@ -97,7 +97,6 @@ function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to:
 
 /** The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device. */
 export function shapeOut(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire {
-  if (wire.k === ASSIGNED && wire.s && !ceo(to.user)) return { ...wire, ...roleOnly(wire.s, wire.l) }; // rights and managers stay with CEO users
   if (!wire.s || !TABLE.has(wire.k)) return wire;
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));

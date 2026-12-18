@@ -49,8 +49,9 @@ export interface Kind {
   keys(): string[];
   /**
    * A kind whose things are versioned by their own decisions only: a change here counts one more than that thing's own line,
-   * not than the whole list. Says when and where a thing without a line was decided (`heard`: it is new here just now);
-   * undefined: no decision is known, any real one wins.
+   * not than the whole list, and at least 2: more than a decision from before the kind had lines, noted at 1. Says when
+   * and where a thing without a line was decided (`heard`: it is new here just now); undefined: no decision is known, any
+   * real one wins.
    */
   since?(key: string, heard: boolean): { at: number; by: string } | undefined;
   /**

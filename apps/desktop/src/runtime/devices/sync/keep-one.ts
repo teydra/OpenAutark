@@ -43,7 +43,7 @@ function keepFor(core: DeviceSync, user: UserEntry): void {
     noteGift(s.db, line.id, {}, s.clock.now());
     numbers.put({ list: 'devices', entry: { ...device, user: user.n } });
     // The same version wherever it is worked out: that gift's own, one step on.
-    feed.put(ASSIGNED, line.id, { l: Math.floor(line.l) + 1, at: line.at, by: line.by, h: hashState(kind, kind.read(line.id) as State) });
+    feed.put(ASSIGNED, line.id, { l: line.l + 1, at: line.at, by: line.by, h: hashState(kind, kind.read(line.id) as State) });
   });
   s.log.info('a device stays with its person: they had given away every one apart', { device: device.n, user: user.n });
   core.poke();
