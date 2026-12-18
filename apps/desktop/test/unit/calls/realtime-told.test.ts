@@ -21,7 +21,7 @@ const TOOL: VoiceFunction = {
   parameters: { type: 'object', properties: { mode: { type: 'string', description: 'next or now.', enum: ['next', 'now'] }, note: { type: 'string', description: 'What.' } }, required: ['mode'] },
 };
 
-const config = (model: string): VoiceEngineConfig => ({ model, instructions: 'I am Ava.', history: [], handOver: true, tools: [TOOL] });
+const config = (model: string): VoiceEngineConfig => ({ model, instructions: 'I am Ava.', history: [], tools: [TOOL] });
 
 function recorder() {
   const seen: Array<[string, unknown]> = [];
@@ -30,7 +30,7 @@ function recorder() {
   const events: VoiceEngineEvents = {
     audio: () => undefined, speechStarted: () => seen.push(['speechStarted', undefined]), answerStarted: () => seen.push(['answerStarted', undefined]), answerDone: () => seen.push(['answerDone', undefined]),
     heard: (text) => seen.push(['heard', text]), heardPartial: (text) => seen.push(['partial', text]), said: (text) => seen.push(['said', text]),
-    handOver: () => ({ ok: true }), error: (message) => seen.push(['error', message]), closed: () => seen.push(['closed', undefined]),
+    handOver: () => undefined, error: (message) => seen.push(['error', message]), closed: () => seen.push(['closed', undefined]),
     toolCall: (name, args) => { calls.push({ name, args }); return answer(name, args); },
   };
   return { events, seen, calls, texts: (kind: string) => seen.filter(([name]) => name === kind).map(([, value]) => value), answerWith: (next: typeof answer) => { answer = next; } };

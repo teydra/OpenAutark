@@ -140,7 +140,7 @@ export function register(table: HandlerTable): void {
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
-      const voice = voiceOffer(ctx.services, conversationId, device.key, engine);
+      const voice = voiceOffer(ctx.services, engine);
       return {
         callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const } : {}),
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),

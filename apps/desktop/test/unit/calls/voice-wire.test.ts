@@ -10,7 +10,7 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
 import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
 import { STOP_PAUSE_MS } from '../../../src/runtime/calls/live/stop-detector.ts';
-import type { VoiceEngine, VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
+import type { VoiceEngine, VoiceEngineEvents, VoiceEngineSession } from '../../../src/runtime/calls/realtime/engine.ts';
 import { engineCandidates, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { createSocketVoice } from '../../../src/runtime/calls/voice/socket-voice.ts';
 import { VoiceCalls, type VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -93,6 +93,9 @@ test('a WebRTC shared voice in a call Ben rang (chat lead Ava) opens as Ben, the
   s.voices.stop();
 });
 
+/** A provider session that does nothing. */
+const SILENT: VoiceEngineSession = { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, inform: () => undefined, redirect: () => undefined, setQuiet: () => undefined, close: () => undefined };
+
 test('a socket realtime voice: told of the tool call, takes an injected line, a spoken stop ends the turn and cuts provider and device', async () => {
   const did: string[] = [];
   let provider: VoiceEngineEvents | undefined;
@@ -102,7 +105,7 @@ test('a socket realtime voice: told of the tool call, takes an injected line, a 
       provider = sink;
       return {
         sendAudio: () => undefined, interrupt: () => { did.push('interrupt'); }, inform: (text) => { did.push(`inform: ${text}`); },
-        addText: (role, text) => { did.push(`${role}: ${text}`); }, redirect: (text) => { did.push(`redirect: ${text}`); }, close: () => { did.push('close'); },
+        addText: (role, text) => { did.push(`${role}: ${text}`); }, redirect: (text) => { did.push(`redirect: ${text}`); }, setQuiet: () => undefined, close: () => { did.push('close'); },
       };
     },
   };
@@ -131,7 +134,7 @@ test('a socket realtime voice: told of the tool call, takes an injected line, a 
 
 test('a socket voice stamps what it hears with its leg\'s source: a caller is never the person', async () => {
   let provider: VoiceEngineEvents | undefined;
-  const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
+  const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { ...SILENT }; } };
   const sources: AudioSource[] = [];
   const events = { heard: (_text: string, source: AudioSource) => sources.push(source), heardPartial: (_text: string, source: AudioSource) => sources.push(source) } as unknown as LiveVoiceEvents;
   const voice = createSocketVoice({ engine: 'gpt-realtime', account: ACCOUNT, key: 'sk-test', connect: (() => { throw new Error('no socket'); }) as never, provider: () => engine });
@@ -160,7 +163,7 @@ test('a long post reaches each voice capped inside exactly one wrapper: "… mor
   const count = (text: string) => text.split('[Chat note').length - 1;
 
   const did: string[] = [];
-  const engine: VoiceEngine = { id: 'fake', open: async () => ({ sendAudio: () => undefined, interrupt: () => undefined, addText: (_role, text) => { did.push(text); }, close: () => undefined }) };
+  const engine: VoiceEngine = { id: 'fake', open: async () => ({ ...SILENT, addText: (_role, text) => { did.push(text); } }) };
   const socket = setup({ socketEngine: () => engine });
   await socket.voices.openSocket({ callId: CALL, conversationId: socket.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, {});
   socket.chats.send({ conversationId: socket.call, authorId: 'ag_ava', authorKind: 'agent', body: post });
@@ -185,7 +188,7 @@ test('a long post reaches each voice capped inside exactly one wrapper: "… mor
 test('a group call\'s socket voice: the speaking mark and the agents\' lines name the author of its chat rows, not the speaker the hub would guess', async () => {
   let provider: VoiceEngineEvents | undefined;
   let opened = '';
-  const engine: VoiceEngine = { id: 'fake', open: async (config, sink) => { provider = sink; opened = config.instructions; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
+  const engine: VoiceEngine = { id: 'fake', open: async (config, sink) => { provider = sink; opened = config.instructions; return { ...SILENT }; } };
   const s = setup({ socketEngine: () => engine });
   // Ava rang (the hub's lead and its first speaker); the device's realtime session speaks as Ben and writes its rows itself,
   // under Ben (realtime/session.ts) – the chat shows Ben, so the call's lines for the agents must too

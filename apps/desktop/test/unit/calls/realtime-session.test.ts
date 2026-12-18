@@ -82,6 +82,11 @@ function withAccount(services: RuntimeServices, baseUrl: string, keyed = true, a
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+function realtimeOf(h: ReturnType<typeof setup>): RealtimeCalls {
+  const voices = new VoiceCalls({ services: () => h.services, log: h.log, fetch: () => Promise.reject(new Error('no network')), connect: wsConnect });
+  return new RealtimeCalls({ services: () => h.services, log: h.log, timers: h.timers, voices: () => voices });
+}
+
 test('the choice: an OpenAI key, the GA model before a listed preview; the voice and the instructions', () => {
   const h = setup();
   withAccount(h.services, 'http://127.0.0.1:9/v1', false);
@@ -106,7 +111,7 @@ test('a realtime session: audio both ways, quiet transcripts, hand-over, the age
   t.after(() => fake.close());
   const h = setup();
   withAccount(h.services, fake.url, false);
-  const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers });
+  const realtime = realtimeOf(h);
   await assert.rejects(realtime.open(h.solo.id, PC), new RegExp(NO_REALTIME_ACCOUNT.slice(0, 30)));
   withAccount(h.services, fake.url);
   await assert.rejects(realtime.open(h.empty.id, PC), /this chat has none/); // calls rebuilt 07.12.2026: only a chat without any agent refuses
@@ -200,7 +205,7 @@ test('in a default 1:1 with more agents: it speaks as the pair\'s agent; a colle
   withAccount(h.services, fake.url);
   h.chats.send({ conversationId: h.direct.id, authorId: 'ag_ava', authorKind: 'agent', body: 'I checked the cut.' });
   assert.deepEqual(realtimeHistory(h.services, h.direct.id, 'ag_ben'), [{ role: 'user', text: '(Ava wrote) I checked the cut.' }]);
-  const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers });
+  const realtime = realtimeOf(h);
   // Calls rebuilt (07.12.2026): a group no longer refuses – the one voice speaks as the chat's lead and names the other agent.
   assert.equal(realtimeAgent(h.services, h.group.id), 'ag_ben');
   assert.match(realtimeInstructions(h.services, 'ag_ben', h.group.id, otherAgents(h.services, h.group.id, 'ag_ben')), /This call has more agents: Ava/);
@@ -220,7 +225,7 @@ test('the device leaving ends the session; long polls and the session leave no l
   t.after(() => fake.close());
   const h = setup();
   withAccount(h.services, fake.url);
-  const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers });
+  const realtime = realtimeOf(h);
   const device = new AbortController();
   const listeners = () => getEventListeners(device.signal, 'abort').length;
   const opened = await realtime.open(h.solo.id, PC, device.signal);
@@ -247,7 +252,7 @@ test('a session the device leaves while it connects never opens the provider; on
   const h = setup();
   let giveKey: (key: string) => void = () => {};
   withAccount(h.services, fake.url, true, () => new Promise<string>((resolve) => { giveKey = resolve; }));
-  const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers, idleMs: 60_000 });
+  const realtime = realtimeOf(h);
   const device = new AbortController();
   const opening = realtime.open(h.solo.id, PC, device.signal);
   device.abort(); // the window closed while the key was read

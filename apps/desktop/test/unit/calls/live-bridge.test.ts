@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
+import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
+import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import type { Dispatcher, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -189,8 +191,7 @@ test('property: over random interleavings of lines, steps, relays that land or n
     s.timers.advance(2_000);
     await s.flush();
     s.log.end(s.call, 'call_1');
-    const block = s.bridge.endBlock('call_1', 'ag_ava');
-    if (block) got.push({ via: 'end', text: block });
+    for (const text of takeRepairNotes(s.services, 'ag_ava', MAIN_THREAD)) got.push({ via: 'end', text });
     for (const id of lines) {
       const seen = got.filter((item) => item.via !== 'same-turn' && item.text.includes(id)).length;
       assert.equal(seen, 1, `seed ${seed}: ${id} reached Ava ${seen} times (${got.filter((item) => item.text.includes(id)).map((item) => item.via).join(', ')})`);
@@ -199,7 +200,7 @@ test('property: over random interleavings of lines, steps, relays that land or n
   }
 });
 
-test('the end block starts at the cursor; null when the agent read every line', async () => {
+test('the end block each agent keeps for its next turn starts at its cursor', async () => {
   const s = liveSetup();
   s.startCall();
   const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
@@ -209,11 +210,10 @@ test('the end block starts at the cursor; null when the agent read every line', 
   await s.flush();
   sink.heard('Dann noch das', 'person-mic');
   s.log.end(s.call, 'call_1');
-  const ava = s.bridge.endBlock('call_1', 'ag_ava');
-  assert.ok(ava && /Dann noch das/.test(ava) && !/Erst das/.test(ava), 'only what Ava had not read');
-  const ben = s.bridge.endBlock('call_1', 'ag_ben');
-  assert.ok(ben && /Erst das/.test(ben) && /Dann noch das/.test(ben), 'Ben listened: every line');
-  assert.equal(s.bridge.endBlock('call_x', 'ag_ava'), undefined, 'an unknown call');
+  const ava = takeRepairNotes(s.services, 'ag_ava', MAIN_THREAD).join('\n');
+  assert.ok(/Dann noch das/.test(ava) && !/Erst das/.test(ava), 'only what Ava had not read');
+  const ben = takeRepairNotes(s.services, 'ag_ben', MAIN_THREAD).join('\n');
+  assert.ok(/Erst das/.test(ben) && /Dann noch das/.test(ben), 'Ben listened: every line');
 });
 
 test('P4-1: a caller\'s words never carry the agent\'s task that waits on the person, nor read as the person\'s', async () => {

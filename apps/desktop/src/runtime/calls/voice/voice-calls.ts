@@ -40,7 +40,8 @@ import { personSource } from '../live/stop-detector.ts';
 import { CallLimits } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
-import { autoEngine, expectedLive, fallbackLine, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
+import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { autoEngine, expectedLive, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
@@ -106,8 +107,7 @@ export class VoiceCalls {
    * Without `agentId` it is the call's shared voice and replaces every voice of the call (a new leg); with one, that agent's
    * own mouth, which replaces only an earlier mouth of the same agent. `renew`: the leg offers again for a mute voice (VOICE_RENEW).
    */
-  async connect(callId: string, legKey: string, offer: string, options: { relay?: (event: Record<string, unknown>) => void; source?: AudioSource; agentId?: string; ear?: boolean; renew?: boolean } = {}): Promise<{ sdp: string; engine: VoiceEngineId }> {
-    const relay = options.relay;
+  async connect(callId: string, legKey: string, offer: string, options: { source?: AudioSource; agentId?: string; ear?: boolean; renew?: boolean } = {}): Promise<{ sdp: string; engine: VoiceEngineId }> {
     const running = this.deps.log.running().find((call) => call.callId === callId);
     if (!running) throw new WorkforceError('not_found', 'The call is not running.', { details: { callId } });
     if (this.deps.log.holder(callId) !== this.deps.log.who(legKey)) throw new WorkforceError('forbidden', 'Another device holds this call\'s audio.');
@@ -125,7 +125,7 @@ export class VoiceCalls {
     let said: { why?: string } | undefined; // what the line may say about the first engine that failed
     const { opened, failed, error } = await firstThatOpens(order, async (candidate) => {
       held = { callId, conversationId, key, ...(mouth ? { mouth } : {}), leg: legKey, source: options.source ?? 'person-mic', agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, ...FRESH() };
-      const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, agentId, held.source, shared), { offer }, { callId, conversationId, relay, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) });
+      const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, agentId, held.source, shared), { offer }, { callId, conversationId, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) });
       return { sdp: answer ?? '', engine: candidate.offer.id };
     }, (candidate, caught) => {
       const why = voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
@@ -188,7 +188,7 @@ export class VoiceCalls {
     this.control(held, { type: OUTPUT_CUT, on });
   }
 
-  /** calls.voiceEvents: the device relays its data channel (only when the runtime has no sideband), or – with `agentId` – says that mouth's connection here is gone. */
+  /** calls.voiceEvents: events of a voice from the device that holds it – today that its connection there is gone (session.closed); `agentId`: of that mouth only. */
   relayed(callId: string, legKey: string, events: unknown[], agentId?: string): void {
     const open = this.voices(callId).filter((one) => !one.closed && (!agentId || one.key === agentId));
     if (!open.length) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });

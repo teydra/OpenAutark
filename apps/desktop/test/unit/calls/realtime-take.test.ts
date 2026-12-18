@@ -14,6 +14,7 @@ import { RING_MS, TAKEN_OVER, callRecord, type CallRecord } from '../../../src/s
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
+import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import type { VoiceEngine, VoiceEngineConfig } from '../../../src/runtime/calls/realtime/engine.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -43,11 +44,12 @@ function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () 
       const session = { config, texts: [] as Array<{ text: string; respond?: boolean }>, closed: false };
       opened.push(session);
       options.beforeOpen?.();
-      return { sendAudio() {}, interrupt() {}, addText: (_role, text, opts) => { session.texts.push({ text, respond: opts?.respond }); }, close: () => { session.closed = true; } };
+      return { sendAudio() {}, interrupt() {}, inform() {}, redirect() {}, setQuiet() {}, addText: (_role, text, opts) => { session.texts.push({ text, respond: opts?.respond }); }, close: () => { session.closed = true; } };
     },
   };
   const log = new CallLog(() => services);
-  const realtime = new RealtimeCalls({ services: () => services, log, connect: (() => { throw new Error('no socket'); }) as never, timers, engine: () => engine });
+  const voices = new VoiceCalls({ services: () => services, log, fetch: () => Promise.reject(new Error('no network')), connect: (() => { throw new Error('no socket'); }) as never, socketEngine: () => engine });
+  const realtime = new RealtimeCalls({ services: () => services, log, timers, voices: () => voices });
   const ring: CallRecord = { id: 'call_ring', participant: 'agent:ag_ava', name: 'Ava', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ava', why: 'Logo', say: 'Gerd, kurz zum Logo.', until: h.clock.now() + RING_MS } };
   const row = h.chats.send({ conversationId: chat.id, body: 'Ava calls: Logo', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ava calls: Logo' }, call: ring } });
   const record = () => callRecord(h.chats.message(row.id)!)!;

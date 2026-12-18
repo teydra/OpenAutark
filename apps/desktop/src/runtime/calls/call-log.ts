@@ -3,8 +3,8 @@
 // ('device:<key>', name), startedAt, endedAt and the newest CALL_LINES lines. It syncs like any message; one writer.
 // It ends with calls.end (when: leave-rule.ts), its connection closing, or this runtime stopping (then at the next
 // start, endLeftOpen). A device takes a call (a ring, ring.ts, or its person's own call): the row becomes its own; a PC
-// whose open call shows another holder lets it go without an end (`gone`). `onStart`/`onEnd` tell the call's voice
-// (talker.ts). More devices join a running call (joinDevice, record.joined) and leave alone; when the holder leaves the
+// whose open call shows another holder lets it go without an end (`gone`). `onStart`/`onEnd` tell the call's live
+// parts (live/hub.ts). More devices join a running call (joinDevice, record.joined) and leave alone; when the holder leaves the
 // next device holds it (this PC's first, else one on a reachable PC) and it ends with the last one. A join or leave is a quiet
 // note of the call (details {callId, device, left}) the holding PC writes into the row. A device of this PC in a call another
 // PC holds is a guest here (its plain lines marked relay). A line naming a running call its device is not in (connection
@@ -184,9 +184,16 @@ export class CallLog {
 
   /** The call's record (open here or in the chat), else undefined. */
   record(conversationId: string, callId: string): CallRecord | undefined {
-    const rowId = this.calls.get(callId)?.rowId ?? this.guests.get(callId)?.rowId ?? callRowId(this.s, conversationId, callId);
-    const row = rowId ? quiet(() => this.s.chats.message(rowId), undefined) : undefined;
+    const row = this.message(conversationId, callId);
     return row ? callRecord(row) : undefined;
+  }
+
+  private rowId(conversationId: string, callId: string): string | undefined {
+    return this.calls.get(callId)?.rowId ?? this.guests.get(callId)?.rowId ?? callRowId(this.s, conversationId, callId);
+  }
+  private message(conversationId: string, callId: string): Message | undefined {
+    const rowId = this.rowId(conversationId, callId);
+    return rowId ? quiet(() => this.s.chats.message(rowId), undefined) : undefined;
   }
 
   /** What a device of this PC shows in a call held here (calls.share, null: nothing) – on its leg, so it goes with it. */
@@ -195,9 +202,9 @@ export class CallLog {
   shares(callId: string): CallShare[] { return sharesOf(this.legs(callId)); }
   private legs(callId: string): Member[] { const call = this.calls.get(callId); return call ? [call.holder, ...call.joined] : []; }
 
-  /** An agent joins a call of this PC (the talker gave it a line): it is in record.agents from now on. */
+  /** An agent joins a call of this PC: it is in record.agents from now on. */
   join(conversationId: string, callId: string, agentId: string): void {
-    const rowId = this.calls.get(callId)?.rowId ?? callRowId(this.s, conversationId, callId);
+    const rowId = this.rowId(conversationId, callId);
     if (rowId) writeCallRow(this.s, rowId, (record) => (record.agents?.includes(agentId) ? record : { ...record, agents: [...(record.agents ?? []), agentId] }));
   }
 
@@ -271,12 +278,10 @@ export class CallLog {
 
   /** The call row of `callId` in the chat, its record and state; not_found without one. */
   private row(conversationId: string, callId: string): { row: Message; record: CallRecord; state: CallState } {
-    const s = this.s;
-    const rowId = this.calls.get(callId)?.rowId ?? this.guests.get(callId)?.rowId ?? callRowId(s, conversationId, callId);
-    const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
+    const row = this.message(conversationId, callId);
     const record = row ? callRecord(row) : undefined;
     if (!row || !record || row.conversationId !== conversationId) throw new WorkforceError('not_found', 'Call not found.', { details: { callId } });
-    return { row, record, state: callState(record, s.clock.now()) };
+    return { row, record, state: callState(record, this.s.clock.now()) };
   }
 
   /** A device of this PC in a call: its connection closing makes it leave – after the grace of call-members.ts. */
@@ -371,12 +376,6 @@ export class CallLog {
   /** The device is in the call again (it joined or took it). */
   private back(callId: string, deviceKey: string): void {
     this.gone = this.gone.filter((entry) => entry !== `${callId} ${deviceKey}`);
-  }
-
-  /** A device of this PC is a guest in `callId` and the PC that holds it is reachable – that PC's call voice answers the lines said here. */
-  relays(conversationId: string, callId: string): boolean {
-    const pc = this.guests.has(callId) ? this.record(conversationId, callId)?.pc : undefined;
-    return pc !== undefined && quiet(() => this.s.devices.online(pc), false);
   }
 
   /** A row of a call devices of this PC joined as guests: ended – they go; it names one of them the holder – this PC writes the call from now on. */

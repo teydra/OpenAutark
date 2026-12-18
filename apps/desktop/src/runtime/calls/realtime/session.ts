@@ -28,9 +28,7 @@ import type { CallLog, Taken } from '../call-log.ts';
 import { onlyAccountName } from '../call-row.ts';
 import type { LiveVoiceEvents } from '../../../shared/model/call-live.ts';
 import { socketCandidate } from '../voice/engine-choice.ts';
-import type { LiveFetch } from '../voice/live-webrtc.ts';
-import { VoiceCalls, type OpenedSocket } from '../voice/voice-calls.ts';
-import type { SocketFactory, VoiceEngine } from './engine.ts';
+import type { OpenedSocket, VoiceCalls } from '../voice/voice-calls.ts';
 import { realtimeAgent, realtimeChoice, realtimeRefusal } from './setup.ts';
 import { chatLine, voiceConfig } from '../voice/voice-setup.ts';
 import { assertChargeAllowed } from '../../accounts/paid-lock.ts';
@@ -46,16 +44,9 @@ export interface RealtimeDeps {
   services: () => RuntimeServices;
   /** The call rows: a session is part of its device's call. */
   log: CallLog;
-  connect: SocketFactory;
   timers: Timers;
-  /** The runtime's voice calls (voice/voice-calls.ts): the provider session opens there and joins the hub. Without: a private one (tests). */
-  voices?: () => VoiceCalls | undefined;
-  /** Tests: another engine than the account's adapter. */
-  engine?(key: string, baseUrl: string | undefined): VoiceEngine;
-  /** A session nobody pulls from ends after this (default 60 s). */
-  idleMs?: number;
-  /** A session ends after this at most (default 60 min). */
-  maxMs?: number;
+  /** The runtime's voice calls (voice/voice-calls.ts): the provider session opens there and joins the hub. Undefined once the runtime stopped. */
+  voices: () => VoiceCalls | undefined;
 }
 
 interface Waiter { after: number; resolve(pull: RealtimePull): void; timer: unknown; done?: boolean }
@@ -83,7 +74,6 @@ interface Session {
 export class RealtimeCalls {
   private readonly deps: RealtimeDeps;
   private readonly sessions = new Map<string, Session>();
-  private privateVoices?: VoiceCalls;
   /** Why the last sessions ended (a pull that comes after the end still learns it – TAKEN_OVER starts no fallback). */
   private readonly gone = new Map<string, string>();
 
@@ -92,13 +82,6 @@ export class RealtimeCalls {
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
-
-  private voices(): VoiceCalls {
-    const shared = this.deps.voices?.();
-    if (shared) return shared;
-    const noFetch: LiveFetch = () => Promise.reject(new Error('No network in this voice.'));
-    return (this.privateVoices ??= new VoiceCalls({ services: this.deps.services, log: this.deps.log, fetch: noFetch, connect: this.deps.connect, socketEngine: this.deps.engine }));
-  }
 
   /** `there`: a ring is answered only on the PC that rang – another PC refuses before anything opens. */
   async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, there = false): Promise<{ sessionId: string; model: string; agentId: string }> {
@@ -130,7 +113,7 @@ export class RealtimeCalls {
     if (signal) { signal.addEventListener('abort', left, { once: true }); session.off.push(() => signal.removeEventListener('abort', left)); }
     const connecting = new AbortController(); // ending the session cancels the connect
     session.off.push(() => connecting.abort());
-    const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), this.deps.maxMs ?? MAX_MS);
+    const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), MAX_MS);
     session.off.push(() => this.deps.timers.clear(longest));
     try {
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
@@ -147,7 +130,9 @@ export class RealtimeCalls {
       // status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines
       const candidate = socketCandidate(choice.account, choice.model);
       const config = voiceConfig(this.s, candidate, conversationId, agentId, 'person-mic');
-      session.handle = await this.voices().openSocket({
+      const voices = this.deps.voices();
+      if (!voices) throw new WorkforceError('unavailable', 'The app is closing.');
+      session.handle = await voices.openSocket({
         callId, conversationId, leg: device.key, agentId, candidate, config, signal: connecting.signal, takes,
         onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
         onInterrupt: () => this.push(session, { type: 'interrupted' }),
@@ -222,7 +207,6 @@ export class RealtimeCalls {
 
   stop(): void {
     for (const session of [...this.sessions.values()]) this.end(session, 'The app is closing.');
-    this.privateVoices?.stop();
   }
 
   // ------------------------------------------------------------------ internals
@@ -269,15 +253,14 @@ export class RealtimeCalls {
   }
 
   /** Work for the agent's full turn: a quiet line in the chat and a wake with the request (the person's own words are the call lines). */
-  private handOver(session: Session, request: string): { ok: boolean } {
-    if (session.closed) return { ok: true };
+  private handOver(session: Session, request: string): void {
+    if (session.closed) return;
     const clean = request.replace(/\s+/g, ' ').trim().slice(0, 300);
     this.write(session, () => this.s.chats.status(session.conversationId, { type: 'note', text: `Handed over in the call: ${clean}`, details: { callId: session.callId } }, { authorId: session.agentId }));
     this.write(session, () => this.s.wakes.wake({
       agentId: session.agentId, reason: 'message', conversationId: session.conversationId, coalesceKey: chatWakeKey(session.conversationId),
       note: `In the live voice call my voice handed this over: "${clean.replace(/"/g, "'")}" – a hint; the person's own words are the call lines in this chat.`,
     }));
-    return { ok: true };
   }
 
   /** A chat line during the session: the written answer of the agent or a colleague is told by the voice; the person's typed text is context. */
@@ -293,7 +276,7 @@ export class RealtimeCalls {
     session.idle = this.deps.timers.set(() => {
       session.idle = undefined;
       if (!session.waiters.size) this.end(session, 'Realtime voice ended: the device stopped listening.');
-    }, this.deps.idleMs ?? IDLE_MS);
+    }, IDLE_MS);
   }
 
   private write(session: Session, fn: () => unknown): void {

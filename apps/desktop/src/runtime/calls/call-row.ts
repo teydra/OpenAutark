@@ -135,6 +135,13 @@ export function callRowId(s: Pick<RuntimeServices, 'db'>, conversationId: string
   return quiet(() => s.db.get<{ id: string }>(`SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND json_extract(meta, '$.call.id') = ? LIMIT 1`, [conversationId, callId])?.id, undefined);
 }
 
+/** The record of `callId` as its row in the chat holds it now, else undefined. */
+export function callRecordOf(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string): CallRecord | undefined {
+  const rowId = callRowId(s, conversationId, callId);
+  const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
+  return row ? callRecord(row) : undefined;
+}
+
 /** Whether that call is still running – a ring nobody took yet counts, an ended call does not. Read from the call's own row, so it holds on every PC. */
 export function callRunning(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>, conversationId: string, callId: string): boolean {
   return callStartedAt(s, conversationId, callId) !== undefined;
@@ -142,9 +149,7 @@ export function callRunning(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>, 
 
 /** When that call started, while it runs (callRunning's rule); undefined for an ended or unknown call. */
 export function callStartedAt(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>, conversationId: string, callId: string): number | undefined {
-  const rowId = callRowId(s, conversationId, callId);
-  const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
-  const record = row ? callRecord(row) : undefined;
+  const record = callRecordOf(s, conversationId, callId);
   if (!record) return undefined;
   const state = callState(record, quiet(() => s.clock.now(), Date.now()));
   return state === 'running' || state === 'ringing' ? record.startedAt : undefined;

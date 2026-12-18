@@ -3,10 +3,10 @@
 // person can act on, which the record remembers, so a device that reports the same miss later gets the same line.
 // Owns: that part of the record. Never: writes a chat line or picks a voice.
 
-import { callRecord, type CallRecord, type CallVoiceFailure } from '../../../shared/model/call.ts';
+import type { CallVoiceFailure } from '../../../shared/model/call.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { callRowId, quiet, writeCallRow } from '../call-row.ts';
+import { callRecordOf, callRowId, writeCallRow } from '../call-row.ts';
 import { redactSecrets } from './login-token.ts';
 
 const KEPT = 10;
@@ -29,16 +29,9 @@ export function voiceFailed(s: RuntimeServices, event: string, call: FailedCall,
   return shownWhy(failure);
 }
 
-/** The call's record as its row holds it now. */
-export function recordNow(s: RuntimeServices, call: FailedCall): CallRecord | undefined {
-  const rowId = call.callId ? callRowId(s, call.conversationId, call.callId) : undefined;
-  const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
-  return row ? callRecord(row) : undefined;
-}
-
 /** The newest failure of `engine` in this call. */
 export const lastFailure = (s: RuntimeServices, call: FailedCall, engine: VoiceEngineId): CallVoiceFailure | undefined =>
-  recordNow(s, call)?.voiceFailures?.filter((failure) => failure.engine === engine).pop();
+  callRecordOf(s, call.conversationId, call.callId)?.voiceFailures?.filter((failure) => failure.engine === engine).pop();
 
 /** What the screen's line may say about it: the reason, if the person can act on it. */
 export const shownWhy = (failure: CallVoiceFailure | undefined): string | undefined => (failure?.act ? failure.why : undefined);

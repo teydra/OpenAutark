@@ -19,13 +19,11 @@ import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
-import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-devices.ts';
+import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import type { VoiceTap } from './voice-out.ts';
-
-export { devices };
 
 /** How long the offer waits for its candidates. */
 export const GATHER_MS = 1_000;
@@ -65,8 +63,6 @@ export interface MediaLegDeps {
   on: typeof rpc.on;
   peer(): LegPeer;
   mic(constraints: MediaTrackConstraints): Promise<MediaStream>;
-  /** Desktop: main arms the microphone for this page (a user gesture came first). */
-  arm?(): Promise<void>;
   audio(): LegAudio;
   /** A level reader on a stream (null: no meters here). */
   meter(stream: MediaStream): LevelReader | null;
@@ -126,7 +122,6 @@ export class MediaLeg {
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back). */
   async start(): Promise<void> {
     const d = this.deps;
-    await d.arm?.();
     const choice = audioChoice();
     this.stream = await d.mic(inputConstraints(choice.input)).catch(async (error: unknown) => {
       if (!choice.input) throw error;

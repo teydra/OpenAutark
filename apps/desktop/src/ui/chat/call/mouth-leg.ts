@@ -54,12 +54,10 @@ export class Mouths {
     void this.deps.call('calls.voiceEvents', { callId: this.callId, agentId, events: [{ type: 'session.closed', reason: 'its connection on the device was lost' }] }).catch(() => undefined); // none opened: nothing to close
   }
 
-  /** `only`: this one, not a newer mouth of the same agent. */
-  private close(agentId: string, only?: MouthLeg): void {
+  private close(agentId: string): void {
     const mouth = this.legs.get(agentId);
-    if (!mouth || (only && mouth !== only)) return;
     this.legs.delete(agentId);
-    mouth.close();
+    mouth?.close();
   }
 
   closeAll(): void {

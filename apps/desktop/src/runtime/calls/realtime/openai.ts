@@ -2,8 +2,8 @@
 // `<base>/realtime?model=…` with the account's API key in the Authorization header (the key stays in the
 // runtime) – OpenAI itself or an OpenAI-compatible server. The session asks for PCM16 24 kHz in and out,
 // server-side turn detection that cuts an answer when the person talks (interrupt_response), input
-// transcription (the chat keeps what the person said) and – with handOver – one function `hand_over` for
-// work that needs the agent's tools (its output is { ok } or, when nothing was handed over, { ok: false, notice }).
+// transcription (the chat keeps what the person said) and one function `hand_over` for
+// work that needs the agent's tools (its output is { ok }, false when the model named no request).
 // Server events accept both GA and beta names (response.output_audio.delta / response.audio.delta, etc.).
 // Turn order (the provider's): response.created → audio deltas / function_call_arguments.done → response.done.
 // A new response.create is sent only once no response is active (after response.done): a hand-over's
@@ -27,7 +27,7 @@ export const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
 export const HAND_OVER_TOOL = {
   type: 'function',
   name: 'hand_over',
-  description: 'I hand a request that needs real work (files, web, tasks, apps, the computer, anything beyond talking) to my full turn, which does it and reports in the chat. When it answers ok, I tell the person I handed it over; when it answers ok false with a notice, nothing was handed over and I tell them the notice instead.',
+  description: 'I hand a request that needs real work (files, web, tasks, apps, the computer, anything beyond talking) to my full turn, which does it and reports in the chat. When it answers ok, I tell the person I handed it over; when it answers ok false, nothing was handed over and I say so.',
   parameters: {
     type: 'object',
     properties: { request: { type: 'string', description: 'What the person asked for, in a short sentence.' } },
@@ -90,7 +90,6 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
 
   configure(config: VoiceEngineConfig): void {
     const transcription = { model: TRANSCRIBE_MODEL, ...(config.vocabulary ? { prompt: config.vocabulary } : {}) };
-    const tools = [...(config.handOver ? [HAND_OVER_TOOL] : []), ...(config.tools ?? []).map(functionTool)];
     this.instructions = config.instructions;
     this.send({
       type: 'session.update',
@@ -103,7 +102,8 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
           input: { format: { type: 'audio/pcm', rate: 24_000 }, transcription, turn_detection: { type: 'server_vad', create_response: true, interrupt_response: true } },
           output: { format: { type: 'audio/pcm', rate: 24_000 }, voice: config.voice || DEFAULT_REALTIME_VOICE, ...(config.speed !== undefined ? { speed: Math.max(0.25, Math.min(1.5, config.speed)) } : {}) },
         },
-        ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
+        tools: [HAND_OVER_TOOL, ...(config.tools ?? []).map(functionTool)],
+        tool_choice: 'auto',
       },
     });
     for (const line of config.history) this.item_(line.role, line.text);
@@ -214,7 +214,7 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
 
   /** The person's words so far in an utterance still running (the deltas of one input item, summed). */
   private partial(event: Record<string, unknown>): void {
-    if (!this.events.heardPartial || typeof event.delta !== 'string' || !event.delta) return;
+    if (typeof event.delta !== 'string' || !event.delta) return;
     const id = typeof event.item_id === 'string' ? event.item_id : '';
     const sofar = `${this.partials.get(id) ?? ''}${event.delta}`;
     this.partials.set(id, sofar);
@@ -225,13 +225,13 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
   private functionCall(event: Record<string, unknown>): void {
     if (typeof event.call_id !== 'string') return;
     if (event.name === HAND_OVER_TOOL.name) { this.handOver(event.call_id, event); return; }
-    if (typeof event.name !== 'string' || !this.events.toolCall) return;
+    if (typeof event.name !== 'string') return;
     const callId = event.call_id;
     const name = event.name;
     let args: Record<string, unknown> = {};
     try { const parsed: unknown = JSON.parse(String(event.arguments ?? '{}')); if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>; } catch { args = {}; }
     // The tool answers when its work is done (a stop waits for nothing, a status for the digest); the model reads the text.
-    void Promise.resolve().then(() => this.events.toolCall!(name, args)).then((output) => String(output), () => 'The tool failed.').then((output) => {
+    void Promise.resolve().then(() => this.events.toolCall(name, args)).then((output) => String(output), () => 'The tool failed.').then((output) => {
       this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: output.slice(0, 4000) } });
       this.respond();
     });
@@ -240,10 +240,9 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
   private handOver(callId: string, event: Record<string, unknown>): void {
     let request = '';
     try { request = String((JSON.parse(String(event.arguments ?? '{}')) as { request?: unknown }).request ?? '').trim(); } catch { request = ''; }
-    const result = request ? this.events.handOver(request.slice(0, 1000)) : undefined;
-    const output = typeof result === 'object' && result?.ok === false ? { ok: false, ...(result.notice ? { notice: result.notice } : {}) } : { ok: Boolean(request) };
-    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(output) } });
-    this.respond(); // the spoken "on it" (or the notice) – after this response's response.done
+    if (request) this.events.handOver(request.slice(0, 1000));
+    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify({ ok: Boolean(request) }) } });
+    this.respond(); // the spoken "on it" – after this response's response.done
   }
 
   /** Asks for an answer now, or once the active one is done (one active response at a time). */
