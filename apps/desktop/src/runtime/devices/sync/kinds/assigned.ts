@@ -87,7 +87,9 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     const user = personOf(numbers, key);
     if (!user) return undefined;
     if (!isRights(key)) return { role: user.role };
-    const member = memberRights(s.db, user.ref); // their record is on CEO users' devices
+    const row = personRow(s.db, user.ref); // on CEO users' devices
+    if (!row || (ofCeo(row) && !noted(s.db, user.ref))) return undefined; // a CEO from the start: nothing says what they have as a member
+    const member = memberRights(s.db, user.ref);
     return member && { ...member };
   };
 

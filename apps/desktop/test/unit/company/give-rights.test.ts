@@ -109,6 +109,25 @@ for (const asked of [false, true]) {
     }
   });
 
+  test(`a CEO who never was a member keeps the rights they were demoted with, whoever they report to elsewhere (${who})`, async (t) => {
+    const { world, pcs } = await linked(t, [first, second]);
+    const [tower, notebook] = pcs;
+    const narrow = rights(tower);
+    const cara = tower.deps.people.save({ name: 'Cara', role: 'ceo' }, 'human').id;
+    await quiet(world);
+    off(world, notebook);
+    tower.h.clock.set(T + 3_000_000);
+    tower.deps.people.save({ id: cara, role: 'member', scopes: narrow, managerId: null }, 'human');
+    notebook.h.clock.set(T + 5_000_000);
+    notebook.deps.people.save({ id: cara, managerId: 'human' }, 'human');
+    on(world, notebook, asked);
+    await quiet(world);
+    for (const pc of pcs) {
+      assert.equal(pc.numbers.userOf(cara)?.role, 'member', pc.id);
+      assert.deepEqual(pc.deps.people.require(cara).scopes, narrow, pc.id);
+    }
+  });
+
   test(`a device given holds against a PC that changed it later, before it had decisions (${who})`, async (t) => {
     const world = new World();
     const tower = start(world, first);
