@@ -25,6 +25,13 @@ test('the table names only keys settings.json has', () => {
   }
 });
 
+test('a company\'s own calendar app and its secret are the company\'s: its connected calendars hang on them', () => {
+  for (const key of ['googleClientId', 'googleSecretId', 'microsoftClientId']) {
+    assert.equal(scopeOf(`calendar.${key}`), 'company', key);
+    assert.equal(sharedHere(`calendar.${key}`), false, key);
+  }
+});
+
 test('what each company keeps for itself is the person\'s, and is not shared on the PC', () => {
   for (const path of Object.keys(KEPT_PER_COMPANY)) {
     assert.equal(scopeOf(path), 'user', path);

@@ -109,6 +109,21 @@ test('of another person\'s PC only the company\'s values arrive', async () => {
   assert.deepEqual(await heldOf(b, 'voice'), { vocabulary: ['Berger', 'Lab'], localStt: '' }, 'the other person\'s speech model does not travel on from here');
 });
 
+test('the calendar app a company brings reaches every person of it: their calendars are connected with it', async () => {
+  const google = { googleClientId: '1234-abc.apps.googleusercontent.com', googleSecretId: 'sec_01jab3k9z7mx2c4q' };
+  const microsoftClientId = '00000000-0000-4000-8000-000000000001';
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' }, calendar: { ...google } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Mia' } });
+  net.member('per_mia', 'Mia').role = 'ceo';
+  link(a, b, 'per_mia');
+  await settled();
+  assert.deepEqual(part(b, 'calendar'), google);
+  edit(a, { calendar: { microsoftClientId } }, 100);
+  await settled();
+  assert.deepEqual(part(b, 'calendar'), { ...google, microsoftClientId });
+});
+
 test('a person\'s change reaches their other PC also when another person\'s PC answers first', async () => {
   const net = new Net();
   const a = withStore(net, 'dev_a', { profile: { name: 'Alex' }, preferences: { theme: 'light' } });

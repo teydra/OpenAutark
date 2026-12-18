@@ -2,7 +2,7 @@
 // team's availability read them) and every connected calendar with its sync state (calendar-model.ts words it), Show on the
 // Tasks page, Remove (asked in its row), Sync now; "Add calendar by link (ICS)", "Add CalDAV account", one-click "Connect
 // Google Calendar" / "Connect Outlook / Microsoft 365 (Teams)" with Autark's built-in apps and, behind "Advanced", the
-// person's own Google app (client ID in settings.calendar, its secret in the vault) or Microsoft app (a public client: the ID
+// company's own Google app (client ID in settings.calendar, its secret in the vault) or Microsoft app (a public client: the ID
 // alone). Reloaded by 'calendar.sources' and settings events and on reconnect. Every control is gated with can(); Google's
 // consent returns to the PC's own address, so from the phone it opens in the PC's pane (workspace/phone-tabs.ts).
 // Owns: these rows and the two app forms; Remove asks in its row.
@@ -29,7 +29,7 @@ type Values = Record<string, string>;
 type Input = JSX.InputHTMLAttributes<HTMLInputElement> & { key: string };
 const valueOf = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
-/** "Advanced" (the person's own Google / Microsoft app) opened by hand this session – outside the component, like Settings › Models. */
+/** "Advanced" (the company's own Google / Microsoft app) opened by hand this session – outside the component, like Settings › Models. */
 const advancedOpen = signal(false);
 
 /** The consent page where the person sees it: the PC's pane from the phone, else the system browser. */
@@ -142,7 +142,7 @@ export const AddCaldav = (props: { onAdded: () => void }) => (
     send={(v) => rpc.call('calendar.addCaldav', { address: (v.address ?? '').trim(), password: v.password ?? '', ...(v.server?.trim() ? { server: v.server.trim() } : {}) })} />
 );
 
-/** The person's own app: a row whose Set up opens its form in place; `check` says why Save is off (`warn`: in the error tone). */
+/** The company's own app: a row whose Set up opens its form in place; `check` says why Save is off (`warn`: in the error tone). */
 function OwnApp(props: {
   title: string; hint: string; inUse: boolean; text: string; fields: Array<Input & { label: string }>; initial: () => Values;
   check: (values: Values) => { disabled: boolean; note?: string; warn?: boolean }; save: (values: Values) => Promise<unknown>;
@@ -233,7 +233,7 @@ function ConnectAccount(props: { kind: Account; view: GoogleView; link: string |
   );
 }
 
-/** The person's own Google / Microsoft app: collapsed behind "Advanced" – Autark's own apps connect with one click. */
+/** The company's own Google / Microsoft app: collapsed behind "Advanced" – Autark's own apps connect with one click. */
 function OwnApps() {
   const google = can('calendar.connectGoogle') && can('secrets.save') && canEditOwnerSettings();
   const microsoft = can('calendar.connectMicrosoft') && canEditOwnerSettings();
@@ -241,7 +241,7 @@ function OwnApps() {
   const open = advancedOpen.value || settingsSearch.value.trim() !== ''; // a search must find the rows behind "Advanced"
   return (
     <>
-      <Row label="Your own Google or Microsoft app" hint="Use it instead of Autark's">
+      <Row label="Your own Google or Microsoft app" hint="For this company, instead of Autark's">
         <button type="button" class="text-button" aria-expanded={open} aria-controls="settings-calendar-advanced" onClick={() => { advancedOpen.value = !advancedOpen.value; }}>
           <Icon name={open ? 'caret-down' : 'caret-right'} size={12} />
           <span>Advanced</span>

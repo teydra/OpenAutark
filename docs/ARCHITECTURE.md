@@ -793,7 +793,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `day.autoPlan`/`day.agentLane`.
 * **Connected calendars** (`calendar/sources/*`): Google two-way (system-browser consent on the one loopback listener
   `apps/oauth/loopback.ts`, shared with the apps' MCP sign-in) and read-only ICS links, managed by agents with
-  `calendar.connect` (list, add, remove, sync, Google sign-in link). Without the person's own Google client the `google`
+  `calendar.connect` (list, add, remove, sync, Google sign-in link). Without the company's own Google client the `google`
   action starts no sign-in and names the iCal way instead – the calendar's secret ICS address, read where that account is
   signed in, then `add_ics` (`GOOGLE_ICS_WAY`, 16.11.). The Google mirror writes the person's to-dos with a time (a
   day-only one as an all-day event) from the same to-do rows (`sources/google-mirror.ts`). Agents read the person's days

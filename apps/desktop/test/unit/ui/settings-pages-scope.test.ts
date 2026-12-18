@@ -1,6 +1,7 @@
 // The Settings pages follow the one scope table (shared/model/settings-scope.ts): a page under "This device" changes only
 // values of this PC, one under "This user" only the person's, one under "This company" only the company's; About belongs
-// to none and stands last (CEO 18.12.2026). The keys are read from the pages' own source, so a row on the wrong page fails.
+// to none and stands last (CEO 18.12.2026). The keys are read from the pages' own source, so a row on the wrong page fails;
+// the one exception (a company's row beside what it belongs to) is named here and says whose it is in its row.
 // Owns: these assertions only. Never: a DOM or a runtime.
 
 import { test } from 'node:test';
@@ -41,12 +42,14 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
     source: part(read('settings/ProfilePage.tsx'), 'ProfilePage'),
     holds: ['notifications.sound', 'preferences.enterSends', 'preferences.theme', 'profile.avatarFileId', 'profile.name', 'usage.count'],
   },
-  calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'day.workStart'] },
+  calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
   models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx'), holds: ['voice.vocabulary'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 const FITS: Readonly<Record<SettingsScope, readonly string[]>> = { device: ['device', 'here'], user: ['user'], company: ['company'] };
+/** The company's own calendar app stands beside the Connect buttons it is used by, under a row that says it is the company's. */
+const COMPANYS: Readonly<Record<string, readonly string[]>> = { calendar: ['calendar.googleClientId', 'calendar.microsoftClientId'] };
 
 test('the pages stand by whose they are – this device, this user, this company – and About is the very last', () => {
   assert.deepEqual(SCOPES.map((scope) => scope.id), ['device', 'user', 'company']);
@@ -67,8 +70,12 @@ test('every page changes only settings of its own group', () => {
     assert.ok(group, page);
     const keys = changed(source);
     for (const key of holds) assert.ok(keys.includes(key), `${page} holds ${key} (found: ${keys.join(', ')})`);
-    for (const key of keys) assert.ok(FITS[group].includes(scopeOf(key) ?? ''), `${page} is "${group}", but ${key} is "${scopeOf(key)}"`);
+    for (const key of keys) {
+      const fits = COMPANYS[page]?.includes(key) ? ['company'] : FITS[group];
+      assert.ok(fits.includes(scopeOf(key) ?? ''), `${page} is "${group}", but ${key} is "${scopeOf(key)}"`);
+    }
   }
+  assert.match(PAGES.calendar!.source, /<Row label="Your own Google or Microsoft app" hint="For this company, instead of Autark's">/);
 });
 
 test('Security tells this PC from this company on it: who uses the PC and the agents switch above, the mode and its switch below', () => {

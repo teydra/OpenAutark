@@ -41,7 +41,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   apps: 'company',
   chat: 'company',
   day: 'user',
-  calendar: 'user',
+  calendar: 'company',
   lifecycle: 'company',
   ai: { partsAtOnce: 'company', taskSpendUsd: 'company' },
   calls: { stopWords: 'company', resumeWords: 'company', floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
@@ -55,9 +55,6 @@ export const KEPT_PER_COMPANY: Readonly<Record<string, string>> = {
   'profile.name': 'the local profile carries the name to the person\'s companies (runtime/root/profiles.ts)',
   'profile.avatarFileId': 'names a file stored in this company',
   'profile.language': 'also the language the agents of this company speak',
-  'calendar.googleClientId': 'this company\'s connected calendars hang on it',
-  'calendar.googleSecretId': 'names a secret of this company',
-  'calendar.microsoftClientId': 'this company\'s connected calendars hang on it',
 };
 
 /** The scope of 'section.key' (undefined: no such section or key is declared). */

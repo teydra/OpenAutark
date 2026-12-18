@@ -203,7 +203,7 @@ export interface AccountConsentDeps {
   tokens: AccountTokens;
   /** The OAuth client `clientId` belongs to (its secret when one is known). */
   client(clientId: string): Promise<OAuthClient>;
-  /** Whether `clientId` is Autark's built-in app (a failed sign-in then points at the person's own app). */
+  /** Whether `clientId` is Autark's built-in app (a failed sign-in then points at the company's own app). */
   builtIn?(clientId: string): boolean;
   /**
    * After the exchange, before the source is written: what the account says of itself with what the consent returned – its
