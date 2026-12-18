@@ -130,7 +130,7 @@ test('on iPhone the person picked the place in the share sheet: the button says 
 
 const FILE = 'a'.repeat(64);
 
-test('an app that names the saved file back can open it: "Open" stands beside the button and asks for exactly that file', async () => {
+test('an app that names the saved file back can open it: "Open" stands beside the button and asks for exactly that file', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(true);
   assert.equal(button.sent.find((msg) => msg.t === 'download')!.file, FILE, 'the download names the stored file');
   await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
@@ -142,19 +142,19 @@ test('an app that names the saved file back can open it: "Open" stands beside th
   assert.equal(button.text(), 'Saved to DownloadsOpen');
 });
 
-test('an older app names no file: saved as before, no "Open"', async () => {
+test('an older app names no file: saved as before, no "Open"', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'clip.mp4' });
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('another file saved offers no "Open" here', async () => {
+test('another file saved offers no "Open" here', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'other.mp4', file: 'b'.repeat(64) });
   assert.doesNotMatch(button.text(), /Open/);
 });
 
-test('no app for the file: its plain reason shows and "Open" stays; a file that is gone takes "Open" away', async () => {
+test('no app for the file: its plain reason shows and "Open" stays; a file that is gone takes "Open" away', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(true);
   await button.say({ t: 'saved', name: 'clip.mp4', file: FILE });
   await button.open();
