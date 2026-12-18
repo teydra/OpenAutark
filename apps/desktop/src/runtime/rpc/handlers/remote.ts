@@ -8,7 +8,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
-import { approvedPhone, linkProfile, takePhone } from '../../remote/profile-phone.ts';
+import { approvedPhone, hasSiblings, linkProfile, takePhone } from '../../remote/profile-phone.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { input, optText, text } from '../params.ts';
 import type { RemoteApi } from '../extras.ts';
@@ -57,12 +57,13 @@ export function register(table: HandlerTable): void {
   } };
   table.add('profiles.takePhone', internal, ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
-    return { phone: takePhone(ticket, folder) };
+    return takePhone(ticket, folder);
   });
   table.add('profiles.linkPhone', internal, async ({ ticket, folder }, ctx) => {
     const remote = remoteOf(ctx);
     if (ctx.scope.kind !== 'owner' || !remote.linkPhone) throw new WorkforceError('forbidden', 'Local runtimes only.');
-    return { grant: await remote.linkPhone(await approvedPhone(ctx.services.host.app, ticket, folder)) };
+    const { phone, later } = await approvedPhone(ctx.services.host.app, ticket, folder);
+    return { grant: await remote.linkPhone(phone, later) };
   });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
@@ -79,7 +80,10 @@ export function register(table: HandlerTable): void {
     const { folders, ...decision } = params;
     const { id, accept, ...naming } = readDecide(decision);
     if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
-    await remoteOf(ctx).decide(id, accept, folders?.length ? { ...naming, accountLink: linkProfile(ctx.services.host.app, folders, (id) => ctx.services.host.openCompany!({ id })) } : naming);
+    const app = ctx.services.host.app;
+    // "This company only": the phone hears it with its grant and never asks here for the account's other companies
+    const alone = accept && !folders?.length && ctx.scope.kind === 'owner' && ctx.scope.desktop && hasSiblings(app);
+    await remoteOf(ctx).decide(id, accept, folders?.length ? { ...naming, accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : { ...naming, ...(alone ? { alone } : {}) });
     return { ok: true as const };
   });
   table.add('remote.qr', { agent: 'open', secure: true, params: {

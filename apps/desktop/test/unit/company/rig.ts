@@ -9,6 +9,7 @@ import type { Db } from '../../../src/runtime/db/database.ts';
 import type { Bus } from '../../../src/runtime/bus.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
+import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { DeviceMesh } from '../../../src/runtime/devices/mesh.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { Candidate, HelloAnswer } from '../../../src/runtime/devices/discovery.ts';
@@ -97,6 +98,10 @@ export class World {
         db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, ?, 'invited', ?, ?, ?)`, [id, person.name, JSON.stringify(person.role === 'ceo' ? { role: 'ceo' } : {}), clock.now(), clock.now()]);
         giveUser(db, id, 'human', clock.now()); // people.save does the same (runtime/people/service.ts)
         return id;
+      },
+      addPhone: ({ id, name: phone, publicKey, personId, user }) => {
+        dev.repo.upsert({ id, name: phone, kind: 'phone', role: 'client', fingerprint: fingerprintOf(Buffer.from(publicKey, 'base64url')), publicKey, addresses: [], caps: {}, status: 'online', self: false, pairedAt: clock.now(), ...(personId ? { personId } : {}), ...(user !== undefined ? { user } : {}) });
+        return { deviceId: id };
       },
       findable: () => dev.findable && !dev.off,
       responder: { answer: (hello) => { dev.hello = hello; } },

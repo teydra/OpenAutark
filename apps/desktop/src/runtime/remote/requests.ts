@@ -36,11 +36,17 @@ type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'canc
 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
 export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
-export interface Naming { accountLink?: AccountLink; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
+export interface Naming {
+  accountLink?: AccountLink;
+  /** A phone of the account was accepted for this company only. */
+  alone?: boolean;
+  /** A phone that pairs again: end its older rows (main 9b75c069). */
+  replace?: boolean;
+}
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { accountLink?: AccountLink; alone?: boolean; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -137,7 +143,7 @@ export class TargetRequests {
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
     if (until !== request.expiresAt) {
       request.expiresAt = until;

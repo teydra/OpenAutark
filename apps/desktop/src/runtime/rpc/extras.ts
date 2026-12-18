@@ -127,9 +127,10 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
   cancel(): void;
+  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept. */
+  linkPhone?(info: import('../devices/pair-proof.ts').JoinerInfo, later?: import('../remote/profile-phone.ts').Later): Promise<Record<string, unknown>>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
-  linkPhone?(info: import('../devices/pair-proof.ts').JoinerInfo): Promise<Record<string, unknown>>;
-  decide(id: string, accept: boolean, naming: { accountLink?: import('../remote/requests.ts').AccountLink; replace?: boolean }): void | Promise<void>;
+  decide(id: string, accept: boolean, naming: import('../remote/requests.ts').Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
   newCompanyId(): Promise<string>;
 }
