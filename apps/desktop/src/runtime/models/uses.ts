@@ -240,7 +240,8 @@ export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb =
   const dictation = quiet(() => planAccount(s), undefined);
   const out = {} as Record<ModelUse, UseChoice[]>;
   for (const use of MODEL_USES) {
-    const list: UseChoice[] = [{ value: USE_AUTO, label: 'Nothing picked: what is there' }];
+    const runs = now.find((entry) => entry.use === use);
+    const list: UseChoice[] = [{ value: USE_AUTO, label: runs?.stored === USE_AUTO && runs.name ? `Automatic: ${runs.name}` : 'Automatic' }];
     if (OFFABLE_USES.has(use)) list.push({ value: USE_OFF, label: 'Off' });
     if (use === 'work') for (const plan of plans.filter((entry) => WORK_PLAN_PROVIDERS.includes(entry.provider))) list.push({ value: plan.provider, label: `${plan.label}: its best model for each turn` });
     for (const login of LOGIN_CHOICES[use] ?? []) {

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
-import { modelUses } from '../../../src/runtime/models/uses.ts';
+import { modelUses, useChoices } from '../../../src/runtime/models/uses.ts';
 import { functionStatus } from '../../../src/runtime/models/functions.ts';
 import { MODEL_USES, type ModelUse } from '../../../src/shared/model/models-uses.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -144,4 +144,13 @@ test('every use carries its choices: auto, off where it can be off, the connecte
   for (const now of list) assert.equal(now.choices?.[0]?.value, 'auto', now.use);
   assert.ok(list.find((now) => now.use === 'work')?.choices?.some((choice) => choice.value === 'codex:gpt-6.1-sol'));
   assert.ok(!list.find((now) => now.use === 'work')?.choices?.some((choice) => choice.value === 'off'), 'Work is never off');
+});
+
+test('CEO 18.12.2026: the first choice of a use says what runs on its own, a picked model leaves it plain', async () => {
+  const { h } = await setupUses();
+  const first = async (use: ModelUse) => useChoices(h.services, await modelUses(h.services))[use][0]!;
+  assert.match((await first('work')).label, /^Automatic: \S/);
+  assert.match((await first('decision')).label, /^Automatic: \S/);
+  h.settings.update({ routing: { work: 'codex:gpt-6.1-sol' } });
+  assert.deepEqual(await first('work'), { value: 'auto', label: 'Automatic' });
 });

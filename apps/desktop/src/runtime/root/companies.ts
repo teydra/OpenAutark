@@ -61,29 +61,41 @@ export function listCompanies(app: CompanyApp): CompanyEntry[] {
   return all.filter(([, dir]) => !existsSync(path.join(dir, REMOVED_FILE))).map(([id, dir]) => entry(id, dir));
 }
 
-/** A logo bigger than this stays out of the list (the menu shows the first letter then). */
-const LOGO_MAX = 256 * 1024;
+/** A picture bigger than this stays out of the list (the menu shows the first letter then). */
+const PICTURE_MAX = 2 * 1024 * 1024;
 const IMAGE_TYPES: Array<[string, number[]]> = [['image/png', [0x89, 0x50, 0x4e, 0x47]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46]], ['image/webp', [0x52, 0x49, 0x46, 0x46]]];
 
-/** The logo (profile.logoFileId) of the company in `dir` as a data URL, read from its own blob store; undefined without one. */
-function logoOf(dir: string): string | undefined {
-  const id = profileOf(dir)?.logoFileId;
+/** A picture of the company in `dir` (its logo, or the person's own) as a data URL, read from its own blob store; undefined without one. */
+function pictureOf(dir: string, field: 'logoFileId' | 'avatarFileId'): string | undefined {
+  const id = profileOf(dir)?.[field];
   if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) return undefined;
   try {
     const bytes = readFileSync(path.join(dir, 'blobs', ...blobParts(id)));
-    const type = bytes.length <= LOGO_MAX ? (IMAGE_TYPES.find(([, magic]) => magic.every((byte, i) => bytes[i] === byte))?.[0] ?? (bytes.subarray(0, 256).toString('utf8').includes('<svg') ? 'image/svg+xml' : undefined)) : undefined;
+    const type = bytes.length <= PICTURE_MAX ? (IMAGE_TYPES.find(([, magic]) => magic.every((byte, i) => bytes[i] === byte))?.[0] ?? (bytes.subarray(0, 256).toString('utf8').includes('<svg') ? 'image/svg+xml' : undefined)) : undefined;
     return type ? `data:${type};base64,${bytes.toString('base64')}` : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** CEO 17.12.2026: the list with each company's logo, for the PC's own menus – two companies of the same name look apart. */
-export function withLogos(app: CompanyApp, entries: CompanyEntry[]): CompanyEntry[] {
+/**
+ * CEO 17.12.2026: the list with each company's logo, for the PC's own menus – two companies of the same name look apart.
+ * CEO 18.12.2026: and the person's picture as that company shows it (Settings › Profile, profile.avatarFileId), else the
+ * account's own photo, else the open company's picture where the account is the same one – never another account's.
+ */
+export function withPictures(app: CompanyApp, entries: CompanyEntry[]): CompanyEntry[] {
+  const face = (entry: CompanyEntry) => {
+    const dir = companyFolder(app, entry.id);
+    return dir ? pictureOf(dir, 'avatarFileId') : undefined;
+  };
+  const open = entries.find((entry) => entry.current);
+  const openFace = open && face(open);
   return entries.map((entry) => {
     const dir = companyFolder(app, entry.id);
-    const logo = dir ? logoOf(dir) : undefined;
-    return logo ? { ...entry, logo } : entry;
+    const logo = dir ? pictureOf(dir, 'logoFileId') : undefined;
+    const own = entry.profile;
+    const photo = own && ((entry.current ? openFace : face(entry)) ?? own.photo ?? (own.id === open?.profile?.id ? openFace : undefined));
+    return { ...entry, ...(logo ? { logo } : {}), ...(own && photo ? { profile: { ...own, photo } } : {}) };
   });
 }
 

@@ -38,7 +38,7 @@ import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
 /**
  * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), the
- * decision models (work, decisions), Calling, Capabilities (the media uses, reading voice, the other abilities) and,
+ * models for work and decisions, Calling, Capabilities (the media uses, reading voice, the other abilities) and,
  * last, the speech models on this PC (so a removed one moves nothing below it). A session without accounts.detect (a phone)
  * sees all but the providers.
  */
@@ -47,7 +47,7 @@ function ModelsPage() {
   return (
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
-      <Group title="Decision models" id="settings-decisions"><UseRows uses={uses} only={['work', 'decision']} /></Group>
+      <Group title="Work and decisions" id="settings-decisions"><UseRows uses={uses} only={['work', 'decision']} /></Group>
       <CallVoice />
       <Group title="Capabilities" id="settings-capabilities">
         <UseRows uses={uses} only={['stt', 'tts', 'speech', 'image', 'video', 'music', 'sound']} />

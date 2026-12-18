@@ -15,7 +15,7 @@
 // Owns: the bubble and menu. Never: edits the profile itself (the AI or Settings does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
-import { Badge, profileLine, ProfileForm } from './LocalProfile.tsx';
+import { Badge, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
 import { useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
@@ -135,7 +135,7 @@ function phoneSections(list: PhoneCompany[]): MenuSection[] {
 export function ProfileButton(props: { size?: number; placement?: 'right-end' | 'bottom-end' }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [form, showForm] = useState<'new' | 'edit'>();
+  const [form, showForm] = useState<'new'>();
   const ADD_ITEMS = addItems(() => showForm('new'));
   const [adding, setAdding] = useState(false);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
@@ -163,14 +163,14 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         <span class="profile-name">{name}</span>
         {headCompany && <span class="profile-company"><CompanyLogo size={16} /> {headCompany}</span>}
       </button>
-      {desktopCompany?.profile && <button class="button ghost small" onClick={() => { setOpen(false); showForm('edit'); }}>Edit profile</button>}
+      {desktopCompany?.profile && <button class="button ghost small" onClick={() => { setOpen(false); go.settings('profile'); }}>Edit profile</button>}
       {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
     </div>
   );
   return (
     <>
       <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
-        {desktopCompany?.profile?.photo ? <Badge name={desktopCompany.profile.name} photo={desktopCompany.profile.photo} size={props.size ?? 36} /> : <HumanAvatar size={props.size ?? 36} />}
+        <OwnFace size={props.size ?? 36} />
       </button>
       <Menu
         anchor={ref.current}
