@@ -53,7 +53,6 @@ export interface WindowsHelperDeps {
 interface Sent { op: HelperOp; at: number; lease: Lease }
 
 const FAILURE_WINDOW_MS = 60_000;
-const TIMERS = realTimers;
 
 export class WindowsHelper implements HelperClient {
   private readonly deps: WindowsHelperDeps;
@@ -68,7 +67,7 @@ export class WindowsHelper implements HelperClient {
   constructor(deps: WindowsHelperDeps) {
     this.deps = deps;
     this.calls = pendingCalls<Sent>({
-      timers: TIMERS,
+      timers: realTimers,
       timeout: ({ op }) => new WorkforceError('timeout', `The computer did not answer "${op}" in time. The helper was restarted; re-observe before trying again.`),
       // A hung UIA call blocks every later request: restart instead of queueing behind it – and say which one hung.
       expired: (_id, { op, lease }, deadlineMs) => void this.restart(lease, { reason: 'timeout', op, deadlineMs, waiting: this.waiting() }),
@@ -78,7 +77,7 @@ export class WindowsHelper implements HelperClient {
       stop: (lease) => { this.deps.log.debug('computer helper stopping'); return lease.release(); },
       idleMs: deps.idleMs ?? 5 * 60_000,
       busy: () => this.calls.size > 0,
-      timers: TIMERS,
+      timers: realTimers,
     });
   }
 
