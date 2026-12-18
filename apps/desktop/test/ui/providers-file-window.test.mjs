@@ -102,6 +102,10 @@ test('settings: providers as a file, free model names, protocols', { timeout: 30
   await until('its account', async () => (await rpc.call('accounts.list')).find((account) => account.id === 'typesafe'));
   await until('models.uses: the connection decides', async () => (await rpc.call('models.uses')).find((entry) => entry.use === 'decision').modelId === 'typesafe:jev-latest');
 
+  // Both models are the app's own pick (owner 18.12.2026): the page has no select for them.
+  await page.locator('#settings-capabilities .use-row').first().waitFor({ timeout: 15_000 });
+  for (const label of ['Work', 'Decisions']) assert.equal(await page.locator('.use-row').getByText(label, { exact: true }).count(), 0, `${label}: no row`);
+
   await shot('providers-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('providers-dark');

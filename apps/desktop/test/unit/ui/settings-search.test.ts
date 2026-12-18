@@ -98,3 +98,11 @@ test('F20: the words load once a search holds text, only from the lists this ses
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(called.sort(), ['apps.list', 'skills.list'], 'the next search reads the lists again');
 });
+
+test('Models offers no choice of the model for work or for decisions (owner 18.12.2026): the app picks both itself', () => {
+  const page = readFileSync(path.join(SRC, 'settings/Settings.tsx'), 'utf8');
+  const rows = [...page.matchAll(/<UseRows\b[^>]*only=\{\[([^\]]*)\]\}/g)].map((match) => match[1]!);
+  assert.ok(rows.length > 0, 'the media uses keep their rows');
+  for (const uses of rows) assert.doesNotMatch(uses, /'(work|decision)'/);
+  for (const words of ['decision models', 'work and decisions', 'work model']) assert.ok(!ids(searchSections(words, SECTIONS, {})).includes('models'), `${words}: no row to find`);
+});

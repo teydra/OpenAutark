@@ -11,6 +11,7 @@ here before it ships (the release check looks for it).
 - Meetings: each meeting has its own settings, on its card and in its header; Back returns to where they were opened. The person's own Teams, Zoom and Meet addresses stay in Settings > Meetings.
 - The profile menu shows the person's own picture, the same as the bubble.
 - Settings > Models: a row without a choice names the model that runs on its own ("Automatic: ...").
+- Settings > Models: the two selects for work and decisions are gone; Autark picks both models itself. Check: `routing.work` or `routing.decision` in settings.json holds something other than "auto" from an earlier pick; it still counts. Fix: set it to "auto" unless the person wants that model.
 ## 0.3.67
 - Your own PCs are equal: reminders, task placement and the digest are done by whichever of them is on, once and not twice. There is no single company PC any more.
 - Local profiles: each person has their own profile on a PC, instead of one shared by every older company.
