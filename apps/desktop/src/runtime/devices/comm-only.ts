@@ -2,7 +2,7 @@
 // security option otherPcs). Off, no agent runs anything on that device or reaches into it – no commands, screen, files
 // or phone control –, while the person still chats and puts things in. Its flag is the devices list's `commOnly`
 // (runtime/numbers setCommOnly, RPC devices.commOnly – the person's alone; it travels with the list, so each device and
-// the legend know it). This file is the one check each door asks:
+// the legend know it; the companies of one PC share this PC's: agents-off.ts). This file is the one check each door asks:
 // - a tool call (tools/placement.ts place): refused when the device it would run on – this one, or another PC, a call
 //   forwarded from a linked PC too – has agents off, naming that device;
 // - a linked PC's file request or file it sends here (sync/paths.ts gate, receive-file.ts begin): refuseAgentsOff;

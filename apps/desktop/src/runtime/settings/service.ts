@@ -146,6 +146,11 @@ export class SettingsStore implements SettingsService {
     return keys;
   }
 
+  /** The values the companies of this PC share (undefined: no companies folder) – for its switch that is no setting (devices/agents-off.ts). */
+  get onThisPc(): SharedValues | undefined {
+    return this.shared;
+  }
+
   /** What this company's own file said for 'section.key' before its values were first shared (null: not set, undefined: not known). */
   valueBefore(key: string): unknown {
     return this.shared?.before(key);

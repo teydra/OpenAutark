@@ -1,6 +1,6 @@
 // SharedValues: the settings one value of which serves all companies of this PC (shared/model/settings-scope.ts
 // sharedHere) – <companies dir>/.settings, beside the company folders:
-//   device/<section.key>.json             this PC's values
+//   device/<section.key>.json             this PC's values, and its switch for agents (AGENTS_OFF, devices/agents-off.ts)
 //   people/<person>.<section.key>.json    a person's values, for their companies on this PC
 //   before/<company>.json                 what a company's settings.json said before its values were first shared
 // One small file per key ({"value": …}, null: not set): a change writes only its own key, whole and atomically, so two
@@ -17,7 +17,7 @@ import { existsSync, linkSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
-import { LOCAL_SETTINGS_DIR, sharedValueFile } from '../../shared/model/settings-files.ts';
+import { AGENTS_OFF, LOCAL_SETTINGS_DIR, sharedValueFile } from '../../shared/model/settings-files.ts';
 import { scopeOf, sharedHere } from '../../shared/model/settings-scope.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import type { Clock, Logger } from '../contracts.ts';
@@ -104,6 +104,11 @@ export class SharedValues {
     this.watcher.start();
   }
 
+  /** Also calls `changed` when a value of this PC changed (devices/agents-off.ts). */
+  onDevice(changed: () => void): void {
+    this.offs.push(this.watcher.tap((name) => { if (name === DEVICE) changed(); }));
+  }
+
   close(): void {
     for (const off of this.offs.splice(0)) off();
     this.watcher.stop();
@@ -163,7 +168,7 @@ export class SharedValues {
   // ---------------------------------------------------------------- internals
 
   private file(key: string, name: string | undefined): string | undefined {
-    if (scopeOf(key) === 'device') return path.normalize(sharedValueFile(this.app.companies!.dir, key));
+    if (key === AGENTS_OFF || scopeOf(key) === 'device') return path.normalize(sharedValueFile(this.app.companies!.dir, key));
     const person = this.person(this.app.dataDir, name);
     return person && path.join(this.dir, PEOPLE, `${person}.${key}.json`);
   }
