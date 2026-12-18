@@ -4,7 +4,7 @@
 // names (Proofs: 'company' – its company key's Company ID – or 'personal' – that user's Personal ID); the transcript covers that role
 // ('company' or 'personal:<user>'); remote2 with the phone's nonce and signature, the other device's nonce and signature, the 4-digit
 // code both screens show; then remote3 waits until a person accepts on a device of the company – the accepted answer carries the
-// grant sealed under the session key (Membership: certificate, row, company, its PCs). identity-sync P8: no token – the link names
+// grant (a long one in pieces) sealed under the session key (Membership: certificate, row, company, its PCs). identity-sync P8: no token – the link names
 // the phone. Ported from relay/RemotePair.java.
 // Never: trusts a device whose certificate does not prove the code, an acceptance without the session key's MAC, or a grant that does
 // not open with that key or is not for this phone.
@@ -18,6 +18,11 @@ public final class RemotePair {
     public static let protocolVersion = 2
     private static let stepMs = 20_000
     private static let waitMs = 70_000
+    /// A long grant comes in pieces (requests.ts GRANT_PART, 11,000 characters); openGrant takes 400,000 characters.
+    private static let partsMax = 37
+    /// One piece is asked for this often; past its burst the meeting server lets one request through every 2 s.
+    private static let partTries = 4
+    var partPause: TimeInterval = 2.5
 
     /// What the phone shows while a person compares the code on a device of the company.
     public final class Asked {
@@ -119,7 +124,7 @@ public final class RemotePair {
     /// remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked.
     public func awaitAccept(_ asked: Asked, cancelled: () -> Bool) throws -> Accepted {
         while !cancelled() {
-            let reply = try step(["kind": "remote3", "session": asked.session, "mac": RemotePair.mac(key: asked.key, label: "remote-wait", parts: [asked.session])] as JSONObject, RemotePair.waitMs)
+            let reply = try step(["kind": "remote3", "session": asked.session, "parts": true, "mac": RemotePair.mac(key: asked.key, label: "remote-wait", parts: [asked.session])] as JSONObject, RemotePair.waitMs)
             let status = Json.str(reply, "status")
             if status == "pending" { continue }
             if status == "declined" { throw AutarkError(Json.str(reply, "reason") ?? "The other device declined.") }
@@ -128,7 +133,8 @@ public final class RemotePair {
                   Crypto.constantEquals(Crypto.utf8(RemotePair.mac(key: asked.key, label: "remote-accept", parts: [device, Crypto.b64url(asked.transcript)])), Crypto.utf8(given)) else {
                 throw AutarkError("The other device could not prove its identity.")
             }
-            guard let grant = Proofs.openGrant(sessionKey: asked.key, transcript: asked.transcript, sealed: reply["grant"]) else {
+            let sealed: Any? = reply["parts"] == nil ? reply["grant"] : try collect(asked, parts: Proofs.n(reply["parts"]), cancelled: cancelled)
+            guard let grant = Proofs.openGrant(sessionKey: asked.key, transcript: asked.transcript, sealed: sealed) else {
                 throw AutarkError("The answer did not open with this request's key – update Autark on both devices.")
             }
             guard let company = Membership.of(grant, myPub: Crypto.b64url(Crypto.ed25519Public(seed: seed))) else {
@@ -139,6 +145,31 @@ public final class RemotePair {
         }
         cancel(asked)
         throw AutarkError("Cancelled.")
+    }
+
+    /// The sealed grant from its pieces (remote3 with `part`, MAC'd); only the whole opens. A piece that fails is asked for again.
+    private func collect(_ asked: Asked, parts: Int, cancelled: () -> Bool) throws -> String {
+        guard parts >= 1, parts <= RemotePair.partsMax else { throw AutarkError("The other device's answer is too long for this app – update Autark on both devices.") }
+        let incomplete = AutarkError("The other device accepted, but its answer did not arrive completely. Try again.")
+        var sealed = ""
+        var part = 0
+        var tries = 0
+        while part < parts {
+            if cancelled() { throw AutarkError("Cancelled.") }
+            let body: JSONObject = ["kind": "remote3", "session": asked.session, "part": part, "mac": RemotePair.mac(key: asked.key, label: "remote-part", parts: [asked.session, part])]
+            if let reply = try? step(body, RemotePair.stepMs) {
+                // anything else: the request ended there
+                guard Json.str(reply, "status") == "part", let piece = Json.str(reply, "grant"), !piece.isEmpty else { throw incomplete }
+                sealed += piece
+                part += 1
+                tries = 0
+                continue
+            }
+            tries += 1
+            if tries >= RemotePair.partTries { throw incomplete }
+            Thread.sleep(forTimeInterval: partPause)
+        }
+        return sealed
     }
 
     /// Tells the other device this request ends (≤ 3 s, errors ignored).

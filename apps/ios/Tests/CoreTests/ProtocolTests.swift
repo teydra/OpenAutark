@@ -260,6 +260,26 @@ final class RemotePairTests: XCTestCase {
         XCTAssertGreaterThan(other.waits, 1)
     }
 
+    /// 0.3.68: a grant too long for one meeting server frame comes in pieces; one that fails is asked for again, up to 4 times.
+    func testALongGrantComesInPieces() throws {
+        for failures in [0, 3, 4] {
+            let other = remote()
+            other.partSize = 300
+            other.failParts = failures
+            let pair = make(other)
+            pair.partPause = 0.01
+            let asked = try pair.ask(code: company.companyId, found: found(other))
+            other.decision.complete(true)
+            if failures < 4 {
+                XCTAssertEqual(try pair.awaitAccept(asked, cancelled: { false }).company.companyPub, company.pub)
+            } else {
+                XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) {
+                    XCTAssertEqual(($0 as? AutarkError)?.message, "The other device accepted, but its answer did not arrive completely. Try again.")
+                }
+            }
+        }
+    }
+
     func testDeclined() throws {
         let other = remote()
         let pair = make(other)

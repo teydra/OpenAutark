@@ -368,6 +368,10 @@ final class FakePcRemote {
     var onAccepted: ((Bytes) -> Void)?
     /// A different device's certificate in remote1's answer (a forged answer).
     var forgeCert = false
+    /// Above 0: the grant comes in pieces of this length; `failParts` requests for the second piece fail first.
+    var partSize = 0
+    var failParts = 0
+    private var sealed = ""
     private var session = ""
     private let ephA = Crypto.x25519Pair()
     private var na = Bytes()
@@ -428,6 +432,12 @@ final class FakePcRemote {
             code = RemotePair.code(t: transcript, na: na, nb: nb)
             return ["ok": true, "na": Crypto.b64url(na), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("A", transcript)))]
         case "remote3":
+            if body["part"] != nil {
+                let part = Json.num(body, "part", -1)
+                if part == 1, failParts > 0 { failParts -= 1; return fail("rate_limited") }
+                guard part >= 0, part * partSize < sealed.count, Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-part", parts: [session, part]) else { return ["ok": true, "status": "expired"] }
+                return ["ok": true, "status": "part", "part": part, "grant": String(sealed.dropFirst(part * partSize).prefix(partSize))]
+            }
             guard Json.str(body, "session") == session, Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-wait", parts: [session]) else { return fail("bad mac") }
             waits += 1
             guard let accepted = try? decision.get(timeout: 0.4) else { return ["ok": true, "status": "pending"] }
@@ -437,9 +447,11 @@ final class FakePcRemote {
             if !acceptedTold, let pub = Crypto.fromB64url(phonePub) { acceptedTold = true; onAccepted?(pub) }
             let devices = [["kind": "pc", "key": pubText, "name": name, "ref": deviceId] as JSONObject] + otherDevices
             let grant = company.grant(phonePub: phonePub, phoneId: "dev_phoneaccepted0001", device: 9, user: user, by: pubText, devices: devices)
-            return ["ok": true, "status": "accepted", "device": device,
-                    "mac": RemotePair.mac(key: key, label: "remote-accept", parts: [device, Crypto.b64url(transcript)]),
-                    "grant": Proofs.sealGrant(sessionKey: key, transcript: transcript, json: Json.write(grant))]
+            sealed = Proofs.sealGrant(sessionKey: key, transcript: transcript, json: Json.write(grant))
+            var answer: JSONObject = ["ok": true, "status": "accepted", "device": device,
+                                      "mac": RemotePair.mac(key: key, label: "remote-accept", parts: [device, Crypto.b64url(transcript)])]
+            if partSize > 0, body["parts"] as? Bool == true { answer["parts"] = (sealed.count + partSize - 1) / partSize } else { answer["grant"] = sealed }
+            return answer
         case "remoteCancel":
             wasCancelled = true
             return ["ok": true]

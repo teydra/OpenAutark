@@ -8,7 +8,9 @@
 // who is in the company already. A PC names its person after it (remoteName).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
-// row, the lists), sealed under the session key. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
+// row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
+// several companies needs more: a requester that says `parts` collects a long sealed grant piece by piece (MAC'd); one that
+// does not gets its main company alone, or hears at once why not. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
 // while findable; 3 open; 5 per address per 10 minutes; one per device; remote2 ≤ 60 s. The first answer wins.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: stores a device without a person's Accept, or keeps nonces/keys beyond the request.
@@ -30,9 +32,20 @@ export const MAX_OPEN = 3;
 export const PER_ADDRESS = 5;
 export const ADDRESS_WINDOW_MS = 10 * 60_000;
 export const WAIT_MAX_MS = 55_000;
+/**
+ * Characters of the sealed grant in one answer: with the device and the MAC, sealed and base64url again, it stays under the
+ * meeting server's 16 KB control frame (services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES).
+ */
+export const GRANT_PART = 11_000;
 /** The pairing protocol (remote1 `v`): 2 since P5 – a device from before hears to update. */
 export const PAIR_PROTOCOL = 2;
 export const IDENTITY_FAILED = 'The other device could not prove its identity – or one of the two runs an older Autark: update both.';
+
+/** How a remote3 came: `parts` – it collects a long grant in pieces; `relayed` – through the meeting server. */
+interface Way { parts: boolean; relayed: boolean }
+/** True when `grant`, sealed (16 bytes of tag, base64url), is longer than one answer takes. */
+const tooLong = (grant: unknown) => Math.ceil((Buffer.byteLength(JSON.stringify(grant)) + 16) * 4 / 3) > GRANT_PART;
+const TOO_LONG = 'The other device accepted, but its answer is too long for the Autark here. Update Autark on this device, then ask again.';
 
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
@@ -127,7 +140,9 @@ export class TargetRequests {
       switch (body.kind) {
         case 'remote1': return await this.onAsk(body, remote.address ?? '');
         case 'remote2': return await this.onReveal(body);
-        case 'remote3': return await this.onWait(body);
+        case 'remote3':
+          if (body.part !== undefined) return await this.onPart(body);
+          return await this.onWait(body, { parts: body.parts === true, relayed: remote.address?.startsWith('relay:') === true });
         case 'remoteCancel': return await this.onCancel(body);
         case 'remoteName': return await this.onName(body);
         default: return fail('bad_request', 'Unknown request.');
@@ -301,7 +316,7 @@ export class TargetRequests {
   }
 
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */
-  private async onWait(body: Record<string, unknown>, maxMs = WAIT_MAX_MS): Promise<Reply> {
+  private async onWait(body: Record<string, unknown>, way: Way, maxMs = WAIT_MAX_MS): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
     if (request.stage === 'shown') {
@@ -312,7 +327,7 @@ export class TargetRequests {
       });
     }
     switch (request.stage) {
-      case 'accepted': return await this.deliver(request);
+      case 'accepted': return await this.deliver(request, way);
       case 'declined': return { ok: true, status: 'declined', reason: request.reason };
       case 'shown': return { ok: true, status: 'pending', expiresAt: request.expiresAt };
       default: return { ok: true, status: 'expired' };
@@ -320,22 +335,52 @@ export class TargetRequests {
   }
 
   /** The requester collects the acceptance: now the device is stored and the grant made (once; a repeated wait gets the same). */
-  private async deliver(request: Request): Promise<Reply> {
+  private async deliver(request: Request, way: Way): Promise<Reply> {
     if (!request.delivered) {
-      const refused = await (request.linking ??= this.linkOnce(request));
+      const refused = await (request.linking ??= this.linkOnce(request, way));
       if (refused) return refused;
     }
-    const t = b64url(request.t!);
-    return { ok: true, status: 'accepted', device: request.mine, mac: await sas.mac(request.key!, 'remote-accept', request.mine, t), grant: request.grant };
+    const sealed = request.grant!;
+    const mac = await sas.mac(request.key!, 'remote-accept', request.mine, b64url(request.t!));
+    const long = way.parts && sealed.length > GRANT_PART;
+    return { ok: true, status: 'accepted', device: request.mine, mac, ...(long ? { parts: Math.ceil(sealed.length / GRANT_PART) } : { grant: sealed }) };
   }
 
-  /** Runs `link` once and seals its grant; a refusal declines the request with its reason. */
-  private async linkOnce(request: Request): Promise<Reply | undefined> {
+  /** One piece of a long grant, for the session key only; the pieces open together or not at all. */
+  private async onPart(body: Record<string, unknown>): Promise<Reply> {
+    const request = this.bySession.get(String(body.session ?? ''));
+    const part = Number.isSafeInteger(body.part) ? body.part as number : -1;
+    if (!request?.key || part < 0 || !sas.macOk(await sas.mac(request.key, 'remote-part', request.session, part), body.mac)) return { ok: true, status: 'expired' };
+    const grant = request.delivered ? request.grant!.slice(part * GRANT_PART, (part + 1) * GRANT_PART) : '';
+    return grant ? { ok: true, status: 'part', part, grant } : { ok: true, status: 'expired' };
+  }
+
+  /**
+   * The grant as this requester can take it. An Autark from before 0.3.68 takes one answer, and the meeting server drops a
+   * longer one: its phone gets its main company alone (0.3.67 asks for the others over its link); undefined: not even that fits.
+   */
+  private fitted(request: Request, grant: unknown, way: Way): unknown {
+    if (way.parts || !way.relayed || !tooLong(grant)) return grant;
+    const { companies, ...main } = grant as { companies?: unknown[] };
+    if (!companies?.length || tooLong(main)) return undefined;
+    this.deps.log.warn('pairing answer shortened for an older app', { id: request.id, companiesLeftOut: companies.length });
+    return main;
+  }
+
+  /** Runs `link` once and seals its grant (once too: the seal's key and counter serve one text); a refusal declines the request with its reason. */
+  private async linkOnce(request: Request, way: Way): Promise<Reply | undefined> {
     try {
-      const grant = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted });
+      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted });
+      this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
+      const grant = this.fitted(request, made, way);
+      if (grant === undefined) {
+        request.stage = 'declined';
+        request.reason = TOO_LONG;
+        this.deps.log.warn('pairing answer not sent: too long for the meeting server', { id: request.id, device: request.info.kind });
+        return { ok: true, status: 'declined', reason: request.reason };
+      }
       request.grant = await sealGrant(request.key!, request.t!, grant);
       request.delivered = true;
-      this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
       return undefined;
     } catch (error) {
       request.stage = 'declined';
