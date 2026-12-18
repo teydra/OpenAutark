@@ -3,12 +3,13 @@
 // the order the model reads it – system prompt, tools, then the messages as they stand in the request, each part under its own
 // name ("tool_use", "function_call") with the fields it has there. Nothing is sorted, merged, renamed or summed up; request
 // settings (model, limits, cache marks) are no context and stay out. Where an engine doesn't hand out its request the snapshot
-// is the app's own record of the session (EngineContext): the same names, and one line says so before the first turn.
+// is the app's own record of the session (EngineContext): its parts have plain names ("tool call", "tool result"), no
+// provider's, since their names in the request aren't known, and one line says whose record it is before the first turn.
 // The same pure function on PC and phone, and for the file a person copies.
 // Owns: the blocks, their plain-text file and the token estimate. Never: changes, redacts or fetches the snapshot.
 
-/** A tool as the engine names it to its model. */
-export interface ContextTool { name: string; description?: string; input_schema?: unknown }
+/** A tool as the engine names it to its model; its schema under the engine's own field (`input_schema`: Claude Code's). */
+export interface ContextTool { name: string; description?: string; input_schema?: unknown; inputSchema?: unknown }
 export type ContextWork =
   | { kind: 'update' | 'thought' | 'plan' | 'said' | 'answer' | 'compacted'; text: string }
   /** `cut`: only a part of the arguments is kept; `script`: called from a script of the engine that is not recorded itself. */
@@ -30,8 +31,11 @@ export interface EngineContext extends ContextTurn {
 }
 
 export type ContextArea = 'system' | 'tools' | 'chat';
-/** One part of the text. `area` only lets the rail find it; `title`: its role and type in the request; `ok` false: a failed result. */
-export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false }
+/**
+ * One part of the text. `area` only lets the rail find it; `title`: its role and type in the request; `ok` false: a failed result.
+ * `size`: the characters of a tool or call as it is sent, compact JSON – its text here is indented to be read.
+ */
+export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false; size?: number }
 
 type Rec = Record<string, unknown>;
 const isRec = (value: unknown): value is Rec => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -72,6 +76,9 @@ function fields(part: Rec, skip?: string): string {
   }).join('\n');
 }
 
+/** A part's length as it is sent, without its cache mark. */
+const sentSize = ({ cache_control: _mark, ...part }: Rec): number => JSON.stringify(part).length;
+
 const note = (text: string): ContextBlock => ({ area: 'chat', kind: 'note', title: 'note', text });
 const leftOut = (count: unknown): ContextBlock[] => (typeof count === 'number' && count > 0
   ? [note(`${count.toLocaleString('en')} older ${count === 1 ? 'item is' : 'items are'} left out here: the context is too long to keep whole. The model had ${count === 1 ? 'it' : 'them'}.`)] : []);
@@ -80,7 +87,7 @@ const leftOut = (count: unknown): ContextBlock[] => (typeof count === 'number' &
 function toolBlock(raw: unknown): ContextBlock {
   const tool = isRec(raw) ? raw : {};
   const type = str(tool.type);
-  return { area: 'tools', kind: 'tool', title: type && type !== 'function' ? `tool · ${type}` : 'tool', text: fields(tool) };
+  return { area: 'tools', kind: 'tool', title: type && type !== 'function' ? `tool · ${type}` : 'tool', text: fields(tool), size: sentSize(tool) };
 }
 
 /** A typed part's kind, for its tint; undefined: its role says it. */
@@ -100,20 +107,21 @@ function messageBlocks(items: unknown[], area: ContextArea = 'chat'): ContextBlo
     const item: Rec = isRec(raw) ? raw : { role: 'user', content: raw };
     const role = str(item.role);
     let sender = role;
-    const add = (type: string, text: string, failed = false) => {
+    const add = (type: string, text: string, part?: Rec) => {
       if (!text.trim()) return;
       const title = /^(input_|output_)?text$/.test(type) ? sender ?? 'text' : sender ? `${sender} · ${type}` : type;
-      out.push({ area, kind: kindOf(type) ?? (role ? ROLE[role] ?? 'user' : 'work'), title, text, ...(failed ? { ok: false } : {}) });
+      const kind = kindOf(type) ?? (role ? ROLE[role] ?? 'user' : 'work');
+      out.push({ area, kind, title, text, ...(part?.is_error === true ? { ok: false } : {}), ...(part && kind === 'call' ? { size: sentSize(part) } : {}) });
       sender = undefined;
     };
-    if (!role) { add(str(item.type) ?? 'item', fields(item)); continue; }
+    if (!role) { add(str(item.type) ?? 'item', fields(item), item); continue; }
     if (role === 'tool') { add('text', fields(item, 'role')); continue; }
     for (const [key, value] of Object.entries(item)) {
       if (ENVELOPE.has(key) || empty(value)) continue;
       if (key !== 'content' && key !== 'tool_calls') { add(key, valueText(key, value)); continue; }
       for (const part of list(value)) {
         if (!isRec(part)) add('text', partText(part));
-        else add(key === 'content' ? str(part.type) ?? 'text' : key, fields(part), part.is_error === true);
+        else add(key === 'content' ? str(part.type) ?? 'text' : key, fields(part), part);
       }
     }
   }
@@ -125,18 +133,19 @@ const said = (parts: string[]): ContextBlock[] => parts.map((text, i) => ({ area
 const made = (kind: 'agent' | 'work', title: string) => (text: string): ContextBlock => ({ area: 'chat', kind, title, text });
 const WORK: Record<Exclude<ContextWork['kind'], 'call'>, (text: string) => ContextBlock> = {
   update: made('agent', 'assistant'), answer: made('agent', 'assistant'),
-  thought: made('work', 'assistant · thinking, summarized'), plan: made('work', 'assistant · plan'),
+  thought: made('work', 'assistant · reasoning, summarized'), plan: made('work', 'assistant · plan'),
   said: (text) => said([text])[0]!, compacted: note,
 };
 function workBlocks(work: ContextWork): ContextBlock[] {
   if (work.kind !== 'call') return [WORK[work.kind](work.text)];
   let input: unknown = work.args;
   try { input = JSON.parse(work.args ?? ''); } catch { /* cut or no JSON: shown as it is kept */ }
-  const title = `assistant · tool_use${work.cut ? ' · shortened here' : ''}${work.script ? ' · inside a script' : ''}`;
-  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields({ name: work.name, input }) };
+  const title = `assistant · tool call${work.cut ? ' · shortened here' : ''}${work.script ? ' · inside a script' : ''}`;
+  const sent = { name: work.name, arguments: input };
+  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields(sent), size: sentSize(sent) };
   if (work.result === undefined) return [call];
   const failed = work.ok === false;
-  return [call, { area: 'chat', kind: 'result', title: 'user · tool_result', text: fields({ is_error: failed || undefined, content: work.result }), ...(failed ? { ok: false } : {}) }];
+  return [call, { area: 'chat', kind: 'result', title: 'tool result', text: fields({ error: failed || undefined, output: work.result }), ...(failed ? { ok: false } : {}) }];
 }
 const turnBlocks = (turn: ContextTurn): ContextBlock[] => [...said(turn.input), ...turn.work.flatMap(workBlocks)];
 
@@ -197,9 +206,9 @@ export function contextBlocks(raw: string): ContextBlock[] {
   return out.length ? out : whole;
 }
 
-/** About how many tokens the blocks hold (4 characters a token); the provider's own count may differ. */
+/** About how many tokens the blocks hold (4 characters a token, a tool or call as it is sent); the provider's own count may differ. */
 export const contextTokens = (blocks: readonly ContextBlock[]): number =>
-  Math.round(blocks.reduce((sum, block) => sum + (block.kind === 'note' ? 0 : block.text.length), 0) / 4);
+  Math.round(blocks.reduce((sum, block) => sum + (block.kind === 'note' ? 0 : block.size ?? block.text.length), 0) / 4);
 
 /** The whole context as one plain-text file: the same text in the same order under the same names. */
 export const contextFile = (head: string, blocks: readonly ContextBlock[]): string =>

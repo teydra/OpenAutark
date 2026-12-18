@@ -9,8 +9,8 @@ export function textPieces(text: string, size = PIECE): string[] {
   const out: string[] = [];
   let at = 0;
   while (text.length - at > size * 1.5) {
-    const line = text.lastIndexOf('\n', at + size);
-    let end = line > at ? line + 1 : at + size;
+    const line = text.slice(at, at + size + 1).lastIndexOf('\n'); // only this piece: a look back over the whole text at each piece is quadratic
+    let end = line > 0 ? at + line + 1 : at + size;
     if (/[\uD800-\uDBFF]/.test(text[end - 1]!)) end++; // never through one character
     out.push(text.slice(at, end));
     at = end;
@@ -32,7 +32,7 @@ export function textRows(text: string): number {
   return rows;
 }
 
-/** A key per block that stays with it when the view refreshes and blocks before it come or go: what is open stays open. */
+/** A key per block that stays with it when the view refreshes and blocks before it come or go: its drawn text stays. */
 export function blockKeys(blocks: ReadonlyArray<{ kind: string; title: string; text: string }>): string[] {
   const seen = new Map<string, number>();
   return blocks.map(({ kind, title, text }) => {

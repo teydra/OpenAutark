@@ -21,10 +21,13 @@ const NS = 'model_request';
 const LIMIT = 2_000_000; // leave room in a feed page for its preceding rows and JSON framing
 const LONG_TEXT = 20_000; // a single text's share once dropping older items was not enough
 
-/** What the app handed over besides the request: the offered tools and the engine's session; `resumed`: it has earlier turns. */
-export interface EngineOffer { tools: ReadonlyArray<{ name: string; description?: string; inputSchema?: unknown }>; session?: string; resumed: boolean }
+/**
+ * What the app handed over besides the request: the offered tools and the engine's session; `resumed`: it has earlier turns;
+ * `seq`: where the run's journal stood when the engine was sent the turn (journalSeq) – the record itself may come later.
+ */
+export interface EngineOffer { tools: ReadonlyArray<{ name: string; description?: string; inputSchema?: unknown }>; session?: string; resumed: boolean; seq: number }
 type Capture = { agentId: string; runId: string; model: string; modelName?: string; engine: string; at: number; boundary: 'engine' | 'http'; body: unknown; offer?: EngineOffer };
-/** The stored row: `session`, `seq` (the run's journal up to this request) and `open` (its turn still runs) stay in the runtime. */
+/** The stored row: `session`, `seq` (the offer's: the turn's work comes after it) and `open` (its turn still runs) stay in the runtime. */
 type Row = ContextPart & { session?: string; seq?: number; open?: boolean };
 
 const bytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
@@ -177,13 +180,14 @@ function engineContext(s: RuntimeServices, meta: Pick<Capture, 'engine'>, body: 
   const unknown = recordLine(meta.engine);
   const out = compacted ? undefined : (before as { left_out?: number } | undefined)?.left_out;
   return {
-    context: 1, tools: offer.tools.map(({ name, description, inputSchema }) => ({ name: wireName(meta.engine, name), description, input_schema: inputSchema })),
+    context: 1, tools: offer.tools.map(({ name, description, inputSchema }) => ({ name: wireName(meta.engine, name), description, ...(meta.engine === 'claude' ? { input_schema: inputSchema } : { inputSchema }) })), // Anthropic's field; the others take MCP's
     ...(given.builtIn ? { builtIn: given.builtIn } : {}), ...(unknown ? { unknown } : {}), ...(system ? { system } : {}), ...(gap ? { gap } : {}),
     ...(out ? { left_out: out } : {}), earlier, input: given.input, work: [],
   };
 }
 
-const lastSeq = (s: RuntimeServices, runId: string): number => s.runs.items(runId).reduce((seq, row) => Math.max(seq, row.seq), 0);
+/** Where a run's journal stands now. */
+export const journalSeq = (s: RuntimeServices, runId: string): number =>s.runs.items(runId).reduce((seq, row) => Math.max(seq, row.seq), 0);
 
 function save(s: RuntimeServices, agentId: string, row: Row): void {
   new KvRepo(s.db).set(NS, agentId, row, row.at);
@@ -197,7 +201,7 @@ export function recordModelRequest(s: RuntimeServices, { agentId, body, offer, .
   const cut = last?.cut && context?.earlier.length && context.earlier[0]!.work[0]?.kind !== 'compacted';
   save(s, agentId, {
     ...meta, ...(cut && { cut }), ...fit(redacted(s, context ?? body)),
-    ...(context ? { open: true, seq: lastSeq(s, meta.runId), ...(offer!.session ? { session: offer!.session } : {}) } : {}),
+    ...(context ? { open: true, seq: offer!.seq, ...(offer!.session ? { session: offer!.session } : {}) } : {}),
   });
 }
 

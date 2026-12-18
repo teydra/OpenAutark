@@ -80,10 +80,10 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['System prompt', 'Tools', 'Chat'], 'the rail names the areas in the model\'s order');
   assert.deepEqual(await context.locator('[data-area]').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['system', 'tools', 'chat'], 'one text: each area starts once');
   assert.ok(await context.locator('.ctx-block.tool').count() > 5, 'the offered tools are there');
-  assert.equal(await context.locator('details, h4, h5').count(), 0, 'nothing to open, no headings');
+  assert.equal(await context.locator('details, h4, h5, .ctx-blocks button').count(), 0, 'nothing to open, no headings');
   assert.match(await context.textContent(), /Check the release notes[\s\S]*Ship it[\s\S]*bash/, 'the earlier turn, this one and its running call');
   assert.match(await context.textContent(), /about [\d,]+ tokens/);
-  assert.match(await context.locator('.ctx-block.tool').first().textContent(), /^toolname: [\s\S]*description: [\s\S]*input_schema:/, 'a tool whole, under the request\'s names');
+  assert.match(await context.locator('.ctx-block.tool').first().textContent(), /^toolname: [\s\S]*description: [\s\S]*inputSchema:/, 'a tool whole, under the names it was offered with');
   await context.locator('.ctx-stop', { hasText: 'Chat' }).click();
   await context.locator('.ctx-stop[aria-current]', { hasText: 'Chat' }).waitFor();
   assert.ok(await context.getByRole('button', { name: 'Copy as file' }).isEnabled());

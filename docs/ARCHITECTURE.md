@@ -998,8 +998,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   lists the skill and names the brief as the manager's leverage and the promotion path.
 * **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
   `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
-  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`),
-  the app's own record for Codex and ACP agents, which don't hand theirs out – the row says so and what is missing.
+  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
+  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
+  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
   `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
   prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier

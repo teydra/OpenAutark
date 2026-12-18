@@ -14,7 +14,7 @@ function setup() {
   const read = () => JSON.parse(modelRequest(s, id)[0]!.text) as EngineContext & { left_out?: number };
   const begin = (runId: string, engine: string, body: unknown, offer: Partial<EngineOffer> = {}) => {
     s.runs.start({ id: runId, agentId: id, trigger: 'manual' });
-    recordModelRequest(s, { agentId: id, runId, engine, model: 'm', at: 1, boundary: 'engine', body, offer: { tools: TOOLS, resumed: false, ...offer } });
+    recordModelRequest(s, { agentId: id, runId, engine, model: 'm', at: 1, boundary: 'engine', body, offer: { tools: TOOLS, resumed: false, seq: 0, ...offer } });
   };
   const call = (runId: string, callId: string, name: string, args: unknown, result?: string, more: Record<string, unknown> = {}) => {
     s.runs.item(runId, { kind: 'tool_call', name, data: { callId, args, ...more }, effectStatus: 'none' });
@@ -39,7 +39,7 @@ test('Claude Code, Codex and an ACP agent: each row has the offered tools, the p
     const h = setup();
     h.begin('run_1', engine, body);
     const row = h.read();
-    assert.deepEqual(row.tools, [{ name, description: 'Sends a line', input_schema: TOOLS[0]!.inputSchema }], engine);
+    assert.deepEqual(row.tools, [{ name, description: 'Sends a line', [engine === 'claude' ? 'input_schema' : 'inputSchema']: TOOLS[0]!.inputSchema }], `${engine}: the schema under its own field`);
     assert.deepEqual([row.system, row.input, row.builtIn, row.earlier], ['I am Vic.', ['Hi'], builtIn && [...builtIn], []], engine);
     assert.match(row.unknown!, unknown);
     assert.equal(row.gap, undefined, 'a fresh session misses nothing');
@@ -70,6 +70,16 @@ test('a running turn shows its work so far; the next turn of the session has the
   const text = JSON.stringify(modelRequest(h.s, h.id));
   assert.doesNotMatch(text, /hunter2|never stored|ses_1/);
   assert.deepEqual(contextBlocks(modelRequest(h.s, h.id)[0]!.text).filter((block) => block.kind === 'user').map((block) => block.text), ['First', 'Faster', 'Second']);
+});
+
+test('a record made after the first steps has them: its work starts where the journal stood when the engine was sent the turn', () => {
+  const h = setup();
+  h.s.runs.start({ id: 'run_1', agentId: h.id, trigger: 'manual' });
+  h.note('run_1', { steered: true, said: 'went out with the input' });
+  const seq = h.s.runs.items('run_1').at(-1)!.seq;
+  h.call('run_1', 'c1', 'Read', { file: 'a' }, 'text');
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'claude', model: 'm', at: 1, boundary: 'engine', body: claude('First'), offer: { tools: TOOLS, resumed: false, seq } });
+  assert.deepEqual(h.read().work, [{ kind: 'call', name: 'Read', args: '{"file":"a"}', result: 'text', ok: true }]);
 });
 
 test('arguments the journal keeps only in part are marked; a call inside a script shows only where the script itself is not recorded', () => {

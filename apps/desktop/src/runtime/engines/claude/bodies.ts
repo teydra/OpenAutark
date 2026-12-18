@@ -1,10 +1,13 @@
 // The requests of a Claude Code turn as it really sends them: asked to (lean.ts bodiesEnv), the CLI writes each request body
 // into a folder of the turn before it sends it. They are read at each model request, so the context view shows what the model
 // has and nothing put together (CEO 18.12.2026). A web search runs in a request of its own; that one is not the agent's context.
-// Owns: the turn's body folder and which body is the agent's. Never: leaves a body on disk after the turn, or makes one up – a
-// CLI that writes none leaves the app's own record, under its own name ('engine').
+// Owns: the turn's body folder, which body is the agent's and, at a start, the folders a crash left. Never: leaves a body on disk
+// after the turn (nothing in it is masked), or makes one up – a CLI that writes none leaves the app's own record, under its own
+// name ('engine').
 
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
+import { parseRuntimeFile, RUNTIME_FILE } from '../../../shared/model/companies.ts';
 import type { EngineTurnInput } from '../types.ts';
 import { isRecord } from '../shared.ts';
 import type { FileOps } from './files.ts';
@@ -69,4 +72,31 @@ export class RequestBodies {
   }
 
   async remove(): Promise<void> { await this.files.rmDir(this.dir).catch(() => undefined); }
+}
+
+/** A turn's body folder as engine.ts names it: claude-<run>-<8 hex digits>.bodies. */
+const BODIES_DIR = /^claude-.+-[0-9a-f]{8}\.bodies$/;
+
+/** Another runtime that runs on this data folder now (its runtime.json; this one writes its own only later in the start). */
+function sharedNow(dataDir: string): boolean {
+  try {
+    const other = parseRuntimeFile(readFileSync(path.join(dataDir, RUNTIME_FILE), 'utf8'));
+    if (!other || other.pid === process.pid) return false;
+    process.kill(other.pid, 0); // throws when that runtime is gone
+    return true;
+  } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } // it runs, as another user
+}
+
+/**
+ * Before the first turn of a start: deletes the body folders a crash left in the app's temp folder. Links are not followed and
+ * stay; while another runtime runs on this data folder nothing goes, its turns may be using theirs – a later start deletes them.
+ */
+export function clearBodies(temp: string, dataDir: string): void {
+  if (sharedNow(dataDir)) return;
+  let entries;
+  try { entries = readdirSync(temp, { withFileTypes: true }); } catch { return; } // no temp folder yet
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !BODIES_DIR.test(entry.name)) continue;
+    try { rmSync(path.join(temp, entry.name), { recursive: true, force: true }); } catch { /* in use: the next start tries again */ }
+  }
 }

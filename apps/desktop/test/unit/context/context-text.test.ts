@@ -121,15 +121,15 @@ test("an engine's session: prompt and tools first, then one line that says whose
   const blocks = read(ENGINE);
   assert.deepEqual(short(blocks), [
     'system/system: system', 'tools/tool: tool', 'chat/note: note',
-    'chat/user: user', 'chat/user: text', 'chat/call: assistant · tool_use', 'chat/result: user · tool_result', 'chat/agent: assistant', 'chat/user: user',
-    'chat/work: assistant · thinking, summarized', 'chat/note: note', 'chat/user: user', 'chat/agent: assistant', 'chat/work: assistant · plan',
-    'chat/call: assistant · tool_use · shortened here', 'chat/result: user · tool_result', 'chat/call: assistant · tool_use · inside a script',
-  ]);
+    'chat/user: user', 'chat/user: text', 'chat/call: assistant · tool call', 'chat/result: tool result', 'chat/agent: assistant', 'chat/user: user',
+    'chat/work: assistant · reasoning, summarized', 'chat/note: note', 'chat/user: user', 'chat/agent: assistant', 'chat/work: assistant · plan',
+    'chat/call: assistant · tool call · shortened here', 'chat/result: tool result', 'chat/call: assistant · tool call · inside a script',
+  ], "plain names: what the parts are called in the engine's request isn't known");
   assert.equal(blocks[2]!.text, "From here on this is the record of the app. Built into the engine, texts not known here: Read, Edit.");
-  assert.equal(blocks[5]!.text, 'name: mcp__workforce__chat__send\ninput:\n{\n  "text": "Hi"\n}');
-  assert.equal(blocks[14]!.text, 'name: Write\ninput: {"text":"abc…', 'cut arguments stay as they are kept');
+  assert.equal(blocks[5]!.text, 'name: mcp__workforce__chat__send\narguments:\n{\n  "text": "Hi"\n}');
+  assert.equal(blocks[14]!.text, 'name: Write\narguments: {"text":"abc…','cut arguments stay as they are kept');
   assert.deepEqual([blocks[6]!.ok, blocks[15]!.ok], [undefined, false]);
-  assert.deepEqual([blocks[6]!.text, blocks[15]!.text], ['content: sent', 'is_error: true\ncontent: no'], 'a failed result says so in the text, so the file has it too');
+  assert.deepEqual([blocks[6]!.text, blocks[15]!.text], ['output: sent', 'error: true\noutput: no'], 'a failed result says so in the text, so the file has it too');
   assert.equal(blocks.at(-1)!.kind, 'call', 'a call that still runs has no result');
   const gap = read({ ...ENGINE, earlier: [], gap: 'Earlier turns are missing.', left_out: 2 });
   assert.deepEqual(gap.slice(3, 5).map((block) => block.text), ['Earlier turns are missing.', '2 older items are left out here: the context is too long to keep whole. The model had them.']);
@@ -161,5 +161,16 @@ test('the file is the same text in the same order under the same names', () => {
     at = next + part.length - 1;
   }
   assert.equal(file.length, at + 1, 'and nothing else');
-  assert.equal(contextTokens(blocks), Math.round(blocks.filter((block) => block.kind !== 'note').reduce((sum, block) => sum + block.text.length, 0) / 4));
+});
+
+test('the token estimate counts a tool and a call as they are sent, not as they are indented here; the notes are no context', () => {
+  const tool = { name: 'web__fetch', description: 'Fetches "a page"', input_schema: SCHEMA }, use = { type: 'tool_use', id: 't1', name: 'web__fetch', input: { url: 'https://x', deep: { list: [1, 2, 3] } } };
+  const call = { type: 'function_call', call_id: 'c1', name: 'web__fetch', arguments: '{"url":"a"}' };
+  const chars = (...parts: unknown[]) => Math.round(parts.reduce((sum: number, part) => sum + (typeof part === 'string' ? part : JSON.stringify(part)).length, 0) / 4);
+  const marked = { cache_control: { type: 'ephemeral' } };
+  assert.equal(contextTokens(read({ system: 'I am Anton.', tools: [{ ...tool, ...marked }], messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: [{ ...use, ...marked }] }], left_out: 3 })), chars('I am Anton.', tool, 'Hi', use));
+  assert.equal(contextTokens(read({ input: [{ role: 'user', content: 'Hi' }, call] })), chars('Hi', call));
+  const own = read({ ...ENGINE, earlier: [], work: [{ kind: 'call', name: 'Read', args: '{ "file": "a" }', result: 'text' }] });
+  assert.equal(contextTokens(own), chars('I am Anton.', ENGINE.tools[0], 'Second', { name: 'Read', arguments: { file: 'a' } }, 'output: text'));
+  assert.ok(contextTokens(own) < own.reduce((sum, block) => sum + (block.kind === 'note' ? 0 : block.text.length), 0) / 4 * 0.8, 'the indented text is much longer');
 });

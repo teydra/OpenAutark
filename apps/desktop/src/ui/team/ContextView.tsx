@@ -3,8 +3,8 @@
 // the messages with each call and its result –, every part under the name it has in the request and only a slight tint per kind;
 // no folds, cards or headings. Beside it a rail that finds a part (ContextRail.tsx), above it the whole of it as one file
 // (context-file.ts). Shown in the chat's side panel (chat/ChatContext.tsx; a sheet on the phone) and on the agent's Activity
-// page, never in a pop-up. Long contexts stay light: a long part shows its start until asked, and what is off screen is not
-// laid out (activity.css content-visibility, with the height its text will take).
+// page, never in a pop-up. Every part is there whole, nothing has to be opened; a long context stays light because what is off
+// screen is not laid out (activity.css content-visibility, with the height its text will take).
 // Owns: drawing the blocks. Never: fetches anything but agents.context, reads a local file, orders the parts or guesses what is not recorded.
 
 import { useMemo, useRef, useState } from 'preact/hooks';
@@ -18,22 +18,18 @@ import { copyContextFile } from './context-file.ts';
 import { blockKeys, textPieces, textRows } from './context-pieces.ts';
 import { useModelRequest } from './use-model-request.ts';
 
-const SHOWN = 3000; // characters of a long part before "Show all"
 const count = (value: number): string => value.toLocaleString('en');
 const isMessage = (block: ContextBlock): boolean => block.kind === 'user' || block.kind === 'agent';
 
 /** One part under its name, as it stands in the text. `area`: the first part of an area, `stop`: a message – where the rail jumps to. */
 function Block({ block, area, stop }: { block: ContextBlock; area?: ContextArea; stop?: number }) {
-  const [all, setAll] = useState(false);
   const { kind, text } = block;
-  const long = text.length > SHOWN * 1.3, cut = long && !all;
-  const pieces = useMemo(() => textPieces(cut ? text.slice(0, SHOWN) : text).map((piece) => ({ piece, rows: textRows(piece) })), [text, cut]);
-  const rows = pieces.reduce((sum, entry) => sum + entry.rows, 0) + (kind === 'note' ? 0 : 1) + (long ? 1 : 0);
+  const pieces = useMemo(() => textPieces(text).map((piece) => ({ piece, rows: textRows(piece) })), [text]);
+  const rows = pieces.reduce((sum, entry) => sum + entry.rows, 0) + (kind === 'note' ? 0 : 1);
   return (
     <div class={`ctx-block ${kind}`} data-area={area} data-stop={stop} style={{ '--rows': rows }}>
       {kind !== 'note' && <div class={`ctx-title${block.ok === false ? ' failed' : ''}`}>{block.title}</div>}
-      <div class={`ctx-text${cut ? ' cut' : ''}`}>{pieces.map((entry, i) => <div key={i} class="ctx-piece" style={{ '--rows': entry.rows }}>{entry.piece}</div>)}</div>
-      {long && <button type="button" class="ctx-more" onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${count(text.length)} characters`}</button>}
+      <div class="ctx-text">{pieces.map((entry, i) => <div key={i} class="ctx-piece" style={{ '--rows': entry.rows }}>{entry.piece}</div>)}</div>
     </div>
   );
 }

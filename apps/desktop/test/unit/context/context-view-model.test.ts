@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { copyAsFile } from '../../../src/main/clipboard-file.ts';
 import { contextFileName as allowedName } from '../../../src/main/ipc-args.ts';
+import { contextBlocks } from '../../../src/shared/text/context-text.ts';
 import { contextFileName, copyContextFile, type ContextFileDeps } from '../../../src/ui/team/context-file.ts';
 import { blockKeys, railIndex, railTicks, textPieces, textRows } from '../../../src/ui/team/context-pieces.ts';
 
@@ -19,6 +20,25 @@ test('a long text in pieces is the same text, cut at line ends and never inside 
   assert.equal(textPieces(faces).join(''), faces);
   assert.ok(textPieces(faces).every((piece) => piece.isWellFormed()));
   assert.deepEqual(textPieces('short'), ['short']);
+});
+
+test('a context of 1 MB is drawn whole at once: its arithmetic grows with its length, also for a text without line ends', () => {
+  const lines = (chars: number) => Array.from({ length: Math.ceil(chars / 60) }, (_, i) => `${String(i).padStart(6)} ${'word '.repeat(10)}`).join('\n');
+  const raw = JSON.stringify({ system: lines(150_000), tools: Array.from({ length: 150 }, (_, i) => ({ name: `tool_${i}`, input_schema: { text: lines(1500) } })),
+    messages: Array.from({ length: 300 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: i === 100 ? 'x'.repeat(300_000) : lines(1200) })) });
+  assert.ok(raw.length > 1_000_000);
+  const draw = (blocks: Array<{ kind: string; title: string; text: string }>) => {
+    const start = performance.now();
+    blockKeys(blocks);
+    for (const { text } of blocks) {
+      const pieces = textPieces(text);
+      assert.ok(pieces.join('') === text && pieces.every((piece) => piece.length <= 6001 && textRows(piece) > 0), 'the whole text, in pieces');
+    }
+    return performance.now() - start;
+  };
+  draw(contextBlocks(raw));
+  const long = draw([{ kind: 'user', title: 'user', text: 'x'.repeat(16_000_000) }]);
+  assert.ok(long < 3000, `16 MB without a line end took ${Math.round(long)} ms`); // under 50 ms here; with a look back over the whole text at each piece it was 16 s
 });
 
 test('a text\'s rows: one per line, a long line takes several, an empty text one', () => {

@@ -24,11 +24,8 @@
 .ctx-title { color: var(--muted); }
 .ctx-title.failed { color: var(--danger); }
 .ctx-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.ctx-text.cut { mask-image: var(--mask-fade-cut); }
 .ctx-piece { content-visibility: auto; contain-intrinsic-size: auto calc(var(--rows) * 1.55em); }
 .ctx-piece:only-child { content-visibility: visible; }
-.ctx-more { color: var(--muted); font: inherit; }
-.ctx-more:hover { color: var(--text); text-decoration: underline; }
 
 .ctx-rail { position: sticky; top: 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .ctx-stop { flex: none; min-height: 28px; padding: 2px 0 2px 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; line-height: 1.15; text-align: left; }
