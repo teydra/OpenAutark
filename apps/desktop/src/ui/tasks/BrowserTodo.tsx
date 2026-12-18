@@ -16,7 +16,7 @@ import { agentMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { BrowserLive, setTakeover } from '../workspace/BrowserLive.tsx';
-import { browserSessions, browserSessionsLoad, refreshBrowserSessions } from '../workspace/BrowserTab.tsx';
+import { browserSessions, browserSessionsLoad, refreshBrowserSessions } from '../workspace/browser-sessions.ts';
 import { browserTodoTarget, type BrowserTodoTarget } from './browser-todo.ts';
 
 /** To-dos whose agent browser this window took over (handed back quietly once the to-do is settled). */
@@ -51,7 +51,7 @@ export function handBackQuietly(taskId: string): void {
   const target = takenFor.get(taskId);
   if (!target) return;
   takenFor.delete(taskId);
-  setTakeover(target, false, { wake: false }).catch(() => undefined);
+  setTakeover(target.agentId, false, { wake: false }).catch(() => undefined);
 }
 
 export function BrowserTodo(props: { task: TaskView; target: BrowserTodoTarget }) {
@@ -63,7 +63,7 @@ export function BrowserTodo(props: { task: TaskView; target: BrowserTodoTarget }
   const start = async () => {
     setBusy(true);
     try {
-      await setTakeover(props.target, true, { url: openAt });
+      await setTakeover(props.target.agentId, true, { url: openAt });
       takenFor.set(props.task.id, props.target);
       setOpen(true);
     } catch (error) {
@@ -79,5 +79,5 @@ export function BrowserTodo(props: { task: TaskView; target: BrowserTodoTarget }
       </div>
     );
   }
-  return <div style={{ margin: '8px 0' }}><BrowserLive target={props.target} openAt={openAt} /></div>;
+  return <div style={{ margin: '8px 0' }}><BrowserLive agentId={props.target.agentId} openAt={openAt} /></div>;
 }

@@ -24,7 +24,7 @@ import { canOpenChat } from '../tasks/jump.ts';
 import { byActivity } from '../chat/list-order.ts';
 import { isTaskRoom } from '../chat/threads.ts';
 import type { AppTab } from './browser-model.ts';
-import { browserSessions, browserSessionsLoad } from './BrowserTab.tsx';
+import { browserSessions, browserSessionsLoad } from './browser-sessions.ts';
 import { openFileTab, openFolderTab, pathMenu } from './file-tabs.ts';
 import { useDevices } from '../lib/devices.ts';
 import { pcRoot, rootPcs } from './linked-pcs.ts';

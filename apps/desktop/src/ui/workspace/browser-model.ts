@@ -117,13 +117,7 @@ export function fromSideSpace(space: SideSpace): TabEntry[] {
     const { panel, ...rest } = entry;
     return appTabsOf([{ ...rest, kind: panel }]);
   });
-  let hasTasks = false;
-  return tabs.filter((tab) => {
-    if (tab.kind !== 'tasks') return true;
-    if (hasTasks) return false;
-    hasTasks = true;
-    return true;
-  });
+  return tabs.filter((tab, at) => tab.kind !== 'tasks' || tabs.findIndex((other) => other.kind === 'tasks') === at); // one Tasks tab
 }
 
 /** What the tab list calls a tab: its title, else its host, else "New tab". */
