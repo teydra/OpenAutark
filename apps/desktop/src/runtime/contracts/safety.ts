@@ -66,6 +66,8 @@ export interface SecretService {
   loginPrints?(): Promise<{ print: (value: string) => string; logins: Array<{ id: string; source?: string; username?: string; password?: string }>; values?: ReadonlySet<string> }>;
   /** B-044: hears the id of every entry whose metadata changed or went (the metadata files); optional so simple fakes stay valid. */
   observe?(listener: (id: string) => void): () => void;
+  /** The device sync: an entry this PC cannot read moves to a new id (returned) as it is stored, so the arriving one takes its place and nothing is lost. */
+  setAside?(id: string): string;
 }
 
 // ------------------------------------------------------------------ tools, files, devices, notifications

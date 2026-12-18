@@ -7,25 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { fakeHost } from './fakes.ts';
-import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
+import { link, Net, settle } from './sync-net.ts';
+import { all, withVault } from './sync-vault.ts';
 
 const KEY = 'sk-live-9f8e7d6c5b4a';
 const PASSWORD = 'Tr0ub4dor&3-horse';
 const LENA = 'per_lena000001';
-
-/** A device with a real vault on the fake keychain, its log kept; its sync takes the vault in at its next start (`pc.restart()`). */
-function withVault(net: Net, id: string): Pc & { vault: SecretVault; logs: unknown[] } {
-  const pc = makePc(net, id);
-  const logs: unknown[] = [];
-  const log = { debug: (...args: unknown[]) => logs.push(args), info: (...args: unknown[]) => logs.push(args), warn: (...args: unknown[]) => logs.push(args), error: (...args: unknown[]) => logs.push(args) };
-  const vault = new SecretVault({ db: pc.h.db, host: fakeHost(), clock: pc.h.clock, log });
-  Object.assign(pc.h.services, { secrets: vault, host: fakeHost(), log });
-  return Object.assign(pc, { vault, logs });
-}
-
-const all = (pc: Pc & { logs: unknown[] }, net: Net) => JSON.stringify(pc.logs) + JSON.stringify(pc.h.db.all('SELECT * FROM kv')) + JSON.stringify(pc.h.db.all('SELECT * FROM feed')) + JSON.stringify(net.calls.map((call) => call.method));
 
 test('a secret reaches the CEO\'s other device under the same id and works there – its value is never logged or stored in the clear', async () => {
   const net = new Net();

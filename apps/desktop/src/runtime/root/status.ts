@@ -31,8 +31,8 @@ import { BootJournal } from '../repair/journal.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
 import { profileZone } from '../context/time.ts';
 import { linkedPhones } from '../phone/linked.ts';
-import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact } from './status-devices.ts';
-import { syncHealth } from '../devices/sync/health.ts';
+import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact, type SyncStuck } from './status-devices.ts';
+import { stuckCounts, syncHealth } from '../devices/sync/health.ts';
 import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone-traffic.ts';
 import { LONG_WAIT_MS, type MemoryWaitState } from '../agents/dispatch-memory.ts'; // 08.12.2026
 import { appsText } from '../system/memory-reading.ts';
@@ -78,6 +78,7 @@ export interface StatusFacts {
   numbers?: { device?: number; user?: number };
   /** identity-sync P6: per device of the company how many changes its vector does not show yet, and its last complete link-up (devices/sync/health.ts). */
   sync?: SyncFact[];
+  syncStuck?: SyncStuck;
   /** 08.12.2026: turns waiting for memory at least LONG_WAIT_MS (agents/dispatch-memory.ts state). */
   memory?: MemoryWaitState;
   /** Linux: Autark runs without Chromium's sandbox (host/linux-sandbox.ts) – agents use that browser too. */
@@ -194,7 +195,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.memory) out.push(memoryLine(facts.memory)); // 08.12.2026: before the retries – it is why work waits
   if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'wake')} – each runs again by itself`) : line('ok', 'Work waiting to retry', 'none'));
   if (facts.devices?.length || facts.commOnlyHomes?.length) out.push(...deviceLines(facts.devices ?? [], facts.commOnlyHomes));
-  if (facts.sync?.length) out.push(syncLine(facts.sync));
+  if (facts.sync?.length) out.push(syncLine(facts.sync, facts.syncStuck));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
   if (facts.meeting?.phonesOver?.length) out.push(phonesOverLine(facts.meeting.phonesOver));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
@@ -288,6 +289,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.devices = quiet(() => deviceFacts(s, now)); // identity-sync P9: one line per device, its link state and since when
   facts.commOnlyHomes = quiet(() => { const homes = commOnlyHomes(s); return homes.length ? homes : undefined; });
   facts.sync = quiet(() => syncHealth(s).map((device) => ({ ...device, name: cleanLabel(device.name) }))); // identity-sync P6: who lags behind
+  facts.syncStuck = quiet(() => stuckCounts(s.db));
   const relay = quiet(() => sources.relay?.());
   const phonesOver = (relay?.phones ?? []).filter((phone) => phone.overShare).map((phone) => ({ name: cleanLabel(phone.name), mb: Math.round(phone.relay / 2 ** 20) }));
   if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}), ...(phonesOver.length ? { phonesOver } : {}) };
