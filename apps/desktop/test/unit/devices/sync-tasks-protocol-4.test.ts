@@ -1,17 +1,15 @@
-// What a 0.3.57 PC needs of a task while protocol 4 still links fully (devices/floor.ts LINK_FLOOR = 4). That PC reads and
-// writes: `depends_on` (the order, beside the wait's ids), `private`,
-// a timer's time in its widget (beside the row's `at`), an ask as a ```ui block in its asker's line
-// (its chat draws the control from that line) beside the widget on the row. Rebuild C's one-home cutover (branch nora/c-one-home-cutover:
-// requester, waiting_on.ids as the only order, no widget.at, the ask drawn from its row, a look held on
-// the wait) changes each of them, so it lands with the change that raises the floor (A's protocol cutover), never before.
-// These tests hold what that PC needs – from invented rows, through the same code a link uses (devices/sync/tables.ts) – and
-// fail when a change drops one while the floor is 4. The change that raises the floor replaces this file with the new contract.
+// The shape of a task's row between PCs as 0.3.57 read it: `depends_on` (the order, beside the wait's ids), `private`, a
+// timer's time in its widget (beside the row's `at`), an ask as a ```ui block in its asker's line (its chat draws the control
+// from that line) beside the widget on the row. Since protocol 5 (18.12.2026, devices/floor.ts) no such PC links fully, so
+// the shape is owed to no older PC any more; it is what this release still writes and reads. Rebuild C's one-home cutover
+// (branch nora/c-one-home-cutover: requester, waiting_on.ids as the only order, no widget.at, the ask drawn from its row, a
+// look held on the wait) changes each of them and replaces this file with the new contract.
+// These tests hold that shape – from invented rows, through the same code a link uses (devices/sync/tables.ts).
 // Owns: these assertions only. Never: real devices, the network or a company database.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { LINK_FLOOR } from '../../../src/runtime/devices/floor.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
@@ -31,10 +29,6 @@ function setup() {
   h.org.add(agent('ag_fixture_b', 'Fixture B'));
   return h;
 }
-
-test('while the floor is 4 the contract below stands; raising it is the time to replace this file', () => {
-  assert.equal(LINK_FLOOR, 4, 'a PC on 0.3.57 links fully: change how a task is stored together with the change that raises the floor, and say how the old PC updates');
-});
 
 test('the order a task comes after is in `depends_on`, beside the ids of its wait', () => {
   const h = setup();

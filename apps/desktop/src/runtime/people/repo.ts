@@ -3,7 +3,7 @@
 // personManagerId for the one cycle walk across people and agents, people/manager.ts).
 // The owner's row ('human') holds title, avatar, manager and scopes; its name is the profile name
 // (the service fills it in). F13: a person's role is stored in the scopes column as `role: 'ceo'` (no column of its
-// own, so it travels to my other PCs with the row); the owner's row is always 'ceo'.
+// own; a change of it travels on a line of its own, devices/sync/kinds/assigned.ts); the owner's row is always 'ceo'.
 // Owns: SQL for these two tables. Never: tokens (people/tokens.ts), events or policy.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -79,7 +79,16 @@ export class PeopleRepo {
   }
 
   auditOf(personId: string, limit = 100): PersonAudit[] {
-    return this.db.all<Row>('SELECT * FROM people_audit WHERE person_id = ? ORDER BY at DESC, id DESC LIMIT ?', [personId, Math.min(Math.max(limit, 1), 500)])
-      .map((row) => ({ at: Number(row.at), actor: String(row.actor), action: String(row.action) as PersonAudit['action'], details: json<Record<string, unknown>>(row.details, {}) }));
+    return this.db.all<Row>('SELECT * FROM people_audit WHERE person_id = ? ORDER BY at DESC, id DESC LIMIT ?', [personId, Math.min(Math.max(limit, 1), 500)]).map(toAudit);
+  }
+
+  /** Every line with one of these actions, over all people, the newest first. */
+  auditWith(actions: ReadonlyArray<PersonAudit['action']>): Array<PersonAudit & { personId: string }> {
+    return this.db.all<Row>(`SELECT * FROM people_audit WHERE action IN (${actions.map(() => '?').join(', ')}) ORDER BY at DESC, id DESC`, [...actions])
+      .map((row) => ({ ...toAudit(row), personId: String(row.person_id) }));
   }
 }
+
+const toAudit = (row: Row): PersonAudit => ({
+  at: Number(row.at), actor: String(row.actor), action: String(row.action) as PersonAudit['action'], details: json<Record<string, unknown>>(row.details, {}),
+});
