@@ -17,7 +17,7 @@ const saved: string[] = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: { text?: string }) => { if (method === 'ui.saveDraft') saved.push(params.text ?? ''); return { ok: true }; };
 const { draftFor, draftText, flushDraft, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { rowPreview } = await import('../../../src/ui/chat/row-preview.ts');
-const { agentMap, agents, allAgents, archivedAgents, knownAgentMap, upsertById } = await import('../../../src/ui/lib/store.ts');
+const { agentMap, agents, allAgents, knownAgentMap, upsertById } = await import('../../../src/ui/lib/store.ts');
 
 const chat = (id: string, draft?: string) => ({ id, title: 'Launch', members: [{ memberId: 'human', kind: 'human' }], ...(draft ? { draft } : {}) }) as unknown as ConversationSummary;
 
@@ -56,12 +56,12 @@ test('one agent list: archiving and restoring move one row between the filters �
   allAgents.value = [otto, { id: 'ag_lena', name: 'Lena', role: 'Research' } as Agent];
   upsertById(allAgents, { ...otto, archivedAt: 5 }); // 'agent.upserted' after agents.archive (store-events.ts)
   assert.deepEqual(agents.value.map((agent) => agent.id), ['ag_lena']);
-  assert.deepEqual(archivedAgents.value.map((agent) => agent.id), ['ag_otto']);
+  assert.deepEqual(allAgents.value.filter((agent) => agent.archivedAt !== undefined).map((agent) => agent.id), ['ag_otto']);
   assert.equal(knownAgentMap.value.get('ag_otto')?.name, 'Otto', 'an archived agent still names its old chats');
   upsertById(allAgents, otto); // agents.restore's answer (team/menus.ts) …
   upsertById(allAgents, otto); // … and its 'agent.upserted'
   assert.deepEqual(agents.value.map((agent) => agent.id), ['ag_otto', 'ag_lena']);
-  assert.deepEqual(archivedAgents.value, [], 'out of "Archived" the moment it is back');
+  assert.ok(allAgents.value.every((agent) => agent.archivedAt === undefined), 'out of "Archived" the moment it is back');
   assert.equal(allAgents.value.length, 2, 'once');
   assert.equal(agentMap.value.size, 2);
   assert.equal(knownAgentMap.value.size, 2);

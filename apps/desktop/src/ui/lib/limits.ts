@@ -7,8 +7,7 @@
 // the runtime's readings (an unknown or passed reading is '–', never 0 % or 100 %).
 
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
-import { accountCharge } from '../../shared/model/charge.ts';
-import type { Account, AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
+import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
 import type { ResetOutcome } from '../../shared/api/methods-providers.ts';
 import { locale, relative, relativeDay, resetTime, time } from './format.ts';
 

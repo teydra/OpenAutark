@@ -11,11 +11,10 @@ import type { IconName } from './icons.tsx';
 
 export { Icon } from './icons.tsx';
 export type { IconName } from './icons.tsx';
-export { Avatar, AgentAvatar, HumanAvatar, agentLooks, paletteIndex } from './avatar.tsx';
+export { Avatar, AgentAvatar, HumanAvatar, paletteIndex } from './avatar.tsx';
 export { Popover, Menu } from './popover.tsx';
-export type { MenuItem, MenuSection, Placement } from './popover.tsx';
+export type { MenuItem, MenuSection } from './popover.tsx';
 export { Select } from './select.tsx';
-export type { SelectOption, SelectProps } from './select.tsx';
 export { Dialog, DialogActions, askText, confirm } from './dialog.tsx';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';

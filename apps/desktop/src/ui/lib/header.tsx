@@ -25,8 +25,8 @@ import {
 } from './header-model.ts';
 import type { HeaderButtonCell, HeaderCell, HeaderSearchState, HeaderZone } from './header-model.ts';
 
-export type { CellTone, HeaderButtonCell, HeaderCell, HeaderPlaceholderCell, HeaderSearchState, HeaderSlotCell, HeaderZone } from './header-model.ts';
-export { SEARCH_CELL_ID, backCell, closeSearch, searchCell } from './header-model.ts';
+export type { HeaderCell, HeaderZone } from './header-model.ts';
+export { backCell, searchCell } from './header-model.ts';
 
 export interface HeaderProps {
   /** A string or number becomes the zone's heading (<h2>); any other node is placed as given. */
