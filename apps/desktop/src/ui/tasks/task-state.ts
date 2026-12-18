@@ -6,7 +6,7 @@
 // reads a clock – callers pass the time in.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { endOfToday, needsYou } from '../../shared/model/todo-later.ts';
+import { endOfToday, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
 import { isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
 
 export type TaskState = 'working' | 'needs-you' | 'paused' | 'waiting' | 'open' | 'done' | 'dropped';
@@ -19,10 +19,7 @@ type Part = Pick<Task, 'assigneeKind' | 'assigneeId' | 'status' | 'widget' | 'at
 type Shown = Part & Pick<TaskView, 'waitingOn' | 'running'> & { steps?: readonly Part[] };
 
 /** An unfinished to-do of the viewer that is due now (needsYou). */
-function dueForMe(task: Part, now: number, dayEnd: number): boolean {
-  const mine = task.assigneeKind === 'human' && (task.assigneeId === undefined || task.assigneeId === HUMAN_ID);
-  return mine && task.kind !== 'quest' && (task.status === 'open' || task.status === 'waiting') && needsYou(task, now, dayEnd);
-}
+const dueForMe = (task: Part, now: number, dayEnd: number): boolean => onForYouList(task) && needsYou(task, now, dayEnd);
 
 /** The state of `task` for the viewer at `now`; `zone` is the person's: the day the page's "Later" ends at (see the header). */
 export function taskState(task: Shown, now: number, zone?: string): TaskState {

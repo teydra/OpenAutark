@@ -5,7 +5,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
-import type { Task } from '../../shared/model/tasks.ts';
+import { isFinished, type Task } from '../../shared/model/tasks.ts';
 
 export interface TodoActions {
   decline: boolean;
@@ -16,10 +16,8 @@ export interface TodoActions {
   onlyMe: boolean;
 }
 
-const FINISHED = new Set<Task['status']>(['done', 'dropped']);
-
 export function todoActions(task: Pick<Task, 'assigneeKind' | 'createdBy' | 'widget' | 'status'> & Partial<Pick<Task, 'parentId' | 'assigneeId'>>): TodoActions {
-  const open = task.assigneeKind === 'human' && !FINISHED.has(task.status);
+  const open = task.assigneeKind === 'human' && !isFinished(task.status);
   const mine = task.createdBy === HUMAN_ID;
   return {
     decline: open && !mine,
@@ -36,7 +34,7 @@ export interface CheckAnswer { answer?: unknown }
 
 /** The answer a single tick gives this to-do, or undefined when only its widget can finish it. */
 export function checkAnswer(task: Pick<Task, 'assigneeKind' | 'createdBy' | 'widget' | 'status'>): CheckAnswer | undefined {
-  if (task.assigneeKind !== 'human' || FINISHED.has(task.status) || appWidgetOf(task.widget)) return undefined;
+  if (task.assigneeKind !== 'human' || isFinished(task.status) || appWidgetOf(task.widget)) return undefined;
   const widget = task.widget;
   switch (widget?.type) {
     case undefined: return {};

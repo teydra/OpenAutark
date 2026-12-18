@@ -6,9 +6,8 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isLater } from '../../shared/model/todo-later.ts';
-import { isPaused, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 
-export const isOpen = (task: Pick<Task, 'status'>): boolean => task.status === 'open' || task.status === 'waiting';
 /** The person's own (this device's person: no assignee id, or 'human'). */
 export const isMine = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): boolean => task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === HUMAN_ID);
 
@@ -31,9 +30,9 @@ export function myLists(tasks: Iterable<Task>, finished: readonly Task[], now: n
   const later: Task[] = [];
   const all = [...tasks];
   // Work a to-do of the person already asks about (a permission ask notes it) is that to-do, not a second row.
-  const asked = new Set(all.filter((task) => isMine(task) && isOpen(task)).map((task) => task.ledger?.askedFor));
+  const asked = new Set(all.filter((task) => isMine(task) && !isFinished(task.status)).map((task) => task.ledger?.askedFor));
   for (const task of all) {
-    if (!isOpen(task) || task.kind === 'quest') continue;
+    if (isFinished(task.status) || task.kind === 'quest') continue;
     if (isMine(task)) (isLater(task, now, dayEnd) ? later : mine).push(task);
     else if (waitsForMe(task) && !asked.has(task.id)) waiting.push(task);
   }

@@ -1,9 +1,7 @@
 // Task ownership and filtering shared by the task surfaces, and a row of the Tasks page's index as a view.
 // Owns: these rules. Never: imports the store, rpc or the DOM, or reads a clock – callers pass data and the time in.
 
-import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
-
-export { isFinished };
+import type { Task, TaskView } from '../../shared/model/tasks.ts';
 
 /** A row of the index as the menus and widgets take it (a quest's step copy has no view fields). */
 export function asView(task: Task | TaskView): TaskView {
