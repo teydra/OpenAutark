@@ -74,7 +74,7 @@ export function SettingsNav() {
             ...pages.map((section) => (
               <li key={section.id}>
                 <button type="button" class={`settings-nav-item${section.id === current ? ' selected' : ''}`} aria-current={section.id === current ? 'page' : undefined}
-                  onClick={() => navigate({ view: 'settings', section: section.id }, { replace: route.value.view === 'settings' })}>
+                  onClick={() => navigate({ view: 'settings', section: section.id }, { replace: !isMobile.value && route.value.view === 'settings' })}>
                   <Icon name={section.icon} size={18} />
                   <span>{section.title}</span>
                 </button>

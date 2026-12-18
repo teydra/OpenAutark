@@ -34,7 +34,7 @@ import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { ChatFace } from '../lib/chat-face.tsx';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
-import { navigate } from '../lib/router.ts';
+import { navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
@@ -45,6 +45,7 @@ import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
 import { GuestLink } from './GuestLink.tsx';
+import { MeetingSettings } from './MeetingSettings.tsx';
 import { Grid, ScreenTile, TileView } from './MeetingTiles.tsx';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
@@ -94,6 +95,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const cells: HeaderCell[] = [
     ...(joined && state ? [{ id: 'add', icon: 'plus' as const, label: 'Add to the meeting', onClick: () => setAdding(!adding) }] : []),
+    ...(chat ? [{ id: 'meeting-settings', icon: 'gear-six' as const, label: `Settings for ${name}`, onClick: () => navigate({ view: 'meeting', chat: conversationId, settings: true }) }] : []),
     ...(phone ? phoneFeedbackCells() : []),
   ];
   const lead: HeaderCell = phone && joined
@@ -190,6 +192,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           </aside>
         )}
       </div>
+      {route.value.view === 'meeting' && route.value.settings && <MeetingSettings conversationId={conversationId} />}
       {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />}
     </div>
   );

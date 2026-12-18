@@ -1,0 +1,153 @@
+// Owner 18.12.2026: one Back from a settings page opened in another area returns there (never to the settings list and then
+// out of the app), and a meeting's settings sit at the meeting (ui/lib/router.ts leaveSettings, closeMeetingSettings,
+// ui/pwa/back.ts). The Meetings header has no gear.
+// Owns: these assertions. Never: renders.
+
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { closeMeetingSettings, closeSettings, formatRoute, go, leaveSettings, navigate, parseRoute, settingsOriginBehind, startRouter, type Route } from '../../../src/ui/lib/router.ts';
+import { openMemberProfile } from '../../../src/ui/lib/shell-state.ts';
+import { route } from '../../../src/ui/lib/store.ts';
+import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+
+const none = { overlay: false, sheet: false, area: false };
+
+/** A browser history whose back() lands at once; `left` counts Backs that would leave the app. */
+function phone(t: TestContext, initial: Route) {
+  const host = new EventTarget();
+  const location = { hash: formatRoute(initial) };
+  const entries: { state: unknown; hash: string }[] = [{ state: null, hash: location.hash }];
+  const seen = { left: 0, entries };
+  const history = {
+    get state() { return entries.at(-1)?.state; },
+    pushState(state: unknown, _title: string, hash: string) { location.hash = hash; entries.push({ state, hash }); },
+    replaceState(state: unknown, _title: string, hash: string) { location.hash = hash; entries[entries.length - 1] = { state, hash }; },
+    back() {
+      if (entries.length === 1) { seen.left++; return; }
+      entries.pop();
+      location.hash = entries.at(-1)!.hash;
+      host.dispatchEvent(new Event('popstate'));
+    },
+  };
+  const globals = { window: host, history, location, navigator: { userAgent: 'AutarkAndroid/1' } };
+  const prior = Object.entries(globals).map(([key, value]) => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    return { key, descriptor };
+  });
+  const before = route.value;
+  t.after(() => {
+    route.value = before;
+    for (const { key, descriptor } of prior) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  route.value = initial;
+  startRouter();
+  return seen;
+}
+
+const origins: Route[] = [
+  { view: 'calls' }, { view: 'calls', settings: 'ch_a' }, { view: 'meeting', chat: 'ch_a' }, { view: 'meeting', chat: 'ch_a', settings: true },
+  { view: 'chat', id: 'ch_b' }, { view: 'tasks', task: 'task_abc12345' }, { view: 'tasks' }, { view: 'team', agentId: 'ag_1' },
+];
+for (const origin of origins) for (const [how, back] of [['system', autarkBack], ['header', leaveSettings]] as const) {
+  test(`${how} Back from a settings page opened at ${formatRoute(origin)} returns exactly there`, (t) => {
+    const seen = phone(t, origin);
+    go.settings('meetings');
+    assert.equal(settingsOriginBehind(route.value), true);
+    assert.notEqual(back(), false, 'the app stays in front');
+    assert.deepEqual(route.value, origin);
+    assert.deepEqual([seen.left, seen.entries.length], [0, 1], 'nothing is left behind it');
+  });
+}
+
+test('a page opened in the settings list goes back to the list, then to where Settings was opened', (t) => {
+  phone(t, { view: 'calls' });
+  go.settings();
+  go.settings('devices');
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'settings' });
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'calls' });
+});
+
+test('a settings page without a place behind it goes to the list, then to Tasks', (t) => {
+  phone(t, { view: 'settings', section: 'devices' });
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'settings' });
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'tasks' });
+  assert.equal(autarkBack(), false);
+});
+
+test('another page in the same entry (the computer\'s page list) has no place right behind it', (t) => {
+  phone(t, { view: 'calls' });
+  go.settings('meetings');
+  navigate({ view: 'settings', section: 'devices' }, { replace: true });
+  assert.equal(settingsOriginBehind(route.value), false);
+});
+
+test('the computer\'s Back from Settings adds no entry, so closing the meeting\'s settings then shows the list', (t) => {
+  const seen = phone(t, { view: 'calls' });
+  navigate({ view: 'calls', settings: 'ch_a' });
+  go.settings('meetings');
+  navigate({ view: 'settings', section: 'devices' }, { replace: true });
+  closeSettings();
+  assert.deepEqual(route.value, { view: 'calls', settings: 'ch_a' });
+  closeMeetingSettings();
+  assert.deepEqual(route.value, { view: 'calls' });
+  assert.deepEqual([seen.left, seen.entries.length], [0, 1]);
+});
+
+test('Back from a Team profile to the directory never loops between the two', (t) => {
+  phone(t, { view: 'team', agentId: 'ag_1' });
+  const passed: string[] = [];
+  while (autarkBack()) { passed.push(formatRoute(route.value)); assert.ok(passed.length < 6, passed.join(' → ')); }
+  assert.deepEqual(passed, ['#/settings/team', '#/settings', '#/tasks']);
+});
+
+test('a meeting\'s settings have an address at the list and at the meeting, and one Back closes only them', (t) => {
+  for (const at of [{ view: 'calls', settings: 'ch_a' }, { view: 'meeting', chat: 'ch_a', settings: true }] as const) {
+    assert.deepEqual(parseRoute(formatRoute(at)), at);
+  }
+  assert.deepEqual(nextBack({ view: 'calls', settings: 'ch_a' }, none), { view: 'calls' });
+  assert.deepEqual(nextBack({ view: 'meeting', chat: 'ch_a', settings: true }, none), { view: 'meeting', chat: 'ch_a' });
+  for (const close of [autarkBack, closeMeetingSettings]) {
+    const seen = phone(t, { view: 'meeting', chat: 'ch_a' });
+    navigate({ view: 'meeting', chat: 'ch_a', settings: true });
+    close();
+    assert.deepEqual(route.value, { view: 'meeting', chat: 'ch_a' });
+    assert.equal(seen.entries.length, 1);
+    close === closeMeetingSettings && close();
+    assert.deepEqual(route.value, { view: 'meeting', chat: 'ch_a' }, 'closing twice goes no further');
+  }
+});
+
+test('a reload on a meeting\'s settings closes to the list in place', (t) => {
+  const seen = phone(t, { view: 'calls', settings: 'ch_a' });
+  closeMeetingSettings();
+  assert.deepEqual(route.value, { view: 'calls' });
+  assert.deepEqual([seen.entries.length, seen.left], [1, 0]);
+});
+
+test('a member opened from a meeting\'s settings comes back to them', (t) => {
+  const at = { view: 'calls', settings: 'ch_a' } as const;
+  phone(t, at);
+  openMemberProfile({ id: 'ch_a', settings: { room: true } } as ConversationSummary, { memberId: 'ag_1', kind: 'agent' } as never);
+  assert.deepEqual(route.value, { view: 'team', agentId: 'ag_1' });
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, at);
+});
+
+test('the Meetings header has no gear; each meeting\'s card and the meeting itself open its settings', () => {
+  const source = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
+  const list = source('calls/CallsPage.tsx');
+  const header = /export function callsListHeader[\s\S]*?\n\}/.exec(list)?.[0] ?? '';
+  assert.match(header, /id: 'new-call'/);
+  assert.doesNotMatch(header, /gear|settings/i);
+  assert.match(list, /onClick=\{\(\) => navigate\(\{ view: 'calls', settings: chat\.id \}\)\}/);
+  assert.match(source('meeting/MeetingView.tsx'), /navigate\(\{ view: 'meeting', chat: conversationId, settings: true \}\)/);
+});
