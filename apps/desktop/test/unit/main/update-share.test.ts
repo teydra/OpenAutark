@@ -194,23 +194,46 @@ test('a build from a file started in a follower stops every company, and an inst
   await until(() => first.order.filter((step) => step === 'resume').length === 2, 'all to go on again');
 });
 
-test('the owner goes in the middle of a download: the next company takes over at once and carries the click through', { skip }, async (t) => {
-  const { all: [first, second, third] } = await running(t, ['Alpha', 'Beta', 'Gamma']);
-  first.updater.downloadUpdate = () => { first.emit('download-progress', { percent: 40 }); return new Promise(() => {}); };
+for (const successor of ['the one that was clicked', 'another one', 'one that starts just then'] as const) {
+  test(`the owner goes in the middle of a download, next is ${successor}: it takes over and the click goes through once`, { skip }, async (t) => {
+    const address = testAddress();
+    const first = company(t, address, null, 'Alpha');
+    const clicked = company(t, address, 'b', 'Beta', { faster: successor === 'the one that was clicked' ? 20 : 0.5 });
+    const other = company(t, address, 'c', 'Gamma', { faster: successor === 'another one' ? 20 : 0.5 });
+    first.share.start();
+    await until(first.owns, 'Alpha to own');
+    clicked.share.start();
+    await until(clicked.follows, 'Beta to follow');
+    if (successor !== 'one that starts just then') { other.share.start(); await until(other.follows, 'Gamma to follow'); }
+    first.updater.downloadUpdate = () => { first.emit('download-progress', { percent: 40 }); return new Promise(() => {}); };
+    await checks(first);
+    await until(() => clicked.share.state.status === 'downloading', 'the download to show');
+    await clicked.share.apply();
+    const before = clicked.shown.length;
+    first.share.leave(false);
+    if (successor === 'one that starts just then') other.share.start();
+    await until(() => clicked.shown.length > before, 'the loss to show');
+    assert.equal(clicked.shown[before].status, 'available', 'no frozen percent');
+    assert.equal(clicked.shown[before].availableVersion, '0.3.0');
+    const [next, rest] = successor === 'the one that was clicked' ? [clicked, other] : [other, clicked];
+    await until(next.owns, 'the new owner');
+    await until(() => next.calls.install === 1, 'the click to go on');
+    assert.equal(next.calls.download, 1);
+    assert.deepEqual([rest.owns(), rest.calls.download, rest.calls.install], [false, 0, 0], 'one owner');
+  });
+}
+
+test('a click in the window of a company that just took over goes through before its first check', { skip }, async (t) => {
+  const { all: [first, second] } = await running(t, ['Alpha', 'Beta']);
+  first.updater.downloadUpdate = () => new Promise(() => {});
   await checks(first);
-  await until(() => second.share.state.status === 'downloading', 'the download to show');
-  await second.share.apply();
-  const before = second.shown.length;
-  const went = Date.now();
+  await until(() => !!second.share.state.availableVersion, 'the offer');
   first.share.leave(false);
-  await until(() => second.shown.length > before, 'the loss to show');
-  assert.equal(second.shown[before].status, 'available', 'no frozen percent');
-  assert.equal(second.shown[before].availableVersion, '0.3.0');
-  await until(() => second.owns() || third.owns(), 'a new owner');
-  assert.ok(Date.now() - went < 2000, 'right away, not at the next interval');
-  await until(() => second.calls.install + third.calls.install === 1, 'the click to go on');
-  assert.notEqual(second.owns(), third.owns(), 'one owner');
-  assert.equal(second.calls.download + third.calls.download, 1);
+  await until(second.owns, 'Beta to own');
+  assert.equal(second.share.state.status, 'available', 'still offered');
+  await second.share.apply();
+  await until(() => second.calls.install === 1, 'the install');
+  assert.deepEqual([second.calls.check, second.calls.download], [1, 1]);
 });
 
 test('a version whose install failed in one company is not tried again by the owner until a click', { skip }, async (t) => {

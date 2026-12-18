@@ -46,7 +46,7 @@ export async function feed(options: { version?: string; size?: number; hold?: bo
   const transfers: Transfer[] = [];
   const waiting: Array<{ count: number; resolve(): void }> = [];
   const server = http.createServer((request, response) => {
-    if (request.url?.startsWith('/latest.yml')) {
+    if (/^\/latest(-linux[\w-]*)?\.yml/.test(request.url ?? '')) { // the library asks for its platform's name
       response.end(`version: ${version}\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${bytes.length}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: '2026-12-18T00:00:00.000Z'\n`);
       return;
     }

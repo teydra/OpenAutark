@@ -55,7 +55,7 @@ export class UpdateShare {
   /** The owner's first check is armed (not while an install runs). */
   private begun = false;
   private owner: LinkPeer | undefined;
-  /** The owner's state as shown here. */
+  /** The owner's state as shown here; a company that takes over keeps it until its own service says something. */
   private mirrored: UpdateState | undefined;
   /** Pressed here and not finished by an owner yet. */
   private wanted = false;
@@ -96,8 +96,7 @@ export class UpdateShare {
   }
 
   get state(): UpdateState {
-    const own = this.host.service.state;
-    return this.mirrored && (!this.owns || own.status === 'idle') ? this.mirrored : own;
+    return this.mirrored ?? this.host.service.state;
   }
 
   /** The company to open in front after the install. */
@@ -106,20 +105,30 @@ export class UpdateShare {
   /** The service here changed: only an owner's does, and all show it. */
   changed(state: UpdateState): void {
     if (!this.owns) return;
+    this.mirrored = undefined;
     this.host.show(state);
-    this.others({ t: 'state', state, wanting: this.host.service.wanting });
+    this.others({ t: 'state', state, wanting: this.wanting });
+  }
+
+  /** A pressed Update the owner still has to carry through. */
+  private get wanting(): boolean { return this.wanted || this.host.service.wanting; }
+
+  /** The owner's side of a click. One on an offer (`offered`) that it has not found itself yet, because it just took over, looks first and goes on. */
+  private press(offered: boolean): Promise<UpdateState> {
+    const { service } = this.host;
+    return offered && !service.state.availableVersion ? service.want() : service.apply();
   }
 
   async apply(): Promise<UpdateState> {
     if (this.owns && this.begun) {
       this.reopen = undefined;
-      await this.host.service.apply();
+      await this.press(!!this.mirrored?.availableVersion);
       return this.state;
     }
     this.wanted = true;
     if (!this.owner) return this.state; // between two owners: the next one gets it
     this.asking += 1;
-    const answer = await this.ask(this.owner, { t: 'apply' }).finally(() => { this.asking -= 1; });
+    const answer = await this.ask(this.owner, { t: 'apply', offered: !!this.mirrored?.availableVersion }).finally(() => { this.asking -= 1; });
     if (answer.gone) return this.state;
     this.wanted = answer.wanting === true;
     if (answer.error) throw new Error(answer.error);
@@ -260,20 +269,20 @@ export class UpdateShare {
     const { service } = this.host;
     const version = text(message.version, 40);
     const reply = (work: Promise<unknown>) => void work.then(() => ({}), (error: unknown) => ({ error: said(error) }))
-      .then((answer) => from.send({ ...answer, t: 'reply', id: message.id, wanting: service.wanting }));
+      .then((answer) => from.send({ ...answer, t: 'reply', id: message.id, wanting: this.wanting }));
     switch (message.t) {
       case 'hello': {
         this.companies.set(from, { id: text(message.id, 80) ?? null, name: text(message.company, 80) ?? '' });
         const failed = text(message.failed, 40);
         if (failed) service.installFailed(failed);
-        from.send({ t: 'state', state: this.state, wanting: service.wanting });
+        from.send({ t: 'state', state: this.state, wanting: this.wanting });
         if (this.round) this.askDrain(this.round, from);
         return;
       }
       case 'apply':
         this.reopen = this.companies.get(from);
         if (!this.begun) { this.wanted = true; reply(Promise.resolve()); return; }
-        reply(service.apply());
+        reply(this.press(message.offered === true));
         return;
       case 'check': reply(service.check()); return;
       case 'download': reply(service.download()); return;
