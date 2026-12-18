@@ -12,8 +12,9 @@
 // Codex runs only in homes of its own, so nothing of the person's own Codex set-up (config.toml, AGENTS.md, skills, MCP
 // servers) reaches an agent: a Codex login found in the default home (~/.codex) becomes an account whose home gets a copy
 // of that login (found – the home of that person's login here when another company made it already), and when that copy
-// stops working while the default home holds a newer login of the same person, it takes that one again (retake – the
-// CLIs rotate refresh tokens, so after one side refreshed the other copy fails). The default home is only ever read.
+// stops working while the default home holds a newer login, it takes that one again (retake – the CLIs rotate refresh
+// tokens, so after one side refreshed the other copy fails): never one known to be another's, and where another person may
+// run either home only one proven to be the same (take). The default home is only ever read.
 // Owns: creating these homes, which entry an add signs in to, the login copies from the default home, those names, the
 // homes' notes, whose login a home holds and the sign-out marks. Never: signs in itself (the service's login does), deletes a home or writes into a
 // CLI's default home.
@@ -33,7 +34,7 @@ import { KvRepo } from '../store/kv.ts';
 import { acpProvider } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
-import { identity, loginEmail, loginIn, takeLogin } from './login-file.ts';
+import { identity, loginEmail, loginIn, sameOwner, takeLogin } from './login-file.ts';
 import { writeWholeSync } from '../devices/files/writer.ts';
 
 /** kv namespace of the sign-out marks of plans without a home of their own (a CLI's default home). */
@@ -299,16 +300,15 @@ export class CliHomes {
 
   /**
    * A login found in the default home as its account: Codex in a home of its own with a copy of that login – the home
-   * of that login another company here runs already (its note's e-mail, the same workspace), else a new one; others as given.
+   * of that login another company here runs already (its note's e-mail, no other login in it), else a new one; others as given.
    */
   found(account: Account): Account {
     if (account.provider !== 'codex' || account.home) return account;
     const from = defaultHome('codex', this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir());
     const login = from ? loginIn('codex', from, loginFiles('codex')[0])?.json : undefined;
-    const who = login && identity('codex', login);
     const used = new Set(this.deps.repo.list().flatMap((other) => (other.home ? [homeKey(other.home)] : [])));
     const mine = personLogins(this.deps.accounts, this.deps.app).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
-      && !used.has(homeKey(shared.home)) && oneLogin(who, whoseLogin('codex', shared.home)));
+      && !used.has(homeKey(shared.home)) && sameOwner('codex', login, loginIn('codex', shared.home, loginFiles('codex')[0])?.json) !== false);
     const home = mine?.home ?? this.homeFor('codex', account.id);
     if (!this.take(home) && !mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
     return { ...account, home, detected: true };
@@ -344,20 +344,19 @@ export class CliHomes {
     if (readNote(account.home).email === account.email) this.noted.set(account.home, account.email); // a home not made yet: the next save
   }
 
-  /** A found Codex login whose copy failed: the default home's login again when it is newer and the same person's; true when taken. */
-  retake(account: Account): boolean {
-    const { provider, home, detected } = account;
-    if (provider !== 'codex' || !detected || !home) return false;
-    if (sharedWithOthers(this.deps.app, { provider })) { // only a login that surely is this same one
-      const who = whoIn('codex', defaultHome('codex', this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir())!);
-      if (!who || who !== whoIn('codex', home)) return false;
-    }
-    return this.take(home);
+  /** A found Codex login whose copy failed: the default home's login again when it is newer (take); true when taken. */
+  retake({ provider, home, detected }: Account): boolean {
+    return provider === 'codex' && Boolean(detected && home) && this.take(home!);
   }
 
-  /** The default Codex home's login into `home` when it is newer there (login-file.ts takeLogin); false when nothing was copied. */
+  /**
+   * The default Codex home's login into `home` when it is newer there (login-file.ts takeLogin); false when nothing was
+   * copied. Where another person may run either of the two, only a login proven to be the one in `home`.
+   */
   private take(home: string): boolean {
-    const from = defaultHome('codex', this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir());
-    try { return from ? takeLogin('codex', loginFiles('codex'), from, home) : false; } catch { return false; }
+    const { app, env = process.env, homeDir = os.homedir() } = this.deps;
+    const from = defaultHome('codex', env, homeDir);
+    const shared = sharedWithOthers(app, { provider: 'codex' }) || sharedWithOthers(app, { provider: 'codex', home });
+    try { return from ? takeLogin('codex', loginFiles('codex'), from, home, shared) : false; } catch { return false; }
   }
 }

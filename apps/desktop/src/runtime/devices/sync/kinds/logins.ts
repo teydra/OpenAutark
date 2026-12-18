@@ -10,9 +10,9 @@
 // (one login in two accounts – the next refresh signed both out) never travels. A CLI rewrites its file when it
 // refreshes: a watch on each home's folder (and every account change) makes that a change within a second.
 // The merge rule is in the write (files/hooks.ts newerToken): a login replaces the one here only when it is newer by its
-// own time, never one of another account (when both say whose they are); one newer here travels back ('kept'). It is
-// written into no home another person here may run too unless it says it is the login there: the plan moves to a home of its
-// own first (accounts/home-access.ts). It is written whole (files/writer.ts: temp beside it, mode 0600) into the plan's home here – its own <accounts>/<provider>/<id>,
+// own time, never one the two files show to be another user's or account's; one newer here travels back ('kept'). It is
+// written into no home another person here may run too unless both prove to be that person's same login (accounts/
+// login-file.ts sameOwner): the plan moves to a home of its own first (accounts/home-access.ts). It is written whole (files/writer.ts: temp beside it, mode 0600) into the plan's home here – its own <accounts>/<provider>/<id>,
 // or a CLI's default home for a login found there – or into this PC's own account of the same login (provider and e-mail).
 // A plan the person signed out of here takes no login until one is made here again; one login is checked and written at a
 // time; the account is checked when it is not signed in yet. 16.11.2026: a plan's home is this PC's one home of that
@@ -30,7 +30,7 @@ import type { Account } from '../../../../shared/model/providers.ts';
 import { loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
 import { homeKey } from '../../../accounts/company-homes.ts';
 import { loginStores } from '../../../system/paths.ts';
-import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../../accounts/login-file.ts';
+import { loginTime, parseLogin, refreshToken, sameOwner, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import '../../../contracts/numbers.ts'; // services.numbers (module augmentation)
@@ -147,15 +147,14 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const first = parseLogin(files[0].bytes);
     if (!first || !signedIn(target.provider, first) || files.some((file) => !parseLogin(file.bytes))) return undefined;
     const here = await loginHere(target, path.join(home, names[0]));
-    const [was, who] = [here && identity(target.provider, here.json), identity(target.provider, first)];
-    const verdict = newerToken(here && { at: here.at, who: was }, { at: login.at, who });
+    const same = sameOwner(target.provider, here?.json, first);
+    const verdict = newerToken(here?.at, login.at, same);
     if (verdict === 'older') return here && here.at > login.at && target.id === id ? 'kept' : undefined; // newer here: it goes back
     if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
     const twin = await heldElsewhere(target, first);
     if (twin) { s.log.warn('login of another plan here not taken', { account: target.id, holder: twin.id }); return undefined; }
-    const token = here && refreshToken(target.provider, here.json);
-    const same = was !== undefined && who !== undefined ? was === who : token !== undefined && token === refreshToken(target.provider, first);
-    if (!same) { // another login, or nothing says it is the one here: not where another person may run
+    const before = home;
+    if (!same) { // nothing proves it is the one here: not where another person may run
       target = await s.accounts.forSignIn?.(target.id) ?? target;
       home = homeOf(target)!;
     }
@@ -163,7 +162,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     // AF-024: a new .gemini folder is watched from the next account change, which the check below brings
     for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 });
     s.log.info('login taken from a linked device', { account: target.id });
-    if (!SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id);
+    if (home !== before || !SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left
     return undefined;
   };
 

@@ -11,7 +11,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { personLogins } from '../../../src/runtime/accounts/cli-homes.ts';
-import { claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
+import { claimDefault, claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
 import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
@@ -506,18 +506,18 @@ test('third review 5: a failed Codex copy takes no sign-in from the default home
   const p = pc('retake', ['Isa', 'Stan Hees']);
   const isa = accountsOf(p, 1);
   const own = path.join(p.logins, 'codex', 'acc_codex');
-  const login = (dir: string, account: string | undefined, day: number) => {
+  const login = (dir: string, who: string | undefined, day: number) => {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'auth.json'), JSON.stringify({ tokens: { refresh_token: 'r' + day, account_id: account }, last_refresh: `2026-11-1${day}T00:00:00Z` }));
+    writeFileSync(path.join(dir, 'auth.json'), JSON.stringify(codexLogin(who, 'r' + day, day)));
   };
   const refresh = () => JSON.parse(readFileSync(path.join(own, 'auth.json'), 'utf8')).tokens.refresh_token;
   isa.repo.save(row('acc_codex', { provider: 'codex', auth: 'cli', home: own, detected: true }));
   login(own, undefined, 1); // does not say whose it is
-  login(path.join(p.dir, 'user', '.codex'), 'acct_stan', 2);
+  login(path.join(p.dir, 'user', '.codex'), 'stan', 2);
   assert.equal(isa.service.markUnavailable('acc_codex', 'needs_login'), true);
   assert.equal(refresh(), 'r1');
-  login(own, 'acct_both', 1);
-  login(path.join(p.dir, 'user', '.codex'), 'acct_both', 2);
+  login(own, 'isa', 1);
+  login(path.join(p.dir, 'user', '.codex'), 'isa', 2);
   isa.repo.save(row('acc_codex', { provider: 'codex', auth: 'cli', home: own, detected: true }));
   assert.equal(isa.service.markUnavailable('acc_codex', 'needs_login'), false, 'the same account\'s newer sign-in is taken as before');
   assert.equal(refresh(), 'r2');
@@ -574,7 +574,7 @@ test('fourth review 2: a newer file of the very login both persons run stays in 
   const p = pc('arrives-same', ['Isa', 'Stan Hees']);
   const both = path.join(p.logins, 'codex', 'acc_codex');
   mkdirSync(both, { recursive: true });
-  const login = (token: string, day: number) => ({ tokens: { refresh_token: token, account_id: 'acct_both' }, last_refresh: `2026-11-1${day}T00:00:00Z` });
+  const login = (token: string, day: number) => codexLogin('both', token, day);
   writeFileSync(path.join(both, 'auth.json'), JSON.stringify(login('r1', 1)));
   const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
   for (const h of all) h.repo.save(row('acc_codex', { provider: 'codex', auth: 'cli', home: both }));
@@ -649,3 +649,159 @@ test('fourth review 4: a plan that arrives from a linked PC never runs on a CLI 
     assert.deepEqual([here?.id, here?.home], ['acc_' + provider, undefined]);
   }
 });
+
+/** A made-up Codex login of workspace `acct_team`; its id token names `who`, or nobody. */
+const codexLogin = (who: string | undefined, token: string, day: number) => {
+  const part = (json: unknown) => Buffer.from(JSON.stringify(json)).toString('base64url');
+  const id_token = who && [part({ alg: 'none' }), part({ sub: 'user-' + who, email: who + '@example.com' }), 'made-up'].join('.');
+  return { tokens: { refresh_token: token, account_id: 'acct_team', ...(id_token ? { id_token } : {}) }, last_refresh: `2026-11-1${day}T00:00:00Z` };
+};
+/** A Codex home every company here runs in (company 1 as a copy of the CLI's default login), and that default login. */
+function codexHome(p: ReturnType<typeof pc>, all: Accounts[]) {
+  const [home, standard] = [path.join(p.logins, 'codex', 'acc_codex'), path.join(p.dir, 'user', '.codex')];
+  const file = path.join(home, 'auth.json');
+  for (const dir of [home, standard]) mkdirSync(dir, { recursive: true });
+  for (const [i, h] of all.entries()) h.repo.save(row('acc_codex', { provider: 'codex', auth: 'cli', home, detected: i === 0 }));
+  for (const i of all.keys()) p.start(i + 1);
+  const put = (dir: string, login: unknown) => (login === undefined ? rmSync(path.join(dir, 'auth.json'), { force: true }) : writeFileSync(path.join(dir, 'auth.json'), JSON.stringify(login)));
+  const token = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).tokens?.refresh_token : undefined) as string | undefined;
+  return { home, here: (login: unknown) => put(home, login), standard: (login: unknown) => put(standard, login), token };
+}
+/** The PC's record of who ran which home is gone: every owner is unknown. */
+const loseRecord = (p: ReturnType<typeof pc>) => rmSync(path.join(p.dir, '.profiles', 'owners.db'));
+
+for (const [label, left, token] of [['missing', undefined, undefined], ['emptied', {}, undefined], ['unnamed', codexLogin(undefined, 'r1', 1), 'r1'], ['another', codexLogin('stan', 'r1', 1), 'r1']] as const) {
+  test(`fifth review 1: a failed Codex copy brings no sign-in into a home another person runs too (${label} login there)`, async () => {
+    const p = pc('retake-into-' + label, ['Isa', 'Stan Hees']);
+    const [isa, stan] = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+    assert(claimDefault(p.company(1), 'codex', true), 'the default home is proven hers');
+    const codex = codexHome(p, [isa, stan]);
+    codex.here(left);
+    codex.standard(codexLogin('isa', 'r2', 2));
+    assert.equal(isa.service.markUnavailable('acc_codex', 'needs_login'), true);
+    assert.equal(codex.token(), token, 'Stan\'s company runs in it');
+    assert.equal(stan.service.get('acc_codex')?.home, codex.home);
+    await isa.service.login('acc_codex');
+    assert.notEqual(isa.signIns[0]?.options.env?.CODEX_HOME, codex.home, 'she signs in again in a home of her own');
+    isa.signIns[0]?.child.exit(0);
+    await isa.settle();
+  });
+}
+
+test('fifth review 1: the same user\'s newer sign-in still refreshes a shared Codex copy, whoever is recorded', () => {
+  for (const lost of [false, true]) {
+    const p = pc('retake-same-' + lost, ['Isa', 'Stan Hees']);
+    const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+    const codex = codexHome(p, all);
+    if (lost) loseRecord(p);
+    codex.here(codexLogin('isa', 'r1', 1));
+    codex.standard(codexLogin('isa', 'r2', 2));
+    assert.equal(all[0].service.markUnavailable('acc_codex', 'needs_login'), false);
+    assert.equal(codex.token(), 'r2');
+  }
+});
+
+test('fifth review 1: one person\'s Codex copy is taken again as before, also one that is gone; with the record lost it is not', () => {
+  for (const [label, left] of [['gone', undefined], ['unnamed', codexLogin(undefined, 'r1', 1)]] as const) for (const lost of [false, true]) {
+    const p = pc(`retake-alone-${label}-${lost}`, ['Alex Lane', 'Alex Lane']);
+    const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+    const codex = codexHome(p, all);
+    if (lost) loseRecord(p);
+    codex.here(left);
+    codex.standard(codexLogin(undefined, 'r2', 2));
+    assert.equal(all[0].service.markUnavailable('acc_codex', 'needs_login'), lost);
+    assert.equal(codex.token(), lost ? left && 'r1' : 'r2', lost ? 'whose either home is cannot be told' : label);
+  }
+});
+
+/** Copilot CLI and Antigravity, each saying what its check finds; `started`: the ACP sign-ins that began. */
+const onePerPc = (state: 'ok' | 'needs_login') => {
+  const started: string[] = [];
+  const engine = {
+    id: 'acp', checkAccount: async () => ({ state }), dispose: async () => {},
+    authMethods: async () => [{ id: 'oauth-personal', name: 'Sign in with Google' }],
+    authenticate: async (account: { id: string }) => { started.push(account.id); return true; },
+  };
+  const options: HarnessOptions = { clis: { copilot: '/bin/copilot', agy: '/bin/agy' }, realEngine: (id) => (id === 'acp' ? engine as never : undefined) };
+  return { started, options };
+};
+
+for (const provider of ['copilot', 'antigravity'] as const) {
+  test(`fifth review 2: an account from before starts no sign-in where the PC's only one is or may be another person's (${provider})`, async () => {
+    const p = pc('one-sign-in-' + provider, ['Isa', 'Stan Hees']);
+    const acp = onePerPc('needs_login');
+    const all = [1, 2].map((n) => accountsOf(p, n, acp.options)) as [Accounts, Accounts];
+    for (const h of all) h.repo.save(row('acc_old', { provider, auth: 'cli', state: 'needs_login' }));
+    for (const n of [1, 2]) p.start(n);
+    const before = all.map((h) => h.calls.length);
+    for (const h of all) {
+      await assert.rejects(h.service.login('acc_old'), /was not signed in: .*another person/);
+      await assert.rejects(h.service.add({ provider }), /another person/);
+      assert.equal(h.repo.list().length, 1, 'the account stays');
+    }
+    assert.deepEqual([all.map((h) => h.calls.length), acp.started], [before, []], 'no sign-in began');
+  });
+
+  test(`fifth review 2: with the record lost an account from before starts no sign-in; a new one does where nobody is signed in (${provider})`, async () => {
+    for (const state of ['ok', 'needs_login'] as const) for (const before of [true, false]) {
+      const p = pc(`one-unknown-${provider}-${state}-${before}`, ['Isa', 'Stan Hees']);
+      const acp = onePerPc(state);
+      const [isa] = [1, 2].map((n) => accountsOf(p, n, acp.options)) as [Accounts, Accounts];
+      if (before) isa.repo.save(row('acc_old', { provider, auth: 'cli', state: 'needs_login' }));
+      for (const n of [1, 2]) p.start(n);
+      loseRecord(p);
+      if (before) await assert.rejects(isa.service.login('acc_old'), /another person/, 'an unknown person may have run it too');
+      else if (state === 'ok') await assert.rejects(isa.service.add({ provider }), /was not added: .*another person/);
+      else assert.equal((await isa.service.add({ provider })).provider, provider);
+      await isa.settle();
+    }
+  });
+
+  test(`fifth review 2: one person signs in to it in each of their companies as before (${provider})`, async () => {
+    const p = pc('one-person-' + provider, ['Alex Lane', 'Alex Lane']);
+    const acp = onePerPc('ok');
+    const all = [1, 2].map((n) => accountsOf(p, n, acp.options)) as [Accounts, Accounts];
+    for (const h of all) {
+      h.repo.save(row('acc_old', { provider, auth: 'cli', state: 'needs_login' }));
+      assert.equal((await h.service.login('acc_old')).started, true);
+      await h.settle();
+    }
+  });
+}
+
+test('fifth review 3: two users of one Codex workspace are two sign-ins – a linked PC never writes one over the other', async () => {
+  for (const lost of [false, true]) {
+    const p = pc('workspace-' + lost, ['Isa', 'Stan Hees']);
+    const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+    const codex = codexHome(p, all);
+    if (lost) loseRecord(p);
+    codex.here(codexLogin('isa', 'r1', 1));
+    await arrive(p, 2, all[1], 'acc_codex', 'codex', 'auth.json', codexLogin('stan', 's1', 2));
+    assert.equal(codex.token(), 'r1', 'Isa\'s company runs on it');
+    await arrive(p, 1, all[0], 'acc_codex', 'codex', 'auth.json', codexLogin('isa', 'r2', 3), 1893456000001);
+    assert.equal(codex.token(), 'r2', 'her own refreshed token still arrives');
+    assert.equal(all[0].service.get('acc_codex')?.home, codex.home);
+  }
+});
+
+for (const [label, here, comes] of [['here', undefined, 'stan'], ['arriving', 'isa', undefined]] as const) {
+  test(`fifth review 3: a Codex login that does not say whose it is (the one ${label}) is not mixed with another person's`, async () => {
+    const p = pc('unnamed-' + label, ['Isa', 'Stan Hees']);
+    const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+    const codex = codexHome(p, all);
+    codex.here(codexLogin(here, 'r1', 1));
+    await arrive(p, 2, all[1], 'acc_codex', 'codex', 'auth.json', codexLogin(comes, 's1', 2));
+    assert.equal(codex.token(), 'r1');
+    assert.equal(all[0].service.get('acc_codex')?.home, codex.home);
+    const { home } = all[1].service.get('acc_codex')!;
+    assert.notEqual(home, codex.home, 'it arrives in a home of its own');
+    assert.equal(JSON.parse(readFileSync(path.join(home!, 'auth.json'), 'utf8')).tokens.refresh_token, 's1');
+
+    const alone = pc('unnamed-alone-' + label, ['Alex Lane', 'Alex Lane']);
+    const own = [1, 2].map((n) => accountsOf(alone, n)) as [Accounts, Accounts];
+    const one = codexHome(alone, own);
+    one.here(codexLogin(here, 'r1', 1));
+    await arrive(alone, 2, own[1], 'acc_codex', 'codex', 'auth.json', codexLogin(comes, 's1', 2));
+    assert.deepEqual([one.token(), own[1].service.get('acc_codex')?.home], ['s1', one.home], 'one person\'s companies go on as before');
+  });
+}
