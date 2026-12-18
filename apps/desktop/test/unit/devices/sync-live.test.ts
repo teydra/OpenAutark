@@ -74,7 +74,7 @@ test('the feed carries only display fields; no changes to persistent rows, no pu
   assert.equal(liveOf(b, 'chat')[0]?.note.length, 300);
   assert.equal(a.sync.core.feed.latest(), seq);
   assert.ok(!net.calls.slice(start).some((entry) => entry.method === PULL_METHOD || entry.from === b.id));
-  b.sync.core.notices.changed({ runs: [null, {}, { ...tom('chat'), chats: ['chat', 2], deviceId: 'other' }] }, a.id);
+  await b.sync.core.notices.changed({ runs: [null, {}, { ...tom('chat'), chats: ['chat', 2], deviceId: 'other' }] }, a.id);
   assert.deepEqual(liveOf(b, 'chat').map((run) => [run.deviceId, run.toolCalls, run.chats]), [[a.id, undefined, ['chat']]]);
 });
 
@@ -203,7 +203,7 @@ test('only a CEO link sends live work or a Stop', async () => {
   await settle();
   for (const peer of [employee, phone]) {
     assert.ok(!net.calls.some((call) => call.to === peer.id && call.method === CHANGED_METHOD && 'runs' in (call.params as object)));
-    assert.throws(() => a.sync.core.notices.changed({ runs: [] }, peer.id), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+    await assert.rejects(a.sync.core.notices.changed({ runs: [] }, peer.id), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
   }
   await assert.rejects(liveA.cancel({ runId: 'run_tom' }, 'pc_emp'), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 });

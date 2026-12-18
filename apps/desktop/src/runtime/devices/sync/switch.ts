@@ -4,6 +4,9 @@
 // asker's lists while its own list gives that device to another user, and – when it may place it and holds the lists –
 // answers with its lists and the asker's numbers (`joinFor`); the asker takes them with numbers.join only while its
 // user is `human` and only from its employer's PC or an own device that switched first (`mayJoin`).
+// Other lists of the same company are never from before, whoever they say a device belongs to: a PC that was off while it was
+// given to another person (company/give.ts), or while that was undone, still names the old one – its line in the change list
+// settles that, for that one device (`sameCompany`).
 // When the employer's PC has no number here, the employee's PC starts it itself (`needsSwitch` → lists.ts switchTo).
 // Owns: telling a device from before and who may place whom. Never: merges lists (runtime/numbers) or decides access.
 
@@ -20,6 +23,15 @@ export interface Lists { users: UserEntry[]; devices: DeviceEntry[] }
 export interface Join extends Lists { me: { user: number; device: number } }
 
 export const listsOf = (core: Pick<DeviceSync, 'numbers'>): Lists => ({ users: core.numbers.users(), devices: core.numbers.devices({ withRemoved: true }) });
+
+/**
+ * `own` are lists of the company `company` lists: its first device has the same number in them. A PC from before does not
+ * know that device (its employer's PC has no number there, numbers/ensure.ts); no entry ever leaves the lists.
+ */
+export function sameCompany(company: Lists, own: Lists): boolean {
+  const first = company.devices.reduce<DeviceEntry | undefined>((low, device) => (device.key && (!low || device.n < low.n) ? device : low), undefined);
+  return first !== undefined && own.devices.some((device) => device.n === first.n && device.key === first.key);
+}
 
 /** This device's own user is the founder of its lists (a PC from before, or the company's own CEO). */
 function founder(core: DeviceSync): boolean {
@@ -54,7 +66,7 @@ export function joinFor(core: DeviceSync, theirs: Lists, id: string): Join | und
   if (!mine || !own || mine.removedAt !== undefined) return undefined;
   const theirsSays = theirs.users.find((user) => user.n === own.user)?.ref;
   const iSay = core.numbers.user(mine.user);
-  if (theirsSays !== FOUNDER || !iSay || iSay.ref === FOUNDER || ownLists(core)) return undefined;
+  if (theirsSays !== FOUNDER || !iSay || iSay.ref === FOUNDER || ownLists(core) || sameCompany(listsOf(core), theirs)) return undefined;
   const me = core.numbers.self();
   const myUser = me ? core.numbers.user(me.user) : undefined;
   if (!me || !(myUser?.role === 'ceo' || me.user === mine.user)) return undefined; // §3.2: a CEO user's device, or one of that user's own
@@ -67,7 +79,7 @@ export function mayJoin(core: DeviceSync, id: string, answer: Join): boolean {
   const record = repo.get(id);
   const key = record?.publicKey;
   const before = core.numbers.self();
-  if (!key || !before || !founder(core)) return false;
+  if (!key || !before || !founder(core) || sameCompany(answer, listsOf(core))) return false;
   const placer = answer.devices.find((device) => device.key === key);
   const placerUser = placer ? answer.users.find((user) => user.n === placer.user) : undefined;
   const mineThere = answer.devices.find((device) => device.n === answer.me.device);

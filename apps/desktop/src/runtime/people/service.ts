@@ -106,8 +106,9 @@ export class PeopleService {
 
   // ------------------------------------------------------------------ owner changes
 
-  /** A new person (status invited) or an edit; `by` – who changes people: the owner, or (F13) a CEO person. */
-  save(input: SaveInput, by: string = HUMAN_ID): Person {
+  /** A new person (status invited) or an edit; `by` – who changes people: the owner, or (F13) a CEO person. `audit: false`:
+   *  an edit that is a part of a larger step, whose one line the caller writes (company/give.ts). */
+  save(input: SaveInput, by: string = HUMAN_ID, options: { audit?: false } = {}): Person {
     const now = this.deps.clock.now();
     const current = input.id ? this.repo.get(input.id) : undefined;
     if (input.id && !current) throw new WorkforceError('not_found', 'Person not found.', { details: { personId: input.id } });
@@ -138,7 +139,7 @@ export class PeopleService {
       this.repo.save(next);
       if (!current) giveUser(this.deps.db, id, 'human', now); // identity-sync P4: a person added is a user with the next free number
       const changed = Object.keys(input).filter((key) => key !== 'id');
-      this.repo.audit(id, now, by, current ? 'updated' : 'created', { fields: changed });
+      if (!current || options.audit !== false) this.repo.audit(id, now, by, current ? 'updated' : 'created', { fields: changed });
     });
     return this.emit(id);
   }
