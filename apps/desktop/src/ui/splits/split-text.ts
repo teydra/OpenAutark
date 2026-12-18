@@ -7,11 +7,10 @@
 // block each) and the running splits per agent from the live activity (never the agent's main ring).
 // Owns: these rules (unit-tested in test/unit/ui/splits-model.test.ts). Never: imports the store, rpc or the DOM.
 
-import type { Effort } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import type { SplitGroupView, SplitStatus, SplitView } from '../../shared/model/splits.ts';
-import { EFFORT_LABEL } from '../chat/live-text.ts';
+import { effortLabel } from '../chat/live-text.ts';
 import { durationText } from '../../shared/text/run-notes.ts';
 
 /** The parent's tool call that splits its work (runtime/tools/builtin/agents-split.ts). */
@@ -68,7 +67,6 @@ export function partOf(split: Pick<SplitView, 'idx' | 'of'>): string {
   return `Part ${split.idx} of ${split.of}`;
 }
 
-const isEffort = (value: unknown): value is Effort => typeof value === 'string' && Object.prototype.hasOwnProperty.call(EFFORT_LABEL, value);
 /** What the agent asked for before the part is routed – a kind of model, or (Halb 21.11.2026) what the piece's hardest step needs. */
 const REQUESTED: Record<string, string> = {
   cheap: 'Cheaper model', strong: 'Stronger model', check: 'Small model', chain: 'Strong model', judgment: 'Strongest model',
@@ -93,7 +91,7 @@ export function splitModelParts(split: Pick<SplitView, 'model' | 'effort' | 'run
     : live?.model ? { name: live.modelName?.trim() || (nameOf(live.model) ?? live.model), effort: live.effort ?? split.effort } : undefined;
   const name = ran ? ran.name : !split.model || split.model === 'same' ? '' : REQUESTED[split.model] ?? nameOf(split.model) ?? split.model;
   const effort = ran ? ran.effort : split.effort;
-  return { name, effort: isEffort(effort) ? EFFORT_LABEL[effort] : '' };
+  return { name, effort: effortLabel(effort) };
 }
 
 /** The live activity entry of a running split's run (its model and effort while it runs). */

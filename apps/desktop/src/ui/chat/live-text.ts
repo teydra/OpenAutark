@@ -14,10 +14,11 @@ import { partLabel } from '../splits/split-text.ts';
 import { askFor, heldIn, WAITS_FOR_YOU } from '../tasks/asks.ts';
 import { settings } from '../lib/store.ts';
 import { shortModelName } from '../lib/model-fit.ts';
-export { shortModelName };
 
+/** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
+type Doing = { chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-export type LiveEntry = { agentId: string; chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
+type LiveEntry = Doing & { agentId: string; split?: { groupId: string; of: number } };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
@@ -34,13 +35,10 @@ export function readsEnglish(code: string | undefined): boolean {
 }
 
 /** What a live run does now: a fold says so, else its step, else its note. A thought's headline (the model's own words, 11.12.2026) reads as "Thinking" to a person who does not read English (`language`: profile.language). */
-export function doingOf(run: { step?: string; note?: string; fold?: true; thinking?: true }, language?: string): string | undefined {
+export function doingOf(run: Doing, language?: string): string | undefined {
   if (run.fold) return FOLD_TEXT;
   return run.thinking && run.step && !readsEnglish(language) ? THINKING_TEXT : run.step ?? run.note;
 }
-
-/** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
-type Doing = { chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -64,8 +62,8 @@ export function lineText(run: Doing & { split?: Parameters<typeof partLabel>[0] 
   return run.split ? `${partLabel(run.split)} · ${doing}` : doing;
 }
 
-/** B-057: a split group's running parts as one note, "3 of 5 parts working" (splits/split-text.ts says the same). */
-export function partsWorking(running: number, total: number): string {
+/** B-057: a split group's running parts as one note, "3 of 5 parts working". */
+function partsWorking(running: number, total: number): string {
   return `${running} of ${total} ${total === 1 ? 'part' : 'parts'} working`;
 }
 
@@ -116,7 +114,8 @@ export function liveNames(solo: string | undefined, runs: ReadonlyArray<LiveEntr
 /** Effort as the person reads it (the composer's model menu uses the same words). */
 export const EFFORT_LABEL: Record<Effort, string> = { none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' };
 
-const isEffort = (value: unknown): value is Effort => typeof value === 'string' && Object.prototype.hasOwnProperty.call(EFFORT_LABEL, value);
+/** An effort's word, '' for anything else (a row's value may be unknown). */
+export const effortLabel = (value: unknown): string => (typeof value === 'string' && Object.hasOwn(EFFORT_LABEL, value) ? EFFORT_LABEL[value as Effort] : '');
 
 /** "claude:claude-opus-5-5" → "claude-opus-5-5" (only when the run reports no display name). */
 const bareId = (id: string) => id.slice(id.indexOf(':') + 1);
@@ -128,10 +127,8 @@ const bareId = (id: string) => id.slice(id.indexOf(':') + 1);
 export function modelLine(route: { model?: string; modelName?: string; effort?: string } | undefined, meta?: { model?: unknown; effort?: unknown }): string {
   const own = route?.modelName?.trim() || (route?.model ? bareId(route.model) : '');
   const name = own || (typeof meta?.model === 'string' ? meta.model.trim() : '');
-  const effort = own ? route?.effort : meta?.effort;
   if (!name) return '';
-  const short = shortModelName(name);
-  return isEffort(effort) ? `${short} · ${EFFORT_LABEL[effort]}` : short;
+  return [shortModelName(name), effortLabel(own ? route?.effort : meta?.effort)].filter(Boolean).join(' · ');
 }
 
 /** The shown form of a temperature (shared/model/runs.ts shownTemperature): "0.3", "≈0.3". */

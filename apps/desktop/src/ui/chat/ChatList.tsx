@@ -59,19 +59,27 @@ export function chatListHeader(): HeaderProps {
   };
 }
 
+/** What this window remembers of the list; storage may be blocked. */
+function remembered<T>(key: string): Record<string, T> {
+  try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, T>; } catch { return {}; }
+}
+function remember(key: string, text: string): void {
+  try { localStorage.setItem(key, text); } catch { /* storage may be blocked */ }
+}
+
 /** B-078: caret choices per parent (true: open, false: closed); absent: closed. */
 const TREE_KEY = 'wf.chatTreeOpen';
-const treeChoice = signal<Record<string, boolean>>((() => { try { return JSON.parse(localStorage.getItem(TREE_KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; } })());
+const treeChoice = signal(remembered<boolean>(TREE_KEY));
 
 /** Sub-chats the person opened lately (id → when), per window: they show under a closed parent for RECENT_MS. */
 const RECENT_KEY = 'wf.chatTreeRecent';
 const RECENT_MS = 3 * 24 * 60 * 60 * 1000;
-const recent: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}') as Record<string, number>; } catch { return {}; } })();
+const recent = remembered<number>(RECENT_KEY);
 
 function saveRecent(): void {
   const now = Date.now();
   for (const [id, at] of Object.entries(recent)) if (now - at >= RECENT_MS) delete recent[id];
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* storage may be blocked */ }
+  remember(RECENT_KEY, JSON.stringify(recent));
 }
 
 /** The open sub-chat counts as lately used (written at most once an hour per chat). */
@@ -95,7 +103,7 @@ function setTree(id: string, open: boolean, children: readonly { id: string }[] 
   }
   saveRecent();
   treeChoice.value = { ...treeChoice.peek(), [id]: open };
-  try { localStorage.setItem(TREE_KEY, JSON.stringify(treeChoice.peek())); } catch { /* storage may be blocked */ }
+  remember(TREE_KEY, JSON.stringify(treeChoice.peek()));
 }
 
 /** Rows of one section: each top chat, then its sub-chats while they show (see the header). */
@@ -126,7 +134,7 @@ function Folded(props: { label: string; storageKey: string; class: string; chats
   if (!chats.length) return null;
   const toggle = () => {
     setOpen(!open);
-    try { localStorage.setItem(props.storageKey, open ? '0' : '1'); } catch { /* ignore */ }
+    remember(props.storageKey, open ? '0' : '1');
   };
   return (
     <div class={props.class}>
@@ -203,7 +211,7 @@ export function ChatList() {
         </div>
       )}
       <Folded label={`Older than ${RECENT_DAYS} days`} storageKey="wf.olderChatsOpen" class="team-activity older-chats" chats={older} activeId={activeId} reveal={!!q} mark={q} />
-      <Folded label="Team activity"storageKey="wf.teamActivityOpen" class="team-activity" chats={section('team')} activeId={activeId} reveal={!!q} mark={q} />
+      <Folded label="Team activity" storageKey="wf.teamActivityOpen" class="team-activity" chats={section('team')} activeId={activeId} reveal={!!q} mark={q} />
       {/* Same look as Team activity (its spacing comes from .team-activity). */}
       <Folded label="Archived" storageKey="wf.archivedOpen" class="team-activity archived-chats" chats={section('archived')} activeId={activeId} reveal={!!q} mark={q} />
     </div>

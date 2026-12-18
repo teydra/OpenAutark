@@ -64,11 +64,13 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
   const { chat, active } = props;
   const preview = previewText(chat);
   const title = chatTitle(chat);
-  const notifications = chat.settings.notifications ?? 'default';
-  const silenced = notifications === 'off'; // B-078 D17: only the chat's own level – no hidden global switch dims the list
+  const silenced = chat.settings.notifications === 'off'; // B-078 D17: only the chat's own level – no hidden global switch dims the list
   // Both avatars lie above the row's click overlay: the other member's opens their page, every other avatar –
   // groups, custom images – the chat with its details panel (B-078).
   const page = chat.settings.image ? undefined : partnerPage(chatPartner(chat));
+  const avatar = page
+    ? { to: 'to-agent', title: page.kind === 'agent' ? 'Open agent' : 'Open profile', open: () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) }
+    : { to: 'to-details', title: 'Chat details', open: () => openDetails(chat.id) };
   const important = (chat.importantUnread ?? 0) > 0;
   const menu = useContextMenu(() => chatMenu(chat, { open: true }));
   return (
@@ -80,11 +82,9 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
           <Icon name={props.tree.open ? 'caret-down' : 'caret-right'} size={10} />
         </button>
       )}
-      {page
-        ? <span class="chat-row-avatar to-agent" title={page.kind === 'agent' ? 'Open agent' : 'Open profile'}
-          onClick={(event) => { event.stopPropagation(); if (page.kind === 'agent') go.agent(page.id); else go.person(page.id); }}><ChatFace chat={chat} size={props.child ? 28 : 36} /></span>
-        : <span class="chat-row-avatar to-details" title="Chat details"
-          onClick={(event) => { event.stopPropagation(); openDetails(chat.id); }}><ChatFace chat={chat} size={props.child ? 28 : 36} /></span>}
+      <span class={`chat-row-avatar ${avatar.to}`} title={avatar.title} onClick={(event) => { event.stopPropagation(); avatar.open(); }}>
+        <ChatFace chat={chat} size={props.child ? 28 : 36} />
+      </span>
       <button type="button" class="chat-row-open" onClick={() => navigate({ view: 'chat', id: chat.id })}>
         <span class="chat-row-line">
           <span class="row-title">{props.mark ? <Marked text={title} query={props.mark} /> : title}</span>

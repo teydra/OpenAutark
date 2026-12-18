@@ -1,7 +1,8 @@
 // The text of a message hit in the chat list's search (ChatList.tsx): the message as written
 // (plainPreview), cut so the first searched word sits near the start of the two lines the hit shows –
 // a long message shows where it matched, not its opening. Without a visible match (the runtime folds
-// accents and matches word starts) the runtime's own snippet is used; a hit that is only code (no visible\n// text at all) shows that code's own words rather than a blank.
+// accents and matches word starts) the runtime's own snippet is used; a hit that is only code (no visible
+// text at all) shows that code's own words rather than a blank.
 // Owns: the window. Never: what matches (lib/mark-ranges.ts) or the markup (lib/mark.tsx).
 
 import { excerpt } from '../../shared/text/chat-names.ts';

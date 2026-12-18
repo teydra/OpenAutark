@@ -120,7 +120,7 @@ function show(line: Showing, pending?: Pending): void {
 }
 
 /** The line leaves its chat's list (a refusal, a cancelled transcribing) – only while it is still a line on its way. */
-function leave(conversationId: string, id: string): void {
+export function removePending(conversationId: string, id: string): void {
   heard.delete(id);
   const message = inList(conversationId, id);
   if (message && isSending(message)) dropMessage(conversationId, id);
@@ -132,17 +132,12 @@ export interface PendingSend {
   conversationId: string;
   body: string;
   attachments: readonly Attachment[];
-  state: 'transcribing';
   preview?: () => string;
 }
 
 export function addPending(line: PendingSend): void {
   if (line.preview) heard.set(line.id, line.preview);
   show({ ...line, at: Date.now() }, 'transcribing');
-}
-
-export function removePending(conversationId: string, id: string): void {
-  leave(conversationId, id);
 }
 
 /** Is this line still only being transcribed (nothing went out)? */
@@ -227,7 +222,7 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   if (line.speech) markDictated(line.conversationId);
   flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
   waiting.delete(line.id);
-  leave(line.conversationId, line.id);
+  removePending(line.conversationId, line.id);
   await box.remove(line.id); // last: a page that ends before here still holds the line
 }
 
