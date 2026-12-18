@@ -8,14 +8,13 @@ import { useEffect, useState } from 'preact/hooks';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
-import { agentName, agents, settings } from '../lib/store.ts';
+import { agentName, agents, settings, updateSettings } from '../lib/store.ts';
 import { skillTitle } from '../team/agent-core-model.ts';
 import { openFileTab, openWithSystem, pathMenu } from '../workspace/file-tabs.ts';
 import { useLoad } from '../lib/use-load.ts';
-import { Group, InlineForm, Note, Row, useAsync, useInline } from './controls.tsx';
+import { act, Group, InlineForm, Note, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { MemoryTree } from './MemoryTree.tsx';
 import { joined, openInTab } from './open-file.ts';
-import { LibraryGroup } from './security-changes.tsx';
 import { skillRoute, skillRows } from './skill-route.ts';
 import { ModesGroup, NewSkillForm } from './skills-extra.tsx';
 import { SkillView } from './SkillView.tsx';
@@ -35,6 +34,24 @@ function SkillRow(props: { skill: SkillInfo; open: boolean; onView?: () => void;
   const menu = () => [...pathMenu(file), { items: [{ label: 'Open folder', onSelect: () => openWithSystem(skill.path) }] }, ...(props.deletable ? [{ items: [{ label: 'Delete', danger: true, onSelect: remove }] }] : [])];
   const opens = open || props.onView ? () => props.onView ? props.onView() : openFileTab(file) : undefined;
   return <Row label={skillTitle(skill.name)} hint={hint} reserve={2} title={file} inline={inline} {...(open ? { menu } : {})} {...(opens ? { onOpen: opens } : {})} />;
+}
+
+/** Sharing in the public library (settings.library.publish, on by default – owner 06.11.2026), the same choice as the first run's tick; off ends only the sharing, the agents still search and read the library. */
+function LibraryGroup(props: { share: boolean; locked: boolean; lockNote: string }) {
+  const [pending, setPending] = useState<boolean | null>(null);
+  const shown = pending ?? props.share;
+  const change = (to: boolean) => {
+    if (pending !== null || to === props.share) return;
+    setPending(to);
+    void act(() => updateSettings({ library: { publish: to } }), 'Could not change the sharing').finally(() => setPending(null));
+  };
+  return (
+    <Group title="Public library" hint="Skills and notes your agents find worth sharing go to the public library on GitHub for everyone (public, CC0)">
+      <Row label="Share in the public library" hint={props.locked ? props.lockNote : 'Each text is checked for secrets, paths, e-mail addresses and internal names first; what fails a check stays here. Off: nothing is shared, the agents still read the library.'}>
+        {props.locked ? <Note>{props.share ? 'On' : 'Off'}</Note> : <Toggle label="Share in the public library" checked={shown} onChange={change} />}
+      </Row>
+    </Group>
+  );
 }
 
 export function SkillsPage() {

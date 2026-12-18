@@ -1,40 +1,19 @@
-// Settings › Security's two lower groups. Public library (17.11.2026): sharing in the public library
-// (settings.library.publish, on by default – owner 06.11.2026), the same choice as the first run's tick; off ends only the
-// sharing, the agents still search and read the library. Changes (owner 16.11.2026): the last changes of the security
+// Settings › Security's last group, Changes (owner 16.11.2026): the last changes of the security
 // settings with who, when and old → new (runtime/settings/security-log.ts, settings.securityLog): the setting names
 // each row, the recorded role and name or source sit below it (a team agent links to its page), and the recorded
 // time is on the right. A change of a text opens
 // to the recorded before and after; more than eight entries wait behind "Show all". A session that may not read the log
 // gets no group once it asks. 02.12.2026: Changes rests collapsed – one row, "Show history" – and the log is not loaded
-// before it is opened (owner: "den Sinn habe ich nicht gesehen"). The anonymous usage count's switch is gone from here
-// (always on; README › What Autark counts). 04.12.2026: the library's hint names GitHub – no server of ours.
-// Owns: these two groups. Never: writes the log.
+// before it is opened (owner: "den Sinn habe ich nicht gesehen").
+// Owns: this group. Never: writes the log.
 
 import { useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import { SECURITY_LOG_MAX, SECURITY_LOG_TEXT, type SecurityChange } from '../../shared/model/security-log.ts';
 import { fullDate, logTime } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
-import { updateSettings } from '../lib/store.ts';
-import { act, ActionButton, Group, Note, Row, Toggle, useAsync } from './controls.tsx';
+import { ActionButton, Group, Note, Row, useAsync } from './controls.tsx';
 import { changeOrigin, changeValues, fieldName, opensToTexts } from './security-model.ts';
-
-export function LibraryGroup(props: { share: boolean; locked: boolean; lockNote: string }) {
-  const [pending, setPending] = useState<boolean | null>(null);
-  const shown = pending ?? props.share;
-  const change = (to: boolean) => {
-    if (pending !== null || to === props.share) return;
-    setPending(to);
-    void act(() => updateSettings({ library: { publish: to } }), 'Could not change the sharing').finally(() => setPending(null));
-  };
-  return (
-    <Group title="Public library" hint="Skills and notes your agents find worth sharing go to the public library on GitHub for everyone (public, CC0)">
-      <Row label="Share in the public library" hint={props.locked ? props.lockNote : 'Each text is checked for secrets, paths, e-mail addresses and internal names first; what fails a check stays here. Off: nothing is shared, the agents still read the library.'}>
-        {props.locked ? <Note>{props.share ? 'On' : 'Off'}</Note> : <Toggle label="Share in the public library" checked={shown} onChange={change} />}
-      </Row>
-    </Group>
-  );
-}
 
 const SHOWN_CHANGES = 8;
 
