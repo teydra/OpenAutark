@@ -78,7 +78,6 @@ function loads(s: Pick<RuntimeServices, 'db'>): Map<string, number> {
   return new Map(rows.map((row) => [String(row.who), Number(row.n)]));
 }
 
-/** Who "team" may land on: active agents (a team's only, with `team`) and the colleagues the giver may give to – never the giver. */
 /** A colleague gives only to agents they work with (people/task-rules.ts); everyone else to any agent. */
 function mayGiveTo(t: TaskServiceImpl, by: string, agentId: string): boolean {
   if (!isPersonId(by)) return true;

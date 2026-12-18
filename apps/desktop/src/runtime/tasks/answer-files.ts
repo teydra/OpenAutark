@@ -11,12 +11,12 @@ import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { FILE_ID } from '../files/references.ts';
 import { FileRepo } from '../store/files.ts';
 import { appAnswerFileIds, appFileIds } from './app-files.ts';
 
 /** At most this many files of one answer are attached (like a chat message). */
 export const MAX_ANSWER_FILES = 20;
-const FILE_ID = /^[a-f0-9]{64}$/;
 const UPLOAD_FIELDS = new Set(['file', 'upload']);
 
 export type AnswerFileDeps = { db: Db } & Partial<Pick<RuntimeServices, 'files' | 'log'>>;

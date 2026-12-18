@@ -29,7 +29,7 @@ type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | '
 export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
-  createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): Promise<TaskView>;
+  createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions): Promise<TaskView>;
 };
 type Line = { title: string; notes: string; attachments: Attachment[]; clientId?: string };
 
@@ -61,9 +61,8 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}) };
   const onlyMe = !aiHelps(s);
   // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
-  const target = !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
-  if (target) {
-    const task = await handOver(s, { ...input, target }, line, by);
+  if (!onlyMe && input.at === undefined && defaultReceiver(s, by)) {
+    const task = await handOver(s, input, line, by);
     firstLine(s, task.id, text, attachments, by);
     return { task: s.tasks.get(task.id) ?? task };
   }
@@ -100,19 +99,17 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
 }
 
 /** "team": the router places the line (tasks/give.ts) – no time of its own: a line with one stays the person's. */
-async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): Promise<TaskView> {
+async function handOver(s: Deps, input: QuickInput, line: Line, by: string): Promise<TaskView> {
   const tasks = s.tasks as unknown as CreatingTasks;
-  const options = line.clientId ? { clientId: line.clientId } : {};
   if (input.spaceId && !s.org.spaces().some((space) => space.id === input.spaceId)) throw new WorkforceError('not_found', 'Space not found.', { details: { spaceId: input.spaceId } });
   const own = {
     title: line.title, notes: line.notes, createdBy: by, origin: input.origin ?? ORIGINS.intake,
     ...(input.priority !== undefined ? { priority: input.priority } : {}), ...(input.quest ? { parentId: input.quest } : {}),
     ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}),
   };
-  return tasks.createTo(own, 'team', { ...options, team: input.target.id });
+  return tasks.createTo(own, 'team', line.clientId ? { clientId: line.clientId } : {});
 }
 
-// A quick task's notes hold only what the title does not – the lines after a whole first line, else the whole text.
 /**
  * B-078 (owner 06.11.: "mehrere Textfelder, die richtig riesig sind pro Task"): a quick task's notes hold only what
  * the title does not – the lines after a whole first line, else (a cut first line) the whole text.
