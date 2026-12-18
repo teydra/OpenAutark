@@ -48,6 +48,7 @@ function sharedSettings(self: string, settings: ConversationSettings): Conversat
   if (settings.mode) out.mode = settings.mode;
   if (settings.hiddenFromList) out.hiddenFromList = true;
   if (settings.parentId) out.parentId = settings.parentId;
+  if (settings.guests) out.guests = settings.guests;
   if (settings.direct) {
     out.direct = true;
     if (settings.directPair?.length === 2) {
