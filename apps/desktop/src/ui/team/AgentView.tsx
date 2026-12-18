@@ -33,7 +33,7 @@ export function useAgent(agentId: string): { agent: Agent | undefined; missing: 
   return { agent: fromStore, missing: !fromStore && notFound === agentId };
 }
 
-/** The phone's Back: this page draws the stack's one top row itself (shell/views.ts ownsTopRow). */
+/** The phone's Back: this page draws the stack's one top row itself (shell/views.ts isPushed). */
 function phoneBack(): HeaderCell | undefined {
   return isMobile.value ? backCell(back) : undefined;
 }

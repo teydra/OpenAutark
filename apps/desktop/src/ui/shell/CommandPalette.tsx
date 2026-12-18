@@ -30,7 +30,7 @@ import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
 import type { PaletteActionId } from './gates.ts';
-import { openFeedback } from './ProfileMenu.tsx';
+import { openFeedback } from '../feedback/feedback.ts';
 import { toggleSidebar } from './WindowBar.tsx';
 import { resumeAllWork, stopAllWork, watchWorkStop, workStop } from './work-stop.ts';
 import { shortcutHint } from '../lib/hotkeys.ts';
