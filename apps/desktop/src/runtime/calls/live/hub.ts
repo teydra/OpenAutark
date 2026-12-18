@@ -118,9 +118,8 @@ export class CallLive implements CallLiveHub {
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
-  private now(): number { return this.s.clock.now(); }
   services(): RuntimeServices { return this.deps.services(); }
-  nowMs(): number { return this.now(); }
+  nowMs(): number { return this.s.clock.now(); }
 
   stop(): void {
     for (const off of this.offs.splice(0)) off();
@@ -161,7 +160,7 @@ export class CallLive implements CallLiveHub {
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
     const { lead, ins: seated } = openingSeats(s, conversationId, record, ids); // a room: every member agent listens
-    const now = this.now();
+    const now = this.nowMs();
     const ins = new Set(seated);
     const state: CallLiveState = {
       callId, conversationId, scope: 'chat', state: record ? callState(record, now) : 'running', startedAt: record?.startedAt ?? now, lead,
@@ -171,7 +170,7 @@ export class CallLive implements CallLiveHub {
     const entry: LiveEntry = {
       state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, afterStop: 0, skipFinal: false, stops: [], inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), seen: new Set(), lastEmit: 0,
       detector: new StopDetector({
-        words: () => this.deps.words?.() ?? wordsFrom(quiet(() => this.s.settings.get().calls, undefined)), now: () => this.now(), timers: this.deps.timers,
+        words: () => this.deps.words?.() ?? wordsFrom(quiet(() => this.s.settings.get().calls, undefined)), now: () => this.nowMs(), timers: this.deps.timers,
         onHit: (verdict) => (verdict === 'stop' ? this.stopHit(entry, 'word') : this.parts?.resume(entry, 'word')),
       }),
     };
@@ -220,7 +219,7 @@ export class CallLive implements CallLiveHub {
     const names = new Set(people.map((person) => person.name));
     // a person rung into the call (ring-person.ts) stays listed until they are in on a leg of their own
     const rung = entry.state.people.filter((other) => !legs.has(other.id) && !other.id.startsWith(LEG_PERSON) && other.id !== HUMAN_ID && !names.has(other.name));
-    entry.state = { ...entry.state, state: callState(record, this.now()), people: [...people, ...rung], media: { ...entry.state.media, holder: callHolder(record) } };
+    entry.state = { ...entry.state, state: callState(record, this.nowMs()), people: [...people, ...rung], media: { ...entry.state.media, holder: callHolder(record) } };
   }
 
   // ------------------------------------------------------------------ the hub's API (CallLiveHub)
@@ -324,9 +323,9 @@ export class CallLive implements CallLiveHub {
   /** A partial transcript: the caption's live line, the stop detector and – the person's own – the floor's rule 0. */
   heardPartial(entry: LiveEntry, text: string, source: AudioSource): void {
     entry.detector.partial(text, source);
-    if (entry.state.floor && personSource(source)) this.floor?.input(entry, { t: 'person', phase: 'start', at: this.now() });
+    if (entry.state.floor && personSource(source)) this.floor?.input(entry, { t: 'person', phase: 'start', at: this.nowMs() });
     const from = source === 'person-mic' || source === 'person' ? 'person' : source;
-    this.caption(entry, { at: this.now(), from, name: from === 'person' ? this.person() : source, text, partial: true, source });
+    this.caption(entry, { at: this.nowMs(), from, name: from === 'person' ? this.person() : source, text, partial: true, source });
     this.touch(entry);
   }
 
@@ -334,7 +333,7 @@ export class CallLive implements CallLiveHub {
   heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
     const own = !other && (source === 'person-mic' || source === 'person');
     const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
-    const line = this.addLine(entry, { at: this.now(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
+    const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
     if (own && entry.state.floor) this.floor?.input(entry, { t: 'person', phase: 'final', at: line.at }); // before the gate names anyone
     const wasStopped = entry.state.stop !== undefined;
     if (!other) entry.detector.final(text, source);
@@ -366,7 +365,7 @@ export class CallLive implements CallLiveHub {
 
   /** Sets a role; false when nothing changed. Unknown agents join the roster. */
   applyRole(entry: LiveEntry, agentId: string, role: CallRole, by: CallRoleBy, why?: string): boolean {
-    const now = this.now();
+    const now = this.nowMs();
     const agents = [...entry.state.agents];
     const at = agents.findIndex((agent) => agent.agentId === agentId);
     if (at >= 0 && agents[at].role === role && (why === undefined || agents[at].why === why)) return false;
@@ -383,7 +382,7 @@ export class CallLive implements CallLiveHub {
   /** A changed state goes out: at once (`now`), else at most every STATE_EVERY_MS. */
   touch(entry: LiveEntry, now = false): void {
     entry.state = { ...entry.state, seq: entry.state.seq + 1 };
-    const wait = STATE_EVERY_MS - (this.now() - entry.lastEmit);
+    const wait = STATE_EVERY_MS - (this.nowMs() - entry.lastEmit);
     if (now || wait <= 0) { this.emit(entry); return; }
     if (entry.emitTimer === undefined) entry.emitTimer = this.deps.timers.set(() => { entry.emitTimer = undefined; this.emit(entry); }, wait);
   }
@@ -391,7 +390,7 @@ export class CallLive implements CallLiveHub {
   private emit(entry: LiveEntry): void {
     this.deps.timers.clear(entry.emitTimer);
     entry.emitTimer = undefined;
-    entry.lastEmit = this.now();
+    entry.lastEmit = this.nowMs();
     quiet(() => this.s.bus.emit('calls.state', entry.state), undefined);
     for (const listener of this.changes) { try { listener(entry.state); } catch { /* a listener's own failure */ } }
   }
