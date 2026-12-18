@@ -101,8 +101,8 @@ export function register(table: HandlerTable): void {
     if (!device) throw new WorkforceError('not_found', 'Device not found.');
     // identity-sync P5: a device with a key leaves the company everywhere – the company's signed removal (a CEO's device
     // only), which also ends a phone's tokens here; a browser without a key only loses its token here.
-    const key = ctx.extras.company?.keyOf(deviceId);
-    if (key && ctx.extras.company) ctx.extras.company.remove(key);
+    const key = ctx.extras.company.keyOf(deviceId);
+    if (key) ctx.extras.company.remove(key);
     else if (device.kind === 'phone' || device.kind === 'browser') await ctx.extras.pwa.revoke(deviceId);
     else ctx.extras.mesh.revoke(deviceId);
     return { ok: true };
@@ -115,7 +115,6 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    if (!ctx.extras.company) throw new WorkforceError('unavailable', 'The company is not available on this device.');
     ctx.extras.company.setCommOnly(id(o), optBool(o, 'on') ?? bad('on', 'true or false'));
     return { ok: true };
   });
