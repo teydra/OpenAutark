@@ -21,7 +21,7 @@ import { DevicesRepo } from '../../devices/repo.ts';
 import { systemEnvironment } from '../../settings/defaults.ts';
 import { serviceLanguage } from '../../voice/local/service.ts';
 import { phoneLogin } from '../../voice/plan-transcribe.ts';
-import { bad, input, num, optText, text } from '../params.ts';
+import { bad, input, num, optLanguage, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /** How far the phone's `at` may lie from this PC's clock. */
@@ -35,7 +35,7 @@ export function planProofText(deviceId: string, at: number): string {
 }
 
 /** The person's own paired Android phone, proven by its device key: true when the login may go to this call. */
-export function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'services'>, at: number, proof: string): boolean {
+function mayHaveLogin(ctx: Pick<HandlerContext, 'scope' | 'secure' | 'services'>, at: number, proof: string): boolean {
   const scope = ctx.scope;
   if (scope?.kind !== 'device' || ctx.secure !== true) return false;
   const now = ctx.services.clock.now();
@@ -63,8 +63,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
-    const language = optText(o, 'language', { max: 16 });
-    if (language !== undefined && !/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(language)) bad('language', 'a language code like "de" or "en-US"');
+    const language = optLanguage(o, 'language');
     if (o.fresh !== undefined && o.fresh !== true) bad('fresh', 'true or left out');
     const at = num(o, 'at', { integer: true, min: 0 });
     const proof = text(o, 'proof', { max: 200 });

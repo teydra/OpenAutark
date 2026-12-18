@@ -25,7 +25,7 @@ export function register(table: HandlerTable): void {
   table.add('security.topics', { agent: 'open', params: {
     type: 'object',
     description: 'Every topic text of a mode (files or defaults).',
-    properties: { mode: { type: 'string', enum: ['secure', 'trust', null] } },
+    properties: { mode: { type: 'string', enum: [...SECURITY_MODES, null] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
@@ -36,10 +36,10 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Writes one topic file; `text: null` deletes it (back to the default). Person sessions only.',
     properties: {
-      mode: { type: 'string', enum: ['secure', 'trust', null] },
+      mode: { type: 'string', enum: [...SECURITY_MODES, null] },
       topic: {
         type: 'string',
-        enum: ['general', 'captcha', 'read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', null],
+        enum: [...SECURITY_TOPICS, null],
       },
       text: { type: ['string', 'null'] },
     },
@@ -61,7 +61,7 @@ export function register(table: HandlerTable): void {
     properties: {
       topic: {
         type: 'string',
-        enum: ['publish', 'read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'accounts', 'setup', 'team', 'money', 'general', 'captcha', null],
+        enum: [...SECURITY_TOPICS, null],
       },
       text: { type: ['string', 'null'] },
     },

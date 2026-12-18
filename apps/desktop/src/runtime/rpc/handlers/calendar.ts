@@ -16,11 +16,11 @@ import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
 import { bad, id, input, num, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { personOf } from '../actor.ts';
+import { actorOf, personOf } from '../actor.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
-export const MAX_LIST_RANGE_MS = 62 * DAY_MS;
+const MAX_LIST_RANGE_MS = 62 * DAY_MS;
 /** The longest row a person adds or moves to (an all-day event of a few days stays possible). */
 const MAX_SPAN_MS = 14 * DAY_MS;
 
@@ -51,8 +51,7 @@ function endAfter(o: Obj, key: string, start: number, required: boolean): number
   return end;
 }
 
-/** An ICS address: http(s) or webcal, no credentials in it (the vault binds it to its host). */
-/** An ICS address from `url` (https, http or webcal; no user:password in it). */
+/** An ICS address from `url`: https, http or webcal, no user:password in it (the vault binds it to its host). */
 function icsUrl(o: Obj): string {
   const value = text(o, 'url', { max: 2000 }).trim();
   let url: URL;
@@ -77,7 +76,7 @@ export function register(table: HandlerTable): void {
     const from = num(o, 'from', { min: 0 });
     const to = num(o, 'to', { min: 0 });
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
-    const list = calendarOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID, from, to);
+    const list = calendarOf(ctx).list(actorOf(ctx).id, from, to);
     return ownCalendar(ctx) && !isSeat(ctx.services.db, 'ever') ? personalCalendar(ctx.services.host.app, list, from, to) : list;
   });
 
@@ -100,7 +99,7 @@ export function register(table: HandlerTable): void {
     return calendarOf(ctx).add({
       text: text(o, 'text', { max: 2000, multiline: true }), startAt, endAt: endAfter(o, 'endAt', startAt, false),
       kind: optOneOf(o, 'kind', CALENDAR_ADD_KINDS), company: optBool(o, 'company'), allDay: optBool(o, 'allDay'), clientId: optText(o, 'clientId', { max: 100 }),
-    }, personOf(ctx)?.id ?? HUMAN_ID);
+    }, actorOf(ctx).id);
   });
 
   table.add('calendar.move', { agent: 'open', person: 'member', params: {
@@ -124,7 +123,7 @@ export function register(table: HandlerTable): void {
       notes: typeof o.notes === 'string' ? o.notes === '' ? '' : text(o, 'notes', { max: 4000, multiline: true }) : undefined,
       allDay: optBool(o, 'allDay'),
     };
-    return calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), personOf(ctx)?.id ?? HUMAN_ID, patch);
+    return calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), actorOf(ctx).id, patch);
   });
 
   table.add('calendar.remove', { agent: 'open', person: 'member', params: {
@@ -134,11 +133,11 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    calendarOf(ctx).remove(id(o), personOf(ctx)?.id ?? HUMAN_ID);
+    calendarOf(ctx).remove(id(o), actorOf(ctx).id);
   });
 
   table.add('calendar.sources', { agent: 'open', person: 'member', params: { type: 'object', description: 'the connected calendars (no addresses, no tokens).', properties: {}, additionalProperties: false } }, (params, ctx) => {
-    return sourcesOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID); // a person: only their own calendars
+    return sourcesOf(ctx).list(actorOf(ctx).id); // a person: only their own calendars
   });
 
   table.add('calendar.addIcs', { agent: 'open', secure: true, person: 'member', params: {
@@ -148,7 +147,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) }, personOf(ctx)?.id ?? HUMAN_ID);
+    return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) }, actorOf(ctx).id);
   });
 
   table.add('calendar.updateSource', { agent: 'open', secure: true, params: {
