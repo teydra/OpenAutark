@@ -13,9 +13,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -170,12 +172,14 @@ public final class RemotePair {
     void joinAs(Asked asked, String name, boolean fresh) throws IOException {
         if (!"company".equals(asked.kind) || asked.named) return; // My ID names its person itself
         try {
+            String plain = label(name), wanted = plain.toLowerCase(Locale.ROOT); // what that Autark makes of it: "Ana!" is Ana there
+            if (plain.isEmpty()) throw new AccountRefused("This name has no letters or digits. Use another name."); // there it would join under the phone's own name
             int same = 0;
-            for (String person : asked.people) if (person.trim().equalsIgnoreCase(label(name))) same++;
+            for (String person : asked.people) if (label(person).toLowerCase(Locale.ROOT).equals(wanted)) same++;
             if (fresh && same > 0) throw new AccountRefused("Someone called " + name + " is already in this company. Use another name – or My ID, if that is you.");
             if (same > 1) throw new AccountRefused("More than one person here is called " + name + ". Join with My ID instead.");
             if (asked.people.isEmpty() || asked.people.size() >= PEOPLE_MAX) throw new AccountRefused("Update Autark on the other device, then try again.");
-            step(Json.map("kind", "remoteName", "session", asked.session, "name", name, "mac", mac(asked.key, "remote-name", asked.session, name)), STEP_MS);
+            step(Json.map("kind", "remoteName", "session", asked.session, "name", plain, "mac", mac(asked.key, "remote-name", asked.session, plain)), STEP_MS);
         } catch (IOException failed) { cancel(asked); throw failed; }
     }
 
@@ -225,9 +229,10 @@ public final class RemotePair {
         return message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message;
     }
 
-    /** A name the other device told (company, person): control characters out, at most 80 characters, "" when none. */
+    /** A name as one plain line of at most 80 characters, "" when nothing readable is left: exactly the desktop's shared/text/device-label.ts. */
     private static String label(String text) {
-        String clean = text == null ? "" : text.replaceAll("[\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
+        String clean = text == null ? "" : Normalizer.normalize(text, Normalizer.Form.NFC).replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}_]", " ")
+                .replaceAll("[^\\p{L}\\p{M}\\p{N} ·.,'’()+-]", "").replaceAll(" +", " ").trim();
         return clean.length() > 80 ? clean.substring(0, 80).trim() : clean;
     }
 

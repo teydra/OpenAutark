@@ -113,6 +113,19 @@ public final class RemotePairTest {
         StandIn twins = new StandIn(id, "company", 0); // it would take the first of two people with one name
         twins.people = Arrays.asList("Ana", "ana ");
         ended(twins, "Ana", "More than one person");
+        twins.seen.clear();
+        ended(twins, "Ana!", "More than one person"); // that Autark cleans the name first: "Ana!" is Ana there
+        for (String[] same : new String[][] { { "Ana!", "Ana" }, { "Ana_May", "Ana May" }, { "Rene\u0301", "Ren\u00e9" }, { "A\u200bna", "A na" } }) {
+            StandIn there = new StandIn(id, "company", 0);
+            there.people = Arrays.asList(same[1]);
+            ended(there, same[0], true, "already in this company");
+        }
+        ended(new StandIn(id, "company", 0), "\ud83d\ude42", "no letters or digits"); // it would join under the phone's own name
+        StandIn cleaned = new StandIn(id, "company", 0);
+        RemotePair clean = new RemotePair(cleaned, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        clean.joinAs(clean.ask(id, PC, COMPANY, "Ana_May!", true), "Ana_May!", true);
+        equal("Ana May", cleaned.seen.get(2).get("name")); // the name checked is the name sent
+        equal(RemotePair.mac(cleaned.key, "remote-name", "sess1", "Ana May"), cleaned.seen.get(2).get("mac"));
         StandIn cut = new StandIn(id, "company", 0); // a list that may be cut proves nothing
         cut.people = Collections.nCopies(200, "Ben");
         ended(cut, "Ana", "Update Autark");
@@ -129,11 +142,13 @@ public final class RemotePairTest {
         check(!personal.seen.get(1).containsKey("name"), "a My ID names its person itself");
     }
 
-    /** An existing account an older PC must not get: refused for good, the request there cancelled, no name sent. */
-    private static void ended(StandIn pc, String account, String words) throws Exception {
+    /** An account an older PC must not get: refused for good, the request there cancelled, no name sent. */
+    private static void ended(StandIn pc, String account, String words) throws Exception { ended(pc, account, false, words); }
+
+    private static void ended(StandIn pc, String account, boolean fresh, String words) throws Exception {
         RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
-        RemotePair.Asked asked = pair.ask(pc.typed, PC, COMPANY, account, false);
-        refused(() -> pair.joinAs(asked, account, false), words);
+        RemotePair.Asked asked = pair.ask(pc.typed, PC, COMPANY, account, fresh);
+        refused(() -> pair.joinAs(asked, account, fresh), words);
         equal(3, pc.seen.size());
         equal("remoteCancel", pc.seen.get(2).get("kind"));
     }
