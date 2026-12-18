@@ -1,6 +1,6 @@
 // The limits of a pairing request (remote/requests.ts, remote/join.ts): how long it lives, how many may be open, and how
 // long an answer the other side takes. Split out of requests.ts (0.3.68, its hard line limit).
-// Owns: these numbers and lines. Never: keeps a request or decides one.
+// Owns: these numbers and lines, and the count of requests per address. Never: keeps a request or decides one.
 import { GRANT_MAX } from '../../shared/company/index.ts';
 
 export const REQUEST_TTL_MS = 5 * 60_000;
@@ -14,6 +14,22 @@ export const heldUntil = (expiresAt: number, acceptedAt: number, now: number) =>
 export const MAX_OPEN = 3;
 export const PER_ADDRESS = 5;
 export const ADDRESS_WINDOW_MS = 10 * 60_000;
+/** Requests per address, in memory only. */
+export class AddressHits {
+  private readonly hits = new Map<string, { start: number; count: number }>();
+
+  /** Counts one request from `address`; false when over the limit. */
+  take(address: string, now: number): boolean {
+    let entry = this.hits.get(address);
+    if (!entry || now - entry.start >= ADDRESS_WINDOW_MS) {
+      if (this.hits.size >= 256) for (const [key, value] of this.hits) if (now - value.start >= ADDRESS_WINDOW_MS) this.hits.delete(key);
+      entry = { start: now, count: 0 };
+      this.hits.set(address, entry);
+    }
+    entry.count++;
+    return entry.count <= PER_ADDRESS;
+  }
+}
 export const WAIT_MAX_MS = 55_000;
 /**
  * Characters of the sealed grant in one answer: with the device and the MAC, sealed and base64url again, it stays under the

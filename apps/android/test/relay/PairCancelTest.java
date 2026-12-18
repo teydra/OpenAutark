@@ -1,7 +1,7 @@
 // Owns: Back on the phone while a device of the company is asked (PhonePairing over a real RelayLink, FakeWs as the meeting
 // server, RemotePairTest's stand-in as the accepting PC): cancel() returns at once, the PC hears one authenticated
 // remoteCancel before the link closes – in the open wait and while remote2 is under way – nothing is sent where nothing was
-// asked, and a PC that does not answer holds the link no longer than the 3 s of that message.
+// asked, and neither a PC that does not answer nor a network that takes no byte holds the link much longer than 3 s.
 // Never: what the PC does with it (the desktop's pair-cancel.test.ts).
 package com.teydralab.autark.android.relay;
 
@@ -23,6 +23,7 @@ public final class PairCancelTest {
         cancelled("remote2", true, "Back while the code is being agreed");
         cancelled("remote3", false, "the PC does not answer the cancel");
         nothingAsked();
+        stalled();
         System.out.println(assertions + " pairing cancel assertions passed.");
     }
 
@@ -52,6 +53,31 @@ public final class PairCancelTest {
         }
     }
 
+    /** The server reads nothing any more and the socket is full: every write blocks, the cancel's too. */
+    private static void stalled() throws Exception {
+        try (Run run = new Run("remote3", true, true)) {
+            eventually(() -> run.kinds().contains("remote3"), "stalled: remote3 is asked");
+            java.lang.reflect.Field field = RelayLink.class.getDeclaredField("socket");
+            field.setAccessible(true);
+            WebSocketClient socket = (WebSocketClient) field.get(run.pairing.link);
+            java.util.concurrent.atomic.AtomicLong sent = new java.util.concurrent.atomic.AtomicLong();
+            Thread filler = new Thread(() -> {
+                try { while (true) { socket.sendBinary(new byte[64 * 1024]); sent.incrementAndGet(); } } catch (java.io.IOException done) { /* the link was ended */ }
+            }, "pair-cancel-filler");
+            filler.setDaemon(true);
+            filler.start();
+            long before;
+            do { before = sent.get(); Thread.sleep(500); } while (sent.get() != before);
+            check(filler.isAlive() && run.thread.isAlive(), "stalled: a write is stuck, the pairing still waits");
+            long since = System.nanoTime();
+            run.pairing.cancel();
+            run.thread.join(6_000);
+            check(!run.thread.isAlive(), "stalled: the pairing ends although nothing can be written");
+            check((System.nanoTime() - since) / 1_000_000 < 5_000, "stalled: within its bound");
+            check(socket.isClosed(), "stalled: the link is closed");
+        }
+    }
+
     /** One pairing on its own thread. */
     private static final class Run implements AutoCloseable {
         final FakeWs server = new FakeWs(FakeWs.Mode.RELAY_ANSWERS);
@@ -60,9 +86,13 @@ public final class PairCancelTest {
         final PhoneConnection.Pairing pairing = new PhoneConnection.Pairing();
         final Thread thread;
         volatile boolean authentic;
+        final boolean stall;
         volatile String ending = "still running";
 
-        Run(String open, boolean answers) throws Exception {
+        Run(String open, boolean answers) throws Exception { this(open, answers, false); }
+
+        Run(String open, boolean answers, boolean stall) throws Exception {
+            this.stall = stall;
             String box = Crypto.b64url(server.box[1]);
             Map<String, Object> cert = Json.map("company", COMPANY, "device", 1, "user", 1, "key", PC, "sig", Crypto.b64url(Crypto.sign(COMPANY_SEED, Crypto.utf8(Proofs.certText(COMPANY, 1, 1, PC)))));
             server.foundEntries = Json.write(Arrays.asList(Json.map("pub", PC, "box", box, "boxSig", Crypto.b64url(Crypto.sign(PC_SEED, Crypto.utf8("wf-relay-v1|box|" + box))), "cert", cert)));
@@ -75,7 +105,10 @@ public final class PairCancelTest {
                     try { Thread.sleep(300); } catch (InterruptedException error) { return null; }
                     return Json.map("ok", true);
                 }
-                if (open.equals(kind)) return null;
+                if (open.equals(kind)) {
+                    if (stall) try { Thread.sleep(60_000); } catch (InterruptedException error) { return null; }
+                    return null;
+                }
                 try { return pc.send(body, 0); } catch (java.io.IOException error) { return null; }
             };
             thread = new Thread(() -> {

@@ -4,11 +4,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
 import { DELIVERY_GRACE_MS, DELIVERY_MAX_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/requests.ts';
+import { linkProfile, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { World, settle, type Dev, type HandTimers } from './rig.ts';
 
 type Body = Record<string, unknown>;
@@ -89,10 +96,18 @@ test('a request that ends while the keychain hangs stores nothing either, and it
   const waiting = phone.wait();
   await settle(4);
   dev.clock.advance(REQUEST_TTL_MS + 1);
-  await phone.part(0); // any request sweeps the ended ones
   keychain.go();
   assert.equal((await waiting).status, 'declined');
   assert.deepEqual([phonesOf(dev), peopleOf(dev), dev.notes.map((note) => note.title)], [0, people, ['Pixel was not added']]);
+});
+
+test('an Accept after the end is refused, also when neither a timer nor a request has ended it yet', async () => {
+  const dev = await desk();
+  const phone = await shown(dev);
+  dev.clock.advance(REQUEST_TTL_MS + 1);
+  assert.throws(() => dev.remote.decide(phone.id, true), /no longer open/);
+  assert.equal((await phone.wait()).status, 'expired');
+  assert.equal(phonesOf(dev), 0);
 });
 
 test('cancelled once its company has stored it: the phone stays there, and the account adds it nowhere else', async () => {
@@ -109,6 +124,64 @@ test('cancelled once its company has stored it: the phone stays there, and the a
   await waiting;
   assert.equal(wanted, false, 'the siblings hear that nobody wants it any more');
   assert.deepEqual([phonesOf(dev), dev.notes.length], [1, 1], 'stored before the cancel: in Settings > Devices, removable there');
+});
+
+/** Two companies of one account: `sibling` is the second one's desk, which redeems its ticket at the first over loopback. */
+async function account(t: { after(fn: () => void): void }, sibling: Dev) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'autark-pair-cancel-'));
+  const companies = { first: path.join(root, 'Autark'), dir: path.join(root, 'Autark Companies') };
+  const second = path.join(companies.dir, 'company-2');
+  for (const [dir, company] of [[companies.first, 'One'], [second, 'Two']]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane', company } }));
+  }
+  let redeemed = 0;
+  const issuer = createServer((req, res) => {
+    let text = '';
+    req.on('data', (chunk) => { text += chunk; });
+    req.on('end', () => {
+      const { params } = JSON.parse(text) as { params: { ticket: string; folder: string } };
+      redeemed++;
+      try { res.end(JSON.stringify({ id: 1, result: takePhone(params.ticket, params.folder) })); }
+      catch { res.end(JSON.stringify({ id: 1, error: { code: 'forbidden', message: 'Approve' } })); }
+    });
+  });
+  await new Promise<void>((resolve) => { issuer.listen(0, '127.0.0.1', resolve); });
+  t.after(() => { issuer.close(); rmSync(root, { recursive: true, force: true }); });
+  writeFileSync(path.join(companies.first, 'runtime.json'), JSON.stringify({ port: (issuer.address() as AddressInfo).port, token: 't'.repeat(32), pid: process.pid }));
+  const table = createHandlerTable();
+  const link = linkProfile({ dataDir: companies.first, companies }, ['company-2'], undefined, async (_dir, method, params) => table.get(method)!.handler(params as never, {
+    scope: { kind: 'owner' }, services: { host: { app: { dataDir: second, companies } } }, extras: { remote: sibling.remote },
+  } as never));
+  return { link, redeemed: () => redeemed };
+}
+const handset = () => ({ id: 'dev_phone00000000000002', name: 'Pixel', kind: 'phone' as const, pub: key(), addresses: [] });
+
+test('cancelled while a sibling company waits for its own keychain: not stored there, and no notice', async (t) => {
+  const dev = await desk();
+  const { link, redeemed } = await account(t, dev);
+  const keychain = hang(dev);
+  let wanted = true;
+  const linking = link(handset(), () => wanted);
+  // until the sibling waits for its keychain; on the old code it had redeemed its ticket by then
+  for (let i = 0; i < 400 && !keychain.asked(); i++) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  assert.ok(keychain.asked(), 'the sibling has begun');
+  wanted = false;
+  keychain.go();
+  assert.deepEqual(await linking, [null]);
+  assert.deepEqual([phonesOf(dev), dev.notes, redeemed()], [0, [], 1], 'asked its issuer once, after the wait');
+});
+
+test('a sibling company whose keychain was slow still adds a phone that waits', async (t) => {
+  const dev = await desk();
+  const { link } = await account(t, dev);
+  const keychain = hang(dev);
+  const linking = link(handset(), () => true);
+  for (let i = 0; i < 400 && !keychain.asked(); i++) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  keychain.go();
+  const [grant] = await linking;
+  assert.ok(grant, 'a grant of its own');
+  assert.deepEqual([phonesOf(dev), dev.notes.length], [1, 1]);
 });
 
 /** Accepted 2 s before the request ends, with an answer of some 36 pieces. */
@@ -138,6 +211,25 @@ test('accepted in the last seconds, the whole of a long answer still arrives at 
   assert.equal(timersOf(dev).pending.size, 1, 'one timer, moved along');
   dev.clock.advance(DELIVERY_GRACE_MS + 1);
   assert.equal((await phone.part(0)).status, 'expired', 'and then it ends');
+});
+
+test('collected in the last seconds while the account\'s other companies are slow, a long answer still arrives whole', async () => {
+  const dev = await desk();
+  new KvRepo(dev.db).set('company', 'removals', removals(1_350), 1);
+  const phone = await shown(dev, true);
+  dev.remote.decide(phone.id, true, { accountLink: async () => { dev.clock.advance(10_000); return []; } });
+  dev.clock.advance(REQUEST_TTL_MS - 2_000);
+  const first = await phone.wait();
+  assert.equal(first.status, 'accepted', String(first.reason));
+  const parts = first.parts as number;
+  assert.ok(parts >= 34, `${parts} pieces`);
+  let sealed = '';
+  for (let n = 0; n < parts; n++) {
+    const reply = await phone.part(n);
+    assert.equal(reply.status, 'part', `piece ${n} of ${parts}`);
+    sealed += reply.grant as string;
+  }
+  assert.ok(await openGrant(phone.secret, phone.transcript, sealed));
 });
 
 test('asking for the same piece again does not keep an answer open', async () => {

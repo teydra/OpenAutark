@@ -112,8 +112,15 @@ public final class PhoneConnection {
         public void choose(String name, boolean created) { fresh = created; account.complete(name); }
         /** Waits for choose(); null once cancelled. */
         String account() { whoJoins.run(); return account.join(); }
+        /** The 3 s the cancel waits for its answer and a little more: then the link ends, also one that takes no byte. */
+        private static final long END_MS = 3_500;
         /** Returns at once; the other device hears it on a thread of its own. */
-        public void cancel() { cancelled = true; account.complete(null); new Thread(this::end, "autark-pair-cancel").start(); }
+        public void cancel() {
+            cancelled = true;
+            account.complete(null);
+            RelayLink.LATER.schedule(() -> { RelayLink current = link; if (current != null) current.kill(); }, END_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            new Thread(this::end, "autark-pair-cancel").start();
+        }
         /** Closes the link; after cancel() only when the device asked was told (≤ 3 s), else an Accept there would still add this phone. */
         void end() {
             RemotePair asked = exchange;
