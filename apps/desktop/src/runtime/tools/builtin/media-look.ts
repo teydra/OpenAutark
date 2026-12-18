@@ -26,7 +26,6 @@ import { hearsHere, soundModel, soundsOf, soundsView, startTranscript, waitTrans
 import { LISTEN_SPAN_MS } from './media-listen-plan.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { timecode as clock } from '../../../shared/text/media-ref.ts';
-export { clock };
 
 export const EXCERPT_CHARS = 1_500;
 /** How long the answer waits for a transcription started with it, once the frames are there. */

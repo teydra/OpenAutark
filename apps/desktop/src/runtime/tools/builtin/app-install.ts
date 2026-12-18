@@ -9,10 +9,8 @@ import { failure, json } from '../types.ts';
 import { installBuild } from '../../system/install-record.ts';
 import { defineTool } from './util.ts';
 
-export const APP_INSTALL_TOOL = 'app.install';
-
 const appInstall = defineTool<{ installer: string }>({
-  name: APP_INSTALL_TOOL,
+  name: 'app.install',
   description: 'Installs an Autark build on this PC the way an update does. Running turns end cleanly and the new version tells me at its start whether it landed; ending Autark from a shell would cut them mid-step.',
   inputSchema: {
     type: 'object',

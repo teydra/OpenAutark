@@ -90,7 +90,7 @@ export function requireTask(ctx: ToolContext, id: string | undefined): TaskView 
 }
 
 /** What a call without an id answers in a turn about no task of its own: that line and my open work. */
-export const askForId = (ctx: ToolContext): string => `${NO_TURN_TASK} ${myOpenWork(ctx)}`;
+const askForId = (ctx: ToolContext): string => `${NO_TURN_TASK} ${myOpenWork(ctx)}`;
 
 /** Who `for` names: "me", "team", "person" (the owner), or a member's id (a name that fits nobody comes back with who exists). */
 export function receiverOf(ctx: ToolContext, raw: string | undefined): string | { refused: string } {

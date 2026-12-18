@@ -30,10 +30,8 @@ import { FILE_ID_PROPERTY, failure, json } from '../types.ts';
 import { mediaFileId, readableMedia, untilStopped, view } from './media-common.ts';
 import { hearsHere, localHearing, soundsOf, soundsView } from './media-hearing.ts';
 import { DECODE_END_MS, LISTEN_SPAN_MS, listenPlan, listenUsd, moreAfter, type ListenPlan } from './media-listen-plan.ts';
-import { clock } from './media-look.ts';
+import { timecode as clock } from '../../../shared/text/media-ref.ts';
 import { clip, defineTool, internal } from './util.ts';
-
-export { listenUsd, playableSeconds } from './media-listen-plan.ts';
 
 export const QUESTION_CHARS = 2_000;
 const LISTEN_MS = 120_000;

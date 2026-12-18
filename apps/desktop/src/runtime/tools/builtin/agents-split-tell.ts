@@ -31,7 +31,6 @@ import { TOLD_ITEM } from '../../splits/results.ts';
 import { clip, defineTool, internal } from './util.ts';
 // SplitService.noteFor / tune (runtime/splits/service.ts) and Dispatcher.tell (agents/dispatch-lanes.ts) are module augmentations there.
 
-export const TELL_TOOL = 'agents.split_tell';
 const NOTE_CHARS = 2000;
 
 type Args = { to: string | number; groupId?: string; text?: string; stop?: boolean; model?: string; effort?: Effort; temperature?: number };
@@ -124,7 +123,7 @@ async function toPart(ctx: ToolContext, part: SplitView, args: Args, from: strin
 }
 
 export const tellTool = defineTool<Args>({
-  name: TELL_TOOL,
+  name: 'agents.split_tell',
   description: DESCRIPTION,
   inputSchema: {
     type: 'object',
@@ -148,10 +147,11 @@ export const tellTool = defineTool<Args>({
     if (!ctx.services.splits) return failure('Splitting is not available here.');
     const self = ctx.split; // set when a part of me calls
     const text = args.text?.trim();
+    const tuned = args.model !== undefined || args.effort !== undefined || args.temperature !== undefined;
     const from = self ? `My part #${self.idx} “${clip(self.title, 80)}”` : 'My origin';
     if (args.to === 'origin') {
       if (!self) return failure('I am the origin: my notes go to a part number or "all".');
-      if (args.stop || args.model !== undefined || args.effort !== undefined || args.temperature !== undefined) return failure('My origin sets its own model and stops its own work – I tell it what I see (text).');
+      if (args.stop || tuned) return failure('My origin sets its own model and stops its own work – I tell it what I see (text).');
       if (!text) return failure('Give the note (text).');
       const own = myGroup(ctx, self.groupId);
       if (!own) return failure('My group is no longer at work.');
@@ -159,7 +159,7 @@ export const tellTool = defineTool<Args>({
       return json({ ok: true, to: 'origin', note: await toOrigin(ctx, own, `${from} (group ${own.id}) tells me: ${text}`) });
     }
     if (!self && args.to === 'all' && args.stop && !args.groupId) { // every active group of this thread
-      if (args.text?.trim() || args.model !== undefined || args.effort !== undefined || args.temperature !== undefined) return failure('Stopping every group takes stop alone.');
+      if (text || tuned) return failure('Stopping every group takes stop alone.');
       const thread = ownThread(ctx);
       const groups = ctx.services.splits.list({ agentId: ctx.agent.id, active: true }).filter((group) => group.agentId === ctx.agent.id && group.thread === thread);
       return json({ ok: true, stopped: groups.reduce((sum, group) => sum + ctx.services.splits!.stop({ groupId: group.id }, ctx.agent.id), 0) });
@@ -171,7 +171,7 @@ export const tellTool = defineTool<Args>({
     if (idx !== undefined && group.splits.some((part) => part.idx === idx && mine(part))) return failure('That part is me.');
     const parts = group.splits.filter((part) => (idx === undefined ? !mine(part) : part.idx === idx));
     if (!parts.length) return failure(idx === undefined ? `Group ${group.id} has no other part.` : `Group ${group.id} has no part #${idx}.`);
-    if (!text && !args.stop && args.model === undefined && args.effort === undefined && args.temperature === undefined) return failure('Say what: text, model, effort, temperature or stop.');
+    if (!text && !args.stop && !tuned) return failure('Say what: text, model, effort, temperature or stop.');
     const told: Array<Record<string, unknown>> = [];
     const sibling = self ? `My other part #${self.idx} “${clip(self.title, 80)}”` : from; // 08.12.2026: to another part, clearly another part of me
     for (const part of parts) told.push(await toPart(ctx, part, args, sibling));

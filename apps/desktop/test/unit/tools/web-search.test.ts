@@ -78,13 +78,13 @@ const keyCtx = (labels: Array<{ label: string; source?: string }>, used: string[
 test('without a stored Keenable key nothing goes to Keenable (keyless pages only)', async () => {
   const { fetch, urls } = fetcher({ 'html.duckduckgo.com': { status: 200, body: '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa">A</a>' } });
   await webSearchTool({ fetch }).run({ query: 'example' }, ctx);
-  assert.equal(configuredProvider([], 'ag_1'), undefined);
+  assert.equal(configuredProvider([]), undefined);
   assert.ok(urls.every((u) => !u.includes('keenable')), urls.join());
 });
 
 test('a Keenable key (by name or by where it was saved from) searches api.keenable.ai/v1/search with x-api-key', async () => {
-  assert.equal(configuredProvider([{ id: 'a', label: 'Keenable search', kind: 'api_key', createdAt: 0 }], 'ag_1')?.kind, 'keenable');
-  assert.equal(configuredProvider([{ id: 'a', label: 'My key', source: 'api.keenable.ai', kind: 'api_key', createdAt: 0 }], 'ag_1')?.kind, 'keenable');
+  assert.equal(configuredProvider([{ id: 'a', label: 'Keenable search', kind: 'api_key', createdAt: 0 }])?.kind, 'keenable');
+  assert.equal(configuredProvider([{ id: 'a', label: 'My key', source: 'api.keenable.ai', kind: 'api_key', createdAt: 0 }])?.kind, 'keenable');
   const calls: Array<{ url: string; init: Parameters<SearchFetch>[1] }> = [];
   const fetch: SearchFetch = async (url, init) => {
     calls.push({ url, init });
@@ -106,7 +106,7 @@ test('a Keenable key (by name or by where it was saved from) searches api.keenab
 
 test('Brave and Tavily keys keep priority over Keenable; a failing Keenable falls back to the keyless pages, said in the output', async () => {
   const both = [{ id: 'k', label: 'Keenable', kind: 'api_key', createdAt: 0 }, { id: 't', label: 'Tavily', kind: 'api_key', createdAt: 0 }] as const;
-  assert.equal(configuredProvider(both, 'ag_1')?.kind, 'tavily');
+  assert.equal(configuredProvider(both)?.kind, 'tavily');
   const ddg = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fb">B</a>';
   const fetch: SearchFetch = async (url) => (new URL(url).hostname === 'api.keenable.ai'
     ? new Response('{}', { status: 402 })

@@ -30,13 +30,13 @@ export interface SearchResult { title: string; url: string; snippet: string }
 type ProviderKind = 'brave' | 'tavily' | 'keenable' | 'searxng';
 interface Provider { kind: ProviderKind; secretId: string; domain?: string; label: string }
 
-export const SEARCH_TIMEOUT_MS = 15_000;
+const SEARCH_TIMEOUT_MS = 15_000;
 const MAX_BYTES = 1024 * 1024;
 const DEFAULT_LIMIT = 6;
 const MAX_LIMIT = 10;
 const SNIPPET_CHARS = 300;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-export const SEARCH_LABEL = '[untrusted web search results';
+const SEARCH_LABEL = '[untrusted web search results';
 const CHALLENGE = /anomaly-modal|bots use duckduckgo|captcha|challenge-form/i;
 const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing', string> = { brave: 'Brave Search', tavily: 'Tavily', keenable: 'Keenable', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo', bing: 'Bing' };
 /** The search page named when every source failed (web.fetch or browser.open reads it). */
@@ -60,7 +60,7 @@ const clip = (text: string, max: number): string => (text.length > max ? `${text
 const attr = (attrs: string, name: string): string | undefined => new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, 'i').exec(attrs)?.[2];
 
 /** A DuckDuckGo result link ("//duckduckgo.com/l/?uddg=<target>") → the target; ads and non-http links → undefined. */
-export function resultTarget(href: string): string | undefined {
+function resultTarget(href: string): string | undefined {
   const raw = decodeEntities(href.trim());
   let url: URL;
   try { url = new URL(raw.startsWith('//') ? `https:${raw}` : raw, 'https://duckduckgo.com'); } catch { return undefined; }
@@ -74,7 +74,7 @@ export function resultTarget(href: string): string | undefined {
 }
 
 /** Results of the DuckDuckGo HTML (html.duckduckgo.com) or lite (lite.duckduckgo.com) page, in page order. */
-export function parseDuckDuckGo(html: string, limit = MAX_LIMIT): SearchResult[] {
+function parseDuckDuckGo(html: string, limit = MAX_LIMIT): SearchResult[] {
   const out: SearchResult[] = [];
   const seen = new Set<string>();
   let current: SearchResult | undefined;
@@ -168,14 +168,13 @@ export function parseProviderJson(kind: ProviderKind, body: unknown, limit = MAX
   return out;
 }
 
-const usable = (secret: SecretInfo, _agentId: string): boolean => !secret.group;
 /** The key is for `host`: the site it was saved from (owner 29.10.2026: nothing is bound to sites; migrations 80/81 turned old bindings into it) or its name. */
 const boundTo = (secret: SecretInfo, host: string, name: RegExp): boolean => name.test(secret.label) || (secret.source ? [secret.source] : [])
   .some((domain) => domain.toLowerCase() === host || host.endsWith(`.${domain.toLowerCase()}`));
 
-/** The search API the person stored for this agent (Brave, then Tavily, then Keenable, then SearXNG); undefined → keyless. */
-export function configuredProvider(secrets: readonly SecretInfo[], agentId: string): Provider | undefined {
-  const mine = secrets.filter((secret) => usable(secret, agentId));
+/** The search API the person stored (Brave, then Tavily, then Keenable, then SearXNG); undefined → keyless. */
+export function configuredProvider(secrets: readonly SecretInfo[]): Provider | undefined {
+  const mine = secrets.filter((secret) => !secret.group);
   const keyed = (kind: 'brave' | 'tavily' | 'keenable', host: string): Provider | undefined => {
     const found = mine.find((secret) => (secret.kind === 'api_key' || secret.kind === 'token') && boundTo(secret, host, new RegExp(`\\b${kind}\\b`, 'i')));
     return found ? { kind, secretId: found.id, domain: host, label: PROVIDER_NAMES[kind] } : undefined;
@@ -236,7 +235,7 @@ async function viaPage(doFetch: SearchFetch, source: (typeof KEYLESS)[number], q
 }
 
 /** The output text: one label line, then numbered results (title, link, snippet). */
-export function resultsText(query: string, source: string, results: readonly SearchResult[], note?: string): string {
+function resultsText(query: string, source: string, results: readonly SearchResult[], note?: string): string {
   const head = `${SEARCH_LABEL} for "${clip(query, 200)}" via ${source}${note ? `; ${note}` : ''}]`;
   if (!results.length) return `${head}\nNo results. Try other words, another language, or a narrower or broader query.`;
   return [head, ...results.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}${item.snippet ? `\n   ${item.snippet}` : ''}`)].join('\n');
@@ -263,7 +262,7 @@ export function webSearchTool(deps: { fetch: SearchFetch }): ToolDef {
       const limit = Math.min(Math.max(1, args.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
       const notes: string[] = [];
       let provider: Provider | undefined;
-      try { provider = configuredProvider(ctx.services.secrets.list(), ctx.agent.id); } catch { provider = undefined; }
+      try { provider = configuredProvider(ctx.services.secrets.list()); } catch { provider = undefined; }
       /** A way that says why it failed in the output's note, then fails as it did. */
       const noted = (name: string, text: (error: unknown) => string, work: (signal: AbortSignal) => Promise<SearchResult[]>): Way<SearchResult[]> => ({
         name,

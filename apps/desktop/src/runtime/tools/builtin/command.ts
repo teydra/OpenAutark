@@ -40,7 +40,7 @@ export const MAX_COMMAND_SECONDS = 3600;
 const LOG_LINE = 64 * 1024;
 
 /** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). */
-export function commandCapNote(seconds: number): string {
+function commandCapNote(seconds: number): string {
   return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. What it did until then stays done: I check that before running it again. A longer job: a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or start it detached, write its log to a file and read that.`;
 }
 
@@ -51,7 +51,7 @@ export const ENV_SCHEMA = Object.freeze({
 });
 
 /** The env as given, checked (names, count); throws bad_request. */
-export function checkEnv(env: Record<string, string> | undefined): Record<string, string> {
+function checkEnv(env: Record<string, string> | undefined): Record<string, string> {
   const entries = Object.entries(env ?? {});
   if (entries.length > MAX_ENV) throw new WorkforceError('bad_request', `At most ${MAX_ENV} environment variables.`);
   for (const [name] of entries) if (!ENV_NAME.test(name)) throw new WorkforceError('bad_request', `"${name.slice(0, 40)}" is not an environment variable name (letters, digits, "_").`);
@@ -219,7 +219,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
 // each side is SIDE characters, so one overflowing pipe fits MAX_RESULT with its note on the middle. Every visible cut
 // keeps whole characters: a half of a surrogate pair is no valid UTF-8, and a strict provider could refuse the text.
 /** Store only bounded output. Never give a redactor a raw prefix/tail as if it were the full value. */
-export const MAX_CAPTURE = 1024 * 1024; // both pipes together, kept whole (half each)
+const MAX_CAPTURE = 1024 * 1024; // both pipes together, kept whole (half each)
 const WHOLE = MAX_CAPTURE / 2;
 const MAX_RESULT = 64 * 1024;
 const SIDE = 30 * 1024;

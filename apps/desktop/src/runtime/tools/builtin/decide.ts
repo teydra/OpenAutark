@@ -27,16 +27,14 @@ import { MCP_SERVER_NAME } from '../../mcp/names.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { cannotWork } from './tools-meta.ts';
 
-export const DECIDE_TOOL = 'decide';
+const DECIDE_TOOL = 'decide';
 /** The agent's own context; the rest of the hub's 12k characters is left for the source's output. */
-export const MAX_DECIDE_CONTEXT = 4000;
+const MAX_DECIDE_CONTEXT = 4000;
 /** One decision's deadline over every backend (the LLM fallback is a whole engine turn). */
 export const DECIDE_TIMEOUT_MS = 45_000;
 export const UNSURE_HINT = 'I decide myself.';
 export const UNSURE_SOURCE_HINT = 'I decide myself or read the source.';
 export const STOPPED = 'Stopped before the decision.';
-/** specsFor without an engine filter: a source is judged by the mode's offer only, like registry.call does. */
-const ANY_ENGINE = { ownTools: false, via: 'mcp' } as const;
 
 interface Source { tool: string; args?: Record<string, unknown> }
 interface DecideArgs { question: string; options: Array<string | number>; context?: string; source?: Source }
@@ -119,7 +117,7 @@ function checkSource(ctx: ToolContext, source: Source): Checked | { error: strin
 function offered(ctx: ToolContext, name: string): boolean {
   let mode: ModeInfo | undefined;
   try { mode = ctx.services.modes.get(ctx.mode); } catch { return true; }
-  return !mode || ctx.services.tools.specsFor(ctx.agent, mode, ANY_ENGINE).some((spec) => spec.name === name);
+  return !mode || ctx.services.tools.specsFor(ctx.agent, mode).some((spec) => spec.name === name);
 }
 
 /** Runs the checked source through the registry (offer, journal); its text, or why not. */

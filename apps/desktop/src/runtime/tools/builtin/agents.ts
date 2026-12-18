@@ -28,9 +28,15 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import { failure, json } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { resolveDevice } from '../registry.ts';
+import { resolveDevice } from '../placement.ts';
 import type { Agent, AgentPatch } from '../../../shared/model/org.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
+import { freeVoice, offeredVoices } from '../../../shared/model/voice-catalog.ts';
+import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
+import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
+import { pinFor } from './agent-pin.ts';
+import { clip, defineTool, internal } from './util.ts';
+import { checkModeSwitch, knownMode } from '../../modes/strategy.ts';
 import { paletteIndex } from '../../org/avatar.ts';
 import { homeElsewhere, homesOf, isCeoPc, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
 import { moveRefused, movingMyself } from '../../agents/move.ts';
@@ -42,15 +48,9 @@ import { voiceList } from '../../org/voices.ts';
 export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from a part of my work – this part goes on where it is.';
 
 /** B-078: what agents.update says when I send another agent's instructions. */
-export function notMineLine(name: string): string {
+function notMineLine(name: string): string {
   return `SYSTEM.md is ${name}'s own – they write it themselves. I tell ${name} in a chat what I would change there (chat.direct, or the group we work in), and they take in what fits.`;
 }
-import { freeVoice, offeredVoices } from '../../../shared/model/voice-catalog.ts';
-import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
-import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
-import { pinFor } from './agent-pin.ts';
-import { clip, defineTool, internal } from './util.ts';
-import { checkModeSwitch, knownMode } from '../../modes/strategy.ts';
 
 /** 06.12.2026 (R57): why an archived agent without runs, chats or tasks still has a folder in <data>/agents. */
 const UNTOUCHED = 'never worked here: a first-run Manager retired when its PC joined the company, or a hire undone at once; its folder stays for a restore';
@@ -259,12 +259,12 @@ function homesPatch(ctx: ToolContext, homes: number[], runsOn: string | undefine
   return [...new Set(ids.filter(Boolean))];
 }
 
-/** The PC name for a device id (undefined = this PC); unknown ids stay as they are. */
 /** Whether this PC has another PC linked (then where each agent runs tells them apart). */
 function otherPcs(ctx: ToolContext): boolean {
   try { return ctx.services.devices.list().some((device) => device.kind === 'pc' && !device.self && device.status !== 'revoked' && device.status !== 'pairing'); } catch { return false; }
 }
 
+/** The PC name for a device id (undefined = this PC); unknown ids stay as they are. */
 function deviceName(ctx: ToolContext, deviceId: string | undefined): string {
   try {
     const self = ctx.services.devices.self();

@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
-import { MEDIA_DESCRIBE_HINT, mediaFileId, mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
+import { MEDIA_DESCRIBE_HINT, mediaFileId } from '../../../src/runtime/tools/builtin/media-common.ts';
+import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';

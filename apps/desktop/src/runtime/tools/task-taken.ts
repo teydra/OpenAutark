@@ -18,7 +18,7 @@ const OUTSIDE_READS = new Set(['browser.open']);
 const CLEANUP_WINDOW = new Set(['window_close', 'window_minimize']);
 
 /** Whether `tool` may still run in a turn whose task was taken (see the header). */
-export function wrapsUp(tool: Pick<ToolDef, 'name' | 'category'>, input: unknown): boolean {
+function wrapsUp(tool: Pick<ToolDef, 'name' | 'category'>, input: unknown): boolean {
   const name = tool.name;
   if (name.startsWith('tasks.') || name.startsWith('chat.') || name === 'browser.tabs') return true;
   if (name === 'computer.act') return CLEANUP_WINDOW.has(String((input as { action?: unknown } | undefined)?.action ?? ''));

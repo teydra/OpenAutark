@@ -91,7 +91,7 @@ test('an engine without its own tools holds the small core set plus file and web
   const offer = registry.offerFor(tom, mode, HTTP);
   assert.ok(names(offer).includes(FIND_TOOL) && names(offer).includes(CALL_TOOL) && names(offer).includes('files.write') && names(offer).includes('tasks.add'));
   assert.ok(names(offer).length <= 24, `direct: ${names(offer).join(', ')}`);
-  const usable = registry.specsFor(tom, mode, HTTP);
+  const usable = registry.specsFor(tom, mode);
   assert.ok(chars(offer) < chars(usable) / 3, `schemas ${chars(offer)} of ${chars(usable)} characters`);
   const more = moreToolsSection(usable, new Set(names(offer)), 'compatible');
   assert.ok(more.startsWith('## More tools') && more.split('\n').length === 3, more);

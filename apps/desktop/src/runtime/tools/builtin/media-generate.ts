@@ -12,7 +12,6 @@ import { NAME, STORED } from './media-common.ts';
 import { describedAs, generationTool } from './media-generate-flow.ts';
 import { clip } from './util.ts';
 
-
 type ImageArgs = { prompt: string; size?: ImageSize; quality?: ImageQuality; name?: string };
 
 const image = generationTool<ImageArgs>({

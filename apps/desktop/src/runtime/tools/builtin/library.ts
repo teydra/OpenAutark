@@ -35,7 +35,7 @@ function hitLine(entry: CatalogRow, size?: number): string {
 }
 
 /** What I read after an entry whose licence is not an open one. */
-export const licenceLine = (license: string): string => `Licence: ${license || 'none'} – I may use it here; I do not pass its text on.`;
+const licenceLine = (license: string): string => `Licence: ${license || 'none'} – I may use it here; I do not pass its text on.`;
 
 /** My skills taken from a library entry ("library:<id>@<version>") whose entry has another version in the catalogue now. */
 async function changedUpstream(ctx: ToolContext): Promise<string[]> {

@@ -123,16 +123,13 @@ test('29.10.2026: a password saved from a website and a login\'s field work in a
   assert.equal(f.vault.list().find((info) => info.id === site.id)!.source, 'shop.example', 'the source stays information');
 });
 
-test('shell.exec: every engine in every mode, a stored secret in its env (Codex in browser and writing mode had none)', async (t) => {
+test('shell.exec: offered in every mode (specsFor is the same for every engine), a stored secret in its env (Codex in browser and writing mode had none)', async (t) => {
   const f = setup(t);
   const registry = new Registry({ services: () => ({}) as RuntimeServices });
   registry.register(f.exec);
   const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
-  const engines = { codex: { ownTools: true, via: 'native' as const }, claude: { ownTools: true, via: 'mcp' as const }, api: { ownTools: false, via: 'native' as const } };
   for (const key of ['browser', 'writing', 'general']) {
-    for (const [name, engine] of Object.entries(engines)) {
-      assert.ok(registry.specsFor(agent('ag_mira', 'Mira', { mode: key }), modes.get(key), engine).some((spec) => spec.name === 'shell.exec'), `${key} on ${name}`);
-    }
+    assert.ok(registry.specsFor(agent('ag_mira', 'Mira', { mode: key }), modes.get(key)).some((spec) => spec.name === 'shell.exec'), key);
   }
   const token = await f.vault.save({ label: 'npm token', kind: 'token', value: TOKEN });
   const args = { command: 'npm whoami', env: { NPM_TOKEN: `secret://${token.id}` } };

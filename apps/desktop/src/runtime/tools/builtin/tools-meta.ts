@@ -146,10 +146,10 @@ function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native' 
   }
 }
 
-/** What the agent can use here on its engine, without the meta tools; undefined when the mode is unknown. */
+/** What the agent can use here, without the meta tools; undefined when the mode is unknown. */
 function usableSpecs(ctx: ToolContext, mode: ModeInfo | undefined): ToolSpec[] | undefined {
   if (!mode) return undefined;
-  try { return ctx.services.tools.specsFor(ctx.agent, mode, engineOf(ctx)).filter((spec) => !META_TOOLS.includes(spec.name)); } catch { return undefined; }
+  try { return ctx.services.tools.specsFor(ctx.agent, mode).filter((spec) => !META_TOOLS.includes(spec.name)); } catch { return undefined; }
 }
 
 /** Why tools.call may not run `name` for this call (undefined: it may – the registry's own checks still apply). */
@@ -162,10 +162,13 @@ export function callRefusal(ctx: ToolContext, name: string): string | undefined 
   return tool ? cannotWork(name, tool) : unknownTool(name, usable);
 }
 
+/** The app's own methods (rpc/) are no tools: an agent that calls one by name (settings.update) hears where it runs. */
+const APP_METHODS = "A method of the app (settings.update, files.upload …) is no tool: I run it in the shell, wf call <method> '<json>' (PowerShell: '<json>' | wf call <method> -).";
+
 /** 16.12.2026 (research item 6): an unknown name with the three tools tools.find ranks closest to it. */
 export function unknownTool(name: string, specs: readonly ToolSpec[]): string {
   const near = rankTools(specs, name, 3).map((spec) => spec.name);
-  return `Unknown tool "${name}".${near.length ? ` Closest: ${near.join(', ')}.` : ''} tools.find lists what I can use here.`;
+  return `Unknown tool "${name}".${near.length ? ` Closest: ${near.join(', ')}.` : ''} tools.find lists what I can use here. ${APP_METHODS}`;
 }
 
 function typeOf(prop: Record<string, unknown>): string {
@@ -216,7 +219,7 @@ const directNames = (ctx: ToolContext, mode: ModeInfo): Set<string> => coreNames
 const MAIL = /\b(e-?mails?|mail|mailbox|smtp|imap|inbox|bounces?|postfach)\b/i;
 
 /** The mail line – only for a mail query and only while no app.<id>.send is usable here, so it never reads as a setup step (G1). */
-export const mailHint = (query: string, usable: readonly ToolSpec[]): string => MAIL.test(query) && !usable.some((spec) => /^app\.[^.]+\.send$/.test(spec.name))
+const mailHint = (query: string, usable: readonly ToolSpec[]): string => MAIL.test(query) && !usable.some((spec) => /^app\.[^.]+\.send$/.test(spec.name))
   ? 'My mail tools (app.<name>.send, reply, search, read) come from a mailbox in <data>/connectors/mail.json – address plus password as secret://<id>, skill connect-apps; it connects within a second, and its Sent folder then holds every mail I send.'
   : '';
 
@@ -224,7 +227,7 @@ export const mailHint = (query: string, usable: readonly ToolSpec[]): string => 
 const PHONE_WORDS = /\b(phones?|android|smartphone|adb|sms|otp|2fa|authenticator)\b/i;
 
 /** The phone line – only for a phone query and only while no phone tool can work here: why, and the two ways to link one. */
-export const phoneHint = (query: string, usable: readonly ToolSpec[]): string => (PHONE_WORDS.test(query) && !usable.some((spec) => spec.name.startsWith('phone.'))
+const phoneHint = (query: string, usable: readonly ToolSpec[]): string => (PHONE_WORDS.test(query) && !usable.some((spec) => spec.name.startsWith('phone.'))
   ? PHONE_LINKED.why('phone.*')
   : '');
 

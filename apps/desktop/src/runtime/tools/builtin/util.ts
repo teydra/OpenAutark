@@ -89,12 +89,12 @@ function readWhen(value: unknown, now: number, zone?: string): number | undefine
 
 /** The chat a tool acts on: explicit id, else the run's chat. Checks the agent is a member. An archived
  *  chat counts like any other (C2: archive only hides it from the person's list). */
-export function resolveChat(ctx: ToolContext, chatId: string | undefined, options: { mustBeMember?: boolean; read?: boolean } = {}): string {
+export function resolveChat(ctx: ToolContext, chatId: string | undefined): string {
   const id = chatId || ctx.conversationId;
   if (!id) throw new WorkforceError('bad_request', NO_CHAT_TEXT);
   const conversation = ctx.services.chats.get(id);
   if (!conversation) throw new WorkforceError('not_found', `Chat ${id} not found.`);
-  if (options.mustBeMember !== false && !isMember(ctx, id)) {
+  if (!isMember(ctx, id)) {
     // B-080 (live: a line meant for a colleague went to the wrong chat first): the refusal names the way that reaches them.
     throw new WorkforceError('forbidden', `I am not a member of chat ${id}. I reach its members in my 1:1 with each of them (chat.direct).`);
   }
@@ -102,7 +102,7 @@ export function resolveChat(ctx: ToolContext, chatId: string | undefined, option
 }
 
 /** resolveChat's error for a run in no chat (B-054): what to do instead – chat tools need a chat, work does not. */
-export const NO_CHAT_TEXT = 'This run is in no chat. Pass chatId for a chat tool. To write to someone: a <chat> block into my 1:1 with them (chat.direct finds or opens it). Tasks and to-dos need no chat.';
+const NO_CHAT_TEXT = 'This run is in no chat. Pass chatId for a chat tool. To write to someone: a <chat> block into my 1:1 with them (chat.direct finds or opens it). Tasks and to-dos need no chat.';
 
 /**
  * B-054: the chat a task, to-do or routine is started from, if any – a task's origin (rebuild tasks P2: it never enters

@@ -30,7 +30,7 @@ const homeSkipped = (name: string, content: boolean): boolean => HOME_SKIP.has(n
 export const SEARCH_MS = 8_000;
 export const MAX_ENTRIES = 20_000;
 /** Entries a search without a path may look at: the workspace and the home folder together (F2: ~4 s on a busy PC). */
-export const HOME_ENTRIES = 60_000;
+const HOME_ENTRIES = 60_000;
 const MAX_DEPTH = 12;
 const CONTENT_BYTES = 1024 * 1024;
 const DEFAULT_RESULTS = 50;
@@ -42,7 +42,7 @@ interface SearchArgs { query: string; path?: string; content?: boolean; limit?: 
 export interface Root { dir: string; home: boolean }
 
 /** A name test: `*` and `?` as wildcards when given, else a part of the name (both without case). */
-export function nameMatcher(query: string): (name: string) => boolean {
+function nameMatcher(query: string): (name: string) => boolean {
   const q = query.trim().toLowerCase();
   if (!/[*?]/.test(q)) return (name) => name.toLowerCase().includes(q);
   const pattern = new RegExp(`^${q.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
@@ -128,7 +128,7 @@ async function defaultRoots(ctx: ToolContext, resolve: (ctx: ToolContext, given:
 export interface Found { hits: string[]; entries: number; stopped?: string; unread: number; deeper?: string[] }
 
 /** B-080: how a walk tests and shows names – a matcher of its own (name, is it a folder, its full path), its own time bound, absolute paths. */
-export interface WalkHow { matches?: (name: string, directory: boolean, full: string) => boolean; ms?: number; absolute?: boolean }
+interface WalkHow { matches?: (name: string, directory: boolean, full: string) => boolean; ms?: number; absolute?: boolean }
 
 /** files.search with `path` naming one file: its matching lines (content search), up to limit, with the count of the rest. */
 async function oneFile(ctx: ToolContext, file: string, query: string, args: SearchArgs): Promise<ToolOutput> {

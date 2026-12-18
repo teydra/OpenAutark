@@ -115,7 +115,7 @@ const props = (schema: Record<string, unknown>) => (schema.properties ?? {}) as 
 
 test('MCP tools/list: remote tools get the optional device argument, other tools do not', () => {
   const { registry, defs, mira } = rig();
-  const listed = registry.specsFor(mira, MODE, { ownTools: true, via: 'mcp' }).map(toMcpTool);
+  const listed = registry.specsFor(mira, MODE).map(toMcpTool);
   const remote = listed.filter((tool) => registry.get(tool.title)?.remote);
   assert.ok(remote.length >= 20, 'computer.*, browser.* and phone.* are offered');
   for (const tool of listed) {
