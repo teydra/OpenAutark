@@ -108,7 +108,7 @@ test('a refused call journals only declared keys, minus hidden ones, and nothing
   assert.deepEqual(journaled('j7'), [{ name: 'phone.say', args: { text: 'Hallo' } }]);
 
   const unknown = await registry.call('nope.nope', {}, base, 'j4');
-  assert.equal(textOf(unknown), 'Unknown tool "nope.nope". tools.find lists what I can use here.');
+  assert.match(textOf(unknown), /^Unknown tool "nope\.nope"\. tools\.find lists what I can use here\. A method of the app /);
 });
 
 test('one offer reads the linked phones once, however many phone tools are registered', BOUNDED, () => {

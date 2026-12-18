@@ -162,10 +162,13 @@ export function callRefusal(ctx: ToolContext, name: string): string | undefined 
   return tool ? cannotWork(name, tool) : unknownTool(name, usable);
 }
 
+/** The app's own methods (rpc/) are no tools: an agent that calls one by name (settings.update) hears where it runs. */
+const APP_METHODS = "A method of the app (settings.update, files.upload …) is no tool: I run it in the shell, wf call <method> '<json>' (PowerShell: '<json>' | wf call <method> -).";
+
 /** 16.12.2026 (research item 6): an unknown name with the three tools tools.find ranks closest to it. */
 export function unknownTool(name: string, specs: readonly ToolSpec[]): string {
   const near = rankTools(specs, name, 3).map((spec) => spec.name);
-  return `Unknown tool "${name}".${near.length ? ` Closest: ${near.join(', ')}.` : ''} tools.find lists what I can use here.`;
+  return `Unknown tool "${name}".${near.length ? ` Closest: ${near.join(', ')}.` : ''} tools.find lists what I can use here. ${APP_METHODS}`;
 }
 
 function typeOf(prop: Record<string, unknown>): string {

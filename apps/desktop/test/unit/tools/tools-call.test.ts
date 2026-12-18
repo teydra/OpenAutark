@@ -100,8 +100,12 @@ test('tools.call runs every tool that can work here, in every mode, never itself
 // third time in a run says so (OpenHands' stuck detector) – it still runs, nothing halts.
 test('an unknown name gets the closest names; the same failing call says so from its third time in a run', BOUNDED, async () => {
   const { registry, base } = rig();
-  assert.match(textOf(await registry.call('notes.jott', {}, base, 'u1')), /^Unknown tool "notes\.jott"\. Closest: notes\.jot, [a-z.]+, [a-z.]+\. tools\.find lists what I can use here\.$/);
+  assert.match(textOf(await registry.call('notes.jott', {}, base, 'u1')), /^Unknown tool "notes\.jott"\. Closest: notes\.jot, [a-z.]+, [a-z.]+\. tools\.find lists what I can use here\. /);
   assert.match(textOf(await registry.call('tools.call', { name: 'notes.jott', args: {} }, base, 'u2')), /^Unknown tool "notes\.jott"\. Closest: notes\.jot, /);
+  // An app method called as a tool (live: settings.update through tools.call): the refusal says where it runs.
+  const method = await registry.call('tools.call', { name: 'settings.update', args: { profile: {} } }, base, 'u3');
+  assert.ok(method.isError);
+  assert.match(textOf(method), /^Unknown tool "settings\.update"\..*is no tool: I run it in the shell, wf call <method> /);
 
   const NOTE = 'This exact call failed';
   const once = async (callId: string, args: unknown = { text: '' }, ctx = base) => textOf(await registry.call('notes.jot', args, ctx, callId));
