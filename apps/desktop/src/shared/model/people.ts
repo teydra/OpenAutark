@@ -81,7 +81,7 @@ export interface PersonAudit {
   /** 'human' (the owner), 'system', or the person themself. */
   actor: string;
   action: 'created' | 'updated' | 'invited' | 'invite_closed' | 'join_requested' | 'joined' | 'join_declined' | 'device_removed' | 'revoked' | 'chat_added' | 'chat_removed'
-    | 'owner_joined_chat';
+    | 'owner_joined_chat' | 'devices_given' | 'devices_returned';
   details: Record<string, unknown>;
 }
 

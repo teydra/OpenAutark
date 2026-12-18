@@ -48,6 +48,13 @@ export interface Kind {
   /** Every key here – the first noting of what is no table row (tables are noted by feed.ts). */
   keys(): string[];
   /**
+   * A kind whose things are versioned by their own decisions only: a change here counts one more than that thing's own line,
+   * not than the whole list, and at least 2: more than a decision from before the kind had lines, noted at 1. Says when
+   * and where a thing without a line was decided (`heard`: it is new here just now); undefined: no decision is known, any
+   * real one wins.
+   */
+  since?(key: string, heard: boolean): { at: number; by: string } | undefined;
+  /**
    * Writes a change that won; true when a reference it names is not here yet (it was left out); 'kept' when the kind's
    * merge rule kept (part of) what was here – that then travels back as this device's own change. Throws: not applied.
    */

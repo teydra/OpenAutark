@@ -57,7 +57,7 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /rpc\.call\('companies\.remove', \{ id: entry\.id \}\)/);
   assert.match(menu, /rpc\.call\('companies\.export', \{ id: entry\.id, dir \}\)/);
   assert.match(menu, /async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
-  assert.match(menu, /\{ label: 'Import a company', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
+  assert.match(menu, /\{ label: 'Import a company', icon: '[^']+', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
   assert.match(menu, /entry\.running === false \? ' It does not run, so linked devices are not told/, 'a company that does not run says plainly that its devices hear nothing');
   assert.doesNotMatch(menu, /DeleteDialog|leaveCompany|'leave'/);
 });

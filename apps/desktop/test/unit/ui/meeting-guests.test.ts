@@ -1,0 +1,151 @@
+// What the app shows about a meeting's guests (ui/meeting/guest-host.ts with MeetingGuests.tsx and MeetingSettings.tsx):
+// the way guests come in is the one really in force – after a removal they ask, whatever the setting says, until the person
+// chooses again –, and the guests' chat counts as read while it is open, also once its log is full.
+// The real components and the real host side run here (bundled with esbuild, in node:vm over a small DOM stand-in); the
+// link itself, the call and the stores are stubbed.
+// Owns: these assertions. Never: what the link lets through (guest-link.test.ts), sound or pictures.
+
+import { build, test } from '../../helpers/esbuild-gate.ts';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { Node, tinyDocument } from '../../helpers/dom-node.ts';
+
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
+
+/** The modules replaced, by their path under src/ui. `lab` is this test's side of them. */
+const STUBS: Record<string, string> = {
+  'lib/store.ts': `import { computed, signal } from '@preact/signals';
+    lab.chat = signal({ id: 'c1', title: 'Standup', settings: { room: true, guests: 'direct' } });
+    export const conversationMap = computed(() => new Map([['c1', lab.chat.value]]));
+    export const settings = signal({ profile: {} }); export const ensureConversation = async () => undefined;`,
+  'lib/self-identity.ts': `export const selfIdentity = () => ({ name: 'Ada' });`,
+  'lib/avatar.tsx': 'export const Avatar = () => null;',
+  'lib/panel.tsx': 'export const Panel = (props) => props.children;',
+  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {};`,
+  'lib/session.ts': 'export const can = () => true;',
+  'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
+  'lib/ui.tsx': 'export const Icon = () => null;',
+  'settings/controls.tsx': `import { h } from 'preact';
+    export const Segmented = (props) => h('segmented', { 'aria-label': props.label, onChoose: (event) => { if (event.value !== props.value) props.onChange(event.value); } }, props.value);
+    export const Group = (props) => props.children; export const ActionButton = () => null; export const Toggle = () => null;
+    export const Row = (props) => h('row', { 'aria-label': props.label }, props.hint && h('small', null, props.hint), props.children);`,
+  'shell/notices.ts': 'export const NOTICE_PRIORITY = {};',
+  'calls/CallSheet.tsx': 'export const SheetFrame = (props) => props.children;',
+  'calls/call-live-store.ts': 'export const liveInChat = () => undefined;',
+  'chat/call/CallHeader.tsx': 'export const inCallHere = () => true; export const hangUp = () => {};',
+  'chat/call/people-call.ts': `export const onMemberLines = () => {}; export const peopleCalls = (calls) => calls;
+    export const peopleCircle = () => ({ audio: { update() {}, receive() {} }, stop() {} });`,
+  'chat/chat-actions.ts': `export const setGuests = async (chat, guests) => { lab.saved.push(guests); lab.chat.value = { ...chat, settings: { ...chat.settings, guests } }; };
+    export const archive = () => {}; export const changeImage = () => {}; export const remove = () => {}; export const rename = () => {}; export const setMuted = () => {};`,
+  'chat/details/Members.tsx': 'export const Members = () => null; export const visibleMemberRows = () => [];',
+  'meeting/open-meeting.ts': `export const meetingName = (chat) => chat.title; export const canInvite = () => true; export const inviteTo = () => {};
+    export const joinMeeting = async () => undefined; export const openMeeting = () => {}; export const runningMeeting = () => undefined;`,
+  'meeting/guest-link.ts': `let ids = 0;
+    export const MAX_GUEST_TEXT = 1000; export const cleanGuestName = (name) => name ?? ''; export const guestId = () => 'person-' + ++ids; export const guestPeople = () => [];
+    export const hostGuests = async (events) => {
+      const link = { events, direct: [], removed: [] };
+      lab.links.push(link);
+      queueMicrotask(() => events.ready('https://openautark.com/meet/#' + lab.links.length));
+      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, signal: () => true, say: () => true, close: () => events.ended() };
+    };`,
+};
+
+const bundle = await build({
+  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { signal } from '@preact/signals'; export { GuestChat, GuestSheet } from './meeting/MeetingGuests.tsx';
+    export { GUEST_HINT, MeetingSettings } from './meeting/MeetingSettings.tsx'; export { endGuests, guestRoom, removeGuest, startGuests, watchGuests } from './meeting/guest-host.ts';` },
+  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
+  plugins: [{
+    name: 'stubs',
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^\.\.?\/.*\.tsx?$/ }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        const name = path.relative(UI, file).split(path.sep).join('/');
+        return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
+      });
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
+    },
+  }],
+});
+
+/** Waits for the state itself, not for a time. */
+async function until(what: string, holds: () => boolean): Promise<void> {
+  const end = Date.now() + 3_000;
+  while (!holds()) {
+    if (Date.now() > end) assert.fail(`never: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+interface Link { events: { line(line: object): void }; direct: boolean[]; removed: string[] }
+/** A window in the call of the meeting "Standup", whose setting lets guests join directly. */
+function app() {
+  const lab = { saved: [] as string[], links: [] as Link[], chat: undefined as unknown as { value: { settings: object } } };
+  const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: class {}, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
+  vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
+  const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  page.watchGuests(page.signal([{ conversationId: 'c1', callId: 'k1', members: [] }]), () => true);
+  const draw = (component: string, props: object) => { const root = new Node('main'); page.render(page.h(page[component], props), root); return root; };
+  return { lab, page, draw };
+}
+
+test('after a removal guests ask, and both settings say so; choosing "Join directly" again opens the link again', async () => {
+  const { lab, page, draw } = app();
+  const sheet = draw('GuestSheet', { conversationId: 'c1', open: true, onClose() {} });
+  const settings = draw('MeetingSettings', { conversationId: 'c1' });
+  const shown = () => [sheet, settings].map((root) => root.all('segmented')[0]!.textContent);
+  const hints = (access: string) => [sheet, settings].every((root) => root.textContent.includes(page.GUEST_HINT[access]));
+  await until('the link is open to everyone', () => lab.links[0]?.direct.at(-1) === true && !!page.guestRoom('c1').link);
+  assert.deepEqual([shown(), hints('direct')], [['direct', 'direct'], true]);
+
+  page.removeGuest('c1', 'guest:jo-id-1');
+  assert.deepEqual([...lab.links[0]!.removed], ['jo-id-1']);
+  await until('both show that guests ask now', () => shown().join() === 'ask,ask');
+  assert.ok(hints('ask') && !hints('direct'));
+  assert.match(sheet.textContent, /now ask to join/);
+
+  const before = lab.links[0]!.direct.length;
+  settings.all('segmented')[0]!.fire('Choose', { value: 'direct' });
+  await until('open again', () => shown().join() === 'direct,direct');
+  assert.deepEqual([...lab.links[0]!.direct].slice(before), [true]);
+  assert.doesNotMatch(sheet.textContent, /now ask to join/);
+});
+
+test('switched off after a removal the link ends without opening for a moment; a new link starts with the setting', async () => {
+  const { lab, page, draw } = app();
+  const sheet = draw('GuestSheet', { conversationId: 'c1', open: true, onClose() {} });
+  const shown = () => sheet.all('segmented')[0]!.textContent;
+  await until('the link is open to everyone', () => lab.links[0]?.direct.at(-1) === true && !!page.guestRoom('c1').link);
+  page.removeGuest('c1', 'guest:jo-id-1');
+  await until('guests ask now', () => shown() === 'ask');
+  const before = lab.links[0]!.direct.length;
+  sheet.all('segmented')[0]!.fire('Choose', { value: 'off' });
+  await until('off', () => shown() === 'off' && !page.guestRoom('c1').hosting);
+  assert.deepEqual([lab.saved, [...lab.links[0]!.direct].slice(before)], [['off'], []]);
+  sheet.all('segmented')[0]!.fire('Choose', { value: 'direct' });
+  await until('a new link, open', () => lab.links[1]?.direct.at(-1) === true && shown() === 'direct');
+
+  page.removeGuest('c1', 'guest:kim-id-1');
+  await until('guests ask again', () => shown() === 'ask');
+  page.endGuests('c1');
+  await page.startGuests('c1');
+  await until('the next link follows the setting', () => lab.links[2]?.direct.at(-1) === true && shown() === 'direct');
+});
+
+test('the open guest chat counts as read, also when its log is full and every line drops an old one', async () => {
+  const { lab, page, draw } = app();
+  await page.startGuests('c1');
+  const say = (n: number) => lab.links[0]!.events.line({ from: 'jo-id-1', name: 'Ada', text: `line ${n}`, guest: true });
+  const root = draw('GuestChat', { conversationId: 'c1' });
+  const read = () => { const room = page.guestRoom('c1'); return room.seen === room.lines.length; };
+  for (let n = 0; n < 200; n++) say(n);
+  await until('all of them read', read);
+  assert.equal(page.guestRoom('c1').lines.length, 200);
+  for (let n = 200; n < 204; n++) { // more than one: the first may still meet an effect that was due anyway
+    say(n);
+    assert.ok(!read());
+    await until(`line ${n} read`, read);
+  }
+  assert.deepEqual(root.all('b').map((node) => node.textContent), ['Ada · Guest'], 'one group of one guest, marked once');
+});

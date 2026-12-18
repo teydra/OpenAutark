@@ -9,7 +9,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { Tunnel } from '../../../src/shared/link/tunnel.ts';
-import { guestLink, type GuestLine, type GuestSession } from '../../../src/ui/meeting/guest-link.ts';
+import { hostGuests, joinAsGuest, type GuestLine } from '../../../src/ui/meeting/guest-link.ts';
 import { startRelay } from '../rendezvous/rig.ts';
 
 const src = path.resolve(import.meta.dirname, '../../../src');
@@ -24,6 +24,7 @@ function loaded(entry: string): string[] {
     seen.add(name);
     const code = stripTypeScriptTypes(readFileSync(file, 'utf8'));
     for (const [, spec] of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)'([^']+)'/g)) {
+      if (spec === 'preact' || spec === 'preact/hooks') continue; // shipped beside it (website/src/vendor)
       assert.ok(spec.startsWith('.'), `${name} loads ${spec}`);
       walk(path.resolve(path.dirname(file), spec));
     }
@@ -32,8 +33,8 @@ function loaded(entry: string): string[] {
   return [...seen].sort();
 }
 
-test('the guest page loads only the link and audio modules, none that reaches the company', () => {
-  const modules = loaded('ui/meeting/guest-link.ts');
+test('the guest page loads only the meeting\'s own modules, none that reaches the company', () => {
+  const modules = loaded('ui/meeting/guest-page.ts');
   for (const name of modules) assert.doesNotMatch(name, /^runtime\/|^main\/|rpc|store|session/, name);
   const build = readFileSync(path.join(website, 'build.mjs'), 'utf8');
   const list = /for \(const module of \[([^\]]+)\]/.exec(build)![1];
@@ -42,43 +43,44 @@ test('the guest page loads only the link and audio modules, none that reaches th
 
 test('a guest that asks the host for chats, files or settings gets nothing back', { timeout: 12_000 }, async (t) => {
   const relay = await startRelay();
-  const sessions: GuestSession[] = [];
+  const sessions: Array<{ close(): void }> = [];
   const sent: Array<{ wire: Tunnel; data: string | Uint8Array }> = [];
   const send = Tunnel.prototype.send;
   Tunnel.prototype.send = function (this: Tunnel, data: string | Uint8Array) { sent.push({ wire: this, data }); return send.call(this, data); };
   t.after(async () => { Tunnel.prototype.send = send; for (const s of sessions) s.close(); await relay.close(); });
 
-  const open = async (fragment?: string) => {
-    const ready = Promise.withResolvers<string | undefined>();
-    const marker = Promise.withResolvers<void>();
-    const first = Promise.withResolvers<void>();
-    const lines: GuestLine[] = [];
-    const session = await guestLink({
-      ready: ready.resolve, ended() {}, count() {},
-      line(line) { lines.push(line); first.resolve(); if (line.text === 'marker') marker.resolve(); },
-    }, fragment ? { fragment, name: 'Jo' } : undefined, relay.url);
-    sessions.push(session);
-    return { session, lines, first: first.promise, marker: marker.promise, link: await ready.promise };
-  };
-  const host = await open();
-  const guest = await open(new URL(host.link!).hash.slice(1));
-  assert.ok(guest.session.send('Hello'));
+  const link = Promise.withResolvers<string>();
+  const hostLines: GuestLine[] = [];
+  const host = await hostGuests({ ready: link.resolve, guests() {}, signal() {}, line(line) { hostLines.push(line); }, ended() {} }, relay.url);
+  sessions.push(host);
+  host.direct(true);
+  const inside = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<void>();
+  const marker = Promise.withResolvers<void>();
+  const guest = await joinAsGuest({
+    waiting() {}, inside: () => inside.resolve(), people() {}, signal() {}, ended() {},
+    line(line) { first.resolve(); if (line.text === 'marker') marker.resolve(); },
+  }, { fragment: new URL(await link.promise).hash.slice(1), name: 'Jo' }, relay.url);
+  sessions.push(guest);
+  await inside.promise;
+  assert.ok(guest.say('Hello'));
   const wire = sent.find((frame) => frame.data === JSON.stringify({ text: 'Hello' }))!.wire; // the guest's own end
-  await guest.first; // the host's echo of it is through
+  await first.promise; // the host's echo of it is through
 
   const from = sent.length;
   const raw: Array<string | Uint8Array> = [
     ...['chats.list', 'chats.messages', 'files.read', 'settings.get', 'agents.list', 'secrets.list'].map((method, id) => JSON.stringify({ jsonrpc: '2.0', id, method, params: {} })),
     JSON.stringify({ t: 'hello', token: 'x' }), JSON.stringify({ subscribe: ['message.created'] }), JSON.stringify({ welcome: true }),
-    JSON.stringify({ signal: { kind: 'offer', sdp: 'v=0' } }), 'not json', '[]', new Uint8Array([1, 2, 3]),
+    JSON.stringify({ signal: { op: 'offer', sdp: 'v=0' } }), JSON.stringify({ people: [{ id: 'host-person', name: 'Host' }] }), JSON.stringify({ gone: 'ended' }), 'not json', '[]', new Uint8Array([1, 2, 3]),
     JSON.stringify({ name: 'Host', text: 'I am the host' }),
     JSON.stringify({ text: 'marker' }),
   ];
   for (const frame of raw) wire.send(frame);
-  await guest.marker;
+  await marker.promise;
 
   const answers = sent.slice(from).filter((frame) => frame.wire !== wire).map((frame) => JSON.parse(String(frame.data)) as unknown);
-  const typed = [{ name: 'Guest · Jo', text: 'I am the host' }, { name: 'Guest · Jo', text: 'marker' }];
-  assert.deepEqual(answers, typed, 'only the typed lines come back, under the guest\'s own name');
-  assert.deepEqual(host.lines.slice(1), typed);
+  const from0 = hostLines[0].from;
+  const typed = ['I am the host', 'marker'].map((text) => ({ from: from0, name: 'Jo', text, guest: true }));
+  assert.deepEqual(answers, typed, 'only the typed lines come back, under the guest\'s own name and marked as a guest\'s');
+  assert.deepEqual(hostLines.slice(1), typed);
 });

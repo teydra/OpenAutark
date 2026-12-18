@@ -6,7 +6,7 @@
 // menuOfTask) and of the chat's only Mark read, Mute/Unmute and Export – it lives and goes with its task.
 // Owns: these entries and their handlers. Never: renders a menu itself.
 
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { askText, confirm, type MenuItem, type MenuSection } from '../lib/ui.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
@@ -116,6 +116,8 @@ const leaveEnv: LeaveEnv = {
   failed: (error) => toastError(error, 'Could not leave the chat'),
 };
 
+/** Who may come into its meetings through a guest link. */
+export const setGuests = (chat: ConversationSummary, guests: GuestAccess): Promise<void> => update(chat, { settings: { guests } }, 'Guests not changed');
 /** Mutes or unmutes the chat's notifications. */
 export const setMuted = (chat: ConversationSummary, muted: boolean): Promise<void> => update(chat, { settings: { notifications: muted ? 'off' : 'default' } });
 

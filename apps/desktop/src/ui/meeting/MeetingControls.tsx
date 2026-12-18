@@ -7,22 +7,11 @@ import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRou
 import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
 import { setCallMuted } from '../chat/call/mute.ts';
 import type { IconName } from '../lib/icons.tsx';
-import { Icon } from '../lib/ui.tsx';
+import { look } from './MeetingTiles.tsx';
+import { RoundButton, type ButtonProps } from './stage.ts';
 
-export function Control(props: { icon: IconName; label: string; on?: boolean; pressed?: boolean; tone?: 'off' | 'leave'; dot?: boolean; word?: string; onClick(): void }): VNode {
-  return (
-    <span class="meeting-control">
-      <button
-        type="button" class={`meeting-button${props.on ? ' on' : ''}${props.tone ? ` ${props.tone}` : ''}`}
-        aria-label={props.label} title={props.label} aria-pressed={props.pressed} onClick={props.onClick}
-      >
-        <Icon name={props.icon} size={20} />
-        {props.tone === 'leave' && <span class="meeting-leave-word">Leave</span>}
-        {props.dot && <span class="meeting-dot" aria-hidden="true" />}
-      </button>
-      {props.tone !== 'leave' && <small aria-hidden="true">{props.word ?? props.label}</small>}
-    </span>
-  );
+export function Control(props: ButtonProps<IconName>): VNode {
+  return <RoundButton {...props} look={look} />;
 }
 
 export function Controls(props: { conversationId: string; phone: boolean; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {

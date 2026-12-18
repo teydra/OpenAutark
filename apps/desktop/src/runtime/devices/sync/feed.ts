@@ -71,6 +71,11 @@ export class Feed {
     return this.db.all<Row>('SELECT * FROM feed WHERE seq > ? ORDER BY seq LIMIT ?', [seq, limit]).map(entry);
   }
 
+  /** Every line of one kind. */
+  of(kind: string): Entry[] {
+    return this.db.all<Row>('SELECT * FROM feed WHERE kind = ? ORDER BY seq', [kind]).map(entry);
+  }
+
   /** How many lines follow position `seq`. */
   count(seq: number): number {
     return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE seq > ?', [seq])?.n ?? 0);
@@ -85,11 +90,11 @@ export class Feed {
     );
   }
 
-  /** A local change of a thing that is no table row: noted when its hash or removal differs from its line. */
-  touch(kind: string, id: string, change: { gone: boolean; h: string; by: string }): boolean {
+  /** A local change of a thing that is no table row: noted when its hash or removal differs from its line (`own`: with a version of its own count, Kind.since). */
+  touch(kind: string, id: string, change: { gone: boolean; h: string; by: string }, own?: (old: Entry | undefined) => Pick<Version, 'l' | 'at' | 'by'>): boolean {
     const old = this.get(kind, id);
     if (old ? old.h === change.h && old.gone === change.gone : change.gone) return false;
-    this.put(kind, id, { ...change, l: this.clock(), at: this.now() });
+    this.put(kind, id, { l: this.clock(), at: this.now(), ...change, ...own?.(old) });
     return true;
   }
 

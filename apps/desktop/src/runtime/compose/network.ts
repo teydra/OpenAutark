@@ -171,6 +171,9 @@ export function createNetwork(options: NetworkOptions): Network {
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
+      give: (input) => devices.company.give(input),
+      giveBack: (deviceId) => devices.company.giveBack(deviceId),
+      given: (deviceId) => devices.company.given(deviceId),
     },
     relay: { state: () => devices.meeting.state() }, // the meeting server
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)

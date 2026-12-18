@@ -5,6 +5,7 @@
 // The composition root (compose/network.ts) fills one RpcExtras object.
 // Owns: the interface shapes only. Never: implementations.
 
+import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { LocalSpeechModels } from '../../shared/model/local-speech-models.ts';
 import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts';
@@ -47,6 +48,10 @@ export interface CompanyApi {
   /** Removes the device with this key everywhere (a CEO's device only; throws forbidden otherwise). */
   remove(key: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
+  /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
+  give(input: DeviceGiveInput): void;
+  giveBack(deviceId: string): void;
+  given(deviceId: string): DeviceGift;
 }
 
 export interface OnboardingApi {
@@ -104,6 +109,8 @@ export interface RemoteApi {
   ids(): { companyId?: string; myId?: string };
   /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
   keyReady(): Promise<boolean>;
+  /** Is a device of the company this code (nine digits) names reachable? None: not_found. Asks nobody to accept. */
+  find(code: string): Promise<void>;
   /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
   connect(input: { code: string; name?: string }): Promise<RemoteOutgoing>;
   /** The person's yes to an agent's request. */

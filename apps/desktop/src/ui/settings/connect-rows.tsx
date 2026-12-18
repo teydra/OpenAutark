@@ -1,7 +1,8 @@
 // Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID on Settings › Devices, each with its QR on
 // show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
 // (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
-// QR's link (remote.connect, my profile name going with it as the name I propose for my person) – and, while this device's
+// QR's link (remote.connect, my profile name going with it as the name I propose for my person); a code already typed under
+// "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's
 // own request runs, that request: the 4-digit code both screens show, Cancel, or Yes / Cancel while an agent's request
 // waits for a person (remote.confirm), then the outcome with Close (remote.cancel). Plus the live-state hooks they read
 // (remote.state / remote.relay, kept current by their events). CEO 17.12.2026: the joining side picks whom it joins as –
@@ -36,12 +37,16 @@ export function useConnectState() {
 /** My profile name – the name I propose for my person when I join with a Company ID (travels with remote.connect). */
 const profileName = (): string => settings.value?.profile.name?.trim() ?? '';
 
-/** "Enter a code", or – while this device's own request runs or until its outcome is closed – that request. */
-export function JoinCode(props: { outgoing?: RemoteOutgoing }) {
-  return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode />;
+/** "Enter a code", or – while this device's own request runs or until its outcome is closed – that request.
+ *  `code`: typed under "+" › Connect before this window opened. */
+export function JoinCode(props: { outgoing?: RemoteOutgoing; code?: string }) {
+  return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode given={props.code} />;
 }
 
-function EnterCode() {
+/** The given code went out by itself; from then on the person presses Join. */
+let sentGiven = false;
+
+function EnterCode({ given }: { given?: string }) {
   const [typed, setTyped] = useState('');
   const form = useSubmit();
   const code = readCode(typed);
@@ -51,6 +56,12 @@ function EnterCode() {
     await rpc.call('remote.connect', { code: code.digits!, ...(name ? { name } : {}) }); // remote.updated brings the request
     setTyped('');
   });
+  useEffect(() => { if (given) setTyped(typedCode(given)); }, [given]);
+  useEffect(() => {
+    if (!given || code.digits !== given || sentGiven) return;
+    sentGiven = true;
+    join();
+  }, [given, code.digits]);
   return (
     <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={problem ?? ENTER_CODE_HINT}>{problem ?? ENTER_CODE_HINT}</span>}>
       <input class="set-input remote-code-input" aria-label="Company ID or My ID" placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"

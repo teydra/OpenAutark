@@ -131,6 +131,9 @@ export class DeviceMesh implements DeviceService {
 
   // ---------------------------------------------------------------- management
 
+  /** What is asked before a method of one's own PCs runs here (mesh-methods.ts agree). */
+  agreeFirst(agree: (from: string) => Promise<void>): void { this.methods.agree = agree; }
+
   /** The one extension point for peer methods of any module; `kinds`: the links that reach it (EVERY_LINK: employees' PCs too); `floor`: an update-only link too (mesh-methods.ts). */
   register(method: string, handler: PeerHandler, kinds: readonly LinkKind[] = ['ceo', 'employer'], options?: MethodOptions): void {
     this.methods.register(method, handler, kinds, options);

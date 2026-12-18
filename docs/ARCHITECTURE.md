@@ -2037,7 +2037,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   managers of existing users and **removals** are taken only from a CEO user's device. Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
   fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
-  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there.
+  use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there. **Belongs to** (`devices.give`, company/give.ts) gives devices of one person to another active person, with the CEO role and the name of who is left in the same step, all of it or nothing; only the owner's own window on a CEO's device calls it, this device stays a CEO's, and `devices.giveBack` reverses it from its audit line – never by restoring an older database, which the other devices would merge again. Whose a device is and a person's role are a sync kind of their own (`assigned`, devices/sync/kinds/assigned.ts): its version counts only these decisions, so a rename or a profile edit made elsewhere never undoes one. A person's rights and manager are a line of their own there (`rights:<ref>`), which goes only between CEO users' devices: an edit of them never changes a role, in any order. Two devices exchange no row until both name the same person and role for each other (`who` in sync.lists and feed.pull; `differs` in serve.ts, `agree` in pull.ts): until then the pull says why and goes again, and what was held back follows. Gifts and removals made apart that together would leave a person without a device end the same way on every PC: the gift made last does not hold (devices/sync/keep-one.ts). A PC below link protocol 5 (0.3.67 and older) knows none of this and gets an update-only link (`LINK_FLOOR`, devices/floor.ts).
 * **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device types a code (`join.ts`), finds a device of that
   company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
   state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device
@@ -2711,8 +2711,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   agent's `feedback.report` answers with) and only then deletes the document; one that cannot become a task stays for the
   next fetch without holding back the others. `feedback.receive: false` in that company's settings stops it while the key stays.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
-  * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
-    with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the
+  * Windows bubble (`main/float-bar*.ts`, `bubble-wiring.ts`): its × or a drop on its app icon hides it
+    (`float-bar.json` `hidden`), back with Ctrl+Alt+N, the app icon or the tray. Its page is asked every 5 s whether it
+    answers; a dead or stuck one is ended and loaded again (`float-bar-watch.ts`). One automatic screenshot per draft (only while the draft has none). "Call" starts the
     call in the main page without showing the window (navigate + `callRequest`); the bubble turns into a pill (who,
     Open, End).
   * The page reports live voice (call, conversation, dictation, recording; `ui/boot/voice-live.ts`):

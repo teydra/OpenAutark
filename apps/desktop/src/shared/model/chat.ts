@@ -23,8 +23,13 @@ export interface Member {
 
 export type NotificationLevel = 'default' | 'all' | 'mentions' | 'off';
 
+/** How people with a meeting's guest link come in: the host lets each one in, they walk in, or there is no link. */
+export type GuestAccess = 'ask' | 'direct' | 'off';
+export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
+
 export interface ConversationSettings {
   room?: true;
+  guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   defaultRoom?: true;
   notifications?: NotificationLevel;
   sound?: boolean;

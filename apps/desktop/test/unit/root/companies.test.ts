@@ -3,16 +3,20 @@
 // the person's name or the folder), the current one is ticked, folders that are no company id are skipped; without AppInfo.companies (a test
 // profile, headless) the list is empty. Another company's workspace is its own <data>/workspace. The RPC methods are
 // owner scope; companies.open checks the id and hands over to the host (unavailable without one).
+// 18.12.2026 remote.find ("+" › Connect to an existing company): the code of this company, or of one running beside it, is told.
 // Owns: these assertions only. Never: starts a company or reads the real data folders.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts, withPictures } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { companyLabel, isCompanyId, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { companyLabel, isCompanyId, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
+import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-root-companies-'));
@@ -103,6 +107,44 @@ test("another company's workspace is its own folder; the first keeps the default
   assert.equal(companyWorkspace({ dataDir: first, companies }), undefined);
   assert.equal(companyWorkspace({ dataDir: path.join(dir, 'company-2'), companies }), path.join(dir, 'company-2', 'workspace'));
   assert.equal(companyWorkspace({ dataDir: first }), undefined);
+});
+
+test('remote.find: this company\'s own code and one of a company running here are told apart before anyone is looked for', async (t) => {
+  const own = path.join(tmp, 'find', 'Autark');
+  const beside = own + ' Companies';
+  settingsIn(own, '{ "profile": { "company": "Open" } }');
+  settingsIn(path.join(beside, 'company-2'), '{ "profile": { "company": "Side Shop" } }');
+  settingsIn(path.join(beside, 'company-3'), '{ "profile": { "company": "Not running" } }');
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      asked.push((JSON.parse(body) as { method: string }).method);
+      res.end(JSON.stringify({ id: 1, result: { companyId: { code: '482913076' } } }));
+    });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => server.close());
+  writeFileSync(path.join(beside, 'company-2', RUNTIME_FILE), JSON.stringify({ port: (server.address() as AddressInfo).port, token: 'test', pid: process.pid }));
+  const valid = (from: number) => Array.from({ length: 10 }, (_, i) => String(from + i)).find(validRemoteId)!; // one of ten has the right last digit
+  const codes = { own: valid(100_000_000), elsewhere: valid(200_000_000) };
+  const looked: string[] = [];
+  const find = createHandlerTable().get('remote.find')!;
+  assert.equal(find.rule.secure, true);
+  const ask = async (code: string) => find.handler({ code } as never, {
+    scope: { kind: 'owner', person: true, desktop: true }, signal: new AbortController().signal,
+    services: { host: { app: { dataDir: own, companies: { first: own, dir: beside } } } },
+    extras: { remote: { keyReady: async () => true, ids: () => ({ companyId: codes.own }), find: async (digits: string) => { looked.push(digits); } } },
+  } as never);
+  await assert.rejects(ask('482913070'), { code: 'bad_request', message: /typo/ });
+  await assert.rejects(ask(codes.own), { code: 'conflict', message: /This is your own code.*the other side shows/ });
+  assert.deepEqual(asked, []);
+  await assert.rejects(ask('482 913 076'), { code: 'conflict', message: /Side Shop is on this PC already/ });
+  assert.deepEqual(looked, []);
+  assert.deepEqual(await ask(codes.elsewhere), { ok: true });
+  assert.deepEqual(looked, [codes.elsewhere]);
+  assert.deepEqual(asked, ['remote.qr', 'remote.qr'], 'never remote.state: that opens the linking window there');
 });
 
 test('companies.list / companies.open: secure (the owner and their phone over a secure transport); open checks the id and hands over to the host', async () => {

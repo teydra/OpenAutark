@@ -1,0 +1,116 @@
+// Guests on the meeting screen: the invite sheet (who may come in, the link), who asks to come in, and the live chat with
+// them beside the team's. The status line asks too while another page is open.
+// Owns: that markup. Never: the link or who is in (guest-host.ts), the team's chat (ChatView.tsx).
+
+import { useEffect, useRef } from 'preact/hooks';
+import { SheetFrame } from '../calls/CallSheet.tsx';
+import { inCallHere } from '../chat/call/CallHeader.tsx';
+import { Avatar } from '../lib/avatar.tsx';
+import { navigate, route } from '../lib/router.ts';
+import { conversationMap } from '../lib/store.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
+import { Icon } from '../lib/ui.tsx';
+import { Segmented } from '../settings/controls.tsx';
+import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
+import { admitGuest, chooseGuests, declineGuest, endGuests, guestAccess, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
+import { MAX_GUEST_TEXT } from './guest-link.ts';
+import { GUEST_CHOICES, GUEST_HINT } from './MeetingSettings.tsx';
+import { joinMeeting, meetingName } from './open-meeting.ts';
+import { LiveChat } from './stage.ts';
+
+async function copyLink(link: string): Promise<void> {
+  try { await navigator.clipboard.writeText(link); pushToast({ title: 'Link copied' }, 3000); } catch { pushToast({ title: 'Select and copy the link' }); }
+}
+
+/** Lets a guest in, and joins the meeting first when this device is not in it: guests are never in there alone. */
+export function letIn(conversationId: string, id: string): void {
+  admitGuest(conversationId, id);
+  if (!inCallHere(conversationId)) void joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
+}
+
+export function GuestSheet(props: { conversationId: string; open: boolean; onClose(): void }) {
+  const { conversationId, open } = props;
+  const chat = conversationMap.value.get(conversationId);
+  const room = guestRoom(conversationId);
+  const access = guestAccess(conversationId);
+  const allowed = access !== 'off';
+  // opening it is asking for a link: it is there at once
+  useEffect(() => { if (open && allowed) void startGuests(conversationId); }, [open, allowed, conversationId]);
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <SheetFrame open={open} onClose={props.onClose} label="Invite guests">
+      <header class="call-sheet-head">
+        <strong>Invite guests</strong>
+        <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
+      </header>
+      <div class="guest-sheet">
+        {chat && <Segmented label="Guests" value={access} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />}
+        <p class="call-sheet-note">{GUEST_HINT[access]}</p>
+        {allowed && (room.hosting ? (
+          <>
+            <div class="guest-sheet-link">
+              <input ref={field} class="input" aria-label="Guest link" readOnly value={room.link} placeholder="Making the link…" onFocus={() => field.current?.select()} />
+              <button type="button" class="button primary" disabled={!room.link} onClick={() => void copyLink(room.link)}>Copy link</button>
+            </div>
+            <p class="call-sheet-note">
+              They need only a browser. The link works until you leave the meeting.{' '}
+              <button type="button" class="button ghost small" disabled={!room.link} onClick={() => endGuests(conversationId)}>End link</button>
+            </p>
+          </>
+        ) : <button type="button" class="button primary" onClick={() => void startGuests(conversationId)}>New link</button>)}
+        {room.status && <p class="call-sheet-note" role="status">{room.status}</p>}
+      </div>
+    </SheetFrame>
+  );
+}
+
+/** Guests who ask to come in, over the controls like a knocking agent. */
+export function GuestAsks(props: { conversationId: string }) {
+  return (
+    <>
+      {guestRoom(props.conversationId).asking.map((guest) => (
+        <div key={guest.id} class="call-knock" role="group" aria-label={`${guest.name} (guest) wants to join`} data-guest={guest.id}>
+          <Avatar name={guest.name} seed={guestKey(guest.id)} size={28} />
+          <span class="call-knock-text"><strong>{guest.name}</strong> (guest) wants to join</span>
+          <span class="call-knock-actions">
+            <button type="button" class="button primary small" onClick={() => letIn(props.conversationId, guest.id)}>Let in</button>
+            <button type="button" class="button ghost small" onClick={() => declineGuest(props.conversationId, guest.id)}>Decline</button>
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Team or Guests: two chats, so nobody writes to guests by mistake. */
+export function ChatTabs(props: { value: 'team' | 'guests'; unseen: boolean; onChange(value: 'team' | 'guests'): void }) {
+  return <Segmented label="Chat with" value={props.value} options={[{ value: 'team', label: 'Team' }, { value: 'guests', label: props.unseen ? 'Guests •' : 'Guests' }]} onChange={props.onChange} />;
+}
+
+export function GuestChat(props: { conversationId: string }) {
+  const { conversationId } = props;
+  const room = guestRoom(conversationId);
+  useEffect(() => sawGuestLines(conversationId), [conversationId, room.lines.at(-1)?.key]);
+  return (
+    <LiveChat
+      lines={room.lines} max={MAX_GUEST_TEXT} disabled={!room.inside.length}
+      empty={room.inside.length ? 'Everyone in the call can read this, guests too. It is gone when the call ends.' : 'No guest is here yet'}
+      send={(text) => sayToGuests(conversationId, text)}
+    />
+  );
+}
+
+/** "Ann wants to join Standup" in the status line while that meeting is not on the screen. */
+export function guestNotices(): Notice[] {
+  const at = route.value;
+  return guestsAsking.value.filter((guest) => !(at.view === 'meeting' && at.chat === guest.conversationId && !at.messages)).map((guest) => {
+    const chat = conversationMap.value.get(guest.conversationId);
+    return {
+      id: `guest:${guest.id}`, tone: 'info' as const, priority: NOTICE_PRIORITY.voice, text: `${guest.name} (guest) wants to join ${chat ? meetingName(chat) : 'your meeting'}`,
+      actions: [
+        { label: 'Let in', primary: true, run: () => { letIn(guest.conversationId, guest.id); navigate({ view: 'meeting', chat: guest.conversationId }); } },
+        { label: 'Decline', run: () => declineGuest(guest.conversationId, guest.id) },
+      ],
+    };
+  });
+}

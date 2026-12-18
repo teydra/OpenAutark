@@ -23,8 +23,8 @@ const signer = (app?: string) => {
 };
 
 test('the hello and the welcome name the link protocol and the app version; a side that names none is protocol 1', async () => {
-  assert.equal(LINK_PROTOCOL, 4, '23.1.110: a synced change carries the picture it was made on');
-  assert.equal(LINK_FLOOR, 4, 'this release links fully only with this release or newer');
+  assert.equal(LINK_PROTOCOL, 5, '18.12.2026: both sides say whose the two devices are before anything private goes');
+  assert.equal(LINK_FLOOR, 5, 'this release links fully only with this release or newer');
   const hello = (await clientHello(signer('0.3.24'))).message;
   assert.equal(hello.v, 1, 'the handshake format stays 1: a PC from before still answers it');
   assert.equal(hello.p, LINK_PROTOCOL);
@@ -37,8 +37,8 @@ test('the hello and the welcome name the link protocol and the app version; a si
   assert.deepEqual(peerVersionOf({ p: 3, app: '0.4.0-local.2' }), { p: 3, app: '0.4.0-local.2' });
   assert.deepEqual(peerVersionOf({ p: 'x', app: '<b>' }), { p: 1 }, 'anything else in them is not read');
   assert.equal(belowFloor({ p: 1 }), true);
-  assert.equal(belowFloor({ p: 3 }), true, 'a PC before 23.1.110 links only for its update');
-  assert.equal(belowFloor({ p: 4 }), false);
+  assert.equal(belowFloor({ p: 4 }), true, 'a PC before 18.12.2026 (0.3.67) links only for its update');
+  assert.equal(belowFloor({ p: 5 }), false);
   assert.equal(belowFloor(undefined), true);
 });
 

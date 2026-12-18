@@ -1,5 +1,5 @@
 // The first run's "Connect to an existing company" card (opened from the choice card, ChoiceCard.tsx in FirstRun.tsx, or
-// at once for a company started from the company menu's "+"): "Enter a code" – the same island as Settings › Devices
+// at once for a company started from the company menu's "+" – the code typed there goes out by itself): "Enter a code"
 // (settings/connect-rows.tsx JoinCode, identity-sync §3.4): the Company ID joins this device as a device of a new or
 // existing person, a person's My ID as one of their devices; while the request runs the card shows it there – the
 // 4-digit code both screens show, what it joins, Cancel – no name is typed here (CEO 16.12.2026). Owner 21.11.2026: no ID of
@@ -22,7 +22,7 @@ export function ConnectCard(props: { onClose: () => void }) {
   return (
     <Card id="first-run-connect" title="Connect to an existing company" actions={<Button variant="secondary" onClick={props.onClose}>Back</Button>}>
       <div class="first-run-rows">
-        {can('remote.connect') && <JoinCode outgoing={remote.data?.outgoing} />}
+        {can('remote.connect') && <JoinCode outgoing={remote.data?.outgoing} code={remote.data?.enter} />}
       </div>
     </Card>
   );

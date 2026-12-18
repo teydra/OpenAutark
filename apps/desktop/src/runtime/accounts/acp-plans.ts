@@ -7,7 +7,8 @@
 // runs its own /login in a visible terminal window (sign-in.ts). None has a sign-out Workforce could start. B-044 and AF-024:
 // Kimi Code and Gemini CLI have a home variable (KIMI_CODE_HOME, GEMINI_CLI_HOME), so the service adds their accounts like
 // Codex (cli-homes.ts, each its own home); their sign-in and the missing sign-out run through login()/logout() here.
-// Owns: the one-account-per-PC rule and the running ACP sign-ins (one per account).
+// Owns: the one-account-per-PC rule, whether that one sign-in may be started here (claim) and the running ACP sign-ins
+// (one per account).
 // Never: reads the CLIs' homes or tokens, or starts anything after dispose().
 
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
@@ -15,6 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { checkReason } from './check-result.ts';
 import { acpProvider, startAuthentication } from '../engines/acp/providers.ts';
+import type { Engine } from '../engines/types.ts';
 import type { AccountRepo } from './repo.ts';
 import type { SignIns } from './sign-in.ts';
 import { loginKey, type DismissedLogins } from './dismissed.ts';
@@ -31,6 +33,8 @@ export interface AcpPlanDeps {
   signIns: SignIns;
   /** The ACP engine (its authMethods / authenticate hooks). */
   engine(): unknown;
+  /** Takes the CLI's one sign-in on this PC for this company's person; false: it is or may be another person's (home-access.ts claimDefault). */
+  claim(provider: ProviderId, signedOut?: boolean): boolean;
   /** AF-024 (Autark-Plus #24): the agent refused the sign-in, in words for the person. */
   failed?(id: string, message: string): void;
   log?: Logger;
@@ -51,12 +55,15 @@ export class AcpPlans {
   /**
    * The provider's one account on this PC (its default home), checked; its sign-in starts when it
    * needs one. A terminal sign-in (Copilot CLI) also starts when the check failed otherwise: the CLI
-   * may answer a missing sign-in with another error, and its own window shows what is wrong.
+   * may answer a missing sign-in with another error, and its own window shows what is wrong. A new one the gate (claim)
+   * refuses leaves nothing.
    */
   async add(provider: ProviderId, label: string): Promise<Account> {
+    const here = () => this.deps.repo.list().find((a) => a.provider === provider && a.home === undefined);
+    const blank = this.deps.blank(provider, { auth: 'cli', label, state: 'unknown' });
+    if (!here()) await this.claim(blank, 'added');
     this.deps.dismissed.delete(loginKey(provider)); // added by hand: detection may adopt it again
-    const account = this.deps.repo.list().find((a) => a.provider === provider && a.home === undefined)
-      ?? this.deps.save(this.deps.blank(provider, { auth: 'cli', label, state: 'unknown' }));
+    const account = here() ?? this.deps.save(blank);
     await this.deps.check(account.id);
     const checked = this.deps.repo.get(account.id) ?? account;
     const ownWindow = acpProvider(provider)?.signIn === 'terminal';
@@ -64,10 +71,27 @@ export class AcpPlans {
     return this.deps.repo.get(account.id) ?? checked;
   }
 
+  /**
+   * The one gate before a CLI with one sign-in per PC gets an account or a sign-in: refused while the one on this PC is or
+   * may be another person's. An account that is here goes on running either way.
+   */
+  private async claim(account: Account, what: 'added' | 'signed in'): Promise<void> {
+    const { provider, label } = account;
+    if (acpProvider(provider)?.home || this.deps.claim(provider) || (await this.signedOut(account) && this.deps.claim(provider, true))) return;
+    throw new WorkforceError('conflict', `${label} was not ${what}: it has only one sign-in per PC, and the one on this PC is or may be another person's.`);
+  }
+
+  /** Whether the CLI itself says nobody is signed in to it here; any other answer does not tell. */
+  private async signedOut(account: Account): Promise<boolean> {
+    const engine = this.deps.engine() as Partial<Engine> | undefined;
+    return (await engine?.checkAccount?.(account).catch(() => undefined))?.state === 'needs_login';
+  }
+
   /** Gemini CLI, Antigravity: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window. */
   async login(account: Account): Promise<{ started: boolean }> {
     const spec = acpProvider(account.provider);
     if (!spec) return { started: false };
+    await this.claim(account, 'signed in');
     if (spec.signIn === 'terminal') return this.deps.signIns.login(account);
     if (this.signingIn.has(account.id)) return { started: true };
     const who = { account: account.id, provider: account.provider };

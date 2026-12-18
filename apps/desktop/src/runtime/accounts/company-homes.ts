@@ -1,0 +1,70 @@
+// Which CLI homes the companies on this PC run now, read from each company's own account rows. Rows say who uses a home
+// today, not who ever did: that is this PC's record (root/home-owners.ts, home-access.ts).
+// Owns: reading companies' account homes, others under their lease. Never: writes into a company, or takes an
+// unreadable one for an empty one.
+
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
+import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { isCompanyId, REMOVED_FILE } from '../../shared/model/companies.ts';
+import type { ProviderId } from '../../shared/model/providers.ts';
+import { DB_FILE } from '../portability/backup.ts';
+
+type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
+
+/** One folder spelled one way, through links, also when it is not there yet (Windows paths ignore case). */
+export function homeKey(dir: string): string {
+  let at = path.resolve(dir);
+  const rest: string[] = [];
+  for (;;) {
+    try { at = realpathSync.native(at); break; } catch { /* not there: its parent */ }
+    const up = path.dirname(at);
+    if (up === at) break;
+    rest.unshift(path.basename(at));
+    at = up;
+  }
+  const key = path.join(at, ...rest);
+  return process.platform === 'win32' ? key.toLowerCase() : key;
+}
+
+/** What a CLI's default home is called in the record: one per CLI on this PC, wherever its settings put it. */
+export const defaultKey = (provider: ProviderId): string => provider + ':default';
+
+/** Every other company's folder here; throws when they cannot be listed or one is just being replaced. */
+export function otherCompanies(app: CompanyApp): string[] {
+  const info = app.companies;
+  if (!info) return [];
+  // The UI list omits absent folders and swallows enumeration errors. A
+  // secondary company can be between renames with only its marker visible.
+  const folders = [info.first];
+  for (const entry of readdirSync(info.dir, { withFileTypes: true })) {
+    if (entry.name.endsWith(REPLACING)) throw new Error('A company is being replaced');
+    if (isCompanyId(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())) folders.push(path.join(info.dir, entry.name));
+  }
+  return folders.filter((folder) => path.resolve(folder) !== path.resolve(app.dataDir));
+}
+
+/** The homes (homeKey; defaultKey: a sign-in found on this PC, also one copied from there) a company's CLI accounts run in.
+ * Throws when they cannot be read. */
+export function homesIn(folder: string): Set<string> {
+  using db = new DatabaseSync(path.join(folder, DB_FILE), { readOnly: true });
+  return new Set(db.prepare("SELECT provider, home, detected FROM accounts WHERE auth = 'cli'").all().flatMap((row) => [
+    ...(row.home === null ? [] : [homeKey(String(row.home))]),
+    ...(row.home === null || (row.provider === 'codex' && row.detected) ? [defaultKey(row.provider as ProviderId)] : []),
+  ]));
+}
+
+/** The same of another company, under its lease; none for a removed one. */
+export function homesOf(folder: string, leases: DisposableStack): Set<string> {
+  leases.use(companyOwnership(folder, 'shared'));
+  return existsSync(path.join(folder, REMOVED_FILE)) ? new Set() : homesIn(folder);
+}
+
+/** Whether another company here has a plan account on `home` – also true when its accounts cannot be read. `mine`: companies not to ask. */
+export function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack, mine: (folder: string) => boolean = () => false): boolean {
+  try {
+    return otherCompanies(app).some((folder) => !mine(folder) && homesOf(folder, leases).has(homeKey(home)));
+  } catch { return true; } // missing DB, lock conflict or unreadable accounts
+}

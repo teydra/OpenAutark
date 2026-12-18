@@ -1,5 +1,6 @@
 // One notification on a link: ask for new rows, or take an ephemeral snapshot (live runs, a tab position) right now.
-// Owns: feed.changed for all devices and the CEO link gate for snapshots. Never: replays or forwards them.
+// Owns: feed.changed for all devices and the CEO link gate for snapshots (an own PC, and the two agree whose they are).
+// Never: replays or forwards them.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -43,6 +44,9 @@ export class FeedNotices {
     if (this.ownPc(id)) this.live?.refresh?.();
   }
 
+  /** Both say now whose the two devices are (pull.ts agreed): what runs here may go there. */
+  agreed(id: string): void { if (this.ownPc(id)) this.live?.refresh?.(); }
+
   offline(id: string): void {
     this.linked.delete(id);
     this.live?.linkDown(id);
@@ -57,7 +61,7 @@ export class FeedNotices {
   }
 
   private ownPc(id: string): boolean {
-    if (!this.linked.has(id) || !this.core.s.devices.online(id) || !isCeoPc(this.core.s.db, id)) return false;
+    if (!this.linked.has(id) || !this.core.s.devices.online(id) || !isCeoPc(this.core.s.db, id) || !this.core.agrees(id)) return false;
     return this.core.peer(id)?.device.kind === 'pc';
   }
 
@@ -75,8 +79,9 @@ export class FeedNotices {
     void this.core.s.devices.call(id, CHANGED_METHOD, notice ?? {}).catch(() => undefined);
   }
 
-  changed(params: unknown, from: string): { ok: true } {
+  async changed(params: unknown, from: string): Promise<{ ok: true }> {
     if (params && typeof params === 'object' && ('runs' in params || 'position' in params)) {
+      if (!this.core.agrees(from)) await this.core.agree(from);
       if (!this.ownPc(from)) throw new WorkforceError('forbidden', 'Live updates are only for your own PCs.');
       if ('runs' in params && Array.isArray(params.runs)) this.live?.receive(params.runs, from);
       if ('position' in params) tabPositions(this.core.s).receive(params.position, from);

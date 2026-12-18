@@ -1,6 +1,6 @@
 // Electron window check of the floating to-do button – the bubble (float-bar.ts, CEO 15.12.2026): the app opens it as its
 // own always-on-top window on wf-file://float, the dot shows the Autark mark with its × , a tap opens the panel with the
-// head (details, To:, Call, Close) and one text field, Close goes back to the dot. Screenshots of dot and panel.
+// head (details, To:, Call, Close) and one text field, Close puts the bubble away (CEO 17.12.2026). Screenshots of both.
 // Run: ELECTRON_BIN=… xvfb-run node --test --import ./test/ui/lib/env.mjs test/ui/bubble-window.test.mjs (needs a fresh build)
 // SCREENSHOTS=<dir> keeps them. Owns: that the bubble is really there and answers a click; never checks what a task does.
 
@@ -16,7 +16,7 @@ import { _electron as electron } from 'playwright-core';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('the bubble: dot with the mark, a tap opens the panel, Close goes back', { timeout: 240_000 }, async (t) => {
+test('the bubble: dot with the mark, a tap opens the panel, Close puts it away', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-bubble-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -60,7 +60,12 @@ test('the bubble: dot with the mark, a tap opens the panel, Close goes back', { 
   await bubble.waitForTimeout(400);
   await bubble.screenshot({ path: path.join(shots, 'bubble-02-panel.png') });
 
+  // Its window is hidden, not closed: the tray, the app icon and the shortcut bring the same one back.
+  const win = await app.browserWindow(bubble);
+  assert.equal(await win.evaluate((w) => w.isVisible()), true, 'the panel shows before Close');
   await bubble.locator('#close').click();
-  await dot.waitFor({ state: 'visible', timeout: 20_000 });
-  assert.equal(await panel.isVisible(), false, 'Close goes back to the dot');
+  const gone = Date.now() + 20_000;
+  while (await win.evaluate((w) => w.isVisible()) && Date.now() < gone) await main.waitForTimeout(100);
+  assert.equal(await win.evaluate((w) => w.isVisible()), false, 'Close puts the bubble away');
+  assert.equal(await win.evaluate((w) => w.isDestroyed()), false, 'its window stays for the next time');
 });

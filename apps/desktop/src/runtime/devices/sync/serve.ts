@@ -1,5 +1,6 @@
 // The answer to another device's 'feed.pull': the lines after its position that its user may have, each with what it
-// points at ahead of it. A line that cannot be read here is named in the answer (skipped), so the asker asks again.
+// points at ahead of it. A line that cannot be read here is named in the answer (skipped), so the asker asks again. An asker
+// that sees the two devices' persons or roles differently (`who`) gets no line, only how it is here.
 // Owns: one answer and the note of what the asker has. Never: who may have what (access.ts), pulling or links (pull.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -19,10 +20,16 @@ const PAGE_CHARS = 1_000_000;
 /** What a phone or browser keeps (ui/pwa/units.ts). */
 const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'agents', 'tasks', 'messages', 'reads']);
 
+/** Whose the asking and the answering PC are and their roles, as one side sees it. Rows go between PCs only while both see the same. */
+export type Who = [asker: string, answerer: string];
+type Side = Pick<Peer, 'user'>;
+export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map(({ user }) => `${user.ref}:${user.role}`) as Who;
+export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
+
 /** A request for lines, and its answer. */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who }
 /** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
-export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; skipped?: Array<[string, string]> }
+export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]> }
 /**
  * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
  * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
@@ -38,6 +45,16 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const ask = (params ?? {}) as Ask;
   const epoch = epochFor(sync, self, peer);
+  /** A PC that sees one of us as someone else's, or in another role, gets no row: it hears how it is here and asks again (pull.ts). */
+  const differs = (): Page | undefined => {
+    if (peer.device.kind !== 'pc') return undefined;
+    const now = sync.peer(id);
+    const me = sync.self();
+    if (now && me && sameWho(ask.who, whoOf(now, me))) { sync.agreed(id); return undefined; }
+    return { rows: [], next: 0, more: false, epoch, who: whoOf(now ?? peer, me ?? self) };
+  };
+  const unlike = differs();
+  if (unlike) return unlike;
   const latest = sync.feed.latest();
   const after = ask.epoch === epoch && Number.isSafeInteger(ask.after) && ask.after! >= 0 && ask.after! <= latest ? ask.after! : 0;
   const replay = noteHas(sync, peer, after);
@@ -76,19 +93,24 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     await add(line.kind, line.id, line);
     if (chars > PAGE_CHARS) break;
   }
+  const meanwhile = differs(); // decided while the rows were read
+  if (meanwhile) return meanwhile;
   if (out.length) reached(sync.s, out, self, peer);
   if (skipped.length) { // noteHas() wrote this answer's position without a count: none is the default
     const kv = new KvRepo(sync.s.db);
     const now = kv.get<Has>(HAS_NS, String(peer.device.n));
     if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, sync.s.clock.now());
   }
-  return { rows, next, more: next < sync.feed.latest(), epoch, ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
+  return { rows, next, more: next < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
 }
 
-/** This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined). */
+/**
+ * This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined), any
+ * device when it became another person's or its person's role changed – what was held back for the one is due to the other.
+ */
 function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
-  if (self.user.role === 'member' && peer.user.role === 'ceo') return sync.feed.epoch() + '.areas';
-  if (peer.user.role === 'ceo' || peer.user.n === self.user.n) return sync.feed.epoch();
+  if (peer.user.n === self.user.n) return sync.feed.epoch();
+  if (peer.user.role === 'ceo') return sync.feed.epoch() + (self.user.role === 'member' ? '.areas' : '.other');
   const chats = sync.s.db.all<{ id: string }>('SELECT conversation_id AS id FROM members WHERE member_id = ? AND left_at IS NULL ORDER BY 1', [peer.user.ref]);
   return `${sync.feed.epoch()}.${hashOf(chats.map((chat) => chat.id)).slice(0, 12)}`;
 }

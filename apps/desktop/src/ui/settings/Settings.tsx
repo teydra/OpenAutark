@@ -37,9 +37,10 @@ import { AbilityRows, UseRows, useUses } from './UseRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
 /**
- * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), the
- * models for work and decisions, Calling, Capabilities (the media uses, reading voice, the other abilities) and,
- * last, the speech models on this PC (so a removed one moves nothing below it). A session without accounts.detect (a phone)
+ * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one),
+ * Calling, Capabilities (the media uses, reading voice, the other abilities) and,
+ * last, the speech models on this PC (so a removed one moves nothing below it). The models for work and for decisions have
+ * no row (owner 18.12.2026): the app picks both itself. A session without accounts.detect (a phone)
  * sees all but the providers.
  */
 function ModelsPage() {
@@ -47,7 +48,6 @@ function ModelsPage() {
   return (
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
-      <Group title="Work and decisions" id="settings-decisions"><UseRows uses={uses} only={['work', 'decision']} /></Group>
       <CallVoice />
       <Group title="Capabilities" id="settings-capabilities">
         <UseRows uses={uses} only={['stt', 'tts', 'speech', 'image', 'video', 'music', 'sound']} />

@@ -126,6 +126,26 @@ test('a removed phone\'s link ends and a new channel is refused; a person\'s pho
   await assert.rejects(link(desk, handset), 'a removed phone gets no channel');
 });
 
+test('rescope: a phone given to another person loses the link with the scope it had and links again as theirs; an unchanged one stays', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const phone = await link(desk, handset);
+  desk.links.rescope();
+  await settle();
+  assert.equal(phone.channel.closed, false, 'the same scope: the link stays');
+  new PeopleRepo(desk.db).save({ id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
+  desk.db.run(`UPDATE devices SET allow = json_set(allow, '$.personId', 'per_anaaaaaaaa') WHERE id = ?`, [PHONE_ID]);
+  desk.links.rescope();
+  await until(() => phone.channel.closed && !desk.links.online(PHONE_ID), 'the link with the old scope ends');
+  const again = await link(desk, handset);
+  const who = await again.call('test.who') as { scope: { kind: string; personId?: string } };
+  assert.deepEqual([who.scope.kind, who.scope.personId], ['person', 'per_anaaaaaaaa']);
+  desk.links.rescope();
+  await settle();
+  assert.equal(again.channel.closed, false);
+});
+
 test('a phone of a revoked person is refused in its handshake – its link never comes up, nothing is closed after it', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
