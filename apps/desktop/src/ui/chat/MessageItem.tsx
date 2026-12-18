@@ -78,6 +78,7 @@ function Failure(props: { message: Message; superseded?: boolean }) {
   // the picker's own list (biggerModels, the catalog's word until it is opened): none big enough → the card sends to Settings instead
   const bigger = required ? biggerModels(models.value, required, message.meta.modelContextRejected).length > 0 : true;
   const size = sizeLine(message, models.value);
+  const stale = props.superseded && !bigger; // a newer card failed the same way and nothing bigger exists: Retry would fail again
   if (required) return (
     <div class="message-failure model-limit state-failed">
       <div role="status">
@@ -89,10 +90,7 @@ function Failure(props: { message: Message; superseded?: boolean }) {
       <div class="model-limit-actions">
         {canChoose && bigger && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} failed={message.id} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
         {canChoose && !bigger && <button type="button" class="button secondary small model-limit-pick" onClick={() => go.settings('models')}>Add a bigger model</button>}
-        {(() => {
-          const stale = props.superseded && !bigger; // a newer card failed the same way and nothing bigger exists: Retry would fail again
-          return <button type="button" class="text-button" disabled={busy || stale} title={stale ? 'A newer try failed the same way. Add a bigger model first.' : undefined} onClick={() => void retry()}>Retry</button>;
-        })()}
+        <button type="button" class="text-button" disabled={busy || stale} title={stale ? 'A newer try failed the same way. Add a bigger model first.' : undefined} onClick={() => void retry()}>Retry</button>
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}
     </div>
@@ -219,7 +217,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
 export const MessageItem = memo(MessageItemInner);
 
 /** B-080: the task a task_* status line is about (its details' taskId, else the message's own), undefined for any other line. */
-export function statusTaskId(message: Message): string | undefined {
+function statusTaskId(message: Message): string | undefined {
   const status = message.meta.status;
   if (!status?.type.startsWith('task_')) return undefined;
   const id = status.details?.taskId;
@@ -248,9 +246,7 @@ export function StatusGroup(props: { messages: Message[] }) {
   if (!list.length) return null;
   const last = list[list.length - 1];
   const byId = new Map(list.map((message) => [message.id, message]));
-  const row = (message: Message) => {
-    return <StatusLineRow key={message.id} message={message} text={statusText(message)} />; // a cut-off call in the run line's words (status-text.ts)
-  };
+  const row = (message: Message) => <StatusLineRow key={message.id} message={message} text={statusText(message)} />; // a cut-off call in the run line's words (status-text.ts)
   const fold = (key: string, expanded: boolean, label: string) => (
     <button key={key} type="button" class="status-line toggle" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
       <Icon name={expanded ? 'caret-down' : 'caret-right'} size={11} />

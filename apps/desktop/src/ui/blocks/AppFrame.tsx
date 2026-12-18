@@ -1,7 +1,6 @@
 // ```app mini-tools: opaque sandbox frames on desktop (wf-sandbox:) and PWA (short-lived URLs
-// from blocks.sandboxUrl). Owns: frame lifecycle and the
-// MCP Apps bridge (shared/blocks/app-bridge.ts), theme, height, wf_* calls, user-confirmed links
-// and fullscreen. app-tools.ts implements host calls; AppRecording reuses the host recorder.
+// from blocks.sandboxUrl) with the MCP Apps bridge (shared/blocks/app-bridge.ts): theme, height,
+// wf_* calls, user-confirmed links and fullscreen. app-tools.ts implements host calls; AppRecording reuses the host recorder.
 // frame-budget.ts limits live frames; placeholders keep their height, state resumes via wf.state.
 // The metadata-only call ring feeds AppActivity below the frame. app-guard.ts freezes frames
 // that block for over 2 s, until Resume.

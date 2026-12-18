@@ -80,14 +80,14 @@ if (typeof document !== 'undefined') {
 }
 
 /** B-078: the chats `chat` can go under – every top chat of its list section, no task's room, not itself, without a parent. */
-export function parentChoices(chat: ConversationSummary, all: readonly ConversationSummary[]): ConversationSummary[] {
+function parentChoices(chat: ConversationSummary, all: readonly ConversationSummary[]): ConversationSummary[] {
   const section = listSection(chat);
   if (!section || isTaskRoom(chat) || all.some((other) => other.settings.parentId === chat.id && !isTaskRoom(other))) return [];
   return orderChats(all.filter((other) => other.id !== chat.id && !other.settings.parentId && !isTaskRoom(other) && listSection(other) === section), chatTitle);
 }
 
 /** How many of the most active parents come first in "Put under"; every other one follows A–Z (the menu scrolls). */
-export const RECENT_PARENTS = 8;
+const RECENT_PARENTS = 8;
 
 async function setParent(chat: ConversationSummary, parentId: string | null): Promise<void> {
   try {
@@ -115,18 +115,26 @@ const leaveEnv: LeaveEnv = {
   failed: (error) => toastError(error, 'Could not leave the chat'),
 };
 
+/** Mark read and Mute/Unmute – in every chat's menu, a task's room included. */
+function readAndMute(chat: ConversationSummary): MenuItem[] {
+  const muted = chat.settings.notifications === 'off';
+  return [
+    ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void markRead(chat.id, chat.lastSeq).catch((error: unknown) => toastError(error)) }] : []),
+    ...(can('chats.update') ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void update(chat, { settings: { notifications: muted ? 'default' : 'off' } }) }] : []),
+  ];
+}
+
+function exportItem(chat: ConversationSummary): MenuItem[] {
+  return can('chats.export') ? [{ label: 'Export', onSelect: () => void exportChat(chat) }] : [];
+}
+
 /** A task's room: the task's menu, then Mark read, Mute/Unmute and Export (no pin, image, parent, archive, leave or delete). */
 function roomMenu(chat: ConversationSummary, open: boolean): MenuSection[] {
   const task = taskViews.peek().get(chat.id);
-  const muted = chat.settings.notifications === 'off';
   return [
     ...(open ? [{ items: [{ label: 'Open', onSelect: () => openTask(chat.id) }] }] : []),
     ...(task ? menuOfTask(task) : []),
-    { items: [
-      ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void markRead(chat.id, chat.lastSeq).catch((error: unknown) => toastError(error)) }] : []),
-      ...(can('chats.update') ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void update(chat, { settings: { notifications: muted ? 'default' : 'off' } }) }] : []),
-      ...(can('chats.export') ? [{ label: 'Export', onSelect: () => void exportChat(chat) }] : []),
-    ] },
+    { items: [...readAndMute(chat), ...exportItem(chat)] },
   ];
 }
 
@@ -134,22 +142,20 @@ function roomMenu(chat: ConversationSummary, open: boolean): MenuSection[] {
 export function chatMenu(chat: ConversationSummary, options: { open?: boolean } = {}): MenuSection[] {
   if (isTaskRoom(chat)) return roomMenu(chat, options.open === true);
   const editable = can('chats.update');
-  const muted = chat.settings.notifications === 'off';
   const archived = chat.archivedAt !== undefined;
   const first: MenuItem[] = [
     ...(options.open ? [{ label: 'Open', onSelect: () => navigate({ view: 'chat', id: chat.id }) }] : []),
     ...(editable ? [{ label: chat.pinned ? 'Unpin' : 'Pin', onSelect: () => void update(chat, { pinned: !chat.pinned }) }] : []),
-    ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void markRead(chat.id, chat.lastSeq).catch((error: unknown) => toastError(error)) }] : []),
-    ...(editable ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void update(chat, { settings: { notifications: muted ? 'default' : 'off' } }) }] : []),
+    ...readAndMute(chat),
   ];
   const edit: MenuItem[] = editable ? [
     ...(chat.settings.direct ? [] : [{ label: 'Rename…', onSelect: () => void rename(chat) }]), // the default 1:1 is named after the other member
     ...(chat.settings.direct ? [] : [{ label: 'Change image…', onSelect: () => void changeImage(chat) }]),
-    ...(chat.settings.parentId && !isTaskRoom(chat) ? [{ label: 'Top level', onSelect: () => void setParent(chat, null) }]
+    ...(chat.settings.parentId ? [{ label: 'Top level', onSelect: () => void setParent(chat, null) }]
       : parentChoices(chat, conversations.peek()).length ? [{ label: 'Put under…', onSelect: () => putUnder(chat) }] : []),
   ] : [];
   const last: MenuItem[] = [
-    ...(can('chats.export') ? [{ label: 'Export', onSelect: () => void exportChat(chat) }] : []),
+    ...exportItem(chat),
     ...(leaveShown(chat, isPersonSession(), can('chats.members')) ? [{ label: 'Leave', danger: true, onSelect: () => void leaveChat(chat.id, leaveEnv) }] : []),
     ...(can(archived ? 'chats.unarchive' : 'chats.archive')
       ? [{ label: archived ? 'Unarchive' : 'Archive', onSelect: () => void (archived ? rpc.call('chats.unarchive', { id: chat.id }).catch((error: unknown) => toastError(error, 'Could not unarchive')) : archive(chat)) }]

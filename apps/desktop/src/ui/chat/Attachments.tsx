@@ -20,7 +20,6 @@ import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { fileUrlReady, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { playerGuard } from '../lib/media-stream.ts';
-import { durationLabel } from '../workspace/media-facts.ts';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -30,7 +29,7 @@ import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { openable, openSaved } from '../pwa/phone-download.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
-import { textKind, viewKind } from '../workspace/media-facts.ts';
+import { durationLabel, textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
 
@@ -129,19 +128,19 @@ function unheardRecording(message: Message | undefined): string | undefined {
   return dictation?.failed === true && typeof dictation.fileId === 'string' && can('voice.retranscribe') ? dictation.fileId : undefined;
 }
 
-/** "Transcribe again" beside a sent recording: the runtime hears it again and writes the message's text. */
-function HearAgain(props: { messageId: string }) {
+/** "Transcribe again" beside a recording; spins while `hear` runs. A click leaves the focus in the field: a draft's text goes to its caret. */
+function HearAgain(props: { hear: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
   if (busy) return <span class="icon-button small"><Spinner size={14} label="Transcribing" /></span>; // the button's own size: nothing moves
   return (
-    <IconButton icon="arrow-clockwise" label="Transcribe again" size="small" iconSize={14} onClick={() => {
-      setBusy(true);
-      rpc.call('voice.retranscribe', { messageId: props.messageId })
-        .catch((error: unknown) => toastError(error, 'Dictation not transcribed'))
-        .finally(() => setBusy(false));
-    }} />
+    <IconButton icon="arrow-clockwise" label="Transcribe again" size="small" iconSize={14} onMouseDown={(event) => event.preventDefault()}
+      onClick={() => { setBusy(true); void props.hear().finally(() => setBusy(false)); }} />
   );
 }
+
+/** The runtime hears a sent recording again and writes the message's text. */
+const retranscribe = (messageId: string): Promise<unknown> => rpc.call('voice.retranscribe', { messageId })
+  .catch((error: unknown) => toastError(error, 'Dictation not transcribed'));
 
 /**
  * A message's attachments; with its chat an image or video opens in the side pane. `message`: the caller's own message
@@ -155,12 +154,13 @@ export function AttachmentList(props: { attachments: Attachment[]; conversationI
   const images = props.attachments.filter((attachment) => attachment.mime.startsWith('image/'));
   const audio = props.attachments.filter((attachment) => isRecording(attachment, kinds));
   const files = props.attachments.filter((attachment) => !attachment.mime.startsWith('image/') && !isRecording(attachment, kinds));
-  const unheard = unheardRecording(props.message);
+  const { message } = props;
+  const unheard = unheardRecording(message);
   return (
     <div class="attachments">
       {images.length > 0 && <div class="attachment-images">{images.map((attachment) => <ImageThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
-      {audio.map((attachment) => (attachment.fileId === unheard && props.message
-        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} /><HearAgain messageId={props.message.id} /></div>
+      {audio.map((attachment) => (attachment.fileId === unheard && message
+        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} /><HearAgain hear={() => retranscribe(message.id)} /></div>
         : <AudioPlayer key={attachment.fileId} attachment={attachment} />))}
       {files.length > 0 && <div class="attachment-files">{files.map((attachment) => <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
     </div>
@@ -192,16 +192,11 @@ function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetr
   const held = heldKey(attachment.fileId);
   const stored = useFileUrl(held ? null : attachment.fileId);
   const [local, setLocal] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   useEffect(() => { if (held) void takeStore.url(held).then((url) => setLocal(url ?? null)); }, [held]);
   // A chip that goes (heard again, sent, swapped for its upload) stops its recording.
   useEffect(() => () => { if (playing.peek() === attachment.fileId) togglePlay(attachment.fileId, ''); }, [attachment.fileId]);
   const url = held ? local : stored;
   const on = playing.value === attachment.fileId;
-  const retry = () => {
-    setBusy(true);
-    void Promise.resolve(props.onRetry?.(attachment)).finally(() => setBusy(false));
-  };
   const remove = () => {
     if (on) togglePlay(attachment.fileId, '');
     if (held) void takeStore.drop(held);
@@ -215,8 +210,7 @@ function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetr
         <span class="file-chip-name">{attachment.name}</span>
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}
       </span>
-      {props.onRetry && (held || attachment.name.startsWith('Dictation ')) && (busy ? <span class="icon-button small"><Spinner size={14} label="Transcribing" /></span>
-        : <IconButton icon="arrow-clockwise" label="Transcribe again" size="small" iconSize={14} onMouseDown={(event) => event.preventDefault()} onClick={retry} />)}
+      {props.onRetry && (held || attachment.name.startsWith('Dictation ')) && <HearAgain hear={async () => props.onRetry?.(attachment)} />}
       <IconButton icon="x" label={`Remove ${attachment.name}`} size="small" iconSize={14} onClick={remove} />
     </span>
   );

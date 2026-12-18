@@ -56,7 +56,7 @@ export function toggleLines(runIds: readonly string[]): void {
 }
 
 /** How long it works so far: "<1 min", "4 min", "1 h 5 min". */
-export function sinceText(startedAt: number, now: number): string {
+function sinceText(startedAt: number, now: number): string {
   const minutes = Math.floor(Math.max(0, now - startedAt) / 60_000);
   if (minutes < 1) return '<1 min';
   if (minutes < 60) return `${minutes} min`;

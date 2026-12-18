@@ -17,8 +17,6 @@ export interface Moment {
   fraction: number;
   /** Seconds left of the current line (0 when none); in a gap: seconds until the next line starts. */
   remaining: number;
-  /** True in a gap before a line that is yet to come. */
-  waiting: boolean;
 }
 
 /** The line at `t` (cues sorted by start, as parseCues returns them); a short overlap resolves to the later line. */
@@ -31,10 +29,10 @@ export function momentAt(cues: readonly Cue[], t: number): Moment {
   if (current >= 0) {
     const cue = cues[current];
     const next = current + 1 < cues.length ? current + 1 : -1;
-    return { current, next, fraction: clamp((t - cue.start) / (cue.end - cue.start)), remaining: Math.max(0, cue.end - t), waiting: false };
+    return { current, next, fraction: clamp((t - cue.start) / (cue.end - cue.start)), remaining: Math.max(0, cue.end - t) };
   }
   const next = cues.findIndex((cue) => cue.start > t);
-  return { current: -1, next, fraction: 0, remaining: next >= 0 ? cues[next].start - t : 0, waiting: next >= 0 };
+  return { current: -1, next, fraction: 0, remaining: next >= 0 ? cues[next].start - t : 0 };
 }
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
@@ -59,8 +57,8 @@ export function paceHint(asked: number, spoken: number | undefined): 'faster' | 
 }
 
 /**
- * Raw microphone blocks in the order they arrive. `mark()` is the number of samples seen so far – the index at which the
- * video began to play – and `slice(from)` is the voice from there; a block is the unit of error (about 20 ms).
+ * Raw microphone blocks in the order they arrive. `length` is the number of samples seen so far – read as the video
+ * begins to play, it is the index of that moment – and `slice(from)` is the voice from there; a block is the unit of error (about 20 ms).
  */
 export class SampleTape {
   private readonly blocks: Float32Array[] = [];
@@ -74,10 +72,6 @@ export class SampleTape {
   push(block: Float32Array): void {
     this.blocks.push(block);
     this.frames += block.length;
-  }
-
-  mark(): number {
-    return this.frames;
   }
 
   get length(): number {

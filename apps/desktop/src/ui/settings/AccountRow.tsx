@@ -20,7 +20,7 @@ import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
 import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
-import { shortModelName } from '../chat/live-text.ts';
+import { shortModelName } from '../lib/model-fit.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';

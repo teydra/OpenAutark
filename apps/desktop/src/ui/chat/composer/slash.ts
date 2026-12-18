@@ -65,22 +65,26 @@ export function parseSlash(text: string): { name: string; arg: string } | null {
   return { name: match[1], arg: (match[2] ?? '').trim() };
 }
 
+/** The text through the one task door from this chat, one task per line – `asPart`: each a part of the room's task. */
+async function addLine(chat: Pick<ConversationSummary, 'id'>, text: string, asPart: boolean, failTitle?: string): Promise<boolean> {
+  try {
+    const result = await rpc.call('tasks.addLine', { text, clientId: newId('up'), from: { chat: chat.id }, ...(asPart ? { quest: chat.id } : {}) });
+    const task = result.tasks[0];
+    if (task) pushToast({ title: `✓ ${asPart ? 'Part' : 'Task'} → ${receiverName(result)}`, body: task.title, taskId: task.id, tone: 'info' });
+    return true;
+  } catch (error) {
+    toastError(error, failTitle);
+    return false;
+  }
+}
+
 /**
  * "+ › Task" / "/task text": the text through the one task door from this chat (the door's own receiver, one task per
  * line); in a task's room each is a part of that task. One toast names the task and who got it. False: nothing made.
  */
 export async function createTaskFromText(chat: Pick<ConversationSummary, 'id' | 'task'>, text: string): Promise<boolean> {
   const line = text.trim();
-  if (!line) return false;
-  try {
-    const result = await rpc.call('tasks.addLine', { text: line, clientId: newId('up'), from: { chat: chat.id }, ...(isTaskRoom(chat) ? { quest: chat.id } : {}) });
-    const task = result.tasks[0];
-    if (task) pushToast({ title: `✓ ${isTaskRoom(chat) ? 'Part' : 'Task'} → ${receiverName(result)}`, body: task.title, taskId: task.id, tone: 'info' });
-    return true;
-  } catch (error) {
-    toastError(error, 'Task could not be created');
-    return false;
-  }
+  return line ? addLine(chat, line, isTaskRoom(chat), 'Task could not be created') : false;
 }
 
 export interface SlashContext {
@@ -101,13 +105,7 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
       if (!arg) { ctx.setLevel('important'); return true; }
       return ctx.send(arg, { level: 'important' });
     case 'todo':
-      if (!arg) return false;
-      try {
-        const result = await rpc.call('tasks.addLine', { text: arg, clientId: newId('up'), from: { chat: chat.id } });
-        const task = result.tasks[0];
-        if (task) pushToast({ title: `✓ Task → ${receiverName(result)}`, body: task.title, taskId: task.id, tone: 'info' });
-        return true;
-      } catch (error) { toastError(error); return false; }
+      return arg ? addLine(chat, arg, false) : false; // a task of its own, in a task's room too
     default:
       return false;
   }

@@ -18,19 +18,17 @@ import type { Microphone } from '../../lib/microphone.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
 import { shownConversationId } from '../../lib/store.ts';
 import { Button } from '../../lib/ui.tsx';
-import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
-import { toastError } from '../../lib/toasts.ts';
 import { duration } from '../ask.ts';
 import { isFileId } from '../host.ts';
-import { uploadBlob } from '../../lib/files.ts';
 import { Markdown } from '../markdown.tsx';
 import type { AskWidgetProps } from './ask-types.ts';
 import { useLiveWords } from './live-words.ts';
 import { useMediaUrl } from './Media.tsx';
-import { armMedia, friendlyError, openStream, stopStream } from './recorder.ts';
+import { armMedia, friendlyError, openIfWanted, openStream, stopStream } from './recorder.ts';
 import type { RecorderState } from './recorder.ts';
 import { holdTake, releaseTake, takeBusy, useDeviceChoice } from './media-devices.ts';
 import { RecordDevice } from './RecordDevice.tsx';
+import { takeStamp, useTakeUpload } from './take-upload.tsx';
 import { SampleTape, momentAt, paceHint, targetWpm, wavSeconds } from './voiceover.ts';
 import { s } from './util.ts';
 import { playerGuard } from '../../lib/media-stream.ts';
@@ -43,13 +41,6 @@ const COUNTDOWN = 3;
 /** Taped after the video's last frame, so the last word is not cut. */
 const TAIL_MS = 700;
 const BLOCK_MS = 20;
-
-/** This page can voice-over: a live microphone and an audio context (no MediaRecorder needed). */
-export function canVoiceover(): boolean {
-  return !iosStoreTextOnly() && typeof AudioContext !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
-}
-
-const mmss = (seconds: number): string => duration(Math.max(0, Math.round(seconds)));
 
 function CueStage(props: { cues: readonly Cue[]; time: number; running: boolean; wpm?: number; count: number }) {
   const cues = props.cues;
@@ -72,7 +63,7 @@ function CueStage(props: { cues: readonly Cue[]; time: number; running: boolean;
         {cue && asked > 0 && <span title="Words per minute this line asks for">≈ {asked} wpm</span>}
         {hint && hint !== 'on pace' && <span class="is-hint">{hint === 'faster' ? 'a little faster' : 'a little slower'}</span>}
         {!cue && next && props.running && <span>Next line in {moment.remaining.toFixed(1)} s</span>}
-        {props.running && <span class="muted">{mmss(props.time)}</span>}
+        {props.running && <span class="muted">{duration(props.time)}</span>}
       </div>
       {next && cue && <div class="w-voice-next">{next.text}</div>}
       {props.count > 0 && <div class="w-voice-count" role="status" aria-label={`Starts in ${props.count}`}>{props.count}</div>}
@@ -98,7 +89,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
   const [count, setCount] = useState(0);
   const [time, setTime] = useState(0);
   const [take, setTake] = useState<Take | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
+  const upload = useTakeUpload(props);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -144,13 +135,17 @@ export function VoiceoverWidget(props: AskWidgetProps) {
     stopAll();
     setError(null);
     move('preparing');
+    const epoch = live.current.epoch;
+    const alive = () => live.current.epoch === epoch;
     try {
-      const next = await openStream('audio', 'any', devices.chooser?.wanted());
+      const next = await openIfWanted(openStream('audio', 'any', devices.chooser?.wanted()), alive, stopStream);
+      if (!next) return;
       live.current.stream = next;
       setStream(next);
       void devices.chooser?.refresh(next.getAudioTracks()[0]?.getSettings?.().deviceId);
       move('ready');
     } catch (failure) {
+      if (!alive()) return;
       setError(friendlyError(failure));
       move('error');
     }
@@ -188,7 +183,10 @@ export function VoiceoverWidget(props: AskWidgetProps) {
     try {
       devices.chooser?.pause(); // no device switch mid-take
       // The tap opens first and listens through the whole countdown; blocks from before the video are cut off by `mark`.
-      state.mic = await openMicrophone((block, rate) => { state.tape ??= new SampleTape(rate); state.tape.push(block); }, { stream: state.stream, blockMs: BLOCK_MS });
+      const tap = openMicrophone((block, rate) => { if (!alive()) return; state.tape ??= new SampleTape(rate); state.tape.push(block); }, { stream: state.stream, blockMs: BLOCK_MS });
+      const mic = await openIfWanted(tap, alive, (late) => late.close());
+      if (!mic) return;
+      state.mic = mic;
       el.muted = true;
       el.currentTime = 0;
       for (let n = COUNTDOWN; n > 0; n--) {
@@ -240,21 +238,8 @@ export function VoiceoverWidget(props: AskWidgetProps) {
   const send = async (): Promise<void> => {
     const current = live.current.take;
     if (!current) return;
-    if (typeof block.maxBytes === 'number' && current.blob.size > block.maxBytes) {
-      toastError(new Error('This recording is too large. Record a shorter take.'), 'Upload failed');
-      return;
-    }
-    setProgress(0);
-    try {
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      const ref = await uploadBlob(current.blob, `voice-over-${stamp}.wav`, setProgress);
-      const ok = await props.submit({ file: ref.id, name: ref.name || `voice-over-${stamp}.wav`, mime: 'audio/wav', seconds: Math.round(current.seconds * 10) / 10, size: ref.size, ...(stored ? { video: stored } : {}) });
-      if (ok) discard();
-    } catch (failure) {
-      toastError(failure, 'Upload failed');
-    } finally {
-      setProgress(null);
-    }
+    const facts = { mime: 'audio/wav', seconds: Math.round(current.seconds * 10) / 10, ...(stored ? { video: stored } : {}) };
+    if (await upload.send(current.blob, `voice-over-${takeStamp()}.wav`, facts)) discard();
   };
 
   const idle = phase === 'idle' || phase === 'error';
@@ -269,17 +254,17 @@ export function VoiceoverWidget(props: AskWidgetProps) {
       {showStage && <CueStage cues={cues} time={time} running={recording} wpm={words.wpm} count={phase === 'countdown' ? count : 0} />}
       {idle && cues.length > 0 && (
         <ol class="w-voice-lines" aria-label="Lines to speak">
-          {cues.map((cue, index) => <li key={index}><span class="tabular">{mmss(cue.start)}</span>{cue.text}</li>)}
+          {cues.map((cue, index) => <li key={index}><span class="tabular">{duration(cue.start)}</span>{cue.text}</li>)}
         </ol>
       )}
       {phase === 'recorded' && take && (
         <div class="w-voice-playback">
           <audio ref={audio} src={take.url} controls preload="metadata" aria-label="Your voice" {...playerGuard(take.url)} />
-          <div class="w-record-status tabular" role="status"><span>{duration(Math.round(take.seconds))}</span><span class="muted"> · from the first frame of the video</span></div>
+          <div class="w-record-status tabular" role="status"><span>{duration(take.seconds)}</span><span class="muted"> · from the first frame of the video</span></div>
         </div>
       )}
       {error && <p class="w-record-error" role="alert">{error}</p>}
-      {progress !== null && <div class="w-thin-bar" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress * 100}%` }} /></div>}
+      {upload.bar}
       <div class="w-actions">
         {idle && <Button variant="primary" icon="microphone" disabled={!media.url} onClick={() => void prepare()}>Start microphone</Button>}
         {phase === 'preparing' && <Button variant="primary" busy>Start microphone</Button>}
@@ -294,9 +279,9 @@ export function VoiceoverWidget(props: AskWidgetProps) {
         {recording && <Button variant="primary" icon="stop" onClick={finish}>Stop</Button>}
         {phase === 'recorded' && (
           <>
-            <Button variant="primary" busy={props.busy || progress !== null} onClick={() => void send()}>Send</Button>
-            <Button variant="secondary" disabled={props.busy || progress !== null} onClick={playBoth}>Play with video</Button>
-            <Button variant="secondary" disabled={props.busy || progress !== null} onClick={retake}>Retake</Button>
+            <Button variant="primary" busy={props.busy || upload.uploading} onClick={() => void send()}>Send</Button>
+            <Button variant="secondary" disabled={props.busy || upload.uploading} onClick={playBoth}>Play with video</Button>
+            <Button variant="secondary" disabled={props.busy || upload.uploading} onClick={retake}>Retake</Button>
           </>
         )}
       </div>

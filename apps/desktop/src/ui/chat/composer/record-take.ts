@@ -16,6 +16,7 @@ import type { UploadRpc } from '../../lib/files.ts';
 import { isPersonSession } from '../../lib/people.ts';
 import { platform } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { takeExtension, takeTime } from '../../lib/take-name.ts';
 import { dropTake } from '../../pwa/idb.ts';
 import { draftFor, flushDraft, updateDraft } from './draft.ts';
 
@@ -26,25 +27,14 @@ export function recordKey(conversationId: string): string {
   return `compose:${conversationId}`;
 }
 
-const pad = (value: number) => String(value).padStart(2, '0');
-const stamp = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}-${pad(at.getMinutes())}`;
-
-function extension(mime: string): string {
-  if (mime.includes('mp4')) return mime.startsWith('audio') ? 'm4a' : 'mp4';
-  if (mime.includes('quicktime')) return 'mov';
-  if (mime.includes('ogg')) return 'ogg';
-  if (mime.includes('wav')) return 'wav'; // Einfach-Runde 29.11.2026: a microphone take is a WAV (blocks/ui/pcm-recorder.ts)
-  return 'webm';
-}
-
-/** "Recording 2026-11-16 14-03.webm" / "Video 2026-11-16 14-03.webm" in the device's time (no ':' – the store would turn it into '_'). */
+/** "Recording 2026-11-16 14-03.webm" / "Video 2026-11-16 14-03.webm". */
 export function recordName(mime: string, at: Date): string {
-  return `${mime.startsWith('video/') ? 'Video' : 'Recording'} ${stamp(at)}.${extension(mime)}`;
+  return `${mime.startsWith('video/') ? 'Video' : 'Recording'} ${takeTime(at)}.${takeExtension(mime)}`;
 }
 
 /** "Photo 2026-11-16 14-03.jpg": a frame of the camera's preview. */
 export function photoName(at: Date): string {
-  return `Photo ${stamp(at)}.jpg`;
+  return `Photo ${takeTime(at)}.jpg`;
 }
 
 /** A recording or a video (Send's 20 MB of other files do not bind it). */

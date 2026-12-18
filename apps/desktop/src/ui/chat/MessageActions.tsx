@@ -20,11 +20,10 @@ import { personalText } from '../../shared/model/message-changes.ts';
 import { confirm, IconButton, type MenuItem, type MenuSection } from '../lib/ui.tsx';
 import { openContextMenu, type MenuOpen } from '../lib/context-menu.tsx';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
-import { modKey } from '../lib/platform.ts';
+import { modKey, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { platform } from '../lib/platform.ts';
 import { openAttachment, showAttachment } from './Attachments.tsx';
 import { canReply, copyable, fingerDevice, menuSelection, reply } from './message-tools.ts';
 import { markedSecret, saveAsSecret } from './message-keys.ts';
@@ -57,8 +56,8 @@ function fileItems(message: Message): MenuItem[] {
 }
 
 /**
- * The message's menu: files first, then Copy selection,
- * Edit, Remember why…, Delete – each only where it applies. Whole-message Copy lives in MessageTools.
+ * The message's menu: files first, then Copy selection, Save as secret,
+ * Edit, Delete – each only where it applies. Whole-message Copy lives in MessageTools.
  */
 export function messageMenu(message: Message, open: MenuOpen, actions: { edit: () => void }): MenuSection[] {
   const files = fileItems(message);

@@ -280,14 +280,13 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
   display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 24px; margin: 0 0 12px; padding-left: 19px;
   color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; text-align: left;
 }
-.status-line > span:not(.status-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-line.waiting > span:not(.status-count), .status-line.whole > span:not(.status-count) { overflow: visible; text-overflow: clip; white-space: normal; } /* the wait line (3.1.185): all its words, also on a phone */
+.status-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-line.waiting > span, .status-line.whole > span { overflow: visible; text-overflow: clip; white-space: normal; } /* the wait line (3.1.185): all its words, also on a phone */
 .status-line time { flex: none; opacity: .8; font-size: calc(11px * var(--ui-text, 1)); }
 .status-line.toggle { width: fit-content; padding: 0 6px 0 2px; margin-left: -2px; border-radius: 6px; }
 .status-line.toggle:hover { background: var(--hover); color: var(--secondary); }
 /* B-080: a task's line opens the task (MessageItem.tsx StatusLineRow) – only an underline on hover, nothing moves */
-.status-line.open:hover > span:not(.status-count) { text-decoration: underline; text-underline-offset: 3px; }
-.status-count { flex: none; margin-left: -4px; font-size: calc(11px * var(--ui-text, 1)); } /* "+4" belongs to the line's text: closer to it than to the time */
+.status-line.open:hover > span { text-decoration: underline; text-underline-offset: 3px; }
 /* a single line without a caret marks the caret's column with a quiet dot (where a caret's point is), so
    every event line starts at the column's edge and its text at the same x */
 .status-line:not(.toggle, .nested) { position: relative; }

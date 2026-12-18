@@ -94,8 +94,10 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
     return () => document.removeEventListener('visibilitychange', shown);
   }, [conversationId, lastSeq, chat?.unread, live]);
 
-  if (!chat && embedded) return <div class="chat-missing">{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</div>;
-  if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
+  if (!chat) {
+    const why = gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />;
+    return embedded ? <div class="chat-missing">{why}</div> : <ChatPlaceholder lead={chatLead()}>{why}</ChatPlaceholder>;
+  }
 
   return (
     <div class={`chat-view${panel ? ' with-panel' : ''}`}>

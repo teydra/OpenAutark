@@ -19,7 +19,7 @@ const spoken = (text: string, marks: TextMarks | undefined) => (marks?.dictated 
 
 test('insertMarked: a take into an empty draft keeps its unsure spans (leading space and capital letter included)', () => {
   const piece = { text: ' codex works here', marks: { uncertain: [{ start: 1, end: 6, pct: 60, alts: [{ t: 'Kodex', pct: 25 }] }] } };
-  const out = insertMarked('', undefined, null, piece, false);
+  const out = insertMarked('', undefined, null, piece);
   assert.equal(out.text, 'Codex works here');
   assert.deepEqual(words(out.text, out.marks), ['Codex']);
   assert.deepEqual(spoken(out.text, out.marks), ['Codex works here']);
@@ -30,7 +30,7 @@ test('insertMarked: into typed text at the caret – the old spans move, the new
   const text = 'Send Codex the plan';
   const marks = { uncertain: [unsure(text, 'plan')] };
   const piece = { text: 'today maybe', marks: { uncertain: [{ start: 6, end: 11, pct: 40, alts: [] }] } };
-  const out = insertMarked(text, marks, at(10), piece, true);
+  const out = insertMarked(text, marks, at(10), piece);
   assert.equal(out.text, 'Send Codex today maybe the plan');
   assert.deepEqual(words(out.text, out.marks), ['maybe', 'plan']);
   assert.deepEqual(spoken(out.text, out.marks), ['today maybe']);
@@ -40,13 +40,13 @@ test('insertMarked: into typed text at the caret – the old spans move, the new
 test('insertMarked: over a selection the replaced unsure place goes; appended when the field was not focused', () => {
   const text = 'call Kodex now';
   const marks = { uncertain: [unsure(text, 'Kodex')] };
-  const replaced = insertMarked(text, marks, at(5, 10), { text: 'Codex' }, true);
+  const replaced = insertMarked(text, marks, at(5, 10), { text: 'Codex' });
   assert.equal(replaced.text, 'call Codex now');
   assert.equal(replaced.marks?.uncertain, undefined, 'the selected place is gone');
-  const appended = insertMarked(text, marks, { start: 0, end: 0, focused: false }, { text: 'please' }, true);
+  const appended = insertMarked(text, marks, { start: 0, end: 0, focused: false }, { text: 'please' });
   assert.equal(appended.text, 'call Kodex now please');
   assert.deepEqual(words(appended.text, appended.marks), ['Kodex']);
-  assert.deepEqual(insertMarked(text, marks, at(3), { text: '  ' }, true), { text, marks, caret: 3 }, 'no words: nothing changes');
+  assert.deepEqual(insertMarked(text, marks, at(3), { text: '  ' }), { text, marks, caret: 3 }, 'no words: nothing changes');
 });
 
 test('shiftMarks: edits before and after move or keep a span; an edit inside or glued to it drops it', () => {
