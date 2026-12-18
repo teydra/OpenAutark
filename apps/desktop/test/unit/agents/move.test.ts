@@ -142,6 +142,30 @@ test('arrival from a PC that is offline (moved by command): no request, the turn
   off();
 });
 
+test('a hand-over that did not come is asked for again when that PC is online and after a restart, until it answers', async () => {
+  const { h, calls, answer, arrive, off } = arrival(false);
+  const online = () => h.bus.emit('device.upserted', pc('dev_a'));
+  arrive();
+  await flush();
+  assert.equal(calls.length, 0, 'that PC is offline');
+  h.services.devices.online = (id: string) => id === 'dev_a';
+  online();
+  online();
+  assert.deepEqual(calls, [{ to: 'dev_a', method: HANDOVER_METHOD, params: { agentId: 'ag_tom' } }], 'asked once while the answer is open');
+  answer().reject(new Error('the link closed'));
+  await flush();
+  off();
+  const offAgain = startMoves(h.services); // a restart
+  assert.equal(calls.length, 2, 'still owed');
+  answer().resolve({ ok: true, notes: ['A block was not posted.'] });
+  await flush();
+  assert.ok(takeRepairNotes(h.services, 'ag_tom', 'main').includes('A block was not posted.'), 'what it hands over is kept');
+  online();
+  offAgain();
+  startMoves(h.services)();
+  assert.equal(calls.length, 2, 'answered: never asked again');
+});
+
 test('the environment line: my record goes with me; I move only when moved, never by myself while my PC is off', () => {
   const h = harness();
   const repo = new DevicesRepo(h.db);

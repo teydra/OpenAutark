@@ -211,7 +211,8 @@ const agents: Table = {
     const held = local !== undefined && local.device_id === null && typeof incoming.device_id === 'string' && at !== undefined
       && Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND started_at > ? AND (device_id IS NULL OR device_id = ?)', [sqlValue(row.id), at + LEASE_SLACK_MS, selfId(s.db)]));
     const lease = held ? local!.device_id : incoming.device_id;
-    upsert(s.db, 'agents', keep ? { ...local, device_id: lease, homes: incoming.homes } : { ...incoming, device_id: lease });
+    const homes = (Object.hasOwn(row, 'homes') ? row.homes : local?.homes) ?? '[]'; // a row without them changes none, null is none (the column takes no NULL)
+    upsert(s.db, 'agents', keep ? { ...local, device_id: lease, homes } : { ...incoming, device_id: lease, homes });
     if (held) return 'kept';
     if (manager || space) return true;
     // 'kept' only when a kept column really differs from the incoming row (a differing time alone needs no round trip)

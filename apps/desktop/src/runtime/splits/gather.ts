@@ -13,7 +13,7 @@
 // stops a split.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { SPLIT_TERMINAL, type Split, type SplitGroup } from '../../shared/model/splits.ts';
+import type { Split, SplitGroup } from '../../shared/model/splits.ts';
 import { isTerminal, type SplitCore } from './core.ts';
 import { fullResults, resultsBlock, type Did } from './results.ts';
 import { partDigest } from './digest.ts';
@@ -41,7 +41,7 @@ export function wakeNote(group: SplitGroup, statuses: readonly string[]): string
 }
 
 /** A part's own fan-in wake's note. */
-export function returnNote(group: SplitGroup, split: Pick<Split, 'idx' | 'title' | 'status'>): string {
+function returnNote(group: SplitGroup, split: Pick<Split, 'idx' | 'title' | 'status'>): string {
   return `My part #${split.idx} "${cut(split.title, 80)}" (of "${cut(group.goal, NOTE_GOAL)}") ended (${split.status}). What it did and its last words are in this turn's input under "Split results": I merge them.`;
 }
 
@@ -137,7 +137,7 @@ function notesText(notes: readonly WaitNote[]): string[] {
  */
 export function waitedResults(core: SplitCore, group: SplitGroup, splits: readonly Split[], shown: readonly Split[], notes: readonly WaitNote[]): string {
   const block = resultsBlock(core.deps.runs, [{ group, splits, shown }], undefined, (split) => digestOf(core, split));
-  const working = splits.some((split) => !SPLIT_TERMINAL.includes(split.status)); // also a part one of them added (join)
+  const working = splits.some((split) => !isTerminal(split.status)); // also a part one of them added (join)
   return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : [])].join('\n');
 }
 
