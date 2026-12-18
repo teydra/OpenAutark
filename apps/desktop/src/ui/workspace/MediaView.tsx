@@ -19,6 +19,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { openPath } from '../blocks/host.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { MediaImage, MediaPlayer } from '../blocks/ui/Media.tsx';
+import { base64Bytes } from '../lib/base64.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { platform } from '../lib/platform.ts';
 import { streamUrl } from '../lib/media-stream.ts';
@@ -55,11 +56,7 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     if (large) return undefined;
     let alive = true;
     rpc.call('files.read', { id: file.id, maxBytes: TEXT_VIEW_MAX }).then(({ dataBase64 }) => {
-      if (!alive) return;
-      const binary = atob(dataBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      setText(new TextDecoder('utf-8').decode(bytes));
+      if (alive) setText(new TextDecoder('utf-8').decode(base64Bytes(dataBase64)));
     }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
   }, [file.id, large]);

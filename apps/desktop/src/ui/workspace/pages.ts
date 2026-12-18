@@ -29,12 +29,11 @@ const APP_TABS_KEY = 'wf.workspaceAppTabs';
 
 interface SpaceTabs { tabs: TabEntry[]; shown: string }
 
-/** App tabs this device keeps: a phone without its PC's pane, or a desktop before main owned the spaces (one list – global's – before chats had areas). */
+/** App tabs this device keeps: a phone without its PC's pane. */
 function readDeviceSpaces(): Record<string, SpaceTabs> {
-  let kept: unknown = [];
-  try { kept = JSON.parse(localStorage.getItem(APP_TABS_KEY) ?? '[]'); } catch { /* storage may be blocked */ }
-  const lists = Array.isArray(kept) ? { [GLOBAL_SPACE]: kept } : kept && typeof kept === 'object' ? kept as Record<string, unknown> : {};
-  return Object.fromEntries(Object.entries(lists).filter(([key]) => isSpace(key)).map(([key, stored]) => {
+  let kept: unknown;
+  try { kept = JSON.parse(localStorage.getItem(APP_TABS_KEY) ?? '{}'); } catch { /* storage may be blocked */ }
+  return Object.fromEntries(Object.entries(kept ?? {}).filter(([key]) => isSpace(key)).map(([key, stored]) => {
     const tabs = appTabsOf(stored);
     return [key, { tabs, shown: key === GLOBAL_SPACE ? restoredTabId(tabs, readChosen()) : '' }];
   }));
@@ -384,15 +383,6 @@ function forgetDeviceTabs(): void {
   } catch { /* storage may be blocked */ }
 }
 
-/** Once: what this device kept in localStorage before main owned the spaces goes into the global space. */
-function takeOverDeviceTabs(): void {
-  const kept = readDeviceSpaces()[GLOBAL_SPACE] ?? { tabs: [], shown: '' };
-  forgetDeviceTabs();
-  const global = spaces.peek()[GLOBAL_SPACE] ?? { tabs: [], shown: '' };
-  const added = kept.tabs.filter((tab) => !global.tabs.some((item) => item.id === tab.id));
-  if (added.length || (kept.shown && !global.shown)) spaces.value = { ...spaces.peek(), [GLOBAL_SPACE]: { tabs: [...global.tabs, ...added], shown: global.shown || kept.shown } };
-}
-
 let started = false;
 
 /** Keeps the spaces in step with main (idempotent; desktop only). */
@@ -425,7 +415,6 @@ export function watchPersonalBrowser(): void {
   native.onLayout(acceptLayout);
   Promise.all([native.layout(), native.command({ action: 'list' })]).then(([layout, pages]) => {
     acceptLayout(layout);
-    takeOverDeviceTabs();
     accept(pages, true);
     first = false;
     pagesListed.value = true;

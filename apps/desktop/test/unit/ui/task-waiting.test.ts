@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { canResume, roomLine, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
+import { roomLine, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 import { heldTask, openWork } from '../../../src/ui/lib/working.ts';
 
@@ -28,9 +28,7 @@ test('the wait line names who or what, since when and why; a pause is the person
   assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'outside', why: 'Handy-Lauf', since: SINCE } }), names, NOW), `Waiting since ${AT} · Handy-Lauf`);
   const paused = task({ status: 'waiting', waitingOn: { on: 'paused', who: 'human', why: 'Paused', since: SINCE } });
   assert.equal(waitingLine(paused, names, NOW), `Paused by you since ${AT}`);
-  assert.equal(canResume(paused), true);
   assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'paused', who: 'per_mara', why: 'Paused', since: SINCE } }), names, NOW), `Paused by Mara since ${AT}`);
-  assert.equal(canResume(task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'x', since: SINCE } })), false);
 });
 
 test('state: working only while a run is live', () => {

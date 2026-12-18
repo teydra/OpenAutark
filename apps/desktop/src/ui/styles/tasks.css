@@ -4,10 +4,8 @@
    Owns: these classes. Never: colors outside tokens.css, ask widget internals (widgets.css), shell geometry. */
 
 /* ---------------------------------------------------------------- glyphs and marks */
-.task-glyph { display: inline-grid; place-items: center; flex: none; border: 1.5px solid var(--field); border-radius: 50%; color: var(--muted); line-height: 1; }
-.task-glyph[data-status=working] { border-color: var(--secondary); background: var(--secondary); box-shadow: inset 0 0 0 3px var(--surface); }
+.task-glyph { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; border: 1.5px solid var(--field); border-radius: 50%; color: var(--muted); line-height: 1; }
 .task-glyph[data-status=waiting] { border-style: dashed; border-color: var(--muted); }
-.task-glyph[data-status=needs_you] { border-color: var(--warn); background: var(--warn); box-shadow: inset 0 0 0 3px var(--surface); }
 .task-glyph[data-status=done] { border-color: var(--text); background: var(--text); color: var(--surface); }
 .task-glyph[data-status=dropped] { border-color: var(--line); color: var(--muted); }
 .task-glyph.running { border: 0; color: var(--secondary); }
@@ -21,7 +19,6 @@
   font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; text-align: left;
 }
 button.task-chip:hover { background: var(--hover); }
-.task-chip > .task-glyph { flex: none; }
 .task-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-chip-state { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
 .task-chip-state::before { content: '·'; margin-right: 6px; }

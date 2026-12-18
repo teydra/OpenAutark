@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { RecorderLike } from '../../../src/ui/blocks/ui/recorder.ts';
 
 type Callback = (() => void) | undefined;
@@ -147,6 +148,13 @@ test('sweepTakes removes week-old takes whose widget never mounts again', async 
   assert.ok(!data.has('take:answered-elsewhere'));
   assert.ok(data.has('take:fresh') && data.has('other'));
   await dropTake('fresh');
+});
+
+test('the frame sweeps them at every start, in both layouts', () => {
+  const shell = readFileSync(new URL('../../../src/ui/shell/Shell.tsx', import.meta.url), 'utf8');
+  const frame = shell.slice(shell.indexOf('export function Shell()'));
+  const sweep = frame.indexOf('useEffect(() => { void sweepTakes(); }, []);');
+  assert.ok(sweep > 0 && sweep < frame.indexOf('if (isMobile.value)'), 'before the phone layout takes its own way');
 });
 
 // ------------------------------------------------------------------ recordTake (recorder.ts)

@@ -13,7 +13,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import { hasJoined, isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
+import { isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { Person, PersonRole } from '../../shared/model/people.ts';
 import { buildOrg, type OrgEntry } from './model.ts';
 

@@ -108,7 +108,7 @@ export interface StoredTake {
 const TAKE_PREFIX = 'take:';
 /**
  * Unsent takes hold the person's voice or face: one older than a week is deleted by the next
- * sweep – on every save and load of a take and whenever a For-you list mounts (sweepTakes).
+ * sweep – on every save and load of a take and at every start of the app (shell/Shell.tsx, sweepTakes).
  */
 export const TAKE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A larger take is not copied into the store (it stays in memory only): no multi-GB copies. */

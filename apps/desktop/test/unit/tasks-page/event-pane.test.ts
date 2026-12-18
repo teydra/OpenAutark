@@ -8,13 +8,13 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
-import { COMPANY_CALENDAR, DEFAULT_MINUTES, LOCAL_SOURCE_ID } from '../../../src/shared/model/calendar.ts';
+import { COMPANY_CALENDAR, LOCAL_SOURCE_ID } from '../../../src/shared/model/calendar.ts';
 import { hhmm, minuteOf } from '../../../src/ui/tasks/calendar-model.ts';
 
 const src = readFileSync(fileURLToPath(new URL('../../../src/ui/tasks/EventPane.tsx', import.meta.url)), 'utf8').replaceAll('\r', '');
 const jsx = src.slice(src.indexOf('  return (\n    <form'), src.indexOf('/** The open form'));
 const body = src.slice(src.indexOf('const DAY_MS'), src.indexOf('  return (\n    <form')).replace(/^export /gm, '');
-const factory = new Function('useState', 'wallOf', 'wallTime', 'addDays', 'COMPANY_CALENDAR', 'DEFAULT_MINUTES', 'LOCAL_SOURCE_ID', 'hhmm', 'minuteOf',
+const factory = new Function('useState', 'wallOf', 'wallTime', 'addDays', 'COMPANY_CALENDAR', 'LOCAL_SOURCE_ID', 'hhmm', 'minuteOf',
   'sources', 'addEntry', 'moveRow', 'removeRow', 'editing',
   `${stripTypeScriptTypes(`${body}return {span,save,busy,readOnly,close}\n}`)}\nreturn Form`);
 
@@ -38,7 +38,7 @@ function open(row: ReturnType<typeof entry>) {
     const i = index++;
     if (!(i in slots)) slots[i] = initial;
     return [slots[i], (v: unknown) => { slots[i] = typeof v === 'function' ? (v as (x: unknown) => unknown)(slots[i]) : v; }];
-  }, wallOf, wallTime, addDays, COMPANY_CALENDAR, DEFAULT_MINUTES, LOCAL_SOURCE_ID, hhmm, minuteOf, { value: [] }, async () => true, moveRow, async () => true, editing);
+  }, wallOf, wallTime, addDays, COMPANY_CALENDAR, LOCAL_SOURCE_ID, hhmm, minuteOf, { value: [] }, async () => true, moveRow, async () => true, editing);
   const show = () => { index = 0; return form({ draft: editing.value, zone }); };
   /** Sets the n-th state slot (title 0, notes 1, date 2, from 3, to 4, allDay 5) like a typed edit would. */
   const set = (slot: number, value: unknown) => { slots[slot] = value; };

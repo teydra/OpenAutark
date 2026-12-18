@@ -24,7 +24,7 @@ export function AgentBrowser(props: { agentId: string }) {
     <div class={`agent-split${full ? ' area-full' : ''}`}>
       {!full && (
         <div key="live" class="workspace-body tab-screen tab-browser agent-browser" role="region" aria-label={`${name}'s browser`}>
-          <BrowserLive key={props.agentId} target={{ agentId: props.agentId }} />
+          <BrowserLive key={props.agentId} agentId={props.agentId} />
         </div>
       )}
       <section key="area" class="agent-area" aria-label={`${name}'s area`}>

@@ -47,8 +47,8 @@ import { fullView } from '../workspace/full-view.ts';
 import { ROW_ROOM } from '../workspace/strip-slots.ts';
 import { RegionDialog } from '../workspace/RegionDialog.tsx'; // once for both surfaces (its ask is one signal)
 import { startFeedback } from '../feedback/feedback.ts';
+import { sweepTakes } from '../pwa/idb.ts';
 import { ColumnResize } from './ColumnResize.tsx';
-import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
@@ -158,6 +158,7 @@ export function Shell() {
   useGlobalHotkeys();
   useCaptionLayout(isMobile.value);
   useEffect(() => registerShellNotices(), []);
+  useEffect(() => { void sweepTakes(); }, []); // unsent recordings older than a week go, also those whose widget never shows again
   useEffect(() => watchConnection(rpc.status), []); // the connection line comes after a short grace (connection-line.ts)
   const ready = loaded.value || Boolean(loadError.value);
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet

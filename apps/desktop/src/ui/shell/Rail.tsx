@@ -27,18 +27,22 @@ interface Destination {
   open: () => void;
 }
 
-const destinations: Readonly<Record<RailKey, Destination>> = {
+/** The rail's destinations and the phone's tabs (MobileShell.tsx). */
+export const destinations: Readonly<Record<RailKey, Destination>> = {
   tasks: { icon: 'list-checks', views: ['tasks'], open: () => navigate({ view: 'tasks' }) },
   chats: { icon: 'chat-circle', views: ['chats', 'chat'], open: openChats },
   calls: { icon: 'phone', views: ['calls', 'meeting'], open: () => navigate({ view: 'calls' }) }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
 };
+
+/** What waits behind a destination: For you on Tasks, the missed calls not yet seen on this device on Calls (3.1.91). */
+export const navBadge = (id: RailKey): number => (id === 'tasks' ? forYouCount.value : id === 'calls' ? missedBadge.value : 0);
 
 /** One destination: its button, the Tasks badge, the drag and the right-click menu (rail-order.ts). */
 function RailItem(props: { id: RailKey }) {
   const { id } = props;
   const destination = destinations[id];
   const current = destination.views.includes(route.value.view);
-  const badge = id === 'tasks' ? forYouCount.value : id === 'calls' ? missedBadge.value : 0; // 3.1.91: missed calls not yet seen here
+  const badge = navBadge(id);
   const menu = useContextMenu(() => navMenu(id));
   const side = dropSide(id);
   return (

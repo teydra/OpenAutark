@@ -5,7 +5,7 @@
 // menu's items (task-menu.ts) or the task's data (lib/task-map.ts).
 
 import { useEffect, useState } from 'preact/hooks';
-import type { Task } from '../../shared/model/tasks.ts';
+import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { wallOf, wallTime } from '../../shared/text/when.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
@@ -25,7 +25,7 @@ import { doneOf, menuOfTask } from './task-menu.ts';
 import { TodoWidget } from './TodoWidget.tsx';
 import { waitingLine } from './waiting.ts';
 import { doneText, momentText, whenOf } from './when-text.ts';
-import { asView, isFinished } from './work-model.ts';
+import { asView } from './work-model.ts';
 
 /** Done · ⋯ – what the person can do with the task. */
 function Actions(props: { task: Task }) {

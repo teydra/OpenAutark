@@ -152,13 +152,12 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
     const rect = image.current?.getBoundingClientRect();
     return rect ? framePoint(event.clientX, event.clientY, rect, { width: frame.width, height: frame.height }) : undefined;
   };
-  const push = toPage;
   /** All fingers lifted: a pinch that ended just above 1 fits again (settle), and the Zoom button hears where it ended. */
   const lifted = () => { show(settle(zoomed.current)); if (zoomed.current.s !== want) props.onZoom?.(zoomed.current.s); };
   const release =(at: FramePoint | undefined, event: MouseEvent) => {
     if (!pressed.current || !at) return;
     pressed.current = false;
-    push({ kind: 'mouse', type: 'up', ...at, button: buttonOf(event.button) ?? 'left', buttons: event.buttons, clicks: Math.min(Math.max(event.detail, 1), 3), modifiers: modifiersOf(event) });
+    toPage({ kind: 'mouse', type: 'up', ...at, button: buttonOf(event.button) ?? 'left', buttons: event.buttons, clicks: Math.min(Math.max(event.detail, 1), 3), modifiers: modifiersOf(event) });
   };
 
   return (
@@ -180,7 +179,7 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
         event.preventDefault();
         pressed.current = true;
         last.current = at;
-        push({ kind: 'mouse', type: 'down', ...at, button, buttons: event.buttons, clicks: Math.min(Math.max(event.detail, 1), 3), modifiers: modifiersOf(event) });
+        toPage({ kind: 'mouse', type: 'down', ...at, button, buttons: event.buttons, clicks: Math.min(Math.max(event.detail, 1), 3), modifiers: modifiersOf(event) });
       }}
       onMouseUp={(event) => release(point(event) ?? last.current, event)}
       onMouseLeave={(event) => release(last.current, event)}
@@ -188,13 +187,13 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
         const at = point(event);
         if (!at) return;
         last.current = at;
-        push({ kind: 'mouse', type: 'move', ...at, buttons: event.buttons, modifiers: modifiersOf(event) });
+        toPage({ kind: 'mouse', type: 'move', ...at, buttons: event.buttons, modifiers: modifiersOf(event) });
       }}
       onWheel={(event) => {
         const at = point(event);
         if (!at) return;
         event.preventDefault();
-        push({ kind: 'wheel', ...at, deltaX: wheelPixels(event.deltaX, event.deltaMode), deltaY: wheelPixels(event.deltaY, event.deltaMode), modifiers: modifiersOf(event) });
+        toPage({ kind: 'wheel', ...at, deltaX: wheelPixels(event.deltaX, event.deltaMode), deltaY: wheelPixels(event.deltaY, event.deltaMode), modifiers: modifiersOf(event) });
       }}
       onContextMenu={(event) => event.preventDefault()}
       onDragStart={(event) => event.preventDefault()}
@@ -205,7 +204,7 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
         if (!input) return;
         event.preventDefault();
         event.stopPropagation(); // the app's shortcuts stay quiet while the person types into the page
-        push(input);
+        toPage(input);
       }}
       onKeyUp={(event) => {
         if (event.target !== surface.current) return;
@@ -213,12 +212,12 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
         if (!input) return;
         event.preventDefault();
         event.stopPropagation();
-        push(input);
+        toPage(input);
       }}
       onPaste={(event) => {
         event.preventDefault();
         const text = pasteText(event.clipboardData?.getData('text/plain') ?? '');
-        if (text) push({ kind: 'text', text });
+        if (text) toPage({ kind: 'text', text });
       }}>
       {img}
       {cursor && (
@@ -226,7 +225,7 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
           <svg width="16" height="20" viewBox="0 0 16 20"><path d="M1.5 1.5v14.2l3.9-3.7 2.6 6.3 2.6-1.1-2.6-6.2h5.4z" stroke-width="1.3" stroke-linejoin="round" /></svg>
         </span>
       )}
-      {props.keys && <BrowserKeys push={push} field={props.keys} label={`Type into ${props.alt}`} />}
+      {props.keys && <BrowserKeys push={toPage} field={props.keys} label={`Type into ${props.alt}`} />}
     </div>
   );
 }
