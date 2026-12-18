@@ -22,15 +22,11 @@ const KV = { ns: 'computer', key: 'stop' };
 /** Helper ops that move the mouse, type or change windows: refused while stopped, cut at Stop. */
 export const INPUT_OPS: ReadonlySet<HelperOp> = new Set<HelperOp>(['focus_window', 'act', 'click', 'move', 'path', 'scroll', 'type', 'key']);
 
-export type ActivityTimers = Timers;
-
-const REAL_TIMERS: ActivityTimers = realTimers;
-
 export interface ComputerActivityDeps {
   now: () => number;
   /** Late-bound: events (bus), the kv row and this PC's name. */
   services?: () => RuntimeServices;
-  timers?: ActivityTimers;
+  timers?: Timers;
 }
 
 /** One agent call on this PC: who, from which linked PC (its name), which step. */
@@ -38,7 +34,7 @@ export interface ActivityCall { agent: string; agentId?: string; fromDevice?: st
 
 export class ComputerActivity {
   private readonly deps: ComputerActivityDeps;
-  private readonly timers: ActivityTimers;
+  private readonly timers: Timers;
   private state: ComputerActivityState = { active: false, stopped: false, at: 0 };
   private stopper = new AbortController();
   private loaded = false;
@@ -51,7 +47,7 @@ export class ComputerActivity {
 
   constructor(deps: ComputerActivityDeps) {
     this.deps = deps;
-    this.timers = deps.timers ?? REAL_TIMERS;
+    this.timers = deps.timers ?? realTimers;
   }
 
   current(): ComputerActivityState {

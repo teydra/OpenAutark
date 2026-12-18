@@ -64,7 +64,7 @@ test('B-082: a take goes in with its marks hidden; unheard recordings stay as ch
   assert.doesNotMatch(voice, /wrapDictation/, 'no inline ⟦Diktat⟧ tags in the draft');
   assert.match(voice, /export async function retryTake\(/);
   assert.match(read('src/ui/chat/Attachments.tsx'), /label="Transcribe again"/);
-  assert.match(read('src/ui/chat/Attachments.tsx'), /rpc\.call\('voice\.retranscribe', \{ messageId: props\.messageId \}\)/);
+  assert.match(read('src/ui/chat/Attachments.tsx'), /rpc\.call\('voice\.retranscribe', \{ messageId \}\)/);
   assert.match(read('src/ui/chat/MessageItem.tsx'), /<AttachmentList [^>]*message=\{human \? message : undefined\}/);
   assert.match(read('src/ui/tasks/use-dictation.ts'), /offerRetry\(kept, append, outcome\.error, key\)/);
   assert.doesNotMatch(read('src/ui/lib/dictation.ts'), /MAX_BYTES/, 'no silent cut at 10 min');
@@ -77,7 +77,8 @@ test('B-082 review: a held piece uploaded while its take still runs lands once, 
   assert.match(voice, /\(result\.kept \?\? \[\]\)\.map\(uploadedChip\)\.filter\(/, 'dictateIntoDraft swaps in the upload and skips a chip already there');
   assert.match(voice, /heldFields\.set\(heldKey\(attachment\.fileId\) as string, \{ onText, \.\.\.\(key \? \{ key \} : \{\}\) \}\)/, "the Tasks page's held piece still gives its words to the field");
   const chips = read('src/ui/chat/Attachments.tsx');
-  assert.equal((chips.match(/<span class="icon-button small"><Spinner size=\{14\} label="Transcribing" \/><\/span>/g) ?? []).length, 2, 'the spinner takes the button\'s size: nothing moves on click');
+  assert.equal((chips.match(/<span class="icon-button small"><Spinner size=\{14\} label="Transcribing" \/><\/span>/g) ?? []).length, 1, 'the spinner takes the button\'s size: nothing moves on click');
+  assert.equal((chips.match(/<HearAgain hear=/g) ?? []).length, 2, 'a sent recording and a draft chip share that button');
   assert.match(chips, /useEffect\(\(\) => \(\) => \{ if \(playing\.peek\(\) === attachment\.fileId\) togglePlay/, 'a chip that goes stops its recording');
 });
 

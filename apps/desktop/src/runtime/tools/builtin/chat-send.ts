@@ -11,7 +11,7 @@
 
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
-import { stripIdle } from '../../agents/chat-out.ts';
+import { stripIdle } from '../../agents/idle-mark.ts';
 import { lineTarget, postLine, type ChatLevel } from '../../agents/chat-line.ts';
 import { lineList, linesSince, seenOf, withPerson, type NewLine } from '../../agents/pre-send.ts';
 import { defineTool, internal } from './util.ts';

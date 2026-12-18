@@ -1,5 +1,5 @@
 // What a CLI engine's own tool needs from the security gate – one table for Claude Code's tools, ACP's tool-call kinds and
-// Codex's approval requests, read by the three engine adapters (engines/claude/permissions.ts, engines/acp/permissions.ts,
+// Codex's approval requests, read by the three engine adapters (engines/claude/permissions.ts, engines/acp/turn.ts,
 // engines/codex/approvals.ts) before they ask the one gate (engines/codex/native-gate.ts gateNative). Secure mode only:
 // in Trust mode the engines keep their own flags and nothing asks.
 // Each entry: the switch, whether the files the step names are what it is about (`files`), and how a web step finds its

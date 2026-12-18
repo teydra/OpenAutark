@@ -97,6 +97,7 @@ import { DispatcherImpl } from '../agents/dispatcher.ts';
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
 import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
+import { DeviceInfo } from '../system/device-info.ts';
 import { watchLoopLag } from '../system/loop-lag.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
@@ -377,6 +378,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.memoryWaits = () => memoryGate.state();
   const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate });
   s.dispatcher = dispatcher;
+  s.deviceInfo = new DeviceInfo({
+    dir: paths.data, readings, bus, log, onPower: (listener) => host.onPower(listener),
+    runs: () => dispatcher.activity(), tell: (agentId, runId, text) => dispatcher.tell(agentId, runId, text),
+  });
+  s.deviceInfo.start();
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)
   // 21.10. 17:09: the person's emergency stop; a stored stop holds the dispatcher before it starts.
   const workStop = new WorkStop({ services });

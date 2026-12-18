@@ -13,6 +13,7 @@ import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
+import { EFFORT_ORDER } from '../models/efforts.ts';
 import type { Lease } from '../system/supervisor.ts';
 
 /**
@@ -55,6 +56,14 @@ export function toWireName(name: string): string {
   return name.replace(/\./g, '__').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
 }
 
+/** Our dotted name for a hub wire name ("tasks__add" → "tasks.add"), the way back from toWireName. */
+export function fromWireName(wire: string): string {
+  return wire.replace(/__/g, '.');
+}
+
+/** The MCP server name every engine registers our hub under; its tools are ours (the hub runs them, not the engine). */
+export const HUB_SERVER = 'workforce';
+
 export class ToolNames {
   private readonly byWire = new Map<string, string>();
   constructor(tools: ToolSpec[]) {
@@ -87,21 +96,19 @@ export async function safeCall(callTool: (name: string, args: unknown, callId: s
   }
 }
 
-const ORDER: Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
-
 /** Picks the supported effort closest to (not above, if possible) the requested one. */
 export function nearestEffort(wanted: Effort, supported: string[]): string | undefined {
   if (!supported.length) return undefined;
   if (supported.includes(wanted)) return wanted;
-  const index = ORDER.indexOf(wanted);
-  for (let i = index; i >= 0; i--) if (supported.includes(ORDER[i])) return ORDER[i];
-  for (let i = index + 1; i < ORDER.length; i++) if (supported.includes(ORDER[i])) return ORDER[i];
+  const index = EFFORT_ORDER.indexOf(wanted);
+  for (let i = index; i >= 0; i--) if (supported.includes(EFFORT_ORDER[i])) return EFFORT_ORDER[i];
+  for (let i = index + 1; i < EFFORT_ORDER.length; i++) if (supported.includes(EFFORT_ORDER[i])) return EFFORT_ORDER[i];
   return supported[supported.length - 1];
 }
 
 export function normalizeEffort(value: unknown): Effort | undefined {
   if (value === 'minimal') return 'low';
-  return typeof value === 'string' && (ORDER as string[]).includes(value) ? (value as Effort) : undefined;
+  return typeof value === 'string' && (EFFORT_ORDER as readonly string[]).includes(value) ? (value as Effort) : undefined;
 }
 
 export const ERR = {
@@ -112,6 +119,8 @@ export const ERR = {
   failed: (message = 'The model could not complete this turn.'): WorkforceErrorData => ({ code: 'internal', message }),
   cancelled: (): WorkforceErrorData => ({ code: 'cancelled', message: 'The turn was stopped.' }),
   timeout: (): WorkforceErrorData => ({ code: 'timeout', message: 'The engine did not respond in time.' }),
+  /** The native session cannot go on: the executor starts a new one from the conversation (details.rebase, types.ts). */
+  rebase: (message: string): WorkforceErrorData => ({ code: 'conflict', message, details: { rebase: true } }),
   /** A native session bound to another working folder: the executor renews it quietly (agents/turn.ts, details.folder). */
   folder: (engine: string): WorkforceErrorData => ({ code: 'conflict', message: `The working folder of this ${engine} session changed.`, details: { rebase: true, folder: true } }),
 };

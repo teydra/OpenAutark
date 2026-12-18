@@ -34,6 +34,7 @@ import { HtmlPage } from './HtmlPage.tsx';
 import { textKind } from './media-facts.ts';
 import { PathMissing } from './PathMissing.tsx';
 import { PrintButton } from './PrintButton.tsx';
+import { OpenSaved } from './SaveButton.tsx';
 import { TABLE_MAX_COLUMNS, isTable, parseTable } from './csv-table.ts';
 import { useSpace } from './space.ts';
 import { useScrollPosition } from './view-sync.ts';
@@ -41,13 +42,19 @@ import { useScrollPosition } from './view-sync.ts';
 /** "Show a copy here" / "Save to phone" / "Download" where the file lives elsewhere (nothing where it does not). */
 function SaveHere(props: { path: string; device?: string; class: string; disabled?: boolean }) {
   const [saving, setSaving] = useState(false);
+  const [stored, setStored] = useState<string>(); // what the last save stored: the Android app can open it
   if (!savesHere(props.device)) return null;
   const words = saveHereWords();
   const save = () => {
     setSaving(true);
-    saveHere(props.path, props.device).catch((error: unknown) => toastError(error, words.failed)).finally(() => setSaving(false));
+    saveHere(props.path, props.device).then(setStored).catch((error: unknown) => toastError(error, words.failed)).finally(() => setSaving(false));
   };
-  return <button type="button" class={props.class} title={words.hint} disabled={saving || props.disabled} onClick={save}>{words.label}</button>;
+  return (
+    <>
+      <button type="button" class={props.class} title={words.hint} disabled={saving || props.disabled} onClick={save}>{words.label}</button>
+      <OpenSaved fileId={stored} class={props.class} />
+    </>
+  );
 }
 
 /** Per tab: a Markdown, HTML or CSV file shows its read page (true, the start) or its field (false). */

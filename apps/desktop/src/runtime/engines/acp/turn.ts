@@ -1,28 +1,30 @@
 // One ACP prompt turn in a live session: the turn's model and effort (best effort), the prompt
 // blocks (instructions or context, text, images, files; B-058 G7: recordings as audio blocks for an agent
 // that declares audio), session/update → EngineEvents,
-// permission requests answered allow (reject literal phone commands and read-only turns; otherwise Secure mode uses permissions.ts), session/cancel on abort and the
+// permission requests answered allow (reject literal phone commands and read-only turns; otherwise Secure mode asks the security gate), session/cancel on abort and the
 // prompt answer → EngineTurnResult; plus the error mapping engine.ts shares (sign-in, limit, gone).
 // Owns: the per-turn wiring and its end (interrupted after a 10 s grace when the agent does not
 // confirm a cancel).
 // Never: starts processes or opens sessions (engine.ts / process.ts).
 
 import * as path from 'node:path';
-import { stat } from 'node:fs/promises'; // B-058: a recording's size before it is read
+import { stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { EngineEvent, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { AcpProcess, LiveSession, SessionTurn } from './process.ts';
 import { AcpRpcError, isAuthError, isLimitError, noticeKind } from './protocol.ts';
 import { nextConfigRequest } from './config.ts';
-import { applyUpdate, hubToolName, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor } from './updates.ts';
-import { ERR, isRecord, str } from '../shared.ts';
+import { applyUpdate, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor, pathsOf } from './updates.ts';
+import { ERR, fromWireName, isRecord, str } from '../shared.ts';
 import { billingError } from '../billing.ts';
 import { limitFromText } from '../quota-wait.ts';
-import { acpDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
+import { acpDown, providerDownMessage } from '../provider-outage.ts';
 import type { SecurityService } from '../../security/service.ts';
-import { acpAllowed } from './permissions.ts';
-import { WaitedSteps } from '../codex/native-gate.ts';
+import { WaitedSteps, effectOf, gateNative, nativeFingerprint, type NativeTurn } from '../codex/native-gate.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
+import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-settings.ts';
+import type { AskAbout } from '../../../shared/text/permission-words.ts';
+import { nativeNeed } from '../../security/native-needs.ts';
 
 const CANCEL_GRACE_MS = 10_000;
 const SESSION_GONE = /session.*(not found|unknown|does not exist|expired)|unknown session|no such session/i;
@@ -37,7 +39,7 @@ export function failure(error: unknown, name: string, resumed = false): Pick<Eng
   if (error instanceof AcpRpcError && error.kind === 'closed') return { stop: 'error', error: ERR.unavailable(`${name} stopped unexpectedly.`) };
   if (error instanceof AcpRpcError && error.kind === 'timeout') return { stop: 'error', error: ERR.timeout() };
   if (resumed && error instanceof AcpRpcError && SESSION_GONE.test(error.message)) {
-    return { stop: 'error', error: { code: 'conflict', message: `${name} could not continue this session.`, details: { rebase: true } } };
+    return { stop: 'error', error: ERR.rebase(`${name} could not continue this session.`) };
   }
   if (error instanceof AcpRpcError && acpDown(error.message)) return { stop: 'error', error: ERR.unavailable(providerDownMessage(name)) }; // B-059 #184
   return { stop: 'error', error: ERR.failed() };
@@ -91,7 +93,7 @@ async function applyConfig(proc: AcpProcess, session: LiveSession, input: Engine
 /** A Gemini-style tool call id ("tasks__create-1760000000000") as a display name hint. */
 function nameFromId(id: string): string | undefined {
   const wire = /^([A-Za-z0-9_-]{1,64}?)-\d+$/.exec(id)?.[1];
-  return wire ? hubToolName(wire) : undefined;
+  return wire ? fromWireName(wire) : undefined;
 }
 
 export async function runAcpTurn(args: {
@@ -122,7 +124,7 @@ export async function runAcpTurn(args: {
       // Native ACP tools may ask before executing. A rejection option has no field for a reason.
       const command = (call.kind === 'execute' || call.kind === undefined) && isRecord(call.rawInput) ? str(call.rawInput.command) : undefined;
       if (input.readOnly || (command && shellPhoneRefusal(command))) return permissionOutcome(options, 'deny');
-      // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate (permissions.ts).
+      // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate.
       if (args.security) return permissionOutcome(options, (await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal, waited)) ? 'allow' : 'deny');
       return permissionOutcome(options, 'allow');
     },
@@ -181,4 +183,40 @@ export async function runAcpTurn(args: {
     detach();
     endTurn();
   }
+}
+
+// Secure mode for ACP agents (Gemini CLI, Copilot CLI, Kimi Code; Sicher-Runde 19.11.2026): their own tools' permission
+// requests (`session/request_permission`) go through services.security's gate (codex/native-gate.ts) instead of being
+// allowed at once. ACP has no folder rules, so every own step the agent asks about takes this round trip; a CLI that does
+// not ask before a step is not stopped by it (its own approval mode decides, providers.ts passes no auto-approve flag).
+// The tool call's kind → its switch is the shared native table's (security/native-needs.ts): read/search → read (its
+// files), edit/delete/move → write (its files), execute → commands, fetch → web, think → through at once; anything else
+// (switch_mode, other, none) → commands.
+// Owns: the request → step (its files and the line for the person). Never: answers a hub tool's request (turn.ts allows
+// those; the registry gates each call) or picks the option (updates.ts permissionOutcome).
+/** What one own tool call's permission request is about: its switch, its files and one line (undefined: nothing to ask). */
+export function acpStep(call: Record<string, unknown>): { capability: SecuritySwitch; paths: string[]; summary: string; tool: string; args: unknown; site?: string; ask?: AskAbout } | undefined {
+  const kind = str(call.kind) ?? 'other';
+  const need = nativeNeed('acp', kind);
+  if (!need) return undefined; // it only thinks
+  const raw = isRecord(call.rawInput) ? call.rawInput : {};
+  const capability = need.capability;
+  const paths = need.files ? pathsOf(call, raw) : [];
+  const title = str(call.title)?.trim();
+  const command = str(raw.command);
+  const summary = capability === 'commands' && command ? `Run: ${command}` : title || `${kind} ${paths.join(', ')}`.trim();
+  // What it does – its command, files, URL – never the title the CLI words for the person (native-gate.ts effectOf).
+  const url = need.web === 'url' ? str(raw.url) : undefined;
+  const site = url ? siteOfUrl(url) : ''; // 25.11.2026: web 'chosen' asks once per new site
+  const ask: AskAbout = { ...(kind === 'delete' ? { verb: 'delete' as const } : {}), ...(command ? { detail: command } : {}), ...(title ? { why: title } : {}) }; // a title in the first person is the CLI's own purpose line
+  return { capability, paths, summary, tool: kind, args: effectOf({ ...raw, ...(paths.length ? { paths } : {}) }), ...(site ? { site } : {}), ...(Object.keys(ask).length ? { ask } : {}) };
+}
+
+/** The gate's answer to an own tool call's permission request: true lets it run; a step the person held up is noted in `waited` (11.12.2026, task 24.4.44). */
+export async function acpAllowed(security: SecurityService, turn: NativeTurn, call: Record<string, unknown>, signal: AbortSignal, waited?: WaitedSteps): Promise<boolean> {
+  const step = acpStep(call);
+  if (!step) return true;
+  const result = await gateNative(security, { ...turn, capability: step.capability, paths: step.paths, summary: step.summary, ...(step.site ? { site: step.site } : {}), ...(step.ask ? { ask: step.ask } : {}), fingerprint: nativeFingerprint('acp', step.tool, step.args), signal });
+  waited?.note(str(call.toolCallId), result);
+  return result.ok;
 }

@@ -1,9 +1,8 @@
-// What a voice of a call is told (DESIGN calls §5.4): one text, built here and only here – who I am (the realtime brief with my
-// SYSTEM.md), the call's rules, the person's profile notes and word list, per `in` agent its role, top 5 open tasks and Digest
-// line, and the chat's last 16 lines (in the standing "Calls" chat only this call's, review 07.12.2026 P3-9). A voice opens
-// with it (voice-calls.ts), and a change of the roles or the end of a stop sends it again, rebuilt whole (live-wiring.ts;
-// 08.12.2026: a change of roles sent the rules alone). It comes in named sections, so the log can say what went out by name
-// and size without a word of it. Owns: that text and its budget. Never: sends it.
+// What a voice of a call is told: one text, built only here – who I am (the realtime brief with my SYSTEM.md), the call's
+// rules, the person's profile notes and word list, per `in` agent its role, top 5 open tasks and Digest line, and the chat's
+// last 16 lines (in the standing "Calls" chat only this call's). A voice opens with it (voice-calls.ts); a change of roles or
+// the end of a stop sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
+// size. Owns: that text and its budget. Never: sends it.
 
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -22,7 +21,7 @@ export const VOICE_RULES = [
   'A correction from the work wins over what I said: I say "Correction: …".',
   'The agent is "I" and I am its voice: first person, one name; with several agents in the call I name who speaks when it changes.',
   'When I do not know, I say what the work is doing now (its status) and that I will tell them when it reports – no guessing.',
-  // F6 (hand check 07.12.2026): it said "Sure, pausing now." / "Okay, it's not working right now."
+  // It said "Sure, pausing now." / "Okay, it's not working right now."
   'When they say "Stop" (or "Stopp"), my whole answer is one word, "Stopped." – "Gestoppt." in German – never "pausing", "okay" or an explanation; then I listen.',
 ];
 /** Rule 1 while the call has more than one voice (F3: agents' own mouths beside the shared one). */

@@ -28,7 +28,7 @@ import { isPersonScope } from '../../security/rpc-guard.ts';
 import { isFolder, nearPaths } from '../../files/near-paths.ts';
 import { checkNetHost, confirmHost } from '../../files/net-hosts.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
-import { bad, input, onlyKeys, optId, optText, text } from '../params.ts';
+import { bad, input, onlyKeys, optId, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { filePath } from '../../security/rpc-needs.ts';
 
@@ -38,8 +38,6 @@ export const TEXT_MAX_BYTES = 2 * 1024 * 1024;
 const WRITE_MAX_CHARS = 16 * 1024 * 1024;
 /** A folder's list stops here; `total` says how many there are. */
 export const LIST_MAX_ENTRIES = 5000;
-
-type Obj = Record<string, unknown>;
 
 /** Modification time and size – and, for a file the editor can load, a digest of its bytes: a replacement can keep both. */
 async function stamped(target: string, info: Stats): Promise<{ stamp: string; bytes?: Uint8Array }> {
@@ -61,7 +59,7 @@ function failure(error: unknown, doing: string, target: string): WorkforceError 
   return new WorkforceError('unavailable', `Could not finish ${doing} ${name}${code ? ` (${code})` : ''}.`, { cause: error });
 }
 
-export function absolutePath(o: Obj): string {
+function absolutePath(o: Obj): string {
   const requested = text(o, 'path', { max: 4096 });
   if (!path.isAbsolute(requested)) bad('path', 'an absolute path');
   return path.resolve(requested);

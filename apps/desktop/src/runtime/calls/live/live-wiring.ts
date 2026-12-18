@@ -1,10 +1,8 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.1, package P2): wires the call's live state – the hub, the Bridge into
-// the agents' turns, the Digest of their work, the voice Stop – into today's calls (runtime/calls/wiring.ts createCalls
-// calls wireLive once the call rows, the realtime sessions and the rings exist; stopCalls calls stopLive).
-// One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts tapMessages)
-// and – once P4 attaches one – its voice session. The call floor (calls/floor, F1) grants through today's pick path: the
-// agent comes in by 'gate' and is addressed, as a name said brings it in (gate-wiring.ts), and is asked a voice of its
-// own (mouths.ts, F3).
+// Wires the call's live state – the hub, the Bridge into the agents' turns, the Digest of their work, the voice Stop – into
+// the calls (wiring.ts createCalls calls wireLive once the call rows, realtime sessions and rings exist; stopCalls calls
+// stopLive). One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts
+// tapMessages) and its voice session. The call floor grants through the pick path: the agent comes in by 'gate', is
+// addressed, and gets a voice of its own (mouths.ts).
 // Owns: that wiring and the lookups liveHubOf / liveOf / floorOf. Never: the parts' logic or another package's wiring.
 
 import type { CallLiveHub } from '../../../shared/model/call-live.ts';
@@ -44,7 +42,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
   const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId) });
   const digest = new Digest({ services: () => services, hub, timers });
-  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => briefText(voiceBrief(hub, entry, key, digest)) });
+  const stops = new CallStops({ services: () => services, hub, bridge, timers });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
   hub.floor = new CallFloor({
     hub, timers,
@@ -54,7 +52,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
       hub.setRole(callId, agentId, 'in', 'gate', about || 'given the floor');
       if (entry.state.stop) return;
       void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
-      hub.mouths.granted(entry, agentId); // F3: the device opens its own voice while its post is written
+      hub.mouths.granted(entry, agentId); // The device opens its own voice while its post is written
     },
   });
   hub.parts = {

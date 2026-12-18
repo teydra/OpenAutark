@@ -1,23 +1,13 @@
-// Text of attached files for the agent's input (≤ 8000 chars per file): text/PDF content, Word,
-// Excel and PowerPoint documents (wave 2, extracted like PDFs) and transcripts of recordings
-// (audio/video, addition MM1).
-// Owns: a small in-memory cache, the synchronous lookup used by delta() (cached text in the
-// files row, else a bounded sync read for text files – one whose bytes are not here goes the async way) and the async
-// prepare() that brings the bytes of a file uploaded on another of the person's PCs here (devices/sync/blobs.ts
-// needBlob: images and recordings too; B-080: all missing ones at once), extracts PDFs and transcribes recordings ahead of a turn. A PDF that was never extracted (or a
-// recording never transcribed) starts in the background (delta() then keeps that message
-// unseen so its text arrives with the next turn); a failure is remembered so it never retries in a loop: a document with its
-// bytes here is "nothing readable", one without them is read once they are here; a recording's failure is tried again by a later
-// turn only after a wait that grows with each failure (againIn with PACE.work, shared/flow/again.ts). Recordings are
-// transcribed only while speech to text is set up and not turned off, and (B-058 T2) when the app
-// can hear them – hear-any.ts hearable(): any format the desktop app decodes (voice messages,
-// mp3, m4a, ogg, a video's sound), judged by its length, never its container's bytes – or, on a
-// host that decodes nothing, when a transcription service takes the file as it is (≤ 25 MB).
-// B-078: a person's recording that media/dictation.ts transcribed into the message body is read as that text – the
-// attachment only says so, and no turn transcribes it again (decided by the row's meta.dictation, so on every linked PC).
-// Einfach-Runde 29.11.2026: a recording is heard by the one job RuntimeServices.stt.hearFile (voice/transcribe.ts), whose text is stored
-// with the file and shared with every other asker (dictation on arrival, media.transcribe): no transcript cache of its own here.
-// Never: parses PDFs synchronously, reads more than 64 KB of a file here, transcribes itself or caches unbounded.
+// Text of attached files for the agent's input (≤ 8000 chars per file): text, PDF, Word, Excel, PowerPoint and
+// transcripts of recordings. delta() looks up synchronously (cached text in the files row, else a bounded sync read of a
+// text file); prepare() runs ahead of a turn: fetches bytes from another PC (devices/sync/blobs.ts needBlob), extracts
+// PDFs and transcribes recordings. An unread one starts in the background and its message stays unseen until next turn.
+// A failure never loops: a document with bytes here is "nothing readable"; a recording retries after a growing wait
+// (againIn, PACE.work). Recordings are heard only while speech to text is on and hear-any.ts hearable() says so (or a
+// service takes the file as it is, ≤ 25 MB), by RuntimeServices.stt.hearFile – no transcript cache here. A recording
+// dictated into the message body (meta.dictation) is read as that text.
+// Owns: the in-memory cache, delta()'s synchronous lookup and the async prepare().
+// Never: parses PDFs synchronously, reads more than 64 KB here, transcribes itself or caches unbounded.
 
 import { closeSync, existsSync, openSync, readSync } from 'node:fs';
 import type { RuntimeServices, SpeechToText } from '../contracts.ts';
@@ -190,8 +180,8 @@ export class AttachmentTexts {
   }
 
   /** Caches a file's text as the file has it. */
-  private remember(fileId: string, text: string, more?: string): string {
-    const value = clip(text, more);
+  private remember(fileId: string, text: string): string {
+    const value = clip(text);
     this.boundedSet(this.cache, fileId, value);
     return value;
   }

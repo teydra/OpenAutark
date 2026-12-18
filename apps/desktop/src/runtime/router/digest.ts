@@ -4,19 +4,24 @@
 // what the person still waits for. It lies in <data>/company-picture.md (router/picture-file.ts): the task router reads
 // it, and so can every agent; it goes nowhere else. Nothing new: no call, only the file's time moves on. A run that
 // fails leaves the picture as it was, and the next one starts where it stopped. No setting.
-// One PC writes it, so its tokens are paid once: the one that places the router's work (devices/sync/home.ts companyHere)
-// – never an employee's PC. The CEO's other PCs write none.
+// It travels between the CEO's own PCs like the other data files (devices/files/roots.ts), so each router reads the same one,
+// and any of these PCs writes the next (devices/sync/home.ts turnOf): its time says it is done, so its tokens are paid once.
+// Never an employee's PC.
 // Owns: the model's instructions, when a run is due and what it stores. Never: picks the model (router/digest-model.ts),
 // reads chats itself, or wakes anyone.
 
 import type { RuntimeServices, Scheduler } from '../contracts.ts';
-import { companyHere } from '../devices/sync/home.ts';
+import '../contracts/root.ts'; // RuntimeServices.rootWatcher
+import { turnOf } from '../devices/sync/home.ts';
+import { ROOT_PICTURE } from '../root/layout.ts';
 import { collectDigestInput, type DigestInputDeps } from './digest-input.ts';
 import { loadPicture, storePicture, PICTURE_MAX, PICTURE_STALE_MS } from './picture-file.ts';
 
 export const PICTURE_EVERY_MS = 3 * 3_600_000;
 /** The first look after a start, once the app has settled. */
 export const PICTURE_FIRST_MS = 5 * 60_000;
+/** How long each PC before this one has to write it (a slow model takes minutes). */
+const PICTURE_TURN_MS = 10 * 60_000;
 /** How far back the first picture reads. */
 const FIRST_REACH_MS = 24 * 3_600_000;
 
@@ -38,7 +43,7 @@ At most 3,400 characters in all, so short lines. Plain English, also where the l
 /** The one call of a run (router/digest-model.ts). */
 export type PictureAsk = (call: { system: string; input: string; signal: AbortSignal }) => Promise<{ text: string; model: string; inputTokens?: number }>;
 
-export type DigestDeps = DigestInputDeps & Pick<RuntimeServices, 'paths' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'devices'>>;
+export type DigestDeps = DigestInputDeps & Pick<RuntimeServices, 'paths' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'devices' | 'rootWatcher'>>;
 
 export type PictureRun = 'written' | 'unchanged' | 'skipped';
 
@@ -54,7 +59,7 @@ export function pictureText(answer: string, asOf: string): string {
 
 /** One run. Throws when the model gives nothing; the stored picture then stays. */
 export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal: AbortSignal = new AbortController().signal): Promise<PictureRun> {
-  if (!companyHere(s)) return 'skipped';
+  if (!turnOf(s, 'digest')) return 'skipped';
   const now = s.clock.now();
   const stored = loadPicture(s.paths.data);
   const previous = stored && now - stored.through <= PICTURE_STALE_MS ? stored : undefined;
@@ -75,15 +80,32 @@ export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal
   return 'written';
 }
 
-/** Runs it every few hours, the first time when the last picture is that old; returns the stop. */
+/**
+ * Runs it when the last picture – this PC's or one that arrived – is PICTURE_EVERY_MS old and it is this PC's turn, the first
+ * time once the app has settled; an attempt that failed here is followed by the next after the same time. Returns the stop.
+ */
 export function startCompanyPicture(s: DigestDeps, timer: Pick<Scheduler, 'every'>, ask: PictureAsk): () => void {
   const stop = new AbortController();
-  const now = s.clock.now();
-  const last = loadPicture(s.paths.data)?.at;
-  const wait = last === undefined ? PICTURE_FIRST_MS : Math.min(PICTURE_EVERY_MS, Math.max(PICTURE_FIRST_MS, last + PICTURE_EVERY_MS - now));
-  const off = timer.every(PICTURE_EVERY_MS, now + wait, async () => {
-    try { await writeCompanyPicture(s, ask, stop.signal); }
-    catch (error) { if (!stop.signal.aborted) s.log.warn('company picture not written', { error: String(error) }); }
-  });
-  return () => { stop.abort(); off(); };
+  const first = s.clock.now() + PICTURE_FIRST_MS;
+  let tried: number | undefined;
+  const due = (): number => {
+    const at = loadPicture(s.paths.data)?.at ?? 0; // the same on every PC, and so is the order for the next one
+    const last = Math.max(at, tried ?? 0);
+    return Math.max(first, last ? last + PICTURE_EVERY_MS : 0) + (turnOf(s, `digest ${at}`)?.ahead ?? 0) * PICTURE_TURN_MS;
+  };
+  let off = () => {};
+  const plan = (): void => {
+    off();
+    off = timer.every(PICTURE_EVERY_MS, due(), async () => {
+      if (due() <= s.clock.now()) {
+        tried = s.clock.now();
+        try { await writeCompanyPicture(s, ask, stop.signal); }
+        catch (error) { if (!stop.signal.aborted) s.log.warn('company picture not written', { error: String(error) }); }
+      }
+      if (!stop.signal.aborted) plan();
+    });
+  };
+  plan();
+  const unwatch = s.rootWatcher?.register(ROOT_PICTURE, () => {}); // watched, so a new picture goes to the other PCs at once
+  return () => { stop.abort(); off(); unwatch?.(); };
 }

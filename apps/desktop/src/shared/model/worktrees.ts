@@ -13,8 +13,6 @@ export const WORKTREE_LIMITS = {
   total: 20,
   viewNames: 50,
   storedNames: 200,
-  agentPatchBytes: 64 * 1024,
-  uiPatchBytes: 256 * 1024,
   commitMessage: 2000,
   branchSlug: 24,
 } as const;

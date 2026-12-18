@@ -54,6 +54,13 @@ export function id(o: Obj, key = 'id'): string {
   return value;
 }
 
+/** A language code like "de" or "en-US". */
+export function optLanguage(o: Obj, key: string): string | undefined {
+  const language = optText(o, key, { max: 16 });
+  if (language !== undefined && !/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(language)) bad(key, 'a language code like "de" or "en-US"');
+  return language;
+}
+
 export function optId(o: Obj, key: string): string | undefined {
   return o[key] === undefined || o[key] === null ? undefined : id(o, key);
 }
@@ -152,7 +159,7 @@ export function optObj(o: Obj, key: string): Obj | undefined {
 }
 
 /** JSON size of a value (for caps on stored client state); `Infinity` when not serializable. */
-export function jsonSize(value: unknown): number {
+function jsonSize(value: unknown): number {
   try { return JSON.stringify(value ?? null).length; } catch { return Number.POSITIVE_INFINITY; }
 }
 

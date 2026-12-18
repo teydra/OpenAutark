@@ -1,26 +1,13 @@
-// The default 1:1 of two members (B-050 K1): one chat per pair, marked settings.direct with its pair
-// (settings.directPair), for any kinds – the owner ('human'), a person of the organisation (per_…), an
-// agent; two agents without a human too (K3). findOrCreateDirect is the one place that finds or makes it:
-// the marked chat of the pair (both still active members; archived or not – archiving only hides it;
-// older data may hold a third member), else the newest older chat of exactly these two that names no topic –
-// untitled, or titled only with a member's name like the first-run chat – (not archived, not app-owned,
-// not a hidden work room or a voice room; every such chat of the pair is checked, newest first) – adopted and marked –, else a new one with just these two and no title
-// (shared/text/chat-names.ts displayTitle names it after the other member). The mark holds while both of
-// the pair are members and ends when one of them leaves (chat/members-change.ts keepDirectPair), so a pair
-// never gets a second default 1:1. B-078 D7: a 1:1 stays two – nobody joins it (members-change.ts refuses). Rebuild tasks
-// P2 (30.11.2026): work never moves into a 1:1 or seats anyone – a task lives in its own room (tasks/thread.ts).
-// Rebuild B step 1 (12.12.2026, cross-check #13): a 1:1 is found by (viewer, agent) and comes into being on first open
-// (rpc chats.direct – the profile's "Open chat") or first line (an agent's chat.direct, the phone, onboarding) – never at a
-// hire and never at a start, so no row is made in a viewer's name by a PC that does not hold their scope, and a person who
-// joins later has one with every agent as well as with the ones hired before. What stays: the first run's Manager chat
-// (firstDirect – the list is not empty), every chat that exists (nothing is deleted), and the archive follow
-// (keepArchivedDirects, 25.11.2026): an archived agent takes its default 1:1 with the owner out of the list with it – the
-// history stays under "archived" – and a restored agent brings the same chat back (found, not made).
-// Only that one chat – a group chat with the agent, a task's thread and the 1:1 with another agent stay as they are.
+// The default 1:1 of two members: one chat per pair (settings.direct + settings.directPair), any kinds – the owner, a
+// person, an agent; two agents too. findOrCreateDirect is the one place that finds or makes it: the marked chat of the
+// pair (archived or not), else the newest untitled (or member-named) chat of exactly these two – not archived, app-owned,
+// a work room or a voice room – adopted and marked, else a new untitled one. The mark ends when one of the pair leaves
+// (members-change.ts keepDirectPair); a 1:1 stays two (members-change.ts refuses joins). Work never moves into a 1:1 –
+// a task lives in its own room (tasks/thread.ts).
+// A 1:1 comes into being on first open (rpc chats.direct) or first line – never at a hire or a start. An archived agent
+// takes its 1:1 with the owner out of the list (keepArchivedDirects); restored, the same chat comes back.
 // Owns: finding, adopting and creating the default 1:1 on demand, and keeping it hidden while its agent is archived.
-// Never: makes one at a hire or a start, adds a third member, renames a chat, adopts a chat named after a topic, gives an
-// archived agent a new one by itself, or knows an agent without the org service.
-
+// Never: makes one at a hire or a start, adds a third member, renames a chat, adopts a chat named after a topic.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';

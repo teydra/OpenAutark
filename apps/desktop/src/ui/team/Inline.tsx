@@ -6,7 +6,7 @@ import { useRef, useState } from 'preact/hooks';
 
 export function Inline(props: {
   value: string; label: string; save: (value: string) => unknown;
-  class?: string; placeholder?: string; rows?: number; maxLength?: number; required?: boolean; readOnly?: boolean;
+  class?: string; rows?: number; maxLength?: number; required?: boolean; readOnly?: boolean;
 }) {
   const [draft, setDraft] = useState<string>();
   // Set by typing, cleared by Escape before its blur – the state alone is a render too late there.
@@ -21,7 +21,7 @@ export function Inline(props: {
   };
   const field = {
     class: `input inline ${props.class ?? ''}`, value: draft ?? props.value, 'aria-label': props.label, title: props.label,
-    placeholder: props.placeholder ?? props.label, maxLength: props.maxLength, readOnly: props.readOnly,
+    placeholder: props.label, maxLength: props.maxLength, readOnly: props.readOnly,
     onInput: (event: Event) => { typed.current = true; setDraft((event.currentTarget as HTMLInputElement).value); },
     onBlur: (event: Event) => { void done((event.currentTarget as HTMLInputElement).value); },
     onKeyDown: (event: KeyboardEvent) => {

@@ -13,7 +13,7 @@
 // step stands as a quiet "Blocked: …" line in the chat it was asked from, whatever the engine tells its model.
 // Owns: SecurityService, the requests' life (approvals.ts), the wake after a late answer, the refusal texts, the
 // "Blocked" line, the apps a "once" opened for the computer helper a moment and the text a model may see (redact: the
-// vault's known values, for the engines' one choke point, engines/redacted.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
+// vault's known values, for the engines' one choke point, engines/registry.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
 // 08.12.2026 (Stanislaus, task 3.4.14: "wenn sie nicht wirklich autark arbeitet, dass es eben daran liegt"): a step held
 // because of Secure mode – Trust AI would let it through, or only ask where Secure refuses – says so: the "Blocked" line
 // names Secure mode, and the agent's refusal carries the reason with where to switch, in full the first time that kind of
@@ -43,9 +43,8 @@ import { KvRepo } from '../store/kv.ts';
 import { currentCaller } from '../rpc/caller.ts';
 import { Approvals, GRANT_MS, WAIT_MS, type StoredRequest } from './approvals.ts';
 import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFolder, tempFolders, appName, type Places } from './policy.ts';
-import { heldEarlierText, waitedText } from './wait-notes.ts';
 import type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
-import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, waitingText } from './gate-words.ts';
+import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, heldEarlierText, waitedText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 
@@ -243,7 +242,7 @@ export class Security implements SecurityService {
     const where = this.whereFrom(req);
     const summary = req.summary.replace(/\s+/g, ' ').trim().slice(0, 300) || SECURITY_LABELS[capability];
     const request: StoredRequest = {
-      id: newId('apr', s.clock.now()), agentId: req.agentId, agentName: s.org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId, at: s.clock.now(),
+      id: newId('apr', s.clock.now()), agentId: req.agentId, agentName: this.agentName(req), at: s.clock.now(),
       capability, summary,
       sentence: this.sentence(req, capability, isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
@@ -265,9 +264,8 @@ export class Security implements SecurityService {
   /** The one sentence the person reads about a step (shared/text/permission-words.ts askStep). */
   private sentence(req: GateRequest, capability: SecuritySwitch, isFolder?: boolean, place?: ApprovalPlace): string {
     const folder = isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false);
-    const who = this.services().org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId;
     const programs = capability === 'commands' ? commandPrograms(req.ask?.detail) : undefined;
-    return this.redact(plainSentence({ ...askStep({ ...req, who }, capability, folder, place), ...(programs ? { programs } : {}) }));
+    return this.redact(plainSentence({ ...askStep({ ...req, who: this.agentName(req) }, capability, folder, place), ...(programs ? { programs } : {}) }));
   }
 
   /** The Secure reason for the agent: in full (with where to change it) the first time in a chat in this turn, a short reference after;
@@ -305,13 +303,18 @@ export class Security implements SecurityService {
 
   /** A late answer: the agent hears it where it asked and does the same step again. */
   private wake(request: StoredRequest, answer: ApprovalAnswer): void {
-    const s = this.services();
     const name = this.personName();
     const note = answer === 'decline'
       ? declinedText(request.summary, name, request.bySecure ? this.reasonFor(request, request.capability, name) : undefined)
       :`${name} answered my request "${request.summary}": ${answerWords(request, answer)}. ${answer === 'once' && !allowsLateGrant(request)
         ? `The old Yes did not run or authorize the step. I ask again only if I still need it.`
         : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
+    this.wakeWith(request, note);
+  }
+
+  /** Wakes the agent with `note` in the chat or task its request came from. */
+  private wakeWith(request: StoredRequest, note: string): void {
+    const s = this.services();
     try {
       s.wakes?.wake({
         agentId: request.agentId, reason: 'answer', note, coalesceKey: `security:${request.id}`,
@@ -319,26 +322,16 @@ export class Security implements SecurityService {
         ...(request.chatId || request.taskId ? {} : { origin: { source: 'security', label: 'Security request' } }),
       });
     } catch (error) {
-      s.log.warn('security answer wake not queued', { id: request.id, error: String(error) });
+      s.log.warn('security wake not queued', { id: request.id, error: String(error) });
     }
   }
 
   /** The agent hears that its held steps need no answer any more – and does only what is still open. */
   private wakeAfterSettings(requests: StoredRequest[], trust: boolean): void {
-    const s = this.services();
-    const first = requests[0];
     const steps = requests.slice(0, 5).map((request) => `"${request.summary}"`).join(', ') + (requests.length > 5 ? ` and ${requests.length - 5} more` : '');
     const them = requests.length === 1 ? 'it' : 'them';
     const note = `${this.personName()} changed the security settings: ${trust ? 'Trust AI mode' : 'the new setting'} now allows ${steps} – held until now for ${this.personName()}'s answer – so nothing asks any more. If I already did ${them} since, or ${them === 'it' ? 'it is' : 'they are'} no longer needed, I do not run ${them} again; otherwise I do ${them} now.`;
-    try {
-      s.wakes?.wake({
-        agentId: first.agentId, reason: 'answer', note, coalesceKey: `security:${first.id}`,
-        ...(first.chatId ? { conversationId: first.chatId } : {}), ...(first.taskId ? { taskId: first.taskId } : {}),
-        ...(first.chatId || first.taskId ? {} : { origin: { source: 'security', label: 'Security request' } }),
-      });
-    } catch (error) {
-      s.log.warn('security settings wake not queued', { id: first.id, error: String(error) });
-    }
+    this.wakeWith(requests[0], note);
   }
 
   /**
@@ -349,13 +342,16 @@ export class Security implements SecurityService {
     if (!chatId) return;
     const s = this.services();
     try {
-      const who = s.org?.get(agentId)?.name ?? agentName?.slice(0, 80) ?? agentId;
       const line = sentence.replace(/\s+/g, ' ').trim();
       const step = line.length > 360 ? `${line.slice(0, 359)}…` : line; // room for the app's sentence and the agent's purpose
-      s.chats?.status(chatId, { type: 'note', text: blockedWords(who, step, why), details: { blocked: true, agentId } });
+      s.chats?.status(chatId, { type: 'note', text: blockedWords(this.agentName({ agentId, agentName }), step, why), details: { blocked: true, agentId } });
     } catch (error) {
       s.log.warn('blocked line not posted', { chatId, error: String(error) });
     }
+  }
+
+  private agentName(of: Pick<GateRequest, 'agentId' | 'agentName'>): string {
+    return this.services().org?.get(of.agentId)?.name ?? of.agentName?.slice(0, 80) ?? of.agentId;
   }
 
   private approvals(): Approvals {

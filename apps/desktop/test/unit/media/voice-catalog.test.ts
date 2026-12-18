@@ -10,7 +10,7 @@ import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { VOICE_CATALOG, catalogVoice, companyVoiceProviders, offeredVoices, speakAs, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
-import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-voices.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
 import { speechVoice } from '../../../src/runtime/media/providers/openai.ts';

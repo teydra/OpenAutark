@@ -9,6 +9,7 @@ import { GAP_MS, type ChatLive } from '../../chat/live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { StopHere } from '../../rpc/handlers/org.ts';
 import { isCeoPc } from './home.ts';
+import { errorText, plain, unref } from '../basics.ts';
 
 export const CANCEL_METHOD = 'sync.live.cancel';
 /** While a PC has running work it says so this often. */
@@ -26,10 +27,7 @@ export interface ShownStop { agentId: string; chatId: string }
 type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log'>;
 type Timer = ReturnType<typeof setTimeout>;
 type Plain = Record<string, unknown>;
-const plain = (value: unknown): value is Plain => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
-const unref = (timer: Timer): Timer => { (timer as { unref?: () => void }).unref?.(); return timer; };
 
 // Only display fields. In particular no device attribution, tool calls or unrecognized payloads.
 function display(values: unknown[]): AgentActivity[] {

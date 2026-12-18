@@ -1,33 +1,28 @@
-// The live hub of calls (DESIGN calls §5.1): one CallLiveState per call this PC holds – the one source for the screens
-// (event calls.state on the chat's topic, RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and
-// the voice's context. Opened on the call log's start (call-log.ts onStart) with the default roles – the lead in (the
-// ringing agent, else the chat's voice agent, else its lead, else its first agent), the agents it brought in too, the
-// chat's other agents listening; in a room all of them listen (3.1.184) –, dropped on its end, where it writes the call's summary on the call row (§2.7).
-// It keeps the call's final lines (the Bridge's cursors point into them) and the caption, and emits calls.state at most
-// every 250 ms per call, at once on a role, stop or voice-mode change. With a call floor (calls/floor, F1) it tells the
-// floor when the call's roles change and when the person speaks; without one, nothing of the floor runs.
-// Calls v3 (08.12.2026): a call of people only (the default company room, a room nobody's agent is in yet) has its entry
-// too – no lead until an agent comes in – so its roster, its Join and chat.call {room} see who is in. The people come from
-// the call row's legs (call-people.ts callPeople).
+// The live hub of calls: one CallLiveState per call this PC holds – the one source for the screens (event calls.state,
+// RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and the voice's context. Opened on the call
+// log's start with the default roles (the lead in: the ringing agent, else the chat's voice agent, else its lead, else its
+// first agent; the agents it brought in too; the chat's other agents listening; in a room all listen), dropped on its end,
+// where it writes the call's summary on the call row. A call of people only has its entry too (no lead until an agent comes).
+// Keeps the call's final lines and the caption; emits calls.state at most every 250 ms, at once on a role, stop or voice
+// change; tells the call floor (when there is one) about role changes and the person speaking.
 // Owns: the state, roles, the line log and the emitting. Never: delivery to agents (bridge.ts), what a stop does
-// (stop.ts), the work lines (digest.ts), voice engines (P4), the call row's lines (call-log.ts) or the floor's rules.
+// (stop.ts), the work lines (digest.ts), voice engines, the call row's lines (call-log.ts) or the floor's rules.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, LEG_PERSON, type CallRecord } from '../../../shared/model/call.ts';
 import { speakable } from '../../../shared/voice/conversation-parts.ts';
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
-  type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallVoiceState,
+  type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallSummary, type CallVoiceState,
   type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
-import { ownerPersonId, quiet } from '../call-row.ts';
+import { callRowId, ownerPersonId, quiet, writeCallRow } from '../call-row.ts';
 import { chatAgents } from './calls-chat.ts';
 import { callPeople, writePresent } from './call-people.ts';
-import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
 import { openingSeats } from './start-scope.ts';
 import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
@@ -54,13 +49,9 @@ export interface LiveEntry {
   /** Final lines, oldest first; `lines[i].seq` grows by one. */
   lines: LoggedLine[];
   nextSeq: number;
-  /**
-   * M-1 (REVIEW H1): the call's voice sessions – the shared voice under SHARED_VOICE (speaks for every agent in), an agent's
-   * own mouth under its id. A stop, a quiet switch and a redirect reach all of them; a post or a status line the one of its
-   * agent (voiceFor); one that closes leaves the others.
-   */
+  /** The call's voice sessions: the shared voice under SHARED_VOICE, an agent's own mouth under its id. A stop reaches all. */
   voices: Map<string, LiveVoiceSession>;
-  /** The key of the one session that hears the call (REVIEW H3): its transcripts are the person's words; every other mouth is deaf. */
+  /** The key of the one session that hears the call: its transcripts are the person's words; every other mouth is deaf. */
   ear?: string;
   /** The ear's session – a one-voice call's only one (derived from voices and ear). */
   readonly session?: LiveVoiceSession;
@@ -87,7 +78,7 @@ export interface LiveParts {
   delegated(entry: LiveEntry, agentId: string, text: string, mode: 'next' | 'now'): void;
   stop(entry: LiveEntry, by: CallStopState['by']): void;
   resume(entry: LiveEntry, how: string, note?: string): void;
-  roles(entry: LiveEntry, agentId: string): void;
+  roles(entry: LiveEntry): void;
   brief(entry: LiveEntry, key: string, as?: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
   toolCall(entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
@@ -101,17 +92,23 @@ export interface HubDeps {
   words?: () => StopWords;
 }
 
+/** Adds a listener; returns its removal. */
+function listen<T>(listeners: Set<T>, listener: T): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export class CallLive implements CallLiveHub {
   private readonly deps: HubDeps;
   private readonly entries = new Map<string, LiveEntry>();
-  private readonly changes: Array<(state: CallLiveState) => void> = [];
-  private readonly utterances: Array<(callId: string, text: string, source: AudioSource) => void> = [];
-  private readonly answers: Array<(callId: string, agentId: string) => void> = [];
+  private readonly changes = new Set<(state: CallLiveState) => void>();
+  private readonly utterances = new Set<(callId: string, text: string, source: AudioSource) => void>();
+  private readonly answers = new Set<(callId: string, agentId: string) => void>();
   private readonly offs: Array<() => void>;
   parts?: LiveParts;
   /** The calls' floors (live-wiring.ts sets it); a call has one only while it fits (CallFloor.sync). */
   floor?: CallFloor;
-  /** Agents' own voices beside the shared one (F3): whose words go when, and who may speak. */
+  /** Agents' own voices beside the shared one: whose words go when, and who may speak. */
   readonly mouths = new CallMouths(this);
 
   constructor(deps: HubDeps) {
@@ -121,9 +118,8 @@ export class CallLive implements CallLiveHub {
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
-  private now(): number { return this.s.clock.now(); }
   services(): RuntimeServices { return this.deps.services(); }
-  nowMs(): number { return this.now(); }
+  nowMs(): number { return this.s.clock.now(); }
 
   stop(): void {
     for (const off of this.offs.splice(0)) off();
@@ -164,7 +160,7 @@ export class CallLive implements CallLiveHub {
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
     const { lead, ins: seated } = openingSeats(s, conversationId, record, ids); // a room: every member agent listens
-    const now = this.now();
+    const now = this.nowMs();
     const ins = new Set(seated);
     const state: CallLiveState = {
       callId, conversationId, scope: 'chat', state: record ? callState(record, now) : 'running', startedAt: record?.startedAt ?? now, lead,
@@ -174,7 +170,7 @@ export class CallLive implements CallLiveHub {
     const entry: LiveEntry = {
       state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, afterStop: 0, skipFinal: false, stops: [], inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), seen: new Set(), lastEmit: 0,
       detector: new StopDetector({
-        words: () => this.deps.words?.() ?? wordsFrom(quiet(() => this.s.settings.get().calls, undefined)), now: () => this.now(), timers: this.deps.timers,
+        words: () => this.deps.words?.() ?? wordsFrom(quiet(() => this.s.settings.get().calls, undefined)), now: () => this.nowMs(), timers: this.deps.timers,
         onHit: (verdict) => (verdict === 'stop' ? this.stopHit(entry, 'word') : this.parts?.resume(entry, 'word')),
       }),
     };
@@ -190,7 +186,7 @@ export class CallLive implements CallLiveHub {
   close(callId: string, handOver: boolean): void {
     const entry = this.entries.get(callId);
     if (!entry) return;
-    // F2 (hand check 07.12.2026): the person hung up right after speaking – the voice still gets the transcript of those last
+    // The person hung up right after speaking – the voice still gets the transcript of those last
     // words (LAST_WORDS_MS); until then the entry stays, so that line reaches the agents like any other before the end.
     const drain = handOver && !entry.closing ? entry.session?.drain?.(LAST_WORDS_MS) : undefined;
     if (drain) {
@@ -223,7 +219,7 @@ export class CallLive implements CallLiveHub {
     const names = new Set(people.map((person) => person.name));
     // a person rung into the call (ring-person.ts) stays listed until they are in on a leg of their own
     const rung = entry.state.people.filter((other) => !legs.has(other.id) && !other.id.startsWith(LEG_PERSON) && other.id !== HUMAN_ID && !names.has(other.name));
-    entry.state = { ...entry.state, state: callState(record, this.now()), people: [...people, ...rung], media: { ...entry.state.media, holder: callHolder(record) } };
+    entry.state = { ...entry.state, state: callState(record, this.nowMs()), people: [...people, ...rung], media: { ...entry.state.media, holder: callHolder(record) } };
   }
 
   // ------------------------------------------------------------------ the hub's API (CallLiveHub)
@@ -245,7 +241,7 @@ export class CallLive implements CallLiveHub {
       writePresent(this.s, entry.state);
       this.floor?.sync(entry);
       this.touch(entry, true);
-      try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId, error: String(error) }); }
+      this.parts?.roles(entry);
     }
     return entry.state;
   }
@@ -279,14 +275,14 @@ export class CallLive implements CallLiveHub {
     // the call's voice state is the shared voice's; a mouth shows there only while no other voice does
     if (!mouth || !entry.state.voice) entry.state = { ...entry.state, voice, media: { ...entry.state.media, transport: voice.transport } };
     this.touch(entry, true);
-    if (mouth) this.mouthChanged(entry, mouth.agentId);
+    if (mouth) this.mouthChanged(entry);
     return voiceSink(this, entry, key, session);
   }
 
   /** A mouth came or went (F3): every voice gets its rules again – never over a stop's rule, nor in a call that is ending. */
-  mouthChanged(entry: LiveEntry, agentId: string): void {
+  mouthChanged(entry: LiveEntry): void {
     if (entry.state.stop || entry.closing) return;
-    try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId: entry.state.callId, error: String(error) }); }
+    this.parts?.roles(entry);
   }
 
   brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined {
@@ -295,13 +291,11 @@ export class CallLive implements CallLiveHub {
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {
-    this.utterances.push(listener);
-    return () => { const at = this.utterances.indexOf(listener); if (at >= 0) this.utterances.splice(at, 1); };
+    return listen(this.utterances, listener);
   }
 
   onAnswerDone(listener: (callId: string, agentId: string) => void): () => void {
-    this.answers.push(listener);
-    return () => { const at = this.answers.indexOf(listener); if (at >= 0) this.answers.splice(at, 1); };
+    return listen(this.answers, listener);
   }
 
   /** The voice finished an answer as this agent (voice-events.ts answerDone): the listeners hear it. */
@@ -310,8 +304,7 @@ export class CallLive implements CallLiveHub {
   }
 
   onChange(listener: (state: CallLiveState) => void): () => void {
-    this.changes.push(listener);
-    return () => { const at = this.changes.indexOf(listener); if (at >= 0) this.changes.splice(at, 1); };
+    return listen(this.changes, listener);
   }
 
   // ------------------------------------------------------------------ lines (voice-events.ts feeds them)
@@ -330,9 +323,9 @@ export class CallLive implements CallLiveHub {
   /** A partial transcript: the caption's live line, the stop detector and – the person's own – the floor's rule 0. */
   heardPartial(entry: LiveEntry, text: string, source: AudioSource): void {
     entry.detector.partial(text, source);
-    if (entry.state.floor && personSource(source)) this.floor?.input(entry, { t: 'person', phase: 'start', at: this.now() });
+    if (entry.state.floor && personSource(source)) this.floor?.input(entry, { t: 'person', phase: 'start', at: this.nowMs() });
     const from = source === 'person-mic' || source === 'person' ? 'person' : source;
-    this.caption(entry, { at: this.now(), from, name: from === 'person' ? this.person() : source, text, partial: true, source });
+    this.caption(entry, { at: this.nowMs(), from, name: from === 'person' ? this.person() : source, text, partial: true, source });
     this.touch(entry);
   }
 
@@ -340,7 +333,7 @@ export class CallLive implements CallLiveHub {
   heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
     const own = !other && (source === 'person-mic' || source === 'person');
     const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
-    const line = this.addLine(entry, { at: this.now(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
+    const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
     if (own && entry.state.floor) this.floor?.input(entry, { t: 'person', phase: 'final', at: line.at }); // before the gate names anyone
     const wasStopped = entry.state.stop !== undefined;
     if (!other) entry.detector.final(text, source);
@@ -372,7 +365,7 @@ export class CallLive implements CallLiveHub {
 
   /** Sets a role; false when nothing changed. Unknown agents join the roster. */
   applyRole(entry: LiveEntry, agentId: string, role: CallRole, by: CallRoleBy, why?: string): boolean {
-    const now = this.now();
+    const now = this.nowMs();
     const agents = [...entry.state.agents];
     const at = agents.findIndex((agent) => agent.agentId === agentId);
     if (at >= 0 && agents[at].role === role && (why === undefined || agents[at].why === why)) return false;
@@ -389,7 +382,7 @@ export class CallLive implements CallLiveHub {
   /** A changed state goes out: at once (`now`), else at most every STATE_EVERY_MS. */
   touch(entry: LiveEntry, now = false): void {
     entry.state = { ...entry.state, seq: entry.state.seq + 1 };
-    const wait = STATE_EVERY_MS - (this.now() - entry.lastEmit);
+    const wait = STATE_EVERY_MS - (this.nowMs() - entry.lastEmit);
     if (now || wait <= 0) { this.emit(entry); return; }
     if (entry.emitTimer === undefined) entry.emitTimer = this.deps.timers.set(() => { entry.emitTimer = undefined; this.emit(entry); }, wait);
   }
@@ -397,7 +390,7 @@ export class CallLive implements CallLiveHub {
   private emit(entry: LiveEntry): void {
     this.deps.timers.clear(entry.emitTimer);
     entry.emitTimer = undefined;
-    entry.lastEmit = this.now();
+    entry.lastEmit = this.nowMs();
     quiet(() => this.s.bus.emit('calls.state', entry.state), undefined);
     for (const listener of this.changes) { try { listener(entry.state); } catch { /* a listener's own failure */ } }
   }
@@ -437,4 +430,19 @@ function captionFrom(line: Omit<LoggedLine, 'seq'>): string {
   if (line.who === 'person') return 'person';
   if (line.who === 'agent') return `agent:${line.agentId ?? ''}`;
   return line.source ?? 'system';
+}
+
+/** A call's summary on its call row: who was in, who only listened, the stops, the voice engine and its cost – written once, at the end. */
+function writeCallSummary(s: RuntimeServices, entry: LiveEntry, nameOf: (agentId: string) => string): void {
+  const names = (ids: Iterable<string>) => [...ids].map(nameOf);
+  const summary: CallSummary = {
+    in: names(entry.inEver), listened: names([...entry.listened].filter((id) => !entry.inEver.has(id))), stops: [...entry.stops],
+    ...(entry.state.voice ? { engine: entry.state.voice.engine } : {}), ...(entry.state.voice?.costUsd !== undefined ? { costUsd: entry.state.voice.costUsd } : {}),
+  };
+  try {
+    const rowId = callRowId(s, entry.state.conversationId, entry.state.callId);
+    if (rowId) writeCallRow(s, rowId, (record) => ({ ...record, summary: { ...record.summary, ...summary } })); // the end's text and verdicts may be there first
+  } catch (error) {
+    s.log.warn('call summary not written', { callId: entry.state.callId, error: String(error) });
+  }
 }

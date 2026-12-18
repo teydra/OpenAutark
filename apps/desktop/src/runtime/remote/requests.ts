@@ -4,6 +4,8 @@
 // existing person) or a Personal ID it answers for (one of that person's devices) – anything else is refused; the answer
 // carries this device's certificate, so the new device checks that the code is really this company's. After remote2 the
 // request shows here and on every device that may accept (remote/shown.ts) with the 4-digit code the new device shows too.
+// A phone names its account in remote2 itself, so nobody can accept before the name is here; `new` never becomes someone
+// who is in the company already. A PC names its person after it (remoteName).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
@@ -36,11 +38,21 @@ type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'canc
 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
 export type AccountLink = (info: JoinerInfo) => Promise<unknown[]>;
-export interface Naming { accountLink?: AccountLink; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
+export interface Naming {
+  accountLink?: AccountLink;
+  /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
+  except?: string[];
+  /** A phone of the account was accepted for this company only. */
+  alone?: boolean;
+  /** A phone that pairs again: end its older rows (main 9b75c069). */
+  replace?: boolean;
+  /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
+  as?: string;
+}
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -52,6 +64,8 @@ interface Request {
   grant?: string;
   accountPhone?: boolean;
   proposedName?: string;
+  /** The joining phone made a new account: it never joins as someone who is here. */
+  newAccount?: boolean;
   linking?: Promise<Reply | undefined>;
   waiters: Set<() => void>;
 }
@@ -74,6 +88,8 @@ export interface TargetDeps {
   person(user: number): string;
   /** The company's people (humans) a Company ID join may join as; their names go to the joining side in the answer to remote1. */
   people(): Array<{ n: number; name: string }>;
+  /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
+  listedUser(pub: string): number | undefined;
   /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
@@ -125,19 +141,26 @@ export class TargetRequests {
   /**
    * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
    * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
-   * named – an existing one by that name, else a new person with it (else with the device's name).
+   * named – an existing one by that name, else a new person with it. A device that names
+   * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
     const name = request.proposedName ?? request.label;
-    const user = personal ? request.meaning.user : this.deps.people().find((person) => person.name.trim().toLowerCase() === name.toLowerCase())?.n;
+    const user = this.userOf(request);
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
+    const clash = personal ? undefined : this.clash(request.info.pub, request.proposedName, request.newAccount);
+    if (clash) throw new WorkforceError('conflict', clash);
+    if (naming.as !== undefined && naming.as !== this.shownAs(request)) {
+      this.deps.changed(); // the row as it is now
+      throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
+    }
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
     if (until !== request.expiresAt) {
       request.expiresAt = until;
@@ -145,6 +168,38 @@ export class TargetRequests {
       request.timer = this.deps.timers.set(() => this.expire(request), until - this.deps.now());
     }
     this.end(request, 'accepted');
+  }
+
+  /** Whose device Accept makes it – for decide and for every screen that shows the request; undefined: a new person. */
+  private userOf(request: Request): number | undefined {
+    if (request.meaning.kind === 'personal') return request.meaning.user;
+    return request.proposedName ? this.peopleCalled(request.proposedName)[0]?.n : this.deps.listedUser(request.info.pub);
+  }
+
+  /** Who joins, as the row shows it; an Accept sends it back (Naming.as). */
+  private shownAs(request: Request): string { return `${this.userOf(request) ?? 'new'}:${request.proposedName ?? ''}`; }
+
+  private peopleCalled(name: string): Array<{ n: number; name: string }> {
+    const same = (value: string) => plainLabel(value, 80).toLowerCase(); // as the joining side saw it
+    const wanted = same(name);
+    return this.deps.people().filter((person) => same(person.name) === wanted);
+  }
+
+  /**
+   * Why this device cannot join under this name, else undefined: it is someone else's device here already, a new account
+   * with a name that is taken, or a name two people share.
+   */
+  private clash(pub: string, name: string | undefined, newAccount?: boolean): string | undefined {
+    const listed = name ? this.deps.listedUser(pub) : undefined;
+    if (listed !== undefined) {
+      const called = this.peopleCalled(name!);
+      if (!newAccount && called.length === 1 && called[0].n === listed) return undefined;
+      const owner = plainLabel(this.deps.person(listed), 80);
+      return this.peopleCalled(owner).length === 1 ? `This device already belongs to ${owner} here. Join as ${owner}.` : 'This device already belongs to someone here. Join with My ID instead.';
+    }
+    const same = name ? this.peopleCalled(name).length : 0;
+    if (newAccount && same) return `Someone called ${name} is already in this company. Use another name – or My ID, if that is you.`;
+    return same > 1 ? `More than one person here is called ${name}. Join with My ID instead.` : undefined;
   }
 
   /** Requests were turned off: every open request ends, declined. */
@@ -198,7 +253,14 @@ export class TargetRequests {
     if (!request?.key || request.stage !== 'shown') return fail('not_found', 'This request is no longer open.');
     if (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(request.key, 'remote-name', request.session, body.name), body.mac)) return fail('forbidden', 'Not your request.');
     const name = plainLabel(body.name, 80);
-    if (request.stage !== 'shown' || request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
+    if ((request.stage as Stage) !== 'shown') return fail('not_found', 'This request is no longer open.'); // answered during the check, under the name before
+    if (request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
+    const clash = this.clash(request.info.pub, name, request.newAccount);
+    if (clash) {
+      // a phone before 0.3.67 gives up here without a cancel: its request must not stay on the screens
+      if (request.info.kind === 'phone' && !request.proposedName) this.end(request, 'declined', clash);
+      return fail('conflict', clash);
+    }
     request.proposedName = name || undefined;
     this.deps.changed();
     return { ok: true };
@@ -215,15 +277,27 @@ export class TargetRequests {
     }
     const key = await sas.sessionKey(request.eph, request.ephB, t);
     const code = await sas.matchCode(t, request.na, nb);
+    const named = request.meaning.kind === 'company' && body.name !== undefined;
+    const newAccount = body.new === true;
+    if (named && (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(key, 'remote-name', request.session, body.name, newAccount), body.mac))) {
+      this.drop(request);
+      return fail('forbidden', 'Not your request.');
+    }
     if (request.stage !== 'committed' || this.bySession.get(request.session) !== request) return fail('not_found', 'This request is no longer open.');
-    Object.assign(request, { t, key, code, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
+    const proposedName = named ? plainLabel(body.name as string, 80) || undefined : undefined;
+    const clash = this.clash(request.info.pub, proposedName, newAccount);
+    if (clash) {
+      this.drop(request);
+      return fail('conflict', clash);
+    }
+    Object.assign(request, { t, key, code, proposedName, newAccount: named && newAccount, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
     this.deps.timers.clear(request.timer);
     request.timer = this.deps.timers.set(() => this.expire(request), REQUEST_TTL_MS);
     const view = this.view(request);
     try { this.deps.shown(view); } catch { /* the request still shows on the Devices page */ }
     this.deps.log.info('pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
     this.deps.changed();
-    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(sas.signedBytes('A', t))) };
+    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(sas.signedBytes('A', t))), ...(named ? { named: true } : {}) };
   }
 
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */
@@ -320,12 +394,12 @@ export class TargetRequests {
   }
 
   private view(request: Request): RemoteIncoming {
-    const user = request.meaning.user;
+    const user = this.userOf(request);
     return {
       id: request.id, kind: request.meaning.kind, deviceKind: request.info.kind, deviceId: request.info.id, name: request.label,
       fingerprint: fingerprintOf(fromB64url(request.info.pub)), code: request.code ?? '', ...(request.address ? { address: request.address } : {}),
       ...(request.accountPhone ? { accountPhone: true } : {}),
-      expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}),
+      expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}), as: this.shownAs(request),
       ...(user !== undefined ? { user: { n: user, name: plainLabel(this.deps.person(user), 80) || `Person ${user}` } } : {}),
     };
   }

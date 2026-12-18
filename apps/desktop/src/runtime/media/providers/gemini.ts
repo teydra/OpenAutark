@@ -12,8 +12,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { speakAs } from '../../../shared/model/voice-catalog.ts';
 import { encodeWav, pcm16Samples } from '../../../shared/voice/wav.ts';
-import { endpointFor } from '../../engines/http/common.ts';
-import { GENERATED_MAX_BYTES, mediaExchange, reached, unusable } from '../generate-http.ts';
+import { accountBase, GENERATED_MAX_BYTES, mediaExchange, reached, unusable } from '../generate-http.ts';
 import { downloadGeneratedFile } from './gemini-files.ts';
 import { answerJson, fileType, keyHeader, modelSaid } from './job.ts';
 import type { Generated, GenerationContext, GenerationKind, GenerationRequest, GenerationTarget, MediaAdapter } from './types.ts';
@@ -72,12 +71,6 @@ function imageFormat(request: GenerationRequest, model: string): { aspect?: stri
   return out;
 }
 
-function base(target: GenerationTarget, what: string): string {
-  try { return endpointFor(target.account).replace(/\/openai$/, ''); } catch (error) {
-    throw unusable(`${error instanceof Error ? error.message : 'The account has no valid server URL.'} (${what})`);
-  }
-}
-
 /** A rate limit on a model without a free tier usually means the key has no billing: say so. */
 function explain(error: unknown, kind: GenerationKind): unknown {
   if (!(error instanceof WorkforceError) || error.code !== 'rate_limited' || kind === 'speech') return error;
@@ -87,7 +80,7 @@ function explain(error: unknown, kind: GenerationKind): unknown {
 /** One interaction; its model output blocks and their joined text. */
 async function interact(ctx: GenerationContext, target: GenerationTarget, kind: GenerationKind, body: Record<string, unknown>) {
   const what = WHAT[kind];
-  const root = base(target, what);
+  const root = accountBase(target, what).replace(/\/openai$/, '');
   const headers = await keyHeader(target, 'x-goog-api-key');
   let raw: Buffer;
   try {

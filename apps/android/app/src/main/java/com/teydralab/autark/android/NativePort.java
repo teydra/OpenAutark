@@ -9,7 +9,8 @@
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
-// CrashReport's Report) once, to the first page that has its port – then the report's file goes. Owner
+// CrashReport's Report) once, to the first page that has its port – then the report's file goes,
+// and 'feedback' {down} (16.11.2026: volume up and down pressed together, then let go – VolumePair). Owner
 // 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
@@ -42,6 +43,8 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
+// 18.12.2026: 'download' of a stored file names it as `file`, 'saved' says it back, and 'open' {file} opens it from
+// Downloads, answered 'opened' {file, error?, gone?}.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -146,7 +149,7 @@ final class NativePort {
         this.connection = connection;
         this.listener = listener;
         this.speech = new PhoneSpeech(activity, (id) -> send(message("speechDone", "id", id)));
-        this.downloads = new PhoneDownloads(activity, (name) -> send(message("saved", "name", name)));
+        this.downloads = new PhoneDownloads(activity, (name, file) -> send(message("saved", "name", name, "file", file)));
     }
 
     /** A new main-frame document finished loading in view (PhoneNavigation: newDocument). Main thread. */
@@ -380,7 +383,22 @@ final class NativePort {
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */
     boolean voiceStop() { return send(message("voice.stop")); }
 
+    /** Volume up and down together went down (true) or were let go (false). */
+    void feedback(boolean down) {
+        try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
+    }
+
     PhoneDownloads downloads() { return downloads; }
+
+    /** The page's 'open' {file}: answered 'opened' {file}, or with the plain reason it did not open ('gone': save it again). */
+    private void openSaved(String file) {
+        if (file == null) return;
+        downloads.open(file, (error, gone) -> {
+            JSONObject out = message("opened", "file", file, "error", error);
+            try { if (gone) out.put("gone", true); } catch (JSONException ignored) { /* never for a boolean */ }
+            send(out);
+        });
+    }
 
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
@@ -417,7 +435,8 @@ final class NativePort {
             case "colors": SystemBars.apply(text(in, "top"), text(in, "bottom")); break;
             case "speak": speech.speak(text(in, "id"), text(in, "text"), text(in, "lang")); break;
             case "stopSpeech": speech.stop(); break;
-            case "download": downloads.chunk(text(in, "name"), text(in, "mime"), text(in, "data"), in.optBoolean("last"), in.optInt("seq", -1)); break;
+            case "download": downloads.chunk(text(in, "name"), text(in, "mime"), text(in, "data"), in.optBoolean("last"), in.optInt("seq", -1), text(in, "file")); break;
+            case "open": openSaved(text(in, "file")); break;
             case "haptic": if (view != null) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); break;
             case "card": listener.card(text(in, "name"), text(in, "avatar"), text(in, "person"), text(in, "logo")); break;
             case "switch": { String id = text(in, "id"); if (id != null) listener.switchCompany(id); break; }

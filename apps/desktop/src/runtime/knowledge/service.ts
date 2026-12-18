@@ -92,6 +92,11 @@ export class KnowledgeStore implements KnowledgeService {
     return this.searcher.search(query, limit, by);
   }
 
+  /** WS7 C: a new request's pointers (one skill, one note of its chat) as one line, from what the search already holds. */
+  hint(query: string, by: SearchBy): Promise<string | undefined> {
+    return this.searcher.hint(query, by);
+  }
+
   /** One page of what a search hit's id (or a skill's name) stands for. */
   open(agentId: string, id: string, page?: number): Opened {
     if (!this.services) throw new WorkforceError('unavailable', 'Opening is not available here.');

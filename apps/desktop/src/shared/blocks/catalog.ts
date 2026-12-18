@@ -235,7 +235,6 @@ export function specFor(type: string): BlockSpec | undefined {
 export const LIMITS = {
   uiJsonBytes: 64 * 1024,
   appHtmlBytes: 256 * 1024,
-  blocksPerMessage: 12,
   tableRows: 200,
   chartPoints: 2000,
   choiceOptions: 8,

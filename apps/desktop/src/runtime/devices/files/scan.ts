@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { fold } from '../basics.ts';
 
 /** The most files one walk lists (a larger tree is cut there, never read to its end). */
 export const MAX_FILES = 200_000;
@@ -29,8 +30,6 @@ export interface Tree {
 export interface Seen { sha: string; size: number; mtime: number; ctime?: number }
 /** A look: the file, 'gone', or 'skip' (not carried here – never a deletion). */
 export type Look = Seen | 'gone' | 'skip';
-
-const fold = (text: string) => (process.platform === 'win32' || process.platform === 'darwin' ? text.toLowerCase() : text);
 
 export function hashFile(file: string): Promise<string> {
   return new Promise((resolve, reject) => {

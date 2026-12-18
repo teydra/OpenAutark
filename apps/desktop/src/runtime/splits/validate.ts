@@ -28,7 +28,7 @@ export interface CheckedPart {
 }
 
 /** What agents.split_tell changes on a part; a key that is present changes it (model undefined = 'same' again). */
-export type CheckedTune = { model?: string; effort?: Effort; temperature?: number };
+type CheckedTune = { model?: string; effort?: Effort; temperature?: number };
 
 function no(message: string, code: ErrorCode = 'bad_request'): never {
   throw new WorkforceError(code, message);
@@ -109,7 +109,7 @@ function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput,
 }
 
 /** The checked goal and parts; `group` is set for a part's own call (the parts join that group, numbered from `offset` + 1). */
-export interface CheckedCreate { goal: string; parts: CheckedPart[]; group?: SplitGroup; offset: number }
+interface CheckedCreate { goal: string; parts: CheckedPart[]; group?: SplitGroup; offset: number }
 
 /** Every check of a new group – or, from a part, of the parts it adds to its own group (see the header). Throws WorkforceError. */
 export function checkCreate(core: SplitCore, ctx: SplitCreateContext, input: { goal: unknown; parts: unknown }): CheckedCreate {

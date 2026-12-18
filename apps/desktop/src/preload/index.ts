@@ -151,7 +151,7 @@ const api: WorkforceDesktopApi = {
     pickFolder: <P extends FolderPurpose>(purpose: P) => invoke<FolderSelection<P> | null>(IPC.filesPickFolder, purpose),
     openPath: (fileId, reveal) => invoke<void>(IPC.filesOpen, fileId, reveal === true),
   },
-  clipboard: { writeText: text => invoke<void>(IPC.clipboardWrite, text) },
+  clipboard: { writeText: text => invoke<void>(IPC.clipboardWrite, text), writeFile: (name, text) => invoke<boolean>(IPC.clipboardFile, name, text) },
   openExternal: url => invoke<void>(IPC.openExternal, url),
   onNavigate: listener => listen<[NavigateRequest]>(IPC.navigate, listener),
   voiceLive: on => { ipcRenderer.send(IPC.voiceLive, on === true); },

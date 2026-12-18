@@ -13,15 +13,15 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { dueText, profileZone } from './time.ts';
 
-export const MAX_CHATS = 40;
-export const PREVIEW_CHARS = 100;
+const MAX_CHATS = 40;
+const PREVIEW_CHARS = 100;
 /** Unseen lines counted per chat (beyond: "N+ new"). */
 const MAX_COUNTED = 50;
 
 type Services = Pick<RuntimeServices, 'chats' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'people' | 'clock'>>;
 
 /** " · 3 new · newest Jonas Thu 12 Nov 19:31: "…"" for lines after my cursor in `chat` ('' when none). */
-export function newsMark(services: Services, chat: ConversationSummary, agentId: string): string {
+function newsMark(services: Services, chat: ConversationSummary, agentId: string): string {
   const cursor = chat.members.find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
   const lines = services.chats.messages(chat.id, { afterSeq: cursor, limit: MAX_COUNTED })
     .filter((message) => message.authorId !== agentId && message.kind !== 'status' && message.state !== 'streaming');
@@ -35,7 +35,7 @@ export function newsMark(services: Services, chat: ConversationSummary, agentId:
 }
 
 /** Members named in a chat's line; beyond, "+N more". */
-export const MAX_MEMBERS = 6;
+const MAX_MEMBERS = 6;
 
 /** A member as its line names it: "Gerd (person)" for a person, the agent's name, "me". */
 function who(services: Services, member: Pick<ConversationSummary['members'][number], 'memberId' | 'kind' | 'role'>, agentId: string): string {
@@ -50,7 +50,7 @@ function who(services: Services, member: Pick<ConversationSummary['members'][num
  * who is in it – "1:1 with Gerd (person)", "group "Title": Gerd (person), Lena – leads, me", "agents only "Title": …",
  * "task thread "Title": …". A person is marked (person); the others are agents.
  */
-export function whatChat(services: Services, chat: ConversationSummary, agentId: string): string {
+function whatChat(services: Services, chat: ConversationSummary, agentId: string): string {
   const active = chat.members.filter((member) => !member.leftAt);
   const others = active.filter((member) => member.memberId !== agentId);
   const title = excerpt(chatTitleFor(services, chat.id, agentId) || 'Untitled chat', 80);

@@ -18,7 +18,7 @@ import { ManualClock, memoryDb, recordingBus, silentLog } from '../devices/fakes
 const DAY = 24 * 60 * 60_000;
 
 function setup() {
-  const settings = { pwa: { enabled: true, bind: 'localhost' as const } };
+  const settings = { pwa: { bind: 'localhost' as const } };
   const push = new PushService({ db: memoryDb(), clock: new ManualClock(), log: silentLog, vapid: async () => { throw new Error('not in these tests'); } });
   const { bus } = recordingBus();
   const clock = new ManualClock();

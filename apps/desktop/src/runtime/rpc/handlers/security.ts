@@ -11,8 +11,7 @@
 // owner's own fill answer).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { SecretInfo } from '../../../shared/model/security.ts';
-import type { SecretGroup, SecretGroupFieldInput, SecretGroupKind } from '../../../shared/model/security.ts'; // X05
+import type { SecretGroup, SecretGroupFieldInput, SecretGroupKind, SecretInfo } from '../../../shared/model/security.ts';
 import { bad, id, ids, input, oneOf, onlyKeys, optId, optIds, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -103,7 +102,6 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
-     // nobody restricts a secret to sites or agents
     const kind = oneOf(o, 'kind', SECRET_KINDS);
     if (kind === 'input-sequence') {
       const target = optId(o, 'id');
@@ -147,13 +145,11 @@ export function register(table: HandlerTable): void {
   // owner 06.12.2026: who recorded or replayed an input recording, when, where and with what result (Settings › Secrets).
   table.add('secrets.inputLog', { agent: 'open', secure: true, params: { type: 'object', description: 'an input recording\'s status and record/replay log – never its points or labels.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
     const vault = ctx.services.secrets;
-    if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');
     return vault.inputLog(id(input(params), 'id'));
   });
   // The person's OK only (person-secure): an agent never allows its own next try after a replay that seemed to fail.
   table.add('secrets.inputApprove', { agent: 'person-secure', secure: true, params: { type: 'object', description: 'the person allows one more replay of an input recording marked check needed.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
     const vault = ctx.services.secrets;
-    if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');
     return vault.inputLog(id(input(params), 'id'), true);
   });
   table.add('secrets.delete', { agent: 'accounts', secure: true, params: {

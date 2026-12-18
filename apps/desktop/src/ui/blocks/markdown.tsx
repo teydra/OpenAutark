@@ -93,28 +93,23 @@ const CONFIG = {
 const cache = new Map<string, string>();
 const CACHE_MAX = 400;
 
-function remember(key: string, html: string): string {
+function sanitized(key: string, parse: () => string): string {
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const html = purifier().sanitize(parse(), CONFIG) as unknown as string;
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, html);
   return html;
 }
 
 /** Block Markdown → sanitized HTML (cached by text). */
-export function renderMarkdown(text: string): string {
-  const key = `b:${text}`;
-  const hit = cache.get(key);
-  if (hit !== undefined) return hit;
-  const html = marked.parse(text) as string;
-  return remember(key, purifier().sanitize(html, CONFIG) as unknown as string);
+function renderMarkdown(text: string): string {
+  return sanitized(`b:${text}`, () => marked.parse(text) as string);
 }
 
 /** Inline Markdown (bold, code, links) → sanitized HTML for strings inside blocks. */
-export function renderInline(text: string): string {
-  const key = `i:${text}`;
-  const hit = cache.get(key);
-  if (hit !== undefined) return hit;
-  const html = marked.parseInline(text) as string;
-  return remember(key, purifier().sanitize(html, CONFIG) as unknown as string);
+function renderInline(text: string): string {
+  return sanitized(`i:${text}`, () => marked.parseInline(text) as string);
 }
 
 /** Delegated clicks: links via the host, paths in the side pane, remote images load on click. */

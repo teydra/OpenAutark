@@ -27,9 +27,8 @@ import { AcpRpcError, METHOD_NOT_FOUND, isAuthError, type AuthMethod } from './p
 import { ACP_SIGN_IN_MS } from './providers.ts';
 import { listing, parseConfig, type SessionConfig } from './config.ts';
 import { McpProxy } from './mcp-proxy.ts';
-import { HUB } from './updates.ts';
 import { failure, runAcpTurn, type ReadFile } from './turn.ts';
-import { ERR, contextText, isRecord, str } from '../shared.ts';
+import { ERR, HUB_SERVER, contextText, isRecord, str } from '../shared.ts';
 import { secureService, type SecurityLookup } from '../codex/native-gate.ts';
 
 export type { AcpLaunch } from './process.ts';
@@ -47,7 +46,7 @@ export interface AcpEngineDeps {
   readFile?: ReadFile;
   fetch?: FetchFn; // the MCP proxy's forwarder (tests)
   cancelGraceMs?: number; // how long a cancel may stay unconfirmed (default 10 s)
-  /** Sicher-Runde 19.11.2026: services.security – in Secure mode the agents' own permission requests go through its gate (permissions.ts). */
+  /** Sicher-Runde 19.11.2026: services.security – in Secure mode the agents' own permission requests go through its gate (acp/turn.ts). */
   security?: SecurityLookup;
 }
 
@@ -177,7 +176,7 @@ export class AcpEngine implements Engine {
     }
     const { key, url } = await this.proxy.endpoint();
     this.proxy.bind(key, input.mcp);
-    return { key, servers: [{ type: 'http', name: HUB, url, headers: [] }] };
+    return { key, servers: [{ type: 'http', name: HUB_SERVER, url, headers: [] }] };
   }
 
   private async open(proc: AcpProcess, input: EngineTurnInput): Promise<LiveSession | EngineTurnResult> {
@@ -195,7 +194,7 @@ export class AcpEngine implements Engine {
 
   private async reopen(proc: AcpProcess, ref: string, input: EngineTurnInput): Promise<LiveSession | EngineTurnResult> {
     const name = proc.launch.name;
-    const ended = (): EngineTurnResult => ({ text: '', stop: 'error', error: { code: 'conflict', message: `${name} could not continue this session.`, details: { rebase: true } } });
+    const ended = (): EngineTurnResult => ({ text: '', stop: 'error', error: ERR.rebase(`${name} could not continue this session.`) });
     const methods = [proc.info.resumeSession ? 'session/resume' : undefined, proc.info.loadSession ? 'session/load' : undefined].filter((m): m is string => Boolean(m));
     if (!methods.length) return ended();
     const { key, servers } = await this.hub(proc, input);

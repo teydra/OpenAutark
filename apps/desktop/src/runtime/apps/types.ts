@@ -12,6 +12,9 @@ import type { ToolPrices } from './tool-price.ts';
 import type { AppTransport, ConnectedApp, MailServer, MailSignInKind } from '../../shared/model/apps.ts';
 import type { LoginSeries } from './mail/login-series.ts';
 
+/** A mailbox's servers, with its login name when that is not the address. */
+export type MailServers = { imap: MailServer; smtp: MailServer; user?: string };
+
 // ------------------------------------------------------------------ MCP wire shapes (client side)
 
 export interface McpToolAnnotations {
@@ -81,6 +84,8 @@ export interface MailTarget {
   /** Runtime-owned incarnation check; no connector-file field can set it. */
   assertCurrent?: () => void;
   address: string;
+  /** The sender name of mail written here (its entry's, else the person's), read when a mail is composed. */
+  fromName?: () => string | undefined;
   imap: { host: string; port: number; tls: 'implicit' | 'starttls' };
   smtp: { host: string; port: number; tls: 'implicit' | 'starttls' };
   /** Login user (usually the address) and the app password, or with `bearer` an account sign-in access token (XOAUTH2),
@@ -149,10 +154,10 @@ export class McpAuthRequired extends Error {
   }
 }
 
-/** Network/process failure. `sent`: the request may have reached the server. Message is user-safe. */
 /** A retained tool definition cannot send through a reloaded connector. */
 export class ConnectorChanged extends Error {}
 
+/** Network/process failure. `sent`: the request may have reached the server. Message is user-safe. */
 export class McpTransportError extends Error {
   readonly sent: boolean;
   /** Nothing listens at the address (ECONNREFUSED): for a local server, its app is not running (#29). */
@@ -231,9 +236,9 @@ export interface Connector {
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
-  /** mail: the mailbox; servers are looked up from the address when not given; `agent` (id or name) is woken by new mail.
+  /** mail: the mailbox; `name` is the sender name (default the person's); servers are looked up from the address when not given; `agent` (id or name) is woken by new mail.
    *  With `signIn` the `password` is the vault handle of the account's sign-in (refresh token), used over XOAUTH2. */
-  mail?: { contactStopFile?: string; address: string; user?: string; password: string; signIn?: MailSignInKind; imap?: MailServer; smtp?: MailServer; agent?: string };
+  mail?: { contactStopFile?: string; address: string; name?: string; user?: string; password: string; signIn?: MailSignInKind; imap?: MailServer; smtp?: MailServer; agent?: string };
   /** Local allowlist by exact MCP tool name; null is an invalid declaration. */
   resultProjection?: ResultProjections | null;
   /** What its tools cost, from its entry only (tool-price.ts). */
@@ -262,7 +267,7 @@ export interface AppsService {
   list(): ConnectedApp[];
   mailGeneration?(id: string): string | undefined;
   /** Connects again; an MCP server that needs a sign-in opens it in the system browser. */
-  reconnect(id: string, expected?: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' }): Promise<ConnectedApp>;
+  reconnect(id: string, expected?: { id: string; name: string; transport: AppTransport }): Promise<ConnectedApp>;
     /** Checks a complete MCP add batch against the current files without writing or connecting. */
     validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void;
   /** `byPerson`: the person's own apps.add – only then may an added home-network http address be used (3.1.138). */

@@ -1,4 +1,5 @@
-// The plain words of a refusal the model reads (what a held, declined or waiting step answers with). Split from service.ts,
+// The plain words of a refusal the model reads (what a held, declined or waiting step answers with), and the first line
+// of the result of a step that was held and then ran. Split from service.ts,
 // whose own limit is 450 lines; service.ts exports them again, so callers keep their imports.
 // Owns: these texts. Never: decides, holds or waits (service.ts).
 
@@ -53,4 +54,18 @@ export function waitingText(request: StoredRequest, name: string, pc: string, se
     : `The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${once}" meanwhile, I'm woken and the same step goes through – and it ends with my turn.`;
   const line = stays ? `that it goes on once ${name} taps "${once}" in their to-dos` : `that I do it when ${name} says yes (the app then asks once more)`;
   return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. ${after} This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and ${line}.`;
+}
+
+/**
+ * The first line of the result of a step that was held and then allowed (09.12.2026, task 24.1.16: after "Allow once" the
+ * agent told the person the command "ran straight away and never waited" – its result had said nothing of the wait). The
+ * fact sits here, at its source; no prompt rule has to say it.
+ */
+export function waitedText(name: string, how: string): string {
+  return `This step waited for ${name}'s permission and ran after ${how}.`;
+}
+
+/** The same step asked again after a late answer (the call had given up waiting, the "once" waited for the retry). */
+export function heldEarlierText(name: string): string {
+  return `This step was held for ${name}'s permission earlier; ${name} clicked "Allow once", so it ran now.`;
 }

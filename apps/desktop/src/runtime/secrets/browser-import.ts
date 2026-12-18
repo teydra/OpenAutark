@@ -17,8 +17,8 @@ import { publicSource, scanBrowsers, type FoundSource, type ScanEnv } from './br
 import type { BrowserSource } from '../../shared/model/browser-export.ts';
 import type { ParsedExport } from './import-parse.ts';
 
-/** What the reading needs from the PC; the defaults are this PC, tests (and the proof) pass a temp home. */
-/** `tmp`: the app's folder for the Login Data copies (browser-copy.ts browserTmpDir(paths.temp)). */
+/** What the reading needs from the PC; the defaults are this PC, tests (and the proof) pass a temp home.
+ *  `tmp`: the app's folder for the Login Data copies (browser-copy.ts browserTmpDir(paths.temp)). */
 export interface BrowserImportEnv extends ScanEnv { keys?: KeyLookup; tmp?: string }
 
 export const thisPc = (): BrowserImportEnv => ({ home: os.homedir(), platform: process.platform, env: process.env });

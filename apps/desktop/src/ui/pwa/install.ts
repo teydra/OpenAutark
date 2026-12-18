@@ -19,6 +19,7 @@ import { startBack } from './back.ts';
 import { requestBadgeSync } from './badge.ts';
 import { inNativeApp } from './native.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
+import { fromB64url } from '../../shared/bytes.ts';
 
 const TOKEN_KEY = 'wf.token';
 
@@ -98,14 +99,6 @@ export function isStandalone(): boolean {
 
 // ------------------------------------------------------------------ web push
 
-function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
-  const padded = (value + '='.repeat((4 - (value.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(padded);
-  const bytes = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-}
-
 /** Notifications of this browser: 'on' only when the PC holds its subscription (DEV5A). */
 export type PushStatus = 'on' | 'off' | 'blocked' | 'unsupported' | 'insecure';
 export interface PushResult { ok: boolean; message: string }
@@ -157,7 +150,7 @@ export async function enablePush(): Promise<PushResult> {
   try {
     const config = await rpc.call('pwa.pushConfig');
     if (!config.pushReady || !config.vapidPublicKey) return { ok: false, message: config.reason ?? 'The PC cannot send notifications right now.' };
-    const key = base64UrlToBytes(config.vapidPublicKey);
+    const key = fromB64url(config.vapidPublicKey);
     let subscription = await reg.pushManager.getSubscription();
     if (subscription && !sameKey(subscription, key)) {
       await subscription.unsubscribe();

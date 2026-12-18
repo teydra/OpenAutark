@@ -50,7 +50,6 @@ export class DispatcherImpl implements Dispatcher {
   private readonly accounts: AccountGate; // Einfach-Runde 2 point 3: no claim while no account can run a turn (dispatch-gate.ts)
   private readonly unsubscribe: Array<() => void> = [];
   private started = false;
-  private paused = false;
   private halted = false; // the person's emergency stop (work-stop.ts)
 
   constructor(deps: DispatcherDeps) {
@@ -64,7 +63,7 @@ export class DispatcherImpl implements Dispatcher {
     this.accounts = new AccountGate(deps.services, (agentIds) => { for (const id of agentIds) this.pump(id); this.lanes.fire(); }, deps.timers, () => this.live.emit());
     this.lanes = new SplitLanes({
       services: deps.services, runs: this.runs,
-      gate: () => (this.halted ? 'refused' : !this.started || this.paused || commOnlyHere(deps.services().db) ? 'busy' : 'ok'), // P9: no split turn on a communication-only device
+      gate: () => (this.halted ? 'refused' : !this.started || commOnlyHere(deps.services().db) ? 'busy' : 'ok'), // P9: no split turn on a communication-only device
       hold: (agentId) => { this.held.add(agentId); },
       accounts: (agentId) => this.accounts.allows(agentId),
     });
@@ -118,12 +117,6 @@ export class DispatcherImpl implements Dispatcher {
     }
   }
 
-  /** Holds new turns (e.g. before an update restart); running turns continue. */
-  setPaused(paused: boolean): void {
-    this.paused = paused;
-    if (!paused) this.resumeQueue();
-  }
-
   /** The person's emergency stop: no new turn while halted; lifting it runs what waited (work-stop.ts). */
   setHalted(halted: boolean): void {
     this.halted = halted;
@@ -138,7 +131,7 @@ export class DispatcherImpl implements Dispatcher {
   }
 
   private resumeQueue(): void {
-    if (!this.started || this.paused || this.halted) return;
+    if (!this.started || this.halted) return;
     for (const id of this.deps.services().wakes.dueAgents()) this.pump(id);
     this.lanes.fire(); // B-057: then the splits that waited
   }
@@ -193,7 +186,7 @@ export class DispatcherImpl implements Dispatcher {
 
   // ------------------------------------------------------------------ lines for a running turn (dispatch-incoming.ts)
 
-  urgent(agentId: string, conversationId: string, taskId?: string): Promise<void> { return this.lines.urgent(agentId, conversationId, taskId); }
+  urgent(agentId: string, conversationId: string): Promise<void> { return this.lines.urgent(agentId, conversationId); }
   steer(agentId: string, conversationId: string): Promise<boolean> { return this.lines.steer(agentId, conversationId); }
   hear(agentId: string, conversationId: string): Promise<boolean> { return this.lines.hear(agentId, conversationId); }
   relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean> { return this.lines.relay(agentId, conversationId, text, mode, options); }
@@ -284,7 +277,7 @@ export class DispatcherImpl implements Dispatcher {
 
   /** Starts the next turn of an agent when it has due wakes (07.11.2026: at once – no slot to wait for); true when started. */
   pump(agentId: string): boolean {
-    if (!this.started || this.paused || this.halted || this.runs.has(agentId) || this.holds.has(agentId)) return false;
+    if (!this.started || this.halted || this.runs.has(agentId) || this.holds.has(agentId)) return false;
     const services = this.deps.services();
     try {
       const home = homeElsewhere(services, agentId);
@@ -347,7 +340,7 @@ export class DispatcherImpl implements Dispatcher {
 
   /** K4: the agent finished and nothing is due for it – the person's quiet lines it has not seen get a review wake (chat/quiet-pickup.ts), `delayMs` later. */
   private idle(agentId: string, delayMs = 0): void {
-    if (!this.started || this.paused || this.halted || this.held.has(agentId) || this.holds.has(agentId)) return;
+    if (!this.started || this.halted || this.held.has(agentId) || this.holds.has(agentId)) return;
     const services = this.deps.services();
     try {
       const agent = services.org.get(agentId);

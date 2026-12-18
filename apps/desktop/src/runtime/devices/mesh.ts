@@ -1,18 +1,13 @@
-// DeviceService: the linked PCs – peers, each home of its own data, one live connection each (channel.ts). P5: trust is
-// the devices list – a PC unknown here showing its row signed by a device of my list is taken first (`setCompany`,
-// company/trust.ts); my rows go in my hellos; colleagues stay unlinked. Owns: storing a proven PC (`add`, after the
-// pairing flow of remote/*), peer connections, their status, forwarding calls, addresses, the method registry, rename/revoke.
-// Dialing (reach.ts): stored and meeting-seen addresses at once (never this PC's own), WebRTC, then a tunnel through the
-// meeting server (`setMeeting`). `reconnect()` dials every linked PC without a live link (start, resume/unlock/online,
-// the peer listener opened). Retries: one rule and one timer slot per PC (mesh-retry.ts) – both sides retry, the larger
-// id a step behind; a refusal ends it; the 'peer link closed' and 'device dial failed' lines say what comes next (`retry`). If both dial at
-// once, the smaller id's link stays (once per race window). B-077/B-087: both ends ping every 15 s (keepalive.ts) and only
-// the keepalive judges a live link; a PC already offline stays 'offline' while redialed. 19.11.2026: `bye`
-// tells every live link why this PC goes, a received `device.bye` is Device.away until the link is back (away.ts; 'left'
-// drops the PC); `wake` sends a signed wake to an own PC's wake helper (`setWaker`, wake.ts); start() announces the wake key.
-// Addresses: at link-up and on every change of addresses or caps each PC sends both (`device.addresses`, reach.ts
-// addressesPatch). Link kinds per method: mesh-methods.ts. identity-sync P2: a PC below the version floor (floor.ts) keeps
-// an update-only link – never online, only methods registered with `floor` pass; Device.outdated names its version.
+// DeviceService: the linked PCs – one live connection each (channel.ts). Trust is the devices list: a PC unknown here
+// showing its row signed by a device of my list is taken (`setCompany`, company/trust.ts); colleagues stay unlinked.
+// Owns: storing a proven PC (`add`, after remote/*), peer connections, their status, forwarding calls, addresses, the
+// method registry (link kinds: mesh-methods.ts), rename/revoke.
+// Dialing (reach.ts): stored and meeting-seen addresses at once, WebRTC, then the meeting server's tunnel. `reconnect()`
+// dials every PC without a live link. Retries: one rule and one timer per PC (mesh-retry.ts) – the larger id a step
+// behind, a refusal ends it. If both dial at once, the smaller id's link stays. Only the keepalive (keepalive.ts, 15 s
+// pings) judges a live link. `bye` tells every link why this PC goes (device.bye → Device.away, away.ts); `wake` sends a
+// signed wake to an own PC's helper (wake.ts). Addresses and caps go at link-up and on change (`device.addresses`).
+// A PC below the version floor (floor.ts) keeps an update-only link: never online, only `floor` methods pass.
 // Never: links a PC without a finished connect flow, polls (only backoff timers), cuts a live link or runs tools itself.
 
 import type { Bus } from '../bus.ts';

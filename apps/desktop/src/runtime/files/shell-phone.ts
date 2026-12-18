@@ -52,17 +52,19 @@ function executable(args: string[], shell: Shell, depth: number, words?: Word[])
     const at = scriptAt(rest, /^-[a-zA-Z]*c[a-zA-Z]*$/);
     return at >= 0 && rest[at] !== undefined && readsPhone(rest[at], 'sh', depth + 1);
   }
+  const script = (at: number) => {
+    const tail = words?.slice(i + 1 + at);
+    return tail && tail.length > 1 ? tail.map((word) => word.raw).join(' ') : rest.slice(at).join(' ');
+  };
   if (PS.has(name)) {
     const at = scriptAt(rest, /^-(?:c|command)$/i);
     if (at < 0 || rest[at] === undefined) return false;
-    const tail = words?.slice(i + 1 + at);
-    return readsPhone(tail && tail.length > 1 ? tail.map((word) => word.raw).join(' ') : rest.slice(at).join(' '), 'ps', depth + 1);
+    return readsPhone(script(at), 'ps', depth + 1);
   }
   if (name === 'cmd') {
     const at = rest.findIndex((one) => /^\/[ck]$/i.test(one)) + 1;
     if (!at || !rest[at]) return false;
-    const tail = words?.slice(i + 1 + at);
-    return readsPhone(tail && tail.length > 1 ? tail.map((word) => word.raw).join(' ') : rest.slice(at).join(' '), 'cmd', depth + 1);
+    return readsPhone(script(at), 'cmd', depth + 1);
   }
   return false;
 }

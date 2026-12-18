@@ -23,6 +23,7 @@ import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
 import { shownConversationId } from '../../lib/store.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { onPhoneLink } from '../../pwa/phone-link.ts';
+import { viewKind } from '../../workspace/media-facts.ts';
 import { openMedia } from '../../workspace/pages.ts';
 import { SpaceContext } from '../../workspace/space.ts';
 import { isFileId, isRemoteUrl } from '../host.ts';
@@ -30,6 +31,11 @@ import { CantShow, useLinkFile, type LinkKind } from './media-link.tsx';
 import { items, s } from './util.ts';
 
 const pathIds = new Map<string, Promise<string>>();
+
+/** The stored file a source names: a valid `preferred` id wins over `src`. */
+function storedId(src: string, preferred?: string): string | null {
+  return preferred && isFileId(preferred) ? preferred : isFileId(src) ? src : null;
+}
 
 /**
  * Resolves a media source to a displayable URL; a valid `preferred` file id wins over `src`.
@@ -39,7 +45,7 @@ const pathIds = new Map<string, Promise<string>>();
  */
 export function useMediaUrl(src: string, preferred?: string, options: { stream?: boolean; kind?: LinkKind } = {}) {
   const kind = options.kind ?? 'image';
-  const stored = preferred && isFileId(preferred) ? preferred : isFileId(src) ? src : null;
+  const stored = storedId(src, preferred);
   const remote = !stored && isRemoteUrl(src);
   const [clicked, setClicked] = useState(false);
   const [imported, setImported] = useState<string | null>(null);
@@ -82,10 +88,24 @@ function fileName(src: string): string {
   return src.split(/[\\/]/).pop()?.split('?')[0] || src;
 }
 
+/** In place of media without a URL: the Load button of a remote one, the note, or the line saying what is missing. */
+function NotShown(props: { media: ReturnType<typeof useMediaUrl>; src: string; kind: 'image' | 'audio' | 'video' }) {
+  const { media, src, kind } = props;
+  if (media.remote) {
+    return (
+      <button type="button" class="b-media-load" onClick={media.load} title={src}>
+        <Icon name={kind === 'image' ? 'image' : kind === 'audio' ? 'speaker-high' : 'monitor'} size={18} /><span>Load {kind}</span>
+      </button>
+    );
+  }
+  if (media.note) return media.note;
+  return <div class="b-media-missing"><Icon name={kind === 'image' ? 'image' : 'file'} size={18} /><span>{media.failed ? `${fileName(src)} could not be opened.` : `Loading ${kind === 'image' ? 'picture' : kind}…`}</span></div>;
+}
+
 export function MediaImage(props: { src: string; fileId?: string; alt?: string }) {
   const media = useMediaUrl(props.src, props.fileId);
   const area = useContext(SpaceContext); // drawn in a tab area: that area's space
-  const stored = props.fileId && isFileId(props.fileId) ? props.fileId : isFileId(props.src) ? props.src : null;
+  const stored = storedId(props.src, props.fileId);
   if (media.url && stored && platform === 'desktop') {
     const open = () => {
       const file = { fileId: stored, ...(props.alt ? { name: props.alt } : {}) };
@@ -95,20 +115,12 @@ export function MediaImage(props: { src: string; fileId?: string; alt?: string }
     return <img class="b-media-img openable" src={media.url} alt={props.alt ?? ''} loading="lazy" onClick={open} />;
   }
   if (media.url) return <img class="b-media-img" src={media.url} alt={props.alt ?? ''} loading="lazy" />;
-  if (media.remote) {
-    return (
-      <button type="button" class="b-media-load" onClick={media.load} title={props.src}>
-        <Icon name="image" size={18} /><span>Load image</span>
-      </button>
-    );
-  }
-  if (media.note) return media.note;
-  return <div class="b-media-missing"><Icon name="image" size={18} /><span>{media.failed ? `${fileName(props.src)} could not be opened.` : 'Loading picture…'}</span></div>;
+  return <NotShown media={media} src={props.src} kind="image" />;
 }
 
 export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio' | 'video' }) {
   // 17.11.2026: a stored heavy video plays its light copy (the library's previewFileId); the file itself stays what "Open" and downloads give
-  const stored = props.fileId && isFileId(props.fileId) ? props.fileId : isFileId(props.src) ? props.src : null;
+  const stored = storedId(props.src, props.fileId);
   const conversationId = shownConversationId.value;
   useEffect(() => { if (props.kind === 'video' && stored) learnKinds(conversationId ?? undefined); }, [props.kind, stored, conversationId]);
   const copy = props.kind === 'video' && stored ? videoFacts.value.get(stored)?.previewFileId : undefined;
@@ -122,24 +134,14 @@ export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio'
       ? <audio class="b-media-audio" src={media.url} controls preload="metadata" onError={failed} {...guard} />
       : <video class="b-media-video" src={media.url} controls preload="metadata" playsInline onError={failed} {...guard} />;
   }
-  if (media.remote) {
-    return (
-      <button type="button" class="b-media-load" onClick={media.load} title={props.src}>
-        <Icon name={props.kind === 'audio' ? 'speaker-high' : 'monitor'} size={18} /><span>Load {props.kind}</span>
-      </button>
-    );
-  }
-  if (media.note) return media.note;
-  return <div class="b-media-missing"><Icon name="file" size={18} /><span>{media.failed ? `${fileName(props.src)} could not be opened.` : `Loading ${props.kind}…`}</span></div>;
+  return <NotShown media={media} src={props.src} kind={props.kind} />;
 }
 
 /** image | audio | video from the declared kind or the file extension. */
 export function mediaKind(src: string, declared?: string): 'image' | 'audio' | 'video' {
   if (declared === 'image' || declared === 'audio' || declared === 'video') return declared;
-  const ext = /\.([a-z0-9]{2,5})(?:\?|#|$)/i.exec(src)?.[1]?.toLowerCase() ?? '';
-  if (['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus'].includes(ext)) return 'audio';
-  if (['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv'].includes(ext)) return 'video';
-  return 'image';
+  const kind = viewKind('', /\.[a-z0-9]{2,5}(?=\?|#|$)/i.exec(src)?.[0] ?? ''); // the extension alone: an address may go on after it
+  return kind === 'audio' || kind === 'video' ? kind : 'image';
 }
 
 function One(props: { src: string; fileId?: string; kind?: string; caption?: string }) {

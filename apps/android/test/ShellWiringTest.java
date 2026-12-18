@@ -1,7 +1,8 @@
 // Owns: the shell's wiring for the 16.11.2026 feedback round, read from the sources (the parts need Android to run):
 // the old company's link closes off the main thread with its entrance freed first (the S23 crash), the connection
 // notice is fixed and never re-posted, every notification carries the Autark mark, the camera capture and its files,
-// the page's 'shot'/'refused'/'crash' messages, the user agent's device group and, owner 27.11.2026, the interface in the APK (assets/ui)
+// the page's 'shot'/'refused'/'crash' messages, the user agent's device group, the volume pair
+// (VolumePair in dispatchKeyEvent, the page's 'feedback') and, owner 27.11.2026, the interface in the APK (assets/ui)
 // with the entrance screen as the only native screen left besides pairing.
 // Never: a device test (the screen, the camera, the notices are checked on a phone).
 package com.teydralab.autark.android;
@@ -55,6 +56,12 @@ public final class ShellWiringTest {
                 && downloads.contains("DISK.execute(() -> {") && downloads.contains("PartFiles.sweepOnce(cache, System.currentTimeMillis())"), "the start sweeps old cache parts off the main thread");
         check(downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") > 0 && downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") < downloads.indexOf("File.createTempFile(\"download\"")
                 && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
+        // 18.12.2026: a saved file opens from the page, read by the app Android picks and by no other.
+        check(port.contains("case \"open\": openSaved(text(in, \"file\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
+        check(downloads.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)") && downloads.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK") && !downloads.contains("Uri.fromFile(")
+                && !downloads.contains("grantUriPermission(") && downloads.contains("No app on this phone can open this file."), "one read grant with the intent, a plain line when no app takes the file");
+        check(manifest.contains("${applicationId}.saved\"\n            android:exported=\"false\" android:grantUriPermissions=\"true\""), "the saved files' provider is private with per-file grants");
+        check(source("SavedFiles.java").contains("!name.equals(PhoneDownloads.clean(name))") && source("SavedFiles.java").contains("!\"r\".equals(mode)"), "only a plain name, read only");
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");
@@ -84,7 +91,13 @@ public final class ShellWiringTest {
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
         int scrollAt = pair.indexOf("private static ScrollView scrolling(");
         check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
-        check(start.indexOf("look.primary(\"Scan QR code\"") > 0 && start.indexOf("look.quiet(\"Enter a code instead\"") > start.indexOf("look.primary(\"Scan QR code\""), "both ways to pair stay on the scrolled first level");
+        check(start.indexOf("look.primary(\"Enter ID\"") > 0 && start.indexOf("look.quiet(\"Scan QR code\"") > start.indexOf("look.primary(\"Enter ID\""), "the ID is the first way, the scan stays below it on the scrolled first level");
+        // 18.12.2026 (CEO): a picture of the code counts on the first level too, and the setup has no name field or user button next to the ID.
+        check(start.contains("look.quiet(ChooseImage.LABEL, look.link, gallery::choose)") && pair.contains("gallery.bar(look)"), "a picture from the gallery is one tap on the first level and under the scanner");
+        check(!start.contains("EditText") && !start.contains("accounts"), "the first level has no field and no accounts");
+        // 18.12.2026 (CEO): after a Company ID the phone asks which of its accounts joins, or makes a new one; the ID alone opens nothing.
+        check(pair.contains("if (accounts.isEmpty()) name(); else who();") && pair.contains("look.quiet(\"Create new account\", look.link, PairScreens::name)") && source("pair/PairRun.java").contains("running.whoJoins ="), "a Company ID asks who joins");
+        check(pair.contains("look.quiet(\"I'm already in this company\", look.link, () -> joinAs(field.getText().toString().trim(), false))"), "a phone whose answer got lost can say it is the same person, never silently");
         // 29.11.2026 (S9 density 640, rc1): the refusal under the code field was cut after "accepting" by a fixed 64 dp row,
         // and the keyboard covered it. The status line grows with its text and a refusal puts the keyboard away.
         int codeAt = pair.indexOf("private static void code()");
@@ -116,6 +129,13 @@ public final class ShellWiringTest {
         check(notices.contains("builder.addAction(NoticeReply.action(app, chat, tag));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
         check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("link.call(\"messages.send\", Json.map(\"conversationId\", conversationId, \"body\", text.toString(), \"clientId\"")
                 && reply.contains("AppNotices.cancel(app, tag)"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
+        // Volume up + down together on the page: feedback, one key alone the volume.
+        check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");
+        check(main.contains("if (port == null || !pageUp || setup) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }"), "only on the page; elsewhere the keys stay Android's");
+        check(main.contains("adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)"), "a single key changes the volume as Android would");
+        check(main.contains("port.feedback(step.feedback > 0)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
+        check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");
+        check(port.contains("put(\"t\", \"feedback\").put(\"down\", down)"), "the page's message {t:'feedback', down}");
         System.out.println(assertions + " shell wiring assertions passed.");
     }
 

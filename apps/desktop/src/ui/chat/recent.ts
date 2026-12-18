@@ -20,7 +20,7 @@ type Working = (chatId: string) => boolean;
 const nobody: Working = () => false;
 
 /** True when the chat is the person's default 1:1 with an agent that reports to another agent. */
-export function subAgentDirect(chat: Splittable, agents: ReadonlyMap<string, OrgAgent>): boolean {
+function subAgentDirect(chat: Splittable, agents: ReadonlyMap<string, OrgAgent>): boolean {
   const agentId = directAgent(chat, agents);
   const manager = agentId ? agents.get(agentId)?.managerId : undefined;
   return manager !== undefined && agents.has(manager);

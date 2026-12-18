@@ -115,16 +115,16 @@ export function personRemoval(s: Services, scope: PersonScope, topic: Topic, eve
 /** The payload a person's device receives for an event it may see. */
 export function personView(s: Services, scope: PersonScope, event: EventName, data: unknown): unknown {
   const self = scope.personId;
+  const nameOf = (id: string) => s.people?.nameOf(id) ?? s.org?.get(id)?.name;
   switch (event) {
     case 'message.created':
     case 'message.updated':
-      return viewMessage(self, data as Message, (id) => s.people?.nameOf(id) ?? s.org?.get(id)?.name);
+      return viewMessage(self, data as Message, nameOf);
     case 'conversation.upserted': {
       const summary = data as ConversationSummary;
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
-      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from },
-        (id) => s.people?.nameOf(id) ?? s.org?.get(id)?.name);
+      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, nameOf);
     }
     case 'task.upserted':
       return viewTaskFor(s, self, data as TaskView); // B-050 K2: its chat as the person sees it

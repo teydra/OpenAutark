@@ -97,7 +97,7 @@ after a successful registration; "replaced" (another start of the same key) wait
 reset by each check. The PC mesh redials on the smaller device id with the same pace, then every 30 s
 (`mesh-retry.ts`).
 
-**Network changes.** PC: the runtime hears only the window's `online` event (`main/desktop-ipc.ts:68` → `ipc.ts:187`),
+**Network changes.** PC: the runtime hears only the window's `online` event (`main/desktop.ts` → `ipc.ts:187`),
 which fires only after a full offline. A Wi-Fi → LAN switch or a new address without an offline phase is not seen; the
 watchdog finds it after up to 90 s. Android hears every default-network change; the iPhone page hears `online`.
 

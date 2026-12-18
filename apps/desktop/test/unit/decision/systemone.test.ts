@@ -1,4 +1,4 @@
-// The decision protocol as a connection (runtime/decision/systemone.ts, wire.ts): what goes over the wire for each question
+// The decision protocol as a connection (runtime/decision/systemone.ts): what goes over the wire for each question
 // type, how an answer reads, the key and address rules, which connection answers, and a failing connection resting while the next
 // backend answers.
 // Owns: nothing in production.
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { decisionConnection, fromResponse, SystemOneBackend, toRequest, tryDecisionConnection } from '../../../src/runtime/decision/systemone.ts';
 import { PACE } from '../../../src/shared/flow/again.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
-import { optionLabels, unitScore } from '../../../src/runtime/decision/wire.ts';
+import { optionLabels, unitScore } from '../../../src/runtime/decision/systemone.ts';
 import type { DecisionRequest } from '../../../src/runtime/contracts.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 

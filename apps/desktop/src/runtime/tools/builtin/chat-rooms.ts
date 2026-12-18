@@ -11,7 +11,7 @@
 // Owns: these tool definitions. Never: adds a member the org or the people register does not know, or finds the
 // default 1:1 itself (direct.ts is the one place).
 
-import type { ToolDef } from '../types.ts';
+import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
@@ -19,7 +19,6 @@ import { findDirect, findOrCreateDirect } from '../../chat/direct.ts';
 import { setParent } from '../../chat/children.ts';
 import { namedMembers, scopeRefusal } from './chat-joins.ts';
 import { defineTool, internal, memberIds, viewTitle } from './util.ts';
-import type { ToolContext } from '../types.ts';
 
 const MEMBERS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 30 };
 

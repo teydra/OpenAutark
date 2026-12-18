@@ -116,6 +116,14 @@ test('Secure mode hard closes: money whatever it says, <data>/security, Autark\'
   assert.equal(verdict(s, { agentId: 'ag_a', capability: 'computer', app: 'excel' }), 'open');
 });
 
+test('Secure mode: a name that starts with two dots stays inside its folder', () => {
+  const s = secure({ setup: 'yes' });
+  assert.deepEqual(decide(s, places, { agentId: 'ag_a', capability: 'write', path: path.join(places.data, 'security', '..x', 'money.md') }), { verdict: 'closed', capability: 'setup', why: 'security' });
+  assert.deepEqual(decide(secure(), places, { agentId: 'ag_a', capability: 'write', path: path.join(places.workspace, 'skills', '..x', 'SKILL.md') }), { verdict: 'ask', capability: 'setup' });
+  assert.equal(verdict(secure(), { agentId: 'ag_a', capability: 'write', path: path.join(places.workspace, '..', 'x.md') }), 'ask', 'the folder above is outside');
+  assert.equal(verdict(secure(), { agentId: 'ag_a', capability: 'write', path: path.join(root, 'Workforce2', 'x.md') }), 'ask', 'a sibling is outside');
+});
+
 test('Secure mode: writes into Autark\'s setup are the setup switch; the agent\'s own home and memory stay open', () => {
   const s = secure({ write: 'all' });
   assert.deepEqual(decide(s, places, { agentId: 'ag_a', capability: 'write', path: path.join(places.data, 'settings.json') }), { verdict: 'ask', capability: 'setup' });

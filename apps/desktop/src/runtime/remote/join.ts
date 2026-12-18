@@ -54,12 +54,18 @@ export interface ConnectInput { code: string; name?: string; agent?: boolean }
 interface Outgoing {
   view: RemoteOutgoing; address: string; session: string; key: Uint8Array; t: Uint8Array; info: JoinerInfo;
   ephA: Uint8Array; ephB: Uint8Array; commit: string; abort: AbortController; release?: () => void; yes?: unknown;
+  /** A name on its way (rename): resolves once it is settled. */
+  naming?: Promise<void>;
 }
 
 /** How long a person's yes may take: within the other device's time for remote2, with a margin for the way. */
 export const CONFIRM_MS = COMMIT_TTL_MS - 10_000;
 /** Refusals after which the next device found is asked (a stale or wrong entry); a busy device or an open request stops the search. */
 const NEXT_ON: ReadonlySet<string> = new Set(['unavailable', 'not_found', 'forbidden', 'bad_request']);
+
+const NAME_UNKNOWN = 'The other device did not confirm the name. Ask again.';
+/** A clear no to a name (taken, or the request is over): the company did not take it. */
+const refused = (error: unknown) => error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'not_found');
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const labelOf = (name: string) => plainLabel(name) || 'Device';
@@ -149,9 +155,45 @@ export class RemoteJoiner {
   private async begin(out: Outgoing): Promise<RemoteOutgoing> {
     this.current = out;
     this.deps.changed();
-    if (out.view.myName) await this.sendName(out).catch((error: unknown) => this.deps.log.warn('proposed name not sent', { error: errorText(error) }));
-    void this.wait(out);
+    if (out.view.myName) await this.firstName(out, out.view.myName);
+    if (this.current === out) void this.wait(out);
     return out.view;
+  }
+
+  /** The name given with the code. Any failure ends the request: refused, this device would join as a new person; unanswered, under a name it cannot know. */
+  private async firstName(out: Outgoing, name: string): Promise<void> {
+    try { await this.rename(out, name); } catch (error) { this.endUnnamed(out, errorText(error)); }
+  }
+
+  /**
+   * Tells the company a name, one at a time. Refused: the name it has stays. No clear answer: the request ends. An
+   * acceptance that arrives meanwhile waits for this (accepted), so it is never applied under a name nobody confirmed.
+   */
+  private rename(out: Outgoing, name: string): Promise<void> {
+    const sent = (out.naming ?? Promise.resolve()).then(async () => {
+      if (this.current !== out) throw new WorkforceError('not_found', 'This request is no longer open.');
+      try { await this.sendName(out, name); } catch (error) {
+        if (refused(error)) throw error;
+        this.nameUnknown(out, error);
+        throw new WorkforceError('unavailable', NAME_UNKNOWN);
+      }
+      if (this.current === out) out.view = { ...out.view, myName: name };
+    });
+    const settled: Promise<void> = sent.catch(() => undefined).then(() => { if (out.naming === settled) out.naming = undefined; });
+    out.naming = settled;
+    return sent;
+  }
+
+  /** No clear answer to a name: the company may hold it or the one before, so nobody should accept this request. */
+  private nameUnknown(out: Outgoing, error: unknown): void {
+    this.deps.log.warn('name not confirmed', { error: errorText(error) });
+    this.endUnnamed(out, NAME_UNKNOWN);
+  }
+
+  private endUnnamed(out: Outgoing, reason: string): void {
+    if (this.current !== out) return; // decided or withdrawn meanwhile
+    this.end(out, 'failed', reason);
+    void this.tellCancel(out);
   }
 
   private async withdraw(): Promise<void> {
@@ -173,14 +215,13 @@ export class RemoteJoiner {
     const out = this.current;
     const label = plainLabel(name, 80);
     if (!out || out.view.kind !== 'company' || !label) throw new WorkforceError('not_found', 'No request of this device asks a company by its Company ID.');
-    out.view = { ...out.view, myName: label };
+    if (out.view.status === 'waiting') await this.rename(out, label);
+    else out.view = { ...out.view, myName: label };
     this.deps.changed();
-    if (out.view.status === 'waiting') await this.sendName(out);
     return out.view;
   }
 
-  private async sendName(out: Outgoing): Promise<void> {
-    const name = out.view.myName ?? '';
+  private async sendName(out: Outgoing, name: string): Promise<void> {
     await this.call(out.address, { kind: 'remoteName', session: out.session, name, mac: await sas.mac(out.key, 'remote-name', out.session, name) }, STEP_TIMEOUT_MS);
   }
 
@@ -280,7 +321,8 @@ export class RemoteJoiner {
     }
     const grant = await openGrant(out.key, out.t, reply.grant);
     if (grant === undefined) return this.end(out, 'failed', 'The answer did not open with this request\'s key – update Autark on both devices.');
-    if (this.current !== out) return; // withdrawn while the answer was checked
+    while (out.naming) await out.naming;
+    if (this.current !== out) return; // withdrawn while the answer was checked, or its name stayed unconfirmed
     try {
       await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined);
     } catch (error) {

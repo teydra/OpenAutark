@@ -12,7 +12,7 @@ import { OpenAiRealtime } from '../../../src/runtime/calls/realtime/openai.ts';
 import type { VoiceEngine, VoiceEngineConfig, VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
 import { fakeConnect, type FakeSocket } from './fake-socket.ts';
 
-const config: VoiceEngineConfig = { model: 'm', instructions: 'be brief', history: [], handOver: false };
+const config: VoiceEngineConfig = { model: 'm', instructions: 'be brief', history: [] };
 const events = (log: string[]): VoiceEngineEvents => new Proxy({}, { get: (_target, name) => (...args: unknown[]) => { log.push(`${String(name)}${args.length ? `:${args[0]}` : ''}`); } }) as VoiceEngineEvents;
 
 const providers: Array<{ name: string; make(connect: ReturnType<typeof fakeConnect>['connect'], timeoutMs?: number): VoiceEngine; ready(socket: FakeSocket): void; refuse(socket: FakeSocket): void }> = [

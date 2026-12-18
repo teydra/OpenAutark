@@ -13,13 +13,9 @@ import type { Account } from '../../../shared/model/providers.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
-import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 
 export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket' };
-
-/** The caption line when a voice fails and another takes over – the one builder (a device's leg uses it too). */
-export { fallbackLine } from '../../../shared/model/voice-line.ts';
 
 /** One engine as Auto would try it: the offer shown, and the account and model it runs on. */
 export interface EngineCandidate { offer: VoiceEngineOffer; account?: Account; model: string }
@@ -41,6 +37,11 @@ export interface ChoiceInput {
   /** Why a plan cannot take a call now – "limit until 10 Dec 08:38" (accounts/plan-hold.ts holdOf); undefined: it can. */
   held?(account: Account): string | undefined;
 }
+
+/** GPT-Live's list price per active minute (OpenAI pricing page, read 07.12.2026). */
+export const GPT_LIVE_USD_PER_MIN = 0.05;
+/** What a minute on a socket engine costs, about. */
+const SOCKET_USD_PER_MIN = { 'gpt-realtime': 0.1, 'gemini-live': 0.02 };
 
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
 
@@ -83,11 +84,11 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const google = socket?.account.provider === 'google';
   const socketWhy = off ?? (socket ? undefined : input.socketLocked ? 'paid use is off' : 'needs an OpenAI or Google API key');
   // one socket engine serves: the one the Voice use routes to; the other is shown with why not
-  const socketOffer = (id: 'gpt-realtime' | 'gemini-live', model: string, price: number, why: string | undefined): EngineCandidate => ({ account: why ? undefined : socket?.account, model,
-    offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}), ...(off ? { off: true as const } : {}) } });
+  const socketOffer = (id: 'gpt-realtime' | 'gemini-live', model: string, why: string | undefined): EngineCandidate => ({ account: why ? undefined : socket?.account, model,
+    offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: SOCKET_USD_PER_MIN[id], available: !why, ...(why ? { why } : {}), ...(off ? { off: true as const } : {}) } });
   const elsewhere = off ?? 'the Voice use routes to the other one';
-  out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
-  out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
+  out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, google ? elsewhere : socketWhy));
+  out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', google ? socketWhy : elsewhere));
 
   const pick = input.pick ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
@@ -99,7 +100,7 @@ export const socketEngineOf = (account: Pick<Account, 'provider'>): 'gpt-realtim
 /** The socket engine of a call a device opened (realtime/session.ts): the account and model the Voice use routes to, as a candidate. */
 export function socketCandidate(account: Account, model: string): EngineCandidate {
   const id = socketEngineOf(account);
-  return { account, model, offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: id === 'gpt-realtime' ? 0.1 : 0.02, available: true } };
+  return { account, model, offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: SOCKET_USD_PER_MIN[id], available: true } };
 }
 
 /** The engine Auto takes (the first available); none: no voice can run. */

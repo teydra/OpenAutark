@@ -58,7 +58,8 @@ export function register(table: HandlerTable): void {
     const { host } = ctx.services;
     if (!desktop(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
     const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), params);
-    return host.openCompany(params.start === 'join' ? { id, create: true, start: 'join' } : { id });
+    // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
+    return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
   });
   table.add('companies.list', { agent: 'open', secure: true, params: {
     type: 'object',

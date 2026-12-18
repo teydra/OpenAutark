@@ -149,11 +149,6 @@ export class MediaRepo {
     return this.db.get<{ p: string | null }>('SELECT preview_file_id AS p FROM media WHERE file_id = ?', [fileId])?.p ?? undefined;
   }
 
-  /** 17.11.2026: the video a stored blob is the copy of (access to the copy follows the original), if it is one. */
-  originalOf(previewFileId: string): string | undefined {
-    return this.db.get<{ f: string }>('SELECT file_id AS f FROM media WHERE preview_file_id = ? LIMIT 1', [previewFileId])?.f;
-  }
-
   /** 17.11.2026: videos nobody has decided about yet (no copy, no state), oldest first, at most `limit`. */
   undecidedVideos(limit: number): string[] {
     return this.db.all<{ file_id: string }>("SELECT file_id FROM media WHERE kind = 'video' AND preview_file_id IS NULL AND preview_state IS NULL ORDER BY created_at LIMIT ?", [limit]).map((row) => row.file_id);

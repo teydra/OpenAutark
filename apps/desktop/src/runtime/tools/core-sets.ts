@@ -57,5 +57,5 @@ export function coreNames(mode: Pick<ModeInfo, 'key' | 'tools'>, engine?: { ownT
 /** What an engine is offered directly: the core names out of what can work here (registry offerFor, same order). */
 export function engineOffer(services: RuntimeServices, agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
   const tools = services.tools;
-  return tools.offerFor ? tools.offerFor(agent, mode, engine) : tools.specsFor(agent, mode, engine);
+  return tools.offerFor ? tools.offerFor(agent, mode, engine) : tools.specsFor(agent, mode);
 }

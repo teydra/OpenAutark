@@ -20,7 +20,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -33,7 +33,6 @@ import type { ExecutableFinder } from '../../accounts/executables.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import { childEnv } from '../../engines/codex/server.ts';
 import { ACP_PROVIDERS } from '../../engines/acp/providers.ts';
-import { removeAgyFile } from './cleanup.ts';
 
 export interface AgyCall {
   /** The run's own agent: `tools` is every tool its model has. */
@@ -54,13 +53,11 @@ export interface AgyDone {
   response: string;
   /** The tool steps it finished. */
   used: readonly string[];
-  /** The CLI's folder of this conversation (where a made image lies), removed after `read`. */
-  brain: string;
 }
 
 export interface AgyCli {
-  /** Runs one call and hands what came back to `read` while its files are still there. */
-  <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T>;
+  /** Runs one call; its files are gone when it answers. */
+  (call: AgyCall): Promise<AgyDone>;
   /** Whether the CLI is on this PC, as last looked up (the account's state is synced from other PCs). */
   here(): boolean;
 }
@@ -70,7 +67,7 @@ export interface AgyDeps {
   finder: Pick<ExecutableFinder, 'find'>;
   temp: string;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
-  /** The vault's redactor: the prompt goes to a model like every engine's input (engines/redacted.ts). */
+  /** The vault's redactor: the prompt goes to a model like every engine's input (engines/registry.ts). */
   redact?: (text: string) => string;
   /** The CLI's own folder (default ~/.gemini/antigravity-cli; tests). */
   home?: string;
@@ -167,7 +164,7 @@ export function agyCli(deps: AgyDeps): AgyCli {
   const look = () => { void find().catch(() => undefined); };
   look();
   const remove = (target: string) => removeAgyFile(target, (error) => deps.log?.warn('a file of an Antigravity run could not be removed', { target, error: String(error) }));
-  const run = async <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T> => {
+  const run = async (call: AgyCall): Promise<AgyDone> => {
     const exe = await find();
     if (!exe) throw new WorkforceError('unavailable', `${NAME} is not installed on this PC.`);
     if (call.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
@@ -194,7 +191,7 @@ export function agyCli(deps: AgyDeps): AgyCli {
       if (toolQuota) throw new WorkforceError('rate_limited', `${NAME}'s usage limit is reached. Try again after it resets.`);
       if (toolError) throw new WorkforceError('unavailable', `${NAME} could not do it.`);
       if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${ran.stderr}`);
-      return await read({ response: result.response ?? '', used, brain: path.join(home, 'brain', conversation) });
+      return { response: result.response ?? '', used };
     } finally {
       await remove(dir);
       const { conversation } = stream.state; // a plain id (UUID), never a path
@@ -205,4 +202,16 @@ export function agyCli(deps: AgyDeps): AgyCli {
     }
   };
   return Object.assign(run, { here: () => { look(); return here; } });
+}
+
+// Owns: bounded cleanup of Antigravity run files. Never: scans or removes paths other than the supplied target.
+// Windows can keep a run's cwd busy after its CLI exits. Do not hold up the caller:
+// give EBUSY one more bounded chance in the background after Node's own retries.
+export async function removeAgyFile(target: string, warn: (error: unknown) => void,
+  remove: typeof rm = rm, later: (fn: () => void) => void = (fn) => { setTimeout(fn, 5000).unref(); }): Promise<void> {
+  const attempt = () => remove(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try { await attempt(); } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'EBUSY') { warn(error); return; }
+    later(() => { void attempt().catch(warn); });
+  }
 }

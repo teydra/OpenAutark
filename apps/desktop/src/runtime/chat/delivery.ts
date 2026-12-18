@@ -13,15 +13,17 @@ import { chatSection } from '../../shared/text/chat-sections.ts';
 import type { DeliveryService, WakeInitiatorEvidence } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { deliveryMessage } from './delivery-recovery.ts';
-import { DeliveryRouter, type DeliveryDeps, type RouteOptions } from './delivery-route.ts';
-import { ImportantBrake, type ImportantBrakeOptions } from './loop-guard.ts';
+import { DeliveryRouter, type DeliveryDeps } from './delivery-route.ts';
+import { ImportantBrake, type ImportantBrakeOptions, type LoopGuardOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
 import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
-import { DictationWait, type DictationWaitDeps } from './delivery-dictation.ts';
 import { callLine } from '../../shared/model/call.ts';
+import { existsSync } from 'node:fs';
+import type { RuntimeServices } from '../contracts.ts';
+
 
 export { chatWakeKey, type DeliveryDeps } from './delivery-route.ts';
 
@@ -35,7 +37,7 @@ export class DeliveryServiceImpl implements DeliveryService {
   private readonly brake: ImportantBrake;
   private readonly dictation: DictationWait;
 
-  constructor(deps: DictationWaitDeps, options: RouteOptions & ImportantBrakeOptions & { dictationWaitMs?: number } = {}) {
+  constructor(deps: DictationWaitDeps, options: LoopGuardOptions & ImportantBrakeOptions & { dictationWaitMs?: number } = {}) {
     this.s = deps;
     this.router = new DeliveryRouter(deps, options);
     this.brake = new ImportantBrake(options);
@@ -107,13 +109,13 @@ export class DeliveryServiceImpl implements DeliveryService {
     }
   }
 
-  /** The first important message over the brake: one quiet line says that they count as normal now. */
   private demote(message: Message): void {
     try { this.s.chats.demote?.(message.id); } catch (error) {
       this.s.log?.warn('demoting a braked important message failed', { messageId: message.id, error: String(error) });
     }
   }
 
+  /** The first important message over the brake: one quiet line says that they count as normal now. */
   private braked(message: Message): void {
     const name = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'a colleague' : this.s.org?.get(message.authorId)?.name ?? message.authorId;
     this.s.log?.warn('important brake', { conversationId: message.conversationId, authorId: message.authorId });
@@ -161,3 +163,75 @@ export class DeliveryServiceImpl implements DeliveryService {
   }
 }
 
+/** How long a recording waits for its transcript before it is delivered as it is. */
+export const DICTATION_WAIT_MS = 60_000;
+
+export type DictationWaitDeps = DeliveryDeps & Partial<Pick<RuntimeServices, 'stt' | 'files'>>;
+
+const isRecording = (mime: unknown) => typeof mime === 'string' && /^(audio|video)\//i.test(mime.split(';')[0].trim());
+
+export class DictationWait {
+  private readonly s: DictationWaitDeps;
+  private readonly waitMs: number;
+  private readonly held = new Map<string, { message: Message; release: (message: Message) => void; timer: ReturnType<typeof setTimeout> }>();
+  private listening = false;
+
+  constructor(deps: DictationWaitDeps, waitMs = DICTATION_WAIT_MS) {
+    this.s = deps;
+    this.waitMs = waitMs;
+  }
+
+  /** True when the message is held now (its delivery comes later, once). */
+  hold(message: Message, release: (message: Message) => void): boolean {
+    if (this.held.has(message.id)) return true;
+    if (!this.awaitsTranscript(message) || !this.listen()) return false;
+    const timer = setTimeout(() => this.done(message.id), this.waitMs);
+    (timer as { unref?: () => void }).unref?.();
+    this.held.set(message.id, { message, release, timer });
+    return true;
+  }
+
+  /** Messages held right now (tests). */
+  size(): number { return this.held.size; }
+
+  private awaitsTranscript(message: Message): boolean {
+    if (message.authorKind !== 'human' || message.kind !== 'text' || message.state !== 'final' || message.silent || message.body.trim()) return false;
+    if (message.meta?.dictation) return false;
+    const file = (message.attachments ?? []).find((attachment) => isRecording(attachment.mime));
+    if (!file || !this.s.files) return false;
+    try {
+      if (existsSync(this.s.files.path(file.fileId))) return this.s.stt?.state() === 'ready'; // written here: transcribed here
+      return this.s.files.get(file.fileId) !== undefined; // B-080 F6: written on another PC – its row update brings the text
+    } catch { return false; }
+  }
+
+  /** One listener for the whole service, added on first use. */
+  private listen(): boolean {
+    if (this.listening) return true;
+    if (!this.s.bus) return false;
+    this.s.bus.on('message.updated', (message) => {
+      const entry = this.held.get(message.id);
+      if (entry && (message.body.trim() || message.meta?.dictation)) this.done(message.id, message);
+    });
+    this.s.bus.on('message.removed', ({ id }) => this.drop(id)); // deleted while it waited: nobody is woken for it
+    this.listening = true;
+    return true;
+  }
+
+  /** Lets go of a held message without delivering it; returns what was held. */
+  private drop(id: string) {
+    const entry = this.held.get(id);
+    if (!entry) return undefined;
+    this.held.delete(id);
+    clearTimeout(entry.timer);
+    return entry;
+  }
+
+  private done(id: string, updated?: Message): void {
+    const entry = this.drop(id);
+    if (!entry) return;
+    try { entry.release(updated ?? entry.message); } catch (error) {
+      this.s.log?.warn('held dictation not delivered', { messageId: id, error: String(error) });
+    }
+  }
+}

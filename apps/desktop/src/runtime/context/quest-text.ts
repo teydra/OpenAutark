@@ -1,29 +1,23 @@
-// Quests as the agent reads them (Quests round 20.11.2026, CONTRACT "AI" and "Against forgetting and invented dates"):
-// "## My quests" – one line per open quest I own or hold an open to-do in, without a cap (title · id · the person's
-// open to-dos with the next one · mine · each colleague's count · the next time on it, whoever set it), then "Other:" my
-// open to-dos without a quest (five and a count), then the count of what I gave away – my tasks with a time stand in
-// "## My calendar" (calendar.ts); the quest as it
-// stands now (the snapshot: done-when, a to-do's quest notes and last facts, every owner's open to-dos with their waits and
-// since when, the newest ended ones with their result, the thread lines since my last line there) – for the turn's own work, tasks.list and under the wake of
-// a task's time or watch (reminderSnapshot); the person's lines a turn starts from (personLinesOf) and "## Related open work" –
-// the open work of others the newest is about (tasks/related.ts). A time is printed only on the person's to-dos: work
-// among agents starts now (VERGESSEN.md finding 1).
-// An "Only me" to-do reads "only me" in its state: the person does it themselves; I see it and help around it.
-// 04.12.2026 (A4, one owner): work I gave away leaves "## My quests" – one closing line counts it ("Given away: 4 open
-// (tasks.list {given: true}).") with at most 3 stuck ones; work given to me says " · from <giver>". The giver still hears
-// the end (tasks/lifecycle.ts) and a stall.
-// Owns: those renderings and which work counts as mine here. Never: writes a task, caps the quest list, or prints a time
-// on agent work.
+// Quests as the agent reads them:
+// - "## My quests": one line per open quest I own or hold an open to-do in, no cap (title · id · the person's open
+//   to-dos with the next · mine · each colleague's count · its next time), then "Other:" my to-dos without a quest (five
+//   and a count), then one line counting what I gave away (at most 3 stuck ones); work given to me says " · from <giver>".
+// - the quest snapshot (done-when, quest notes and facts, every owner's open to-dos with waits, the newest ended ones,
+//   thread lines since my last) – for the turn's work, tasks.list and a task's time or watch (reminderSnapshot);
+// - the person's lines a turn starts from (personLinesOf) and "## Related open work" (tasks/related.ts).
+// A time is printed only on the person's to-dos: work among agents starts now. An "Only me" to-do reads "only me".
+// Owns: those renderings and which work counts as mine. Never: writes a task, caps the quest list, or prints a time on
+// agent work.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
-import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
+import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { taskAge, renderTask } from './task-text.ts';
@@ -45,7 +39,7 @@ export const isQuest = (task: Pick<TaskView, 'kind' | 'steps'>): boolean => task
  * My open work: the quests I own or hold an open to-do in (open ones, oldest first), and my lone to-dos. A4 (04.12.2026,
  * one owner): work I gave away is no longer mine here – the closing line of "## My quests" counts it (givenAway).
  */
-export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; other: TaskView[] } {
+function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; other: TaskView[] } {
   const ids = new Set<string>();
   const other: TaskView[] = [];
   for (const task of s.tasks.openFor(agentId)) {
@@ -78,7 +72,7 @@ const GIVEN_READ = 500;
  * STUCK_SHOWN of them that are stuck (shared/model/task-stuck.ts, the one rule), the longest first –
  * `<id> "<title>" – Lea, stuck since Tue 13 Oct`. Nothing else of given work costs tokens; none when I gave nothing.
  */
-export function givenAway(s: QuestDeps, agentId: string, names: NoteNames, now: number, mine?: ReadonlySet<string>): string[] {
+function givenAway(s: QuestDeps, agentId: string, names: NoteNames, now: number, mine?: ReadonlySet<string>): string[] {
   const given = givenWork(s, agentId, mine);
   if (!given.length) return [];
   const stuck = given.map((task) => ({ task, stuck: stuckOf(task, now) })).filter((item): item is { task: TaskView; stuck: Stuck } => item.stuck !== null)
@@ -175,9 +169,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   const now = s.clock.now();
   const names = namesFor(s, zone);
   const { quests, other } = myWork(s, agentId);
-  const lines = quests.map((quest) => {
-    return questLine(quest, agentId, names, now, nextNoteOn(s, noteIdsOf(quest)), showAge);
-  });
+  const lines = quests.map((quest) => questLine(quest, agentId, names, now, nextNoteOn(s, noteIdsOf(quest)), showAge));
   if (other.length) {
     lines.push('Other:');
     for (const task of other.slice(0, OTHER_MAX)) {

@@ -53,7 +53,7 @@ test('F20: the marks – a row counts when it holds every word of two letters or
 
 test('F20: a settings page on the phone carries the settings search in its top row, not the palette', () => {
   const views = readFileSync(path.join(SRC, 'shell/views.ts'), 'utf8');
-  assert.match(views, /\{ key: 'settings', body: h\(Settings, null\), pushed, title: settingsSectionTitle\(current\.section\), back: 'settings', header: settingsNavHeader, ownHeader: false \}/);
+  assert.match(views, /\{ key: 'settings', body: h\(Settings, null\), pushed, title: settingsSectionTitle\(current\.section\), back: 'settings', header: settingsNavHeader \}/);
   const nav = readFileSync(path.join(SRC, 'settings/SettingsNav.tsx'), 'utf8');
   assert.match(nav, /if \(nextSearchHit\(\)\) return;/, 'Enter goes to the open page\'s next hit first');
   assert.match(nav, /section\.id === current && pageHits\.value > 0/, 'the open page stays listed while it holds hits');

@@ -12,8 +12,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import os from 'node:os';
-
-export type InterfacesFn = () => NodeJS.Dict<os.NetworkInterfaceInfo[]>;
+import type { InterfacesFn } from '../pwa/urls.ts';
 
 /** Strips the IPv4-mapped IPv6 prefix and an IPv6 zone id ('::ffff:127.0.0.1' → '127.0.0.1'). */
 export function normalizeAddress(address: string | undefined): string {

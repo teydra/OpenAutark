@@ -17,7 +17,7 @@ import '../contracts/people.ts';
 
 export const ANSWER_ITEM = 'Answer';
 export const ANSWER_PART_CHARS = 4000;
-export const ANSWER_MAX_PARTS = 8;
+const ANSWER_MAX_PARTS = 8;
 
 /** A line of a person (see the header). */
 export function fromPerson(message: Pick<Message, 'authorId' | 'authorKind' | 'kind'>, agentId: string): boolean {

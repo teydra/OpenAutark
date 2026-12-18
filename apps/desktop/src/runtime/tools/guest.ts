@@ -37,7 +37,7 @@ const NAME_MAX = 60;
 const named = (call: GuestCall): string | undefined => call.agentName?.trim().slice(0, NAME_MAX) || undefined;
 
 /** The calling agent as this runtime's tools see it (see the file header). */
-export function guestAgent(services: RuntimeServices, call: GuestCall, guest: Guest): ToolContext['agent'] {
+function guestAgent(services: RuntimeServices, call: GuestCall, guest: Guest): ToolContext['agent'] {
   if (guest.kind === 'pc') { try { const own = services.org.get(call.agentId); if (own) return own; } catch { /* a stand-in */ } }
   const name = named(call);
   return {

@@ -18,7 +18,7 @@
 - `runtime/entry-electron.ts` - utility-process entry: waits for init, builds runtime, serves MessagePorts to the UI
 - `runtime/host-electron.ts` - Electron host adapter: forwards host capabilities to main over parentPort
 - `runtime/host.ts` - interface of capabilities only the host process can provide (notify, power, encryption, open)
-- `runtime/offers` - one registry/rule for cards Autark offers by itself (password, star), one at a time
+- `runtime/offers` - the one card Autark shows by itself (browser passwords), to somebody new to Autark only
 - `runtime/host-node.ts` - headless host: file-key secret encryption, OS opener, inert notify/power answers
 - `runtime/notes` - one shared Markdown note per chat, last write wins, versioned with update event
 - `runtime/cli.ts` - headless runtime launcher for worker PCs, dev and e2e tests

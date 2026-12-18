@@ -1,10 +1,7 @@
-// 3.1.161 (PHONE-ANSWER-DESIGN.md "Call boundary – reuse, but don't elevate"): one answered phone call – a transient,
-// single-agent voice session beside the calls runtime, never a chat call. The provider's session (provider.ts) meets a
-// runtime WebRTC leg in raw μ-law mode (audio-port/rtc-leg.ts) and a live voice opened by the injected opener with the
-// phone's own instructions: no owner context, history, tools or call.say; what the voice hands over is read only as the
-// one note (note.ts) – anything else gets a fixed "I can only take a note" back. The caller's speech barge-in clears
-// the provider's playback. Any end (caller, provider, voice, leg, a bound) tears everything down once, then the note
-// goes out (or nothing). No transcript or audio is kept.
+// One answered phone call: a transient single-agent voice session, never a chat call. The provider's session meets a runtime
+// WebRTC leg in raw μ-law mode and a live voice with the phone's own instructions: no owner context, history, tools or call.say;
+// what the voice hands over is read only as the one note (note.ts). Barge-in clears the provider's playback. Any end tears
+// everything down once, then the note goes out. No transcript or audio is kept.
 // Owns: that call's life. Never: opens a provider credential, posts anywhere itself, a chat, a task, an agent turn.
 
 import type { AudioSource, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';

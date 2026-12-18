@@ -1,23 +1,13 @@
-// Loop and cost guard for agent-to-agent traffic in a chat (G11):
-//  * rate limit: more than N agent messages per minute in one chat pause agent-triggered wakes – every agent line
-//    counts; B-080: the rate pause lifts itself once the minute has room again (no person's line needed);
-//  * ping-pong: two agents alternating M times with no person's line, task progress or work between the lines → pause;
-//  * discussion (B-050 round 4: an agent's line in a group wakes the colleagues the responder pick names, so three
-//    agents can talk in a circle that is no ping-pong): D changes of speaker among agents with no person's line, task
-//    progress or work between the lines → the same pause. One agent talking alone changes no speaker and is never paused.
-// B-080 (live 05.–08.11.2026: 19 pauses, all in chats whose lines came from runs that wrote, booked, mailed or settled
-// tasks; @mentions between colleagues woke nobody for up to 17.9 h): a line that @mentions a colleague, or one from a
-// turn that did work (chat/worked.ts), counts for the rate, starts the back-and-forth count over and ends a
-// back-and-forth pause – it wakes as usual. Only the other lines count towards ping-pong and discussion.
-// A person's line (or a task status change) clears every pause. Lifting a rate pause that way – or a back-and-forth pause
-// while the minute is full – also starts a fresh one-minute window (else the very next reply would pause the chat again);
-// otherwise the window keeps counting, so task lines are no way around the cost brake.
-// Important brake (T10, ImportantBrake): more than 5 important messages of one author in one scope
-// within 10 minutes count as normal; the first one over the limit says so once ('braking'), the
-// rest until the window has room again stay quiet ('braked'). Scopes: a chat for important
-// messages (chat/delivery.ts).
-// Owns: in-memory counters per conversation (and per scope and author for the brake). Never: posts
-// messages itself (delivery does).
+// Loop and cost guard for agent-to-agent traffic in a chat:
+//  * rate: more than N agent lines per minute pause agent-triggered wakes; the pause lifts once the minute has room;
+//  * ping-pong: two agents alternating M times with no person's line, task progress or work between → pause;
+//  * discussion: D changes of speaker among agents with nothing between → the same pause. One agent alone is never paused.
+// A line that @mentions a colleague or comes from a turn that did work (journalWorked) counts for the rate but restarts
+// the back-and-forth count and ends such a pause. A person's line or task status change clears every pause; lifting a
+// rate pause that way starts a fresh one-minute window.
+// ImportantBrake: more than 5 important messages of one author in one scope within 10 minutes count as normal – the first
+// over says so ('braking'), the rest stay quiet ('braked').
+// Owns: in-memory counters. Never: posts messages itself (delivery does).
 
 export interface LoopGuardOptions {
   maxPerMinute?: number; // default 20

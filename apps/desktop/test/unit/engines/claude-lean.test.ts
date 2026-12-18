@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_ENV, CORE_TOOLS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, coreTools, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
+import { AGENT_ENV, CORE_TOOLS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
 import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
 import { tick, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
@@ -15,7 +15,7 @@ const HUB = { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' };
 const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const input = (patch: Record<string, unknown> = {}) => turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), cwd: '/fake-home/Workforce', ...patch });
 
-function assertLean(args: string[], label: string, tools: string[] = coreTools()): void {
+function assertLean(args: string[], label: string, tools: readonly string[] = CORE_TOOLS): void {
   assert.ok(flag(args, '--system-prompt-file'), `${label}: our prompt replaces Claude Code's`);
   assert.equal(args.includes('--append-system-prompt-file'), false, `${label}: nothing appended to Claude Code's prompt`);
   assert.equal(args.filter((arg) => arg === '--tools').length, 1, `${label}: one tool list`);
@@ -25,14 +25,11 @@ function assertLean(args: string[], label: string, tools: string[] = coreTools()
 }
 
 test('claude lean: the core tools offer file operations and search, but never a native shell', () => {
-  assert.deepEqual([...CORE_TOOLS], ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch']);
-  assert.deepEqual(coreTools('linux'), ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch']);
-  assert.deepEqual(coreTools('darwin'), ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch']);
-  assert.deepEqual(coreTools('win32'), ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch']);
+  assert.deepEqual(CORE_TOOLS, ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch']);
   for (const gone of ['Bash', 'PowerShell', 'WebFetch', 'Agent', 'Task', 'TodoWrite', 'TaskCreate', 'NotebookEdit', 'Skill', 'ToolSearch', 'Monitor', 'CronCreate', 'LSP']) {
-    assert.equal(coreTools('win32').includes(gone), false, `${gone} is not offered`);
+    assert.equal(CORE_TOOLS.includes(gone), false, `${gone} is not offered`);
   }
-  assert.deepEqual(promptArgs('/p.md', coreTools('linux')), ['--system-prompt-file', '/p.md', '--tools', 'Read,Edit,Write,Glob,Grep,WebSearch', '--disable-slash-commands', '--settings', LEAN_SETTINGS]);
+  assert.deepEqual(promptArgs('/p.md', CORE_TOOLS), ['--system-prompt-file', '/p.md', '--tools', 'Read,Edit,Write,Glob,Grep,WebSearch', '--disable-slash-commands', '--settings', LEAN_SETTINGS]);
   assert.deepEqual(promptArgs(undefined, []), ['--tools', '', '--disable-slash-commands', '--settings', LEAN_SETTINGS], 'no prompt: Claude Code\'s own, still no built-in tool');
 });
 
@@ -54,7 +51,8 @@ test('claude lean: a new hub turn – the stable prompt only, the live context f
   for (const [name, value] of Object.entries(LEAN_ENV)) assert.equal(call.options.env?.[name], value, `${name}=${value}`);
   assert.deepEqual(Object.keys(LEAN_ENV).sort(), ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS', 'CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP']);
   assert.equal(LEAN_ENV.CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP, '1');
-  assert.deepEqual(AGENT_ENV, { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' });
+  assert.deepEqual(AGENT_ENV, { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', MCP_TIMEOUT: '120000' });
+  assert.equal(call.options.env?.MCP_TIMEOUT, '120000', 'a loaded PC: the turn waits for the hub instead of starting without tools after 30 s');
   assert.equal(call.options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h', 'KI-Runde 17.11.2026: an agent turn asks for the one-hour cache, whatever login the account has');
   assert.equal(call.options.env?.CLAUDE_CODE_DISABLE_CRON, '1', 'the CLI cron stays off');
   assert.equal(call.args.includes('--autocompact'), false, 'no CLI version known yet: the turn runs as before');

@@ -3,19 +3,25 @@
 // over the link itself, piece by piece, so a lost connection loses nothing (ui/lib/files.ts readOverLink) – the app's
 // entrance serves no /files route, and the app fetches nothing of its own. The finished file goes to MediaStore Downloads
 // (Android 10+, no permission) or the app's Downloads folder (8–9), then one short toast "Saved to Downloads: <name>"
-// and the 'saved' answer to the page. Never: fetches anything, saves a part of a file, keeps a copy in the cache, or asks
+// and the 'saved' answer to the page. 18.12.2026: a file the page named (its stored id) opens from there on the page's
+// 'open' – in the app Android picks for its type, which alone may read it (content:// with a read grant: MediaStore's
+// address, SavedFiles on 8–9). Never: fetches anything, saves a part of a file, keeps a copy in the cache, or asks
 // for a storage permission. The first start of a process removes the cache parts an ended process left, never one a running download owns (sweep, PartFiles).
 package com.teydralab.autark.android;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
+import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
@@ -23,12 +29,31 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class PhoneDownloads {
-    /** The file is in Downloads under this name (main thread). */
-    interface Saved { void saved(String name); }
+    /** The file is in Downloads under this name (main thread); `file`: the page's id for it, which open() takes, or null. */
+    interface Saved { void saved(String name, String file); }
+    /** Whether the file opened (main thread): `error` null, or the reason in plain words; `gone`: it is no longer there. */
+    interface Opened { void opened(String error, boolean gone); }
+
+    private static final class Kept {
+        final Uri uri;
+        final List<String> types;
+        Kept(Uri uri, List<String> types) { this.uri = uri; this.types = types; }
+    }
+
+    /** The newest saved files by the page's id, for this process (disk thread only). */
+    private static final int KEEP = 100;
+    private static final Map<String, Kept> KEPT = new LinkedHashMap<String, Kept>() {
+        private static final long serialVersionUID = 1L;
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Kept> eldest) { return size() > KEEP; }
+    };
 
     /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory. */
     static final long LIMIT = 100L * 1024 * 1024;
@@ -56,7 +81,7 @@ final class PhoneDownloads {
     }
 
     /** One 'download' chunk from the port (main thread); seq 0 starts a file, last finishes it. */
-    void chunk(String name, String mime, String data, boolean last, int at) {
+    void chunk(String name, String mime, String data, boolean last, int at, String file) {
         byte[] bytes;
         try { bytes = Base64.decode(data == null ? "" : data, Base64.DEFAULT); } catch (IllegalArgumentException error) { bytes = null; }
         byte[] chunk = bytes;
@@ -78,12 +103,52 @@ final class PhoneDownloads {
                 if (!last) return;
                 out.close(); out = null;
                 File done = part; part = null;
-                finish(activity, done, name, mime, saved);
+                finish(activity, done, name, mime, file, saved);
             } catch (IOException error) {
                 drop();
                 failed(activity, error);
             }
         });
+    }
+
+    /** The page's 'open' (main thread): a file saved here, in an app that shows its type. */
+    void open(String file, Opened answer) {
+        DISK.execute(() -> {
+            Kept kept = KEPT.get(file);
+            boolean there = false;
+            if (kept != null) {
+                try (ParcelFileDescriptor read = activity.getContentResolver().openFileDescriptor(kept.uri, "r")) { there = read != null; }
+                catch (IOException | RuntimeException error) { Log.w(TAG, "a saved file is gone"); }
+            }
+            if (!there) KEPT.remove(file);
+            boolean found = there;
+            activity.runOnUiThread(() -> {
+                if (found) answer.opened(show(kept), false);
+                else answer.opened("The file is no longer in Downloads. Save it again to open it.", true);
+            });
+        });
+    }
+
+    /** Hands the file to the first type an app takes; null, or why none did. */
+    private String show(Kept kept) {
+        for (String type : kept.types) {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(kept.uri, type)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                return null;
+            } catch (ActivityNotFoundException none) {
+                // the next type
+            } catch (RuntimeException error) {
+                Log.w(TAG, "a saved file did not open: " + error.getClass().getSimpleName());
+                return "The file could not be opened. You find it in Downloads.";
+            }
+        }
+        return "No app on this phone can open this file. It is saved in Downloads.";
+    }
+
+    /** The type Android knows for the name's ending, or null. */
+    static String typeOfName(String name) {
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
     }
 
     /** Ends a half-received file of the port's chunks (page reloaded, port closed). */
@@ -98,9 +163,10 @@ final class PhoneDownloads {
     }
 
     /** Disk thread: moves the cache file into Downloads, then the toast and the page's answer. */
-    private static void finish(Activity activity, File done, String name, String mime, Saved saved) throws IOException {
+    private static void finish(Activity activity, File done, String name, String mime, String file, Saved saved) throws IOException {
         String clean = clean(name);
         String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
+        Uri at;
         try (InputStream in = new FileInputStream(done)) {
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
@@ -109,30 +175,33 @@ final class PhoneDownloads {
                 values.put(MediaStore.Downloads.IS_PENDING, 1);
                 Uri target = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                 if (target == null) throw new IOException("Downloads is not available.");
-                try (OutputStream file = activity.getContentResolver().openOutputStream(target)) {
-                    if (file == null) throw new IOException("Downloads is not available.");
-                    copy(in, file, LIMIT);
+                try (OutputStream to = activity.getContentResolver().openOutputStream(target)) {
+                    if (to == null) throw new IOException("Downloads is not available.");
+                    copy(in, to, LIMIT);
                 } catch (IOException error) { activity.getContentResolver().delete(target, null, null); throw error; }
                 values.clear();
                 values.put(MediaStore.Downloads.IS_PENDING, 0);
                 activity.getContentResolver().update(target, values, null, null);
+                at = target;
             } else {
                 File folder = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                 if (folder == null || !(folder.isDirectory() || folder.mkdirs())) throw new IOException("Downloads is not available.");
                 File target = new File(folder, clean);
                 for (int n = 1; target.exists(); n++) target = new File(folder, n + "-" + clean);
-                try (OutputStream file = new FileOutputStream(target)) { copy(in, file, LIMIT); }
+                try (OutputStream to = new FileOutputStream(target)) { copy(in, to, LIMIT); }
                 clean = target.getName();
+                at = SavedFiles.address(activity, clean);
             }
         } finally {
             if (!done.delete()) Log.w(TAG, "cache file left");
             PartFiles.end(done);
         }
         String shown = clean;
+        if (file != null) KEPT.put(file, new Kept(at, OpenTypes.of(mime, typeOfName(clean))));
         Log.i(TAG, "saved one download"); // never its name: phone.logcat shows Autark's log to the PC
         activity.runOnUiThread(() -> {
             Toast.makeText(activity, "Saved to Downloads: " + shown, Toast.LENGTH_SHORT).show();
-            saved.saved(shown);
+            saved.saved(shown, file);
         });
     }
 

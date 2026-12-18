@@ -294,6 +294,18 @@ test('FIXES-3 B1: a native fork carries its parent\'s running cost total (Claude
   assert.deepEqual(store.get(h.agentId, h.chat.id, 'claude')?.costTotal, { ref: 'parent_sess', usd: 0.237647 }, 'the parent\'s total is untouched');
 });
 
+test('a native fork keeps its parent\'s prompt key: standing text that changed since the parent\'s session began starts the part\'s next turn fresh', async () => {
+  const h = setup({ sessions: true, fork: true });
+  const store = new SessionStore(h.s.db);
+  store.save({ agentId: h.agentId, conversationId: h.chat.id, engine: 'claude', accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, promptKey: 'old-key', updatedAt: 0 });
+  h.state.sameRef = true; // as the real engines: a fork keeps the ref it was reserved under
+  await h.runSplit('run_s2', h.splitTurn({ context: 'fork' }));
+  assert.equal(h.inputs[0].session?.ref, 'fork_1');
+  assert.equal(store.get(h.agentId, 'split:sp_2', 'claude')?.promptKey, 'old-key', 'the prompt it really replays, also after its turn ended');
+  await h.runSplit('run_s2b', h.splitTurn({ context: 'fork', firstTurn: false }));
+  assert.equal(h.inputs[1].session, undefined, 'renewed with the new standing text');
+});
+
 test('a retry routed to another account than its earlier attempt\'s session starts as the parent again (seeded), never blind', async () => {
   const h = setup({ sessions: true, fork: true });
   const store = new SessionStore(h.s.db);

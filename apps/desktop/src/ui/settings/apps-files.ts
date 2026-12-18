@@ -17,8 +17,6 @@ type Json = Record<string, unknown>;
 
 const SECTION: Readonly<Record<ConnectorFile, string>> = { 'mcp.json': 'mcpServers', 'mail.json': 'mailboxes' };
 
-export const fileOf = (app: Pick<ConnectedApp, 'transport'>): ConnectorFile => (app.transport === 'mail' ? 'mail.json' : 'mcp.json');
-
 const STATUS: Readonly<Record<AppStatus, string>> = { ok: 'Connected', connecting: 'Connecting…', waiting: 'Waiting for the sign-in in your browser', signin: 'Needs a sign-in', error: 'Not connected', off: 'Off' };
 export const toolCount = (tools: number): string => `${tools} ${tools === 1 ? 'tool' : 'tools'}`;
 
@@ -69,27 +67,6 @@ export function withEntries(file: ConnectorFile, text: string, servers: readonly
 
 /** The file with a new entry `name` (made free). */
 export const withEntry = (file: ConnectorFile, text: string, name: string, entry: Json): string => withEntries(file, text, [{ name, entry }]);
-
-
-/** The entry `name` changed by `patch`; a key set to undefined leaves it. */
-export function patchedEntry(file: ConnectorFile, text: string, name: string, patch: Json): string {
-  const { root, entries } = parsed(file, text);
-  const entry = entries[name];
-  if (!isRecord(entry)) throw new Error(`"${name}" is no longer in ${file}.`);
-  return written(file, root, { ...entries, [name]: { ...entry, ...patch } });
-}
-
-
-/** An HTTP header that carries a token by its handle. */
-export const tokenHeaders = (secretId: string): Json => ({ Authorization: `Bearer secret://${secretId}` });
-
-/** The entry `name` with this token; its other headers stay, the one it replaces is any spelling of Authorization. */
-export function withToken(file: ConnectorFile, text: string, name: string, secretId: string): string {
-  const headers = parsed(file, text).entries[name];
-  const now = isRecord(headers) && isRecord(headers.headers) ? headers.headers : {};
-  const kept = Object.fromEntries(Object.entries(now).filter(([header]) => header.toLowerCase() !== 'authorization'));
-  return patchedEntry(file, text, name, { headers: { ...kept, ...tokenHeaders(secretId) } });
-}
 
 /** One command line as program and arguments ("quoted parts" stay together). */
 export function splitCommand(line: string): { command: string; args: string[] } {

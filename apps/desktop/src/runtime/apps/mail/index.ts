@@ -8,20 +8,17 @@ import { McpTransportError, type McpCallResult, type McpConnectOptions, type Mcp
 import { runMailTool } from './actions.ts';
 import { NewMailWatcher, type WatcherOptions } from './idle.ts';
 import { Mailbox } from './mailbox.ts';
-import type { NetConnect, TlsConnect } from './socket.ts';
+import type { MailSockets } from './socket.ts';
 import { MAIL_TOOLS } from './tools.ts';
 
-export { mailAutoconfig, parseAutoconfigXml, presetFor, type MailConfig, type MailConfigResult, type MxResolver } from './autoconfig.ts';
+export { mailAutoconfig, parseAutoconfigXml } from './autoconfig.ts';
 export { MAIL_TOOLS } from './tools.ts';
 export { LOGIN_REFUSED } from './imap.ts';
-export type { NetConnect, TlsConnect } from './socket.ts';
 
 export const MAIL_PROTOCOL = 'workforce-mail/1';
 
-export type MailConnectOptions = McpConnectOptions & {
-  /** Test seams: TLS and plain TCP sockets (default node:tls / node:net). */
-  tls?: TlsConnect;
-  net?: NetConnect;
+/** With the test seams: TLS and plain TCP sockets (default node:tls / node:net). */
+export type MailConnectOptions = McpConnectOptions & MailSockets & {
   /** Test seam: IDLE renewal and reconnect timing. */
   watcher?: Pick<WatcherOptions, 'reidleMs' | 'backoffMinMs' | 'backoffMaxMs'>;
 };
@@ -29,19 +26,9 @@ export type MailConnectOptions = McpConnectOptions & {
 class MailConnection implements McpConnection {
   readonly info: McpServerInfo = { name: 'mail', version: '1', protocolVersion: MAIL_PROTOCOL };
   private closed = false;
-  private readonly mailbox: Mailbox;
-  private readonly target: MailTarget;
-  private readonly sockets: { tls?: TlsConnect; net?: NetConnect };
-  private readonly timeoutMs: number | undefined;
-  private readonly watcher: NewMailWatcher | undefined;
+  private readonly parts: { mailbox: Mailbox; target: MailTarget; sockets: MailSockets; timeoutMs?: number; watcher?: NewMailWatcher };
 
-  constructor(parts: { mailbox: Mailbox; target: MailTarget; sockets: { tls?: TlsConnect; net?: NetConnect }; timeoutMs?: number; watcher?: NewMailWatcher }) {
-    this.mailbox = parts.mailbox;
-    this.target = parts.target;
-    this.sockets = parts.sockets;
-    this.timeoutMs = parts.timeoutMs;
-    this.watcher = parts.watcher;
-  }
+  constructor(parts: MailConnection['parts']) { this.parts = parts; }
 
   async listTools(): Promise<McpToolDef[]> { return MAIL_TOOLS.map((tool) => structuredClone(tool)); }
 
@@ -49,10 +36,11 @@ class MailConnection implements McpConnection {
     if (this.closed) throw new McpTransportError('The mail connection was closed.', false);
     opts?.signal?.throwIfAborted();
     // One action at a time per mailbox: a parallel call's SELECT must not redirect this call's UID commands.
-    return this.mailbox.exclusive(() => {
+    const { mailbox, target, sockets, timeoutMs } = this.parts;
+    return mailbox.exclusive(() => {
       if (this.closed) throw new McpTransportError('The mail connection was closed.', false);
       opts?.signal?.throwIfAborted();
-      return runMailTool({ mailbox: this.mailbox, target: this.target, sockets: this.sockets, timeoutMs: opts?.timeoutMs ?? this.timeoutMs }, name, args ?? {});
+      return runMailTool({ mailbox, target, sockets, timeoutMs: opts?.timeoutMs ?? timeoutMs }, name, args ?? {});
     });
   }
 
@@ -61,8 +49,8 @@ class MailConnection implements McpConnection {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    this.watcher?.close();
-    await this.mailbox.close();
+    this.parts.watcher?.close();
+    await this.parts.mailbox.close();
   }
 }
 

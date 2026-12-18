@@ -13,7 +13,7 @@ import path from 'node:path';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { OLD_PROFILE_FILE, parseOldProfileNote } from '../../../shared/model/old-profile.ts';
 import { readTheme } from '../../root/theme.ts';
-import { bad, fileId, input, optText, text, type Obj } from '../params.ts';
+import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { register as registerVoiceRetry } from './voice-retry.ts';
 
@@ -75,9 +75,8 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const language = optText(o, 'language', { max: 16 });
+    const language = optLanguage(o, 'language');
     const chatId = optText(o, 'chatId', { max: 64 }); // the chat dictated into: its last agent message helps a listening model
-    if (language !== undefined && !/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/.test(language)) bad('language', 'a language code like "de" or "en-US"');
     const before = optText(o, 'before', { max: 2_000, multiline: true, allowEmpty: true }); // B-082: the take's earlier text, context
     if (o.live !== undefined && o.live !== true) bad('live', 'true or left out');
     return ctx.extras.voice.transcribe({ fileId: fileId(o, 'fileId'), language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.live === true ? { live: true } : {}) });

@@ -1,6 +1,6 @@
 // A provider's new model is there by itself (owner 09.11.2026: "automatisch geladen, automatisch gefunden, automatisch
 // verwendet"): a version newer than every curated one takes its predecessor's prior (models/priors.ts forNewer), cooling
-// accounts are listed too (catalog-merge.ts isListable) and a started catalog lists again on its own (catalog.ts). Claude Code
+// accounts are listed too (catalog-merge.ts isConnected) and a started catalog lists again on its own (catalog.ts). Claude Code
 // and Codex keep themselves current (engines/cli-update.ts) – its tests are test/unit/engines/cli-update.test.ts.
 // Owns: these assertions only.
 

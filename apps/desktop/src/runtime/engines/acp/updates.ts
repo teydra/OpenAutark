@@ -6,11 +6,8 @@
 
 import type { EngineEvent, EngineFile, EngineTurnResult } from '../types.ts';
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
-import { ERR, isRecord, num, str, declinedError } from '../shared.ts';
+import { ERR, HUB_SERVER as HUB, fromWireName, isRecord, num, str, declinedError } from '../shared.ts';
 import { oneLine as clip } from '../../../shared/text/step-label.ts';
-
-/** Our hub's MCP server name (= MCP_SERVER_NAME in mcp/names.ts). */
-export const HUB = 'workforce';
 
 export interface AcpTurnState {
   text: string;
@@ -42,11 +39,6 @@ const HUB_TITLES = [new RegExp(`^mcp__${HUB}__${WIRE}$`), new RegExp(`^${HUB}__$
 const AGY_NAME = new RegExp(`^mcp_${HUB}_${WIRE}$`);
 const MAX_FILES = 20;
 
-/** Our dotted name for a hub wire name ("tasks__add" → "tasks.add"; see mcp/names.ts). */
-export function hubToolName(wire: string): string {
-  return wire.replace(/__/g, '.');
-}
-
 /**
  * The workforce tool a tool call names, or undefined. Strict on purpose: only an exact,
  * hub-qualified tool name (never a command or a title that merely contains one) and never a
@@ -58,7 +50,7 @@ export function hubToolOf(toolCall: Record<string, unknown>): string | undefined
   if (kind && OWN_EFFECT_KINDS.has(kind)) return undefined;
   const name = str(toolCall.name);
   const agy = name ? AGY_NAME.exec(name) : null;
-  if (agy && str(toolCall.title) === `Run ${name}`) return hubToolName(agy[1]);
+  if (agy && str(toolCall.title) === `Run ${name}`) return fromWireName(agy[1]);
   const meta = isRecord(toolCall._meta) && isRecord(toolCall._meta.claudeCode) ? str(toolCall._meta.claudeCode.toolName) : undefined;
   const grok = isRecord(toolCall._meta) && isRecord(toolCall._meta['x.ai/tool']) && toolCall._meta['x.ai/tool'].name === 'use_tool'
     && isRecord(toolCall.rawInput) ? str(toolCall.rawInput.tool_name) : undefined;
@@ -67,7 +59,7 @@ export function hubToolOf(toolCall: Record<string, unknown>): string | undefined
     if (!text) continue;
     for (const pattern of HUB_TITLES) {
       const match = pattern.exec(text);
-      if (match) return hubToolName(match[1]);
+      if (match) return fromWireName(match[1]);
     }
   }
   return undefined;
@@ -164,7 +156,7 @@ export function applyUpdate(state: AcpTurnState, update: Record<string, unknown>
   }
 }
 
-/** The files an own tool call names (its locations and path keys); also what a Secure-mode permission request is about (permissions.ts). */
+/** The files an own tool call names (its locations and path keys); also what a Secure-mode permission request is about (acp/turn.ts). */
 export function pathsOf(toolCall: Record<string, unknown>, raw: Record<string, unknown>): string[] {
   const out = (Array.isArray(toolCall.locations) ? toolCall.locations : []).flatMap((loc) => (isRecord(loc) && typeof loc.path === 'string' ? [loc.path] : []));
   for (const key of ['path', 'file_path', 'abs_path']) if (typeof raw[key] === 'string' && !out.includes(raw[key] as string)) out.push(raw[key] as string);

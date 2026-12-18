@@ -9,16 +9,15 @@
 // F23: while recording, the words heard so far stand under the time (live-words.ts, the same microphone) with the
 // speaker's words per minute; with a script the last script word they reached is marked (CSS Custom Highlight
 // 'prompter-heard': colour only, the Markdown's DOM untouched) and the scroll follows their pace (prompter.ts).
-// Answer: {file: fileId, name, mime, seconds, size}. Owns: the recording UI and upload.
+// Answer: {file: fileId, name, mime, seconds, size}. Owns: the recording UI (the upload: take-upload.tsx).
 // Never: records without a click, or keeps the camera/mic on after a take.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Button, IconButton } from '../../lib/ui.tsx';
 import { pickFiles } from '../../lib/field/pick-files.ts';
-import { toastError } from '../../lib/toasts.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { duration } from '../ask.ts';
-import { uploadBlob } from '../../lib/files.ts';
+import { takeExtension } from '../../lib/take-name.ts';
 import { Markdown } from '../markdown.tsx';
 import type { AskWidgetProps } from './ask-types.ts';
 import { LIVE_TITLE, liveLine, useLiveWords } from './live-words.ts';
@@ -26,20 +25,12 @@ import { PROMPTER_SPEEDS, READ_AT, followScript, followSpeed, prompterPace, prom
 import { canRecordLive, useRecorder } from './recorder.ts';
 import type { RecordMode } from './recorder.ts';
 import { RecordDevice } from './RecordDevice.tsx';
-import { VoiceoverWidget, canVoiceover } from './Voiceover.tsx';
+import { VoiceoverWidget } from './Voiceover.tsx';
+import { takeStamp, useTakeUpload } from './take-upload.tsx';
 import { s, strings } from './util.ts';
 import { playerGuard } from '../../lib/media-stream.ts';
 
 const START_LABEL: Record<RecordMode, string> = { audio: 'Start microphone', video: 'Start camera', screen: 'Choose screen' };
-
-function extensionOf(mime: string): string {
-  if (mime.includes('mp4')) return mime.startsWith('audio') ? 'm4a' : 'mp4';
-  if (mime.includes('ogg')) return 'ogg';
-  if (mime.includes('mpeg')) return 'mp3';
-  if (mime.includes('wav')) return 'wav';
-  if (mime.includes('quicktime')) return 'mov';
-  return 'webm';
-}
 
 /** A script word in the box: its text node and place there, and the word as compared. */
 interface Spot { node: Text; start: number; end: number; word: string }
@@ -170,7 +161,7 @@ function Preview(props: { stream: MediaStream | null; mirrored: boolean }) {
 export function RecordWidget(props: AskWidgetProps) {
   // The iPhone Store build records no audio (no microphone for the page, no audio upload); a video still comes from the camera app.
   if (iosStoreTextOnly() && s(props.block.mode) !== 'video') return <p class="w-record-resume" role="status">Audio recording is unavailable in this iPhone app.</p>;
-  const voiceover = (s(props.block.video) || s(props.block.fileId)) && canVoiceover();
+  const voiceover = (s(props.block.video) || s(props.block.fileId)) && canRecordLive('audio');
   return voiceover ? <VoiceoverWidget {...props} /> : <PlainRecordWidget {...props} />;
 }
 
@@ -182,7 +173,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
   const script = s(block.script);
   const bullets = strings(block.bullets);
   const rec = useRecorder(mode, { camera, maxSeconds, draftKey: props.draftKey });
-  const [progress, setProgress] = useState<number | null>(null);
+  const upload = useTakeUpload(props);
   const live = canRecordLive(mode);
   const recording = rec.state === 'recording';
   const starting = recording && !rec.started;
@@ -195,22 +186,8 @@ function PlainRecordWidget(props: AskWidgetProps) {
   const send = async () => {
     const take = rec.take;
     if (!take) return;
-    if (typeof block.maxBytes === 'number' && take.blob.size > block.maxBytes) {
-      toastError(new Error('This recording is too large. Record a shorter take.'), 'Upload failed');
-      return;
-    }
-    setProgress(0);
-    try {
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      const name = take.blob instanceof File && take.blob.name ? take.blob.name : `recording-${stamp}.${extensionOf(take.mime)}`;
-      const ref = await uploadBlob(take.blob, name, setProgress);
-      const ok = await props.submit({ file: ref.id, name: ref.name || name, mime: take.mime, seconds: Math.round(take.seconds), size: ref.size });
-      if (ok) rec.reset();
-    } catch (error) {
-      toastError(error, 'Upload failed');
-    } finally {
-      setProgress(null);
-    }
+    const name = take.blob instanceof File && take.blob.name ? take.blob.name : `recording-${takeStamp()}.${takeExtension(take.mime)}`;
+    if (await upload.send(take.blob, name, { mime: take.mime, seconds: Math.round(take.seconds) })) rec.reset();
   };
 
   const pickFile = () => void pickFiles({ accept, capture: mode === 'video' && camera === 'back' ? 'environment' : 'user' }).then(([file]) => { if (file) void rec.takeFile(file); });
@@ -239,7 +216,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
         </div>
       )}
       {rec.error && <p class="w-record-error" role="alert">{rec.error}</p>}
-      {progress !== null && <div class="w-thin-bar" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress * 100}%` }} /></div>}
+      {upload.bar}
       <div class="w-actions">
         {resumable && (
           <>
@@ -264,8 +241,8 @@ function PlainRecordWidget(props: AskWidgetProps) {
         {recording && <Button variant="primary" icon="stop" onClick={rec.stop}>Stop</Button>}
         {rec.state === 'recorded' && (
           <>
-            <Button variant="primary" busy={props.busy || progress !== null} onClick={() => void send()}>Send</Button>
-            <Button variant="secondary" disabled={props.busy || progress !== null} onClick={() => void (live ? rec.retake() : (rec.reset(), pickFile()))}>Retake</Button>
+            <Button variant="primary" busy={props.busy || upload.uploading} onClick={() => void send()}>Send</Button>
+            <Button variant="secondary" disabled={props.busy || upload.uploading} onClick={() => void (live ? rec.retake() : (rec.reset(), pickFile()))}>Retake</Button>
           </>
         )}
       </div>

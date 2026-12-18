@@ -11,14 +11,12 @@ import { useEffect, useRef } from 'preact/hooks';
 import { Boundary } from '../blocks/Boundary.tsx';
 import { Header } from '../lib/header.tsx';
 import { closeSettings, route, type SettingsPage } from '../lib/router.ts';
-import { isPersonSession } from '../lib/people.ts';
 import { can } from '../lib/session.ts';
 import { isMobile } from '../lib/store.ts';
 import { TeamNav } from '../team/TeamNav.tsx';
 import { AboutPage } from './AboutPage.tsx';
 import { AppsPage } from './AppsPage.tsx';
-import { DayGroup } from './calendar-day.tsx';
-import { CalendarsGroup } from './calendar-sources.tsx';
+import { CalendarPage } from './calendar-sources.tsx';
 import { Group } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
@@ -26,6 +24,7 @@ import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
+import { MeetingsPage } from './MeetingsPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
 import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
@@ -61,15 +60,6 @@ function ModelsPage() {
   );
 }
 
-function CalendarPage() {
-  return (
-    <div class="calendar-settings">
-      {!isPersonSession() && <DayGroup />}{/* a colleague (B-078 D20) connects their own calendars; the day is the owner's */}
-      <CalendarsGroup />
-    </div>
-  );
-}
-
 function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} showAdd />; }
 
 // CEO 17.12.2026: this device, this user, this company (sections.ts SCOPES); the Audio Port is this PC's, so it sits in General.
@@ -80,6 +70,7 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   about: AboutPage,
   profile: ProfilePage,
   calendar: CalendarPage,
+  meetings: MeetingsPage,
   feedback: FeedbackPage,
   team: TeamSettingsPage,
   models: ModelsPage,

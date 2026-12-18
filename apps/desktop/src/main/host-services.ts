@@ -81,7 +81,7 @@ export interface HostServicesDeps extends TimerHooks {
   /**
    * 08.12.2026 (runtime/system/memory-reading.ts, agents/memory-relief.ts): this PC's memory as Chromium reads it
    * (process.getSystemMemoryInfo – on Windows swapTotal/swapFree are the commit limit and the commit still available), and
-   * main's own relief while turns wait (hidden pages of the person's browser go, workspace-saver.ts): how many went. Missing = 'unavailable'.
+   * main's own relief while turns wait (hidden pages of the person's browser go, workspace-discard.ts): how many went. Missing = 'unavailable'.
    */
   memory?: { read(): { total: number; free: number; swapTotal?: number; swapFree?: number }; relieve(): number };
   /** B-072: opens a company on this PC (companies.ts checks the args); missing = 'unavailable' (a test profile). */

@@ -1,27 +1,16 @@
-// Who is working, and where: the running runs, each with what it does now and the chats it works for – the one source of
-// every "working" the person sees (chat header, chat list, live bar, Team, Work page; in every window, on linked PCs and
-// on the phone). An agent works exactly while it has a running run:
-// - this PC's are the dispatcher's (agent.activity: from before routing to the run's end – done,
-//   failed, stopped, cut, crashed or released; held in memory only, so a restart starts with none);
-// - the person's other PCs' come from their live state (devices/sync/live.ts → setRemote: they leave with that PC's next
-//   state, LIVE_TTL_MS after its last message, or when its link goes).
-// Nothing about running work is stored, so no lost write can leave an agent "working". To each running run this adds:
-// - `step`: what it does now – its current step from the run journal (run.item: itemStep, thoughtStep; a thought's headline
-//   also sets `thinking`, so the person's language can replace it, ui/chat/live-text.ts THINKING_TEXT), or the agent's
-//   own sentence (the first sentence of its newest working note 'Update' outside its <chat> blocks), which stays the step
-//   against its tool steps for SAID_HOLD_MS (its next sentence replaces it at once);
-// - `chats`, by one rule: its own chat (the chat whose line woke it; a split part's: the chat its group came from), a
-//   chat whose person's line was folded into it (dispatch-steer.ts: a run note with steered.conversationId – the work
-//   goes on for that person there), the chat its work was started from (its task's origin `chat:<id>` – rebuild tasks P2: the
-//   task lives in its own room, never in that chat; a part's: its group's task's – handedChat; the person sees in the chat
-//   they asked in that the work goes on, and by whom), and for a run with no chat of its own (a schedule's, a mail's) the chat it posted into last.
-//   Nothing else: a chat a run only posted into shows nothing (its message is there).
-// Windows and phones hear the result as agent.activity (rpc/server.ts maps the event through allActivity; the
-// agents.activity RPC answers with it). A new step or chat that comes without a new list from the dispatcher, and the
-// other PCs' changes, are announced by the same event again – the first at once, further ones together after GAP_MS.
-// `onChange` tells the sync when this PC's own work changed. One ChatLive per runtime, found by its bus (chatLiveOf).
-// Owns: that rule, each running run's step and chats, the other PCs' running runs. Never: writes a message or a run,
-// keeps anything after its run ended, or copies a tool's input or output (only the step label).
+// Who is working, and where: the running runs, each with its current step and the chats it works for – the one source
+// of every "working" the person sees (chat header, chat list, live bar, Team, Work page; every window, linked PC, phone).
+// An agent works exactly while it has a running run: this PC's come from the dispatcher (agent.activity, memory only, so
+// a restart starts with none); other PCs' from their live state (devices/sync/live.ts → setRemote, gone after LIVE_TTL_MS
+// or when the link goes). Nothing about running work is stored, so no lost write leaves an agent "working".
+// - `step`: the run journal's current step (itemStep, thoughtStep; a thought headline also sets `thinking`), or the
+//   agent's own first sentence of its newest working note, held against tool steps for SAID_HOLD_MS.
+// - `chats`: its own chat (a split part's: its group's), a chat whose person's line was steered into it, the chat its
+//   task was started from (handedChat), and for a run without a chat the chat it posted into last. Nothing else.
+// Announced as agent.activity (rpc/server.ts allActivity) – a change at once, further ones together after GAP_MS;
+// `onChange` tells the sync. One ChatLive per runtime (chatLiveOf).
+// Owns: that rule, each running run's step and chats, the other PCs' running runs.
+// Never: writes a message or a run, keeps anything after its run ended, or copies a tool's input or output.
 
 import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';

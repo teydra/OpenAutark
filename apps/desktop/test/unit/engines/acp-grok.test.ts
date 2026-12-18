@@ -17,7 +17,7 @@ import { AccountServiceImpl } from '../../../src/runtime/accounts/service.ts';
 import { ExecutableFinder, type FsLike } from '../../../src/runtime/accounts/executables.ts';
 import { defaultHome, loginDir, loginFiles, ownHomes } from '../../../src/runtime/accounts/cli-homes.ts';
 import { identity, loginEmail, loginTime, refreshToken, signedIn } from '../../../src/runtime/accounts/login-file.ts';
-import { grokInstaller, installCli, INSTALL_FAILED, kimiInstaller } from '../../../src/runtime/accounts/install.ts';
+import { installCli, INSTALL_FAILED, officialInstaller } from '../../../src/runtime/accounts/install.ts';
 import { engineCwd } from '../../../src/runtime/system/paths.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -143,9 +143,9 @@ test('grok: its login is auth.json in GROK_HOME (default ~/.grok) – a map of s
 });
 
 test('grok: the official installer first, `npm i -g @xai-official/grok` when it failed', async () => {
-  assert.equal(grokInstaller('win32').command, 'powershell.exe');
-  assert.match(grokInstaller('win32').args.at(-1)!, /Invoke-RestMethod 'https:\/\/x\.ai\/cli\/install\.ps1'/);
-  assert.match(grokInstaller('linux').args.at(-1)!, /curl -fsSL https:\/\/x\.ai\/cli\/install\.sh \| bash/);
+  assert.equal(officialInstaller('grok-cli', 'win32')!.command, 'powershell.exe');
+  assert.match(officialInstaller('grok-cli', 'win32')!.args.at(-1)!, /Invoke-RestMethod 'https:\/\/x\.ai\/cli\/install\.ps1'/);
+  assert.match(officialInstaller('grok-cli', 'linux')!.args.at(-1)!, /curl -fsSL https:\/\/x\.ai\/cli\/install\.sh \| bash/);
 
   const map: Record<string, string | null> = { grok: null, npm: 'C:\\Program Files\\nodejs\\npm.cmd' };
   const finder = { find: async (id: string) => (map[id] ? { command: map[id]!, prefixArgs: [], path: map[id]! } : null), clear: () => {} } as unknown as ExecutableFinder;
@@ -164,8 +164,8 @@ test('grok: the official installer first, `npm i -g @xai-official/grok` when it 
 });
 
 test('kimi: its installer from the global mirror; it counts only when `kimi` is found afterwards', async () => {
-  assert.match(kimiInstaller('win32').args.at(-1)!, /Invoke-RestMethod 'https:\/\/code\.kimi\.ai\/kimi-code\/install\.ps1'/);
-  assert.match(kimiInstaller('darwin').args.at(-1)!, /curl -fsSL https:\/\/code\.kimi\.ai\/kimi-code\/install\.sh \| bash/);
+  assert.match(officialInstaller('kimi-cli', 'win32')!.args.at(-1)!, /Invoke-RestMethod 'https:\/\/code\.kimi\.ai\/kimi-code\/install\.ps1'/);
+  assert.match(officialInstaller('kimi-cli', 'darwin')!.args.at(-1)!, /curl -fsSL https:\/\/code\.kimi\.ai\/kimi-code\/install\.sh \| bash/);
 
   const map: Record<string, string | null> = { kimi: null };
   const finder = { find: async (id: string) => (map[id] ? { command: map[id]!, prefixArgs: [], path: map[id]! } : null), clear: () => {} } as unknown as ExecutableFinder;

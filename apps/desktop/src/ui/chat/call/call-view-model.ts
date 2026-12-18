@@ -1,5 +1,4 @@
-// Owner 19.11.2026 ("beim Anrufen die Live-Kamera und Bildschirmteilen … Bildern, die ausgeschnitten werden und mitgegeben
-// werden"): the pure part of what this device shows on a call – the cut-out a drag on the preview marks (0..1 of the picture),
+// The pure part of what this device shows on a call – the cut-out a drag on the preview marks (0..1 of the picture),
 // the picture's size on its way out (the long side at most FRAME_MAX), and whether a picture changed since the last one that
 // went out (a 16×16 grey fingerprint, mean difference over CHANGED): an unchanged screen goes out once, not with every line.
 // Owns: these numbers. Never: touches a stream, a canvas or the network (call-view.ts).

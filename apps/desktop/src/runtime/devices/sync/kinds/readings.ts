@@ -16,6 +16,7 @@ import type { Account, AccountLimits, LimitWindow, ResetCredit } from '../../../
 import { isPlanProvider } from '../../../../shared/model/plan-roles.ts';
 import { linkQuality } from '../../link-quality.ts';
 import type { Kind, State } from './kind.ts';
+import { finite } from '../../basics.ts';
 
 /** A reading from a clock ahead of this one by more than this counts as read now (it never stays "newest" for good). */
 const AHEAD_MS = 60_000;
@@ -24,7 +25,6 @@ const AHEAD_MS = 60_000;
 export interface Reading { account: string; limits: AccountLimits }
 
 const short = (value: unknown, max = 200): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 function windowOf(value: unknown): LimitWindow | undefined {
   const w = value as LimitWindow;

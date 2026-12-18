@@ -1,7 +1,7 @@
 // Connected calendars (B-041 track G; 29.11.2026 every kind of calendar): the calendar_sources rows (sources/repo.ts; a
 // vault id instead of an ICS address, a password or a refresh token), each read by its provider (sources/provider.ts)
 // into calendar_events (sources/apply.ts) for the window −7 … +60 days – ICS links read only (sources/ics.ts), Google
-// (sources/google.ts; sources/google-mirror.ts writes the app's own rows into a "Workforce" calendar from the one
+// (sources/google.ts; sources/google-mirror.ts writes the app's own rows into an "Autark" calendar from the one
 // writing PC), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
 // … (sources/caldav/) – and 'calendar.sources' events (owner only) whenever a source, its status or its rows change.
 // Sync triggers are events only: shortly after start (the one timer of this module), host.onPower resume/unlock,
@@ -9,7 +9,7 @@
 // calendar (freshen: sources older than 2 minutes, waited for 8 s at most). A source synced in the last 30 s is not read
 // again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
 // it runs (memory only), 'ok', 'error' with a user-safe sentence, 'reconnect' when a sign-in expired. The AI's writes
-// (calendar.meeting: an entry, a change, a cancellation, an answer, others' free/busy) are routed by sources/writes.ts.
+// (calendar.meeting: an entry, a change, a cancellation, an answer) are routed by sources/writes.ts.
 // Built by compose/calendar.ts with the late-bound services record.
 // Owns: the sources and their sync. Never: a secret value outside the vault, an address or token in a log, a
 // periodic timer, or a provider's protocol.
@@ -19,10 +19,10 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type {
   CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, MeetingInput, MeetingKind, MeetingReply, WriterStatus,
 } from '../../../shared/model/calendar.ts';
-import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CalendarSources } from '../../contracts/calendar.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
+import { ownerOf } from '../rules.ts';
 import { CalendarWriter, CONNECT_ONCE } from '../writer.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
@@ -132,7 +132,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     const now = this.s.clock.now();
     // the app's own secret (createdBy SYSTEM_ID): Settings › Secrets does not list it, the calendar's Remove deletes it
     const secret = await this.s.secrets.save({ label: `Calendar link: ${label}`, kind: 'token', value: address.url, source: address.host, createdBy: SYSTEM_ID });
-    const ownerId = this.ownerOf(by);
+    const ownerId = ownerOf(by);
     const record: SourceRecord = { id: newId('cal', now), ownerId, kind: 'ics', label, visible: true, writable: false, secretId: secret.id, status: 'ok', lastSyncAt: now, createdAt: now };
     this.repo.insert(record);
     this.rows.replace(record, read.occurrences);
@@ -143,7 +143,7 @@ export class CalendarSourcesImpl implements CalendarSources {
 
   /** A CalDAV account: the provider finds the server, checks the login and stores it; then it syncs once. */
   async addCaldav(input: CaldavInput, by: string): Promise<CalendarSource> {
-    const record = await this.caldav.add(input, this.ownerOf(by));
+    const record = await this.caldav.add(input, ownerOf(by));
     this.s.log?.info('caldav calendar added', { sourceId: record.id }); // never the address or the password
     this.changed();
     await this.syncOne(record.id, 'connect', true);
@@ -318,9 +318,8 @@ export class CalendarSourcesImpl implements CalendarSources {
   }
 
   private async readIcsSource(record: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult> {
-    if (!record.secretId) throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.');
-    let url: string;
-    try { url = await this.s.secrets.use(record.secretId, SYSTEM_ID); } catch { throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.'); }
+    const url = record.secretId ? await this.s.secrets.use(record.secretId, SYSTEM_ID).catch(() => undefined) : undefined;
+    if (url === undefined) throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.');
     return { full: readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, zone).occurrences };
   }
 
@@ -333,11 +332,6 @@ export class CalendarSourcesImpl implements CalendarSources {
 
   private changed(): void {
     this.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
-  }
-
-  /** Whose calendar `by` connects: a person's own, else the owner's (devices and the owner act as 'human'). */
-  private ownerOf(by: string): string {
-    return isPersonId(by) ? by : HUMAN_ID;
   }
 
   /** The profile zone all day math uses. */

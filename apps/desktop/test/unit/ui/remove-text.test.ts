@@ -3,11 +3,11 @@
 // imports (store, rpc, .tsx controls) is stubbed away.
 // Owns: these assertions. Never: renders or calls a runtime.
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build } from '../../helpers/esbuild-gate.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 
 const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/settings/account-actions.ts');

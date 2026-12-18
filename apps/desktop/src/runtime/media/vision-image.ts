@@ -215,9 +215,8 @@ export async function visionFile(s: VisionServices, file: string): Promise<Shown
   if (!mime.startsWith('image/')) throw new WorkforceError('bad_request', 'This file is not an image.');
   const bytes = (await stat(file)).size;
   if (bytes > VISION_LIMITS.readBytes) throw new WorkforceError('bad_request', `This image cannot be shown: it is over ${VISION_LIMITS.readBytes / 1024 / 1024} MB.`);
-  const size = imageSize(head, mime);
   const facts: ImageFacts = { mime, bytes, ...headFacts(head, mime) };
-  const asIs = async () => ({ data: await readBounded(file), mime, ...size, converted: false, cut: false, name, bytes });
+  const asIs = async () => ({ data: await readBounded(file), mime, width: facts.width, height: facts.height, converted: false, cut: false, name, bytes });
   if (fitsAsIs(facts)) return asIs();
   if (s.host?.media?.image) {
     const ref = await s.files.putPath(file, mime);

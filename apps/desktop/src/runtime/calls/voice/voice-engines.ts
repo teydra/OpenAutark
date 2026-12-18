@@ -1,17 +1,24 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): the one place that turns an engine choice into the engine
 // behind the call's voice seam (shared/model/call-live.ts LiveVoiceEngine) – codex-live and gpt-live (WebRTC, the leg's
-// SDP offer), gpt-realtime and gemini-live (the provider's socket, audio through the leg's onAudio). VoiceCalls (voice-calls.ts) decides which one a call runs on and holds the session; this file only
-// builds the engine. A key is read at the moment a session opens and lives in that engine's closure only.
-// Owns: that mapping. Never: the choice, the session registry, a token or key beyond open().
+// SDP offer, sideband in live-webrtc.ts), gpt-realtime and gemini-live (the provider's socket, audio through the leg's onAudio).
+// VoiceCalls (voice-calls.ts) decides which one a call runs on and holds the session; this file only builds the engine.
+//   – codex-live: GPT-Live on a ChatGPT plan through a Codex login (not an official OpenAI way; every place that offers it
+//     says so). The login's token is read when the call is created (login-token.ts) and lives only in this call's route.
+//   – gpt-live: the official GPT-Live on an OpenAI API key, paid at list price, so engine-choice.ts asks the cost lock first.
+// A key or token is read at the moment a session opens and lives in that engine's closure only.
+// Owns: that mapping. Never: the choice, the session registry, refreshing a login, logging or returning a token or key.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { LiveVoiceEngine, LiveVoiceSession } from '../../../shared/model/call-live.ts';
+import type { StopSignal } from '../../../shared/flow/pending.ts';
+import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
+import type { Account } from '../../../shared/model/providers.ts';
+import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
-import { CodexLive, type LiveEngineDeps } from './codex-live.ts';
 import type { EngineCandidate } from './engine-choice.ts';
-import { GptLive } from './gpt-live.ts';
-import type { LiveFetch } from './live-webrtc.ts';
+import { CODEX_LIVE_MODEL, codexHeaders, createLiveCall, GPT_LIVE_MODEL, LIVE_SESSIONS_URL, LiveCallError, liveInstructions, liveSession, LiveSideband, type LiveFetch, type LiveRoute } from './live-webrtc.ts';
+import { LOGIN_NEEDS_SIGN_IN, readLoginToken, type LoginToken } from './login-token.ts';
+import type { Redialed } from './sideband-link.ts';
 import { createSocketVoice } from './socket-voice.ts';
 
 export interface EngineDeps {
@@ -26,11 +33,58 @@ export interface EngineDeps {
 export interface EngineLegs {
   callId: string;
   conversationId: string;
-  /** WebRTC engines: the device relay (only when the runtime's sideband fails) and the playback cut of a stop. */
-  relay?: (event: Record<string, unknown>) => void;
+  /** WebRTC engines: the playback cut of a stop. */
   cut?: (on: boolean) => void;
   /** Socket engines: where the voice's answer audio goes (PCM16 LE mono 24 kHz). */
   onAudio?: (pcm: Uint8Array) => void;
+}
+
+export interface LiveEngineDeps {
+  fetch: LiveFetch;
+  connect: SocketFactory;
+  /** The leg's playback cut on a stop (live-webrtc.ts SidebandOptions.cut). */
+  cut?: (on: boolean) => void;
+  /** The sideband dropped and is attached again (live-webrtc.ts SidebandOptions.back). */
+  back?: (info: Redialed) => void;
+}
+
+/** The sideband session of an opened call (calls.voiceEvents feeds it too). */
+export type OpenedLive = { session: LiveVoiceSession & { feed(event: Record<string, unknown> | undefined): void }; answer: string };
+
+/** Creates the call and its sideband; onRefused turns a failed creation into the engine's own sentence. */
+export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events: LiveVoiceEvents, offer: string | undefined, deps: LiveEngineDeps, signal: StopSignal | undefined, onRefused: (status: number, message: string) => Error, hangup?: (callId: string) => void): Promise<OpenedLive> {
+  if (!offer) throw new WorkforceError('bad_request', 'A Live call needs the media leg\'s SDP offer.');
+  if (signal?.aborted) throw new WorkforceError('conflict', 'The call ended before its voice opened.');
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const created = await createLiveCall(route, offer, liveSession(route, config), deps.fetch, abort.signal).catch((error: unknown) => {
+      if (error instanceof LiveCallError) throw onRefused(error.status, error.message);
+      throw error;
+    });
+    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, cut: deps.cut, back: deps.back, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
+    if (signal?.aborted) { session.close(); throw new WorkforceError('conflict', 'The call ended before its voice opened.'); }
+    return { session, answer: created.answer };
+  } finally { signal?.removeEventListener('abort', stop); }
+}
+
+/** codex-live: GPT-Live on a ChatGPT plan login (HTTP 401/403 → LOGIN_NEEDS_SIGN_IN; engine-choice.ts then takes the next engine). */
+export class CodexLive implements LiveVoiceEngine {
+  readonly id = 'codex-live' as const;
+  private readonly account: Pick<Account, 'provider' | 'home'>;
+  private readonly deps: LiveEngineDeps;
+  private readonly readToken: (account: Pick<Account, 'provider' | 'home'>) => LoginToken;
+  constructor(account: Pick<Account, 'provider' | 'home'>, deps: LiveEngineDeps, readToken = readLoginToken) { this.account = account; this.deps = deps; this.readToken = readToken; }
+
+  async open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string }, signal?: StopSignal): Promise<OpenedLive> {
+    const login = this.readToken(this.account); // now, never kept beyond this call
+    const route: LiveRoute = { engine: 'codex-live', dialect: 'codex', model: CODEX_LIVE_MODEL, headers: codexHeaders(login.token, login.accountId), secrets: [login.token, login.accountId] };
+    return openLive(route, config, events, media.offer, this.deps, signal, (status, message) =>
+      status === 401 || status === 403 ? new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN, { details: PERSON_CAN_ACT })
+        : status === 429 ? new WorkforceError('unavailable', 'The ChatGPT plan has no voice time left right now.', { details: PERSON_CAN_ACT })
+          : new WorkforceError('unavailable', `ChatGPT Live didn't connect: ${message}`));
+  }
 }
 
 /** The engine of `candidate` for one call; a provider key is read when the session opens. */
@@ -38,7 +92,7 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
   const id = candidate.offer.id;
   const account = candidate.account;
   if (!account) throw new WorkforceError('unavailable', 'No account serves this voice.');
-  const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, relay: legs.relay, cut: legs.cut,
+  const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, cut: legs.cut,
     back: (info) => { try { deps.services().log.info('call voice sideband back', { callId: legs.callId, engine: id, ...info }); } catch { /* no log */ } } };
   if (id === 'codex-live') return new CodexLive(account, live);
   const apiKey = async (): Promise<string> => {
@@ -47,7 +101,14 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
     return key;
   };
   if (id === 'gpt-live') {
-    return { id, open: async (config, events, media, signal) => { const key = await apiKey(); return new GptLive(() => key, live).open(config, events, media, signal); } };
+    return { id, open: async (config, events, media, signal) => {
+      const key = await apiKey();
+      const route: LiveRoute = { engine: 'gpt-live', dialect: 'public', model: GPT_LIVE_MODEL, headers: { Authorization: `Bearer ${key}` }, secrets: [key] };
+      const hangup = (callId: string) => { void deps.fetch(`${LIVE_SESSIONS_URL}/${encodeURIComponent(callId)}/hangup`, { method: 'POST', headers: route.headers, redirect: 'manual' }).catch(() => undefined); };
+      return openLive(route, config, events, media.offer, live, signal, (status, message) =>
+        status === 401 || status === 403 ? new WorkforceError('unavailable', 'The OpenAI API key was refused for GPT-Live.', { details: PERSON_CAN_ACT })
+          : new WorkforceError('unavailable', `GPT-Live didn't connect: ${message}`), hangup);
+    } };
   }
   return {
     id,

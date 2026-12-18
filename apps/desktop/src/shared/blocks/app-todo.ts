@@ -1,7 +1,7 @@
 // Agent-programmed to-dos (F01): an ```app todo=true fence in an agent's message becomes an item
 // on the person's "For you" list. The to-do's widget (shared/model/tasks.ts AppTodoWidget) points
 // back at the fence by message id and parse index; the list renders the app from the message
-// (ui/tasks/AppTodo.tsx) and the app's wf.complete(data) finishes it through blocks.answer.
+// (ui/tasks/TodoWidget.tsx) and the app's wf.complete(data) finishes it through blocks.answer.
 // Used by the runtime (tasks/human.ts ingestApps, the receipt text) and every list renderer.
 // Owns: the widget built from a fence's attributes, the guard that reads a stored widget as one,
 // the frame attributes the list renders with, and the default title.

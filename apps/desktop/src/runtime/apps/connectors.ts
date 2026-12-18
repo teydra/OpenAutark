@@ -15,8 +15,9 @@
 
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { APP_ID_MAX, APP_ID_PATTERN, type ConnectedApp, type MailServer } from '../../shared/model/apps.ts';
+import { APP_ID_MAX, APP_ID_PATTERN, type AppTransport, type ConnectedApp, type MailServer } from '../../shared/model/apps.ts';
 import type { Logger } from '../contracts.ts';
+import { isRecord } from '../mcp/jsonrpc.ts';
 import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
 import { writeAtomic, type OwnWrites } from '../root/text-doc.ts';
 import { parseResultProjections } from './result-projection.ts';
@@ -32,7 +33,6 @@ const FILE_MAX_BYTES = 2 * 1024 * 1024;
 /** Ids a connector never gets: they would read as the runtime's own tools. */
 const RESERVED: ReadonlySet<string> = new Set(['workforce', 'apps', 'app']);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 const strings = (value: unknown): Record<string, string> | undefined => {
   if (!isRecord(value)) return undefined;
@@ -157,7 +157,7 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
     if (raw.signIn !== undefined && !signIn) problems.push(`${MAIL_FILE}: "${name}": "signIn" must be "google" or "microsoft".`);
     connectors.push({
       id: freeId(name, taken), name, transport: 'mail', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
-      mail: { address, password, ...(signIn ? { signIn } : {}), ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
+      mail: { address, password, ...(signIn ? { signIn } : {}), ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.name) ? { name: text(raw.name) } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
     });
   }
   return { connectors, problems };
@@ -165,9 +165,17 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
 
 export type ConnectorMutation =
   | { kind: 'add'; entries: Array<{ name: string; entry: Record<string, unknown> }> }
-  | { kind: 'setEnabled'; id: string; name: string; transport: 'http' | 'stdio' | 'mail'; enabled: boolean }
-  | { kind: 'remove'; id: string; name: string; transport: 'http' | 'stdio' | 'mail'; allowMailRemoval?: true }
+  | { kind: 'setEnabled'; id: string; name: string; transport: AppTransport; enabled: boolean }
+  | { kind: 'remove'; id: string; name: string; transport: AppTransport; allowMailRemoval?: true }
   | { kind: 'setToken'; id: string; name: string; transport: 'http'; secretId: string };
+
+/** Header and env names whose value must not stand in the file as plain text. */
+const SENSITIVE = [
+  ['headers', /authorization|token|secret|password|api[-_]?key/i, 'headers'],
+  ['env', /token|secret|password|api[-_]?key/i, 'environment values'],
+] as const;
+/** A value that only points at a secret: a secret://<id> handle (with its scheme word) or ${NAME}. */
+const REFERENCE = /^\s*(?:(?:Bearer|Token|Basic)\s+)?secret:\/\/[A-Za-z0-9_-]+\s*$|^\$\{[A-Z_][A-Z0-9_]*\}$/i;
 
 /**
  * Mutates only named connector entries and preserves every other raw JSON field. No parser projection is serialized. A
@@ -219,14 +227,13 @@ export function mutateConnectors(from: string | ConnectorFiles, mutation: Connec
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !url.hostname) throw new Error('Connector URL must be HTTP(S) without embedded credentials.');
       } else if (typeof entry.command !== 'string' || !entry.command.trim()) throw new Error('Connector command is required.');
       if (Object.hasOwn(entry, 'args') && (!Array.isArray(entry.args) || entry.args.some((arg) => typeof arg !== 'string'))) throw new Error('Connector arguments must be strings.');
-      for (const field of ['headers', 'env'] as const) {
+      for (const [field, sensitive, what] of SENSITIVE) {
         if (!Object.hasOwn(entry, field)) continue;
-        if (!isRecord(entry[field]) || Object.values(entry[field]).some((value) => typeof value !== 'string')) throw new Error(`Connector ${field} must contain text values.`);
+        const values = entry[field];
+        if (!isRecord(values) || Object.values(values).some((value) => typeof value !== 'string')) throw new Error(`Connector ${field} must contain text values.`);
+        if (Object.entries(values).some(([key, value]) => sensitive.test(key) && !REFERENCE.test(String(value)))) throw new Error(`Sensitive ${what} must use a Secrets handle.`);
       }
       if (Object.hasOwn(entry, 'cwd') && (typeof entry.cwd !== 'string' || !entry.cwd.trim())) throw new Error('Connector working directory must be text.');
-      const secretHandle = (value: unknown) => typeof value === 'string' && /^(?:(?:Bearer|Token|Basic)\s+)?secret:\/\/[A-Za-z0-9_-]+$/i.test(value.trim());
-      if (isRecord(entry.headers)) for (const [key, value] of Object.entries(entry.headers)) if (/authorization|token|secret|password|api[-_]?key/i.test(key) && !secretHandle(value) && !(typeof value === 'string' && /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value))) throw new Error('Sensitive headers must use a Secrets handle.');
-      if (isRecord(entry.env)) for (const [key, value] of Object.entries(entry.env)) if (/token|secret|password|api[-_]?key/i.test(key) && !secretHandle(value) && !(typeof value === 'string' && /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value))) throw new Error('Sensitive environment values must use a Secrets handle.');
       entries[name] = entry;
     }
     const after = [

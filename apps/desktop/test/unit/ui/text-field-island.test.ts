@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fitHeight } from '../../../src/ui/lib/field/auto-height.ts';
 import { pickFiles } from '../../../src/ui/lib/field/pick-files.ts';
-import { barHeights, WAVE_FIELD, WAVE_PILL, waveWidth } from '../../../src/ui/lib/field/wave-bars.ts';
+import { barHeights, WAVE_FIELD, waveWidth } from '../../../src/ui/lib/field/wave-bars.ts';
 
 /** A textarea as layout sees it: its text's height, its border and what the stylesheet gives. */
 function area(scrollHeight: number, border = 0) {
@@ -52,12 +52,11 @@ test('pickFiles: one input made for the pick with the asked accept, multiple and
   } finally { delete (globalThis as Record<string, unknown>).document; }
 });
 
-test('barHeights: the newest levels, oldest first; a quiet bar keeps a 2 px dot; one drawer for the composer and the talk pill', () => {
+test('barHeights: the newest levels, oldest first; a quiet bar keeps a 2 px dot', () => {
   assert.deepEqual(barHeights(null, { bars: 3, height: 18 }), [2, 2, 2], 'starting: quiet dots');
   assert.deepEqual(barHeights([0.5, 1, 2], { bars: 2, height: 10 }), [10, 10], 'the newest two, capped');
   assert.deepEqual(barHeights([0.5], { bars: 3, height: 10 }), [2, 2, 5], 'the newest on the right');
   assert.equal(waveWidth(WAVE_FIELD), 56, 'the composer\'s spacer slot');
-  assert.equal(waveWidth(WAVE_PILL), 46, 'the talk pill');
 });
 
 test('no view keeps its own copy: one file picker, one height rule, one mic cell, one wave drawer', () => {

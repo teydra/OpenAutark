@@ -22,9 +22,7 @@ import { desktopPort, rpc } from './rpc.ts';
 import { can } from './session.ts';
 import { NEXT_FRAME, calendarBuffer, inDayScope, withChanges, type CalendarWindow, type DayRange } from './day-window.ts';
 
-export type { CalendarWindow, DayRange };
-/** The window's pure updates (lib/day-window.ts). */
-export { withChanges } from './day-window.ts';
+export type { CalendarWindow };
 
 /** The calendar range shown now and what calendar.list returned for it (null: not loaded or not allowed here). */
 export const calendarWindow = signal<CalendarWindow | null>(null);

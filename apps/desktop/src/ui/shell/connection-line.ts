@@ -1,21 +1,10 @@
-// The connection's one quiet state (Sicher-Runde 19.11.2026, D3–D5; owner 27.11.2026): calm and the same while the PC is
-// away – "Office-PC not reachable · reconnecting by itself · as of 14:02" – instead of "Reconnecting…"/"Offline" flipping
-// with every retry; it comes only after the connection was down DOWN_GRACE_MS (a resume's quick new socket shows nothing)
-// – at a phone's cold start, before it was ever open, after COLD_GRACE_MS – and goes the moment it is open again. Until
-// data was shown once, the lists say unloadedText instead of their empty words (27.11.2026). It has no button: the page reconnects by itself at once (lib/rpc.ts), and every
-// PC of the company that is online is linked, so there is nothing to pick (owner 27.11.2026: "Try now" mostly changed
-// nothing, "Choose PC" brought nothing – both are gone). In an open chat it is the chat header's sub line
-// (chat/ChatHeader.tsx, the line the header always reserves), so it covers nothing; elsewhere it is a quiet line of the
-// status line. What truly needs the person keeps its words and its one action: a PC that does not know this phone
-// (4404 – its row has not reached that PC yet) or no longer accepts it (4401) is a line with Pair again in the
-// phone apps (it pairs over this company, pwa/native.ts); the pairing screen comes only for a removed phone (4403,
-// App.tsx). A PC older than this interface works with (lib/pc-floor.ts) is the quiet state "Update Autark on <PC>" at
-// once, with no button and nothing else tried against it (lib/rpc.ts); the same at once for the Android app's floor hint
-// (0.3.29, its 'status' floor): "This app is older than <PC> – update it" or "Update Autark on <PC> – it is older than this
-// app" (the app looks for its update itself). On the desktop the line names Autark's engine. "Connection to the runtime was lost." (rpc LOST_TEXT) is never
-// a line of its own. Konrad 24.11.2026: the state stands for every action that failed meanwhile – none of them is a toast
-// of its own (lib/toasts.ts toastError); what did not go out at all is said once in one quiet toast when the connection
-// is back (unsentToast).
+// The connection's one quiet state: "Office-PC not reachable · reconnecting by itself · as of 14:02", shown only after the
+// link was down DOWN_GRACE_MS (COLD_GRACE_MS at a phone's cold start) and gone the moment it is open again. Until data was
+// shown once, the lists say unloadedText. No button: the page reconnects by itself (lib/rpc.ts). In an open chat it is the
+// chat header's sub line, elsewhere a quiet line of the status line. Only what needs the person has an action: a PC that does
+// not know (4404) or no longer accepts (4401) this phone offers Pair again; a removed phone (4403) gets the pairing screen
+// (App.tsx). A PC or app below the interface floor (lib/pc-floor.ts) says which one to update. Failed actions meanwhile make
+// no toasts of their own; what did not go out is said once when the link is back (unsentToast).
 // Owns: the state's text, tone and the refusal's action (awayText, connectionLine, unloadedText, pure), the facts it reads
 // (connectionFacts) and the down timer (watchConnection). Never: renders (StatusLine.tsx via notices.ts connectionNotice,
 // ChatHeader.tsx via connectionAway), reconnects or pairs itself.

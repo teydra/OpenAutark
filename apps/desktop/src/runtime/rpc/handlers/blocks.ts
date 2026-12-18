@@ -40,7 +40,7 @@ const STATE_NS = 'block_state';
 const MAX_ANSWER_JSON = 256 * 1024;
 const MAX_STATE_JSON = 64 * 1024;
 const MAX_EVENT_DATA_BYTES = 2048;
-export const EVENTS_PER_MINUTE = 30;
+const EVENTS_PER_MINUTE = 30;
 const EVENT_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 /** Sliding one-minute window of event times per block key (per runtime instance). */
@@ -84,7 +84,7 @@ function answeredState(services: RuntimeServices, message: Message, blockIndex: 
 }
 
 /** JSON of mini-app data, cut to 2 KB (UTF-8) so one event cannot flood the agent's context. */
-export function eventData(data: unknown): string {
+function eventData(data: unknown): string {
   if (data === undefined) return '';
   let json: string;
   try { json = JSON.stringify(data) ?? ''; } catch { bad('data', 'JSON data'); }

@@ -17,6 +17,7 @@ import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUs
 import { KEY_HANDLE, PROVIDER_ID, PROVIDER_PROTOCOLS, providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
+import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
@@ -36,9 +37,8 @@ export const DECLINED_LOGIN_CHARS = 200;
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
-/** This PC's values the language and time zone defaults come from. */
+/** This PC's value the time zone default comes from. */
 export interface PcDefaults {
-  language: string;
   timezone: string;
 }
 
@@ -95,7 +95,6 @@ const int = (key: string, about: string, min: number, max: number, value: number
 const num = (key: string, about: string, min: number, max: number, allowed?: string): KeyDef => ({ key, about, type: 'number', min, max, ...(allowed ? { allowed } : {}) });
 const text = (key: string, about: string, allowed: string, more: Partial<KeyDef> = {}): KeyDef => ({ key, about, type: 'string', allowed, ...more });
 const clock = (key: string, about: string, value: string): KeyDef => text(key, about, '"HH:MM"', { pattern: PATTERNS.clock, default: value });
-const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
 /** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", stt and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
 const useKey = (use: ModelUse): KeyDef => {
   const names = use === 'decision' ? 'the tool app.status names that model' : 'wf call models.uses names that model';
@@ -117,7 +116,7 @@ export const SECTIONS: readonly SectionDef[] = [
     text('logoFileId', 'Your company\'s logo: the id of a stored file (apart from your picture)', 'a file id, or null (none)', { maxLength: 80 }),
     // Owner 18.11.2026: nothing in the app defaults to German, on no PC – profile.language starts English.
     text('language', 'The language the agents speak with you (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
-    text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: fromPc('timezone') }),
+    text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: (pc: PcDefaults) => pc.timezone }),
     text('notes', 'How you want to be spoken to, kept by the AI (a language per topic, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
   ] },
   { key: 'apps', title: 'Apps – connected tools', keys: [
@@ -190,7 +189,6 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Wake from your phone or another PC and scheduled work start it again', true),
   ] },
   { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; skill phone-access)', keys: [
-    flag('enabled', 'Unused since B-078: a phone or browser gets in while its accepted row in Settings › Devices exists', false),
     choice('bind', 'Who reaches it: localhost = this PC only, lan = the same network, tailscale = your tailnet', ['localhost', 'lan', 'tailscale'], 'localhost'),
   ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [
@@ -199,7 +197,7 @@ export const SECTIONS: readonly SectionDef[] = [
     ] },
   ] },
   { key: 'feedback', title: 'Feedback reports', keys: [
-    flag('includeDiagnostics', 'Unused: a report carries no log lines (03.12.2026); only a crash report the person attaches', true),
+    flag('receive', 'Only for a company whose secrets hold the feedback-service-account key: it fetches new reports and makes each a task. Off: it fetches and deletes none, the key stays', true),
   ] },
   SECURITY_SECTION, // owner 19.11.2026: Trust AI mode or Secure mode (security-keys.ts)
   { key: 'library', title: 'Public skill library', keys: [ // 04.12.2026: no server of ours – an index on GitHub (runtime/library/hub.ts)
@@ -216,6 +214,12 @@ export const SECTIONS: readonly SectionDef[] = [
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
+  ] },
+  { key: 'meetings', title: 'Meetings – your own addresses on other platforms (Settings › Meetings)', optional: true, keys: [
+    { key: 'addresses', about: 'Your own meeting links or IDs (Teams, Zoom, Google Meet or any other name); agents read them with calendar.list. No passwords here', type: 'array',
+      allowed: `a list of up to ${MEETING_ADDRESS_LIMITS.entries} { "name", "address" } entries, each name once`,
+      schema: { maxItems: MEETING_ADDRESS_LIMITS.entries, items: { type: 'object', additionalProperties: false, required: ['name', 'address'], properties: {
+        name: { type: 'string', minLength: 1, maxLength: MEETING_ADDRESS_LIMITS.name }, address: { type: 'string', minLength: 1, maxLength: MEETING_ADDRESS_LIMITS.address } } } } },
   ] },
   // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts). 10.12.2026: one value for all devices, Settings › Profile.
   { key: 'usage', title: 'Anonymous usage count', keys: [

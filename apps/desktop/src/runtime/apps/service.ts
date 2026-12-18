@@ -19,16 +19,17 @@ import { randomUUID } from 'node:crypto';
 import { mailGeneration } from './mail-identity.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { AppStatus, ConnectedApp } from '../../shared/model/apps.ts';
-import type { Timers } from '../flow/timers.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 import type { ToolDef } from '../tools/types.ts';
 import { connectorFiles, CONNECTORS_DIR, ensureFiles, mutateConnectors, readConnectors, writeStatus, type ConnectorFiles, type ConnectorMutation } from './connectors.ts';
 import { AppConnections } from './connections.ts';
 import type { AppsDeps } from './deps.ts';
 import { MailUpkeep } from './mail-upkeep.ts';
-import { type AttemptMode, type Item, markTyped, realTimers, resolveHandles, typedHome } from './service-parts.ts';
+import { type AttemptMode, type Item, markTyped, resolveHandles, typedHome } from './service-parts.ts';
 import { addressOf, clip, failureText, hasAuthorization, mailRefusedText, notRunning, signInText } from './texts.ts';
 import { cleanServerText } from './tools-schema.ts';
-import { appToolDefs, unlistedPrices } from './tools.ts';
+import { unlistedPrices } from './tool-price.ts';
+import { appToolDefs } from './tools.ts';
 import {
   ConnectorChanged, McpAuthRequired, McpTransportError, OAuthUnsupported, ReconnectNeeded,
   type AppsService, type AppToolHost, type Connector, type MailMark, type McpCallResult, type McpToolDef, type OAuthStart,
@@ -65,9 +66,9 @@ export class Apps implements AppsService {
     this.files = connectorFiles(deps.dataDir, { writes: { wrote: (file, content) => deps.services.rootWatcher?.wrote?.(file, content) }, ...(deps.services.log ? { log: deps.services.log } : {}) });
     this.connections = new AppConnections({
       connect: deps.connect, clientInfo: deps.clientInfo, oauth: deps.oauth,
-      resolve: (text, host) => this.resolve(text, host),
+      resolve: (text, host) => resolveHandles(deps.services.secrets, text, host),
       mailServers: (connector) => this.mail.serversOf(connector), ...(deps.mailSignIn ? { mailToken: deps.mailSignIn.access.bind(deps.mailSignIn) } : {}),
-      identity: (connector, servers) => mailGeneration(deps.kv, connector, servers),
+      senderName: () => deps.services.settings?.get().profile?.name?.trim() || undefined, identity: (connector, servers) => mailGeneration(deps.kv, connector, servers),
       connector: (id) => this.items.get(id)?.connector,
       home: (connector) => typedHome(deps.kv, connector),
       onToolsChanged: (id) => this.relist(id),
@@ -329,7 +330,7 @@ export class Apps implements AppsService {
   /** A 401 with a stored grant: drops the access token once (true), so a refresh comes next. */
   private renewOnce(item: Item, error: unknown): boolean {
     if (!(error instanceof McpAuthRequired) || error.status !== 401 || item.renewed) return false;
-    if (!this.d.oauth.invalidate || !this.d.oauth.hasGrant(item.connector.id) || hasAuthorization(item.connector)) return false;
+    if (!this.d.oauth.hasGrant(item.connector.id) || hasAuthorization(item.connector)) return false;
     item.renewed = true;
     this.d.oauth.invalidate(item.connector.id);
     return true;
@@ -411,11 +412,6 @@ export class Apps implements AppsService {
   }
 
   // ------------------------------------------------------------------ helpers
-
-  /** `text` with every secret://<id> handle filled in from the vault (the runtime's own use). */
-  private resolve(text: string, host?: string): Promise<string> {
-    return resolveHandles(this.d.services.secrets, text, host);
-  }
 
   private current(item: Item, gen: number): boolean {
     return !this.stopped && item.gen === gen && this.items.get(item.connector.id) === item;

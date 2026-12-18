@@ -1,28 +1,14 @@
-// Sidebar chat list: its header data (chatListHeader – "Chats", the destination's one name (lib/vocab.ts,
-// as the rail and the phone tab say it), with the in-place search, drawn by the frame's side header
-// row, shell/views.ts; the phone's Chats tab uses its search), one flat list (pinned first,
-// then recent activity; an empty default 1:1 after every chat with a line – list-order.ts) and
-// two collapsed, muted sections at the end: "Team activity"
-// for agent-only rooms and "Archived" (C2: archived chats – their agents keep working; a chat
-// comes back by itself when something needs the person). All come from the one store list
-// (loaded with includeHidden), sorted by archive.ts listSection(); app-owned system chats (To-do,
-// Customize) appear in none. Search filters names (as the caller sees them, B-050 K2) and the rows' second lines (drafts too) locally (folded sections included)
-// and finds message text via chats.search: each hit names its sender, chat and time on a quiet
-// first line and shows the text as written around its first match (search-snippet.ts) with the
-// searched words marked; a row found by its name or last message marks them there too. A hit in a task's own thread
-// names the task and opens it (router.ts roomOpensTask); no task's room is ever a row (threads.ts isTaskRoom).
-// B-078: sub-chats sit under their parent (list-order.ts nestChats, one level; task rooms are never rows); F24 (owner
-// 16.11.2026): the person's 1:1s with sub-agents sit under their top manager's 1:1 the same way (the org's agents go
-// in). A parent starts closed (owner 16.11.: sub-agents he rarely talks to must not push the next manager down) and
-// its caret opens it (remembered per window; a search shows them all); under a closed parent a sub-chat shows when it is
-// unread, open, or the person opened it in the last RECENT_MS – so the ones he talks to stay in reach – and stays shown
-// until the caret is used, so opening chats moves no row.
-// Entwurf 2 (Mika 24.11.2026): the flat list holds only chats with activity in the last 7 days (pinned, unread, at
-// work or with open tasks always – recent.ts); the rest sits in a collapsed "Older than 7 days" section before "Team
-// activity". The search also finds agents by name and role under "People" (people-search.ts), each with its team and
-// "Message", which opens the default 1:1 (direct.ts) – a sub-agent is two taps away without filling the list.
-// Owns: list ordering, search and rendering the sections. Never: creates chats itself, draws header markup (lib/header.tsx does) or defines which chat goes where
-// (shared/text/chat-sections.ts, archive.ts).
+// Sidebar chat list: its header data (chatListHeader – "Chats" with the in-place search, drawn by the frame's side header
+// row), one flat list (pinned first, then recent activity – list-order.ts) of chats active in the last 7 days (pinned,
+// unread, at work or with open tasks always – recent.ts), then collapsed, muted sections "Older than 7 days", "Team
+// activity" (agent-only rooms) and "Archived" (archive.ts listSection). App-owned system chats and task rooms are never rows.
+// Sub-chats and the person's 1:1s with sub-agents sit under their parent (nestChats, one level); a parent starts closed and
+// its caret opens it (remembered per window); a sub-chat shows under a closed parent while unread, open or opened in the
+// last RECENT_MS, and stays until the caret is used, so opening chats moves no row.
+// Search filters names and second lines locally, finds message text via chats.search (search-snippet.ts; a hit in a task's
+// thread opens the task) and agents under "People" (people-search.ts) with "Message" opening their 1:1 (direct.ts).
+// Owns: list ordering, search and rendering the sections. Never: creates chats itself, draws header markup (lib/header.tsx
+// does) or defines which chat goes where (shared/text/chat-sections.ts, archive.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
@@ -73,19 +59,27 @@ export function chatListHeader(): HeaderProps {
   };
 }
 
+/** What this window remembers of the list; storage may be blocked. */
+function remembered<T>(key: string): Record<string, T> {
+  try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, T>; } catch { return {}; }
+}
+function remember(key: string, text: string): void {
+  try { localStorage.setItem(key, text); } catch { /* storage may be blocked */ }
+}
+
 /** B-078: caret choices per parent (true: open, false: closed); absent: closed. */
 const TREE_KEY = 'wf.chatTreeOpen';
-const treeChoice = signal<Record<string, boolean>>((() => { try { return JSON.parse(localStorage.getItem(TREE_KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; } })());
+const treeChoice = signal(remembered<boolean>(TREE_KEY));
 
 /** Sub-chats the person opened lately (id → when), per window: they show under a closed parent for RECENT_MS. */
 const RECENT_KEY = 'wf.chatTreeRecent';
 const RECENT_MS = 3 * 24 * 60 * 60 * 1000;
-const recent: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}') as Record<string, number>; } catch { return {}; } })();
+const recent = remembered<number>(RECENT_KEY);
 
 function saveRecent(): void {
   const now = Date.now();
   for (const [id, at] of Object.entries(recent)) if (now - at >= RECENT_MS) delete recent[id];
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* storage may be blocked */ }
+  remember(RECENT_KEY, JSON.stringify(recent));
 }
 
 /** The open sub-chat counts as lately used (written at most once an hour per chat). */
@@ -109,7 +103,7 @@ function setTree(id: string, open: boolean, children: readonly { id: string }[] 
   }
   saveRecent();
   treeChoice.value = { ...treeChoice.peek(), [id]: open };
-  try { localStorage.setItem(TREE_KEY, JSON.stringify(treeChoice.peek())); } catch { /* storage may be blocked */ }
+  remember(TREE_KEY, JSON.stringify(treeChoice.peek()));
 }
 
 /** Rows of one section: each top chat, then its sub-chats while they show (see the header). */
@@ -140,7 +134,7 @@ function Folded(props: { label: string; storageKey: string; class: string; chats
   if (!chats.length) return null;
   const toggle = () => {
     setOpen(!open);
-    try { localStorage.setItem(props.storageKey, open ? '0' : '1'); } catch { /* ignore */ }
+    remember(props.storageKey, open ? '0' : '1');
   };
   return (
     <div class={props.class}>
@@ -217,7 +211,7 @@ export function ChatList() {
         </div>
       )}
       <Folded label={`Older than ${RECENT_DAYS} days`} storageKey="wf.olderChatsOpen" class="team-activity older-chats" chats={older} activeId={activeId} reveal={!!q} mark={q} />
-      <Folded label="Team activity"storageKey="wf.teamActivityOpen" class="team-activity" chats={section('team')} activeId={activeId} reveal={!!q} mark={q} />
+      <Folded label="Team activity" storageKey="wf.teamActivityOpen" class="team-activity" chats={section('team')} activeId={activeId} reveal={!!q} mark={q} />
       {/* Same look as Team activity (its spacing comes from .team-activity). */}
       <Folded label="Archived" storageKey="wf.archivedOpen" class="team-activity archived-chats" chats={section('archived')} activeId={activeId} reveal={!!q} mark={q} />
     </div>

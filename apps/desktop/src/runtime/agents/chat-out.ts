@@ -64,10 +64,6 @@ import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
 import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
 import { refusalText } from './declined.ts';
 
-export { asks, todos, type ChatLevel } from './chat-line.ts';
-export { heldNote, heldWakeNote, type NewLine } from './pre-send.ts';
-export { stripIdle };
-
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
 

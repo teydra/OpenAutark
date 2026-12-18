@@ -115,7 +115,7 @@ export function parseDuration(value: string): { days: number; ms: number } | und
 
 const first = (props: readonly IcsProp[], name: string) => props.find((prop) => prop.name === name);
 /** `text` cut to `max` units with an ellipsis, never inside a surrogate pair. */
-const clip = (text: string, max: number) => {
+export const clip = (text: string, max: number): string => {
   if (text.length <= max) return text;
   let cut = max - 1;
   if (/[\uD800-\uDBFF]/.test(text[cut - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[cut] ?? '')) cut -= 1;
@@ -136,7 +136,7 @@ function timeList(props: readonly IcsProp[], name: string, zone: string): IcsTim
 }
 
 /** The address of a `mailto:` value, lowercased. */
-function mailto(value: string): string | undefined {
+export function mailto(value: string): string | undefined {
   const m = /^mailto:\s*([^\s?]+)/i.exec(value.trim());
   return m ? m[1].toLowerCase() : undefined;
 }

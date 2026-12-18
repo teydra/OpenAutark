@@ -69,8 +69,10 @@ export interface RemoteIncoming {
   via?: { deviceId: string; name: string };
   /** The name the new device's person gave themselves (a Company ID join; plain text, ≤ 80). */
   proposedName?: string;
-  /** A My ID join: whose device it becomes. */
+  /** Whose device it becomes: a My ID's person, or the one here whom a Company ID join named. Absent: a new person. */
   user?: { n: number; name: string };
+  /** Who joins, as this row shows it; Accept sends it back, so a name changed meanwhile is refused. Absent from a device before 0.3.67. */
+  as?: string;
   /**
    * A phone that pairs again (reinstall = new key): this company's older rows with the same name that are not in use. Accept
    * may end them ("Replace the old …", ticked); the row shows those of the person picked.
@@ -135,10 +137,11 @@ declare module '../api/methods.ts' {
     'remote.joinAs': { params: { name: string }; result: RemoteOutgoing };
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
-    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object } };
+    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; have: string[] }; except?: string[] } };
     'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
+    'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object } };
     /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
-    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean }; result: { ok: true } };
+    'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean; as?: string }; result: { ok: true } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */

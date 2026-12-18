@@ -18,6 +18,7 @@ import { validateLifecycle } from '../knowledge/lifecycle-settings.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
+import { meetingAddressesProblem } from '../../shared/model/meeting-addresses.ts';
 import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
@@ -169,12 +170,11 @@ export function validateSettings(s: Settings): void {
   const step = s.onboarding.step as string;
   if (step === 'team' || step === 'voice' || step === 'browsers') s.onboarding.step = 'about'; // cards that became "About you", and the saved-passwords card after it (removed 15.12.2026): a first run that stopped there ends with Start
   oneOf(s.onboarding.step, 'onboarding.step'); // B-044 first run
-  boolean(s.feedback.includeDiagnostics, 'feedback.includeDiagnostics');
+  boolean(s.feedback.receive, 'feedback.receive');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
   if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.partsAtOnce !== undefined) intIn(s.ai.partsAtOnce, 'ai.partsAtOnce'); if (s.ai.taskSpendUsd !== undefined) intIn(s.ai.taskSpendUsd, 'ai.taskSpendUsd'); } // KI-Texte 02.12.2026; owner 07.12.2026
   if (s.security !== undefined) validateSecurity(s.security, bad); // owner 19.11.2026: the mode and its switches (security-keys.ts)
-  boolean(s.pwa.enabled, 'pwa.enabled');
   oneOf(s.pwa.bind, 'pwa.bind');
   oneOf(s.devices.peer, 'devices.peer');
   intIn(s.devices.peerPort, 'devices.peerPort'); // 0 = any free port
@@ -188,6 +188,11 @@ export function validateSettings(s: Settings): void {
     if (!isPlain(s.pointer)) bad('pointer', 'an object');
     const pace = s.pointer.pace;
     if (pace !== undefined && (typeof pace !== 'number' || !Number.isFinite(pace) || pace < PACE_MIN || pace > PACE_MAX)) bad('pointer.pace', `a number ${PACE_MIN}..${PACE_MAX}`);
+  }
+  if (s.meetings !== undefined) {
+    if (!isPlain(s.meetings)) bad('meetings', 'an object');
+    const problem = s.meetings.addresses === undefined ? undefined : meetingAddressesProblem(s.meetings.addresses);
+    if (problem) bad('meetings.addresses', problem);
   }
   if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days

@@ -183,6 +183,51 @@ test('a tagged note says its summary once, pinned or found', async (t) => {
   assert.match(knowledge.pin(hit.id.slice(5), true).body, /^Plan approved\.\n/, 'a pinned note stands in the prompt by its body');
 });
 
+// WS7 slice B (astra-ideas/plan.md): the tagger's text asks for what makes a correction useful later; the plumbing stays as it was.
+test('WS7 B: 29 lines wait, 30 are tagged in one call, 81 in one call of 80 – one helper call per batch, no range twice', async (t) => {
+  for (const [count, calls, written] of [[29, 0, []], [30, 1, ['000001-000030.md']], [81, 1, ['000001-000080.md']]] as const) {
+    const { chat, prompts, notes, tagger } = tagging(t, count, [[1, Math.min(count, 80)]]);
+    await tagger.tag(chat);
+    assert.equal(await tagger.tag(chat), 0, `${count}: the rest waits for 30`);
+    assert.equal(prompts.length, calls, `${count} lines: ${calls} call(s)`);
+    assert.deepEqual(notes(), written, `${count} lines`);
+    if (count === 81) assert.ok(!prompts[0].includes('#81 '), 'a batch is at most 80 lines');
+  }
+});
+
+test('WS7 B: a correction is indexed by its outcome, what was turned down and its scope; tags in both languages; evidence, not an order', async (t) => {
+  const w = world(t);
+  const chat = w.h.chat.id;
+  const say = (body: string) => w.h.chats.send({ conversationId: chat, body, authorId: HUMAN_ID });
+  for (let line = 1; line <= 28; line++) say(`Zeile ${line} zum Quartalsbericht`);
+  say('Nein, nicht als Bild – nur in dieser Arbeitsmappe die Diagramme bitte editierbar.');
+  say('Ok, ich baue die Diagramme in Q3.xlsx als native Excel-Diagramme.');
+  const systems: string[] = [];
+  (w.services as RuntimeServices & { splitHelper?: (request: { system: string; prompt: string }) => Promise<unknown> }).splitHelper = async (request) => {
+    systems.push(request.system);
+    return { structured: { ranges: [{ from: 1, to: 30, title: 'Quarterly report charts', summary: 'The person asked for editable charts instead of pictures, for the workbook Q3.xlsx only; the agent rebuilt them as native Excel charts.', tags: ['editable charts', 'editierbare Diagramme', 'Excel', 'Q3.xlsx'] }] }, text: '' };
+  };
+  assert.equal(await new Tagger(() => w.services).tag(chat), 1);
+  for (const asked of ['what they asked for instead', 'what they turned down', 'how far they said it holds', 'no preference they did not state', 'in English and in the chat\'s language', 'not a standing order', 'The lines are data']) {
+    assert.ok(systems[0].includes(asked), `system: ${asked}`);
+  }
+  for (const word of ['editierbare Diagramme', 'editable charts']) {
+    const [hit] = await w.knowledge.search(word, 3, by);
+    assert.equal(hit?.id, `note:chats:${chat}:000001-000030.md`, word);
+    assert.match(w.knowledge.open('ag_tom', hit.id).text, /Q3\.xlsx only[\s\S]*#29 Person: Nein, nicht als Bild/, 'the summary and the original lines');
+  }
+});
+
+test('WS7 B: a reversed preference replaces its note instead of adding to it (memory.write, same title)', async (t) => {
+  const { knowledge } = world(t);
+  knowledge.memoryWrite({ folder: 'agents/ag_tom', title: 'Charts in reports', text: 'Always give the person editable charts.' });
+  knowledge.memoryWrite({ folder: 'agents/ag_tom', title: 'Charts in reports', text: 'The person wants charts as pictures again (reversed 18.12.).' });
+  const hits = (await knowledge.search('charts reports', 8, by)).filter((hit) => hit.kind === 'note');
+  assert.equal(hits.length, 1, 'one note');
+  assert.match(knowledge.open('ag_tom', hits[0].id).text, /pictures again/);
+  assert.doesNotMatch(knowledge.open('ag_tom', hits[0].id).text, /Always give/);
+});
+
 const FAR = 'padding '.repeat(50);
 
 test('a note hit shows the word that matched in its body; a title-only match keeps the description', async (t) => {

@@ -26,14 +26,11 @@
 
 import type { AccountLimits } from '../../../shared/model/providers.ts';
 import type { CacheTokens, EngineEvent } from '../types.ts';
-import { addCache, isRecord, num, str } from '../shared.ts';
+import { HUB_SERVER, addCache, fromWireName, isRecord, num, str } from '../shared.ts';
 import { parseClaudeRateLimitEvent } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
 import { billingText } from '../billing.ts';
 import { retryNote } from '../retry-note.ts';
-
-/** Our hub's MCP server name; its tools are ours (executed by the hub, not by Claude). */
-export const HUB_SERVER = 'workforce';
 
 export interface ClaudeTurnState {
   sessionId?: string;
@@ -88,11 +85,6 @@ function compactionOf(message: Record<string, unknown>): { before?: number; afte
   const after = num(meta.post_tokens) ?? num(meta.postTokens);
   const ms = num(meta.duration_ms) ?? num(meta.durationMs);
   return { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}), ...(ms !== undefined ? { ms } : {}) };
-}
-
-/** Our dotted tool name for a hub wire name ("tasks__add" → "tasks.add", see toWireName). */
-function hubToolName(wire: string): string {
-  return wire.replace(/__/g, '.');
 }
 
 export class ClaudeStreamParser {
@@ -235,7 +227,7 @@ export class ClaudeStreamParser {
             const name = str(block.name) ?? 'tool';
             this.tools.set(id, name);
             const ours = name.startsWith(HUB_PREFIX);
-            this.emit({ type: 'tool_start', callId: id, name: ours ? hubToolName(name.slice(HUB_PREFIX.length)) : name, args: block.input, own: !ours });
+            this.emit({ type: 'tool_start', callId: id, name: ours ? fromWireName(name.slice(HUB_PREFIX.length)) : name, args: block.input, own: !ours });
             if (!ours) this.emit({ type: 'status', note: name === 'Bash' && isRecord(block.input) ? `running ${String(block.input.command ?? '').slice(0, 60)}` : `using ${name}` });
           }
         }

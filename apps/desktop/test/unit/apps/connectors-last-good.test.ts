@@ -66,6 +66,30 @@ test('an extra comma in mail.json keeps the mailbox and its stored mail identity
   assert.equal(problemOf('connectors/mail.json'), undefined, 'a stopped service names nothing');
 });
 
+test("a mailbox sends under its entry's name, else the person's name from the settings as it is now", async () => {
+  const f = appsFixture();
+  const profile = { name: ' Alex Kern ' };
+  const servers = { imap: { host: 'imap.example.com', port: 993, tls: 'implicit' }, smtp: { host: 'smtp.example.com', port: 465, tls: 'implicit' } };
+  f.deps.services.settings = { get: () => ({ profile }) } as unknown as NonNullable<typeof f.deps.services.settings>;
+  f.data.write('mail.json', { mailboxes: { own: { address: 'own@example.com', name: 'Studio Kern', password: 'pw', ...servers }, work: { address: 'me@example.com', password: 'pw', ...servers } } });
+  f.servers.add('own@example.com', ['send']);
+  f.servers.add('me@example.com', ['send']);
+  f.apps.start();
+  await settle(f);
+  const nameOf = (address: string) => {
+    const target = f.servers.opened.find((item) => item.kind === 'mail' && item.address === address);
+    assert.ok(target?.kind === 'mail', address);
+    return target.fromName?.();
+  };
+  assert.equal(nameOf('own@example.com'), 'Studio Kern');
+  assert.equal(nameOf('me@example.com'), 'Alex Kern');
+  profile.name = 'Alex Berg';
+  assert.equal(nameOf('me@example.com'), 'Alex Berg');
+  profile.name = '';
+  assert.equal(nameOf('me@example.com'), undefined);
+  await f.apps.stop();
+});
+
 test("the service's own writes are told to the data folder watcher; a broken file is never written over by a change", async () => {
   const wrote: string[] = [];
   const f = appsFixture();

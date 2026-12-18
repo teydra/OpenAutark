@@ -1,6 +1,5 @@
-// 3.1.184 (owner 10.12.2026: a call is like WhatsApp, a meeting like Google Meet) – whether a leave ends the call's row, the
-// one rule for it. Every way to hang up (a page, a phone, a closing connection) is calls.end, and call-log.ts asks here:
-// no page decides it. A room is a meeting: never over while a person is in. A chat of exactly two people (agents do not
+// Whether a leave ends the call's row, the one rule for it: every way to hang up is calls.end, and call-log.ts asks here.
+// A room is a meeting: never over while a person is in. A chat of exactly two people (agents do not
 // count) is a call between them: one person's hang-up ends it for both. Every other call ends with the last person.
 // Owns: that rule and reading its facts. Never: the row's writing, the devices or transport.
 

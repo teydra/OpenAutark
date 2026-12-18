@@ -1,23 +1,16 @@
-// What an agent already did in attempts that did not finish (PR3): the tool calls of its runs in
-// this chat (or task) that did not end 'done', since its last 'done' run there – including the
-// current run after a failover. Another engine or account, a new session or a stateless engine
-// does not know them, so the turn input gets them as "What I already did then (not visible in the
-// chat)" inside the one cut-off note (agents/interruption-context.ts), with "verify before repeating" on every effect whose outcome is unknown. turn.ts also
-// asks here whether every effect of the current run is known before it fails over after tool calls.
-// B-047 D4: also the agent's latest final answers in this chat (or task) that stayed in its run log
-// (run items 'Answer' with visibility 'internal', agents/publishing.ts) – at most 3, ≈ 1500
-// characters – for a new session or a stateless engine, which cannot know them from the chat.
-// B-054: a third scope – a run with neither chat nor task is scoped by its origin's source (runs.source): the agent's
-// earlier chat-free, task-free runs of that source (a mailbox's earlier mail runs) – so a mail run on day 2 sees what
-// the earlier mail runs did and answered. Compaction stays chat-only.
-// B-057: a split's runs (Run.splitId) belong only to that split's own scope – never to its main self's chat, task or source
-// (read apart through the journal's listBySplit / listTopLevel, so a group's many split runs never crowd the window).
-// B-075 (owner 04.11.2026): the texts speak as the agent itself ("My latest answers …", "I verify before repeating").
-// Owns: selecting those calls and answers, their outcome, redaction and the bounds (≤ 15 lines, ≤ 3000
-// characters). Never: repeats, cancels or judges an action, or shows raw tool output.
+// What an agent already did in attempts that did not finish: the tool calls of its runs in this chat (or task) that did
+// not end 'done', since its last 'done' run there – including the current run after a failover – for the one cut-off
+// note (agents/interruption-context.ts), with "verify before repeating" on every effect whose outcome is unknown;
+// turn.ts also asks here whether every effect is known before failing over. Also its latest final answers that stayed in
+// its run log (internal 'Answer' items) – at most 3, ≈ 1500 characters – for a new session or stateless engine.
+// Scope: chat, else task, else the run's origin source (a mailbox's earlier mail runs); a split's runs belong only to
+// that split (journal listBySplit / listTopLevel). The texts speak as the agent itself.
+// Owns: selecting those calls and answers, their outcome, redaction and the bounds (≤ 15 lines, ≤ 3000 characters).
+// Never: repeats, cancels or judges an action, or shows raw tool output.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
+import { ANSWER_ITEM } from '../agents/publishing.ts';
 
 export const RECAP_LIMITS = { lines: 15, chars: 3000, runs: 30, action: 180 } as const;
 export const RECAP_TITLE = 'What it already did:';
@@ -150,8 +143,6 @@ export function recapText(actions: readonly RecentAction[], timezone?: string): 
 
 export const ANSWERS_LIMITS = { answers: 3, chars: 1500, runs: 15 } as const;
 export const ANSWERS_TITLE = 'My latest answers that stayed in my run log (not in the chat):';
-/** The run item name of a final answer (agents/publishing.ts ANSWER_ITEM). */
-const ANSWER_ITEM = 'Answer';
 
 /** The agent's latest internal final answers in this scope (not the current run's) written after `after`, oldest first. */
 export function internalAnswers(s: Services, scope: RecapScope, currentRunId?: string, after = -Infinity): Array<{ at: number; text: string }> {

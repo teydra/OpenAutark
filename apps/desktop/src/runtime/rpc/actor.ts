@@ -1,7 +1,7 @@
 // Who is calling, as one handler body sees it (Einfach-Runde 2, point 22: one handler per method – a person of the
 // organisation is data of the call, not a second handler). The checks that differ by kind of caller live here once:
 // whether the caller still holds (a person's token and access), which topics it may hear, how many topics one call may
-// name, how long a page of a chat's lines is, and – through `actorOf` – who the call acts as, which chat it may read (the
+// name, and – through `actorOf` – who the call acts as, which chat it may read (the
 // owner every chat, a person theirs from their visible time on) and how it sees what comes back (ids projected for a
 // person). What a person may call at all stays the registration's statement (rpc/table.ts: `person`).
 // Owns: those per-kind checks and projections. Never: decides which methods a kind reaches, or holds a person's data rules
@@ -26,14 +26,6 @@ const TOPIC_LIMITS = { person: TOPICS_PER_CALL, other: 64 } as const;
 /** How many topics one events.subscribe / unsubscribe call of this caller may name. */
 export function topicLimit(ctx: Pick<HandlerContext, 'scope'>): number {
   return ctx.scope.kind === 'person' ? TOPIC_LIMITS.person : TOPIC_LIMITS.other;
-}
-
-/** A page of a chat's lines (messages.list): at most 200, 60 by default. */
-const PAGE = { max: 200, size: 60, settled: false } as const;
-
-/** This caller's page rule for messages.list. */
-export function pageRule(_ctx: Pick<HandlerContext, 'scope'>): { max: number; size: number; settled: boolean } {
-  return PAGE;
 }
 
 /** Throws (forbidden) when a person's token or access no longer holds. */

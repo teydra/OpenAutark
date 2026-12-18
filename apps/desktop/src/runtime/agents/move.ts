@@ -7,8 +7,8 @@
 //   has new) – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Its parts that had not ended stop with their reason first, and the hand-over answer carries its split groups, parts and
 //   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there.
-//   Part 2: an agent whose row names its homes keeps this PC as one of them (stayHome), and its
-//   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
+//   Part 2: its browser sign-ins and home-project changes still waiting here go to its homes (devices/sync/kinds/homes.ts
+//   homesNow); 18.12.2026: its homes stay as set – a PC left out of them is not added back.
 // - It came here: its native sessions here are stale (the next turn starts fresh from its chats, tasks and memory – the
 //   working context of a session stays on the PC it ran on), and it reads one line – the move line, or, when the PC it came from
 //   is out of reach, a line saying so (review L5). When the PC it came from is one of mine and online,
@@ -16,10 +16,11 @@
 //   PC the company moved the agent to): that PC answers when its leave is done – the turn ended, the parts stopped – and
 //   hands over the notes that still waited for the agent there (review L4). Meanwhile the agent is `arriving` (the
 //   dispatcher starts nothing for it, its wakes wait); no answer within HANDOVER_MS or a dropped link: it goes on with what
-//   is here (one info line). Then the wakes that waited here run.
+//   is here (one info line). Then the wakes that waited here run. A hand-over not answered is owed (kv): this PC asks again when
+//   that PC is online, also after a restart, until it answers or the agent leaves – its parts' results still come, once.
+// - At start the parts of an agent that runs elsewhere stop here (this PC went down before its leave was done).
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
-//   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival,
-//   branch – different kinds stand together); never a wake of its own.
+//   main thread, read by that turn whatever woke it; a newer line replaces the older one; never a wake of its own.
 // - moveRefused: the one reason a move is refused (the tool and the app): that PC of mine cannot be reached now.
 // Owns: these reactions, the hand-over request and answer and the move line. Never: otherwise decides
 // where an agent runs (its row does), dials a PC that is not online or logs what it did.
@@ -32,7 +33,7 @@ import { clockText, profileZone } from '../context/time.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
-import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId, watchAwayFrom } from '../devices/sync/home.ts';
+import { homeElsewhere, isCeoPc, linkOf, selfId } from '../devices/sync/home.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
@@ -49,6 +50,8 @@ declare module '../contracts.ts' {
 }
 
 const NOTE_NS = 'move.note';
+/** kv: agent → the PC whose hand-over has not come yet. */
+const OWED_NS = 'move.handover';
 /** How long a move waits for the stopped work to end (it was cut; a turn that ignores its abort is released by the dispatcher). */
 export const LEAVE_WAIT_MS = 30_000;
 /** The peer method a PC that just became an agent's PC asks the one it came from (answered when that PC's leave is done). */
@@ -62,10 +65,10 @@ const NOTES = 6;
 const NOTE_CHARS = 4_000;
 
 /** Per runtime: agents whose record is still on its way from here, those waiting for a hand-over, the leaves running, own moves. */
-const state = new WeakMap<object, { leaving: Set<string>; arriving: Set<string>; leaves: Map<string, Promise<void>>; own: Map<string, string> }>();
+const state = new WeakMap<object, { leaving: Set<string>; arriving: Set<string>; asking: Set<string>; leaves: Map<string, Promise<void>>; own: Map<string, string> }>();
 const stateOf = (s: RuntimeServices) => {
   let value = state.get(s);
-  if (!value) state.set(s, (value = { leaving: new Set(), arriving: new Set(), leaves: new Map(), own: new Map() }));
+  if (!value) state.set(s, (value = { leaving: new Set(), arriving: new Set(), asking: new Set(), leaves: new Map(), own: new Map() }));
   return value;
 };
 
@@ -86,9 +89,6 @@ export function movingMyself(s: RuntimeServices, agentId: string, runId: string)
   return () => { if (own.get(agentId) === runId) own.delete(agentId); };
 }
 
-/** The kinds of move line: an arrival here. A newer line replaces the older of its kind. */
-export type MoveLine = 'arrival';
-
 /** The agent's due wakes are announced again: the dispatcher or sync/wakes.ts handOver takes them where it runs now. */
 function announceWakes(s: RuntimeServices, agentId: string): void {
   try {
@@ -99,21 +99,17 @@ function announceWakes(s: RuntimeServices, agentId: string): void {
   }
 }
 
-/** The move lines still waiting for `agentId` here, by kind (kv). */
-const linesOf = (kv: KvRepo, agentId: string): Partial<Record<MoveLine, string>> => {
-  const value = kv.get<unknown>(NOTE_NS, agentId);
-  return value && typeof value === 'object' ? value as Partial<Record<MoveLine, string>> : {};
-};
+/** The move line still waiting for `agentId` here (kv). */
+const waitingLine = (kv: KvRepo, agentId: string): string | undefined => kv.get<{ arrival?: string }>(NOTE_NS, agentId)?.arrival;
 
-/** The line `agentId` reads at the start of its next turn here; replaces the line of the same `kind` still waiting there. */
-export function noteMove(s: RuntimeServices, agentId: string, text: string, kind: MoveLine): void {
+/** The line `agentId` reads at the start of its next turn here; replaces the one still waiting there. */
+export function noteMove(s: RuntimeServices, agentId: string, text: string): void {
   try {
     const kv = new KvRepo(s.db);
-    const lines = linesOf(kv, agentId);
-    const old = lines[kind];
+    const old = waitingLine(kv, agentId);
     const waiting = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => note !== old);
     saveRepairNotes(s, agentId, MAIN_THREAD, [...waiting, text]);
-    kv.set(NOTE_NS, agentId, { ...lines, [kind]: text }, s.clock.now());
+    kv.set(NOTE_NS, agentId, { arrival: text }, s.clock.now());
   } catch (error) {
     s.log.warn('move line not kept', { agentId, error: String(error) });
   }
@@ -137,18 +133,6 @@ const within = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => 
   promise.then(resolve, () => resolve(fallback)).finally(() => clearTimeout(timer));
 });
 
-/** An agent whose row names homes keeps the PC it left as one of them; one that names none is at home there anyway. */
-function stayHome(s: RuntimeServices, agentId: string): void {
-  try {
-    const agent = s.org.get(agentId);
-    const self = selfId(s.db);
-    if (!agent?.homes?.length || !self || agent.homes.includes(self) || !homeElsewhere(s, agentId)) return;
-    s.org.update(agentId, { homes: liveHomes(s.db, [...agent.homes, self]) }, { by: 'system', reason: 'move' }); // a removed PC goes from the list on the way
-  } catch (error) {
-    s.log.warn('home not kept', { agentId, error: String(error) });
-  }
-}
-
 /** The agent now runs on `to`: what it runs here stops, then its wakes go. */
 export function leaveHere(s: RuntimeServices, agentId: string, to: string): Promise<void> {
   const { leaving, leaves, own } = stateOf(s);
@@ -157,8 +141,11 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
   const done = (async () => {
     try {
       stopForMove(s, agentId); // its parts that have not ended stop with their reason; the ones that did keep their results for the hand-over
-      const stopped = s.dispatcher.leave ? await within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false;
-      stayHome(s, agentId);
+      new KvRepo(s.db).delete(OWED_NS, agentId);
+      const [stopped] = await Promise.all([
+        s.dispatcher.leave ? within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false,
+        s.splits?.committed ? within(s.splits.committed(agentId), LEAVE_WAIT_MS, undefined) : undefined, // the result of a part that just ended travels too
+      ]);
       await homesNow(s, agentId);
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
@@ -179,6 +166,37 @@ const notesIn = (answer: unknown): string[] => {
   return Array.isArray(notes) ? notes.filter((note): note is string => typeof note === 'string' && note.length > 0).slice(-NOTES).map((note) => note.slice(0, NOTE_CHARS)) : [];
 };
 
+/** Asks `from` for the agent's hand-over and keeps what it answers (notes, split groups, parts, results); true when it answered. */
+async function askHandover(s: RuntimeServices, agentId: string, from: string): Promise<boolean> {
+  const { asking } = stateOf(s);
+  asking.add(agentId);
+  try {
+    const answer = await within(s.devices.call(from, HANDOVER_METHOD, { agentId }, undefined, HANDOVER_MS), HANDOVER_MS, undefined);
+    if (answer === undefined) s.log.info('hand-over not answered, going on with what is here', { agentId, from });
+    const notes = notesIn(answer);
+    if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
+    if (homeElsewhere(s, agentId)) return false; // it left again meanwhile: its parts must not start here
+    takeSplits(s, agentId, from, (answer as { splits?: unknown } | undefined)?.splits);
+    const ok = (answer as { ok?: unknown } | undefined)?.ok === true;
+    if (ok) new KvRepo(s.db).delete(OWED_NS, agentId);
+    return ok;
+  } finally {
+    asking.delete(agentId);
+  }
+}
+
+/** The hand-overs still owed here by PCs that are online (only by `peer` when given) are asked for again. */
+function askOwed(s: RuntimeServices, peer?: string): void {
+  try {
+    for (const { key: agentId, value: from } of new KvRepo(s.db).list<string>(OWED_NS)) {
+      if ((peer !== undefined && from !== peer) || !s.devices.online(from) || stateOf(s).asking.has(agentId) || homeElsewhere(s, agentId)) continue;
+      void askHandover(s, agentId, from).catch((error: unknown) => s.log.warn('hand-over not kept', { agentId, from, error: String(error) }));
+    }
+  } catch (error) {
+    s.log.warn('owed hand-overs not asked for', { error: String(error) });
+  }
+}
+
 /** The agent now runs here (it ran on `from`): fresh sessions, the writer's record, one line, the hand-over from `from`, then its originals and wakes. */
 export async function arriveHere(s: RuntimeServices, agentId: string, from: string): Promise<void> {
   const { arriving } = stateOf(s);
@@ -187,20 +205,18 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     const kind = linkOf(new DevicesRepo(s.db).get(from))?.kind;
     const ceo = kind === 'ceo';
     // Konrad 24.11.2026: a company agent may move between the company's PC and an employee's PC; its work there stays there.
-    const reachable = (ceo || kind === 'employer') && s.devices.online(from);
+    const asks = ceo || kind === 'employer';
+    const reachable = asks && s.devices.online(from);
+    if (asks) new KvRepo(s.db).set(OWED_NS, agentId, from, s.clock.now());
     const since = `Since ${clockText(s.clock.now(), profileZone(s))} I run on ${pcName(s, selfId(s.db))}, moved from ${pcName(s, from)}`;
     const line = (came: boolean) => (came ? `${since}; my chats, tasks and memory are here.`
       : kind && !ceo ? `${since}; what I did on ${pcName(s, from)} stays there.` : `${since}; ${pcName(s, from)} cannot be reached now – what I did there arrives once it is back.`);
-    if (ceo || !reachable) noteMove(s, agentId, line(reachable), 'arrival');
+    if (ceo || !reachable) noteMove(s, agentId, line(reachable));
     s.log.info('agent moved here', { agentId, from });
     if (reachable) {
       arriving.add(agentId);
-      const answer = await within(s.devices.call(from, HANDOVER_METHOD, { agentId }, undefined, HANDOVER_MS), HANDOVER_MS, undefined);
-      if (answer === undefined) s.log.info('hand-over not answered, going on with what is here', { agentId, from });
-      if (!ceo) noteMove(s, agentId, line((answer as { ok?: unknown } | undefined)?.ok === true), 'arrival');
-      const notes = notesIn(answer);
-      if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
-      takeSplits(s, agentId, from, (answer as { splits?: unknown } | undefined)?.splits); // its split groups, parts and results
+      const came = await askHandover(s, agentId, from);
+      if (!ceo) noteMove(s, agentId, line(came));
     }
   } catch (error) {
     s.log.warn('move here incomplete', { agentId, from, error: String(error) });
@@ -233,9 +249,9 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
   await state.get(s)?.leaves.get(agentId);
   if (!homeElsewhere(s, agentId)) return { ok: true }; // it runs here after all: its notes stay
   const kv = new KvRepo(s.db);
-  const lines = new Set(Object.values(linesOf(kv, agentId))); // this PC's own move lines are about this PC: they stay out
+  const line = waitingLine(kv, agentId); // this PC's own move line is about this PC: it stays out
   kv.delete(NOTE_NS, agentId);
-  const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => !lines.has(note)).slice(-NOTES);
+  const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => note !== line).slice(-NOTES);
   const splits = splitsOf(s, agentId);
   return { ok: true, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}) };
 }
@@ -251,6 +267,9 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
     return { device: agent.deviceId && agent.deviceId !== self ? agent.deviceId : '', here: !homeElsewhere(s, agent.id) };
   };
   try { for (const agent of s.org.list()) seen.set(agent.id, look(agent)); } catch (error) { s.log.warn('agents\' PCs not read', { error: String(error) }); }
+  for (const [agentId, { here }] of seen) if (!here) stopForMove(s, agentId); // this PC went down before its leave was done
+  const offOnline = s.bus.on('device.upserted', (device) => { if (device.status === 'online' && !device.self) askOwed(s, device.id); });
+  askOwed(s);
   const off = s.bus.on('agent.upserted', (agent) => {
     const before = seen.get(agent.id);
     const now = look(agent);
@@ -262,6 +281,5 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
     else void arriveHere(s, agent.id, before.device);
   });
   options.mesh?.register(HANDOVER_METHOD, (params, from) => serveHandover(s, params, from), ['ceo', 'employee']); // 26.11.2026: an employee's PC an agent moved to
-  watchAwayFrom(s.db, s.clock.now()); // since when a PC out of reach counts as gone (the person's to-do rings, home.ts isGone)
-  return off;
+  return () => { off(); offOnline(); };
 }

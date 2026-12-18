@@ -9,7 +9,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 
 /** Modes whose workspace is the browser (resources/modes/browser.md, social.md). */
-export const BROWSER_MODES: ReadonlySet<string> = new Set(['browser', 'social']);
+const BROWSER_MODES: ReadonlySet<string> = new Set(['browser', 'social']);
 
 export interface BrowserTodoTarget { agentId: string; url?: string }
 

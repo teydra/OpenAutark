@@ -13,7 +13,6 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { appSource, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { personalAssistant } from '../day/assistant.ts';
-import type { Timers } from '../../shared/flow/timers.ts';
 import type { NewMailInfo } from './connections.ts';
 import { appToolName, cleanServerText } from './tools-schema.ts';
 import type { Connector } from './types.ts';
@@ -26,7 +25,6 @@ export interface MailWakeDeps {
   services: Pick<RuntimeServices, 'wakes' | 'org' | 'clock'> & { log?: Logger };
   /** The connector while it is on and connected (checked again when the wake is sent). */
   connected(appId: string): Connector | undefined;
-  timers?: Timers;
 }
 
 interface Pending { count: number; from?: string; subject?: string }

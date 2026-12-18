@@ -13,6 +13,10 @@ import type { ResourceState, Settings, SystemInfo } from '../../shared/model/sys
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
+import type { RelayState } from '../../shared/model/relay.ts';
+import type { RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
+import type { JoinerInfo } from '../devices/pair-proof.ts';
+import type { Naming } from '../remote/requests.ts';
 
 export interface PwaApi {
   state(): Promise<PwaState>;
@@ -43,11 +47,6 @@ export interface CompanyApi {
   /** Removes the device with this key everywhere (a CEO's device only; throws forbidden otherwise). */
   remove(key: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
-}
-
-export interface RpcExtras {
-  /** P5 (merged into RpcExtras): absent until the composition root wires it – devices.revoke then removes here only. */
-  company?: CompanyApi;
 }
 
 export interface OnboardingApi {
@@ -82,8 +81,6 @@ export interface PolicyApi {
   set(scope: { agentId?: string }, policy: ModelPolicy): void;
 }
 
-// ------------------------------------------------------------------ added by R4 contracts
-
 /** Media library (src/runtime/media/service.ts MediaService). */
 export interface MediaApi {
   list(filter: MediaFilter): MediaInfo[];
@@ -98,6 +95,36 @@ export interface PortabilityApi {
   restore(path: string): Promise<{ ok: true; restartRequired: true }>;
 }
 
+/** Pairing devices to the company (Settings › Devices): runtime/remote/service.ts and runtime/company (P5). */
+export interface RemoteApi {
+  state(): RemoteState;
+  /** Settings › Devices shows this device's codes (remote.state): the peer listener opens for a while (the linking window). */
+  codesShown(): void;
+  /** The Company ID and My ID, once here. */
+  ids(): { companyId?: string; myId?: string };
+  /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
+  keyReady(): Promise<boolean>;
+  /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
+  connect(input: { code: string; name?: string }): Promise<RemoteOutgoing>;
+  /** The person's yes to an agent's request. */
+  confirm(): Promise<RemoteOutgoing>;
+  /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
+  joinAs(name: string): Promise<RemoteOutgoing>;
+  cancel(): void;
+  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept; `except`: the companies its Accept left out. */
+  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[]): Promise<Record<string, unknown>>;
+  /** A request waiting on another device is decided there (the promise); one waiting here at once. */
+  decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
+  /** A new Company ID (a CEO's device): every device takes the new key. */
+  newCompanyId(): Promise<string>;
+}
+
+/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */
+export interface RelayApi {
+  state(): RelayState;
+}
+
+/** What the composition root hands the handlers. */
 export interface RpcExtras {
   media: MediaApi;
   portability: PortabilityApi;
@@ -109,42 +136,7 @@ export interface RpcExtras {
   voice: VoiceApi;
   policies: PolicyApi;
   catalogRefresh(): Promise<{ models: number; fetchedAt?: number }>;
-}
-
-/** Pairing devices to the company (Settings › Devices): runtime/remote/service.ts and runtime/company (P5). */
-export interface RemoteApi {
-  state(): import('../../shared/model/remote.ts').RemoteState;
-  /** Settings › Devices shows this device's codes (remote.state): the peer listener opens for a while (the linking window). */
-  codesShown?(): void;
-  /** The Company ID and My ID, once here. */
-  ids(): { companyId?: string; myId?: string };
-  /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
-  keyReady?(): Promise<boolean>;
-  /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
-  connect(input: { code: string; name?: string }): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
-  /** The person's yes to an agent's request. */
-  confirm(): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
-  /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
-  joinAs(name: string): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
-  cancel(): void;
-  /** A request waiting on another device is decided there (the promise); one waiting here at once. */
-  linkPhone?(info: import('../devices/pair-proof.ts').JoinerInfo): Promise<Record<string, unknown>>;
-  decide(id: string, accept: boolean, naming: { accountLink?: import('../remote/requests.ts').AccountLink; replace?: boolean }): void | Promise<void>;
-  /** A new Company ID (a CEO's device): every device takes the new key. */
-  newCompanyId(): Promise<string>;
-}
-
-export interface RpcExtras {
-  /** Remote (merged into RpcExtras above): absent until the composition root wires it – remote.* then answer 'unavailable'. */
-  remote?: RemoteApi;
-}
-
-/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */
-export interface RelayApi {
-  state(): import('../../shared/model/relay.ts').RelayState;
-}
-
-export interface RpcExtras {
-  /** The meeting server (merged into RpcExtras above): absent until wired – remote.relay then answers 'unavailable'. */
-  relay?: RelayApi;
+  company: CompanyApi;
+  remote: RemoteApi;
+  relay: RelayApi;
 }

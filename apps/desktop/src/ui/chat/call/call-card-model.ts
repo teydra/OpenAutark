@@ -1,9 +1,9 @@
-// B-085: the words of a call's two cards, as plain functions. The floating card (CallCard.tsx) while this device talks:
+// The words of a call's two cards, as plain functions. The floating card (CallCard.tsx) while this device talks:
 // status "Connecting…", "Listening · 1:23", "Speaking · 1:23", "Working… · 1:23", "On hold · 1:23" and the newest line of the call as its
 // caption. The call's item in the chat (CallTranscript.tsx, 1.4.7679 like Dot): "Call ended · 0:48", "Call · 1:12",
 // "Missed call · 19:05", two summary lines, and its sheet's title "Call with Ava · Today 21:24 · 48s" ("Call from Ava":
-// B-081 ring; the agents of the call and those heard in it, else the chat's name).
-// Calls rebuilt (DESIGN 07.12.2026 §2.7): an ended call's summary (CallRecord.summary, written by the live hub) under the
+// an agent's ring; the agents of the call and those heard in it, else the chat's name).
+// An ended call's summary (CallRecord.summary, written by the live hub) under the
 // row – who was in, who listened, the voice and its cost, the stops with their time, and each agent's end verdict.
 // Owns: these words. Never: reads stores, the clock or the DOM (callers pass `now` and names).
 

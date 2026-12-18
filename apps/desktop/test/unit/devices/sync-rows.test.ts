@@ -68,7 +68,7 @@ test('a wake for an agent whose home PC is away waits here and goes at the link-
   assert.equal(a.h.wakes.pending('ag_mara'), 1, 'it waits, unclaimed');
   net.up = true;
   assert.ok(await a.sync.catchUp('dev_b', undefined));
-  a.sync.resume();
+  a.sync.resume('dev_b');
   await settle();
   assert.equal(a.h.wakes.pending('ag_mara'), 0);
   assert.equal(b.h.wakes.pending('ag_mara'), 1, 'she answers on her PC');

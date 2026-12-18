@@ -81,10 +81,12 @@ function setup() {
       ],
     },
   } as unknown as RuntimeServices;
+  const companyKeys = new Map<string, string>(); // devices that are in the company by a key
   const extras = {
     catalogRefresh: recordAsync('extras.catalogRefresh', { models: 42, fetchedAt: 5 }),
     policies: { set: record('policies.set') },
     mesh: { rename: record('mesh.rename', { id: 'dev_laptop000001' }), revoke: record('mesh.revoke') },
+    company: { keyOf: (deviceId: string) => companyKeys.get(deviceId), remove: record('company.remove'), setCommOnly: record('company.setCommOnly') },
     pwa: {
       state: recordAsync('pwa.state', { enabled: true }),
       enable: recordAsync('pwa.enable', { enabled: true }),
@@ -114,7 +116,7 @@ function setup() {
     return entry.handler(params as never, ctx);
   }
   const named = (name: string) => calls.filter((entry) => entry[0] === name);
-  return { table, call, calls, named, db, services, data: data.dir, agent, profile };
+  return { table, call, calls, named, db, services, data: data.dir, agent, profile, companyKeys };
 }
 
 async function rejectsCode(promise: Promise<unknown>, code: string): Promise<void> {
@@ -251,12 +253,16 @@ test('models, policies and routing preview', async () => {
   await rejectsCode(call('routing.preview', { agentId: 'ag_missing00000' }), 'not_found');
 });
 
-test('devices: revoke routes phones to PWA revocation, PCs to the mesh; rename goes to the mesh', async () => {
-  const { call, named } = setup();
+test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device with a key to the company; rename goes to the mesh', async () => {
+  const { call, named, companyKeys } = setup();
   await call('devices.revoke', { id: 'dev_phone0000001' });
   await call('devices.revoke', { id: 'dev_laptop000001' });
   assert.deepEqual(named('pwa.revoke')[0], ['pwa.revoke', 'dev_phone0000001']);
   assert.deepEqual(named('mesh.revoke')[0], ['mesh.revoke', 'dev_laptop000001']);
+  companyKeys.set('dev_laptop000001', 'key-laptop');
+  await call('devices.revoke', { id: 'dev_laptop000001' });
+  assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop']]);
+  assert.equal(named('mesh.revoke').length, 1, 'the company removes it everywhere, the mesh is not asked again');
   await rejectsCode(call('devices.revoke', { id: 'dev_unknown00001' }), 'not_found');
   await call('devices.rename', { id: 'dev_laptop000001', name: 'Studio' });
   assert.deepEqual(named('mesh.rename')[0], ['mesh.rename', 'dev_laptop000001', 'Studio']);

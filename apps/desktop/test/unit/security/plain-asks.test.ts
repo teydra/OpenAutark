@@ -15,7 +15,7 @@ import { securityDefaults } from '../../../src/shared/model/security-settings.ts
 import { agentPurpose, answerWords, askStep, DETAILS_WORD, plainSentence, SECURE_NOTICE } from '../../../src/shared/text/permission-words.ts';
 import { commandPrograms } from '../../../src/runtime/security/command-programs.ts';
 import { nativeStep } from '../../../src/runtime/engines/claude/permissions.ts';
-import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
+import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
 import { answerOptions } from '../../../src/ui/settings/security-model.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -124,6 +124,13 @@ test('the sentence never names fewer or other programs than run: anything not re
   assert.deepEqual(commandPrograms('python3.12 .\\tools\\build.py --fast'), ['python3.12']); // the name as typed; the rest is the script's own arguments
   assert.deepEqual(commandPrograms('sudo node22 /srv/app/run.mjs'), ['node22']);
   assert.deepEqual(commandPrograms('pythonw tools/tray.pyw'), ['pythonw']);
+});
+
+test('several variables in front of a command are read to the end (two of them once looped forever)', () => {
+  assert.deepEqual(commandPrograms('A=1 B=2 npm test'), ['npm']);
+  assert.deepEqual(commandPrograms('if A=1 B=2 C=3 npm test'), ['npm']);
+  assert.equal(commandPrograms('A=1 B=2 node app.js'), undefined, 'a variable can change what an interpreter runs');
+  assert.equal(commandPrograms('A=1 B=2'), undefined, 'no program at all');
 });
 
 test('a harmless-sounding purpose never hides the step: the app\'s sentence stands first', () => {

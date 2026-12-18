@@ -85,3 +85,12 @@ Paket oder SDK, ein neuer Netzwerkweg in `apps/ios` oder in der gebündelten Obe
 
 Settings › Devices › Connection verlinkt `https://openautark.com/privacy/#meeting-server` (`apps/desktop/src/ui/settings/connect-text.ts`).
 Konto-Löschung (5.1.1(v)) entfällt: Die App hat kein Konto.
+
+## Weitere Pflicht aus 5.1.2(i): Einwilligung vor der Weitergabe an KI-Anbieter
+
+Beim ersten Start, auch nach einem Update, zeigt die App einmal `ConsentScreen` (`Autark/App/Views.swift`): was gesendet wird, wohin es geht,
+`https://openautark.com/privacy/`, Agree / Not now. Ohne Zustimmung lässt `PageLink` nur die in `Core/AiConsent.swift` genannten Aufrufe
+(Lesen, Verbindung, Stoppen, Entfernen) durch. Ändern und widerrufen: Settings › Devices › AI data use.
+
+Offen: Die Datenschutzseite nennt die verbundenen KI-Anbieter nur bei Kalender, Gmail, Transkription und Feedback. Ein allgemeiner Abschnitt
+über Chats, Fotos und Dateien fehlt dort noch.

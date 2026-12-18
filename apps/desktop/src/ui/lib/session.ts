@@ -94,7 +94,8 @@ export function blockedNote(method: MethodName): string | undefined {
   return needsHttps.value.has(method) ? HTTPS_NOTE : OWNER_NOTE;
 }
 
-/** The note for a setting a phone changes only over a secure transport (profile, day, security): HTTPS there, else the owner's. */
+/** The note for a setting a phone changes only over a secure transport (profile, day, security): HTTPS there, else the owner's; a colleague reads whose setting it is. */
 export function settingsLockNote(): string {
+  if (session.value?.kind === 'person') return 'Set by the owner of the organisation';
   return session.value?.kind === 'device' && !session.value.secure ? HTTPS_NOTE : OWNER_NOTE;
 }

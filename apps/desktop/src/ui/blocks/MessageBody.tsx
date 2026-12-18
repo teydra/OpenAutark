@@ -113,14 +113,18 @@ function MessageTaskRows(props: { message: Message }) {
     : null;
 }
 
+const isAsk = (block: UiBlock): boolean => specFor(block.type)?.kind === 'ask';
+
+/** Only agents and the system ask: a person cannot create to-dos for a person by writing a fence. */
+const mayAsk = (message: Message): boolean => message.authorKind === 'agent' || message.authorKind === 'system';
+
 function UiPart(props: { part: Extract<Part, { kind: 'ui' }>; message: Message }) {
   const { part, message } = props;
   const result = part.result;
   if (!result.ok) return <SourceFallback label="Couldn't display" source={result.source} lang="ui" />;
   const block = result.block;
-  const ask = specFor(block.type)?.kind === 'ask';
-  // Humans cannot create to-dos for the human by writing a fence.
-  if (ask && message.authorKind !== 'agent' && message.authorKind !== 'system') return <CodeBlock code={JSON.stringify(block, null, 2)} lang="ui" />;
+  const ask = isAsk(block);
+  if (ask && !mayAsk(message)) return <CodeBlock code={JSON.stringify(block, null, 2)} lang="ui" />;
   if (isSuperseded(message.conversationId, block.id, message.seq, part.index)) {
     return <Superseded block={block} ask={ask} message={message} index={part.index} />;
   }
@@ -165,9 +169,7 @@ const PartView = memo(PartViewInner, (a, b) => a.part === b.part
 export function MessageBody(props: { message: Message }) {
   const { message } = props;
   const parts = useParts(message);
-  const ownAsk = (message.authorKind === 'agent' || message.authorKind === 'system') && parts.some(
-    (part) => part.kind === 'ui' && part.result.ok && specFor(part.result.block.type)?.kind === 'ask',
-  );
+  const ownAsk = mayAsk(message) && parts.some((part) => part.kind === 'ui' && part.result.ok && isAsk(part.result.block));
 
   // Feed the per-chat "same id ⇒ update in place" registry once the blocks are final (agents
   // and the system only: an external author never collapses an agent's ask or approval block).

@@ -89,10 +89,16 @@ function openLines(ctx: ToolContext, found: TaskView[], ownerId: string | undefi
   return lines;
 }
 
+/** One open task: a quest as its quest line, a to-do as its own. */
+function openLine(ctx: ToolContext, task: TaskView, names: NoteNames, now: number): string {
+  if (!isQuest(task)) return todoLine(task, ctx.agent.id, names, now);
+  return questLine(task, ctx.agent.id, names, now, nextNoteOn(ctx.services, noteIdsOf(task)));
+}
+
 /** What I gave away that is still open, one line each – a quest as its quest line, a to-do with its owner and state (A4). */
 function givenLines(ctx: ToolContext, names: NoteNames, now: number): string[] {
   const s = ctx.services;
-  return givenWork(s, ctx.agent.id).map((task) => (isQuest(task) ? questLine(task, ctx.agent.id, names, now, nextNoteOn(s, noteIdsOf(task))) : todoLine(task, ctx.agent.id, names, now)));
+  return givenWork(s, ctx.agent.id).map((task) => openLine(ctx, task, names, now));
 }
 
 export const listTool = defineTool<{ id?: string; who?: string; search?: string; done?: boolean; given?: boolean }>({
@@ -131,7 +137,7 @@ export const listTool = defineTool<{ id?: string; who?: string; search?: string;
     if (args.search?.trim()) {
       const hits = relatedWork(s, args.search, 10, ownerId === undefined ? undefined : (row) => ownerOf(row) !== ownerId);
       const found = hits.map((hit) => s.tasks.get(hit.id)).filter((task): task is TaskView => !!task);
-      return text(found.length ? found.map((task) => (isQuest(task) ? questLine(task, ctx.agent.id, names, now, nextNoteOn(s, noteIdsOf(task))) : todoLine(task, ctx.agent.id, names, now))).join('\n') : 'No open work fits these words.');
+      return text(found.length ? found.map((task) => openLine(ctx, task, names, now)).join('\n') : 'No open work fits these words.');
     }
     if (who === 'me') return text(myQuestsSection(s, ctx.agent.id, zone, true));
     const found = s.tasks.list({ ...owner, status: [...UNFINISHED], includeSteps: true, limit: 500 });
@@ -139,4 +145,3 @@ export const listTool = defineTool<{ id?: string; who?: string; search?: string;
     return text(lines.length ? lines.join('\n') : 'Nothing open there.');
   },
 });
-

@@ -1,4 +1,4 @@
-# Architecture – Workforce agent OS
+# Architecture – Autark
 
 > The map of the code as it is now – for every human and agent that works on it: layers, modules, data, flows and the
 > rules each part owns. The product is Autark; the code still says `workforce`. Build history: BUILD_LOG (internal).
@@ -275,7 +275,7 @@ watcher's ring and morning-pass timers §4.3).
   and the runtime's start arms one 30 minutes on for every agent with open loops and no queued wake (`armIfOpen`; it
   covers an app closed mid-turn). Presence – working, open, idle, paused – is derived each time, never stored
   (`idle/presence.ts`): `agents.list`, the team view, a lead's "## My team now" and STATUS.md read it. Its live block
-  shows the check-in in **"## My calendar"** (`context/calendar.ts`: the check-in and its schedules ahead – time and
+  shows the check-in in **"## My calendar"** (`context/prompt-volatile.ts`: the check-in and its schedules ahead – time and
   what, a repeating one with its rule – at most 6 lines, '' when none).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
@@ -484,7 +484,7 @@ watcher's ring and morning-pass timers §4.3).
   formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
   the Work page and a task bubble alike. `runs`/`run_items` stay this PC's journal (Team › Runs). A running split group
   shows as its parts' runs (`AgentActivity.split`); the header line folds a group into one entry ("2 of 5 parts working").
-* **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/worked.ts`): agent-to-agent rate, ping-pong and circular discussions without a
+* **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/delivery-route.ts`): agent-to-agent rate, ping-pong and circular discussions without a
   person's line, task progress or work between the lines pause agent-triggered wakes until a person's line, a task change or a line
   from a turn that did work (a task, schedule, hand-over or result run counts as work); an @mention always wakes and ends a
   back-and-forth pause, and the rate pause ends by itself once the minute has room; more than five important messages of one
@@ -579,7 +579,7 @@ watcher's ring and morning-pass timers §4.3).
 * **Per turn** (`context/quest-text.ts`, `context/prompt-volatile.ts`): `## My quests` – one line per open quest I own,
   hold an open to-do in or gave, no cap (`title · task_… · person: n open (next: …) · me: n · <colleague> n · next note
   <when>`), then `Other:` my lone to-dos; `## My calendar` – my check-in and my notes and posts ahead (§4.1,
-  `context/calendar.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
+  `context/prompt-volatile.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
   hand-over of a `context.fold` is written by the agent itself (§5.1).
@@ -1549,7 +1549,7 @@ permission requests answered allow. **In Secure mode** (§7.6) the native tools 
 `can_use_tool` request → `services.security.gate`, `engines/claude/permissions.ts`); Codex `workspaceWrite` with
 `writableRoots` = the open write folders (`untrusted` when commands ask), each approval request through the gate for that
 one step (`codex/native-gate.ts`), a thread loaded under the other mode is reloaded once; ACP permission requests through
-the gate (`acp/permissions.ts`). Flags apply from the next turn.
+the gate (`acp/turn.ts`). Flags apply from the next turn.
 
 | Engine | How it runs (`runtime/engines`) |
 |---|---|
@@ -1820,7 +1820,7 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
 
 * `<data>/connectors/mcp.json` – `{"mcpServers": {"<name>": {"url", "headers"} | {"command", "args", "env", "cwd"}}}`
   (the map Claude Code, Cursor and Codex use; `"disabled": true` turns one off). `mail.json` – mailboxes (address,
-  password, agent, optional imap/smtp). Optional `contactStopFile` names a local JSON DNC array
+  password, agent, optional imap/smtp and `name`, the sender name, else the person's from the settings). Optional `contactStopFile` names a local JSON DNC array
   (`status: "DNC"`, `addresses`, `organization_domains`) – workspace-relative (`communication/campaign-dnc.json`, read from
   the company workspace of the PC that sends, so the synced mail.json works on every PC) or absolute; mail delivery reads it before login and SMTP,
   checks the whole envelope and fails closed on invalid configuration. Domain entries include subdomains.
@@ -1981,7 +1981,7 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   * a browser move the gate never sees (a click, a form, a redirect): one rule `shared/model/nav-rule.ts` for the agents'
     own browsers (`browser/nav-guard.ts`) and a side tab an agent drives (`main/side-driver/guard.ts`).
 * **Secrets never reach a model** (every mode): besides the leak guard on tool arguments and the redaction of tool
-  outputs, every engine the registry hands out (`engines/registry.ts`, `engines/redacted.ts`) passes the whole input of
+  outputs, every engine the registry hands out (`engines/registry.ts`) passes the whole input of
   each model call – system prompt and live context, the turn's input and history, the trace, each tool output that goes
   back, a steer, a rebuilt session – through the vault's redactor once (`SecurityService.redact`; known values only, a
   value under 8 characters only right after a secret label). An engine's own tools' outputs never pass Autark.
@@ -2016,7 +2016,7 @@ number first (the legend's, `Device.n`) and whose it is in its line (`Device.use
 row goes out, `devices/mesh.ts` view) – with right-click Rename and Remove (a PC behind this one ends with its version,
 `device-version.ts`); the Connection group with one
 row per phone (its way and bytes, below). `remote.newCompanyId` makes a new company key and ID. Connection settings
-(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.enabled`, `pwa.bind`) are `settings.json`
+(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.bind`) are `settings.json`
 keys the AI changes. Gone with P5 (30.11.2026): Remote IDs per device and their ID trees and chains (`remote/code.ts`), the
 nearby list, connect by address, the PC-served pairing links, `people.invite`/`join`, `phone.pairLink` and Team › PersonJoin.
 
@@ -2289,7 +2289,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     link-up). `flushLedger` (a leave) stamps the changes of this moment and pushes them. Gone: the cursors, owed rows,
     `becameWriter`, branches (`ledger-branch.ts`) and the busy/settled announcements (`ledger-settled.ts`,
     `settled-state.ts`; migration 124 drops their kv).  * **Moving** (`agents/move.ts`, one watcher on `agent.upserted` for every cause – the tool, the app's "Works on",
-    a synced row, a takeover): leaving this PC stops the agent's main turn at once like the person's Stop (its own
+    a synced row): leaving this PC stops the agent's main turn at once like the person's Stop (its own
     `agents.update device` call runs to its end, `movingMyself`), stops its parts, flushes the record and sends its
     waiting wakes on; arriving here marks it `arriving` (the dispatcher starts no turn) and asks the PC it came from
     `agents.handover` – that PC answers when its leave is done, with the repair notes still waiting there; at the answer,
@@ -2299,17 +2299,18 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     does not move itself. Before this PC stops for the person or the system, what runs here moves to its next home at once
     (`handOverAtQuit`, from `devices.bye` – main's goodbye at a quit, and at a session's end also where Windows sends no
     quit; never for an update), waited for at most 5 s; with no other home online the agent stays.
-  * **Going on elsewhere – the lease** (owner 21.11.; identity-sync P6c; `devices/sync/takeover.ts`, `home.ts goesOn`;
-    `home.ts homesOf` – the PCs it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), and with
-    none named all of the person's own PCs as the links say now, one linked later too; the stored copies from before go
-    once, when every own PC runs 0.3.40 and its rows are here, `bridge/homes-follow.ts`): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
-    the holder is a CEO PC gone (`home.ts isGone`: out of reach ≥ 1 min, `TAKEOVER_MS`, from the later of its last-seen time and
-    this runtime's start; after a goodbye for an update not before `UPDATE_GRACE_MS`, 10 min, from that goodbye), the
-    smallest-id online PC among its homes takes the lease – with a wake due or not – by writing `deviceId` itself (the row
-    travels; the PC it left stays one of the homes a row names); no "settled" gate: what the old holder did meanwhile merges with this
-    work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
-    fire where the lease is (`firesHere`). The agent reads "My PC <H> has not been reachable since HH:MM, so I go on on
-    <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.
+  * **The lease – no takeover** (owner 17./18.12.2026; `home.ts homeElsewhere`, `firesHere`; `home.ts homesOf` – the PCs
+    it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), with none named all of the person's own
+    PCs): the agent's lease is its row's device (`deviceId`). Nothing moves by itself: while its PC is off, however long,
+    the agent stays on it and its wakes and schedules wait there; only a move by command (`agents.update device`) changes
+    it, and the move leaves `homes` as set.
+  * **Once-only work – any own PC** (CEO 18.12.2026: no one PC does it; `home.ts turnOf`): the person's to-do rings and
+    appointments, a 'team' row nobody placed and the digest are done by whichever of the person's own PCs is on. The claim
+    is the mark the work leaves on synced data – `ledger.ringedAt`, the notice (`calendar/noticed.ts`, sync kind
+    `calendar_noticed`), the row's owner, the time in `company-picture.md` – and who finds it does nothing. Each piece has
+    its own order of the PCs that are on (a hash of piece and PC; agents off: last); one whose mark is still missing after
+    `TURN_MS` per PC before it does the piece. A 'team' row is placed at once where it is made or given. PCs that are on
+    but cannot reach each other each do the work: a reminder twice rather than never. An employee's seat does none of it.
   * **The same on every home** (units of the version-vector sync since 02.12.2026: `devices/sync/kinds/home.ts`,
     `home-folder.ts`, `home-take.ts`, `browser.ts`, door `homes.ts`; only between the agent's homes – `access.ts` with
     `files/roots.ts homePeers`, CEO PCs, inside the channel; a device that became a home gets them once, `backfill.ts
@@ -2337,8 +2338,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     a network path or one not absolute on the receiver's OS goes to the inbox untouched; the landing folder must be
     open to the sending agent under the receiver's rules, else the inbox with the reason. A receiver before this version
     takes single files into its inbox only.
-  * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, takeover after 60 s,
-    merge after a split).
+  * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, no takeover while a
+    PC is gone, merge after a split).
 * **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
   on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
   re-enrols at its first link with `{t:'enrol'}` (`rendezvous/phone.ts`) and gets its certificate and rows; access exists exactly while its accepted device row exists (no "Phone access"
@@ -2360,8 +2361,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
   the meeting server's tunnel; `phone.forget` revokes its own row.
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
-* **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
-  `pwa.bind` (localhost, lan, tailscale) decide where. The PC-served browser pairing is gone (P5: `pwa.link`,
+* **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
+  `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
   `pwa.exchange`, the 6-digit code `pwa/pair-code.ts`, `ui/pwa` AccessRequest/JoinRequest, join and access pages); a
   browser or phone pairs through the one flow (§8 "Connecting devices"); only token hashes are stored. A paired
   phone of the owner has full access (Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to everyone" – every
@@ -2622,7 +2623,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   in a header; checked against a fake socket only). Since 17.12.2026 a call speaks only through a live voice – the
   ChatGPT plan voice or an API-key realtime engine (`calls/voice/*`); there is no free local voice. A device that cannot
   run the expected live voice says why in the call (`calls.voiceMiss`, never silence). **The end of a call**
-  (`calls/call-end.ts`, `call-verdict.ts`): the voice names, per agent of the chat, whether the call holds something that
+  (`calls/call-end.ts`): the voice names, per agent of the chat, whether the call holds something that
   agent acts on; those agents get one wake with the call's lines as one block (`CALL_WAKE`), the others find it at their
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
@@ -2695,10 +2696,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   agent's `feedback.report` (Trust AI mode): plain fields – text, time, optional screenshot, app version, device, company –
   as one new document in the maker's Firestore (`resources/feedback/{receiver.json,firestore.rules}`: anyone may create,
   nobody reads through the rules). Not end-to-end encrypted. The page is Settings › Feedback (`ui/settings/FeedbackPage.tsx`,
-  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window. A report stays in the page's
+  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window,
+  on Android so do volume up and down pressed together (`VolumePair` → `ui/feedback/volume-keys.ts`; held, they dictate until let go, but not
+  during a call). A report stays in the page's
   storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
   (`runtime/feedback/receive.ts`): the company whose vault holds the secret `feedback-service-account` reads the mailbox
-  every five minutes, turns each report into one team task (screenshot attached) and deletes the document.
+  every five minutes, turns each report into one team task (screenshot attached, notes end with `report <id>` – the id an
+  agent's `feedback.report` answers with) and only then deletes the document; one that cannot become a task stays for the
+  next fetch without holding back the others. `feedback.receive: false` in that company's settings stops it while the key stays.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
   * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
     with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the

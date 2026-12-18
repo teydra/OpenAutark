@@ -31,13 +31,13 @@ test('point 6: a socket closed before its first frame lost a race; a timeout or 
   const log: Logger = { debug: line('debug'), info: line('info'), warn: line('warn'), error: line('error') };
   const fake = (readyState: number) => Object.assign(new EventEmitter(), { readyState, OPEN: 1, CONNECTING: 0, close: () => undefined });
   const closedQuiet = fake(3);
-  acceptPhone(closedQuiet as never, { phones: { acceptDirect: async () => { throw new Error('Handshake: socket closed'); } }, log: () => log }, '10.0.0.91');
-  acceptPeer(fake(3) as never, { mesh: { accept: async () => { throw new Error('Handshake: socket closed'); } }, log: () => log }, '100.64.0.7');
-  acceptPhone(fake(1) as never, { phones: { acceptDirect: async () => { throw new Error('Handshake timed out'); } }, log: () => log }, '10.0.0.91');
+  const done = [acceptPhone(closedQuiet as never, { phones: { acceptDirect: async () => { throw new Error('Handshake: socket closed'); } }, log: () => log }, '10.0.0.91'),
+    acceptPeer(fake(3) as never, { mesh: { accept: async () => { throw new Error('Handshake: socket closed'); } }, log: () => log }, '100.64.0.7'),
+    acceptPhone(fake(1) as never, { phones: { acceptDirect: async () => { throw new Error('Handshake timed out'); } }, log: () => log }, '10.0.0.91')];
   const spoke = fake(3);
-  acceptPeer(spoke as never, { mesh: { accept: async () => { await new Promise((resolve) => setImmediate(resolve)); throw new Error('Handshake: bad hello'); } }, log: () => log }, '100.64.0.7');
+  done.push(acceptPeer(spoke as never, { mesh: { accept: async () => { await new Promise((resolve) => setImmediate(resolve)); throw new Error('Handshake: bad hello'); } }, log: () => log }, '100.64.0.7'));
   spoke.emit('message', Buffer.from('{}'));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(await Promise.all(done), [false, false, false, false]);
   assert.deepEqual(lines.filter((entry) => entry.level === 'debug').map((entry) => entry.message).sort(), ['peer socket closed before its handshake (another way won)', 'phone socket closed before its handshake (another way won)']);
   assert.deepEqual(lines.filter((entry) => entry.level !== 'debug').map((entry) => `${entry.level} ${entry.message}`).sort(), ['info phone handshake failed', 'warn peer handshake failed']);
 });

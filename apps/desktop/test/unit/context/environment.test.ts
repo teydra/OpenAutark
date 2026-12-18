@@ -1,6 +1,6 @@
 // "## My environment": the stable part (this PC, workspace, the person's files and the data folder, how to search the
 // web this turn, screen tools, the one line on instruction files) is deterministic and names only offered tools; the
-// live part ("## My environment now") says only what moves on its own – free disk below 2 GB, the companies on this PC
+// live part ("## My environment now") says only what moves on its own – the companies on this PC
 // and the linked PCs (B-075), accounts needing a sign-in (labels only, every mode), connected apps – and is left out
 // when there is nothing to say; the lines speak as the agent (first person); B-080: the Windows shell line;
 // B-089: the models line is the volatile section 'models', no longer in the stable part.
@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fixture, route, VIDEO_MODE } from './fixture.ts';
 import {
-  ENVIRONMENT_HEADER, INSTRUCTION_FILES_LINE, companiesLine, diskLine, environmentNow, environmentSection, homeLine, memoryLine, notesLine, osName,
+  ENVIRONMENT_HEADER, INSTRUCTION_FILES_LINE, companiesLine, environmentNow, environmentSection, homeLine, memoryLine, notesLine, osName,
   windowsShellLine, workspaceLine, type SystemFacts,
 } from '../../../src/runtime/context/environment.ts';
 import { HELPER_NOTE } from '../../../src/runtime/engines/codex/helper-thread.ts';
@@ -159,25 +159,6 @@ test('the workspace line is one plain fact', () => {
   assert.equal(workspaceLine(''), '');
 });
 
-test('B-080: below 2 GB free the volatile environment names the disk, rounded down to 0.1 GB; more, or unknown, gives no line', () => {
-  const f = setup({ tools: ['files.read'] });
-  const GB = 1024 ** 3;
-  const line = (gb: string) => `This PC's disk has only ${gb} GB free. I make room before it is full – temp files, caches and build output that rebuilds itself – and keep everyone's work and data.`;
-  assert.equal(diskLine(f.services, () => 1.45 * GB), line('1.4'));
-  assert.equal(diskLine(f.services, () => 0.05 * GB), line('0.0'));
-  assert.equal(diskLine(f.services, () => 5 * GB), '');
-  assert.equal(diskLine(f.services, () => 2 * GB), '', 'from 2 GB on: nothing to say');
-  assert.equal(diskLine(f.services, () => undefined), '');
-  const now = (free: number) => environmentNow(f.services, { agent: f.vid, mode: GENERAL }, () => free);
-  assert.ok(now(1.45 * GB).includes(`\n${line('1.4')}`), now(1.45 * GB));
-  assert.equal(now(1.41 * GB), now(1.49 * GB), 'the same 0.1 GB step: the same section text, so the volatile delta sends nothing new');
-  assert.notEqual(now(1.39 * GB), now(1.41 * GB), 'the next step down: a new text');
-  assert.ok(!now(5 * GB).includes('disk'), now(5 * GB));
-  const probed: string[] = [];
-  environmentNow(f.services, { agent: f.vid, mode: GENERAL }, (dir) => { probed.push(dir); return undefined; });
-  assert.deepEqual(probed, [path.resolve('/appdata/Workforce')], 'the data folder\'s disk');
-});
-
 test("H1: no line on Codex's sub-agent note in the environment (it stood before that note); the Codex adapter's app note says it", () => {
   const f = setup({ tools: ['agents.create', 'tasks.create'] });
   const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine: 'codex' } }, undefined, WIN);
@@ -196,7 +177,7 @@ test('stable environment: the person\'s files, the data folder and its map; with
   const f = setup({ tools: ['files.read', 'files.list', 'files.search'] });
   const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
   assert.ok(text.includes(`\nThe person's own files: ${os.homedir()} and its folders – files.search without a path searches the workspace, then this folder – what I make from them goes beside them.\n`), text);
-  assert.equal(environmentNow(f.services, { agent: f.vid, mode: GENERAL }, () => undefined), '', 'nothing moves on its own: no live section');
+  assert.equal(environmentNow(f.services, { agent: f.vid, mode: GENERAL }), '', 'nothing moves on its own: no live section');
   // E1: where the person's files are – only with a file tool; the search remark (F2/G1: what a search without a path covers) only with files.search.
   assert.equal(homeLine(new Set(['files.read']), 'C:\\Users\\Ada'), "The person's own files: C:\\Users\\Ada and its folders – what I make from them goes beside them.");
   assert.equal(homeLine(new Set(['web.fetch']), 'C:\\Users\\Ada'), '');

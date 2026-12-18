@@ -11,13 +11,12 @@ import type { TabPosition } from '../../../shared/api/methods-tabs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { selfId } from './home.ts';
 import { localId, sharedId } from './tabs-map.ts';
+import { plain, finite } from '../basics.ts';
 
 export const POSITIONS_MAX = 200;
 const TAB_MAX = 700;
 
 type Services = Pick<RuntimeServices, 'db' | 'bus'>;
-const plain = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** A position as it may be kept (the fraction clamped to 0..1), else undefined. */
 export function positionOf(value: unknown): TabPosition | undefined {

@@ -1,7 +1,8 @@
 // The task an ask message belongs to (rebuild B item 6, 12.12.2026: the ask goes in its message, not a strip above the
 // composer). From the tasks already in the cache – no second record: the to-do anchored to the message gives its task
 // (its parent, else itself). Nothing in the task's own room (the room is the task), nothing for a reminder or mini-app.
-// Owns: this lookup (test/unit/task-center/ask-task-row.test.ts). Never: imports the store, rpc or the DOM.
+// Also the chat an ask's line stands in (lineRoomOf).
+// Owns: these lookups (test/unit/task-center/ask-task-row.test.ts). Never: imports the store, rpc or the DOM.
 
 import type { TaskView } from '../../shared/model/tasks.ts';
 
@@ -17,3 +18,6 @@ export function askTaskIds(todos: readonly AskTodo[], messageId: string, chatId:
   }
   return [...ids];
 }
+
+/** The chat an ask's line stands in: its message's chat, else its task's room (a part's is its task's). */
+export const lineRoomOf = (todo: Pick<TaskView, 'id' | 'parentId' | 'conversationId'>): string => todo.conversationId ?? todo.parentId ?? todo.id;

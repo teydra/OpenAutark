@@ -14,9 +14,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { isPlanProvider } from '../../../shared/model/plan-roles.ts';
 import { ownHomes } from '../../accounts/cli-homes.ts';
-import { DevicesRepo } from '../repo.ts';
 import { planFrom } from './employee.ts';
-import { linkOf, links, type Link } from './home.ts';
+import { links, type Link } from './home.ts';
 
 type PlanFacts = Pick<Account, 'id' | 'provider' | 'auth' | 'thisPcOnly'>;
 
@@ -26,8 +25,7 @@ export function personPlan(account: Pick<Account, 'provider' | 'auth'>): boolean
 }
 
 /** Whether the link `link` shares the plan `account`: a person's own PCs always (U14); others only when it is not kept to them. */
-export function sharesPlan(db: RuntimeServices['db'], link: Link | undefined, account: PlanFacts): boolean {
-  if (!link) return false;
+function sharesPlan(db: RuntimeServices['db'], link: Link, account: PlanFacts): boolean {
   if (link.kind === 'ceo') return true; // my own PCs
   if (account.thisPcOnly || !personPlan(account)) return false;
   const from = planFrom(db, account.id);
@@ -53,13 +51,7 @@ export function planShared(db: RuntimeServices['db'], account: PlanFacts | undef
   return other.user.role === 'ceo' && from !== undefined; // on the member's device: the company's plan goes back
 }
 
-/** The link to `peer` when it shares `account`, else undefined. */
-export function planLink(db: RuntimeServices['db'], peer: string, account: PlanFacts): Link | undefined {
-  const link = linkOf(new DevicesRepo(db).get(peer));
-  return sharesPlan(db, link, account) ? link : undefined;
-}
-
-/** Every linked PC (but `except`) – what a send goes to; each send filters per plan (planLink). */
-export function planPeers(db: RuntimeServices['db'], except?: string): string[] {
-  return links(db).filter(({ record }) => record.id !== except).map(({ record }) => record.id);
+/** The linked PCs that share the plan `account`. */
+export function planPeers(db: RuntimeServices['db'], account: PlanFacts): string[] {
+  return links(db).filter(({ link }) => sharesPlan(db, link, account)).map(({ record }) => record.id);
 }

@@ -104,7 +104,7 @@ export function scopeOfPath(rel: string): { scope: KnowledgeScope; scopeId?: str
 }
 
 /** Pinned = below a pinned/ a prompt reads (company/, branches|agents|chats/<id>/), at any depth. */
-const isPinned = (rel: string): boolean => {
+export const isPinned = (rel: string): boolean => {
   const parts = rel.split('/');
   const root = parts[0] === 'company' ? 1 : ['branches', 'agents', 'chats'].includes(parts[0]!) ? 2 : -1;
   return root > 0 && parts[root] === PINNED_DIR && parts.length > root + 1;

@@ -1,26 +1,15 @@
-// Realtime voice sessions (calls.realtime*): the low-latency way of a chat's voice mode with the agent its live voice
-// speaks as (setup.ts realtimeAgent). It is part of the device's call in that chat (call-log.ts: it opens it or joins the one
-// open there; the device's close ends it, other ends leave it to the voice conversation that takes over). The device
-// streams microphone audio here (calls.realtimeSend), the runtime keeps the provider connection (the key never leaves the
-// runtime) and the device takes the answer audio and turn events with a long poll (calls.realtimePull – nothing runs while
-// nobody waits). Both transcripts go into the chat as quiet lines with the call's id (the person's marked live, the agent's
-// marked spoken so no voice loop reads it again); real work goes to the agent's full turn (hand_over → a wake with the
-// request and a quiet "Handed over" line of the call). The written answer of the agent or a colleague in the chat during
-// the session is told by the voice (as quoted chat data, never as an instruction); the person's typed lines become context
-// (setup.ts realtimeHistory: the colleagues' earlier lines too, by name). One session per chat; it ends
-// with close(), the device's connection closing (also while the provider still connects), a provider failure, no device
-// pulling for a minute (idle) or the maximum length.
-// 30.11.2026 (feedback 3EF84743): the cost lock (accounts/paid-lock.ts) holds right before the connect, and switching paid
-// use off ends a session that costs; the call goes on without a live voice (voice-calls.ts, as for a lost voice).
-// B-081: open with a callId takes that call (call-log.ts take) once the provider is open (a failed start leaves the ring
-// ringing for the voice conversation): it answers an agent's ring – the voice speaks as the caller and opens with its
-// line – or takes the call over (this chat's session of it on another device here then ends; a session whose call row
-// shows another holder, also by sync, ends TAKEN_OVER). A ring in a chat with more agents: the voice speaks as the caller for the
-// whole team and names the others (calls rebuilt, 07.12.2026).
-// Calls v3 (08.12.2026): a callId comes in through call-log.ts attach like every other way in – it answers a ring, takes
-// the call when its person holds it on another device (3.1.182: the person's join is the hand-over, no button), else
-// joins. A join never ends another device's session: while one runs in this chat, another person's device gets no second
-// one (conflict) and the call's voice stays where it is.
+// Realtime voice sessions (calls.realtime*): low-latency voice with the chat's agent, as part of the device's call
+// (call-log.ts). The device streams microphone audio in (calls.realtimeSend); the runtime keeps the provider connection
+// (the key never leaves the runtime); the device long-polls answer audio and turn events (calls.realtimePull).
+// Transcripts go into the chat as quiet lines with the call's id (the agent's marked spoken so no voice loop reads it
+// again); real work goes to the agent's full turn (hand_over → wake plus a quiet "Handed over" line). Written chat
+// lines during the session are told to the voice as quoted data, never as instructions. One session per chat; it ends
+// on close(), the device leaving, a provider failure, no pull for a minute (idle) or the maximum length.
+// The cost lock (accounts/paid-lock.ts) holds before the connect; switching paid use off ends a session that costs
+// and the call goes on without a live voice.
+// open with a callId attaches via call-log.ts once the provider is open (a failed start leaves the ring ringing):
+// it answers a ring, takes the call from another device, or joins. A join never ends another device's session; a
+// session whose call row shows another holder (also by sync) ends TAKEN_OVER.
 // Owns: the sessions, their bounded event queues and the chat lines they write. Never: keeps audio, prices
 // anything (the provider bills) or lets another device use a session.
 
@@ -39,9 +28,7 @@ import type { CallLog, Taken } from '../call-log.ts';
 import { onlyAccountName } from '../call-row.ts';
 import type { LiveVoiceEvents } from '../../../shared/model/call-live.ts';
 import { socketCandidate } from '../voice/engine-choice.ts';
-import type { LiveFetch } from '../voice/live-webrtc.ts';
-import { VoiceCalls, type OpenedSocket } from '../voice/voice-calls.ts';
-import type { SocketFactory, VoiceEngine } from './engine.ts';
+import type { OpenedSocket, VoiceCalls } from '../voice/voice-calls.ts';
 import { realtimeAgent, realtimeChoice, realtimeRefusal } from './setup.ts';
 import { chatLine, voiceConfig } from '../voice/voice-setup.ts';
 import { assertChargeAllowed } from '../../accounts/paid-lock.ts';
@@ -57,16 +44,9 @@ export interface RealtimeDeps {
   services: () => RuntimeServices;
   /** The call rows: a session is part of its device's call. */
   log: CallLog;
-  connect: SocketFactory;
   timers: Timers;
-  /** The runtime's voice calls (voice/voice-calls.ts): the provider session opens there and joins the hub. Without: a private one (tests). */
-  voices?: () => VoiceCalls | undefined;
-  /** Tests: another engine than the account's adapter. */
-  engine?(key: string, baseUrl: string | undefined): VoiceEngine;
-  /** A session nobody pulls from ends after this (default 60 s). */
-  idleMs?: number;
-  /** A session ends after this at most (default 60 min). */
-  maxMs?: number;
+  /** The runtime's voice calls (voice/voice-calls.ts): the provider session opens there and joins the hub. Undefined once the runtime stopped. */
+  voices: () => VoiceCalls | undefined;
 }
 
 interface Waiter { after: number; resolve(pull: RealtimePull): void; timer: unknown; done?: boolean }
@@ -94,7 +74,6 @@ interface Session {
 export class RealtimeCalls {
   private readonly deps: RealtimeDeps;
   private readonly sessions = new Map<string, Session>();
-  private privateVoices?: VoiceCalls;
   /** Why the last sessions ended (a pull that comes after the end still learns it – TAKEN_OVER starts no fallback). */
   private readonly gone = new Map<string, string>();
 
@@ -104,14 +83,7 @@ export class RealtimeCalls {
 
   private get s(): RuntimeServices { return this.deps.services(); }
 
-  private voices(): VoiceCalls {
-    const shared = this.deps.voices?.();
-    if (shared) return shared;
-    const noFetch: LiveFetch = () => Promise.reject(new Error('No network in this voice.'));
-    return (this.privateVoices ??= new VoiceCalls({ services: this.deps.services, log: this.deps.log, fetch: noFetch, connect: this.deps.connect, socketEngine: this.deps.engine }));
-  }
-
-  /** `there` (21.1.69, calls.realtimeOpen): a ring is answered only on the PC that rang – another PC refuses before anything opens. */
+  /** `there`: a ring is answered only on the PC that rang – another PC refuses before anything opens. */
   async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, there = false): Promise<{ sessionId: string; model: string; agentId: string }> {
     if (!this.s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
     admit(this.s, conversationId); // the door (call-door.ts), before the chat's history goes to a provider
@@ -133,7 +105,6 @@ export class RealtimeCalls {
       throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
     if (signal?.aborted) throw new WorkforceError('unavailable', 'The device left.');
-    // B-081: a call it takes is taken once the provider is open – a start that fails leaves the ring ringing for the voice conversation.
     const callId = take ?? this.deps.log.start(conversationId, device, signal, undefined, { handoff: true }); // calls.realtimeOpen is the call button's tap (call-start.ts): an explicit Join
     const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
     this.sessions.set(session.id, session);
@@ -142,11 +113,11 @@ export class RealtimeCalls {
     if (signal) { signal.addEventListener('abort', left, { once: true }); session.off.push(() => signal.removeEventListener('abort', left)); }
     const connecting = new AbortController(); // ending the session cancels the connect
     session.off.push(() => connecting.abort());
-    const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), this.deps.maxMs ?? MAX_MS);
+    const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), MAX_MS);
     session.off.push(() => this.deps.timers.clear(longest));
     try {
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
-      // 30.11.2026 (feedback 3EF84743): the cost lock right before the provider is connected, and for as long as it talks.
+      // the cost lock right before the provider is connected, and for as long as it talks
       const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: choice.model });
       mayCost();
       session.off.push(this.s.bus.on('settings.updated', () => {
@@ -155,11 +126,13 @@ export class RealtimeCalls {
           this.end(session, (error as Error).message); // no handle yet: still connecting
         }
       }));
-      // Calls rebuilt: the provider session opens in the call's voice seam (voice/voice-calls.ts openSocket) and joins the hub, so a
-      // spoken stop, the Digest's status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines.
+      // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so a spoken stop,
+      // status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines
       const candidate = socketCandidate(choice.account, choice.model);
       const config = voiceConfig(this.s, candidate, conversationId, agentId, 'person-mic');
-      session.handle = await this.voices().openSocket({
+      const voices = this.deps.voices();
+      if (!voices) throw new WorkforceError('unavailable', 'The app is closing.');
+      session.handle = await voices.openSocket({
         callId, conversationId, leg: device.key, agentId, candidate, config, signal: connecting.signal, takes,
         onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
         onInterrupt: () => this.push(session, { type: 'interrupted' }),
@@ -173,8 +146,8 @@ export class RealtimeCalls {
     }
     if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw new WorkforceError('unavailable', session.closed); }
     const taken = take ? this.taken(session, take, signal) : undefined;
-    if (running && (replaces || running.device.key === device.key)) this.end(running, TAKEN_OVER); // B-081: the call came to this device, or this device opened again
-    const ring = taken?.answered ? taken.record.ring : undefined; // B-081: I rang them – I open with my line
+    if (running && (replaces || running.device.key === device.key)) this.end(running, TAKEN_OVER); // the call came to this device, or this device opened again
+    const ring = taken?.answered ? taken.record.ring : undefined; // I rang them – I open with my line
     if (ring) session.handle?.session.tell(ring.say || ring.why); // I rang them about this and they picked up: the voice opens with it
     session.off.push(this.s.bus.on('message.created', (message) => this.chatLine(session, message)));
     session.off.push(this.s.bus.on('message.updated', (message) => this.chatLine(session, message)));
@@ -234,15 +207,11 @@ export class RealtimeCalls {
 
   stop(): void {
     for (const session of [...this.sessions.values()]) this.end(session, 'The app is closing.');
-    this.privateVoices?.stop();
   }
 
   // ------------------------------------------------------------------ internals
 
-  /**
-   * B-081: the session comes into its call now that the provider is open (call-log.ts attach: answer, take or join); a way
-   * in that fails (the ring rang out) ends the session. A device that already held the call keeps it.
-   */
+  /** The session comes into its call once the provider is open; a way in that fails (the ring rang out) ends the session. */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined): Taken | undefined {
     try {
       const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
@@ -284,21 +253,20 @@ export class RealtimeCalls {
   }
 
   /** Work for the agent's full turn: a quiet line in the chat and a wake with the request (the person's own words are the call lines). */
-  private handOver(session: Session, request: string): { ok: boolean } {
-    if (session.closed) return { ok: true };
+  private handOver(session: Session, request: string): void {
+    if (session.closed) return;
     const clean = request.replace(/\s+/g, ' ').trim().slice(0, 300);
     this.write(session, () => this.s.chats.status(session.conversationId, { type: 'note', text: `Handed over in the call: ${clean}`, details: { callId: session.callId } }, { authorId: session.agentId }));
     this.write(session, () => this.s.wakes.wake({
       agentId: session.agentId, reason: 'message', conversationId: session.conversationId, coalesceKey: chatWakeKey(session.conversationId),
       note: `In the live voice call my voice handed this over: "${clean.replace(/"/g, "'")}" – a hint; the person's own words are the call lines in this chat.`,
     }));
-    return { ok: true };
   }
 
   /** A chat line during the session: the written answer of the agent or a colleague is told by the voice; the person's typed text is context. */
   private chatLine(session: Session, message: Message): void {
     const record = callRecord(message);
-    if (record?.id === session.callId && session.holder && callHolder(record) !== session.holder) { this.end(session, TAKEN_OVER); return; } // B-081: another device took the call
+    if (record?.id === session.callId && session.holder && callHolder(record) !== session.holder) { this.end(session, TAKEN_OVER); return; } // another device took the call
     chatLine(this.s, session, message, session.handle?.session, session.handle?.hub);
   }
 
@@ -308,7 +276,7 @@ export class RealtimeCalls {
     session.idle = this.deps.timers.set(() => {
       session.idle = undefined;
       if (!session.waiters.size) this.end(session, 'Realtime voice ended: the device stopped listening.');
-    }, this.deps.idleMs ?? IDLE_MS);
+    }, IDLE_MS);
   }
 
   private write(session: Session, fn: () => unknown): void {

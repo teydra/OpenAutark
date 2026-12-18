@@ -43,6 +43,12 @@ final class AutarkE2EUITests: XCTestCase {
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
+        // 0. a fresh phone is asked about AI data use first; without Agree the page could not send "Hallo"
+        let agree = app.buttons["ai-consent-agree"]
+        guard require(agree.waitForExistence(timeout: 30), "the AI data question is not shown at the first start") else { return }
+        shot("00-ai-consent.png")
+        agree.tap()
+
         // 1. pairing: the phone shows the 4-digit code, the PC logged the same one
         let pairCode = app.staticTexts["pair-code"]
         guard require(wait(60) { pairCode.exists && self.digits(pairCode.label).count == 4 }, "the wait screen never showed a 4-digit code") else { return }
@@ -145,6 +151,7 @@ final class AutarkE2EUITests: XCTestCase {
         XCTAssertGreaterThan(status()?["textLength"] as? Int ?? 0, 0, "the page is empty: \(statusText())")
         XCTAssertFalse(app.staticTexts["Can't reach"].exists, "a native offline screen covers the page")
         XCTAssertFalse(app.buttons["Try again"].exists, "a native Try-again button covers the page")
+        XCTAssertFalse(app.buttons["ai-consent-agree"].exists, "the AI data question is asked a second time")
         // The page must say on its own that the PC is not reachable (seen about 2 s after the start since d1dd1c79); the screenshot
         // is taken no earlier than 6 s after the cold start, so the connection line and the lists have settled.
         guard require(wait(15) { self.status()?["notReachable"] as? Bool == true }, "the page does not say 'not reachable' after a cold start without a PC: \(statusText())") else { return }

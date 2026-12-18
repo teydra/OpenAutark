@@ -51,7 +51,7 @@ test('every core name is a real tool; each mode offers a small core with the met
     for (const name of coreNames(mode, HTTP)) {
       if (!PENDING.has(name)) assert.ok(registry.get(name), `${key}: core tool ${name} exists`);
     }
-    const all = registry.specsFor(agentIn(key), mode, CODEX);
+    const all = registry.specsFor(agentIn(key), mode);
     const offer = registry.offerFor(agentIn(key), mode, CODEX);
     assert.ok(offer.length <= 27, `${key}: ${offer.length} direct tools`);
     assert.ok(chars(offer) < chars(all) / 2, `${key}: the direct offer is far smaller than everything the mode allows`);
@@ -79,14 +79,12 @@ test('offerFor: the engine decides the execution core (every engine reaches the 
   }
   // 04.11.2026: a linked PC's terminal for every engine – direct since KI-Runde 17.11.2026 (25 lookups by name).
   // B-080 (exec-env-gaps): files.write too – a screenshot's bytes leave a Codex script through it, not the command line.
-  for (const engine of [CODEX, HUB]) {
-    const reachable = registry.specsFor(tom, general, engine);
-    assert.ok(names(reachable).includes('shell.exec') && names(reachable).includes('files.write'), 'shell.exec and files.write reachable');
-    assert.equal(rankTools(reachable, 'run a command in the terminal of my linked pc', 1)[0]?.name, 'shell.exec', 'tools.find finds it');
-    assert.equal(rankTools(reachable, 'save a screenshot image to a file', 1)[0]?.name, 'files.write', 'tools.find finds files.write for bytes');
-    for (const query of ['run a command', 'terminal command', 'run a powershell script']) assert.equal(rankTools(reachable, query, 1)[0]?.name, 'shell.exec', query);
-  }
-  assert.ok(!codex.includes('calendar.list') && names(registry.specsFor(tom, general, CODEX)).includes('calendar.list'), 'the calendar is reachable, not direct');
+  const reachable = registry.specsFor(tom, general);
+  assert.ok(names(reachable).includes('shell.exec') && names(reachable).includes('files.write'), 'shell.exec and files.write reachable');
+  assert.equal(rankTools(reachable, 'run a command in the terminal of my linked pc', 1)[0]?.name, 'shell.exec', 'tools.find finds it');
+  assert.equal(rankTools(reachable, 'save a screenshot image to a file', 1)[0]?.name, 'files.write', 'tools.find finds files.write for bytes');
+  for (const query of ['run a command', 'terminal command', 'run a powershell script']) assert.equal(rankTools(reachable, query, 1)[0]?.name, 'shell.exec', query);
+  assert.ok(!codex.includes('calendar.list') && names(registry.specsFor(tom, general)).includes('calendar.list'), 'the calendar is reachable, not direct');
 
   const writing = names(registry.offerFor(agentIn('writing'), modes.get('writing'), CODEX));
   assert.ok(!writing.includes('ui.help') && !writing.includes('agents.handoff'), 'writing has no general essentials');

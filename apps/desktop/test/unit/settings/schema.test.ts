@@ -77,11 +77,13 @@ test('settings.schema.json carries the same keys, options, ranges, defaults and 
 test('B-078: profile.notes (up to 600 characters, line breaks fine) and library.publish (default on)', () => {
   assert.equal(defaults.profile.notes, '');
   assert.equal(defaults.library?.publish, true);
-  assert.equal(defaults.feedback.includeDiagnostics, true, 'reports carry the redacted log lines');
+  assert.equal(defaults.feedback.receive, true, 'a company with the key receives unless switched off');
   const s = store();
   assert.equal(s.update({ profile: { notes: 'English for code,\nGerman otherwise; "du".' } }).profile.notes, 'English for code,\nGerman otherwise; "du".');
   assert.throws(() => s.update({ profile: { notes: 'x'.repeat(601) } }), /profile\.notes/);
   assert.throws(() => s.update({ profile: { notes: 'bell \u0007' } }), /profile\.notes/);
+  assert.deepEqual(s.update({ feedback: { receive: false } }).feedback, { receive: false });
+  assert.throws(() => s.update({ feedback: { receive: 'no' as never } }), /feedback\.receive/);
   assert.equal(s.update({ library: { publish: false } }).library?.publish, false);
   assert.throws(() => s.update({ library: { publish: 'yes' as never } }), /library\.publish/);
 });

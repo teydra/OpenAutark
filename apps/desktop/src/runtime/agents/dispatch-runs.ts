@@ -14,8 +14,7 @@ import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { StopKind, TurnControl, TurnOutcome, TurnRequest } from './turn-types.ts';
-import type { LiveRoute } from './turn-attempt.ts'; // B-083: TurnRoute with the temperature
+import type { StopKind, TurnControl, TurnOutcome, TurnRequest, TurnRoute } from './turn-types.ts';
 import { notesOf, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 import { personWaits } from './awaited-line.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
@@ -23,7 +22,6 @@ import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, closeOpenRun, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
 import { QUEUE_WORDS, longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
-export { againAt } from './turn-wakes.ts';
 import type { Timers } from '../flow/timers.ts';
 
 /** What a running turn needs from the composition root. */
@@ -70,7 +68,7 @@ export interface RunEntry {
   releaseMemory?: () => void;
   finished: Promise<void>;
   /** B-048 E4.5: what the turn runs on now (turn.ts bindTurn → request.onRoute; B-080: with its account; B-083: its temperature); absent while it routes. */
-  route?: LiveRoute;
+  route?: TurnRoute;
 }
 
 export class RunningTurns {
@@ -168,7 +166,7 @@ export class RunningTurns {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
       ...(snapshot && group.conversationId ? { initiator: { ...snapshot, runId: entry.runId, agentId: agent.id, conversationId: group.conversationId } } : {}),
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
-      notes: notesOf(group),
+      notes: notesOf(group), ...(entry.attempts > 1 ? { redelivered: true } : {}),
     });
   }
 
@@ -258,7 +256,7 @@ export class RunningTurns {
   // ------------------------------------------------------------------ live status
 
   /** B-048 E4.5: the turn (re)built its route – the activity rows say so at once (only on a change). */
-  private onRoute(entry: RunEntry, route: LiveRoute): void {
+  private onRoute(entry: RunEntry, route: TurnRoute): void {
     if (this.running.get(entry.lane) !== entry) return;
     this.onBound?.(entry);
     const before = entry.route;

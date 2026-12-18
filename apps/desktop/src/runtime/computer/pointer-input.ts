@@ -156,13 +156,9 @@ export class PointerInput {
    * whether the person used this PC after our own last input; then their pointer is reported.
    */
   async cursor(): Promise<Point | undefined> {
-    let answer: (Presence & { x?: unknown; y?: unknown; window?: unknown }) | undefined;
-    try { answer = await this.deps.helper().call('cursor'); } catch { return undefined; }
-    if (typeof answer?.x !== 'number' || typeof answer.y !== 'number' || !Number.isFinite(answer.x) || !Number.isFinite(answer.y)) return undefined;
-    const point = { x: answer.x, y: answer.y };
-    const idle = typeof answer.idleMs === 'number' ? answer.idleMs : undefined;
-    const ours = typeof answer.injectedAgoMs === 'number' ? answer.injectedAgoMs : undefined;
-    const window = typeof answer.window === 'string' ? answer.window : undefined;
+    const at = await this.readCursor();
+    if (!at) return undefined;
+    const { point, idle, ours, window } = at;
     if (idle !== undefined && idle < POINTER_PERSON_TTL_MS && (ours === undefined || idle + 150 < ours)) this.deps.pointers.person(point, idle, window);
     return point;
   }
@@ -209,11 +205,22 @@ export class PointerInput {
 
   private async cursorOfPerson(): Promise<void> {
     try {
-      const at = await this.deps.helper().call<{ x?: unknown; y?: unknown; idleMs?: unknown; window?: unknown }>('cursor');
-      if (typeof at?.x === 'number' && typeof at.y === 'number') {
-        this.deps.pointers.person({ x: at.x, y: at.y }, typeof at.idleMs === 'number' ? at.idleMs : undefined, typeof at.window === 'string' ? at.window : undefined);
-      }
+      const at = await this.readCursor();
+      if (at) this.deps.pointers.person(at.point, at.idle, at.window);
     } catch { /* the refusal matters, not the position */ }
+  }
+
+  /** The helper's 'cursor' answer (undefined: no answer, or one without a point). */
+  private async readCursor(): Promise<{ point: Point; idle?: number; ours?: number; window?: string } | undefined> {
+    let answer: (Presence & { x?: unknown; y?: unknown; window?: unknown }) | undefined;
+    try { answer = await this.deps.helper().call('cursor'); } catch { return undefined; }
+    if (typeof answer?.x !== 'number' || typeof answer.y !== 'number' || !Number.isFinite(answer.x) || !Number.isFinite(answer.y)) return undefined;
+    return {
+      point: { x: answer.x, y: answer.y },
+      idle: typeof answer.idleMs === 'number' ? answer.idleMs : undefined,
+      ours: typeof answer.injectedAgoMs === 'number' ? answer.injectedAgoMs : undefined,
+      window: typeof answer.window === 'string' ? answer.window : undefined,
+    };
   }
 
   private async gate(options: StepOptions): Promise<void> {

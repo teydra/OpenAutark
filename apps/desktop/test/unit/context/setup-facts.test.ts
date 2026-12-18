@@ -45,7 +45,7 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const settings = {
     profile: f.profile, onboarding: { completed: false, step: 'done' },
     routing: { costMode: 'balanced', decisionBackend: 'auto', allowPaidFallback: false, functions: {}, embeddingBackend: 'auto' },
-    pwa: { enabled: true, bind: 'lan' },
+    pwa: { bind: 'lan' },
   } as unknown as Settings;
   const accounts = options.accounts ?? [
     account('acc_1', { label: 'Codex · alex@example.com', email: 'alex@example.com', home: '/home/alex/.codex', plan: 'pro',
@@ -119,9 +119,7 @@ test('the manager sees which model answers decisions, by name', () => {
 
   // A long case (labels up to 40 characters, a gone pin) keeps the pointer to settings.json.
   const label = 'Codex work plan of the company team 2026';
-  const long = renderSetupFacts({ uses: {
-    decision: `GPT-6 Luna on ${label} (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now)`,
-  } });
+  const long = renderSetupFacts({ uses: `GPT-6 Luna on ${label} (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now)` });
   assert.ok(long.endsWith('(settings.json routing.decision)'), long);
 });
 
@@ -157,7 +155,6 @@ test('app.status is a read tool without role gate and returns every fact', async
   const tool = appStatusTools[0];
   assert.equal(tool.name, 'app.status');
   assert.equal(tool.category, 'read');
-  assert.equal(tool.requires, undefined);
   assert.ok(builtinTools().some((entry) => entry.name === 'app.status'), 'registered with the built-in tools');
   assert.ok(!builtinTools().some((entry) => /(^|\.)setup(\.|$)/.test(entry.name)), 'G1: no tool an agent sees is named "setup"');
   const result = await tool.run({}, { agent: f.vid, services: f.services, runId: 'run_1', mode: 'general' } as unknown as ToolContext);

@@ -1,18 +1,18 @@
-// Offers (task 3.1.176): every card Autark shows by itself goes through runtime/offers/offers.ts – never under an answer,
-// one a day, never two stacked, each once.
+// Offers (task 3.1.176): every card Autark shows by itself goes through runtime/offers/offers.ts – for somebody new
+// to Autark only, never under an answer, once.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { offerMoment, QUIET_MS } from '../../../src/runtime/offers/offers.ts';
+import { NEW_MS, offerMoment, QUIET_MS } from '../../../src/runtime/offers/offers.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as registerChats } from '../../../src/runtime/rpc/handlers/chats.ts';
 import { register as registerSystem } from '../../../src/runtime/rpc/handlers/system.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
-import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -20,7 +20,6 @@ import { agent } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-const DAY = 24 * 60 * 60_000;
 
 function setup(t: { after(fn: () => void): void }, options: { listen?: boolean; managerId?: string } = {}) {
   const table = new HandlerTable();
@@ -29,9 +28,9 @@ function setup(t: { after(fn: () => void): void }, options: { listen?: boolean; 
   const f = rpcFixture({ table });
   t.after(f.cleanup);
   const s = f.services;
-  Object.assign(s, { prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')) });
+  Object.assign(s, { host: { app: { dataDir: 'first' } }, prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')) });
   const managerId = options.managerId ?? 'ag_boss';
-  f.org.add(agent(managerId, 'Boss', { mode: 'manager', template: 'manager' }));
+  f.org.add(agent(managerId, 'Boss', { mode: 'manager', template: 'manager', createdAt: f.clock.now() }));
   s.settings.update({ onboarding: { completed: true, step: 'done' }, profile: { language: 'en' } });
   const chat = findOrCreateDirect(s, HUMAN_ID, managerId, { createdBy: HUMAN_ID });
   if (options.listen !== false) t.after(startFirstAnswer(s, () => undefined));
@@ -48,12 +47,12 @@ test('an answer posts no card, and none comes while it is fresh', (t) => {
   const f = setup(t);
   f.say('When is my doctor\'s appointment?');
   f.reply();
-  assert.equal(offerMoment(f.s), undefined);
+  assert.equal(offerMoment(f.s), false);
   f.later(QUIET_MS - 1000);
-  assert.equal(offerMoment(f.s), undefined, 'the answer has only just landed');
+  assert.equal(offerMoment(f.s), false, 'the answer has only just landed');
   assert.equal(f.cards().length, 0);
   f.later(2000);
-  assert.equal(offerMoment(f.s), 'browser-passwords');
+  assert.equal(offerMoment(f.s), true);
   assert.equal(f.cards().length, 1);
   assert.equal(f.cards()[0].body.match(/```ui/g)?.length, 1, 'one card in the line, never two');
   assert.equal(f.cards()[0].runId, undefined, 'its own line, part of no turn');
@@ -63,32 +62,32 @@ test('nothing before a first answer, and nothing while somebody works', (t) => {
   const f = setup(t);
   f.say('Hello');
   f.later();
-  assert.equal(offerMoment(f.s), undefined, 'no answer yet');
+  assert.equal(offerMoment(f.s), false, 'no answer yet');
   f.answered();
   f.dispatcher.active = [{ agentId: 'ag_boss' } as never];
-  assert.equal(offerMoment(f.s), undefined, 'a run is working');
+  assert.equal(offerMoment(f.s), false, 'a run is working');
   f.dispatcher.active = [];
-  assert.equal(offerMoment(f.s), 'browser-passwords');
+  assert.equal(offerMoment(f.s), true);
 });
 
 test('each once, and no star card – the star is a feed task (resources/tasks)', (t) => {
   const f = setup(t);
   f.answered();
-  assert.equal(offerMoment(f.s), 'browser-passwords');
+  assert.equal(offerMoment(f.s), true);
   f.say('No, skip passwords');
-  f.later(2 * DAY);
-  assert.equal(offerMoment(f.s), undefined, 'nothing is asked twice');
+  f.later();
+  assert.equal(offerMoment(f.s), false, 'nothing is asked twice');
   assert.equal(f.cards().length, 1);
   assert.doesNotMatch(f.cards()[0].body, /autark-star/);
 });
 
-test('takeover on another PC reconstructs offer history from synced cards without its local KV', (t) => {
+test('takeover on another PC: the synced card is the record', (t) => {
   const source = setup(t);
   source.answered();
-  assert.equal(offerMoment(source.s), 'browser-passwords');
+  assert.equal(offerMoment(source.s), true);
   const card = source.cards()[0];
 
-  // Apply the real sync row readers/writers on a separate DB, without the source PC's offers KV.
+  // Apply the real sync row readers/writers on a separate DB.
   const receive = (pc: ReturnType<typeof setup>) => {
     pc.answered();
     assert.notEqual(pc.chat, source.chat, 'the offer is in a previous chat, not the current manager chat');
@@ -99,41 +98,55 @@ test('takeover on another PC reconstructs offer history from synced cards withou
       table.write!(row, { s: pc.s, first: false }, false);
     }
     assert.equal(pc.s.chats.message(card.id)?.createdAt, card.createdAt);
-    assert.equal(new KvRepo(pc.s.db).get('offers', 'shown'), undefined);
   };
   const dismiss = (pc: ReturnType<typeof setup>) => pc.s.chats.send({
     conversationId: source.chat, body: 'Skip passwords', authorId: HUMAN_ID, authorKind: 'human', deliver: false,
   });
   const successor = setup(t, { managerId: 'ag_successor' });
   receive(successor);
-  successor.later(DAY + 1);
+  successor.later();
   dismiss(successor);
   successor.later();
-  assert.equal(offerMoment(successor.s), undefined, 'the password card was shown on the other PC: never again');
+  assert.equal(offerMoment(successor.s), false, 'the password card was shown on the other PC: never again');
   assert.equal(successor.cards().length, 0);
 });
 
-test('a company with replies from before gets no password card again', (t) => {
-  const f = setup(t, { listen: false });
-  f.answered();
-  f.later();
-  t.after(startFirstAnswer(f.s, () => undefined)); // this version's first start: it finds the reply in the past
-  assert.equal(offerMoment(f.s), undefined);
+test('a company already worked in gets no card, however quiet it is (CEO 18.12.2026: it came after ten hours)', (t) => {
+  const f = setup(t);
+  f.say('Hello');
+  f.reply();
+  f.later(NEW_MS - 1);
+  assert.equal(offerMoment(f.s), true, 'still new');
+  const g = setup(t);
+  g.say('Hello');
+  g.reply();
+  g.later(NEW_MS);
+  assert.equal(offerMoment(g.s), false);
+  assert.equal(g.cards().length, 0);
 });
 
-test('0.3.43–0.3.45 posted both cards at once: nothing more to offer', (t) => {
-  const f = setup(t, { listen: false });
+test('a new company beside another one on this PC gets no card: the person knows Autark', (t) => {
+  const f = setup(t);
+  const root = mkdtempSync(path.join(tmpdir(), 'offers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'Companies');
+  const second = path.join(dir, 'company-2');
+  mkdirSync(second, { recursive: true });
+  const at = (dataDir: string) => Object.assign(f.s.host.app, { dataDir, companies: { first: path.join(root, 'first'), dir } });
   f.answered();
-  new KvRepo(f.s.db).set('onboarding', 'first-answer', { at: 1, cards: true }, 1);
-  assert.equal(offerMoment(f.s), undefined);
+  at(second);
+  assert.equal(offerMoment(f.s), false, 'the second company');
+  rmSync(second, { recursive: true });
+  at(path.join(root, 'first'));
+  assert.equal(offerMoment(f.s), true, 'the only one');
 });
 
 test('the Manager is at home on another PC: that PC offers', (t) => {
   const f = setup(t);
   f.answered();
   new DevicesRepo(f.s.db).upsert({ id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'fp_tower', addresses: [], caps: {}, status: 'online', self: false });
-  f.org.add(agent('ag_boss', 'Boss', { mode: 'manager', template: 'manager', deviceId: 'dev_tower' }));
-  assert.equal(offerMoment(f.s), undefined);
+  f.org.add(agent('ag_boss', 'Boss', { mode: 'manager', template: 'manager', createdAt: f.clock.now(), deviceId: 'dev_tower' }));
+  assert.equal(offerMoment(f.s), false);
 });
 
 test('the person opening the app or an empty new chat is the moment – never an agent\'s call, never a chat that starts work', async (t) => {
@@ -156,6 +169,14 @@ test('the person opening the app or an empty new chat is the moment – never an
   h.later();
   await new TestClient(h.server, OWNER).call('chats.create', { agentIds: ['ag_boss'] });
   assert.equal(h.cards().length, 1);
+});
+
+test('the GitHub star is no offer: ui.opened names only the password card (the star is a feed task, CEO 13.12.2026: "der kommt jetzt jedes Mal")', () => {
+  const table = new HandlerTable();
+  registerSystem(table);
+  const said = JSON.stringify(table.get('ui.opened')?.params ?? {});
+  assert.match(said, /browser passwords/);
+  assert.doesNotMatch(said, /star/i);
 });
 
 test('no shipped task asks the person with a card of its own: a card is an offer (offers.ts)', () => {

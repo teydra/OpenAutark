@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_METHODS, APP_TOOLS } from '../../../src/shared/blocks/app-bridge.ts';
-import { callName, CallRing, finishCall, isReply, logCall } from '../../../src/ui/blocks/app-calls.ts';
+import { callName, CallRing, isReply, logCall } from '../../../src/ui/blocks/app-calls.ts';
 import { frameElementId } from '../../../src/ui/blocks/app-guard.ts';
 
 test('names: known methods and wf_* tools kept, anything else is "other"', () => {
@@ -22,7 +22,7 @@ test('an entry never holds payload content', () => {
   const entry = logCall(ring, 'msg_1:0', message, 120, 'pending', 1000);
   assert.deepEqual(entry, { at: 1000, frame: 'msg_1:0', method: 'ui/message', bytes: 120, result: 'pending' });
   assert.equal(JSON.stringify(ring.entries()).includes('TOP-SECRET'), false);
-  finishCall(entry, 'ok', 1042);
+  ring.finish(entry, 'ok', 1042);
   assert.deepEqual(ring.entries()[0], { at: 1000, frame: 'msg_1:0', method: 'ui/message', bytes: 120, result: 'ok', ms: 42 });
   assert.equal(logCall(ring, 'msg_1:0', {}, Infinity, 'too-large').bytes, -1);
 });

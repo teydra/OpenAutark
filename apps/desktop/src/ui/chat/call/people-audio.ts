@@ -1,6 +1,4 @@
-// Team-Call 21.11.2026 (owner: "die sollten ja eigentlich ihr Audio wirklich hören, wie beim WhatsApp-Call … gecompacted,
-// aber schon gute Qualität … je nachdem, wie die Internetqualität … so schnell wie möglich"): the people in a call hear
-// each other live. Each PC window in the call holds one WebRTC peer connection (Chromium's: Opus, echo cancellation, noise
+// The people in a call hear each other live, like a phone call app: compact, good quality, as fast as the link allows. Each PC window in the call holds one WebRTC peer connection (Chromium's: Opus, echo cancellation, noise
 // suppression and auto gain on the microphone, congestion control picks the bitrate) to every other person's PC window
 // the runtime names (calls.peers – in a call never another device of this person; in a meeting room every joined leg,
 // with audio on one device per person). Direct between the PCs over UDP; the SDP goes
@@ -12,7 +10,7 @@
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
 // again by the offerer, up to RETRIES times on the one waiting rule (shared/flow/again.ts). Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
-// Meetings v2 (10.12.2026): audio and video. The same connection also carries the agents' live voice this window plays and
+// Audio and video. The same connection also carries the agents' live voice this window plays and
 // its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again;
 // camera and screen each have their own slot). Mute stays the microphone's alone.
 // Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime), what

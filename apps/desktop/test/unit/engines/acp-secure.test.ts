@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
+import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
 import { turnInput } from './fakes.ts';
 import { OPTIONS, setup } from './acp-fixture.ts';
 import { fakeSecurity } from './security-fake.ts';

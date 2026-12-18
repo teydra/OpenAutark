@@ -4,12 +4,12 @@
 // cached page the 5xx stays as it is. Bundled and run in node:vm like sw.test.ts.
 // Owns: these assertions only. Never: a real browser, service worker or network.
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { buildSync } from 'esbuild';
+import { buildSync } from '../../helpers/esbuild-gate.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const ORIGIN = 'http://127.0.0.1:47920';

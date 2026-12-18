@@ -90,6 +90,7 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   // Show a chat from this launch that the backup cannot contain.
   const info = await runtimeInfo(profile, 60_000, launchedAt);
   rpc = await connect(info.port, info.token);
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // past the first run, which hides the sidebar
   const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
   const local = await rpc.call('chats.create', { title: 'Added after backup', agentIds: [manager.id] });
   await page.evaluate(() => { location.hash = '#/chats'; });

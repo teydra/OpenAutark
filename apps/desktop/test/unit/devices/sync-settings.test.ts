@@ -9,13 +9,14 @@
 // moves into settings.json without a change of its own. The security section stays on each PC, as does the Audio Port of calls.
 
 import { test } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
+import { followProfile, localProfile, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
 import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
@@ -73,6 +74,45 @@ test('a change in one unit never resets another: the later routing and the later
   }
 });
 
+test('two CEOs of one company are two people: each keeps their own name, picture and language, the company\'s name is shared', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger', avatarFileId: AVATAR, language: 'de', notes: 'short lines' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Mia', company: '', language: 'en' } });
+  net.member('per_mia', 'Mia').role = 'ceo';
+  link(a, b, 'per_mia');
+  await settled();
+  const alex = { name: 'Alex', company: 'Berger', avatarFileId: AVATAR, language: 'de', notes: 'short lines' };
+  assert.deepEqual(profileOf(b), { name: 'Mia', company: 'Berger', language: 'en' }, 'the company\'s part only');
+  assert.deepEqual(profileOf(a), alex, 'and nothing of Mia comes back');
+  edit(a, { profile: { name: 'Alex Berger' } }, 100);
+  await settled();
+  assert.equal(profileOf(b).name, 'Mia');
+  edit(b, { profile: { company: 'Berger Lab' } }, 100);
+  await settled();
+  assert.deepEqual(profileOf(a), { ...alex, name: 'Alex Berger', company: 'Berger Lab' }, 'a later company name still arrives');
+});
+
+test('one account on both PCs: a new name from the person\'s own PC renames their account here, its photo stays', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'autark-account-'));
+  try {
+    const first = path.join(dir, 'Autark');
+    const app = { dataDir: first, companies: { first, dir: first + ' Companies' } };
+    mkdirSync(first, { recursive: true });
+    writeFileSync(path.join(first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' } }));
+    saveProfile(app, 'Alex', 'data:image/jpeg;base64,abcd');
+    const net = new Net();
+    const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger' } });
+    const b = withStore(net, 'dev_b', { profile: { name: 'Alex', company: 'Berger' } });
+    Object.assign(b.h.services, { host: { ...b.h.services.host, app } });
+    link(a, b);
+    await settled();
+    edit(a, { profile: { name: 'Alex Berger' } }, 100);
+    await settled();
+    assert.equal(profileOf(b).name, 'Alex Berger');
+    assert.deepEqual([localProfile(app)?.name, localProfile(app)?.photo], ['Alex Berger', 'data:image/jpeg;base64,abcd']);
+    followProfile(app, (name) => assert.equal(name, 'Alex Berger', 'the next start keeps the new name'), assert.fail)();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 test('at the first sync an empty name never clears the joiner\'s name – it goes back; a section only the joiner has reaches the other', async () => {
   const net = new Net();
   const provider = { prv_1: { kind: 'openai', label: 'OpenAI', secretId: 'sec_1' } };
@@ -123,7 +163,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
   assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'pointer.pace': null, 'ai.partsAtOnce': null, 'ai.taskSpendUsd': null,
-    'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
+    'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
 test('the security section stays on each PC; units of an older PC for it change nothing here and travel on as they came', async () => {
@@ -219,12 +259,11 @@ const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
   preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
-  voice: ['vocabulary', 'realtime', 'localStt'], // BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here
+  voice: ['vocabulary', 'realtime', 'localStt'], // BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here (nor does its feedback section)
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],
-  feedback: ['includeDiagnostics'],
   library: ['publish'],
   onboarding: ['completed', 'step'],
 };
@@ -237,6 +276,7 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.relistCodexOnQuickRestart': true }), {});
   for (const key of ['calls.audioPort', 'calls.audioPortNumber', 'calls.phone']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");
+  assert.deepEqual(settingsPatch(settings as unknown as Settings, { feedback: { includeDiagnostics: false } }), {}, 'the section an older PC still sends changes nothing here');
   const units: string[] = [];
   for (const section of SECTIONS) {
     if (['devices', 'pwa', 'security'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }

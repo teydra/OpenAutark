@@ -6,6 +6,7 @@
 // and "Set up team again" (onboarding.reset: the layer again from its first card, on the Tasks page).
 // Owns: these signals and calls. Never: decides what a card offers (first-run-model.ts) or renders.
 
+import { signal } from '@preact/signals';
 import type { OnboardingStep, SettingsPatch } from '../../shared/model/system.ts';
 import '../../shared/model/onboarding.ts'; // onboarding.start / onboarding.reset (module augmentation)
 import { navigate } from '../lib/router.ts';
@@ -14,6 +15,9 @@ import { can } from '../lib/session.ts';
 import { conversations, settings, updateSettings, upsertChat } from '../lib/store.ts';
 import { firstRunShown } from './first-run-model.ts';
 
+
+/** CEO 17.12.2026 (#281): this window's company was started with "New company" – setup has no choice card to go back to. */
+export const newCompany = signal(false);
 
 /** The layer shows on this window now (reactive: reads the settings and session signals). */
 export function firstRunActive(): boolean {

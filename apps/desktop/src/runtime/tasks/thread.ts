@@ -1,29 +1,15 @@
-// A task's thread (Quests round 20.11.2026, owner: "pro einzelnen Task einen Chat …, also einen Verlauf"): the history of
-// one quest or to-do – a conversation whose id IS the task id (`task_…`), so an agent writes there with
-// <chat to="task_…"> and its lines arrive labelled with that id. Made on demand – the first time someone writes there, an
-// event line is posted or the person opens the task; two PCs that make it write the same id (sync merges the rows).
-// Members: the people the task concerns (its owner, maker or giver when that is a person – rebuild tasks P3: never the
-// people of a chat), its owner as lead when that is an agent, and the agents that made or gave it; a
-// person's to-do that names no agent at all has that person's assistant (day/assistant.ts) as lead, so their line there
-// reaches someone (R2.1) – an "Only me" one too: it is theirs to do, and the AI helps around it; an agent joins when it
-// writes there. Every later call adds who is missing and makes the current owner lead (after a give) – quietly; nobody is
-// removed. Whoever joins later reads its whole history (settings.history 'full') – but a person's line quoted there from
-// a chat the joining person does not read keeps only its link (keepQuotesFor). It is no list row
-// (chat/conversation-repo.ts list skips a conversation a task has the id of) and is named by its task (chat/titles.ts); a
-// person's line there wakes the task's owner with the task (chat/delivery-route.ts). Event lines (given, waiting, done,
-// closed …) are quiet status lines: no wake, no push, drawn small.
-// Rebuild tasks P1 (30.11.2026): "is this a task's room?" is "is there a task with this id?" (isTaskRoom) – nothing reads
-// the id's form, so the short ids (user.device.counter) come without touching tasks again. P2: a task never lives in a chat
-// – its room is where its work happens: an agent's turn on it runs there (roomFor, agents/turn-prepare.ts), its live bar
-// shows there. P4: one log per task – a part has no room of its own; its lines, events and asks go into its top task's
-// room (roomOf, the one place that says which room), each line carrying the part's id (Message.taskId) so it shows the
-// part's title; the part's owner, maker and giver join that room (its owner never as lead – the top task's owner leads),
-// and a wake there is on the woken agent's own task in it (taskInRoom). A part's thread from before P4 stays as it is –
-// its "Earlier lines" (no line is moved: seqs and sync stay).
-// Owns: finding and making a task's thread, its members and lead, its event lines, which of its quoted lines a person
-// reads, which threads hold news for a person, whether a conversation is a task's room, which room a task's work happens
-// in, which task of a room an agent works on there, and removing a task's thread.
-// Never: changes the task or takes anyone out of its thread.
+// A task's thread: one quest's or to-do's history – a conversation whose id IS the task id (`task_…`), so an agent
+// writes there with <chat to="task_…">. Made on demand (first line, event line or opened by the person); two PCs make
+// the same id and sync merges the rows. Members: the people the task concerns (owner, maker or giver), its agent owner
+// as lead, and the agents that made or gave it; a person's to-do naming no agent has their assistant as lead. Each
+// later call adds who is missing and makes the current owner lead – nobody is removed. Late joiners read the whole
+// history, except a person's line quoted from a chat they do not read (keepQuotesFor). It is no list row, named by its
+// task; a person's line there wakes the owner with the task. Event lines are quiet status lines.
+// "Is this a task's room?" is "is there a task with this id?" (isTaskRoom). A task's work happens in its room
+// (roomFor); a part has no room of its own – its lines go into its top task's room (roomOf), each carrying the part's
+// id, and a wake there is on the woken agent's own task (taskInRoom). Older parts' threads stay as they are.
+// Owns: finding and making threads, members and lead, event lines, quoted-line visibility, which threads hold news,
+// and removing a thread. Never: changes the task or takes anyone out of its thread.
 
 import { taskDoneNewsSql } from '../chat/task-done-news.ts';
 import { WorkforceError } from '../../shared/errors.ts';

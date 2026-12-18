@@ -25,6 +25,17 @@ function findMakensis(): string | null {
 }
 
 const makensis = process.platform === 'win32' ? findMakensis() : null;
+/** Why makensis cannot be used here, or false. A cached makensis.exe that Windows application control (Smart App Control) refuses to start
+ *  ends in a spawn error before it reads anything - that, and only that, skips these tests; a makensis that starts and then fails still fails them. */
+function makensisProblem(): string | false {
+  if (!makensis) return 'makensis is not in the electron-builder cache';
+  const probe = spawnSync(makensis, ['/VERSION'], { encoding: 'utf8' });
+  if (!probe.error) return false;
+  const code = (probe.error as NodeJS.ErrnoException).code;
+  if (['UNKNOWN', 'EPERM', 'EACCES'].includes(String(code))) return 'makensis.exe cannot start on this PC (blocked by Windows application control, e.g. Smart App Control); the test runs wherever makensis runs';
+  throw probe.error;
+}
+const makensisSkip = makensisProblem();
 const root = mkdtempSync(path.join(os.tmpdir(), 'wf-nsh-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 const installerNsh = path.resolve('assets', 'installer.nsh');
@@ -94,19 +105,19 @@ function expectFolder(t: TestContext, appFilename: string, instdir: string, mode
 // Keep this exact fixture as long as the original Windows install-folder check is supported.
 const OLD = 'Proactive Agent Workforce';
 
-test('an install in a folder named after the old product goes to the new folder in the same place', { skip: !makensis }, (t) => {
+test('an install in a folder named after the old product goes to the new folder in the same place', { skip: makensisSkip }, (t) => {
   expectFolder(t, 'Autark', `C:\\Users\\A\\AppData\\Local\\Programs\\${OLD}`, 'customInit', 'C:\\Users\\A\\AppData\\Local\\Programs\\Autark');
   expectFolder(t, 'Autark', `D:\\Apps\\${OLD}`, 'customInit', 'D:\\Apps\\Autark');
   expectFolder(t, 'Autark', `D:\\Apps\\proactive agent workforce`, 'customInit', 'D:\\Apps\\Autark'); // NSIS compares without case, as Windows does
 });
 
-test('any other folder stays, and with the old product name in place nothing changes', { skip: !makensis }, (t) => {
+test('any other folder stays, and with the old product name in place nothing changes', { skip: makensisSkip }, (t) => {
   expectFolder(t, 'Autark', 'D:\\Apps\\Autark', 'customInit', 'D:\\Apps\\Autark');
   expectFolder(t, 'Autark', 'D:\\My Tools', 'customInit', 'D:\\My Tools');
   expectFolder(t, OLD, `C:\\P\\${OLD}`, 'customInit', `C:\\P\\${OLD}`);
 });
 
-test('the windowless page for installers with pages compiles with warnings as errors', { skip: !makensis }, (t) => {
+test('the windowless page for installers with pages compiles with warnings as errors', { skip: makensisSkip }, (t) => {
   expectFolder(t, 'Autark', `D:\\Apps\\${OLD}`, 'page', 'D:\\Apps\\Autark');
 });
 
@@ -181,7 +192,7 @@ function runRunningCheckOnce(image: string, updated: boolean, brokerKey: string)
   return { status: run.status, ms: Number(readFileSync(timing, 'utf8')), moves };
 }
 
-test('the running check: nothing running passes at once, without PowerShell', { skip: !makensis }, (t) => {
+test('the running check: nothing running passes at once, without PowerShell', { skip: makensisSkip }, (t) => {
   const text = readFileSync(installerNsh, 'utf8');
   const macro = text.slice(text.indexOf('!macro customCheckAppRunning'), text.indexOf('!macroend', text.indexOf('!macro customCheckAppRunning')));
   assert.doesNotMatch(macro, /powershell/i);
@@ -192,7 +203,7 @@ test('the running check: nothing running passes at once, without PowerShell', { 
   t.diagnostic(`the check itself took ${result.ms} ms`);
 });
 
-test('the running check: a broker service whose image is not under Program Files is moved first; when that fails nothing is replaced (B-084, 14.11.)', { skip: !makensis }, (t) => {
+test('the running check: a broker service whose image is not under Program Files is moved first; when that fails nothing is replaced (B-084, 14.11.)', { skip: makensisSkip }, (t) => {
   // Tcpip's ImagePath (System32\drivers) stands in for a legacy broker run from the app folder: read-only, present on every Windows.
   const result = runRunningCheck(`wf-nsh-none-${process.pid}.exe`, true, 'SYSTEM\\CurrentControlSet\\Services\\Tcpip');
   if (!result) { t.diagnostic('not run, Windows refused the stub'); return; }
@@ -247,18 +258,18 @@ async function againstRunning(t: TestContext, tag: string, check: (image: string
   return result;
 }
 
-test('the running check ends a running process of this user with the app\'s image name', { skip: !makensis }, async (t) => {
+test('the running check ends a running process of this user with the app\'s image name', { skip: makensisSkip }, async (t) => {
   await againstRunning(t, 'ping', image => runRunningCheck(image));
 });
 
-test('the running check during an update gives the app at least 3 s to quit by itself before it ends it', { skip: !makensis }, async (t) => {
+test('the running check during an update gives the app at least 3 s to quit by itself before it ends it', { skip: makensisSkip }, async (t) => {
   const result = await againstRunning(t, 'upd', image => runRunningCheck(image, true));
   if (result) assert.ok(result.ms >= 3000, `waited ${result.ms} ms before the first kill`);
 });
 
 // 02.12.2026 (task_yr9qwymd): customUnInstall asks resources/broker/uninstall-plan.ps1 (broker-uninstall.test.ts holds
 // its cases). Compiled only, with warnings as errors: running it would query this PC's real broker.
-test('the uninstall macro compiles with warnings as errors', { skip: !makensis }, () => {
+test('the uninstall macro compiles with warnings as errors', { skip: makensisSkip }, () => {
   const script = path.join(root, 'uninstall.nsi');
   writeFileSync(script, [
     'Unicode true',

@@ -1,26 +1,11 @@
 // Voice conversation and dictation – one path on the desktop window and the phone.
-//   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts VoiceSessions): up to three
-//              chats talk over one microphone, the chat started or focused last listens; opening a talking chat
-//              makes it the listening one, End ends that chat's conversation. The status line lists them
-//              (shell/StatusLine.tsx); the chat header's call cell starts and ends it (call/CallHeader.tsx).
-//   dictation: lib/dictation.ts (recorded, uploaded, voice.transcribe – the runtime picks who hears it), editable
-//              text into the draft (the profile language as the hint; a chat's next take waits for its text).
-//              Where nothing can hear right now (dictationNote) the take is attached as audio with the note as
-//              the hint. B-082: the pieces' text goes in once with its marks hidden beside it (draft-marks.ts); a piece
-//              whose hearing failed becomes an audio chip (play, "Transcribe again" = retryTake, delete), one held
-//              while the link is down too (take-store.ts; uploaded when it is back); a take without words adds
-//              nothing and says "Nothing heard" (take-outcome.ts). A field that cannot take an attachment
-//              (the Tasks page: stopDictation({ attach: false })) gets a
-//              lasting toast with "Transcribe again" instead (offerRetry). Send while recording or transcribing (feedback
-//              FCMWNZ0H, 20.11.2026, an empty field too) stops the take, waits for its text and sends it (settleTake); it does
-//              not send a take that came back as a recording, failed or was cancelled (the composer's + turned × cancels). D13: the text goes where the caret or
-//              selection was when the mic was pressed (startDictation's target; a field that was not focused
-//              appends), edits while recording move that place along (dictation-insert.ts) and the composer gets the
-//              caret after the words (dictationCaret). A dictated draft is sent marked as spoken (draft-speech.ts).
-//              Dictation and conversation share the one microphone: a dictation ends every conversation first.
-// 04.12.2026: the chat on screen is shownConversationId – an open task's room listens like any chat.
-// Owns: which conversation and take run and their state signals. Never: audio processing (lib/dictation.ts,
-// conversation-audio.ts) or the conversation loop (shared/voice/conversation.ts).
+//   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
+//              microphone; the chat started, focused or on screen last listens.
+//   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
+//              caret was at the mic press (dictation-insert.ts), its marks hidden beside it (draft-marks.ts). Unheard
+//              pieces become audio chips ("Transcribe again"), or a toast in a field without chips (offerRetry).
+//              Send while dictating waits for the take's text (settleTake). A dictation ends every conversation.
+// Owns: which conversation and take run and their state signals. Never: audio processing or the conversation loop.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
@@ -46,9 +31,6 @@ import { dropRecording, keptOutcome, recordingOnly, sayNothingHeard, type Dictat
 import { setCallMuted } from '../call/mute.ts';
 import { cannotSpeak } from './device-speech.ts';
 import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
-
-export { clearDraftSpeech } from './draft-speech.ts';
-export type { DictationOutcome } from './take-outcome.ts';
 
 /** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
 export function conversationAvailable(): boolean {
@@ -180,7 +162,7 @@ function insertTake(conversationId: string, piece: MarkedText): void {
   targets.delete(conversationId);
   const at = taken?.at ? shiftTarget(taken.before, draft.text, taken.at) : null;
   // A part spoken into a draft that already holds text gets a dictated span, so the agent knows what was said and what typed.
-  const inserted = insertMarked(draft.text, draft.marks, at, piece, draft.text.trim() !== '');
+  const inserted = insertMarked(draft.text, draft.marks, at, piece);
   updateDraft(conversationId, { text: inserted.text, marks: inserted.marks });
   markDictated(conversationId);
   if (taken?.at?.focused) dictationCaret.value = { conversationId, caret: inserted.caret, seq: ++carets };
@@ -210,6 +192,15 @@ function setTranscribing(conversationId: string, on: boolean): void {
   transcribing.value = next;
 }
 
+/** `key` waits for a take from now on, its spinner running. `gone`: the × (cancelTranscribing) ended that or a newer take replaced it; `end` stops the spinner, unless gone. */
+function waitFor(key: string): { gone: () => boolean; end: () => void } {
+  const ticket = Symbol(key);
+  awaited.set(key, ticket);
+  setTranscribing(key, true);
+  const gone = () => awaited.get(key) !== ticket;
+  return { gone, end: () => { if (!gone()) { awaited.delete(key); setTranscribing(key, false); } } };
+}
+
 export interface StopDictationOptions {
   /** false: the field cannot take an attachment – unheard pieces come back in `kept` for a toast, not as chips. */
   attach?: boolean;
@@ -224,10 +215,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   const kind = take === 'recording' && !dictationNote() ? 'take' : take;
   dictating.value = null;
   take = null;
-  const ticket = Symbol(conversationId);
-  awaited.set(conversationId, ticket);
-  setTranscribing(conversationId, true);
-  const cancelled = () => awaited.get(conversationId) !== ticket; // cancelTranscribing: failed, so Send leaves the draft alone
+  const { gone: cancelled, end } = waitFor(conversationId); // cancelled: failed, so Send leaves the draft alone
   try {
     if (kind === 'recording') return attach ? await recordingOnly(cancelled) : dropRecording();
     const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId }); // the language: a hint
@@ -241,7 +229,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
     toastError(error, 'Dictation failed');
     return { failed: true };
   } finally {
-    if (!cancelled()) { awaited.delete(conversationId); setTranscribing(conversationId, false); }
+    end();
   }
 }
 
@@ -341,12 +329,9 @@ export function dropRetry(conversationId: string, fileId: string): void {
 
 /** retryTake's hearing; true when the words replaced the chip (a Send waiting for it sends them). */
 async function hearAgain(conversationId: string, attachment: Attachment, at?: DictationTarget): Promise<boolean> {
-  const ticket = Symbol(conversationId);
-  awaited.set(conversationId, ticket);
+  const { gone: cancelled, end } = waitFor(conversationId); // cancelled: the late words go nowhere
   retrying.set(conversationId, attachment.fileId);
-  setTranscribing(conversationId, true);
   targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
-  const cancelled = () => awaited.get(conversationId) !== ticket; // the × (cancelTranscribing): the late words go nowhere
   try {
     const heard = await dictation.hear(attachment.fileId, { language: settings.peek()?.profile.language, chatId: conversationId });
     if (cancelled()) return false;
@@ -361,7 +346,8 @@ async function hearAgain(conversationId: string, attachment: Attachment, at?: Di
     toastError(error, 'Dictation not transcribed');
     return false;
   } finally {
-    if (!cancelled()) { awaited.delete(conversationId); retrying.delete(conversationId); setTranscribing(conversationId, false); }
+    if (!cancelled()) retrying.delete(conversationId);
+    end();
   }
 }
 
@@ -387,9 +373,8 @@ const heldFields = new Map<string, { onText: (text: string) => void; key?: strin
 
 /** The toast's "Transcribe again": the words ('' when none); `key` marks the field as transcribing, so its × can drop them. */
 async function hearKept(attachment: Attachment, onText: (text: string) => void, key?: string): Promise<string> {
-  const ticket = Symbol(key);
-  if (key) { awaited.set(key, ticket); setTranscribing(key, true); }
-  const cancelled = () => key !== undefined && awaited.get(key) !== ticket;
+  const wait = key ? waitFor(key) : undefined;
+  const cancelled = () => wait?.gone() === true;
   try {
     const heard = await dictation.hear(attachment.fileId, { language: settings.peek()?.profile.language });
     if (cancelled()) return '';
@@ -398,7 +383,7 @@ async function hearKept(attachment: Attachment, onText: (text: string) => void, 
     if (!cancelled()) offerRetry(attachment, onText, failed instanceof Error ? failed.message : undefined, key);
     return '';
   } finally {
-    if (key && !cancelled()) { awaited.delete(key); setTranscribing(key, false); }
+    wait?.end();
   }
 }
 

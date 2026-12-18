@@ -1,7 +1,8 @@
 // Owns: the native pairing levels (B-084 decision 3), also used for "Add a company": 1 "Connect to Autark" (icon, where
-// the code is – a Company ID or My ID on a device of the company, identity-sync P5 –, the one big "Scan QR code", a small "Enter a code instead"); 2 the full-height scanner
-// (ScanView) with the one "Choose QR image" button (ChooseImage) pinned below and a status overlay that never moves anything; 2b
-// "Enter a code": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; 3 the wait while a person accepts on a
+// the ID is, the one big "Enter ID" – the ID alone is enough (CEO 18.12.2026) –, below it "Scan QR code" and "Choose from
+// gallery" (ChooseImage)); after a Company ID "Who joins?": the accounts on this phone or "Create new account"; 2 the full-height scanner
+// (ScanView) with "Choose from gallery" pinned below and a status overlay that never moves anything; 2b
+// "Enter ID": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; 3 the wait while a person accepts on a
 // device of the company ("Joining …", the 4-digit code large, Cancel). Light/dark from uiMode. Back walks the levels. Every
 // way to a code (scan, picture, typing) ends in one callback; the pairing itself, its texts and what follows belong to
 // MainActivity. Never: pairs, stores or sends anything.
@@ -21,12 +22,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import com.teydralab.autark.android.ConnectionAddress;
 import com.teydralab.autark.android.usage.UsageText;
+import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class PairScreens {
-    private static final int START = 1, SCAN = 2, CODE = 3, WAIT = 4;
+    private static final int START = 1, SCAN = 2, CODE = 3, WAIT = 4, WHO = 5, NAME = 6;
     private static Activity activity;
     private static FrameLayout host;
     private static PairLook look;
@@ -37,12 +39,11 @@ public final class PairScreens {
     private static BooleanSupplier usageOn;
     private static Consumer<Boolean> usageSet;
     private static int level, from;
+    private static List<String> accounts;
+    private static BiConsumer<String, Boolean> onAccount;
     private static String typed = "";
-    private static java.util.List<String> users;
-    private static EditText person;
-    static String proposedName() { return person == null ? "" : person.getText().toString().trim(); }
     private static ScanView scan;
-    private static ChooseImage strip;
+    private static ChooseImage gallery;
     private static TextView message, digits;
 
     private PairScreens() {}
@@ -52,9 +53,8 @@ public final class PairScreens {
      * Company ID or My ID) the person scanned, picked or typed – the screens then wait (level 3) – or null when the person
      * cancels that wait. cancelable: Back on level 1 leaves through onCancel (Add a company); otherwise back() returns false there.
      */
-    public static void show(Activity a, FrameLayout into, String codeOrNull, boolean canCancel, java.util.List<String> names, Consumer<String> onId, Runnable cancel) {
+    public static void show(Activity a, FrameLayout into, String codeOrNull, boolean canCancel, Consumer<String> onId, Runnable cancel) {
         stop();
-        users = names;
         activity = a; host = into; look = new PairLook(a); cancelable = canCancel; onCode = onId; onCancel = cancel;
         typed = codeOrNull == null ? "" : codeOrNull;
         if (codeOrNull != null) code(); else start();
@@ -66,16 +66,17 @@ public final class PairScreens {
     /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 (its tick is pending until the PC's setting hears it, ui/pwa/usage-sync.ts) – its state and what a tap on it does; null shows no row. */
     public static void usage(BooleanSupplier on, Consumer<Boolean> set) { usageOn = on; usageSet = set; }
 
-    /** No entered code, camera or outstanding pairing. */
+    /** No entered code, camera, open picture choice or outstanding pairing. */
     public static boolean updateIdle(Activity owner) {
-        return owner == activity && level == START && !cancelable && typed.isEmpty();
+        return owner == activity && level == START && !cancelable && typed.isEmpty() && (gallery == null || !gallery.busy());
     }
 
     /** Back: one level up; true when the screens took it. */
     public static boolean back() {
         if (activity == null) return false;
         if (level == SCAN || level == CODE) { start(); return true; }
-        if (level == WAIT) { cancelWait(); return true; }
+        if (level == NAME && !accounts.isEmpty()) { who(); return true; }
+        if (level == WAIT || level == WHO || level == NAME) { cancelWait(); return true; }
         if (level == START && cancelable) { Runnable leave = onCancel; stop(); if (leave != null) leave.run(); return true; }
         return false;
     }
@@ -83,7 +84,7 @@ public final class PairScreens {
     /** Leaves the screens: the camera and the photo thread end, nothing is kept. */
     public static void stop() {
         leaveCamera();
-        users = null; person = null;
+        accounts = null; onAccount = null;
         activity = null; host = null; look = null; onCode = null; onCancel = null; message = null; digits = null; level = 0;
     }
 
@@ -96,10 +97,10 @@ public final class PairScreens {
         return false;
     }
 
-    /** Request 46 (the system image chooser); true when it was that. */
+    /** Request 46 (the system's photo picker); true when it was that. */
     public static boolean onActivityResult(int code, int result, Intent data) {
         if (code != ChooseImage.PICK_REQUEST) return false;
-        if (strip != null) strip.result(result, data);
+        if (gallery != null) gallery.result(result, data);
         return true;
     }
 
@@ -133,26 +134,6 @@ public final class PairScreens {
 
     // ------------------------------------------------------------------ levels
 
-    // Before the first link there is no WebView. Match LocalProfile: tap a local user or type a new one.
-    private static void userPicker(LinearLayout page) {
-        String previous = proposedName();
-        person = new EditText(activity);
-        person.setSingleLine();
-        person.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(80) });
-        person.setTextColor(look.ink);
-        person.setHintTextColor(look.muted);
-        person.setHint("Name of a new user");
-        person.setText(previous);
-        for (String name : users) {
-            page.addView(look.quiet(name, look.link, () -> {
-                person.setText(name);
-                keyboard().hideSoftInputFromWindow(person.getWindowToken(), 0);
-            }), look.spaced(4, 52));
-        }
-        page.addView(look.text("Your name · optional with My ID", 15, look.ink, true), look.spaced(12, 0));
-        page.addView(person, look.spaced(4, 56));
-    }
-
     private static void start() {
         leaveCamera();
         level = START;
@@ -161,13 +142,14 @@ public final class PairScreens {
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
-        page.addView(look.text("Scan My ID in Settings › Devices to link your profile. Use Company ID to join one company.", 15, look.muted, false), look.spaced(8, 0));
-        userPicker(page);
+        page.addView(look.text("Your own PC: My ID in Settings › Devices – this phone then uses the same account. Another company: its Company ID.", 15, look.muted, false), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         page.addView(slot(), PairLook.row(look.dp(64)));
-        page.addView(look.primary("Scan QR code", PairScreens::scan), PairLook.row(look.dp(56)));
-        page.addView(look.quiet("Enter a code instead", look.link, PairScreens::code), look.spaced(8, 0));
+        page.addView(look.primary("Enter ID", PairScreens::code), PairLook.row(look.dp(56)));
+        page.addView(look.quiet("Scan QR code", look.link, PairScreens::scan), look.spaced(8, 0));
+        gallery = new ChooseImage(activity, PairScreens::picked);
+        page.addView(look.quiet(ChooseImage.LABEL, look.link, gallery::choose), look.spaced(0, 0));
         put(scrolling(page), look.bg, look.bg);
     }
 
@@ -195,11 +177,10 @@ public final class PairScreens {
         pillAt.setMargins(look.dp(16), 0, look.dp(16), look.dp(16));
         camera.addView(pill, pillAt);
         page.addView(camera, PairLook.fill());
-        strip = new ChooseImage(activity, look, PairScreens::picked);
-        page.addView(strip, PairLook.row(ChooseImage.height(look)));
+        gallery = new ChooseImage(activity, PairScreens::picked);
+        page.addView(gallery.bar(look), PairLook.row(ChooseImage.height(look)));
         put(page, PairLook.CAMERA, PairLook.CAMERA);
         scan.start();
-        strip.start();
     }
 
     private static void code() { code(true); }
@@ -210,9 +191,8 @@ public final class PairScreens {
         level = CODE;
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
-        page.addView(look.text("Enter a code", 26, look.ink, true), look.spaced(24, 0));
+        page.addView(look.text("Enter ID", 26, look.ink, true), look.spaced(24, 0));
         page.addView(look.text("Company ID or My ID – the 9 digits under Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
-        if (person == null) userPicker(page);
         EditText[] field = new EditText[1];
         TextView connect = look.primary("Connect", () -> typedId(field[0]));
         field[0] = CodeField.create(look, typed, connect, () -> typedId(field[0]), () -> { if (message != null) message.setText(""); });
@@ -231,6 +211,77 @@ public final class PairScreens {
         holder.requestFocus();
         if (keyboardUp) field[0].post(() -> { if (level == CODE) keyboard().showSoftInput(field[0], InputMethodManager.SHOW_IMPLICIT); });
         else field[0].post(() -> keyboard().hideSoftInputFromWindow(field[0].getWindowToken(), 0));
+    }
+
+    /** The code is a Company ID: which account joins? One already on this phone (name, false) or a new one (name, true). UI thread. */
+    static void whoJoins(List<String> onThisPhone, BiConsumer<String, Boolean> answer) {
+        if (activity == null || level != WAIT) return;
+        accounts = onThisPhone; onAccount = answer;
+        if (accounts.isEmpty()) name(); else who();
+    }
+
+    private static void who() {
+        leaveCamera();
+        level = WHO;
+        LinearLayout page = look.column(look.bg);
+        page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
+        page.addView(look.text("Who joins this company?", 26, look.ink, true), look.spaced(24, 0));
+        page.addView(look.text("Someone in the company confirms it next.", 15, look.muted, false), look.spaced(8, 0));
+        page.addView(new View(activity), PairLook.fill());
+        for (String account : accounts) page.addView(look.primary(account, () -> joinAs(account, false)), look.spaced(12, 56));
+        page.addView(look.quiet("Create new account", look.link, PairScreens::name), look.spaced(12, 0));
+        put(scrolling(page), look.bg, look.bg);
+    }
+
+    private static void name() {
+        leaveCamera();
+        level = NAME;
+        LinearLayout page = look.column(look.bg);
+        page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
+        page.addView(look.text("Create new account", 26, look.ink, true), look.spaced(24, 0));
+        page.addView(look.text("Your name in this company. Someone there confirms it next.", 15, look.muted, false), look.spaced(8, 0));
+        EditText field = new EditText(activity);
+        TextView go = look.primary("Join", () -> joinAs(field.getText().toString().trim(), true));
+        // The company may have taken this phone in while its answer got lost: then the name is there, and only this says it is the same person.
+        TextView known = look.quiet("I'm already in this company", look.link, () -> joinAs(field.getText().toString().trim(), false));
+        PairLook.enable(go, false);
+        PairLook.enable(known, false);
+        field.setSingleLine(true);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        field.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(80) });
+        field.setSaveEnabled(false);
+        field.setTextSize(20);
+        field.setTextColor(look.ink);
+        field.setHintTextColor(look.muted);
+        field.setHint("Name");
+        field.setGravity(Gravity.CENTER);
+        field.setBackground(look.round(look.card, 16, look.line));
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable text) { // digits alone are an ID, no name
+                boolean named = text.codePoints().anyMatch(Character::isLetter);
+                PairLook.enable(go, named);
+                PairLook.enable(known, named);
+            }
+        });
+        field.setOnEditorActionListener((view, action, event) -> { if (go.isEnabled()) go.performClick(); return true; });
+        page.addView(field, look.spaced(24, 64));
+        page.addView(new View(activity), PairLook.fill());
+        page.addView(go, PairLook.row(look.dp(56)));
+        page.addView(known, look.spaced(8, 0));
+        put(scrolling(page), look.bg, look.bg);
+        field.requestFocus();
+        field.post(() -> { if (level == NAME) keyboard().showSoftInput(field, InputMethodManager.SHOW_IMPLICIT); });
+    }
+
+    private static void joinAs(String account, boolean created) {
+        BiConsumer<String, Boolean> answer = onAccount;
+        if (answer == null) return;
+        onAccount = null;
+        waiting();
+        answer.accept(account, created);
     }
 
     private static void waiting() {
@@ -311,8 +362,8 @@ public final class PairScreens {
 
     private static void leaveCamera() {
         if (scan != null) { scan.stop(); scan = null; }
-        if (strip != null) { strip.stop(); strip = null; }
-        if (host != null && level == CODE) keyboard().hideSoftInputFromWindow(host.getWindowToken(), 0);
+        if (gallery != null) { gallery.stop(); gallery = null; }
+        if (host != null && (level == CODE || level == NAME)) keyboard().hideSoftInputFromWindow(host.getWindowToken(), 0);
         message = null; digits = null;
     }
 

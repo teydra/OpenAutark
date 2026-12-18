@@ -42,7 +42,7 @@ import { callInviteTools } from './call-invite.ts'; // Calls rebuilt (P3): call.
 import { callLeaveTools } from './call-leave.ts'; // Calls rebuilt (P3): call.leave
 import { callLookTools } from './call-look.ts'; // call.look: what the call shows
 
-export interface BuiltinDeps {
+interface BuiltinDeps {
   shell?: ShellSpawn;
   fetch?: FetchFn;
 }

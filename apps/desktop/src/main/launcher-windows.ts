@@ -1,19 +1,19 @@
-// "Keep agents running" (B-044), the Windows task: ONE per-user Task Scheduler task (schtasks /Create /XML,
+// "Keep agents running", the Windows task: ONE per-user Task Scheduler task (schtasks /Create /XML,
 // no admin) whose action is `<exe> --background --launcher` (launcher.ts decides at once, before the app's
 // main code loads; a start that goes on hands over to a detached ordinary start), MultipleInstancesPolicy
 // IgnoreNew, triggers: at the person's sign-in; 30 s after a crash ('Application Error' 1000) or hang
 // ('Application Hang' 1002) in the Application log whose event data names this executable's full path; and
 // one time trigger at the next due work – written only on an update's quit from next-due.json (a quit by the
-// person removes it: closing closes, 14.11.2026) (`armDueStart`: no schtasks call per re-arm of the scheduler,
-// none when that time is unchanged). 16.12.2026: with "Wake this PC for scheduled work" (preferences.wakeForWork, absent = on)
-// the task has WakeToRun and, while the app runs, its time trigger follows next-due.json (`armDueStart` 'running', desktop.ts),
+// person removes it) (`armDueStart`: no schtasks call per re-arm of the scheduler, none when that time is
+// unchanged). With "Wake this PC for scheduled work" (preferences.wakeForWork, absent = on) the task has WakeToRun
+// and, while the app runs, its time trigger follows next-due.json (`armDueStart` 'running', desktop.ts),
 // so Windows wakes a sleeping PC for work with a time (where its power plan allows wake timers). Only
 // while signed in (InteractiveToken, LeastPrivilege), battery allowed, a missed due start runs when the PC
 // is back, normal priority. Schema facts (learn.microsoft.com, Task Scheduler schema 1.2): trigger children
 // in sequence Enabled, StartBoundary, …, then LogonTrigger UserId/Delay, EventTrigger Subscription (an
 // escaped QueryList string)/Delay; Settings in any order; StartBoundary with "Z" is UTC.
 // <userData>/launcher.json records what was registered (the definition's hash without the time trigger,
-// and that trigger's time); the uninstaller removes the task (assets/installer.nsh). B-072: another company has a task
+// and that trigger's time); the uninstaller removes the task (assets/installer.nsh). Another company has a task
 // of its own ("<name> <id> Launcher (<user>)", launcher-tasks.ts names it) that starts it with --company=<id>.
 // Owns: the task XML, its registration and launcher.json. Never: decides a launch (launcher.ts) or throws
 // out of armDueStart.

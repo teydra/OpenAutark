@@ -22,7 +22,7 @@ import { GATE_FAILED } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { CodexGate } from '../../../src/runtime/engines/codex/approvals.ts';
 import { gateSteer } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { acpAllowed } from '../../../src/runtime/engines/acp/permissions.ts';
+import { acpAllowed } from '../../../src/runtime/engines/acp/turn.ts';
 import { permissionOutcome } from '../../../src/runtime/engines/acp/updates.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from '../engines/fakes.ts';
 import { fakeSecurity } from '../engines/security-fake.ts';

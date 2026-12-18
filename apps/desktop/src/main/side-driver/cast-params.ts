@@ -4,8 +4,7 @@
 
 import { browserUrl } from '../../shared/api/workspace-browser.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { SIDE_VIEW_MAX, SIDE_VIEW_MIN, type SideCommand, type SideDialog, type SidePage, type SideViewSize } from '../../shared/model/side-view.ts';
-import { TAB_ID } from './validate.ts';
+import { SIDE_TAB_ID, SIDE_VIEW_MAX, SIDE_VIEW_MIN, type SideCommand, type SideDialog, type SidePage, type SideViewSize } from '../../shared/model/side-view.ts';
 
 /** The only DevTools commands a watcher's input becomes. */
 export const CAST_INPUT_METHODS: ReadonlySet<string> = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText']);
@@ -33,7 +32,7 @@ export function record(value: unknown, what: string): Record<string, unknown> {
 }
 
 export function tabOf(o: Record<string, unknown>): string {
-  if (typeof o.tab !== 'string' || !TAB_ID.test(o.tab)) bad('tab');
+  if (typeof o.tab !== 'string' || !SIDE_TAB_ID.test(o.tab)) bad('tab');
   return o.tab;
 }
 

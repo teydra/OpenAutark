@@ -32,7 +32,7 @@ const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => 
 });
 
 const settingsOf = (name: string, width: number) => ({
-  profile: { name }, preferences: { theme: name ? 'dark' : 'system', sidebarWidth: width }, devices: { peer: 'lan', peerPort: width }, pwa: { enabled: false, bind: 'lan' },
+  profile: { name }, preferences: { theme: name ? 'dark' : 'system', sidebarWidth: width }, devices: { peer: 'lan', peerPort: width }, pwa: { bind: 'lan' },
 }) as unknown as Settings;
 
 type Handlers = Map<string, (params: unknown, from: string) => Promise<unknown>>;

@@ -2,15 +2,12 @@
 // Manager's 1:1 chat opens with a prepared request in its composer – the person adds the missing detail and sends it.
 // Owns: the hand-off and the request texts. Never: makes the change (the AI does, with its tools) or sends anything.
 
-import type { Agent } from '../../shared/model/org.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { agents, upsertChat } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-
-export const connectCalendarRequest = (): string => 'Connect a calendar to my Tasks page (Google Calendar or a calendar link): ';
 
 /** The request under whatever the person had already typed there (a draft is never overwritten). */
 export function withRequest(existing: string, request: string): string {

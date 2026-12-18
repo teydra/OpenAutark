@@ -1,5 +1,5 @@
 // Tells the PC that the person just opened the app: once when this page first has its connection, and each time it comes
-// back to the front. The PC decides what follows (runtime/offers/offers.ts: at most one offer a day, in a quiet moment).
+// back to the front. The PC decides what follows (runtime/offers/offers.ts: one question to somebody new, in a quiet moment).
 // A reconnect of a page that stayed in front is no opening.
 // Owns: this one call. Never: decides or draws anything.
 

@@ -58,6 +58,9 @@ test('on the phone a chip opens in the chat area for what the media layer shows;
   assert.match(source, /return viewKind\(attachment\.mime, attachment\.name\) !== 'file' \|\| textKind\(attachment\.mime, attachment\.name\) !== null;/);
   // the phone path: a phone app saves as the Media tab does (identity-sync P8: over the link, piece by piece), a browser waits for the bytes
   assert.match(source, /if \(isAndroidApp\(\) \|\| onPhoneLink\(\) \|\| attachment\.size > PREVIEW_MAX\) \{ await saveFile\(\{ id: attachment\.fileId,/);
+  // 18.12.2026: what the app saved opens on the next tap, and its chip says so
+  assert.match(source, /if \(openable\.peek\(\)\.has\(attachment\.fileId\)\) \{ await openSaved\(attachment\.fileId\); return; \}/);
+  assert.match(source, /openable\.value\.has\(attachment\.fileId\) && <span class="file-chip-do">Open<\/span>/);
   assert.match(source, /const url = await fileUrlReady\(attachment\.fileId\);/);
   // 17.11.2026 "Could not open file · Failed to fetch": the page's CSP has no connect to blob:, so no fetch() of one here
   assert.doesNotMatch(source, /fetch\(url\)/);

@@ -39,8 +39,8 @@ export interface SecretService {
    */
   use(id: string, agentId: string, domain?: string, input?: boolean): Promise<string>;
   /** owner 06.12.2026: an input recording's status and log (never its points or labels), for Settings › Secrets; with
-   *  pprove the person's OK for one more try after a replay that seemed to fail. */
-  inputLog?(id: string, approve?: boolean): Promise<import('../../shared/model/security.ts').SecretInputLog>;
+   *  `approve` the person's OK for one more try after a replay that seemed to fail. */
+  inputLog(id: string, approve?: boolean): Promise<import('../../shared/model/security.ts').SecretInputLog>;
   /**
    * PM6: a new random password for one agent, saved from the site's registrable domain (its source, no binding – 29.10.2026). X05: `username` creates the agent's own login, `groupId` fills
    * a login (`replace` an existing password or username).
@@ -66,6 +66,8 @@ export interface SecretService {
   loginPrints?(): Promise<{ print: (value: string) => string; logins: Array<{ id: string; source?: string; username?: string; password?: string }>; values?: ReadonlySet<string> }>;
   /** B-044: hears the id of every entry whose metadata changed or went (the metadata files); optional so simple fakes stay valid. */
   observe?(listener: (id: string) => void): () => void;
+  /** The device sync: an entry this PC cannot read moves to a new id (returned) as it is stored, so the arriving one takes its place and nothing is lost. */
+  setAside?(id: string): string;
 }
 
 // ------------------------------------------------------------------ tools, files, devices, notifications
@@ -75,9 +77,9 @@ export interface ToolRegistry {
   /** B-052 (addition; optional so simple fakes stay valid): removes a registered tool (a connected app's, when its
    *  tool list changes or the app is removed). Unknown names are ignored. */
   unregister?(name: string): void;
-  /** Tools offered to this agent in this mode (deterministic order for prompt caching). */
-  /** `engine` (addition): the calling engine; B-080: every engine reaches the same tools (offerFor is where they differ). */
-  specsFor(agent: Agent, mode: ModeInfo, engine?: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[];
+  /** Tools offered to this agent in this mode (deterministic order for prompt caching); B-080: every engine reaches the
+   *  same tools (offerFor is where they differ). */
+  specsFor(agent: Agent, mode: ModeInfo): ToolSpec[];
   /**
    * B-049 F4 (addition; optional so simple fakes stay valid – callers then offer specsFor): what an engine is
    * offered directly – the mode's core set (tools/core-sets.ts), the `learned` tools and tools.find / tools.call –

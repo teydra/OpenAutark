@@ -66,7 +66,7 @@ test('"Enter a code" is only where no company exists yet: the first run\'s Conne
   assert.doesNotMatch(card, /goStep|IncomingRow|IdRows/, 'no step written here; a company being set up has no codes and takes no requests');
   assert.match(card, /const done = settings\.value\?\.onboarding\.step === 'done';\n\s*useEffect\(\(\) => \{ if \(done\) props\.onClose\(\); \}, \[done\]\);/);
   assert.match(code('onboarding/ChoiceCard.tsx'), /title="Connect to an existing company"/);
-  assert.match(code('onboarding/FirstRun.tsx'), /if \(start === 'join' && /);
+  assert.match(code('onboarding/FirstRun.tsx'), /if \(preset === 'connect'\) connecting\.value = true;/, 'join opens the Connect card (startPreset, tour-step.test.ts)');
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /await rpc\.call\('remote\.connect', \{ code: code\.digits!?, \.\.\.\(name \? \{ name \} : \{\}\) \}\);/, 'the checked 9 digits, my profile name as the name I propose');
   assert.match(rows, /disabled=\{!code\.digits\}/, 'Join only with a whole code');
@@ -93,9 +93,12 @@ test('the codes: Company ID and My ID, each with its QR on show and Copy; no but
 test('a device asking here: its code big, Decline at once, Accept without picking anyone – the joining side picks', () => {
   const incoming = code('settings/connect-incoming.tsx');
   assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: false \}\)/);
-  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, \.\.\.who, \.\.\.\(ends \? \{ replace: true \} : \{\}\) \}\)/);
+  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, \.\.\.who, \.\.\.\(request\.as !== undefined \? \{ as: request\.as \} : \{\}\), \.\.\.\(ends \? \{ replace: true \} : \{\}\) \}\)/);
   assert.doesNotMatch(incoming, /<input (?!type="checkbox")|PersonFields|newPersonOf|Segmented|Select|personId|newPerson/, 'no name, no person pick – only Accept and the replace checkbox');
-  assert.match(incoming, /const as = \(request\.proposedName \?\? ''\)\.trim\(\) \|\| request\.name\.trim\(\);/, 'the person the joining device named, else its device name');
+  assert.match(incoming, /const named = \(request\.proposedName \?\? ''\)\.trim\(\);\s*const as = named \|\| request\.name\.trim\(\);/, 'the person the joining device named, else a new one called like the device');
+  assert.match(incoming, /const called = \(request\.user\?\.name \?\? \(request\.as === undefined \? as : ''\)\)[\s\S]{0,120}company && called \? people\.value\.find/, 'who it is comes from the device holding the request; a device name counts only with a holder before 0.3.67, which picks by it');
+  assert.match(incoming, /request\.deviceKind !== 'pc' && <div class="muted">\{OWN_PHONE_HINT\}/, 'a phone with the Company ID: Accept says which code the own phone takes');
+  assert.match(incoming, /\{person && <div class="muted">\{existingPersonHint\(person\.name\)\}/, 'a name that is someone\'s here: Accept says what that opens');
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /rpc\.call\('remote\.joinAs', \{ name: name\.trim\(\) \}\)/, 'the joining device picks a person or names a new one');
   assert.match(rows, /props\.out\.people \?\? \[\]\)\.map/, 'the company\'s people as buttons');

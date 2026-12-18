@@ -121,6 +121,12 @@ export function acceptDeviceLine(request: { name: string; user?: { name: string 
   return `Adds ${device} as ${request.user?.name.trim() || 'this person'}’s device`;
 }
 
+/** Under Accept when a phone came with the Company ID: it makes a new person, the own phone takes the other code. */
+export const OWN_PHONE_HINT = 'Your own phone? Decline and scan My ID on it instead – it then uses your account.';
+
+/** Under Accept when a Company ID join named someone who is in the company already: the name is only that device's word. */
+export const existingPersonHint = (name: string): string => `It then opens everything ${name.trim()} can open here. Accept only if it is ${name.trim()}’s device.`;
+
 // ------------------------------------------------------------------ device rows
 
 /** The older rows of a pairing phone that Accept would end for the person picked ('' = me): same name, that person's. */
@@ -142,6 +148,9 @@ export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'on
 
 /** B-084: the Notifications row inside the Android app (the app shows them; Android's own settings turn them off). */
 export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · turn them off in Android’s settings for Autark';
+
+/** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
+export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
 /** B-084: the "Forget this phone" row (Settings › Devices › This phone). */
 export const FORGET_HINT = 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company';

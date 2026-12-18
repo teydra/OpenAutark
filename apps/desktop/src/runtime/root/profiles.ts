@@ -1,13 +1,13 @@
 // Owns: local profile identity and company bindings.
 // A local profile belongs to the OS user, not to an exported/synced company. The binding
 // is local too. It is not a pairing credential; My ID still proves company membership.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { LOCAL_PROFILE_FILE, nextCompanyId, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
-import { companyFolder, loginsFolder, profileOf } from './companies.ts';
+import { companyFolder, listCompanies, loginsFolder, profileOf } from './companies.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { writeAtomic } from './text-doc.ts';
 
@@ -17,9 +17,33 @@ const profileFile = (dir: string, id: string) => path.join(dir, '.profiles', id 
 const valid = (id: string) => /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(id);
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
-function localId(data: string): string | undefined {
-  const file = binding(data);
-  if (!existsSync(file)) return existsSync(path.join(data, ROOT_SETTINGS)) ? 'legacy' : undefined;
+const nameOf = (data: string) => {
+  const name = profileOf(data)?.name;
+  return typeof name === 'string' ? name.trim() : '';
+};
+
+/** A company from before local profiles: the first company's person keeps the old plan store ('legacy'), and so does
+ * a company without a name; another person gets a profile of their own – derived from their name, so all their
+ * companies land on the same one. Its old sign-ins stay where its accounts point. */
+function migratedId(app: App): string {
+  const key = (data: string) => nameOf(data).toLowerCase().replace(/\s+/g, ' ');
+  const name = key(app.dataDir);
+  if (!app.companies || !name || !key(app.companies.first) || name === key(app.companies.first)) return 'legacy';
+  const h = createHash('sha256').update('autark-profile:' + name).digest('hex');
+  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
+}
+
+/** Every old company is bound in one go, from one look at the names: a rename before another company's first start
+ * cannot split that one off. */
+function bindOld(app: App): void {
+  const dirs = app.companies ? listCompanies(app).map((entry) => companyFolder(app, entry.id)!) : [];
+  const ids = dirs.filter((dir) => !existsSync(binding(dir))).map((dir) => [dir, localId({ ...app, dataDir: dir })] as const);
+  for (const [dir, id] of ids) if (id) writeAtomic(binding(dir), JSON.stringify({ id }));
+}
+
+function localId(app: App): string | undefined {
+  const file = binding(app.dataDir);
+  if (!existsSync(file)) return existsSync(path.join(app.dataDir, ROOT_SETTINGS)) ? migratedId(app) : undefined;
   const id = read(file).id;
   if (typeof id !== 'string' || !valid(id)) throw new WorkforceError('conflict', 'Unreadable local profile.');
   return id;
@@ -30,7 +54,8 @@ function localId(data: string): string | undefined {
 export function profileLogins(app: App): string | undefined {
   const root = loginsFolder(app);
   if (!root) return undefined;
-  const id = localId(app.dataDir) ?? randomUUID();
+  if (!existsSync(binding(app.dataDir))) bindOld(app);
+  const id = localId(app) ?? randomUUID();
   if (!existsSync(binding(app.dataDir))) writeAtomic(binding(app.dataDir), JSON.stringify({ id }));
   return id === 'legacy' ? root : path.join(root, '.profiles', id);
 }
@@ -41,18 +66,13 @@ function profile(id: string, name: string, photo?: string | null): LocalProfile 
 }
 
 export function localProfile(app: App): LocalProfile | undefined {
-  const id = localId(app.dataDir);
+  const id = localId(app);
   if (!app.companies || !id) return;
   const file = profileFile(app.companies.dir, id);
-  if (existsSync(file)) {
-    const saved = read(file);
-    if (saved.id !== id || typeof saved.name !== 'string') throw new WorkforceError('conflict', 'Unreadable local profile.');
-    const account = profile(id, saved.name, saved.photo);
-    if (typeof saved.username === 'string') account.username = saved.username;
-    return account;
-  }
-  const name = profileOf(app.dataDir)?.name;
-  return profile(id, typeof name === 'string' ? name : '');
+  if (!existsSync(file)) return profile(id, nameOf(app.dataDir));
+  const saved = read(file);
+  if (saved.id !== id || typeof saved.name !== 'string') throw new WorkforceError('conflict', 'Unreadable local profile.');
+  return profile(id, saved.name, saved.photo); // the username always follows the name
 }
 
 export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[] {
@@ -66,11 +86,10 @@ export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[
   });
 }
 
-function save(dir: string, id: string, name: string, photo?: string | null, username?: string): LocalProfile {
+function save(dir: string, id: string, name: string, photo?: string | null): LocalProfile {
   if (!name.trim() || name.length > 120 || /[\u0000-\u001f]/.test(name)) throw new WorkforceError('bad_request', 'Enter your name.');
   if (photo && (photo.length > 48000 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(photo))) throw new WorkforceError('bad_request', 'Choose a smaller photo.');
   const result = profile(id, name.trim(), photo);
-  if (username) result.username = username;
   writeAtomic(profileFile(dir, id), JSON.stringify(result));
   return result;
 }
@@ -78,7 +97,18 @@ function save(dir: string, id: string, name: string, photo?: string | null, user
 export function saveProfile(app: App, name: string, photo?: string | null): LocalProfile {
   const own = localProfile(app);
   if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
-  return save(app.companies.dir, own.id, name, photo === undefined ? own.photo : photo, own.name ? own.username : undefined);
+  return save(app.companies.dir, own.id, name, photo === undefined ? own.photo : photo);
+}
+
+/**
+ * The person's name changed in this company on another PC of theirs (devices/sync/kinds/settings.ts): one account, so the
+ * one here takes it too – and its other companies here follow (followProfile). Only where this company ran under that
+ * account's own name: a company that shows somebody else never renames the account it is bound to.
+ */
+export function renamedElsewhere(app: App, before: string | undefined, after: string): void {
+  const own = localProfile(app);
+  if (!app.companies || !own || !after.trim() || own.name !== before?.trim() || !existsSync(profileFile(app.companies.dir, own.id))) return;
+  save(app.companies.dir, own.id, after, own.photo);
 }
 
 /** Reserve a new folder and choose the plan home before the new runtime starts. */
@@ -88,7 +118,9 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   if (!dir || (input.start === 'join' ? input.company !== undefined : !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
     throw new WorkforceError('bad_request', 'Only a new company needs a name.');
   }
-  const selected = input.profileId ? entries.find((entry) => entry.profile?.id === input.profileId)?.profile : undefined;
+  // The profile as this company shows it, not as the first company with that id does.
+  const mine = (entry: CompanyEntry) => entry.profile?.id === input.profileId;
+  const selected = input.profileId ? (entries.find((entry) => entry.current && mine(entry)) ?? entries.find(mine))?.profile : undefined;
   if (input.profileId && !selected) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
   const account = selected ?? save(dir, randomUUID(), input.name ?? '', input.photo);
   if (!account.name.trim()) throw new WorkforceError('bad_request', 'Add your name to this profile first.');
@@ -104,7 +136,7 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
  * Only explicit profile saves fan out; editing company settings cannot rename a profile. */
 export function followProfile(app: App, apply: (name: string, company?: string) => void, failed: () => void): () => void {
   if (!app.companies) return () => {};
-  const id = localId(app.dataDir);
+  const id = localId(app);
   if (!id) return () => {};
   const file = profileFile(app.companies.dir, id);
   const refresh = () => {

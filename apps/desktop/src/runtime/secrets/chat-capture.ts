@@ -8,7 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { createHash } from 'node:crypto';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { bad, id, ids, input, onlyKeys, optText, text } from '../rpc/params.ts';
+import { bad, id, ids, input, optText, text } from '../rpc/params.ts';
 import type { HandlerTable } from '../rpc/table.ts';
 import { registerTextCapture } from './text-capture.ts';
 
@@ -25,9 +25,8 @@ async function capture(services: RuntimeServices, request: { conversationId: str
   if (!services.chats.get(request.conversationId)) throw new WorkforceError('not_found', 'Chat not found.');
   const about = request.description?.trim();
   const label = about ? about.split('\n')[0].trim().slice(0, 80) : 'Secret given in chat';
-  const saved = await services.secrets.save({ id: secretId, label, kind: 'note', value: request.value,
+  return services.secrets.save({ id: secretId, label, kind: 'note', value: request.value,
     ...(about ? { description: about } : {}), conversationId: request.conversationId });
-  return saved;
 }
 
 export function registerChatCapture(table: HandlerTable): void {

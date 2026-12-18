@@ -56,19 +56,16 @@ export function openTodos(t: TaskServiceImpl, questId: string): Task[] {
   return t.repo.children(questId).filter((todo) => !isFinished(todo.status));
 }
 
-/** A closed quest: every open to-do in it ends as dropped, quietly, with "Quest closed: <why>". Returns how many. */
-export function closeTodos(t: TaskServiceImpl, quest: Task): number {
+/** A closed quest: every open to-do in it ends as dropped, quietly, with "Quest closed: <why>". */
+export function closeTodos(t: TaskServiceImpl, quest: Task): void {
   const why = quest.result?.summary?.trim() || (quest.status === 'done' ? 'done' : 'dropped');
-  let ended = 0;
   for (const todo of openTodos(t, quest.id)) {
     try {
       t.finish(todo.id, { status: 'dropped', summary: `${CLOSED}${why}`, quiet: true }, SYSTEM_ID);
-      ended++;
     } catch (error) {
       t.s.log?.warn('a to-do of a closed quest stayed open', { questId: quest.id, taskId: todo.id, error: String(error) });
     }
   }
-  return ended;
 }
 
 /**

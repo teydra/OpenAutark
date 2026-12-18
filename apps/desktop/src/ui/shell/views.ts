@@ -1,22 +1,12 @@
-// The one route table (a fixed frame draws the surfaces and header rows, the views hand over content and cell
-// data): for every route what the desktop frame's side and main zones show and what the phone stack shows.
+// The one route table: for every route what the desktop frame's side and main zones show and what the phone stack shows.
 // Shell.tsx, Sidebar.tsx and MobileShell.tsx draw the zones from it; nothing else switches on the route.
-//   (a meeting, #/meeting/<id>, takes the whole width: Shell.tsx draws no side zone for it)
-//   side  – the sidebar's content and its header as data (the navs: Chats – also beside the Tasks page and an agent's or
-//           person's page –, Settings;
-//           the Calls page's list beside the chat it opened – 3.1.91)
-//   main  – the main zone's content; `header` when the route hands its header row over as data (the empty
-//           #/chats). Without it the view draws its own top row with lib/header.tsx.
-//   phone – the stack: tab root or pushed (back, no tab bar), the top row's title, the body, the nav's header
-//           data when the body is a nav or a settings page (its search replaces the palette search), and `ownHeader` when the
-//           body draws its own top row with Back as its lead (a chat, an agent, a person, Add person) – one top row.
-// A chat route on a connection that may not read chats (To-do-only phone) shows the Tasks page (shell/gates.ts).
-// The Tasks page (tasks/TasksPage.tsx) is the default route; while the first run is open its place shows the
-// first-run layer (onboarding/FirstRun.tsx).
-// 04.12.2026 (owner: a task opens as the normal chat): an open task (#/tasks/<id>) is its room's chat in the main zone
-// (tasks/TaskChat.tsx – chat/ChatView.tsx, no second layout), keyed by the room so a part of the same task opens in
-// place. On a phone it is a pushed screen with the chat's own top row (Back). A
-// connection that may not read chats gets the Tasks page there too.
+//   side  – the sidebar's content and its header as data (Chats, Settings, the Calls list); a meeting has none.
+//   main  – the main zone's content; `header` when the route hands its header row over as data, else the view draws its
+//           own top row with lib/header.tsx.
+//   phone – tab root or pushed (no tab bar; the body draws its own top row with Back: a chat, an agent, a person), the
+//           title, the body and the nav's header data.
+// The Tasks page is the default route (the first-run layer while it is open); an open task (#/tasks/<id>) is its room's
+// chat (tasks/TaskChat.tsx). A connection that may not read chats gets the Tasks page instead (shell/gates.ts).
 // Owns: route → view mapping, the phone's title and push rule. Never: layout chrome, header markup or view content.
 
 import { h } from 'preact';
@@ -65,16 +55,14 @@ export interface DesktopViews {
 export interface PhoneView {
   key: string;
   body: ComponentChildren;
-  /** Pushed on top of a tab: the body's own top row with Back, no tab bar. */
+  /** Pushed on top of a tab: no tab bar, and no row of the frame – the body draws its own with Back (lib/header.tsx backCell). */
   pushed: boolean;
   /** The top row's title ('' when the body's own heading names it). */
   title: string;
   /** The frame's row has Back to the Tasks page (the settings list) or to all settings (a page); pushed screens draw their own row with Back. */
-  back: 'tasks' | 'settings' | null;
+  back?: 'tasks' | 'settings';
   /** The body's header data – a nav's (Chats) or the Tasks page's: its search takes the place of the palette search. */
   header?: HeaderSource;
-  /** The body draws its own top row (every pushed screen – ownsTopRow): the frame draws none. */
-  ownHeader: boolean;
 }
 
 /** Draws a zone's header row from its source (keyed by the zone's key in the frame). */
@@ -151,12 +139,12 @@ export function tabTitle(current: Route): string {
   return DESTINATIONS[key];
 }
 
-/** Pushed screens: a chat, an open task (its chat), an agent and a person. */
 /** 3.1.184: a meeting takes the whole width – the desktop shell draws no side zone for it. */
 export function fullWidth(current: Route): boolean {
   return current.view === 'meeting';
 }
 
+/** Pushed screens: a chat, a meeting, an open task (its chat), an agent and a person. */
 export function isPushed(current: Route): boolean {
   if (current.view === 'chat') return chatRouteAllowed();
   if (current.view === 'meeting') return chatRouteAllowed(); // 3.1.184: its own screen, no tab bar
@@ -165,34 +153,22 @@ export function isPushed(current: Route): boolean {
   return current.view === 'team' && !!(current.agentId || current.personId);
 }
 
-/** The phone body draws its own top row (Back as its lead): every pushed screen – the frame's row has no
- *  Back for them, so a new pushed screen must bring its own (lib/header.tsx backCell). */
-export function ownsTopRow(current: Route): boolean {
-  return isPushed(current);
-}
-
 /** The phone stack for a route. */
 export function phoneView(current: Route): PhoneView {
   const pushed = isPushed(current);
   switch (current.view) {
-    case 'chat': {
-      const chat = chatBody(current.id);
-      return { ...chat, pushed, title: pushed ? '' : tabTitle({ view: 'tasks' }), back: null, ownHeader: ownsTopRow(current) };
-    }
-    case 'chats': return { key: 'chats', body: h(ChatList, null), pushed, title: tabTitle(current), back: null, header: chatListHeader, ownHeader: false };
-    case 'meeting': return { ...meetingBody(current, true), pushed, title: '', back: null, ownHeader: true };
+    case 'chat': return { ...chatBody(current.id), pushed, title: pushed ? '' : tabTitle({ view: 'tasks' }) };
+    case 'chats': return { key: 'chats', body: h(ChatList, null), pushed, title: tabTitle(current), header: chatListHeader };
+    case 'meeting': return { ...meetingBody(current, true), pushed, title: pushed ? '' : tabTitle({ view: 'tasks' }) };
     case 'calls': return pushed && current.chat
-      ? { ...chatBody(current.chat), pushed, title: '', back: null, ownHeader: true }
-      : { key: 'calls', body: h(CallsPage, null), pushed, title: tabTitle(current), back: null, header: callsListHeader, ownHeader: false };
-    case 'tasks': {
-      if (pushed && current.task) return { ...taskBody(current.task), pushed, title: '', back: null, ownHeader: true }; // the task's chat: its own row with Back
-      const page = tasksBody();
-      if (page.key !== 'tasks') return { key: page.key, body: page.body, pushed, title: tabTitle(current), back: null, ownHeader: false }; // the first run
-      return { ...page, pushed, title: tabTitle(current), back: null, ownHeader: ownsTopRow(current) };
-    }
+      ? { ...chatBody(current.chat), pushed, title: '' }
+      : { key: 'calls', body: h(CallsPage, null), pushed, title: tabTitle(current), header: callsListHeader };
+    case 'tasks': return pushed && current.task
+      ? { ...taskBody(current.task), pushed, title: '' } // the task's chat: its own row with Back
+      : { ...tasksBody(), pushed, title: tabTitle(current) };
     case 'settings': return current.section
-      ? { key: 'settings', body: h(Settings, null), pushed, title: settingsSectionTitle(current.section), back: 'settings', header: settingsNavHeader, ownHeader: false } // F20: the settings search, not the palette
-      : { key: 'settings-list', body: h(SettingsNav, null), pushed, title: tabTitle(current), back: 'tasks', header: settingsNavHeader, ownHeader: false };
-    case 'team': return { ...teamBody(current), pushed, title: pushed ? '' : tabTitle({ view: 'settings' }), back: null, ownHeader: ownsTopRow(current) };
+      ? { key: 'settings', body: h(Settings, null), pushed, title: settingsSectionTitle(current.section), back: 'settings', header: settingsNavHeader } // F20: the settings search, not the palette
+      : { key: 'settings-list', body: h(SettingsNav, null), pushed, title: tabTitle(current), back: 'tasks', header: settingsNavHeader };
+    case 'team': return { ...teamBody(current), pushed, title: pushed ? '' : tabTitle({ view: 'settings' }) };
   }
 }

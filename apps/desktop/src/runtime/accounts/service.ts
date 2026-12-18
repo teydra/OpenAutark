@@ -271,8 +271,7 @@ export class AccountServiceImpl implements AccountServiceContract {
    */
   async login(id: string, options: { page?: boolean; away?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
     const account = this.require(id);
-    const result = AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
-    return result;
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
   }
 
   /** B-091: the code the Claude sign-in page showed the person, into the running away sign-in; ok = the account works now. */

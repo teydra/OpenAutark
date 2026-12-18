@@ -95,6 +95,8 @@ export interface TurnRequest {
   notes: Array<{ text: string; at: number; reason?: WakeReason }>;
   /** An earlier attempt in this same run failed; the next input can explain its retry. */
   interruption?: { at: number; reason: string; /** The restart line the retry reads (agents/restart-note.ts). */ note?: string };
+  /** WS7 C: a wake of this run was claimed before (a redelivery after a failed or stopped run). */
+  redelivered?: boolean;
   signal: AbortSignal;
   control: TurnControl;
   /** Short live status ("running tests"). */
@@ -128,6 +130,8 @@ export interface TurnPlan {
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */
   focus?: string;
+  /** WS7 C: pointers for a new human line (knowledge hint), found once per plan; buildTurn puts them before the new lines. */
+  hint?: string;
   /** The model the thread's live session is on: the turn stays on it while nothing names another (routing/router.ts). */
   on?: string;
   /** The effort asked for this turn (my next step over my task's). */

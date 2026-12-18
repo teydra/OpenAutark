@@ -25,8 +25,10 @@ public final class Membership {
     public final Map<String, Object> row;
     /** The company's private key (pkcs8, as the grant carries it), or null. */
     public final String privateKey;
+    /** The person accepted this phone for this company only: it never asks here for the account's others (MoreCompanies). */
+    public final boolean alone;
 
-    private Membership(Proofs.Cert cert, String name, Map<String, Object> row, String privateKey) {
+    private Membership(Proofs.Cert cert, String name, Map<String, Object> row, String privateKey, boolean alone) {
         this.companyPub = cert.company;
         this.companyName = name;
         this.companyId = Crypto.companyId(cert.company);
@@ -35,6 +37,7 @@ public final class Membership {
         this.cert = cert.json();
         this.row = row;
         this.privateKey = privateKey;
+        this.alone = alone;
     }
 
     /** What a grant (or an enrolment answer: the same fields) gives the phone with key `myPub`, or null when it does not check out. */
@@ -49,7 +52,7 @@ public final class Membership {
         if (pub == null || cert == null || !cert.company.equals(pub) || me == null || !mine(row, myPub)) return null;
         if (Proofs.n(me.get("user")) != cert.user || Proofs.n(me.get("device")) != cert.device) return null;
         String pkcs8 = Json.str(key, "pkcs8");
-        return new Membership(cert, label(Json.str(company, "name")), row, pkcs8 == null || pkcs8.isEmpty() || pkcs8.length() > 512 ? null : pkcs8);
+        return new Membership(cert, label(Json.str(company, "name")), row, pkcs8 == null || pkcs8.isEmpty() || pkcs8.length() > 512 ? null : pkcs8, Boolean.TRUE.equals(grant.get("alone")));
     }
 
     /** The company's PCs in a grant or enrolment answer (devices of kind 'pc' whose key no removal names), at most 16. */
@@ -76,9 +79,11 @@ public final class Membership {
         return out;
     }
 
-    /** As stored next to the pairing (never the private key): {pub, name, id, cert, row}. */
+    /** As stored next to the pairing (never the private key): {pub, name, id, cert, row, alone?}. */
     public Map<String, Object> json() {
-        return Json.map("pub", companyPub, "name", companyName, "id", companyId, "cert", cert, "row", row);
+        Map<String, Object> out = Json.map("pub", companyPub, "name", companyName, "id", companyId, "cert", cert, "row", row);
+        if (alone) out.put("alone", true);
+        return out;
     }
 
     /** Read back from json() and the private key kept next to the seed; null when it does not read (the phone then re-enrols). */
@@ -88,7 +93,7 @@ public final class Membership {
         Proofs.Cert cert = Proofs.cert(saved.get("cert"), null);
         Map<String, Object> row = map(saved.get("row"));
         if (cert == null || row == null || !cert.company.equals(Json.str(saved, "pub")) || !mine(row, cert.key)) return null;
-        return new Membership(cert, label(Json.str(saved, "name")), row, privateKey == null || privateKey.isEmpty() ? null : privateKey);
+        return new Membership(cert, label(Json.str(saved, "name")), row, privateKey == null || privateKey.isEmpty() ? null : privateKey, Boolean.TRUE.equals(saved.get("alone")));
     }
 
     /** "Joining" texts and the company list: the company's name, or "" when it gave none. */

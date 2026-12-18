@@ -18,12 +18,11 @@ import { cleanSettings } from './clean-settings.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { activePerson } from '../people/repo.ts';
 
-export interface CreateDeps {
+interface CreateDeps {
   db: Db;
   convs: ConversationRepo;
   org?: OrgService;
   now: number;
-  nameOf(memberId: string): string;
 }
 
 export function createConversation(deps: CreateDeps, input: Parameters<ChatService['create']>[0]): Conversation {

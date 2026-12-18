@@ -1,9 +1,8 @@
-// The Activity page's model (src/ui/team/activity-model.ts): pages merge into one log, a live run replaces or joins it,
-// the page lists newest first.
+// The Activity page's model (src/ui/team/activity-model.ts): pages merge into one log, a live run replaces or joins it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fromPage, newestFirst, withRun } from '../../../src/ui/team/activity-model.ts';
+import { fromPage, withRun } from '../../../src/ui/team/activity-model.ts';
 import type { Run, RunItem } from '../../../src/shared/model/runs.ts';
 
 const run = (id: string, startedAt: number, status = 'done') => ({ id, agentId: 'ag_1', status, startedAt }) as unknown as Run;
@@ -22,10 +21,4 @@ test('a run event replaces a known run, adds a newer one and ignores one older t
   assert.equal(withRun(log, run('b', 200, 'done')).runs[0].status, 'done');
   assert.deepEqual(withRun(log, run('c', 300)).runs.map((entry) => entry.id), ['b', 'c']);
   assert.equal(withRun(log, run('a', 100)), log, 'it belongs to a page not read yet');
-});
-
-test('the page lists the newest first and leaves the log as it is', () => {
-  const runs = [run('a', 1), run('b', 2)];
-  assert.deepEqual(newestFirst(runs).map((entry) => entry.id), ['b', 'a']);
-  assert.deepEqual(runs.map((entry) => entry.id), ['a', 'b']);
 });

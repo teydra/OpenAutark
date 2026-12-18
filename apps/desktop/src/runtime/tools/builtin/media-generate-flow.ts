@@ -27,7 +27,7 @@ import { clip, defineTool, internal } from './util.ts';
 const UNLINKED_NOTE = 'This run has no chat of mine, so the file stays private (not linked, not described): attach the fileId to a message to share it.';
 const CHARGED_NOTE = 'The provider may already have made and charged it; I check before I try again.';
 
-export interface GenerationToolSpec<A> {
+interface GenerationToolSpec<A> {
   name: string;
   kind: GenerationKind;
   description: string;

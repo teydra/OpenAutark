@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { askView } from '../../../src/shared/model/ask-view.ts';
-import { todos } from '../../../src/runtime/agents/chat-out.ts';
+import { todos } from '../../../src/runtime/agents/chat-line.ts';
 import { center, company } from '../task-center/fixture.ts';
 
 const NOTES = 'The Windows build needs a code-signing certificate; I buy the one you pick today and sign 0.3.22 with it.';

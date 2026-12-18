@@ -3,8 +3,7 @@
 // one temp file (or in memory, for a sealed root) and put in place by one writer. Before, eight engines did that each in
 // their own way (three piece sizes defined, two scanners each capped at 200,000 files, four temp-and-rename writers, two
 // conflict rules).
-// - roots.ts – the roots as configuration (data, blobs, home:<agent>, browser:<agent>, logins:<plan>, send:<id>): which
-//   paths travel, who holds them, the conflict rule, whether a root is a secret.
+// - roots.ts – the roots as configuration (data, blobs, home:<agent>, browser:<agent>, logins:<plan>): which paths travel.
 // - engine.ts – pull from the holders (tryWays) to a file or into memory, pieces served, pushed files (sender and receiver).
 // - scan.ts – the one scanner and manifest entry: walk (MAX_FILES), look, the link guard, a root folder's identity.
 // - writer.ts – the one writer: temp beside, rename (a copy where Windows refuses it), mode 0600 for a secret, free names.
@@ -19,6 +18,6 @@
 export { PIECE, appendPiece, pieceOf, pull, pullBytes, pushPieces, readPiece, type Holder, type Piece, type Pushed, type Recover } from './engine.ts';
 export { Guard, MAX_FILES, hashFile, inside, look, rootId, walk, type Look, type Seen, type Tree } from './scan.ts';
 export { placeFile, placeFolder, putInPlace, putInPlaceSync, tempBeside, writeWhole, writeWholeSync } from './writer.ts';
-export { ROOTS, homePeers, isAgentId, type Conflict, type Root } from './roots.ts';
+export { ROOTS, homePeers, isAgentId } from './roots.ts';
 export { bumpVv, copyName, decide, dominates, joinVv, newerToken, type Version, type Vv } from './hooks.ts';
 export { isState, joinRemoved, mergeStates, putIn, removals, without, type Removed, type SharedState } from './cookies.ts';

@@ -17,7 +17,7 @@ import { DATA_NOTE, mediaFileId, readableMedia } from './media-common.ts';
 import { clip, defineTool, internal } from './util.ts';
 
 /** `at`: the index of its line in the note. */
-export interface MarkedPart { at: number; startMs?: number; endMs?: number; region?: MediaRegion; text: string }
+interface MarkedPart { at: number; startMs?: number; endMs?: number; region?: MediaRegion; text: string }
 
 const MARK = /^- (?:(\S+–\S+) )?(?:\[([\d.]+),([\d.]+),([\d.]+),([\d.]+)\] )?(.*)$/;
 

@@ -14,7 +14,7 @@ import type { ToolContext } from '../tools/types.ts';
 import { handlesIn, judgeHandles } from './handles.ts';
 import {
   buildValue, describeInput, INPUT_KIND, INPUT_TAG, judgeAfter, logged, NO_LABELS, parseInput, planReplay, serializeInput,
-  type InputValue, type PlannedStroke, type RawRecording, type ScreenNow, type Surface,
+  type InputLogEntry, type InputValue, type PlannedStroke, type RawRecording, type ScreenNow, type Surface,
 } from './input-sequence.ts';
 
 /** What the flow needs of a phone or a PC window. */
@@ -37,7 +37,10 @@ export interface InputTarget {
   pause(ms: number): Promise<void>;
 }
 
-export type ReplayOutcome = { ok: true; text: string } | { ok: false; text: string };
+export interface ReplayOutcome { ok: boolean; text: string }
+
+const nowOf = (ctx: ToolContext): number => ctx.services.clock?.now?.() ?? Date.now();
+const agentOf = (ctx: ToolContext): string => ctx.agent?.name ?? ctx.agent?.id ?? 'agent';
 
 /** The input recording a handle names, or a plain refusal (not a handle, not this kind). */
 export function inputSecretOf(ctx: ToolContext, handle: string): SecretInfo {
@@ -50,14 +53,10 @@ export function inputSecretOf(ctx: ToolContext, handle: string): SecretInfo {
   return info;
 }
 
-async function store(ctx: ToolContext, info: Pick<SecretInfo, 'id' | 'label'>, value: InputValue): Promise<void> {
-  await ctx.services.secrets.save({ id: info.id, label: info.label, kind: INPUT_KIND, value: serializeInput(value) });
-}
-
 /** Saves a new recording and returns the handle and the description an agent may read. */
 export async function saveRecording(ctx: ToolContext, args: { name: string; description: string }, raw: RawRecording,
   meta: { surface: Surface; device: string; model?: string; deviceName: string }): Promise<{ secret: string; description: string }> {
-  const value = buildValue(raw, { ...meta, at: ctx.services.clock?.now?.() ?? Date.now(), agent: ctx.agent?.name ?? ctx.agent?.id ?? 'agent' });
+  const value = buildValue(raw, { ...meta, at: nowOf(ctx), agent: agentOf(ctx) });
   const description = describeInput(args.description, value, meta.deviceName);
   const saved = await ctx.services.secrets.save({
     label: args.name.trim().slice(0, 120), kind: INPUT_KIND, value: serializeInput(value), description, tags: [INPUT_TAG], route: 'logins',
@@ -74,10 +73,11 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
   const info = inputSecretOf(ctx, handle);
   const vault = ctx.services.secrets;
   let value = parseInput(await vault.use(info.id, ctx.agent.id, target.device, true));
-  const agent = ctx.agent?.name ?? ctx.agent?.id ?? 'agent';
-  const at = () => ctx.services.clock?.now?.() ?? Date.now();
+  const withLog = (action: InputLogEntry['action'], result: string, status = value.status): InputValue =>
+    logged({ ...value, status }, { at: nowOf(ctx), agent: agentOf(ctx), device: target.device, action, result });
+  const store = (next: InputValue) => vault.save({ id: info.id, label: info.label, kind: INPUT_KIND, value: serializeInput(next) });
   const refuse = async (reason: string, log = true): Promise<ReplayOutcome> => {
-    if (log) await store(ctx, info, logged(value, { at: at(), agent, device: target.device, action: 'refused', result: reason }));
+    if (log) await store(withLog('refused', reason));
     return { ok: false, text: `Not entered: ${reason} Nothing was touched.` };
   };
 
@@ -87,7 +87,7 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
     if (!target.approve) return refuse('the last replay looked like it did not work, so the person allows one more try first (Settings › Secrets › this entry), or records it again.');
     const yes = await target.approve(info.label);
     if (!yes) return refuse('the last replay looked like it did not work, and the person did not OK another try on the phone.');
-    value = logged(value, { at: at(), agent, device: target.device, action: 'approved', result: 'the person allowed one more try' });
+    value = withLog('approved', 'the person allowed one more try');
   }
 
   const unready = await target.prepare?.(value);
@@ -102,7 +102,7 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
     // Part of it may have reached the screen: the next replay waits for the person's OK, like after a miss.
     const why = error instanceof Error ? error.message.slice(0, 200) : 'the device refused the step';
     const sent = !(error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'bad_request') && /nothing was touched/i.test(why));
-    await store(ctx, info, logged({ ...value, status: sent ? 'check' : value.status }, { at: at(), agent, device: target.device, action: 'replay', result: `stopped: ${why}` }));
+    await store(withLog('replay', `stopped: ${why}`, sent ? 'check' : value.status));
     return { ok: false, text: sent
       ? `The replay stopped part-way (${why}). Part of it may have reached the screen, so the next replay waits for the person's OK. I do not try again now.`
       : `Not entered: ${why}` };
@@ -119,9 +119,9 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
   const unchecked = plan.layoutChecked ? '' : ' The layout was not readable at record time, so only the app and the screen size were checked.';
   const unlabeled = plan.labelsChecked ? '' : ` ${NO_LABELS}`;
   if (value.changes && !changed) {
-    await store(ctx, info, logged({ ...value, status: 'check' }, { at: at(), agent, device: target.device, action: 'replay', result: 'entered once; the screen still looks the same – marked check needed' }));
+    await store(withLog('replay', 'entered once; the screen still looks the same – marked check needed', 'check'));
     return { ok: false, text: `Entered once, but the screen still looks the same as before, so it probably did not work (a wrong or changed input, or this screen ignores automated input).${moved}${unlabeled} I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };
   }
-  await store(ctx, info, logged({ ...value, status: 'ready' }, { at: at(), agent, device: target.device, action: 'replay', result: changed ? 'entered once; the screen changed' : 'entered once' }));
+  await store(withLog('replay', changed ? 'entered once; the screen changed' : 'entered once', 'ready'));
   return { ok: true, text: `Entered secret://${info.id} once.${changed ? ' The screen changed, as it did at record time.' : ''}${moved}${unchecked}${unlabeled} I look at the screen before my next step.` };
 }

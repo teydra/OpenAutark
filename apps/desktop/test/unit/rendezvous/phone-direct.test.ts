@@ -286,6 +286,34 @@ test('meeting state names each phone\'s way and bytes; the drain after Remove pr
   }
 });
 
+test('{t:\'companies\'}: a linked phone asks for its account\'s other companies, one question at a time; a failure answers with none', async () => {
+  const pc = await identity('Desk');
+  const handset = await identity('Pixel');
+  const phone = record('dev_pixel0000001', 'phone', handset);
+  const asked: unknown[] = [];
+  let answer!: (grants: unknown[]) => void;
+  let fail = false;
+  const bridge = new PhoneBridge({
+    identity: pc, log: silentLog, links: { add: () => true }, phone: () => phone,
+    companies: (id, have) => { asked.push([id, have]); return fail ? Promise.reject(new Error('busy')) : new Promise((resolve) => { answer = resolve; }); },
+  });
+  const [mine, theirs] = socketPair();
+  void bridge.accept(theirs, phone);
+  const channel = await connectSecure(mine, handset, pc.fingerprint);
+  const got: unknown[] = [];
+  channel.onMessage((value) => { if ((value as { t?: string }).t === 'companies') got.push(value); });
+  await channel.send({ t: 'companies', have: ['a'] });
+  await channel.send({ t: 'companies', have: ['b'] });
+  await settle();
+  assert.deepEqual(asked, [['dev_pixel0000001', ['a']]]);
+  answer([{ v: 1 }]);
+  await settle();
+  fail = true;
+  await channel.send({ t: 'companies', have: [] });
+  await settle();
+  assert.deepEqual(got, [{ t: 'companies', companies: [{ v: 1 }] }, { t: 'companies', companies: [] }]);
+  bridge.closeAll();
+});
 test('my PCs for the phone carry their peer addresses (http(s) only, at most 8)', () => {
   const db = memoryDb();
   const repo = new DevicesRepo(db);

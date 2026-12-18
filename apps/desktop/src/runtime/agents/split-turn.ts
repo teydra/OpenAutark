@@ -77,8 +77,9 @@ export interface SeedContext { account: Account; model: string }
 
 /**
  * A split's first turn without a session on its thread: seeded from its parent (splits/fork.ts). A seeded ref is bound
- * under (agent, split thread, engine) with this turn's prompt key; `prefix` goes before the turn's input. Undefined =
- * the usual path (no split, not its first turn, or seeding failed – the split then starts fresh).
+ * under (agent, split thread, engine) with the prompt key it really started with – a native fork replays its parent's
+ * prompt, so it keeps the parent's key; `prefix` goes before the turn's input. Undefined = the usual path (no split, not
+ * its first turn, or seeding failed – the split then starts fresh).
  */
 export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
   const split = plan.split;
@@ -99,7 +100,7 @@ export async function seedSplit(services: RuntimeServices, plan: TurnPlan, reque
   const parent = seed.parentRef ? parentBinding(store, plan.agent.id, split.parentThread, engine.id, seed.parentRef) : undefined;
   const session: SessionBinding = {
     agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id, accountId: native.account.id, ref: seed.ref,
-    generation: seed.generation ?? 1, cursorSeq: 0, model: route.modelId, promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
+    generation: seed.generation ?? 1, cursorSeq: 0, model: route.modelId, promptKey: parent?.promptKey ?? promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
   };
   store.save(session);
   // FIXES-3 B1 (measured 18.11.2026): Claude Code's fork carries its parent's running cost total – the part's own count starts there

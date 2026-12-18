@@ -346,12 +346,6 @@ export class TurnMemoryGate {
 }
 
 /**
- * The live line of a turn that waits long – plain words for the person (07.12.2026: "Waiting on memory" for an hour said nothing).
- * "Waiting 12 min for free memory – the PC where it works is full (0.8 GB free). Autark closed 2 idle engine processes. It starts by itself.
- * Closing chrome (2.4 GB) would help." The GB are those of the limit that holds the turn (WaitNote.short); Autark's own relief is
- * named only when it freed something during this wait.
- */
-/**
  * The gate's wait words for a turn held and not started – the status line (dispatch-runs.ts), the live card and the call voice
  * (calls/live/digest.ts) and the long-wait line below read them here (11.12.2026: three copies, one table). `line` is the
  * status text, `why` the reason as a sentence.
@@ -361,6 +355,12 @@ export const QUEUE_WORDS: Record<'memory' | 'busy', { line: string; why: string 
   busy: { line: 'Waiting – Autark is busy', why: 'Autark is busy with many turns on the PC where it works' },
 };
 
+/**
+ * The live line of a turn that waits long – plain words for the person (07.12.2026: "Waiting on memory" for an hour said nothing).
+ * "Waiting 12 min for free memory – the PC where it works is full (0.8 GB free). Autark closed 2 idle engine processes. It starts by itself.
+ * Closing chrome (2.4 GB) would help." The GB are those of the limit that holds the turn (WaitNote.short); Autark's own relief is
+ * named only when it freed something during this wait.
+ */
 export function longWaitLine(note: WaitNote): string {
   const minutes = Math.max(1, Math.round((note.waitedMs ?? 0) / 60_000));
   if (note.short === 'busy') return `Waiting ${minutes} min – ${QUEUE_WORDS.busy.why}. It starts by itself.`;

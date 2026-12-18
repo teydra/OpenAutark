@@ -13,9 +13,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -28,6 +30,13 @@ public final class RemotePair {
     public static final int PROTOCOL = 2;
     private static final long STEP_MS = 20_000;
     private static final long WAIT_MS = 70_000;
+    /** remote1 names at most this many people (requests.ts onAsk): a list this long may be cut. */
+    private static final int PEOPLE_MAX = 200;
+
+    /** The account cannot join this company under its name: final, no other device is asked. */
+    static final class AccountRefused extends IOException {
+        AccountRefused(String message) { super(message); }
+    }
 
     /** What the phone shows while a person compares the code on a device of the company. */
     public static final class Asked {
@@ -39,19 +48,23 @@ public final class RemotePair {
         public final long user;
         public final String company;
         public final String person;
+        /** The company's people as the other device named them (a Company ID). */
+        final List<String> people = new ArrayList<>();
         final String session;
         final byte[] key;
         final byte[] transcript;
+        /** The device took the account's name with remote2; an Autark before 0.3.67 gets it after (joinAs). */
+        boolean named;
         Asked(String code, Map<String, Object> pc, String kind, long user, String company, String person, String session, byte[] key, byte[] transcript) {
             String name = Json.str(pc, "name");
             this.code = code; this.pcName = name == null ? "Device" : name; this.pcDeviceId = Json.str(pc, "id");
             this.kind = kind; this.user = user; this.company = company; this.person = person; this.session = session; this.key = key; this.transcript = transcript;
         }
 
-        /** "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab" (a Company ID). */
-        public String joining() {
+        /** "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab as Ana" (a Company ID: the account picked here). */
+        public String joining(String account) {
             String into = "Joining " + (company.isEmpty() ? "the company" : company);
-            if (!"personal".equals(kind)) return into;
+            if (!"personal".equals(kind)) return account == null ? into : into + " as " + account;
             return into + (person.isEmpty() ? " as a device of person " + user : " as " + person + "'s device");
         }
     }
@@ -106,7 +119,10 @@ public final class RemotePair {
     }
 
     /** remote1 and remote2: the code both screens show. `pub` and `company`: the device found under `code` (its key, its certificate's company key). */
-    public Asked ask(String code, String pub, String company) throws IOException {
+    public Asked ask(String code, String pub, String company) throws IOException { return ask(code, pub, company, null, false); }
+
+    /** With a Company ID `account` goes along in remote2, so nobody accepts before it is known; `fresh`: a new one, never someone who is there. */
+    public Asked ask(String code, String pub, String company, String account, boolean fresh) throws IOException {
         byte[][] eph = Crypto.x25519Pair();
         Map<String, Object> first = step(Json.map("kind", "remote1", "v", PROTOCOL, "accountPhone", true, "device", info, "eph", Crypto.b64url(eph[1]), "code", code), STEP_MS);
         Object device = first.get("device");
@@ -127,22 +143,44 @@ public final class RemotePair {
         }
         byte[] t = transcript(pc, info, ephA, eph[1], commit, Proofs.role(kind, user));
         byte[] nb = Crypto.random(16);
-        Map<String, Object> second = step(Json.map("kind", "remote2", "session", session, "nb", Crypto.b64url(nb),
-                "sig", Crypto.b64url(Crypto.sign(seed, signed("B", t)))), STEP_MS);
+        byte[] key = Crypto.hkdf(Crypto.x25519(eph[0], ephA), t, "wf-remote-v1 key", 32);
+        Map<String, Object> reveal = Json.map("kind", "remote2", "session", session, "nb", Crypto.b64url(nb), "sig", Crypto.b64url(Crypto.sign(seed, signed("B", t))));
+        if (account != null && "company".equals(kind)) {
+            reveal.put("name", account); reveal.put("new", fresh); reveal.put("mac", mac(key, "remote-name", session, account, fresh));
+        }
+        Map<String, Object> second = transport.send(reveal, STEP_MS);
+        Object refusal = second.get("error");
+        if (refusal instanceof Map && "conflict".equals(cast(refusal).get("code"))) throw new AccountRefused(reason(second));
+        if (!Boolean.TRUE.equals(second.get("ok"))) throw new IOException(reason(second));
         byte[] na = bytes(Json.str(second, "na"), 16);
         String sig = Json.str(second, "sig");
         if (na == null || sig == null || !commitment(ephA, eph[1], na).equals(commit) || !Crypto.verify(pcPub, signed("A", t), Crypto.fromB64url(sig))) {
             throw new IOException("The other device could not prove its identity – or one of the two runs an older Autark: update both.");
         }
-        byte[] key = Crypto.hkdf(Crypto.x25519(eph[0], ephA), t, "wf-remote-v1 key", 32);
-        return new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", session, key, t);
+        Asked asked = new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", session, key, t);
+        if (first.get("people") instanceof List) for (Object name : (List<?>) first.get("people")) if (name instanceof String) asked.people.add((String) name);
+        asked.named = Boolean.TRUE.equals(second.get("named"));
+        return asked;
     }
 
-    /** A local name is only a proposal. My ID already fixes the user; Company ID still needs Accept. */
-    void propose(Asked asked, String name) throws IOException {
-        if ("company".equals(asked.kind) && !name.isEmpty())
-            step(Json.map("kind", "remoteName", "session", asked.session, "name", name,
-                    "mac", mac(asked.key, "remote-name", asked.session, name)), STEP_MS);
+    /**
+     * For an Autark before 0.3.67, which did not take the name in remote2: names the account that joins with a
+     * Company ID (MAC'd, remote/requests.ts onName); the company still decides by its
+     * Accept. A new account never takes the name of someone who is in the company: there it would be that person, and of
+     * two people with one name it would be the first. So this checks what that Autark does not – with its whole list only.
+     */
+    void joinAs(Asked asked, String name, boolean fresh) throws IOException {
+        if (!"company".equals(asked.kind) || asked.named) return; // My ID names its person itself
+        try {
+            String plain = label(name), wanted = plain.toLowerCase(Locale.ROOT); // what that Autark makes of it: "Ana!" is Ana there
+            if (plain.isEmpty()) throw new AccountRefused("This name has no letters or digits. Use another name."); // there it would join under the phone's own name
+            int same = 0;
+            for (String person : asked.people) if (label(person).toLowerCase(Locale.ROOT).equals(wanted)) same++;
+            if (fresh && same > 0) throw new AccountRefused("Someone called " + name + " is already in this company. Use another name – or My ID, if that is you.");
+            if (same > 1) throw new AccountRefused("More than one person here is called " + name + ". Join with My ID instead.");
+            if (asked.people.isEmpty() || asked.people.size() >= PEOPLE_MAX) throw new AccountRefused("Update Autark on the other device, then try again.");
+            step(Json.map("kind", "remoteName", "session", asked.session, "name", plain, "mac", mac(asked.key, "remote-name", asked.session, plain)), STEP_MS);
+        } catch (IOException failed) { cancel(asked); throw failed; }
     }
 
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
@@ -182,14 +220,20 @@ public final class RemotePair {
     private Map<String, Object> step(Map<String, Object> body, long timeoutMs) throws IOException {
         Map<String, Object> reply = transport.send(body, timeoutMs);
         if (Boolean.TRUE.equals(reply.get("ok"))) return reply;
-        Object error = reply.get("error");
-        String message = error instanceof Map ? Json.str(cast(error), "message") : null;
-        throw new IOException(message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message);
+        throw new IOException(reason(reply));
     }
 
-    /** A name the other device told (company, person): control characters out, at most 80 characters, "" when none. */
+    private static String reason(Map<String, Object> reply) {
+        Object error = reply.get("error");
+        String message = error instanceof Map ? Json.str(cast(error), "message") : null;
+        return message == null ? "The other device refused the request." : message.length() > 300 ? message.substring(0, 300) : message;
+    }
+
+    /** A name as one plain line of at most 80 characters, "" when nothing readable is left: as the desktop's shared/text/device-label.ts leaves it after a second pass. */
     private static String label(String text) {
-        String clean = text == null ? "" : text.replaceAll("[\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
+        String clean = text == null ? "" : Normalizer.normalize(text, Normalizer.Form.NFC).replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}_]", " ")
+                .replaceAll("[^\\p{L}\\p{M}\\p{N} ·.,'’()+-]", "").replaceAll(" +", " ").trim();
+        clean = Normalizer.normalize(clean, Normalizer.Form.NFC); // "e!" + an accent meet once the "!" is gone, and the PC composes them
         return clean.length() > 80 ? clean.substring(0, 80).trim() : clean;
     }
 

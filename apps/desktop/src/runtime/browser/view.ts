@@ -10,6 +10,8 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { hooked, type TimerHooks, type Timers } from '../../shared/flow/timers.ts';
+import { realTimers } from '../flow/timers.ts';
 import type { BrowserFrame, BrowserInput, BrowserSessionInfo, BrowserSteer, BrowserTakeoverRequest, BrowserViewState } from '../../shared/model/browser.ts';
 import type { BrowserChange, BrowserService, ViewSession } from './service.ts';
 import { hostOf, passwordValues, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
@@ -26,12 +28,10 @@ const MAX_TABS = 30;
 
 export type ViewServices = Pick<RuntimeServices, 'bus' | 'log' | 'secrets'>;
 
-export interface BrowserViewDeps {
+export interface BrowserViewDeps extends TimerHooks {
   browser: BrowserService;
   services: () => ViewServices;
   now?: () => number;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (handle: unknown) => void;
 }
 
 interface ScreencastFrame { data?: unknown; sessionId?: unknown; metadata?: { deviceWidth?: unknown; deviceHeight?: unknown; offsetTop?: unknown; pageScaleFactor?: unknown } }
@@ -60,10 +60,12 @@ const sendsForm = (input: BrowserInput) => (input.kind === 'mouse' && input.type
 
 export class BrowserView {
   private readonly deps: BrowserViewDeps;
+  private readonly timers: Timers;
   private readonly watches = new Map<string, Watch>();
 
   constructor(deps: BrowserViewDeps) {
     this.deps = deps;
+    this.timers = hooked(deps, realTimers);
     deps.browser.onChange((agentId, why) => this.changed(agentId, why));
   }
 
@@ -221,7 +223,7 @@ export class BrowserView {
     const cdp = watch.cdp;
     watch.detach?.();
     Object.assign(watch, { cdp: undefined, page: undefined, tab: undefined, detach: undefined, pending: undefined, meta: undefined, inputs: undefined });
-    if (watch.timer !== undefined) { this.clearTimer(watch.timer); watch.timer = undefined; }
+    if (watch.timer !== undefined) { this.timers.clear(watch.timer); watch.timer = undefined; }
     if (!cdp) return;
     await cdp.send('Page.stopScreencast').catch(() => undefined);
     await cdp.detach().catch(() => undefined);
@@ -241,7 +243,7 @@ export class BrowserView {
     if (watch.timer === undefined && wait <= 0) { this.pass(watch, frame); return; }
     watch.pending = frame;
     if (watch.timer !== undefined) return;
-    watch.timer = this.setTimer(() => {
+    watch.timer = this.timers.set(() => {
       watch.timer = undefined;
       const next = watch.pending;
       watch.pending = undefined;
@@ -256,14 +258,6 @@ export class BrowserView {
   }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
-
-  private setTimer(fn: () => void, ms: number): unknown {
-    return this.deps.setTimer ? this.deps.setTimer(fn, ms) : setTimeout(fn, ms).unref();
-  }
-
-  private clearTimer(handle: unknown): void {
-    if (handle !== undefined) (this.deps.clearTimer ?? ((value: unknown) => clearTimeout(value as ReturnType<typeof setTimeout>)))(handle);
-  }
 
   private log(): ViewServices['log'] | undefined {
     try { return this.deps.services().log; } catch { return undefined; }

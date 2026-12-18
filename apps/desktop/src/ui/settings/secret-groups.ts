@@ -178,7 +178,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
  * can go), or a browser ("browser": read directly or exported on the way – no file of the person's to
  * speak of; the guided export says its own line about its file).
  */
-export function importLine(result: SecretImportSummary, from: 'file' | 'browser' = 'file', checks = true): string {
+export function importLine(result: SecretImportSummary, from: 'file' | 'browser' = 'file'): string {
   const parts = [
     result.added ? plural(result.added, 'login added', 'logins added') : '',
     result.cards ? plural(result.cards, 'card added', 'cards added') : '',
@@ -188,7 +188,7 @@ export function importLine(result: SecretImportSummary, from: 'file' | 'browser'
     result.skipped ? `${result.skipped} skipped` : '',
     result.failed ? `${result.failed} not readable` : '',
   ].filter(Boolean);
-  const review = result.reviewer ? ` ${result.reviewer} now ${checks ? 'names, describes and checks' : 'names and describes'} them.` : ''; // checks: the sign-in test, which a browser import runs only when ticked
+  const review = result.reviewer ? ` ${result.reviewer} now names, describes and checks them.` : '';
   // only a known manager's export that came in completely may go (the agent tool deletes exactly those, tools/builtin/secrets.ts)
   const complete = !result.failed && !result.skipped && result.format !== 'a password export';
   const file = from === 'browser' || isKeyValueFormat(result.format) || !complete ? '' : ' The export file can go now: it holds every password in plain text.';

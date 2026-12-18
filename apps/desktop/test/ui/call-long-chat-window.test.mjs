@@ -17,7 +17,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const electronPath = path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 /** An older line, then a finished call: its row and its lines, as runtime/calls/call-log.ts leaves them. */
 function seed(profile, chatId, agentId, lines) {

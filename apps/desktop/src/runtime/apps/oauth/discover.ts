@@ -12,9 +12,9 @@
 // address that is not HTTPS (plain HTTP only on this PC, or on the typed home origin – 3.1.138).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { homeOrigin } from '../../../shared/home-address.ts';
+import { homeOrigin, isLoopbackHost } from '../../../shared/home-address.ts';
 import { OAuthUnsupported } from '../types.ts';
-import { callJson, endpointUrl, isLocalUrl, OAuthHttpError, record, strings, UnreadableAnswer, type FetchLike, type Reach } from './http.ts';
+import { callJson, endpointUrl, OAuthHttpError, record, strings, UnreadableAnswer, WHAT, type FetchLike, type Reach } from './http.ts';
 
 export interface AuthServer {
   issuer: string;
@@ -40,7 +40,6 @@ export interface Discovery {
   scopesSupported?: string[];
 }
 
-const WHAT = "The app's sign-in server";
 const unsafe = () => new WorkforceError('forbidden', "The app's sign-in server does not use a secure address.");
 
 /** The app's address as an RFC 8707 resource: no fragment, no trailing slash. */
@@ -65,7 +64,7 @@ export function resourceCovers(metadataResource: string, resourceUrl: string): b
 /** The app is on this PC (only then may its sign-in addresses be). */
 export function appIsLocal(resourceUrl: string): boolean {
   const url = endpointUrl(resourceUrl);
-  return url !== undefined && isLocalUrl(url);
+  return url !== undefined && isLoopbackHost(url.hostname);
 }
 
 /** The well-known addresses of the protected resource metadata (path-aware first). */
@@ -129,15 +128,18 @@ export async function serverMetadata(fetchFn: FetchLike, issuer: string, local: 
   if (grantTypes && !grantTypes.includes('authorization_code')) throw new OAuthUnsupported();
   const registration = document.registration_endpoint === undefined ? undefined : endpointUrl(document.registration_endpoint, local);
   if (document.registration_endpoint !== undefined && !registration) throw unsafe();
+  const revocation = endpointUrl(document.revocation_endpoint, local);
+  const scopes = strings(document.scopes_supported);
+  const authMethods = strings(document.token_endpoint_auth_methods_supported);
   return {
     issuer,
     authorizationEndpoint: authorization.href,
     tokenEndpoint: token.href,
     ...(registration ? { registrationEndpoint: registration.href } : {}),
-    ...(endpointUrl(document.revocation_endpoint, local) ? { revocationEndpoint: endpointUrl(document.revocation_endpoint, local)!.href } : {}),
-    ...(strings(document.scopes_supported) ? { scopesSupported: strings(document.scopes_supported) } : {}),
+    ...(revocation ? { revocationEndpoint: revocation.href } : {}),
+    ...(scopes ? { scopesSupported: scopes } : {}),
     ...(grantTypes ? { grantTypesSupported: grantTypes } : {}),
-    ...(strings(document.token_endpoint_auth_methods_supported) ? { authMethodsSupported: strings(document.token_endpoint_auth_methods_supported) } : {}),
+    ...(authMethods ? { authMethodsSupported: authMethods } : {}),
     issParameter: document.authorization_response_iss_parameter_supported === true,
     clientIdMetadataDocument: document.client_id_metadata_document_supported === true,
   };

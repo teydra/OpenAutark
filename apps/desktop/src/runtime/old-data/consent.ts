@@ -1,17 +1,13 @@
-// The person's word on the rest of the old data (product wish 05.12.2026: the AI works on it only if it makes sense for this
-// user and after asking – it never runs a task the user did not want). When the takeover (takeover.ts) left something
-// behind, the app – not an agent, so the answer wakes nobody – gives the person ONE to-do: a choice "Yes, let my AI try
-// carefully" / "No, leave it", with what was taken over, what was not and where the report lies. Code reads the answer
-// (the 'task.upserted' hook, and once at every start for an answer given while this PC was off): only the value 'yes'
-// gives the Manager one task with the report and the rules for going carefully. A no, a decline or a removed to-do ends it
-// – the marker records it and nothing more happens. Until a yes no agent task exists, so no agent can act on it.
-// 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): when this app can open the set-aside folder now (one rule:
-// host/aside-profile.ts openableAside), the to-do offers a third choice – bring all of it back. Code never swaps by itself:
-// the newer folder may hold work only the person can weigh. Their choice stages main's one-use token and Autark restarts;
-// the start swaps the folders (main/old-profile.ts bringBackOld). A to-do answered before this choice existed gets it once
-// more as its own question (`restoreOffered` in the folder's note); a swap the start refused is told there in one line.
-// Owns: the question, the reading of its answer and the Manager's task. Never: gives that task without a yes, asks twice,
-// or gives it twice (client ids; the marker), or brings a folder back without the person's choice.
+// The person's word on the rest of the old data: the AI works on it only after asking. When the takeover (takeover.ts)
+// left something behind, the app – not an agent, so the answer wakes nobody – gives the person ONE to-do: "Yes, let my
+// AI try carefully" / "No, leave it", with what was and was not taken over and where the report lies. Code reads the
+// answer (the 'task.upserted' hook, and once at every start): only 'yes' gives the Manager one task with the report and
+// the rules for going carefully; a no, a decline or a removed to-do ends it in the marker. When the set-aside profile
+// folder can be opened (host/aside-profile.ts openableAside), a third choice brings all of it back: main's one-use token
+// and a restart, the start swaps the folders (main/old-profile.ts bringBackOld). An older answer gets that choice once
+// as its own question (`restoreOffered`); a swap the start refused is told there in one line.
+// Owns: the question, the reading of its answer and the Manager's task.
+// Never: gives the Manager's task without a yes, asks or gives twice, or brings a folder back without the person's choice.
 
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
@@ -20,10 +16,10 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { OLD_DATA_ORIGIN, type OldProfileNote } from '../../shared/model/old-profile.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
-import { followTodos, saidYes as consentYes } from '../tasks/consent-answer.ts';
 import { SCHEMA_VERSION } from '../db/migrate.ts';
 import { leftOver } from './report.ts';
 import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
+
 
 export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>
   & { host?: Partial<Pick<RuntimeServices['host'], 'repairBringBack'>> };
@@ -137,9 +133,6 @@ export function askConsent(s: Services): TaskView | undefined {
   return todo;
 }
 
-/** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no (tasks/consent-answer.ts). */
-export const saidYes = (answer: unknown): boolean => consentYes(answer, YES);
-
 /**
  * Bridge (remove once 0.3.38 is more than 3 months old, with restoreOffered): a to-do answered – or never needed – before
  * this choice existed gets it once more as its own question, only while the folder can be opened; a swap the start refused
@@ -222,7 +215,7 @@ export function settleConsent(s: Services): void {
 
 /** main.ts: after the start steps – take over (once), ask (once), and follow the answer. Returns the stop. */
 export function startOldData(s: Services & TakeoverServices): () => void {
-  // A finished or removed to-do: is it one of the two questions'? (after the event – tasks/consent-answer.ts)
+  // A finished or removed to-do: is it one of the two questions'? (after the event – saidYes)
   const off = followTodos(s, (id, view) => {
     if (view && !isFinished(view.status)) return;
     const t = readMarker(s.paths.data);
@@ -234,4 +227,28 @@ export function startOldData(s: Services & TakeoverServices): () => void {
   }, START_DELAY_MS);
   timer.unref?.();
   return () => { clearTimeout(timer); off(); };
+}
+
+/** True only for the person's single choice of the option value `yes`; a decline, words or several picks are no. */
+export function saidYes(answer: unknown): boolean {
+  if (!answer || typeof answer !== 'object') return false;
+  const a = answer as Record<string, unknown>;
+  if (a.declined) return false;
+  const said = Array.isArray(a.choices) ? a.choices : [a.choice ?? a.value];
+  return said.length === 1 && said[0] === YES;
+}
+
+/**
+ * Calls `on` for every to-do change – an upsert with its view, a removal with its id alone – after the event, never inside
+ * the change that emitted it (an answer finishes its to-do in a transaction). Returns the stop.
+ */
+export function followTodos(s: Partial<Pick<RuntimeServices, 'bus'>> & Pick<RuntimeServices, 'log'>, on: (id: string, view?: TaskView) => void): () => void {
+  const later = (id: string, view?: TaskView) => setImmediate(() => {
+    try { on(id, view); } catch (error) { s.log.warn('a to-do answer was not read', { error: error instanceof Error ? error.message : String(error) }); }
+  });
+  const offs = [
+    s.bus?.on('task.upserted', (view) => later(view.id, view)),
+    s.bus?.on('task.removed', ({ id }) => later(id)),
+  ];
+  return () => { for (const off of offs) off?.(); };
 }

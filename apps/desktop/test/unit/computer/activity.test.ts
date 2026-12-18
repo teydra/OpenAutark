@@ -7,8 +7,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIVE_LINGER_MS, ComputerActivity, computerActivityOf, type ActivityTimers } from '../../../src/runtime/computer/activity.ts';
+import { ACTIVE_LINGER_MS, ComputerActivity, computerActivityOf } from '../../../src/runtime/computer/activity.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
+import type { Timers } from '../../../src/runtime/flow/timers.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
 import type { Host } from '../../../src/runtime/host.ts';
@@ -21,7 +22,7 @@ import type { ComputerActivityState } from '../../../src/shared/model/computer.t
 import { memoryDb, recordingBus } from '../store/helpers.ts';
 
 /** Timers the test fires by hand (no real waiting). */
-function manualTimers(): ActivityTimers & { due: Array<{ fn: () => void; ms: number; id: number }>; fire(): void } {
+function manualTimers(): Timers & { due: Array<{ fn: () => void; ms: number; id: number }>; fire(): void } {
   let next = 1;
   const due: Array<{ fn: () => void; ms: number; id: number }> = [];
   return {

@@ -59,16 +59,6 @@ export function agentBody(body: string): string {
   } catch { return body; }
 }
 
-/**
- * A streaming text without its trailing address that is still being written (03.12.2026): an address ("https://…") that runs to the very end of
- * the text may still grow, and a credential is no credential by its first characters – so it is held back until something follows it (or the
- * text is final). Everything before it – prose, sentences, finished addresses – passes unchanged; a text with no open address comes back as it was.
- */
-export function withoutOpenLink(text: string): string {
-  const open = /(?:https?|wss?):\/\/[^\s"'`<>\\]*$/i.exec(text);
-  return open ? text.slice(0, open.index) : text;
-}
-
 /** B-047 D4: a quiet agent message stays quiet unless it @mentions a person (the owner, a person of the organisation, a bridged contact). */
 export function quietUnlessPerson(silent: boolean | undefined, mentions: readonly string[]): boolean {
   return Boolean(silent) && !mentions.some(isPersonMention);

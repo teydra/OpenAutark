@@ -1,32 +1,15 @@
-// Quiet pickup (B-050 K4): a person's quiet (silent) line wakes no agent it does not @mention
-// (chat/delivery.ts) – the agent it is meant for picks it up when it is done. When an agent's turn ended
-// and nothing else is due for it (agents/dispatcher.ts idle moment), pickUpQuiet looks for the
-// chats it is an active member of with final quiet text or answer lines of a person – the owner, a
-// person of the organisation, a bridged contact; never an agent's (13.11.2026: an agent's quiet line wakes nobody), never a
-// live-call line (a realtime session or the talker answers those, calls/) – above its read
-// cursor and younger than QUIET_WINDOW_MS (all of them: a cut-off would read as 'seen'). It takes only the lines a
-// normal line would address to it, so a quiet line never costs more turns than the same line sent normally:
-//  * a line that @mentions anyone: never – a mentioned agent was woken at once (delivery), the others
-//    are not addressed (K3: a line to people only is theirs);
-//  * a reply to an agent's line (an answer receipt to its ask, too): only that agent;
-//  * otherwise the chat's one agent; in a group the reply-mode 'all' agents and the one the usual pick
-//    falls back to (the lead, else the first 'auto' agent – no decision model); 'mentions'/'events' never.
-// Each such chat (newest first, at most MAX_QUIET_CHATS per call) gets ONE 'review' wake under
-// `quiet:<chat>` with QUIET_NOTE and the quiet origin (ORIGINS.quiet – Einfach-Runde 2 point 25: the dispatcher knows a
-// pickup by that field, never by the note's words); a 'review' group runs after every other kind of work (wakes/rank.ts;
-// dispatch-groups.ts drops the note when the wake merges with other work).
-// Round 3 (live run 2 passed only because a normal turn followed): an agent that has nothing to do when the
-// line arrives – or after a start, or when it is un-paused – picks it up too, QUIET_DELAY_MS later (`delayMs`;
-// agents/dispatcher.ts quietArrived, start, un-pause; quietPickupLine says which arriving lines count): the
-// wakes of a burst of quiet lines merge under the key (the earliest due time wins), so the burst is one review
-// turn – a pure pickup whose lines another turn read is settled without a turn (dispatch-groups.ts). A delayed wake still
-// waiting when the agent's turn ends is due at once (the idle moment pulls it forward), and one whose lines the
-// agent has read meanwhile (another turn in that chat) is withdrawn with its mark.
-// No repeats: per agent the newest quiet seq already picked up per chat is kept (kv ns 'chat.quiet',
-// one row per agent, pruned to the chats that still have unseen quiet lines for it), so a review turn
-// that failed (its cursor stays) is not woken again until a newer quiet line arrives.
-// Owns: that selection, the picked-up marks and which arriving line counts. Never: wakes for other agent lines,
-// notifies, reads or renders message text (the turn's context delta does), or runs a turn.
+// Quiet pickup: a person's quiet line wakes no agent it does not @mention – the agent it is meant for picks it up when
+// done. At an agent's idle moment (agents/dispatcher.ts), pickUpQuiet looks in its chats for final quiet text or answer
+// lines of a person (never an agent's, never a live-call line) above its read cursor and younger than QUIET_WINDOW_MS. It
+// takes only what a normal line would address to it: never a line that @mentions anyone; a reply to an agent's line only
+// for that agent; else the chat's one agent, or in a group the 'all' agents and the usual fallback (lead, else first
+// 'auto'). Each chat (newest first, at most MAX_QUIET_CHATS) gets ONE 'review' wake under `quiet:<chat>` with QUIET_NOTE
+// and ORIGINS.quiet; 'review' runs after all other work. An idle agent also picks a line up QUIET_DELAY_MS after it
+// arrives, after a start or an un-pause (quietPickupLine says which lines count); a burst merges into one turn, a pickup
+// whose lines another turn read is settled without one. No repeats: the newest picked-up seq per chat is kept per agent
+// (kv 'chat.quiet'), so a failed review turn is not woken again until a newer quiet line arrives.
+// Owns: that selection, the picked-up marks and which arriving line counts. Never: wakes for agent lines, notifies,
+// renders message text, or runs a turn.
 
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices, Wake } from '../contracts.ts';

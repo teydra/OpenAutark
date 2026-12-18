@@ -13,7 +13,7 @@
 // 04.12.2026 (DESIGN-2 §3): STALL_TOOL_MS is the one command cap (tools/builtin/command.ts MAX_COMMAND_SECONDS, an hour) and five
 // minutes – at 45 minutes a command the cap still allowed was cut as a stall.
 // 09.12.2026 (task 3.4.32): this is the ONE rule for how long an engine may be silent – no request has a timer of its own under
-// it (engines/http/stream-fetch.ts: the global fetch's 5-minute timers cut a slow local model while it read its prompt). A model
+// it (engines/http/base.ts streamFetch: the global fetch's 5-minute timers cut a slow local model while it read its prompt). A model
 // on this PC (Ollama, LM Studio …) sends nothing at all while it reads a long prompt – minutes on a weak PC –, so while the turn waits
 // for the model's answer (its start, and after each tool result) a local engine gets STALL_LOCAL_WAIT_MS instead of STALL_IDLE_MS;
 // once it streams, the usual idle time applies. Nothing here cools an account (details.stalled, accounts/failure.ts).

@@ -39,11 +39,10 @@
 // Never: used for real work (registry exposes it only when enabled).
 
 import type { Account, EngineId } from '../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from './types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult, EngineForkInput, EngineForkResult } from './types.ts';
 import { outputText } from './shared.ts';
 import { HELD, OWN_LABEL, withoutHistory } from '../context/projection.ts';
 import { ASKED } from '../../shared/model/splits.ts';
-import { fakeFork } from './fake-fork.ts'; // B-057: fork() records its inputs (fork.calls) and answers fake-fork-<n>
 
 export type FakeScript = (input: EngineTurnInput) => Promise<EngineTurnResult> | EngineTurnResult;
 
@@ -130,12 +129,7 @@ export class FakeEngine implements Engine {
     let n = 0;
     const tools = async (source: string) => {
       for (const match of source.matchAll(TOOL)) {
-        const callId = `fake_call_${++n}`;
-        let args: unknown = {};
-        try { args = match[2] ? JSON.parse(withTask(match[2], input)) : {}; } catch { args = {}; }
-        emit({ type: 'tool_start', callId, name: match[1], args, own: false });
-        const output = await input.callTool(match[1], args, callId);
-        emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
+        const output = await callOurs(input, emit, `fake_call_${++n}`, match);
         parts.push(`${match[1]} → ${outputText(output, 2000)}`);
       }
     };
@@ -284,17 +278,22 @@ function withTask(raw: string, input: EngineTurnInput): string {
   return id ? raw.split('"$task"').join(JSON.stringify(id)) : raw;
 }
 
+/** Runs our tool a `[[tool:…]]` or `[[size:…]]` directive names (its match: the name, then the JSON args; unparsable ones count as none). */
+async function callOurs(input: EngineTurnInput, emit: (event: EngineEvent) => void, callId: string, [, name, raw]: RegExpMatchArray) {
+  let args: unknown = {};
+  try { if (raw) args = JSON.parse(withTask(raw, input)); } catch { /* none */ }
+  emit({ type: 'tool_start', callId, name, args, own: false });
+  const output = await input.callTool(name, args, callId);
+  emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
+  return output;
+}
+
 /** The answer parts of `[[size:…]]` (the tool really runs; only its output size is told) and `[[prompt:…]]`. */
 async function readings(text: string, input: EngineTurnInput, emit: (event: EngineEvent) => void): Promise<string[]> {
   const parts: string[] = [];
   let n = 0;
   for (const match of text.matchAll(SIZE)) {
-    const callId = `fake_size_${++n}`;
-    let args: unknown = {};
-    try { args = match[2] ? JSON.parse(withTask(match[2], input)) : {}; } catch { args = {}; }
-    emit({ type: 'tool_start', callId, name: match[1], args, own: false });
-    const output = await input.callTool(match[1], args, callId);
-    emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
+    const output = await callOurs(input, emit, `fake_size_${++n}`, match);
     const full = outputText(output);
     let items: number | undefined;
     try { const value: unknown = JSON.parse(full); if (Array.isArray(value)) items = value.length; } catch { /* not JSON */ }
@@ -312,4 +311,20 @@ async function readings(text: string, input: EngineTurnInput, emit: (event: Engi
 /** The text without `[[size:…]]` and `[[prompt:…]]` (for the echo). */
 function withoutReadings(text: string): string {
   return text.replace(SIZE, '').replace(PROMPT, '');
+}
+
+// The fake engine's native fork (B-057, tests and demos – fake.ts, caps.fork): each fork() is recorded in `fork.calls` and
+// answers the ref `fake-fork-<n>` (generation 1). A forked session's turns are ordinary fake turns: the fake keeps no
+// history, so a fork carries nothing over – a worker's turn answers "Echo: <its new input>" like every turn (fake.ts rules).
+// Owns: that recording and the ref numbering. Never: used for real work (the registry exposes the fake engine only when enabled).
+/** Engine.fork of the fake engine, with the inputs it got (oldest first). */
+export type FakeFork = ((input: EngineForkInput) => Promise<EngineForkResult>) & { readonly calls: EngineForkInput[] };
+
+export function fakeFork(): FakeFork {
+  const calls: EngineForkInput[] = [];
+  const fork = async (input: EngineForkInput): Promise<EngineForkResult> => {
+    calls.push(input);
+    return { ref: `fake-fork-${calls.length}`, generation: 1 };
+  };
+  return Object.assign(fork, { calls });
 }

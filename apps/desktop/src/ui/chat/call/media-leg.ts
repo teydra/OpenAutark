@@ -1,23 +1,15 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5.2, package P4b): this device's media leg for a WebRTC voice engine (codex-live,
-// gpt-live). The browser's RTCPeerConnection carries the microphone (the remembered input, audio-devices.ts) to the
-// provider and plays its voice on an audio element (the remembered output, setSinkId). The SDP offer goes to the runtime
-// (calls.voiceOffer), which creates the provider call with its own credential and returns the answer – no key, token
-// or provider address ever reaches this page. The runtime holds the sideband (what is heard and said, hand-overs), so the
-// 'oai-events' data channel is opened only because Live expects it; events the runtime sends as calls.voiceControl are
-// written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and 'autark.voice_ended', which
-// ends the leg, and 'autark.voice_renew' – a mute voice – which offers again on a fresh
-// peer connection over the same microphone (renew); none of them reaches the provider.
-// F3 mouths: 'autark.mouth' opens or closes an agent's own voice beside this one (mouth-leg.ts); a stop never mutes a mouth,
-// the runtime closes it. This connection stays the call's one ear.
-// Mute (mute.ts) disables the microphone track; the call card's meters (levels.ts) read the microphone and the voice
-// through analysers on the output made in the tap; realtimePhase turns 'listening' once the connection is up (an answer set
-// is not yet a connection) and then follows the voice's level.
-// The leg ends when its connection fails, when the call is gone from calls.live (ended elsewhere), or when another device
-// holds it (TAKEN_OVER, no fallback).
-// Decision: no trickle – the offer goes out once gathering is complete or after GATHER_MS with the candidates it has
-// (Live's media server is ICE-lite with public candidates; the runtime posts the SDP once).
-// Owns: the peer connection, microphone, audio element, analysers and mouths of one leg. Never: provider protocol, keys, the call row
-// (calls.start / calls.end are the caller's, realtime-call.ts).
+// This device's media leg for a WebRTC voice engine: the browser's RTCPeerConnection carries the microphone (audio-devices.ts)
+// to the provider and plays its voice on an audio element (setSinkId). The SDP offer goes to the runtime (calls.voiceOffer),
+// which creates the provider call with its own credential – no key, token or provider address reaches this page. The runtime
+// holds the sideband; the 'oai-events' channel is opened only because Live expects it. calls.voiceControl events are written to
+// it, except our own: 'autark.output_cut' (a stop) mutes the voice here, 'autark.voice_ended' ends the leg,
+// 'autark.voice_renew' offers again on a fresh peer connection over the same microphone, 'autark.mouth' opens or closes an
+// agent's own voice beside this one (mouth-leg.ts; a stop never mutes a mouth). This connection stays the call's one ear.
+// Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
+// once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds
+// it (TAKEN_OVER). No trickle: the offer goes out once gathering completes or after GATHER_MS.
+// Owns: the peer connection, microphone, audio element, analysers and mouths of one leg. Never: provider protocol, keys, the
+// call row (calls.start / calls.end are the caller's, realtime-call.ts).
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
@@ -27,13 +19,11 @@ import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
-import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-devices.ts';
+import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import type { VoiceTap } from './voice-out.ts';
-
-export { devices };
 
 /** How long the offer waits for its candidates. */
 export const GATHER_MS = 1_000;
@@ -73,8 +63,6 @@ export interface MediaLegDeps {
   on: typeof rpc.on;
   peer(): LegPeer;
   mic(constraints: MediaTrackConstraints): Promise<MediaStream>;
-  /** Desktop: main arms the microphone for this page (a user gesture came first). */
-  arm?(): Promise<void>;
   audio(): LegAudio;
   /** A level reader on a stream (null: no meters here). */
   meter(stream: MediaStream): LevelReader | null;
@@ -134,7 +122,6 @@ export class MediaLeg {
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back). */
   async start(): Promise<void> {
     const d = this.deps;
-    await d.arm?.();
     const choice = audioChoice();
     this.stream = await d.mic(inputConstraints(choice.input)).catch(async (error: unknown) => {
       if (!choice.input) throw error;

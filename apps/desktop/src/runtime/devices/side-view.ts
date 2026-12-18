@@ -21,19 +21,17 @@ import { OWNER_CALLER } from '../browser/view-pull.ts';
 import { reach } from '../pane/shares.ts';
 import { input as paramsOf, onlyKeys, type Obj } from '../rpc/params.ts';
 import { openInPane, openUrlOf } from '../rpc/handlers/side-view.ts';
-import type { LinkKind } from './mesh.ts';
+import { EVERY_LINK, type LinkKind } from './mesh-methods.ts';
 import type { PeerHandler } from './rpc-peer.ts';
 import { isCeoPc } from './sync/home.ts';
 
-/** Who reaches a tab's view on the mesh: every link; what each one sees is the share check's (pane/shares.ts reach). */
-export const PANE_LINKS: readonly LinkKind[] = ['ceo', 'employer', 'employee'];
 const VIA = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 /** A mesh registry that takes the link kinds a method answers. */
 export type PaneMesh = { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void };
 
 /** Throws unless `from` is one of the CEO's own PCs linked here. */
-export function ceoOnly(services: Pick<RuntimeServices, 'db'>, from: string): void {
+function ceoOnly(services: Pick<RuntimeServices, 'db'>, from: string): void {
   if (!isCeoPc(services.db, from)) throw new WorkforceError('forbidden', 'Only the owner\'s own PCs see the browser of this PC.');
 }
 
@@ -43,7 +41,7 @@ export function slotOf(from: string, person: string): string {
 }
 
 /** The caller on the linked PC: its owner ('owner', the default) or its phone's device id. */
-function viaOf(o: Obj): string {
+export function viaOf(o: Obj): string {
   if (o.via === undefined || o.via === null) return OWNER_CALLER;
   if (typeof o.via !== 'string' || !VIA.test(o.via)) throw new WorkforceError('bad_request', 'via must be a caller id.', { details: { param: 'via' } });
   return o.via;
@@ -57,13 +55,13 @@ export function registerSideView(mesh: PaneMesh, services: () => RuntimeServices
     const person = reach(s, from, request.tab, o.for);
     request.maxBytes = Math.min(request.maxBytes ?? SIDE_PART_BYTES, SIDE_PART_BYTES); // parts stay small on the link
     return sideViewOf(s).pull(sideCaller(slotOf(from, person), viaOf(o)), request, signal);
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('side.pullPart', async (params, from) => {
     const s = services();
     const { o, tab, at, index } = sidePartOf(params, ['via', 'for']);
     const person = reach(s, from, tab, o.for);
     return sideViewOf(s).part(sideCaller(slotOf(from, person), viaOf(o)).caller, tab, at, index);
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('side.input', async (params, from) => {
     const s = services();
     const o = paramsOf(params);
@@ -72,7 +70,7 @@ export function registerSideView(mesh: PaneMesh, services: () => RuntimeServices
     reach(s, from, tab, o.for);
     await sideViewOf(s).input(tab, inputOf(o.input));
     return { ok: true };
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('side.nav', async (params, from) => {
     const s = services();
     const o = paramsOf(params);
@@ -81,7 +79,7 @@ export function registerSideView(mesh: PaneMesh, services: () => RuntimeServices
     reach(s, from, tab, o.for);
     await sideViewOf(s).nav(tab, sideNavOf(o));
     return { ok: true };
-  }, PANE_LINKS);
+  }, EVERY_LINK);
   mesh.register('side.open', async (params, from) => {
     const s = services();
     ceoOnly(s, from);

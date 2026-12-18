@@ -12,7 +12,7 @@ import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
 import {
   AA_URL, aaIndexTable, ATTRIBUTION, buildFeed, fetchAa, KEY_ENV, offPrice, parseAaPage, readJudgment, SHIPPED, stemOf,
 } from '../../../../../scripts/model-priors/generate.mts';
-import { baseOf, effortOf } from '../../../src/runtime/models/aa-names.ts';
+import { baseOf, effortOf } from '../../../src/runtime/models/priors.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/generate.mts');

@@ -87,13 +87,11 @@ export function parseRRule(value: string, start: IcsTime): RRule | undefined {
   return rule;
 }
 
-/** The dates of `days` (BYDAY) inside a month, an ordinal counting from its start (2TU) or end (-1FR). */
-function weekdaysIn(year: number, month: number, days: readonly ByDay[]): string[] {
+/** The dates of `days` (BYDAY) among `dates` (all days of a month or a year), an ordinal counting from its start (2TU, 20MO) or end (-1FR). */
+function weekdaysIn(dates: readonly string[], days: readonly ByDay[]): string[] {
   const out = new Set<string>();
-  const last = daysInMonth(year, month);
   for (const by of days) {
-    const all: string[] = [];
-    for (let d = 1; d <= last; d++) if (weekdayOf(dateOf(year, month, d)) === by.day) all.push(dateOf(year, month, d));
+    const all = dates.filter((date) => weekdayOf(date) === by.day);
     if (by.n === undefined) all.forEach((date) => out.add(date));
     else {
       const pick = by.n > 0 ? all[by.n - 1] : all[all.length + by.n];
@@ -103,24 +101,14 @@ function weekdaysIn(year: number, month: number, days: readonly ByDay[]): string
   return [...out];
 }
 
-/** The dates of `days` (BYDAY with ordinals) inside a whole year (a yearly rule without BYMONTH: 20MO = the 20th Monday). */
-function weekdaysInYear(year: number, days: readonly ByDay[]): string[] {
-  const out = new Set<string>();
-  const total = daysBetween(dateOf(year, 1, 1), dateOf(year + 1, 1, 1));
-  for (const by of days) {
-    const all: string[] = [];
-    for (let i = 0; i < total; i++) { const date = addDays(dateOf(year, 1, 1), i); if (weekdayOf(date) === by.day) all.push(date); }
-    if (by.n === undefined) all.forEach((date) => out.add(date));
-    else { const pick = by.n > 0 ? all[by.n - 1] : all[all.length + by.n]; if (pick) out.add(pick); }
-  }
-  return [...out];
-}
+const monthDays = (year: number, month: number): string[] => Array.from({ length: daysInMonth(year, month) }, (_unused, i) => dateOf(year, month, i + 1));
+const yearDays = (year: number): string[] => Array.from({ length: 12 }, (_unused, i) => monthDays(year, i + 1)).flat();
 
 /** The days of a month a monthly (or yearly-in-month) rule picks: BYMONTHDAY and BYDAY intersect; neither → DTSTART's day. */
 function monthDates(rule: RRule, year: number, month: number, startDay: number): string[] {
   const last = daysInMonth(year, month);
   const byMonthDay = rule.byMonthDay?.map((d) => (d > 0 ? d : last + d + 1)).filter((d) => d >= 1 && d <= last).map((d) => dateOf(year, month, d));
-  const byDay = rule.byDay ? weekdaysIn(year, month, rule.byDay) : undefined;
+  const byDay = rule.byDay ? weekdaysIn(monthDays(year, month), rule.byDay) : undefined;
   if (byMonthDay && byDay) return byMonthDay.filter((date) => byDay.includes(date));
   if (byMonthDay) return byMonthDay;
   if (byDay) return byDay;
@@ -159,7 +147,7 @@ function periodDates(rule: RRule, start: string, k: number): string[] {
     case 'YEARLY': {
       const year = y + k * rule.interval;
       if (rule.byMonth) dates = rule.byMonth.flatMap((month) => monthDates(rule, year, month, d));
-      else if (rule.byDay) dates = weekdaysInYear(year, rule.byDay).filter((date) => !rule.byMonthDay || onMonthDay(rule.byMonthDay, date));
+      else if (rule.byDay) dates = weekdaysIn(yearDays(year), rule.byDay).filter((date) => !rule.byMonthDay || onMonthDay(rule.byMonthDay, date));
       else if (rule.byMonthDay) dates = Array.from({ length: 12 }, (_unused, index) => monthDates(rule, year, index + 1, d)).flat();
       else dates = monthDates(rule, year, m, d); // Feb 29 only in leap years
       break;

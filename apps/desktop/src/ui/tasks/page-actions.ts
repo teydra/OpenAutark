@@ -12,15 +12,19 @@ import type { DayView } from '../lib/day-store.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { newId } from '../../shared/ids.ts';
 import { rpc } from '../lib/rpc.ts';
-import { dropTask } from '../lib/task-map.ts';
+import { dropTask, putTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { putTask } from './task-cache.ts';
 import { checkAnswer } from './todo-actions.ts';
 
-export const applyTask = (view: TaskView): void => { putTask(view); };
-
-async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | undefined> {
+export async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | undefined> {
   try { return await call(); } catch (error) { toastError(error, failed); return undefined; }
+}
+
+/** A call that answers the task's fresh view: it goes into the one task map at once. Undefined: refused (a toast said so). */
+export async function act(call: () => Promise<TaskView>, failed: string): Promise<TaskView | undefined> {
+  const view = await attempt(call, failed);
+  if (view) putTask(view);
+  return view;
 }
 
 /** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood. */
@@ -31,7 +35,7 @@ export async function sendLine(text: string, choice: PhraseChoice, files: readon
     ...(choice.picked !== null ? { picked: choice.picked } : {}), ...(choice.dropped.size ? { dropped: [...choice.dropped] } : {}),
   }), 'Could not add it');
   if (!result) return undefined;
-  for (const task of result.tasks) applyTask(task);
+  for (const task of result.tasks) putTask(task);
   return result;
 }
 
@@ -39,42 +43,34 @@ export async function sendLine(text: string, choice: PhraseChoice, files: readon
 export async function tick(task: Task): Promise<boolean> {
   const check = checkAnswer(task);
   if (!check) return false;
-  const view = await attempt(() => rpc.call('tasks.finish', { id: task.id, clientId: newId('up'), ...(check.answer === undefined ? {} : { answer: check.answer }) }), 'Could not complete');
-  if (view) applyTask(view);
-  return Boolean(view);
+  return Boolean(await act(() => rpc.call('tasks.finish', { id: task.id, clientId: newId('up'), ...(check.answer === undefined ? {} : { answer: check.answer }) }), 'Could not complete'));
 }
 
 /** "Later": the to-do's time moves to `until`. */
 export async function later(task: Task, until: number, label: string): Promise<void> {
-  const view = await attempt(() => rpc.call('todos.snooze', { id: task.id, until }), "Couldn't move it");
-  if (view) { applyTask(view); pushToast({ title: view.at === until ? `Later: ${label}` : 'Later: at its deadline' }, 3000); }
+  const view = await act(() => rpc.call('todos.snooze', { id: task.id, until }), "Couldn't move it");
+  if (view) pushToast({ title: view.at === until ? `Later: ${label}` : 'Later: at its deadline' }, 3000);
 }
 
 export async function stopRepeating(task: Task): Promise<void> {
-  const view = await attempt(() => rpc.call('todos.stopRepeating', { id: task.id }), 'Could not stop it');
-  if (view) applyTask(view);
+  await act(() => rpc.call('todos.stopRepeating', { id: task.id }), 'Could not stop it');
 }
 
 /** "Can't do": declined with a reason; the one who asked hears why. */
 export async function decline(task: Task, reason: string): Promise<boolean> {
-  const view = await attempt(() => rpc.call('todos.decline', { id: task.id, reason, clientId: newId('up') }), 'Could not decline');
-  if (view) applyTask(view);
-  return Boolean(view);
+  return Boolean(await act(() => rpc.call('todos.decline', { id: task.id, reason, clientId: newId('up') }), 'Could not decline'));
 }
 
 /** "Send to team": Autark picks the owner now. */
 export async function sendToTeam(task: Task): Promise<void> {
-  const view = await attempt(() => rpc.call('tasks.give', { id: task.id, to: 'team' }), 'Could not give it on');
-  if (view) { applyTask(view); pushToast({ title: 'Given on' }, 3000); }
+  if (await act(() => rpc.call('tasks.give', { id: task.id, to: 'team' }), 'Could not give it on')) pushToast({ title: 'Given on' }, 3000);
 }
 
 type Patch = ParamsOf<'tasks.update'>['patch'];
 
 /** One tasks.update (`guard`: with the task's rev – a concurrent change of the words is never silently overwritten). */
 async function change(task: Task, patch: Patch, failed: string, guard = false): Promise<boolean> {
-  const view = await attempt(() => rpc.call('tasks.update', { id: task.id, ...(guard ? { rev: task.rev } : {}), patch }), failed);
-  if (view) applyTask(view);
-  return Boolean(view);
+  return Boolean(await act(() => rpc.call('tasks.update', { id: task.id, ...(guard ? { rev: task.rev } : {}), patch }), failed));
 }
 
 /** "Only me": the person does it; the AI keeps it in view and never takes it over. */
@@ -95,7 +91,7 @@ export async function addEntry(entry: { title: string; notes: string; startAt: n
     text: notes ? `${title}\n${notes}` : title, startAt, kind, company, clientId: newId('up'),
     ...(allDay && kind === 'todo' ? {} : { endAt }), ...(allDay ? { allDay } : {}), // a to-do of a whole day has no length
   }), 'Could not add it');
-  if (result?.task) applyTask(result.task);
+  if (result?.task) putTask(result.task);
   return Boolean(result);
 }
 

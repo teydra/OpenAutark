@@ -50,13 +50,13 @@ import type { Suggestion } from './composer/Suggestions.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
 import { isMedia, uploadMedia } from './composer/record-take.ts';
-import { clearDraftSpeech, dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
+import { clearDraftSpeech } from './composer/draft-speech.ts';
+import { dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { Wave, WAVE_FIELD, waveState } from '../lib/field/Wave.tsx';
 import { mentionsIn } from './composer/target.ts';
-import { composerControls } from './composer/controls.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import { markAt } from './composer/draft-marks.ts';
 import { MarkLayer } from './composer/MarkLayer.tsx';
@@ -180,7 +180,7 @@ export function Composer(props: { chat: ConversationSummary }) {
     const early = dictating.peek() === chat.id || transcribing.peek().has(chat.id) ? newId('msg') : undefined;
     if (early) addPending({
       id: early, conversationId: chat.id, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
-      state: 'transcribing', preview: dictationPreview(chat.id),
+      preview: dictationPreview(chat.id),
     });
     let ownsPreparation = true;
     const releasePreparation = () => {
@@ -251,14 +251,15 @@ export function Composer(props: { chat: ConversationSummary }) {
 
   const placeholder = composerPlaceholder(chat); // a task's thread: "Write about <task>…"
 
-  const controls = composerControls({ hasContent, dictating: isDictating, transcribing: transcribingHere });
+  // A take that records or is being transcribed is content (FCMWNZ0H): Send stops it, waits for its words and sends them (voice.ts settleTake).
+  const sendable = hasContent || isDictating || transcribingHere;
   const sendActions = {
-    sendAs: controls.primary === 'send' ? (sentLevel: SendLevel) => void send(sentLevel) : undefined,
+    sendAs: sendable ? (sentLevel: SendLevel) => void send(sentLevel) : undefined,
     level, setLevel: (next: SendLevel) => updateDraft(chat.id, { level: next }),
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
   const primary = <button type="button" class="send-button" aria-label="Send" {...sendMenu}
-    disabled={controls.primary === 'send-disabled' || sending || uploading.length > 0 || record.held}
+    disabled={!sendable || sending || uploading.length > 0 || record.held}
     onClick={() => void send()}><Icon name="arrow-up" size={19} /></button>;
 
   return (

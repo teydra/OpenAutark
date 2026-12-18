@@ -53,7 +53,7 @@ test('wiring: the bubble, the float bar and /todo send through tasks.addLine wit
   const desktop = (file: string) => readFileSync(new URL(`../../../src/${file}`, import.meta.url), 'utf8');
   const android = (file: string) => readFileSync(new URL(`../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/${file}`, import.meta.url), 'utf8');
   assert.match(desktop('main/float-bar.ts'), /rpc\.call\('tasks\.addLine', \{ text: this\.text\.trim\(\), attachments, clientId: this\.clientId, from: 'float' \}/);
-  assert.match(desktop('ui/chat/composer/slash.ts'), /rpc\.call\('tasks\.addLine', \{ text: arg, clientId: newId\('up'\), from: \{ chat: chat\.id \} \}\)/);
+  assert.match(desktop('ui/chat/composer/slash.ts'), /rpc\.call\('tasks\.addLine', \{ text, clientId: newId\('up'\), from: \{ chat: chat\.id \}, \.\.\.\(asPart/);
   const bubble = android('BubbleChat.java');
   assert.match(bubble, /static final String FROM = "phone";/);
   assert.match(bubble, /params\.put\("from", FROM\);/);

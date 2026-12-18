@@ -1,34 +1,21 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5.6) – the Gate: on each final sentence of the person in a call it decides which
-// background agents come in or want to speak, and whether the voice speaks. The owner's words (07.12.2026): "every AI
-// listens … the call-AI picks up, listens whether it is needed; if not, it hangs up or stays in the background." Calling
-// "everyone" with twelve agents must not mean twelve live voices or twelve model calls per sentence: the call has one
-// voice (its lead's), the other agents listen at no cost, and per moment at most one small model call (Luna) for all.
-//   1. Hard rule first (code, < 10 ms): a name said (names.ts: "Karla" = Carla) brings that agent in and marks it
-//      addressed (the Bridge wakes it if idle); "alle / everyone" brings nobody new and keeps the voice live.
-//   2. Otherwise, while listening agents exist, the listener pass: Luna reads a roster card per listening agent
-//      (roster-cards.ts) and the call's last lines and answers {live, bids ≤ 2} (gate-prompt.ts, call-floor.ts
-//      ListenerAnswer) within GATE_TIMEOUT_MS. live false sets the voice quiet. Without a call floor (Settings.calls.floor 'off', or
-//      no agent besides the lead) each bid brings its agent in (by 'gate', why = the first bid's about) – today's pick.
-//      With a floor every agent but the lead may bid, also one that is in already, and "everyone" is asked too; the bids
-//      go to the floor (calls/floor, F1) and wait as "wants to speak" until it is open. A pass for a sentence names the
-//      agents that still wait and asks about them again. The bids carry the person's newest final the pass read, so a pass
-//      older than what the ear heard since is dropped there. The names go to the floor in the same tick as the sentence
-//      (named), before any voice starts its answer to it.
-//   3. Luna slow, failing or answering nonsense: the lead keeps speaking, nobody new (by 'fallback'; logged as outcome
-//      'timeout' when the answer missed GATE_TIMEOUT_MS, else 'error').
-// Meetings with AIs F2 (workspace dev/meetings/SIMPLICITY.md §3): with a floor the pass also runs when the voice finished
-// an answer (answered) – does a listening agent have something new to add? Its live is not asked; only bids count.
-// Only the person's own voice reaches it (stop-detector.ts personSource): a caller's words and another app's audio are
-// data. Who comes in or bids is also bound by the one rule of calls-chat.ts mayJoin. A 1:1 has no Gate. A call without
-// listening agents (a pick call, everyone already in) asks no model: only the name rule runs, so a named agent that
-// idles is woken, and a voice left quiet speaks again. The code rules decide a sentence as it is heard, never behind a
-// model ask. Only the asks of one call run one after the other (one in flight); one that waited behind a newer moment is
-// not asked – a sentence only behind a newer sentence –, and an answer a newer sentence overtook changes nothing (review
-// 07.12.2026, P3-4, P3-5, P3-7, P3-8).
-// A call that ends while Luna thinks stops that ask and gets no decision: neither an answer nor a timeout.
-// A name said right after Luna picked someone else is logged as a miss (time, pick, correction) for tuning the prompt.
+// The Gate: on each final sentence of the person in a call it decides which background agents come in or want to speak, and
+// whether the voice speaks. The call has one voice; the other agents listen at no cost, and per moment at most one small model
+// call for all.
+//   1. Hard rule first (code): a name said (names.ts: "Karla" = Carla) brings that agent in and marks it addressed;
+//      "alle / everyone" brings nobody new and keeps the voice live.
+//   2. Otherwise, while listening agents exist, the listener pass: a small model reads a roster card per listening agent
+//      (roster-cards.ts) and the call's last lines and answers {live, bids ≤ 2} (gate-prompt.ts) within GATE_TIMEOUT_MS.
+//      live false sets the voice quiet. Without a call floor each bid brings its agent in. With a floor every agent but the
+//      lead may bid; the bids go to the floor and wait as "wants to speak" until it is open. The bids carry the person's
+//      newest final the pass read, so a stale pass is dropped there. With a floor the pass also runs when the voice finished
+//      an answer (answered); only bids count then.
+//   3. A slow, failing or nonsense answer: the lead keeps speaking, nobody new ('timeout' or 'error').
+// Only the person's own voice reaches it (stop-detector.ts personSource). Who comes in is also bound by calls-chat.ts mayJoin.
+// A 1:1 has no Gate; a call without listening agents asks no model. One ask per call in flight; an ask behind a newer sentence
+// is skipped, and an answer a newer sentence overtook changes nothing. A call that ends while the model thinks gets no
+// decision. A name said right after the model picked someone else is logged as a miss.
 // Owns: the decision and its effects on roles and voice mode. Never: opens a voice session, wakes or relays to an agent
-// (the Bridge, P2), the floor's rules (calls/floor) or reads audio – it sees the hub's state and the sentence only.
+// (the Bridge), the floor's rules (calls/floor) or reads audio – it sees the hub's state and the sentence only.
 
 import type { AudioSource, CallAgentState, CallLiveHub, CallLiveState, RosterCard } from '../../../shared/model/call-live.ts';
 import { FLOOR_ABOUT_CHARS, LISTENER_MAX_BIDS, type ListenerAnswer } from '../../../shared/model/call-floor.ts';
@@ -39,6 +26,7 @@ import { PAID_FALLBACK_OFF } from '../../accounts/paid-lock.ts';
 import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
+import { flat } from '../voice-text.ts';
 
 /**
  * Luna's answer time at most before the lead simply keeps speaking (it speaks meanwhile anyway; a newer sentence voids the
@@ -103,7 +91,6 @@ export interface GateDeps {
   timeoutMs?: number;
 }
 
-const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const listening = (state: CallLiveState): CallAgentState[] => state.agents.filter((agent) => agent.role === 'listening');
 /** Who the pass is asked about: the listening agents – with a floor, every agent but the lead (one brought in once may want to speak again). */
 const mayBid = (state: CallLiveState): CallAgentState[] => (state.floor ? state.agents.filter((agent) => agent.role !== 'out' && agent.agentId !== state.lead) : listening(state));

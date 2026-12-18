@@ -1,19 +1,10 @@
-// The switch of an employee's PC from before (one company, owner 02.12.2026: a company is equal devices and equal users,
-// one numbers list). Before P5 an employee's PC was a company of its own that linked to its employer's PC; P4 numbered it
-// as one (its own person is `human`, user 1 of its own lists; the employer's PC got no number), and until now the sync took
-// that link as another company's. The switch makes it a device of the one company, once, at its first lists exchange
-// with a device that holds the company's lists (lists.ts carries it out):
-//  - the asking side sends its lists as at every link-up; the answering side sees that the asker's own device belongs to
-//    the founder (`human`) of the asker's lists while its own list gives that device to another user – a PC from before –
-//    and, when it may place that device (it is a CEO user's device, or one of that user's own devices) and holds the
-//    company's lists itself, answers with its lists and the asker's numbers in them instead of merging (`joinFor`);
-//  - the asker takes them with numbers.join (runtime/numbers/lists.ts – the company's numbers stay, its own person is that
-//    user from now on, its own agents and people get the next free numbers, every stamp it made is re-stamped) when it may
-//    (`mayJoin`): only while it holds lists of its own (its user is `human`), and only from its employer's PC or one of its
-//    own devices that switched first – what this device holds says so, never the answer (a member's device cannot place
-//    the company's CEO). From then on the link is one company's like any other (access by user).
-// An employee's PC from before whose employer's PC has no number here starts it itself when that PC comes online
-// (`needsSwitch` → lists.ts switchTo); one of its own other PCs that switched first places the rest the same way.
+// The switch of an employee's PC from before the one-company model (it was a company of its own linking to its
+// employer's PC) into a device of the one company, once, at its first lists exchange with a device holding the
+// company's lists (lists.ts carries it out): the answering side sees the asker's device belongs to the founder of the
+// asker's lists while its own list gives that device to another user, and – when it may place it and holds the lists –
+// answers with its lists and the asker's numbers (`joinFor`); the asker takes them with numbers.join only while its
+// user is `human` and only from its employer's PC or an own device that switched first (`mayJoin`).
+// When the employer's PC has no number here, the employee's PC starts it itself (`needsSwitch` → lists.ts switchTo).
 // Owns: telling a device from before and who may place whom. Never: merges lists (runtime/numbers) or decides access.
 
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';

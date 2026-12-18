@@ -10,17 +10,14 @@
 // status itself (needsSignIn does), connects outside connections.use, logs a password or the server's text, or polls.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { MailServer } from '../../shared/model/apps.ts';
 import type { Logger } from '../contracts.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import type { AppConnections, NewMailInfo } from './connections.ts';
 import type { MailAutoconfig } from './deps.ts';
 import { clip } from './texts.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
-import { McpAuthRequired, McpTransportError, ReconnectNeeded, type Connector } from './types.ts';
+import { McpAuthRequired, McpTransportError, ReconnectNeeded, type Connector, type MailServers } from './types.ts';
 import { LoginsSpent } from './mail/login-series.ts';
-
-type Servers = { imap: MailServer; smtp: MailServer; user?: string };
 
 /** How often a refused mailbox login is tried again before the connector says 'signin'. */
 export const LOGIN_RETRIES = 3;
@@ -46,7 +43,7 @@ interface Retry { handle?: unknown; tries: number; refusals: number }
 export class MailUpkeep {
   private readonly d: MailUpkeepDeps;
   private readonly retries = new Map<string, Retry>();
-  private readonly found = new Map<string, Servers>();
+  private readonly found = new Map<string, MailServers>();
 
   constructor(deps: MailUpkeepDeps) { this.d = deps; }
 
@@ -100,7 +97,7 @@ export class MailUpkeep {
   }
 
   /** A mailbox's servers: its entry's, else looked up once from the address. */
-  async serversOf(connector: Connector): Promise<Servers> {
+  async serversOf(connector: Connector): Promise<MailServers> {
     const mail = connector.mail;
     if (!mail) throw new WorkforceError('bad_request', 'The mailbox has no address.');
     if (mail.imap && mail.smtp) return { imap: mail.imap, smtp: mail.smtp };

@@ -14,15 +14,15 @@
 // Never: decides trust (pairing/mesh/phone bridge do), reads anything but the request
 // body, or listens itself (peer-server.ts decides when and where).
 
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type ServerOptions, type WebSocket } from 'ws';
 import { markSilent, wrapWs, type SocketLike } from '../devices/channel.ts';
 import type { Logger } from '../contracts.ts';
 import { HttpError, readJson, sendBodyError, sendError, sendJson } from './body.ts';
-import { closedSocket, header, rejectUpgrade, requestInfo, safePath } from './request.ts';
-import { HostGuard, RateLimiter, isSecureTransport, normalizeAddress, type InterfacesFn } from './security.ts';
+import type { InterfacesFn } from '../pwa/urls.ts';
+import { buildServer, endSockets, errorText, header, rejectUpgrade, requestInfo } from './request.ts';
+import { HostGuard, RateLimiter, isSecureTransport, normalizeAddress } from './security.ts';
 import type { MeshAccept, PairingHttp, RequestInfo } from './types.ts';
 import { Keepalive, KEEPALIVE_MS } from './keepalive.ts';
 
@@ -94,7 +94,7 @@ export async function servePair(req: IncomingMessage, res: ServerResponse, info:
   try {
     sendJson(res, 200, await deps.pairing.handle(body, { address: info.remote || undefined }));
   } catch (error) {
-    deps.log().warn('pairing request failed', { error: error instanceof Error ? error.message : String(error) });
+    deps.log().warn('pairing request failed', { error: errorText(error) });
     sendJson(res, 500, { ok: false, error: { code: 'internal', message: 'Pairing failed.' } });
   }
 }
@@ -110,41 +110,35 @@ function lostRace(ws: WebSocket): () => boolean {
   return () => !heard && ws.readyState !== ws.OPEN && ws.readyState !== ws.CONNECTING;
 }
 
-/** Hands an upgraded `/peer` socket to the mesh; a failed handshake closes it. 'peer connected' only for a link that stays. True once the handshake succeeded. */
-export function acceptPeer(ws: WebSocket, deps: { mesh: MeshAccept; log: () => Logger }, remote: string): Promise<boolean> {
+/** Runs `handshake` on an upgraded socket and closes it when that fails. True once the handshake succeeded. */
+function accept<T>(ws: WebSocket, who: 'peer' | 'phone', failure: 'warn' | 'info', log: () => Logger, remote: string, handshake: (socket: SocketLike) => Promise<T>, connected: (result: T) => void): Promise<boolean> {
   // `ws` emits 'error' for protocol violations (oversized frame …); without a listener it throws.
-  ws.on('error', (error) => deps.log().debug('peer socket error', { remote, error: error.message }));
+  ws.on('error', (error) => log().debug(`${who} socket error`, { remote, error: error.message }));
   const lost = lostRace(ws);
-  return deps.mesh.accept(wrapWs(ws)).then(
-    // B-087: a link the mesh closed at once (the other link of a race stays) is no reconnect – agents watch these lines
-    (deviceId) => {
-      if (deviceId) deps.log().info('peer connected', { deviceId, remote }); else deps.log().debug('peer link not kept (the other link stays)', { remote });
-      return true;
-    },
+  return handshake(wrapWs(ws)).then(
+    (result) => { connected(result); return true; },
     (error: unknown) => {
-      if (lost()) deps.log().debug('peer socket closed before its handshake (another way won)', { remote });
-      else deps.log().warn('peer handshake failed', { remote, error: error instanceof Error ? error.message : String(error) });
+      if (lost()) log().debug(`${who} socket closed before its handshake (another way won)`, { remote });
+      else log()[failure](`${who} handshake failed`, { remote, error: errorText(error) });
       // B-077: 4000, not the refusal 4003 – a refusal (unknown device, bad key) already closed with 4003 in devices/channel.ts;
-      // anything else (a slow handshake) must not stop the other PC from trying again.
+      // anything else (a slow handshake) must not stop the other side from trying again.
       if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(4000, 'handshake failed');
       return false;
     },
   );
 }
 
-/** F29: hands an upgraded `/peer/phone` socket to the phone bridge; a refused key was closed with 4003 in the handshake already. True once the handshake succeeded. */
+/** Hands an upgraded `/peer` socket to the mesh. 'peer connected' only for a link that stays. */
+export function acceptPeer(ws: WebSocket, deps: { mesh: MeshAccept; log: () => Logger }, remote: string): Promise<boolean> {
+  return accept(ws, 'peer', 'warn', deps.log, remote, (socket) => deps.mesh.accept(socket), (deviceId) => {
+    // B-087: a link the mesh closed at once (the other link of a race stays) is no reconnect – agents watch these lines
+    if (deviceId) deps.log().info('peer connected', { deviceId, remote }); else deps.log().debug('peer link not kept (the other link stays)', { remote });
+  });
+}
+
+/** F29: hands an upgraded `/peer/phone` socket to the phone bridge. */
 export function acceptPhone(ws: WebSocket, deps: { phones: PhoneAccept; log: () => Logger }, remote: string): Promise<boolean> {
-  ws.on('error', (error) => deps.log().debug('phone socket error', { remote, error: error.message }));
-  const lost = lostRace(ws);
-  return deps.phones.acceptDirect(wrapWs(ws)).then(
-    (deviceId) => { deps.log().info('phone connected directly', { deviceId, remote }); return true; },
-    (error: unknown) => {
-      if (lost()) deps.log().debug('phone socket closed before its handshake (another way won)', { remote });
-      else deps.log().info('phone handshake failed', { remote, error: error instanceof Error ? error.message : String(error) });
-      if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(4000, 'handshake failed');
-      return false;
-    },
-  );
+  return accept(ws, 'phone', 'info', deps.log, remote, (socket) => deps.phones.acceptDirect(socket), (deviceId) => deps.log().info('phone connected directly', { deviceId, remote }));
 }
 
 /** 'tailscale' servers answer tailnet peers only (they listen on tailnet addresses anyway). */
@@ -160,8 +154,6 @@ export interface PeerRoutesDeps {
   /** Extra Host names to accept (the MagicDNS name). */
   allowedHosts?: () => string[];
 }
-
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Servers of the dedicated peer listener: the three peer paths, 404 for everything else. */
 export class PeerRoutes {
@@ -184,36 +176,24 @@ export class PeerRoutes {
 
   /** A new (not yet listening) server; its sockets outlive it until closeSockets(). */
   createServer(mode: PeerListenMode): Server {
-    const server = createServer((req, res) => this.onRequest(req, res, mode));
-    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => this.onUpgrade(req, socket, head, mode));
-    server.on('clientError', (_error, socket) => {
-      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-      else socket.destroy();
+    const server = buildServer({
+      route: (req, res) => this.route(req, res, mode),
+      upgrade: (req, socket, head) => this.onUpgrade(req, socket, head, mode),
+      log: this.deps.log,
+      failed: 'peer request failed',
     });
     server.on('error', (error) => this.deps.log().debug('peer listener error', { error: errorText(error) }));
-    server.headersTimeout = 30_000;
-    server.requestTimeout = 120_000;
     return server;
   }
 
   /** Shutdown: closes the peer sockets accepted here (close frames first, then cut). */
   async closeSockets(): Promise<void> {
     this.closed = true;
-    const sockets = [...this.peers];
-    for (const ws of sockets) ws.close(1001, 'server closing');
-    await Promise.race([Promise.all(sockets.map(closedSocket)), delay(500, undefined, { ref: false })]);
-    for (const ws of this.peers) ws.terminate();
+    for (const ws of this.peers) ws.close(1001, 'server closing');
+    await endSockets(() => [...this.peers]);
     this.keepalive.stop();
     this.phoneKeepalive.stop();
     this.wss.close();
-  }
-
-  private onRequest(req: IncomingMessage, res: ServerResponse, mode: PeerListenMode): void {
-    this.route(req, res, mode).catch((error: unknown) => {
-      this.deps.log().error('peer request failed', { path: safePath(req), error: errorText(error) });
-      if (!res.headersSent) sendError(res, 500, 'internal', 'Something went wrong. It was logged.');
-      else res.destroy();
-    });
   }
 
   private async route(req: IncomingMessage, res: ServerResponse, mode: PeerListenMode): Promise<void> {

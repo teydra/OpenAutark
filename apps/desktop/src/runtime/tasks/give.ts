@@ -1,31 +1,15 @@
-// Giving work – the one act behind tasks.add {for}, tasks.update {for}, the composer, the person's and a colleague's device,
-// a routine, the successor of an archived agent and the watcher's owner pick for a row without one:
-//  - receiverOf: who a word names – "me", "team", an agent (id or name), the person (human, their name) or a colleague;
-//  - pickOwner ("team") – the task router (07.12.2026, owner: "eine Intelligenz, die alle möglichen Informationen über das
-//    System hat"): one decision with explain among the active agents and the colleagues the giver may give to (a
-//    colleague: only agents they work with), each as a card – role, "## My role", open work, chats, free or busy, a PC
-//    its work would wait for (router/context.ts) – with the similar open work and the company picture, under
-//    resources/prompts/router.md; the task's own pictures and documents go along (engines/lean-codex.ts reads them). A sure
-//    pick carries its one-line why (Receiver.routed): it stands in the handoff line of the task's room, the pick in
-//    ledger.routed. The router's "none" (the decision hub's own option) → the lead of the task's space,
-//    else the personal manager (owners.ts responsibleManager), with what is unclear, the closest target and the rule in the
-//    line – unsure is the model's choice, never a confidence under a threshold (replay 08.12.2026). No answer (timeout, no
-//    model, unreadable, an error) is logged and asked once more; then the same manager places it and the line says the
-//    router did not answer – never "Unsure", and no ledger.routed: it was no pick (08.12.2026; not left to the watcher's
-//    hourly pass, which would come late). No model or fewer than two → the same rules without a line; no agent at all → the giver keeps it (an agent or a colleague) or it lands on the person's
-//    own list. A paused agent is no choice – its work would stand;
-//  - row first, owner after (owner 07.12.2026): "team" – from the Tasks page, a typed line, tasks.add, a give – is stored at
-//    once as a 'team' row (create.ts, giveToTeam); the watcher places it (watch.ts place → placeTask), the one way a task
-//    gets the router's owner, so a crash in the pick loses nothing and two ways never choose different owners;
-//  - a routed task that later leaves its pick is logged ('routed task given on') – the misroutes, for measuring;
-//  - giveTask: the colleague rules (people/task-rules.ts), the owner, "given by", its last move, the giver's note as
-//    "From <name>: …", the effort the work needs, a quiet line in its room, the receiver told at once (tell). Rebuild tasks
-//    P2 (30.11.2026): nothing moves into a chat or a 1:1 – the new owner works in the task's room (agents/turn-prepare.ts);
-//  - tell: an agent hears by a wake on the task (its turn runs in the task's room), the person by a notification, a
-//    colleague by a push – each opens the task, never a chat.
-// 04.12.2026 (A4, one owner): a give keeps the chain of who handed the task on (`ledger.givers`, giversAfter) – each of them
-// hears how it ends (tasks/lifecycle.ts tellGiver), not only the last.
-// Owns: those. Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
+// Giving work – the one act behind tasks.add/update {for}, the composer, a person's device, a routine, an archived
+// agent's successor and the watcher's owner pick:
+//  - receiverOf: who a word names – "me", "team", an agent (id or name), the person, or a colleague;
+//  - "team" is stored as a 'team' row; the watcher places it (placeTask) by one router decision (pickOwner,
+//    resources/prompts/router.md) among active, unpaused agents and allowed colleagues. A sure pick carries its why into
+//    the handoff line and ledger.routed; "none" or a second missing answer → the space lead, else the personal manager.
+//    No model or under two agents → same rules, no line; no agent → the giver keeps it or the person's list gets it;
+//  - giveTask: colleague rules, owner, "given by", the note as "From <name>: …", effort, a quiet line in its room, the
+//    receiver told at once (agent: a wake; person: a notification; colleague: a push). The givers chain (ledger.givers)
+//    each hear the end; a routed task given on is logged.
+// Owns: those steps.
+// Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -42,7 +26,7 @@ import type { TaskServiceImpl } from './service.ts';
 import { responsibleManager, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
-import { recordChange } from './changes.ts';
+import { addFacts, recordChange } from './changes.ts';
 import { endPause } from './depends.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
@@ -94,7 +78,6 @@ function loads(s: Pick<RuntimeServices, 'db'>): Map<string, number> {
   return new Map(rows.map((row) => [String(row.who), Number(row.n)]));
 }
 
-/** Who "team" may land on: active agents (a team's only, with `team`) and the colleagues the giver may give to – never the giver. */
 /** A colleague gives only to agents they work with (people/task-rules.ts); everyone else to any agent. */
 function mayGiveTo(t: TaskServiceImpl, by: string, agentId: string): boolean {
   if (!isPersonId(by)) return true;
@@ -279,6 +262,30 @@ function endOldWait(repo: TaskServiceImpl['repo'], draft: Task, now: number): vo
   if (draft.waitingOn?.on === 'who' || isPaused(draft)) endPause(repo, draft, now);
 }
 
+/** What every give writes on the row: who gave it and the givers chain, the note, the fact; the label of an earlier "team" give has done its work. */
+function writeGive(s: TaskServiceImpl['s'], draft: Task, before: Task, by: string, input: GiveInput, now: number): void {
+  draft.assignedBy = by;
+  const note = input.note?.trim();
+  if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
+  const givers = giversAfter(before, by);
+  const { team: _placed, ...ledger } = draft.ledger;
+  draft.ledger = { ...ledger, movedAt: now, ...(givers.length ? { givers } : {}) };
+  if (input.fact) addFacts(draft, [input.fact]);
+}
+
+/** The work left its owner: the request its wait sent is taken back, and an agent that lost it stops (its wakes, its running turn). */
+function leaveOwner(t: TaskServiceImpl, before: Task, task: Task, by: string): void {
+  withdrawWait(t.s, before, task);
+  if (before.assigneeKind !== 'agent' || !before.assigneeId || before.assigneeId === task.assigneeId) return;
+  t.s.wakes.cancel(before.assigneeId, { taskId: before.id });
+  stopRuns(t, before, by);
+}
+
+/** What the work needs from its agent owner's first turn on (`route`), as its giver set it. */
+export function setGivenRoute(s: TaskServiceImpl['s'], agentId: string, taskId: string, route: GiveInput['route'], by: string): void {
+  if (route) setTaskRoute(s.db, agentId, taskId, { ...route, reason: `given by ${nameOf(s, by)}`, at: s.clock.now() });
+}
+
 /**
  * Row first, owner after (owner 07.12.2026): a give to "team" stores the task at once as a 'team' row – nobody owns it
  * until the watcher places it (placeTask), so a crash during the pick loses nothing and everyone sees the task at once.
@@ -289,24 +296,17 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
   if (before.widget?.type === 'timer') throw new WorkforceError('bad_request', 'A timer stays with the person.', { details: { taskId: before.id } });
   checkMayGive(s, by, to, before);
   const now = s.clock.now();
-  const note = input.note?.trim();
   const label = to.team?.trim();
   const task = t.mutate(before.id, (draft) => {
     draft.assigneeKind = 'team';
     delete draft.assigneeId;
-    draft.assignedBy = by;
-    const givers = giversAfter(before, by);
-    if (givers.length) draft.ledger = { ...draft.ledger, givers };
     endOldWait(t.repo, draft, now);
     if (before.assigneeKind === 'human') { delete draft.widget; delete draft.private; } // whoever gets it decides; the person's "Done" comes back with them
-    if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
-    const { team: _old, ...ledger } = draft.ledger;
-    draft.ledger = { ...ledger, movedAt: now, ...(label ? { team: label } : {}), ...(input.fact ? { facts: [...(ledger.facts ?? []), input.fact].slice(-20) } : {}) };
+    writeGive(s, draft, before, by, input, now);
+    if (label) draft.ledger = { ...draft.ledger, team: label };
     recordChange(draft, before, by, 'give', now);
   });
-  withdrawWait(s, before, task);
-  const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
-  if (previous) { s.wakes.cancel(previous, { taskId: before.id }); stopRuns(t, before, by); }
+  leaveOwner(t, before, task, by);
   const view = t.emit(task);
   void t.s.ownership?.place?.(task.id); // the one placing (the watcher dedups with its own listener)
   return view;
@@ -349,19 +349,13 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   checkMayGive(s, by, to, before);
   const now = s.clock.now();
   const receiver = receiverId(to);
-  const note = input.note?.trim();
   const task = t.mutate(id, (draft) => {
     draft.assigneeKind = to.kind;
     if (to.kind === 'human' && !to.id) delete draft.assigneeId; else draft.assigneeId = receiver;
-    draft.assignedBy = by;
-    const givers = giversAfter(before, by);
-    if (givers.length) draft.ledger = { ...draft.ledger, givers };
     if (isPaused(draft) || draft.waitingOn?.who === receiver || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(t.repo, draft, now); // placing a new 'team' row hands nothing over, unless its wait names the pick
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
-    if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
-    const { team: _placed, ...ledger } = draft.ledger; // a placed 'team' row's label has done its work
-    draft.ledger = { ...ledger, movedAt: now, ...(input.fact ? { facts: [...(ledger.facts ?? []), input.fact].slice(-20) } : {}) };
+    writeGive(s, draft, before, by, input, now);
     if (to.routed) markRouted(draft, receiver, to.routed, now, s);
     recordChange(draft, before, by, 'give', now);
   });
@@ -370,14 +364,9 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   if (pickedBefore && !to.routed && (before.assigneeId ?? HUMAN_ID) === pickedBefore.to && receiver !== pickedBefore.to) {
     s.log?.info('routed task given on', { taskId: id, routedTo: pickedBefore.to, unsure: pickedBefore.unsure === true, by, to: receiver });
   }
-  withdrawWait(s, before, task);
-  const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
-  if (previous && previous !== task.assigneeId) {
-    s.wakes.cancel(previous, { taskId: id });
-    stopRuns(t, before, by); // the person taking work from an agent stops its running turn on it
-  }
-  if (to.kind === 'agent' && input.route) setTaskRoute(s.db, to.id, id, { ...input.route, reason: `given by ${nameOf(s, by)}`, at: now });
-  if (receiver !== previous) handoffLine(t, task, by, receiver, to.routed); // a part's too: its line stands in its task's room (one log, P4)
+  leaveOwner(t, before, task, by);
+  if (to.kind === 'agent') setGivenRoute(s, to.id, id, input.route, by);
+  if (before.assigneeKind !== 'agent' || receiver !== before.assigneeId) handoffLine(t, task, by, receiver, to.routed); // a part's too: its line stands in its task's room (one log, P4)
   const view = t.emit(task);
   if (receiver !== by || to.kind === 'agent') tellGiven(t, task, by);
   return view;

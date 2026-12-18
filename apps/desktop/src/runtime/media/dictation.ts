@@ -28,6 +28,7 @@ import { cleanMarks, type MarkedText } from '../../shared/voice/marks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { needBlob } from '../devices/sync/blobs.ts';
+import { realTimers } from '../flow/timers.ts';
 import { quickFiles } from '../tasks/quick.ts';
 import { HEAR_TRIES, hearAgainIn, mayPass } from '../voice/hear-file.ts';
 
@@ -42,7 +43,6 @@ export interface DictationDeps {
 interface Job { key: string; file: Attachment; write: (heard: MarkedText) => void; unheard?: () => void; chatId?: string; once?: (heard: boolean) => void }
 
 const isRecording = (mime: string) => /^(audio|video)\//i.test(mime.split(';')[0].trim());
-const defaultLater = (fn: () => void, ms: number) => { const timer = setTimeout(fn, ms); (timer as { unref?: () => void }).unref?.(); };
 const dictations = new WeakMap<object, Dictation>();
 
 /** The runtime's dictation (RPC voice.retranscribe), or undefined (tests, headless setups). */
@@ -94,7 +94,7 @@ export class Dictation {
   /** A new quick task named after its only recording (it is read once its files are stored, after create). */
   onTask(task: TaskView): void {
     if (task.origin?.source !== ORIGINS.intake.source || task.rev !== 0 || task.notes) return;
-    const later = this.deps.later ?? defaultLater;
+    const later = this.deps.later ?? realTimers.set;
     later(() => {
       const file = quickFiles(this.deps.services().db, task.id).find((attachment) => isRecording(attachment.mime));
       if (file && task.title === excerpt(file.name, 120)) this.start(`t:${task.id}`, file, (text) => this.writeTitle(task.id, file.name, text));
@@ -150,7 +150,7 @@ export class Dictation {
       if (!again) s.log.debug('dictation not transcribed', { fileId: file.fileId, error: error instanceof WorkforceError ? error.code : 'failed' });
     }
     if (!again || tries >= HEAR_TRIES) { this.finish(job, wrote); return; }
-    (this.deps.later ?? defaultLater)(() => { void this.attempt(job, tries + 1); }, hearAgainIn(tries + 1));
+    (this.deps.later ?? realTimers.set)(() => { void this.attempt(job, tries + 1); }, hearAgainIn(tries + 1));
   }
 
   private finish(job: Job, wrote: boolean): void {
@@ -162,7 +162,7 @@ export class Dictation {
 
   /**
    * No transcript comes: the row is marked meta.dictation { fileId, failed } (body untouched) so a line held for its
-   * transcript (chat/delivery-dictation.ts) goes out at once and the agents read the recording as they always did.
+   * transcript (DictationWait in chat/delivery.ts) goes out at once and the agents read the recording as they always did.
    */
   private markUnheard(messageId: string, fileId: string): void {
     const s = this.deps.services();

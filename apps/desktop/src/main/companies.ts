@@ -129,7 +129,7 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
   const raw = args as { id?: unknown; create?: unknown; start?: unknown };
   if (raw.create !== undefined && typeof raw.create !== 'boolean') throw new WorkforceError('bad_request', 'Invalid create.');
   if (raw.start !== undefined && !isCompanyStart(raw.start)) throw new WorkforceError('bad_request', 'Invalid start: new or join.');
-  const start = raw.create === true && raw.start !== 'new' ? raw.start as CompanyStart | undefined : undefined;
+  const start = raw.create === true ? raw.start as CompanyStart | undefined : undefined; // CEO 17.12.2026 (#281): 'new' too – it skips the choice card
   if (raw.id !== undefined && raw.id !== null && !isCompanyId(raw.id)) throw new WorkforceError('bad_request', 'Invalid company id.');
   let id = (raw.id ?? null) as string | null;
   if (raw.create === true) {

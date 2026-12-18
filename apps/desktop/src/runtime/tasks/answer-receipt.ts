@@ -1,20 +1,12 @@
-// What follows the person's answer to a to-do or an ask block (tasks/human.ts answer, and a
-// decline – tasks/decline.ts). Owner 05.11.2026: "das ist nicht eine Entscheidung, das ist einfach
-// nur der Button-Klick" – a click is the person's own line:
-// - in a chat: ONE message of the person (kind 'answer', idempotent per client id or block key) whose body is
-//   their line (shared/blocks/answer-text.ts: the picked option's text in full, "Label: value" lines, "I can't do
-//   this: …"), a reply to the asking message, with the answer's stored files attached (tasks/answer-files.ts);
-//   meta.answer keeps the block key, the to-do and the one-line summary for the block's receipt and the to-do
-//   list. For the first answer the author agent is woken as for a line the person typed – reason 'message', no
-//   note, on the chat (or on the open task the to-do is a step of, merging with that task's own wake – rebuild tasks P4:
-//   on the asker's own part of that task when it has one, tasks/thread.ts taskInRoom), and a turn
-//   it runs in that chat takes the line in at its next step (dispatcher.steer). It reads the line once, in the chat.
-// - B-054: a chat-free to-do has no chat – no message is posted (the answer stays on the to-do's row) and the
-//   author is woken with reason 'answer' on its task, the line and the files' paths as the note. 04.12.2026 (A3 rule 1):
-//   an agent's ask always answers in a room (its line's, else its own – tasks/human.ts), so for an ask this branch is only
-//   the fallback when no room could be made; the person's own chat-free to-dos keep it.
-// Only a real, active agent is woken: the person's own to-dos and host-made ones (approvals) have no author agent.
-// Also the evidence a completed to-do keeps (its files, else the summary).
+// What follows the person's answer to a to-do or ask block (tasks/human.ts answer, tasks/decline.ts) – a click is the
+// person's own line:
+// - in a chat: ONE message of the person (kind 'answer', idempotent per client id or block key), its body the answer
+//   text (shared/blocks/answer-text.ts), a reply to the asking message with the answer's files (tasks/answer-files.ts);
+//   meta.answer keeps block key, to-do and summary. The first answer wakes the author agent as a typed line (reason
+//   'message', on the chat or on the open task the to-do is a step of – tasks/thread.ts taskInRoom); a running turn
+//   there takes it in at its next step (dispatcher.steer).
+// - a chat-free to-do: no message; the author is woken with reason 'answer' on its task, the line and file paths as note.
+// Only a real, active agent is woken. Also the evidence a completed to-do keeps (its files, else the summary).
 // Owns: the line, the wake and the evidence. Never: changes the task (the caller does).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -25,6 +17,7 @@ import type { Task, TaskResult } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { markAddressed } from '../chat/addressed.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
+import { FILE_ID } from '../files/references.ts';
 import { answerLines, type AnswerFile } from './answer-files.ts';
 import { taskInRoom } from './thread.ts';
 
@@ -97,8 +90,6 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
     s.dispatcher.steer(author, chat).catch((error: unknown) => s.log?.warn('answer fold failed', { agentId: author, error: String(error) }));
   }
 }
-
-const FILE_ID = /^[a-f0-9]{64}$/;
 
 /**
  * Evidence of an answered to-do: its stored files (by name); else file names or paths the answer

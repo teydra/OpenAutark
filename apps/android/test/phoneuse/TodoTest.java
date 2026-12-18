@@ -29,7 +29,7 @@ public final class TodoTest {
         place();
         post();
         chatLine();
-        olderPcSend();
+        outboxSend();
         speech();
         screenAwake();
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
@@ -129,9 +129,6 @@ public final class TodoTest {
         // disconnected while the ask was out: sync forgets the ask, and the connected link is none - B's answer after that changes nothing
         Object connected = null;
         check(!SpeechLang.isActive(connected, linkB) && SpeechLang.isActive(linkB, linkB));
-        // the panel that the lock screen laid out too far right moves left until it is whole; never past the left edge
-        check(SpeechLang.shiftInto(763, 690, 1080) == 390 && SpeechLang.shiftInto(100, 690, 1080) == 100 && SpeechLang.shiftInto(-40, 690, 1080) == 0
-                && SpeechLang.shiftInto(500, 1200, 1080) == 0);
     }
 
     /** Owner 29.11.2026: on the lock screen the display went off 3 s after a touch, in the middle of a hold. */
@@ -246,17 +243,14 @@ public final class TodoTest {
         List<String[]> files = new ArrayList<>();
         files.add(new String[] {"abc", BubbleChat.shotName(1)});
         // a send is tasks.addLine {text, clientId, attachments?, from: "phone"} – nothing else (no quest, target, private, slotAt,
-        // picked, dropped: the door's own default receiver – rebuild tasks P7); a PC from before P7 gets it without `from`
+        // picked, dropped: the door's own default receiver – rebuild tasks P7)
         Map<String, Object> line = BubbleChat.addLine("Was steht auf dieser Seite?", "cid", files);
         check(line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "attachments", "from"))) && "phone".equals(line.get("from")));
-        check(BubbleChat.addLineAsBefore("Was steht auf dieser Seite?", "cid", files).keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "attachments"))));
-        check(BubbleChat.olderPc("Invalid parameter \"params.from\": expected one of text, clientId.") && !BubbleChat.olderPc("Invalid parameter \"params.text\": expected text.") && !BubbleChat.olderPc(null));
         check("Was steht auf dieser Seite?".equals(line.get("text")) && "cid".equals(line.get("clientId")));
         check(line.get("attachments").equals(Arrays.asList(map("fileId", "abc", "name", BubbleChat.shotName(1)))));
         check(!BubbleChat.addLine("Nur Text", "c", new ArrayList<>()).containsKey("attachments"));
         // 12.12.2026: the words go whole (a 42,000-character dictation was cut at 8000); the PC's one limit decides
         check(((String) BubbleChat.addLine("x".repeat(42_442), "c", files).get("text")).length() == 42_442
-                && ((String) BubbleChat.addLineAsBefore("x".repeat(42_442), "c", files).get("text")).length() == 42_442
                 && ((String) BubbleChat.addLine("x", "i".repeat(150), files).get("clientId")).length() == 100);
         // the result: the assistant that took it, and a line whose every title failed is a failure
         check("ag_ada".equals(BubbleChat.assistantId(map("tasks", Arrays.asList(map("id", "t1")), "assistantId", "ag_ada", "failed", new ArrayList<>()))));
@@ -279,7 +273,6 @@ public final class TodoTest {
         // the call's shots: one silent line before the call
         Map<String, Object> callShots = BubbleChat.shotsLine("ch_1", files, "cid");
         check(Boolean.TRUE.equals(callShots.get("silent")) && "".equals(callShots.get("body")) && "ch_1".equals(callShots.get("conversationId")) && "bubble:cid".equals(callShots.get("clientId")));
-        check("m1".equals(BubbleChat.messageId(map("id", "m1", "body", "x"))) && BubbleChat.messageId(map("task", map("id", "t1"))) == null && BubbleChat.messageId(null) == null);
 
         // which chat: the one ui.state names, with its lead agent, else its first agent that has not left
         check("ch_1".equals(BubbleChat.lastChatId(map("drafts", map(), "lastConversationId", "ch_1"))));
@@ -300,10 +293,9 @@ public final class TodoTest {
         check("Lukas".equals(BubbleChat.agentName(map("id", "ag_lukas", "name", " Lukas "))) && BubbleChat.agentName(map("name", " ")) == null);
     }
 
-    /** Rebuild tasks P7 in the outbox's send (Outbox.deliver): the entry goes from the phone; a PC from before P7 refuses
-     *  `from` for good (bad_request) and gets the same send, same client id, once more without it – the entry is taken, not
-     *  refused; any other refusal for good stays one, sent once. */
-    private static void olderPcSend() throws Exception {
+    /** Rebuild tasks P7 in the outbox's send (Outbox.deliver): the entry goes from the phone with its client id; a refusal
+     *  for good stays one, sent once. */
+    private static void outboxSend() throws Exception {
         java.io.File folder = Files.createTempDirectory("todo-outbox").toFile();
         try {
             Outbox outbox = new Outbox(folder);
@@ -311,12 +303,10 @@ public final class TodoTest {
             List<Map<String, Object>> sends = new ArrayList<>();
             Outbox.Round round = outbox.round((method, params) -> {
                 sends.add(params);
-                if (params.containsKey("from")) throw new Outbox.Refused("Invalid parameter \"params.from\": unknown property.");
                 return map("tasks", Arrays.asList(map("id", "t1", "title", "Schrauben bestellen")), "failed", new ArrayList<>());
             }, "place");
             check(round.sent.size() == 1 && round.refused.isEmpty() && !round.waiting && outbox.size() == 0);
-            check(sends.size() == 2 && "phone".equals(sends.get(0).get("from")) && !sends.get(1).containsKey("from")
-                    && entry.clientId.equals(sends.get(0).get("clientId")) && entry.clientId.equals(sends.get(1).get("clientId")));
+            check(sends.size() == 1 && "phone".equals(sends.get(0).get("from")) && entry.clientId.equals(sends.get(0).get("clientId")));
             check("✓ Task “Schrauben bestellen” added".equals(BubbleChat.sentLine(BubbleChat.taskTitle(round.results.get(0)), BubbleChat.receiverId(round.results.get(0)))));
             outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 2L);
             sends.clear();
@@ -384,11 +374,11 @@ public final class TodoTest {
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
-        // from the phone (rebuild tasks P7) – a PC from before P7 gets the same send once more without `from` (olderPcSend)
+        // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
         check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);")
                 && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)")
-                && outboxSource.contains("BubbleChat.olderPc(refused.getMessage())") && outboxSource.contains("BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments)"));
+                && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
@@ -401,7 +391,7 @@ public final class TodoTest {
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
         check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1]);"));
         check(BubbleChat.destination().equals("To: Your tasks") && button.contains("headLabel.setText(BubbleChat.destination());")); // main 94892f5b: the head names Tasks
-        check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(attachments.size() + 1)") && button.contains("BubbleChat.shotName(parts.size() + 1)"));
+        check(button.contains("sentTo(taken.get(i))") &&button.contains("BubbleChat.shotName(parts.size() + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
         for (String file : new String[] {"TodoButton", "Dictation", "UseLink"}) {
             String code = file.equals("TodoButton") ? button : file.equals("UseLink") ? link : source("app/src/main/java/com/teydralab/autark/android/phoneuse/" + file + ".java");
@@ -566,7 +556,7 @@ public final class TodoTest {
         check(!menu.contains("this::shoot") && !menu.contains("this::takePhoto")
                 && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
-        check(pasted.contains("BubblePick.clipboard(") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
+        check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service,") && audio.contains("post.attach(item)") && audio.contains("TodoPost.Item.AUDIO"));
@@ -592,7 +582,7 @@ public final class TodoTest {
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
-        check(button.contains("BubblePick.photo(service, dp(THUMB_DP), pickResult())") && button.contains("BubblePick.files(service, dp(THUMB_DP), pickResult())"));
+        check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
         check(pick.contains("at.width = SIZE;") && pick.contains("MediaStore.ACTION_IMAGE_CAPTURE") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
                 && pick.contains("requestPermissions(new String[] { Manifest.permission.CAMERA }") && pick.contains("TodoPost.FILE_MAX_BYTES"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));

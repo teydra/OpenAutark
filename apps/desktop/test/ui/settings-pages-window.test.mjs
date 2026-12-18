@@ -29,7 +29,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
-const PAGES = ['General', 'Security', 'Devices', 'About', 'Profile', 'Calendar', 'Feedback', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps'];
+const PAGES = ['General', 'Security', 'Devices', 'About', 'Profile', 'Calendar', 'Meetings', 'Feedback', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));

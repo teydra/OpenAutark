@@ -72,6 +72,6 @@ export interface SecurityService {
   reconcile?(): number;
   /** Apps a "once" opened for the computer helper's guard a moment (computer/service.ts). */
   openApps?(): string[];
-  /** `text` as a model may see it: every value the vault knows as its handle (engines/redacted.ts, before each model call). */
+  /** `text` as a model may see it: every value the vault knows as its handle (engines/registry.ts, before each model call). */
   redact?(text: string): string;
 }

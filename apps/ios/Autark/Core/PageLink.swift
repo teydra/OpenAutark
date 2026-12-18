@@ -8,7 +8,8 @@
 // are the union of the page's and the app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel
 // the page's frames take now; a move to another device of the company, or a new channel after the shown one ended, tells the page its
 // link went down and up again (it reconnects and reloads), a better way to the same device only moves the frames. Every write leaves on
-// one serial queue of its own, never on the main thread. Ported from relay/PageLink.java.
+// one serial queue of its own, never on the main thread. Ported from relay/PageLink.java. A call the person's AI data consent does not
+// cover (`allows`, AiConsent) is refused here, the page's and the app's alike, before anything leaves the phone.
 // Never: reads, keeps or logs a frame's content, or answers a call for the device.
 import Foundation
 #if AUTARK_SIM_E2E && targetEnvironment(simulator)
@@ -46,6 +47,11 @@ public final class PageLink {
 
     /// What a call hears when no device of the company is reachable right now.
     public static let unlinked = "Autark is not reachable right now."
+
+    /// Whether a call of this method may leave the phone now (the app sets it before the page is attached).
+    public var allows: (String) -> Bool = { _ in true }
+    /// Hears the method of a refused call of the page (any thread).
+    public var onBlocked: ((String) -> Void)?
 
     private let channels: () -> PeerChannel?
     private let out = DispatchQueue(label: "autark-page-link")
@@ -117,6 +123,12 @@ public final class PageLink {
             send(call.channel, answer, listsTrace: call.listsTrace)
             return
         }
+        guard allows(method) else {
+            // 'conflict': the page gives the text back into its field and shows this message as the reason
+            deliver(["id": n, "error": ["code": "conflict", "message": AiConsent.refused] as JSONObject])
+            onBlocked?(method)
+            return
+        }
         guard let outgoing = topics(frame, method: method, mine: \.pageTopics, others: \.appTopics) else {
             deliver(["id": n, "result": ["ok": true] as JSONObject]) // every topic stays for the app
             return
@@ -132,6 +144,7 @@ public final class PageLink {
 
     /// One call of the app over the page's channel; `answer` (nil: none awaited) hears its result or refusal once.
     public func appCall(_ method: String, _ params: JSONObject, _ answer: ((Result<Any?, LinkRefusal>) -> Void)?) {
+        guard allows(method) else { answer?(.failure(LinkRefusal(AiConsent.refused, code: "conflict"))); return }
         lock.lock(); nextApp -= 1; let id = nextApp; lock.unlock()
         guard let call = topics(["id": id, "method": method, "params": params], method: method, mine: \.appTopics, others: \.pageTopics) else {
             answer?(.success(["ok": true] as JSONObject))

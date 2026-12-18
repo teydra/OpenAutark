@@ -57,7 +57,7 @@ import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from '.
 import { readToken } from './rpc-token.ts';
 import { RuntimeEpochs, requestPort } from './runtime-port.ts';
 
-export { RpcError, connectionFailure, errorText } from './rpc-error.ts';
+export { RpcError, errorText } from './rpc-error.ts';
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
 
 interface Pending {

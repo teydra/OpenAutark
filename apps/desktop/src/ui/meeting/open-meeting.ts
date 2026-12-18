@@ -4,8 +4,10 @@
 // device only, the meeting goes on for the others), and whether this device is in it now.
 // Owns: those steps. Never: starts or ends audio itself, or decides who is in (the runtime).
 
+import { signal } from '@preact/signals';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { navigate } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -48,8 +50,18 @@ export async function joinMeeting(conversationId: string): Promise<void> {
   await joinRoom(conversationId, runningMeeting(conversationId).callId);
 }
 
-/** Opens the room's meeting screen; `join`: and joins it with this tap. */
-export function openMeeting(conversationId: string, options: { join?: boolean } = {}): void {
+/** Guests come through Autark's own relay, the only one their page may reach: with another one set there is no guest link. */
+export function canInvite(): boolean {
+  const devices = settings.value?.devices;
+  return !!devices && (devices.relay ?? DEFAULT_RELAY) === DEFAULT_RELAY;
+}
+
+/** The meeting whose screen makes its guest link as it opens (GuestLink.tsx takes it once). */
+export const inviteTo = signal<string | undefined>(undefined);
+
+/** Opens the room's meeting screen; `join`: and joins it with this tap; `invite`: and makes its guest link. */
+export function openMeeting(conversationId: string, options: { join?: boolean; invite?: boolean } = {}): void {
+  inviteTo.value = options.invite ? conversationId : undefined;
   navigate({ view: 'meeting', chat: conversationId });
   if (options.join) void joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
 }

@@ -63,6 +63,7 @@ function recorder() {
   const events: VoiceEngineEvents = {
     audio: (pcm) => note('audio', [...pcm]), speechStarted: () => note('speechStarted'), answerStarted: () => note('answerStarted'),
     answerDone: () => note('answerDone'), heard: (text) => note('heard', text), said: (text) => note('said', text),
+    heardPartial: (text) => note('heardPartial', text), toolCall: async () => 'There is no such tool.',
     handOver: (request) => note('handOver', request), error: (message) => note('error', message), closed: (reason) => note('closed', reason),
   };
   const until = (name: string, times = 1): Promise<void> => seen.filter(([seenName]) => seenName === name).length >= times
@@ -71,7 +72,7 @@ function recorder() {
   return { events, seen, until };
 }
 
-const config = { model: 'gpt-realtime', instructions: 'You are Ava.', voice: 'marin', history: [{ role: 'user' as const, text: 'Earlier question' }, { role: 'assistant' as const, text: 'Earlier answer' }], handOver: true, vocabulary: 'Teydra, Kling' };
+const config = { model: 'gpt-realtime', instructions: 'You are Ava.', voice: 'marin', history: [{ role: 'user' as const, text: 'Earlier question' }, { role: 'assistant' as const, text: 'Earlier answer' }], vocabulary: 'Teydra, Kling' };
 
 test('realtime url: https base → wss …/realtime?model=', () => {
   assert.equal(realtimeUrl(undefined, 'gpt-realtime'), 'wss://api.openai.com/v1/realtime?model=gpt-realtime');
@@ -200,9 +201,8 @@ test('the server closing the session reports it once', async (t) => {
   const fake = await fakeServer();
   t.after(() => fake.close());
   const r = recorder();
-  await new OpenAiRealtime({ key: 'sk', baseUrl: fake.url, connect: wsConnect }).open({ ...config, history: [], handOver: false }, r.events);
-  const update = await fake.next('session.update');
-  assert.equal((update.session as Record<string, unknown>).tools, undefined, 'no hand-over offered without handOver');
+  await new OpenAiRealtime({ key: 'sk', baseUrl: fake.url, connect: wsConnect }).open({ ...config, history: [] }, r.events);
+  await fake.next('session.update');
   fake.socket().close(1011, 'server error');
   await r.until('closed');
   assert.deepEqual(r.seen.filter(([name]) => name === 'closed'), [['closed', 'The realtime connection closed.']]);

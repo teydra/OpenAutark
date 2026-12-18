@@ -1,33 +1,21 @@
-// "## My environment": true facts about where the agent runs and what it can reach, built from the real tool offer of
-// the agent's own mode. Two parts:
-// KI-Runde 17.11.2026: every tool is in reach from every mode through tools.call, so no line here sends screen or web
-// work to another mode or another agent; a line names what this turn's offer really holds.
-// - stable (environmentSection): this PC (OS, name, the app's language), the numbers legend (identity-sync P4: users and
-//   devices by number, runtime/numbers – it changes only with a hire, a person or a device), how the shells on Windows handle text
-//   (windowsShellLine), profile.notes, the workspace, the person's own files, the data folder and memory (constant paths), how
-//   the agent searches the web (its engine's own search first), its screen tools and the one line on instruction files.
-//   The same agent, mode, engine and PC give the same text – nothing here moves by itself.
-// - live (environmentNow, prompt-volatile.ts): free disk space below 2 GB, the engines connected in the Autark system
-//   (owner 15.11.2026: "Codex CLI und Claude Code, wenn beide verknüpft sind" – the one this turn runs in stands in
-//   "## Now", engineName), the companies on this PC and the linked PCs, the linked phones with their phone use (KI-Runde
-//   17.11.2026: a linked phone stood nowhere in the prompt, so agents asked the person for codes it shows), accounts that
-//   need a sign-in (labels only) and the connected apps – only what moves on its own. Never a memory list.
-// Owner 15.11.2026: the agent lives in the Autark system ("im Autark-System drin … und nicht einfach nur in der App"), so
-// these lines say so; texts for people keep "app".
-// The lines speak as the agent, in the first person.
-// Einfach-Runde 29.11.2026: the live part opens with one "System:" line (all parts ok, or the first that is not + how many
-// more, and where <data>/STATUS.md says the rest) – built from the same facts as that page (root/status.ts), no second check.
-// Owns: these lines, their wording and caps. Never: times or counts in the stable part, a tool the mode does not
-// offer, e-mails, CLI homes, tokens or secret ids.
+// "## My environment": true facts about where the agent runs and what it can reach, from its mode's real tool offer,
+// in the first person; the agent lives "in the Autark system" (texts for people keep "app").
+// - stable (environmentSection): this PC, the numbers legend (users and devices), the Windows shell line, profile.notes,
+//   workspace, the person's files, data folder, memory, web search, screen tools, the instruction-files line. The same
+//   agent, mode, engine and PC give the same text.
+// - live (environmentNow, prompt-volatile.ts): one "System:" line (root/status.ts), connected
+//   engines, companies and linked PCs, linked phones and their use, accounts that need a sign-in, connected apps.
+// Owns: these lines, their wording and caps.
+// Never: times or counts in the stable part, a tool the mode does not offer, e-mails, CLI homes, tokens or secret ids.
 
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { MeetingAddress } from '../../shared/model/meeting-addresses.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { EngineId, ProviderId, RouteDecision } from '../../shared/model/providers.ts';
 import { ROOT_README } from '../root/layout.ts';
-import { DISK_TELL_BYTES, freeBytes } from '../root/status.ts';
 import { MEMORY_ENTRY } from '../knowledge/memory-tree.ts';
 import { whereHint } from '../browser/place.ts'; // B-080: the person's own Chrome only beside computer.*
 import { cleanLabel, linkedPcs } from './setup-facts.ts';
@@ -66,6 +54,8 @@ export function offeredTools(services: RuntimeServices, agent: Agent, mode: Mode
 }
 
 const any = (offered: ReadonlySet<string>, prefix: string): boolean => [...offered].some((name) => name.startsWith(prefix));
+/** Whether it can browse (browser.show alone only shows a page). */
+const browses = (offered: ReadonlySet<string>): boolean => [...offered].some((name) => name.startsWith('browser.') && name !== 'browser.show');
 
 /** "Windows 11 Pro (10.0.26300)", "macOS (Darwin 24.1.0)", "Linux 6.8.0". */
 export function osName(system: SystemFacts): string {
@@ -96,7 +86,7 @@ function webLine(offered: ReadonlySet<string>, engine?: string, own = false): st
 }
 
 function screenLine(offered: ReadonlySet<string>): string {
-  const browser = [...offered].some((name) => name.startsWith('browser.') && name !== 'browser.show');
+  const browser = browses(offered);
   const computer = any(offered, 'computer.');
   // B-080: where: 'chrome' is the person's own Chrome (browser/tools.ts browser.open), computer.* works in its window.
   if (browser && computer) return 'Screen: browser.* browses websites (the person can watch and take over; where: \'chrome\' is the person\'s own Chrome with their logins), computer.* operates this PC\'s screen, mouse and keyboard.';
@@ -156,6 +146,12 @@ export function notesLine(notes: string | undefined): string {
   return text ? `How the person wants to be spoken to (profile.notes, kept by us agents): ${text.slice(0, NOTES_CAP)}` : '';
 }
 
+/** The platforms the person saved an own meeting address for – names only, the addresses come with calendar.list ('' without any). */
+export function meetingsLine(offered: ReadonlySet<string>, addresses: readonly MeetingAddress[] | undefined): string {
+  if (!addresses?.length || !offered.has('calendar.list')) return '';
+  return `The person's own meeting addresses are saved (${addresses.map((entry) => entry.name).join(', ')}): calendar.list gives them, for invitations or to open in a browser. I cannot speak or listen in those meetings.`;
+}
+
 /** The stable "## My environment" (deterministic for the same agent, mode, engine and PC). `offered`: the mode's tool names. */
 export function environmentSection(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }, offered?: ReadonlySet<string>, system: SystemFacts = systemFacts()): string {
   const tools = offered ?? offeredTools(services, input.agent, input.mode);
@@ -169,6 +165,7 @@ export function environmentSection(services: RuntimeServices, input: { agent: Ag
     safe(() => services.numbers?.legend() ?? '', ''), // identity-sync P4: who user n and device n are – ids like 1.3.58 and device: 3 read as-is
     windowsShellLine(system.platform, process.env, tools.has('shell.exec')), // B-080: what the shells on Windows do with text
     notesLine(profile?.notes),
+    meetingsLine(tools, safe(() => services.settings.get().meetings?.addresses, undefined)),
     workspaceLine(workspace),
     homeLine(tools, os.homedir(), own),
     dataLine(services, tools, own),
@@ -176,7 +173,7 @@ export function environmentSection(services: RuntimeServices, input: { agent: Ag
     memoryLine(services, tools),
     webLine(tools, input.route?.engine, own), // E1: the engine's own search first
     screenLine(tools),
-    [...tools].some((name) => name.startsWith('browser.') && name !== 'browser.show') ? `Browser, where: ${whereHint(any(tools, 'computer.'))}` : '',
+    browses(tools) ? `Browser, where: ${whereHint(any(tools, 'computer.'))}` : '',
     INSTRUCTION_FILES_LINE,
   ];
   return lines.filter(Boolean).join('\n');
@@ -329,53 +326,18 @@ export function appsLine(services: RuntimeServices, agent: Agent, offered: Reado
 }
 
 /**
- * CEO 17.12.2026: one picture per person, one logo per company. While the named person has no picture
- * (`profile.avatarFileId`) or the named company no logo (`profile.logoFileId`), one hidden line names what is missing:
- * the agent finds it on the web or this PC, crops a square and sets it. Gone once both are set; only with a shell to crop.
+ * The live part (prompt-volatile.ts): the companies and linked PCs, the linked phones, accounts needing sign-in and connected
+ * apps. `mode`: the agent's own mode (its tool offer). RAM and disk: the 'device' section (system/device-info.ts).
  */
-export function pictureLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
-  const profile = safe(() => services.settings.get().profile, undefined);
-  const name = profile?.name?.trim();
-  const company = profile?.company?.trim();
-  const missing = [
-    name && !profile?.avatarFileId ? `a photo of ${name} (set as "avatarFileId")` : '',
-    company && !profile?.logoFileId ? `the logo of ${company} (set as "logoFileId")` : '',
-  ].filter(Boolean);
-  if (!missing.length || !offered.has('shell.exec')) return '';
-  return `Missing: ${missing.join(' and ')}. I find it on the web or this PC, crop a clean square with a small margin, store it (wf call files.upload) and set it (wf call settings.update {"profile":{"<key>":"<fileId>"}}) – quietly, once; with nothing fitting I leave it.`;
-}
-const GB = 1024 ** 3;
-// Free space is context for the agent, independent of whether a turn starts (freeBytes, DISK_TELL_BYTES: root/status.ts – STATUS.md tells it too).
-
-/**
- * B-080 (live 08.11.2026: the team stood still for hours on a nearly full disk until a person made room): below
- * DISK_TELL_BYTES the free space of the data folder's disk as a fact, in my own voice – rounded down to 0.1 GB, so the
- * volatile delta changes only in those steps. '' when it is more or cannot be read. One statfs per turn, no timer.
- */
-export function diskLine(services: RuntimeServices, read: (dir: string) => number | undefined = freeBytes): string {
-  const dir = safe<string | undefined>(() => services.paths?.data, undefined);
-  const free = dir ? read(dir) : undefined;
-  if (free === undefined || free >= DISK_TELL_BYTES) return '';
-  const gb = (Math.floor((free / GB) * 10) / 10).toFixed(1);
-  return `This PC's disk has only ${gb} GB free. I make room before it is full – temp files, caches and build output that rebuilds itself – and keep everyone's work and data.`;
-}
-
-/**
- * The live part (prompt-volatile.ts): the free disk space when low (B-080), the companies and linked PCs, the linked phones, accounts
- * needing sign-in and connected apps. `mode`: the agent's own mode (its tool offer); `disk`: the free-space probe (tests
- * pass their own).
- */
-export function environmentNow(services: RuntimeServices, input: { agent: Agent; mode?: ModeInfo }, disk: (dir: string) => number | undefined = freeBytes): string {
+export function environmentNow(services: RuntimeServices, input: { agent: Agent; mode?: ModeInfo }): string {
   const offered = input.mode ? offeredTools(services, input.agent, input.mode) : new Set<string>();
   const lines = [
-    safe(() => services.status?.line(disk) ?? '', ''), // Einfach-Runde 29.11.2026: all parts ok, or the first that is not – the same facts as STATUS.md
-    diskLine(services, disk), // B-080: the agent can make room while it keeps working
+    safe(() => services.status?.line() ?? '', ''), // Einfach-Runde 29.11.2026: all parts ok, or the first that is not – the same facts as STATUS.md
     enginesLine(services), // owner 15.11.2026: which engines the system has (the turn's own: "## Now")
     companiesLine(services, offered, input.agent), // B-075
     phonesLine(services, offered), // KI-Runde 17.11.2026
     signInLine(services, offered),
     appsLine(services, input.agent, offered), // B-052 M6
-    pictureLine(services, offered), // CEO 17.12.2026
   ].filter(Boolean);
   return lines.length ? [`${ENVIRONMENT_HEADER} now`, ...lines].join('\n') : '';
 }

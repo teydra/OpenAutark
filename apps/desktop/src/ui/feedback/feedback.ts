@@ -5,11 +5,14 @@
 
 import { effect, signal } from '@preact/signals';
 import { IMAGE_MAX, sendFeedback, type FeedbackTarget } from '../../shared/feedback.ts';
+import { closeFloating } from '../lib/back-layers.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { Outbox, pageStorage, type KeyValue } from '../lib/outbox.ts';
 import { bridge } from '../lib/platform.ts';
 import { go } from '../lib/router.ts';
 import { consumeNative, hasNativePort, onNative, requestNativeShot } from '../pwa/native-port.ts';
+import { joinSaid } from '../tasks/when-text.ts';
+import { listenVolumeKeys } from './volume-keys.ts';
 
 declare const __FEEDBACK_RECEIVER__: FeedbackTarget | null | undefined;
 declare const __APP_VERSION__: string | undefined;
@@ -127,19 +130,19 @@ async function captureWindow(): Promise<string | null> {
   return hasNativePort() ? requestNativeShot() : null;
 }
 
-/** The megaphone: a screenshot of what is on screen now, then the feedback page. */
+/** The megaphone, and the phone's volume keys: a screenshot of what is on screen now, an open menu included, then the feedback page without that menu. */
 export async function openFeedback(): Promise<void> {
   if (!canSendFeedback()) return;
   if (!(typeof location !== 'undefined' && location.hash.startsWith('#/settings/feedback'))) {
     try {
-      const shot = await captureWindow();
+      const shot = await captureWindow().finally(closeFloating);
       if (shot) draftImage.value = await shrink(shot);
     } catch { /* the page opens without a screenshot */ }
-  }
+  } else closeFloating();
   go.settings('feedback');
 }
 
-/** Once per page: send what an earlier run left, and take over the Android app's crash report. */
+/** Once per page: send what an earlier run left, take over the Android app's crash report, and listen to its volume keys. */
 export function startFeedback(): () => void {
   if (iosStoreTextOnly()) return () => undefined;
   const online = () => { void flush(); };
@@ -151,7 +154,8 @@ export function startFeedback(): () => void {
     draftText.value = `Autark crashed:\n${message.text.slice(0, 12_000)}`;
     go.settings('feedback');
   });
-  return () => { window.removeEventListener('online', online); stop(); };
+  const stopKeys = canSendFeedback() ? listenVolumeKeys(openFeedback, (said) => { draftText.value = joinSaid(draftText.peek(), said); }) : () => undefined;
+  return () => { window.removeEventListener('online', online); stop(); stopKeys(); };
 }
 
 /** Tests: a fresh page over `kv`. */

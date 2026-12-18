@@ -1,10 +1,10 @@
-// Wakes for an agent that runs on another device: whom a message wakes is
-// decided once, on the device where it was written; the due wakes of an agent whose turns run elsewhere (home.ts) go there
-// that device first takes what this one has new, so a wake never overtakes the line it is for. A device this one does not know the home of gets them through every online CEO
-// device (one that knows it passes them on). No device online: they wait, and go once a device they are for was caught up
-// with (core.onPulled) – no other device takes the agent over meanwhile. A wake that arrives is stored for
-// an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is dropped. A
-// member's device sends no wakes (the company's device delivers their line itself, pull.ts).
+// Wakes for an agent that runs on another device: whom a message wakes is decided once, on the device where it was
+// written; the due wakes of an agent whose turns run elsewhere (home.ts) go there (sync.wakes), and that device first takes
+// what this one has new, so a wake never overtakes the line it is for. An agent whose device is not linked here gets them
+// through every online CEO device (one that knows it passes them on). No device online: they wait, and go once a device
+// they are for was caught up with (core.onPulled) – no other device takes the agent over meanwhile. A wake that arrives is
+// stored for an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is
+// dropped. A member's device sends no wakes (the company's device delivers their line itself, pull.ts).
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
 
 import type { RuntimeServices, Wake, WakeRequest } from '../../contracts.ts';
@@ -15,33 +15,29 @@ import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts'
 import { isLeaving } from '../../agents/move.ts';
 import type { DeviceSync } from './pull.ts';
 
-/** The wire name stays as in 0.3.65 (link protocol unchanged): wakes go on it; feed.changed with wakes is taken too. */
 export const WAKES_METHOD = 'sync.wakes';
 
 const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
 
 export class WakeHandOver {
   private readonly s: RuntimeServices;
-  private readonly core: Pick<DeviceSync, 'pull' | 'notices'>;
+  private readonly core: Pick<DeviceSync, 'pull'>;
   /** Agents whose wakes are on their way, and those whose hand-over failed (again when a device they go to is reached). */
   private readonly moving = new Set<string>();
   private readonly holding = new Set<string>();
 
-  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull' | 'notices'>) {
+  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull'>) {
     this.s = s;
     this.core = core;
   }
 
-  /** Listens to the due wakes and takes the ones handed over here (feed.changed); returns the off switch. */
+  /** Listens to the due wakes; returns the off switch. */
   attach(): () => void {
-    this.core.notices.wakes = (params, from) => this.receive(params, from);
-    const off = this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
-    return () => { off(); this.core.notices.wakes = undefined; };
+    return this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
   }
 
-  /** `peer` is reachable: the wakes that wait for it go now. Without `peer`: every waiting wake. */
-  resume(peer?: string): void {
-    if (peer === undefined) this.holding.clear();
+  /** `peer` is reachable: the wakes that wait for it go now. */
+  resume(peer: string): void {
     for (const id of new Set([...this.s.wakes.dueAgents(), ...this.holding])) this.handOver(id, peer);
   }
 
@@ -71,7 +67,7 @@ export class WakeHandOver {
     try { await this.s.devices.call(peer, WAKES_METHOD, { wakes }); return true; } catch { return false; }
   }
 
-  /** Wakes on feed.changed from another device (see the header). */
+  /** Wakes on sync.wakes from another device (see the header). */
   async receive(params: unknown, from: string): Promise<{ ok: true; wakes?: true }> {
     if (!isCeoPc(this.s.db, from)) return { ok: true };
     // The rows these wakes name come first; when they cannot, the sender keeps the wakes and sends them again.

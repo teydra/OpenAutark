@@ -122,16 +122,10 @@ export class MessageRepo {
       .reverse();
   }
 
-  /** Unread for a reader: after its cursor, not silent, not streaming, not authored by itself, not a call's line (3.1.91). */
-  unread(conversationId: string, readerId: string, readSeq: number): number {
-    const row = this.db.get<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND seq > ? AND silent = 0 AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
-      [conversationId, readSeq, readerId],
-    );
-    return Number(row?.n ?? 0);
-  }
-
-  /** unread() plus how many of them are marked important (priority 'important') – one query, for list rows. */
+  /**
+   * Unread for a reader – after its cursor, not silent, not streaming, not authored by itself, not a call's line (3.1.91) –
+   * and how many of them are marked important (priority 'important'): one query, for list rows.
+   */
   unreadCounts(conversationId: string, readerId: string, readSeq: number): { unread: number; important: number } {
     const row = this.db.get<{ n: number; important: number | null }>(
       `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages

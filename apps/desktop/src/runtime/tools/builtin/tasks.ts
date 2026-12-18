@@ -289,7 +289,8 @@ const updateTool = defineTool<UpdateArgs>({
   },
   async run(args, ctx) {
     let current = requireTask(ctx, args.id ?? turnTask(ctx)?.id);
-    const ended = args.status === 'done' || args.status === 'dropped' ? endedLine(ctx.services, current, ctx.agent.id) : undefined;
+    const ending = args.status === 'done' || args.status === 'dropped';
+    const ended = ending ? endedLine(ctx.services, current, ctx.agent.id) : undefined;
     if (ended) return failure(ended); // task_52zcqqxn: no silent success on work someone else already ended
     const to = args.for === undefined ? undefined : receiverOf(ctx, args.for);
     if (to !== undefined && typeof to !== 'string') return failure(to.refused);
@@ -305,7 +306,6 @@ const updateTool = defineTool<UpdateArgs>({
     // A day without a clock takes no length – neither with it nor later on a to-do that stands as a day (isDayOnly).
     const dayOnly = time.day === true || (time.at === undefined && isDayOnly(current, profileZone(ctx.services)));
     if (dayOnly && args.minutes !== undefined) return failure(DAY_LENGTH);
-    const ending = args.status === 'done' || args.status === 'dropped';
     if (ending && !args.result?.trim()) return failure('A to-do or quest I close says in result what came out, or why it is no longer needed.');
     // "Only me" (tasks/service.ts onlyMeLine): never to an agent or the team, never closed by me – nor its quest while it is open
     if (current.private && ((typeof to === 'string' && !isPerson(to)) || ending)) return failure(onlyMeLine());

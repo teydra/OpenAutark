@@ -7,35 +7,29 @@
 // Owns: this button. Never: decides whether Trust AI opens a step (security/service.ts), or has English words of its own
 // for the mode or its confirm.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
 import { canEditOwnerSettings } from '../lib/session.ts';
-import { act } from './controls.tsx';
+import { useBusy } from './controls.tsx';
 import { leftBox, LockButton, useDoubleConfirm } from './security-fields.tsx';
-import { confirmText, LOCK_WORD, modeTitle, offersTrust } from './security-model.ts';
+import { confirmText, modeTitle, offersTrust } from './security-model.ts';
 import { useRequests } from './security-requests.tsx';
-
-/** Settings' own words. */
-const words = { rest: `Switch to ${modeTitle('trust')}`, confirm: LOCK_WORD.confirm, ask: confirmText('secure', 'mode'), failed: 'Could not change the mode' };
 
 export function TrustSwitch(props: { taskId: string }) {
   const [requests] = useRequests();
   const lock = useDoubleConfirm(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const confirming = lock.state === 'confirm';
   useEffect(() => { if (confirming) box.current?.querySelector('button')?.focus(); }, [confirming]);
   if (!canEditOwnerSettings() || !offersTrust(requests, props.taskId)) return null;
-  const change = () => {
-    setBusy(true);
-    void act(() => setSecurityMode('trust'), words.failed).finally(() => { setBusy(false); lock.lock(); });
-  };
+  const change = () => void run(() => setSecurityMode('trust'), 'Could not change the mode').finally(lock.lock);
   return (
     <div ref={box} class={`trust-switch${confirming ? ' sec-confirming' : ''}`}
       onFocusOut={(event) => { if (!busy && leftBox(event, box.current)) lock.lock(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') lock.lock(); }}>
-      {confirming && <span class="trust-switch-ask" role="alert">{words.ask}</span>}
-      <LockButton state={lock.state} rest={words.rest} confirm={words.confirm} busy={busy} onStep={confirming ? change : lock.step} onDone={lock.lock} />
+      {confirming && <span class="trust-switch-ask" role="alert">{confirmText('secure', 'mode')}</span>}
+      <LockButton state={lock.state} rest={`Switch to ${modeTitle('trust')}`} busy={busy} onStep={confirming ? change : lock.step} onDone={lock.lock} />
     </div>
   );
 }

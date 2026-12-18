@@ -16,7 +16,7 @@ import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
-import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-voices.ts';
 import { MUTE_MS, MUTE_RENEWS, RENEW_MS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';

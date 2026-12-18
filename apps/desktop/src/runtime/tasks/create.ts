@@ -1,16 +1,11 @@
-// TaskService.create (split out of tasks/service.ts): checks, the row and a human to-do's armed widget. Rebuild tasks P2
-// (30.11.2026): a task never enters a chat – no card is posted, nobody is seated, no 1:1 is made for work; its work happens
-// in its own room (tasks/thread.ts). The chat it was started from (`conversationId`) is its origin – a fact, `chat:<id>`
-// (shared/model/origin.ts); only a to-do made from an ask block (`anchor`, tasks/human.ts) keeps the chat of the message it
-// points to. Its space: the input's (runtime callers), else the chat's it was started from, else its quest's, else the
-// creating agent's. Its origin: the input's, else the chat it was started from (a task's room: that task's origin), else its
-// quest's, else the creating run's (or that run's task's), else 'todo-list' (the person) or 'system'. `assignedBy` (§2.7):
-// the person whose chat line started it gave it – they read it and hear how it ends. A to-do placed under a task goes into
-// that task's quest (tasks/quests.ts: a top-level to-do that gets one becomes a quest). The owner is resolved before; a 'team'
-// row is stored at once without one (row first, owner after – task router 07.12.2026) and placed by the watcher (tasks/give.ts
-// placeTask), so a crash in the pick loses nothing. Its owner hears of it at once (lifecycle.created).
-// 04.12.2026: a new task's id is this device's next stamp (numbers syncedId; the old task_ shape while stamps are off); its
-// room keeps that id, so task rooms are numbered like chats.
+// TaskService.create: checks, the row and a human to-do's armed widget. A task never enters a chat – no card, nobody
+// seated, no 1:1; its work happens in its own room (tasks/thread.ts), and the chat it was started from is its origin
+// `chat:<id>` (shared/model/origin.ts); only a to-do from an ask block (`anchor`) keeps its message's chat.
+// Space: the input's, else the start chat's, else its quest's, else the creating agent's. Origin: the input's, else the
+// start chat (a task room: that task's origin), else its quest's, else the creating run's, else 'todo-list' or 'system'.
+// `assignedBy`: the person whose line started it. A to-do under a task goes into that task's quest (tasks/quests.ts).
+// A 'team' row is stored at once without an owner and placed by the watcher (tasks/give.ts placeTask), so a crash in the
+// pick loses nothing. Its owner hears at once (lifecycle.created). The id is this device's next stamp (numbers syncedId).
 // Owns: building and inserting a new task. Never: gives a task to an unknown or archived agent, leaves it without an
 // owner, or takes an origin from an agent's or a person's text (runtime code sets it).
 
@@ -18,7 +13,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type CreateTaskInput, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { prepareWidget, settleRing } from './timers.ts';
@@ -30,8 +25,10 @@ import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts'
 import { makeQuest, questFor } from './quests.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
-/** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
-/** `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team). */
+/**
+ * `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat.
+ * `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team).
+ */
 export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
@@ -76,7 +73,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const given = input.parentId ? t.repo.get(input.parentId) : undefined;
   if (input.parentId && !given) throw new WorkforceError('not_found', 'Quest not found.');
   const parent = given ? questFor(t, given) : undefined; // a to-do goes into a quest (tasks/quests.ts)
-  if (parent && (parent.status === 'done' || parent.status === 'dropped')) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parent.id } });
+  if (parent && isFinished(parent.status)) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parent.id } });
   if (assigneeKind === 'agent' && input.assigneeId && s.org) {
     const owner = s.org.get(input.assigneeId);
     if (!owner || owner.archivedAt !== undefined) throw new WorkforceError('not_found', 'Agent not found.');

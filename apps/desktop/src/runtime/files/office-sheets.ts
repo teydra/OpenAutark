@@ -92,8 +92,7 @@ function sheetText(xml: string, shared: readonly string[], out: Out): void {
 }
 
 export async function xlsxText(pkg: Package, out: Out): Promise<void> {
-  const root = await pkg.rels('');
-  const book = root.find((rel) => rel.type.endsWith('/officeDocument'))?.target ?? 'xl/workbook.xml';
+  const book = await pkg.main('xl/workbook.xml');
   const xml = await pkg.part(book);
   if (!xml) return;
   const rels = await pkg.rels(book);

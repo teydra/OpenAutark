@@ -8,7 +8,6 @@
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { useState } from 'preact/hooks';
 import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
@@ -21,12 +20,12 @@ import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
 import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
-import { shortModelName } from '../chat/live-text.ts';
+import { shortModelName } from '../lib/model-fit.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
-import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
+import { ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
@@ -56,19 +55,15 @@ function LimitBars(props: { account: Account }) {
 /** Codex: "Use reset (N)" while a reset is banked; the person confirms, the provider answers. */
 function ResetButton(props: { account: Account }) {
   const { account } = props;
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const resets = account.limits?.resets;
   const use = async () => {
     const credit = nextCredit(resets, Date.now());
     if (!(await confirm({ title: `Use a reset for ${account.label}?`, body: resetConfirmText(resets, Date.now()), confirmLabel: 'Use reset' }))) return;
-    setBusy(true);
-    try {
-      const result = await act(() => rpc.call('accounts.useReset', { id: account.id, ...(credit ? { creditId: credit.id } : {}) }), 'Could not use the reset');
-      if (result) {
-        const text = resetOutcomeText(result.outcome);
-        pushToast({ title: text.title, body: text.body, ...(text.ok ? {} : { tone: 'error' as const }) });
-      }
-    } finally { setBusy(false); }
+    const result = await run(() => rpc.call('accounts.useReset', { id: account.id, ...(credit ? { creditId: credit.id } : {}) }), 'Could not use the reset');
+    if (!result) return;
+    const text = resetOutcomeText(result.outcome);
+    pushToast({ title: text.title, body: text.body, ...(text.ok ? {} : { tone: 'error' as const }) });
   };
   return (
     <Button variant="secondary" class="small account-reset" busy={busy} disabled={!account.enabled}
@@ -162,7 +157,6 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     const actions: MenuItem[] = [{ label: 'Rename', onSelect: () => void rename() }];
     if (signIn) actions.push({ label: 'Sign in', onSelect: () => void startLogin(account.id) });
     if (cli && SIGN_OUT.has(account.provider)) actions.push({ label: 'Sign out', disabled: account.state === 'needs_login', onSelect: () => void signOut() });
-    actions.push({ label: account.enabled ? 'Disable' : 'Enable', onSelect: () => update({ enabled: !account.enabled }) });
     const danger: MenuItem[] = [];
     if (account.provider === 'claude' && account.home) danger.push({ label: 'Delete histories', danger: true, onSelect: () => void purge() });
     danger.push({ label: 'Remove', danger: true, onSelect: () => void remove() });

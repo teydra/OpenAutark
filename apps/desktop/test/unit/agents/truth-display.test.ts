@@ -16,7 +16,6 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { shownTemperature, temperatureText, type AgentActivity, type Run } from '../../../src/shared/model/runs.ts';
 import type { LiveStatus } from '../../../src/runtime/agents/dispatch-live.ts';
 import type { TurnOutcome, TurnRequest, TurnRoute } from '../../../src/runtime/agents/turn-types.ts';
-import type { LiveRoute } from '../../../src/runtime/agents/turn-attempt.ts';
 import type { RuntimeServices, Wake } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -35,7 +34,7 @@ function rig(engineId = 'claude') {
   const finished: Array<Partial<Run>> = [];
   Object.assign(h.services.catalog, { get: (id: string) => names.get(id) });
   Object.assign(h.services.runs, { get: () => undefined, finish: (_id: string, patch: Partial<Run>) => { finished.push(patch); } });
-  const routes: LiveRoute[] = [];
+  const routes: TurnRoute[] = [];
   const inputs: EngineTurnInput[] = [];
   h.state.script = async (input) => { inputs.push(input); return { text: 'Done.', stop: 'done' }; };
   Object.assign(h.services, { router: { route: async () => ({ ...h.route }) } });

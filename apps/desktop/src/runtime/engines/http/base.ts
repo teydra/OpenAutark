@@ -15,16 +15,17 @@
 // joins the next request the same way and holds no call back.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
-import { KEY_MISSING } from '../../../shared/model/providers.ts';
+import { KEY_MISSING, type Account, type EngineId } from '../../../shared/model/providers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { promises as fsp } from 'node:fs';
-import type { Account, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
 import { localRuntime } from '../provider-outage.ts';
-import { streamFetch } from './stream-fetch.ts';
 import { HttpEngineError, LOCAL_PROVIDERS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
+import http from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
 
 /** 11.12.2026 (follow-up to #596): the account service refused the stored key itself (a card or payment entry, accounts/connect.ts vaultReader) – no request was made. */
 const isCardKeyRefusal = (error: unknown): error is WorkforceError => error instanceof WorkforceError && error.details?.keyRefused === true;
@@ -110,10 +111,13 @@ export abstract class HttpEngine implements Engine {
 
   constructor(deps: HttpEngineDeps) {
     this.deps = deps;
-    this.fetchFn = deps.fetch ?? streamFetch; // 09.12.2026: not the global fetch – its 5-minute timers cut a slow local model (stream-fetch.ts)
+    this.fetchFn = deps.fetch ?? streamFetch; // 09.12.2026: not the global fetch – its 5-minute timers cut a slow local model (streamFetch below)
   }
 
-  protected abstract authHeaders(key: string | undefined): Record<string, string>;
+  protected authHeaders(key: string | undefined): Record<string, string> {
+    return key ? { Authorization: `Bearer ${key}` } : {};
+  }
+
   /** Prepares provider state for a turn; `step` runs one request; `addResults` appends tool results. */
   protected abstract startConversation(input: EngineTurnInput, names: ToolNames, base: string): Promise<{
     step(key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep>;
@@ -144,14 +148,17 @@ export abstract class HttpEngine implements Engine {
     return !LOCAL_PROVIDERS.has(account.provider) && account.provider !== 'compatible';
   }
 
+  private readFile(path: string): Promise<Uint8Array> {
+    return (this.deps.readFile ?? ((p: string) => fsp.readFile(p)))(path);
+  }
+
   protected async image(path: string): Promise<string> {
-    const data = await (this.deps.readFile ?? ((p: string) => fsp.readFile(p)))(path);
-    return Buffer.from(data).toString('base64');
+    return Buffer.from(await this.readFile(path)).toString('base64');
   }
 
   /** MM10: a recording as base64, or undefined when it is larger than AUDIO_INPUT_BYTES. */
   protected async audio(path: string): Promise<string | undefined> {
-    const data = await (this.deps.readFile ?? ((p: string) => fsp.readFile(p)))(path);
+    const data = await this.readFile(path);
     return data.byteLength <= AUDIO_INPUT_BYTES ? Buffer.from(data).toString('base64') : undefined;
   }
 
@@ -306,14 +313,40 @@ export function audioNote(item: { name: string; mime: string; text?: string }): 
  * Renders the stateless turn input into text + images (projection is already in input.input);
  * recordings stay audio parts only for an adapter that asks for them (`audio: true`), else a note.
  */
-export function splitInput(input: EngineTurnInput['input']): { parts: Array<TextPart | ImagePart> };
-export function splitInput(input: EngineTurnInput['input'], options: { audio: true }): { parts: Array<TextPart | ImagePart | AudioPart> };
-export function splitInput(input: EngineTurnInput['input'], options: { audio?: boolean } = {}): { parts: Array<TextPart | ImagePart | AudioPart> } {
-  return {
-    parts: input.map((item): TextPart | ImagePart | AudioPart => {
-      if (item.type === 'file') return { type: 'text', text: `[file: ${item.name} (${item.mime})]${item.text ? `\n${item.text}` : ''}` };
-      if (item.type === 'audio') return options.audio ? item : { type: 'text', text: audioNote(item) };
-      return item;
-    }),
-  };
+export function splitInput(input: EngineTurnInput['input']): Array<TextPart | ImagePart>;
+export function splitInput(input: EngineTurnInput['input'], options: { audio: true }): Array<TextPart | ImagePart | AudioPart>;
+export function splitInput(input: EngineTurnInput['input'], options: { audio?: boolean } = {}): Array<TextPart | ImagePart | AudioPart> {
+  return input.map((item): TextPart | ImagePart | AudioPart => {
+    if (item.type === 'file') return { type: 'text', text: `[file: ${item.name} (${item.mime})]${item.text ? `\n${item.text}` : ''}` };
+    if (item.type === 'audio') return options.audio ? item : { type: 'text', text: audioNote(item) };
+    return item;
+  });
 }
+
+// The HTTP engines' fetch (09.12.2026, task 3.4.32). Node's global fetch (undici) cuts a request that gets no response headers
+// for 5 minutes (headersTimeout) or no body bytes for 5 minutes (bodyTimeout) – a timer of its own, under every engine. A local
+// model on a weak PC reads a long prompt for longer than that and sends nothing meanwhile: the request was cut at 5:00, the
+// error read as an overloaded provider, the account cooled for 5 minutes, and the turn never finished (Sara, llama3.2:3b, 8
+// loops in an hour). So a request here has no timer of its own: how long an engine may stay silent is decided in one place,
+// agents/stall-watch.ts (the caller's `signal` ends the request, as fetch's does).
+// Owns: one request without undici's timers, answered as a fetch Response. Never: retries, redirects (the engines refuse them),
+// proxies, decompression (it sends no Accept-Encoding, so answers come plain – keep it that way), or a time limit.
+/** `fetch` for these engines: the same Request/Response shape, no headers or body timeout. */
+export const streamFetch: FetchFn = (url, init) => new Promise<Response>((resolve, reject) => {
+  const target = new URL(url);
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && init.body !== null && typeof init.body !== 'string') throw new TypeError('streamFetch sends a text body only.');
+  const body = typeof init.body === 'string' ? init.body : undefined;
+  if (body !== undefined && !headers.has('content-length')) headers.set('content-length', String(Buffer.byteLength(body)));
+  const send = target.protocol === 'https:' ? https.request : http.request;
+  const request = send(target, { method: init.method ?? 'GET', headers: Object.fromEntries(headers), ...(init.signal ? { signal: init.signal } : {}) }, (response) => {
+    const answer = new Headers();
+    for (const [name, value] of Object.entries(response.headers)) for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) answer.append(name, item);
+    const status = response.statusCode ?? 502;
+    const empty = status === 204 || status === 304 || init.method === 'HEAD';
+    if (empty) response.resume();
+    resolve(new Response(empty ? null : Readable.toWeb(response) as ReadableStream<Uint8Array>, { status, statusText: response.statusMessage ?? '', headers: answer }));
+  });
+  request.on('error', reject);
+  request.end(body);
+});

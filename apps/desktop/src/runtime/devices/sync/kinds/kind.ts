@@ -37,6 +37,8 @@ export interface Kind {
   name: string;
   /** The kind reads and writes asynchronously (keychain, files): its writes run outside a transaction, one look per key at a time. */
   async?: true;
+  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (pull.ts leftAgainIn). */
+  backsOff?: true;
   /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;
   /** What of a state counts as a change (default: all of it). */
@@ -74,3 +76,9 @@ export type Written = boolean | void | 'kept';
 
 /** A kind's write throws this when the state as it is can never be applied here; the message names no value. */
 export class Refused extends Error {}
+
+/**
+ * A kind's read throws this when what is stored here can never be read as it is (a secret this PC's keychain cannot decrypt):
+ * asking again changes nothing, a new value or the keychain's return does (stuck.ts). The message names no value.
+ */
+export class Unreadable extends Error {}

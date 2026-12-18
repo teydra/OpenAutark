@@ -1,16 +1,14 @@
-// Team-Call 21.11.2026 (owner: "die sollten ja eigentlich ihr Audio wirklich hören, wie beim WhatsApp-Call … wenn zwei
-// Menschen in der Gruppe sind, müssen die joinen können"): a call between people on their own PCs goes over the mesh link of
-// those PCs (devices/mesh.ts – the pinned channel, direct or through the meeting server). One peer method 'calls.peer':
+// A call between people on their own PCs goes over the mesh link of those PCs (devices/mesh.ts – the pinned channel, direct or through the meeting server). One peer method 'calls.peer':
 //   ring   – pickup, decline or hangup on a member’s device, returned to the calling PC.
 //   note   – a device of the sending PC joined or left a call this PC holds (call-log.ts note). The sync of an employee's
 //            PC takes only the person's own lines back, so the join note travels this way; it is stored here as the same
 //            quiet note, and the row's devices follow it (call-log.ts noted).
 //   signal – a WebRTC signal (shared/model/call.ts CallSignal) for one device of this PC, emitted as the event calls.signal.
 // calls.peers names whom a device talks to. In a call (not a room): this PC's window and the PC windows of the other people
-// – never another window of this person. In a meeting room (Meetings v2, 10.12.2026): every joined device leg of the room
+// – never another window of this person. In a meeting room: every joined device leg of the room
 // – PC windows and phones, also another device of the same person (video goes to all of them; audio is one device per
 // person, the handoff in call-log.ts – the page never plays audio between one person's own legs). calls.signal goes only
-// to the exact leg `to`. Each PC is the authority for its own legs (S1: CallLog.live), the row copy for the others'. The
+// to the exact leg `to`. Each PC is the authority for its own legs (CallLog.live), the row copy for the others'. The
 // receiving PC checks that the sending PC is the device's PC, the call runs here in that chat, and an employee is a member
 // of that chat. Audio never passes here: it goes straight between the devices (ui/chat/call/people-audio.ts).
 // calls.peers also says whose audio is live (`audio`, read from the row – shared/model/call-audio.ts): a device sends and
@@ -18,7 +16,7 @@
 // Owns: that method, the peers and who counts as another person. Never: audio or arbitrary employee row edits.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callRecord, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { links } from '../devices/sync/home.ts';
@@ -26,13 +24,13 @@ import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { isRoomChat as isRoom } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
-import { writeCallRow, callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
+import { writeCallRow, callRecordOf, callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
 
 export const PEER_METHOD = 'calls.peer';
 /** How long a note or signal may take to reach the other PC. */
 const SEND_MS = 5_000;
 const LINKS = ['ceo', 'employee', 'employer'] as const;
-/** S2: at most this many device legs one linked PC adds to one call (a PC window, a phone, a second window …) – each leg is a peer connection for everyone in the room. */
+/** At most this many device legs one linked PC adds to one call (a PC window, a phone, a second window …) – each leg is a peer connection for everyone in the room. */
 export const LEGS_PER_PC = 4;
 
 /** The PC `pc` is another person's: an employee's PC here, or the employer's PC on an employee's seat (not one of my own PCs). */
@@ -42,9 +40,7 @@ export function otherPerson(s: Pick<RuntimeServices, 'db'>, pc: string): boolean
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */
 function runningHere(s: RuntimeServices, conversationId: string, callId: string): CallRecord | undefined {
-  const rowId = callRowId(s, conversationId, callId);
-  const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
-  const record = row && row.conversationId === conversationId ? callRecord(row) : undefined;
+  const record = callRecordOf(s, conversationId, callId);
   return record && callState(record, s.clock.now()) === 'running' ? record : undefined;
 }
 
@@ -56,12 +52,12 @@ export function noteByPeer(s: RuntimeServices, pc: string | undefined, conversat
   return true;
 }
 
-/** A device leg that can hold a room peer connection (not the audio port: it never answers WebRTC – S4). */
+/** A device leg that can hold a room peer connection (not the audio port: it never answers WebRTC). */
 const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant.startsWith('device:') && device.participant !== 'device:' && device.participant !== `device:${AUDIO_PORT_LEG}`;
 
-/** This PC's own legs, as its CallLog holds them (S1); the RPC handlers and wiring.ts pass it. */
+/** This PC's own legs, as its CallLog holds them; the RPC handlers and wiring.ts pass it. */
 export type LiveLegs = Pick<CallLog, 'live'>;
-/** S1: the leg `who` of this PC is in the call by its own connection. */
+/** The leg `who` of this PC is in the call by its own connection. */
 function liveHere(log: LiveLegs, conversationId: string, callId: string, who: string): boolean {
   return log.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length));
 }

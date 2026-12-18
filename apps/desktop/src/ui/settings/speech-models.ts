@@ -1,12 +1,10 @@
 // This window's view of the local speech models: voice.localModels (read again when a download ends) and every
 // 'voice.pull' progress event, shared by Settings › Models' speech models, the status line (registerSpeechPullNotice:
-// the runtime's automatic download as one line), the call screens and the mic (lib/dictation.ts). Events only.
+// the sound recognizer's download as one line), the call screens and the mic (lib/dictation.ts). Events only.
 // Owns: these signals. Never: the texts (speech-models-text.ts) or rendering.
 
 import { signal } from '@preact/signals';
 import type { LocalSpeechModels, LocalSpeechPull } from '../../shared/model/local-speech-models.ts';
-import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
-import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { NOTICE_PRIORITY, registerNotice } from '../shell/notices.ts';
@@ -53,10 +51,7 @@ export function watchSpeechPulls(): void {
 /** The runtime's own download as one status line; registered once per app start (shell/StatusLine.tsx). */
 export function registerSpeechPullNotice(): () => void {
   watchSpeechPulls(); // a connection that gets no 'voice.pull' events shows nothing
-  return registerNotice(() => speechPullNotice(Object.values(speechPulls.value), NOTICE_PRIORITY.setup, {
-    open: () => navigate({ view: 'settings', section: 'models' }),
-    dismiss: forgetPull,
-  }));
+  return registerNotice(() => speechPullNotice(Object.values(speechPulls.value), NOTICE_PRIORITY.setup, forgetPull));
 }
 
 /** Forgets the last event of `id` (a failed download's band line was dismissed). */

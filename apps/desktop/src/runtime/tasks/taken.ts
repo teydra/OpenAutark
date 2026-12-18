@@ -21,6 +21,14 @@ export interface Taken {
   at: number;
 }
 
+/** The latest change that ended `task` and the reason it gave (the name in "Dropped by …:" is the change's own). */
+function ending(task: Pick<Task, 'ledger' | 'result'>) {
+  return {
+    end: task.ledger.changes?.findLast((change) => change.kind === 'finish'),
+    why: task.result?.summary?.replace(/^Dropped by [^:]*:\s*/, '').trim(),
+  };
+}
+
 /**
  * What took `task` from `agentId` when someone else did it. The agent still owns the task and it is not finished, or the
  * agent ended or gave it away itself, or it was never the agent's task: undefined. The task's latest change of that kind
@@ -28,15 +36,13 @@ export interface Taken {
  */
 export function takenFrom(task: Pick<Task, 'status' | 'assigneeKind' | 'assigneeId' | 'ledger' | 'result'>, agentId: string): Taken | undefined {
   const mine = task.assigneeKind === 'agent' && task.assigneeId === agentId;
-  const live = [...(task.ledger.changes ?? [])].reverse();
   if (mine) {
     if (!isFinished(task.status)) return undefined;
-    const end = live.find((change) => change.kind === 'finish');
+    const { end, why } = ending(task);
     if (!end || end.by === agentId) return undefined;
-    const why = task.result?.summary?.replace(/^Dropped by [^:]*:\s*/, '').trim();
     return { by: end.by, how: task.status === 'done' ? 'done' : 'dropped', at: end.at, ...(why ? { why } : {}) };
   }
-  const give = live.find((change) => change.kind === 'give');
+  const give = task.ledger.changes?.findLast((change) => change.kind === 'give');
   if (!give || give.by === agentId || give.before.assigneeId !== agentId) return undefined;
   const to = typeof give.after.assigneeId === 'string' ? give.after.assigneeId : undefined;
   return { by: give.by, how: 'given', at: give.at, ...(to ? { to } : {}) };
@@ -49,10 +55,9 @@ export function takenFrom(task: Pick<Task, 'status' | 'assigneeKind' | 'assignee
  */
 export function endedLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'status' | 'ledger' | 'result'>, agentId: string): string | undefined {
   if (!isFinished(task.status)) return undefined;
-  const end = [...(task.ledger.changes ?? [])].reverse().find((change) => change.kind === 'finish');
+  const { end, why } = ending(task);
   if (end?.by === agentId) return undefined;
   const who = end ? ` by ${nameOf(s, end.by)}` : '';
-  const why = task.result?.summary?.replace(/^Dropped by [^:]*:\s*/, '').trim();
   return `${task.id} "${excerpt(task.title, 80)}" is already ${task.status}${who}${why ? `: ${excerpt(why, 200)}` : ''}. There is nothing to finish: `
     + 'I make no further outside step for it and tell whoever needs to know what I already did.';
 }

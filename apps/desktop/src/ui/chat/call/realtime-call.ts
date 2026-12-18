@@ -1,20 +1,12 @@
-// Realtime voice on this device (the chat header's call cell with settings.voice.realtime 'auto', CallHeader.tsx):
-// the microphone at 24 kHz PCM16 goes to the runtime in ~100 ms pieces (calls.realtimeSend – the provider
-// connection and its key stay in the runtime), the answer audio comes back through a long poll
-// (calls.realtimePull: each call waits for the runtime's next events, nothing ticks) and is played gap-free
-// in order; when the person talks over it ('interrupted') playback stops at once and the runtime is told
-// how much was heard. When it ends by itself the chat's voice conversation takes over (CallHeader.tsx). The
-// audio output is made inside the tap (prepareRealtimeOutput) – mobile browsers keep a context made later
-// suspended, so no answer would be heard. B-081: a callId takes that call (an agent's ring, or a call on another device);
-// when another device takes it over, the session ends with TAKEN_OVER (CallHeader.tsx then starts no fallback).
-// B-085 (call card, CallCard.tsx): Mute sends silence of the same length (mute.ts); each captured block's level and
-// each answer piece's level at its play time go to the card's meters (levels.ts); realtimePhase says connecting /
-// listening / speaking (the provider's 'speaking' and 'done'). A new session starts unmuted.
-// Calls rebuilt P4b (DESIGN 07.12.2026 §5.2): startLive – when Auto's engine for the chat runs on WebRTC (ChatGPT Live on
-// the person's plan, GPT-Live on an API key) the call opens (calls.start) and this device's media leg (media-leg.ts)
-// carries it: realtimeChat, realtimePhase, Mute and the meters work as above, the End button ends the call (calls.end).
-// When the leg cannot connect, LiveFailed carries the call it opened, so the caller's fallback (the voice conversation)
-// takes that call instead of opening a second one.
+// Realtime voice on this device (the chat header's call cell, CallHeader.tsx): the microphone at 24 kHz PCM16 goes to the
+// runtime in ~100 ms pieces (calls.realtimeSend – the provider connection and its key stay in the runtime); the answer audio
+// comes back through a long poll (calls.realtimePull) and plays gap-free in order. When the person talks over it
+// ('interrupted'), playback stops at once and the runtime is told how much was heard. The audio output is made inside the tap
+// (prepareRealtimeOutput): mobile browsers keep a context made later suspended. A callId takes that call; when another device
+// takes it over, the session ends with TAKEN_OVER (no fallback). Mute sends silence of the same length (mute.ts); the levels
+// go to the card's meters (levels.ts); realtimePhase says connecting / listening / speaking. A new session starts unmuted.
+// startLive: when the chat's engine runs on WebRTC, the call opens (calls.start) and this device's media leg (media-leg.ts)
+// carries it; when the leg cannot connect, LiveFailed carries the call it opened, so the fallback takes that call.
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 
@@ -27,7 +19,6 @@ import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
-import { bridge } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
@@ -56,8 +47,6 @@ export function talking(conversationId: string): boolean {
 export interface RealtimeDeps {
   call: typeof rpc.call;
   openMicrophone(onSamples: SampleListener): Promise<Microphone>;
-  /** Desktop: main arms the microphone for this page (a user gesture came first). */
-  arm?(): Promise<void>;
   newOutput(): AudioContext;
 }
 
@@ -94,7 +83,6 @@ export class RealtimeCall {
   }
 
   async start(onEnd: (reason?: string) => void): Promise<void> {
-    await this.deps.arm?.();
     const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...(this.callId ? { callId: this.callId } : {}), ...(this.callId && this.there ? { there: true } : {}) });
     if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
     this.sessionId = opened.sessionId;
@@ -190,11 +178,27 @@ export class RealtimeCall {
 const browserDeps: RealtimeDeps = {
   call: rpc.call,
   openMicrophone: (onSamples) => openMicrophone(onSamples),
-  arm: bridge ? () => bridge!.armMedia(['audio']) : undefined,
   newOutput: () => new AudioContext({ sampleRate: REALTIME_RATE }),
 };
 
-let current: { stop(): void } | null = null;
+interface Session { stop(): void }
+let current: Session | null = null;
+
+/** This device's voice is now `session`, still connecting. */
+function enter(session: Session, conversationId: string): void {
+  current = session;
+  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
+  realtimeChat.value = conversationId;
+  setCallMuted(false);
+}
+
+/** `session` is over; a newer one is left alone. */
+function leave(session: Session): void {
+  if (current !== session) return;
+  current = null;
+  realtimeChat.value = null;
+  setCallMuted(false);
+}
 
 /** The answer audio's output, made and resumed synchronously inside the tap; null where audio cannot play. */
 export function prepareRealtimeOutput(): AudioContext | null {
@@ -214,16 +218,12 @@ export function discardRealtimeOutput(output: unknown): void {
 export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
   current?.stop();
   const call = new RealtimeCall(conversationId, deps, output, callId, there);
-  current = call;
-  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
-  setCallMuted(false);
-  const ended = (reason?: string) => { if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); } onEnd(reason); };
+  enter(call, conversationId);
   try {
-    await call.start(ended);
+    await call.start((reason) => { leave(call); onEnd(reason); });
   } catch (error) {
     call.stop();
-    if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); }
+    leave(call);
     throw error;
   }
 }
@@ -303,11 +303,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   let ended = false;
   let relay: VoiceOut | null = null;
   const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
-  current = session;
-  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
-  setCallMuted(false);
-  const release = () => { relay?.close(); if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
+  enter(session, conversationId);
+  const release = () => { relay?.close(); leave(session); };
   relay = openVoiceOut(conversationId, output ?? null);
   const mix = relay;
   try {

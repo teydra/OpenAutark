@@ -6,19 +6,18 @@
 //           person's word list, the hand_over function, input and output transcription, historyConfig); realtimeInput.audio (PCM16
 //           16 kHz, the device's 24 kHz resampled, pcm.ts); clientContent (the history at the start without a turn end;
 //           chat text to tell, with a turn end, held while an answer runs, since client content cuts a running answer);
-//           toolResponse (the hand-over's { ok } or { ok: false, notice }).
+//           toolResponse (the hand-over's { ok }).
 //   server  setupComplete (ready); serverContent: modelTurn audio parts (PCM16 24 kHz), inputTranscription and
 //           outputTranscription chunks (joined: what the person said is reported once the model answers or the turn
 //           ends, what the model said at turnComplete or interrupted), interrupted (the person talked over it:
 //           speechStarted), turnComplete; toolCall (hand_over → events.handOver).
 // Gemini has no client cancel or truncate: interrupt() drops the rest of the current answer's audio (the server's own
 // voice detection cuts an answer when the person talks). The provider ends a session after about 15 minutes of audio;
-// the call then goes on in the chat's voice conversation (ui/chat/call/CallHeader.tsx). Checked against a fake socket only.
-// Calls rebuilt (DESIGN 07.12.2026 §5.2): inform = clientContent with turnComplete false (a quiet fact, held while an answer runs;
-// Gemini cannot delete a turn, so a key only drops an older still-held one and an unchanged text is not sent twice); redirect and
-// setQuiet cannot change the setup's system instruction mid-session – they send the new instructions / "Speak only when addressed"
-// as a clientContent note instead; partial transcripts from inputTranscription (the text so far); more function tools
-// (config.tools → functionDeclarations, their calls answered through events.toolCall).
+// the call then goes on in the chat's voice conversation.
+// inform = clientContent with turnComplete false (held while an answer runs; Gemini cannot delete a turn, so a key only drops
+// an older still-held one and unchanged text is not sent twice); redirect and setQuiet cannot change the setup's system
+// instruction mid-session, so they go as a clientContent note; partial transcripts come from inputTranscription;
+// config.tools → functionDeclarations, answered through events.toolCall.
 // Owns: this protocol mapping and safe error texts (open-socket.ts owns the open lifecycle and timeout). Never: logs or returns the key, a close reason or
 // a provider body, keeps audio, or retries a failed session by itself.
 
@@ -108,14 +107,14 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
 
   setup(config: VoiceEngineConfig): void {
     const words = config.vocabulary ? `\n\nNames and terms the person uses (I spell them like this): ${config.vocabulary.slice(0, 1000)}` : '';
-    const declarations = [...(config.handOver ? [GEMINI_HAND_OVER] : []), ...(config.tools ?? []).map(geminiFunction)];
+    const declarations = [GEMINI_HAND_OVER, ...(config.tools ?? []).map(geminiFunction)];
     this.send({
       setup: {
         model: config.model.startsWith('models/') ? config.model : `models/${config.model}`,
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: config.voice || GEMINI_VOICE } } } },
         systemInstruction: { parts: [{ text: `${config.instructions}${words}` }] },
         ...(config.history.length ? { historyConfig: { initialHistoryInClientContent: true } } : {}), // started() seeds it before the microphone
-        ...(declarations.length ? { tools: [{ functionDeclarations: declarations }] } : {}),
+        tools: [{ functionDeclarations: declarations }],
         inputAudioTranscription: {},
         outputAudioTranscription: {},
       },
@@ -174,7 +173,7 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
     if (typeof heard === 'string') {
       this.heardText += heard;
       const sofar = this.heardText.replace(/\s+/g, ' ').trim();
-      if (sofar) this.events.heardPartial?.(sofar);
+      if (sofar) this.events.heardPartial(sofar);
     }
     const parts = record(content.modelTurn).parts;
     if (Array.isArray(parts)) {
@@ -223,11 +222,10 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
       const name = fn.name;
       if (name === HAND_OVER_TOOL.name) {
         const request = String(record(fn.args).request ?? '').trim();
-        const result = request ? this.events.handOver(request.slice(0, 1000)) : undefined;
-        const output = typeof result === 'object' && result?.ok === false ? { ok: false, ...(result.notice ? { notice: result.notice } : {}) } : { ok: Boolean(request) };
-        responses.push({ id, name, response: output });
-      } else if (typeof name === 'string' && this.events.toolCall) {
-        pending.push(Promise.resolve().then(() => this.events.toolCall!(name, record(fn.args))).then((output) => String(output), () => 'The tool failed.').then((output) => ({ id, name, response: { output: output.slice(0, 4000) } })));
+        if (request) this.events.handOver(request.slice(0, 1000));
+        responses.push({ id, name, response: { ok: Boolean(request) } });
+      } else if (typeof name === 'string') {
+        pending.push(Promise.resolve().then(() => this.events.toolCall(name, record(fn.args))).then((output) => String(output), () => 'The tool failed.').then((output) => ({ id, name, response: { output: output.slice(0, 4000) } })));
       } else responses.push({ id, name, response: { ok: false } });
     }
     if (!pending.length) { if (responses.length) this.send({ toolResponse: { functionResponses: responses } }); return; }

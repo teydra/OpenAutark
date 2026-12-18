@@ -1,10 +1,14 @@
 // R78 E+F: a sorted list is not "no change", and a changed word past the clip is not hidden.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapshotChanges } from '../../../src/runtime/browser/diff.ts';
+import { changeList } from '../../../src/shared/text/change-list.ts';
 
 const url = 'https://example.test/';
-const changes = (before: string, after: string) => snapshotChanges({ before, after, urlBefore: url, url, title: 'Orders', titleBefore: 'Orders' });
+// As the drivers answer: a whole snapshot follows its reason.
+const changes = (before: string, after: string) => {
+  const list = changeList({ lines: before.split('\n'), url, title: 'Orders' }, { lines: after.split('\n'), url, title: 'Orders' });
+  return list.full ? { ...list, text: `${list.text}\n${after}` } : list;
+};
 
 test('E: the same lines in another order show the new order', () => {
   const list = '- link "First" [ref=e1]\n- link "Second" [ref=e2]';

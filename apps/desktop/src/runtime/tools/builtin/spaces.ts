@@ -49,10 +49,8 @@ const saveSpace = defineTool<{ id?: string; name: string; kind?: typeof SPACE_KI
       const existing = ctx.services.org.spaces().find((space) => space.id === args.id);
       if (!existing) return failure('This space does not exist or is archived (spaces.list shows the active ones).');
       if (args.kind && args.kind !== existing.kind) return failure('A space keeps its kind. Create a new space for another kind.');
-      const space = ctx.services.org.saveSpace({ id: existing.id, name: args.name });
-      return json({ ok: true, spaceId: space.id, name: space.name, kind: space.kind });
     }
-    const space = ctx.services.org.saveSpace({ name: args.name, ...(args.kind ? { kind: args.kind } : {}) });
+    const space = ctx.services.org.saveSpace(args.id ? { id: args.id, name: args.name } : { name: args.name, ...(args.kind ? { kind: args.kind } : {}) });
     return json({ ok: true, spaceId: space.id, name: space.name, kind: space.kind });
   },
 });

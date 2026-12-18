@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManagedPathStore } from '../../../src/runtime/engines/managed-path.ts';
-import { rememberManaged } from '../../../src/runtime/engines/managed-session.ts';
+import type { ManagedSessions } from '../../../src/runtime/engines/managed-session.ts';
 
 /** A Codex version on the verified list (managed-path.ts CODEX_VERIFIED) and how its app-server names itself. */
 export const VERIFIED_CODEX = '0.167.0-alpha.3.2';
@@ -30,6 +30,6 @@ export function codexHome(threads: string[]): { dir: string; file: (id: string) 
 }
 
 /** The precondition of a resume test: this engine instance opened `ref` itself before (an earlier turn of the same runtime). */
-export function openedBefore(engine: { id: string }, ref: string, account = 'acc_test'): void {
-  rememberManaged(engine, account, ref);
+export function openedBefore(engine: object, ref: string, account = 'acc_test'): void {
+  (engine as { trust: ManagedSessions }).trust.remember(account, ref);
 }

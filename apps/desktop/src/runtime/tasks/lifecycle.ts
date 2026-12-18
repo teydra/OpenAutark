@@ -1,40 +1,29 @@
 // Who hears of a task change (the TaskService writes the rows, this decides the rest). Every status line goes into the
-// task's room (tasks/thread.ts) – a quest's and each of its to-dos' into the quest's (one log per task, rebuild tasks P4):
-// - created: its owner hears at once ("<giver> gave me …", tasks/give.ts tellGiven) – a person by a notification or push;
-//   a new part's quiet line stands in its task's room (P4);
-// - changed: every change stands in the thread (FIXREAL 3, real run 20.11.: the assistant set a time and notes and the
-//   to-do had no thread at all) – one quiet line per update for its words, time, quest, done-when or notes, with who did
-//   it (the person's own drag in the calendar too; not the runtime's own upkeep, by the system) – no "(by …)" when the line
-//   stands as that agent's own in the thread (REAL-2 S4: it only repeated its author); owner and end have their
-//   own lines (give, finish); a quiet status line for a wait, a reopen; a wait whose reason changed replaces the task's last wait line
-//   instead of adding one (KI-Runde 17.11.2026: one line per wait); an agent owner hears when someone else opened its
-//   work again; the agent a wait names (`on: 'who'`, not the owner, not the one who set it) hears it at once; a quest
-//   open again brings back the to-dos its close ended (tasks/quests.ts) – a line each, one word to each agent owner;
-// - finished (done or dropped): a quiet line (none for an answered ask or one its maker dropped – withdrawn –, done by
-//   its maker has one; a quest's says how many open to-dos ended with it), queued wakes (its rung time too), its unread wait request and a running turn end, a closed quest ends its open to-dos (tasks/quests.ts), whoever
-//   gave it hears how it ended ("I had asked: …"; the person by a notification, a colleague by a push – nobody when it
-//   ends quietly), the owner of its quest hears the to-do ended (the last one: the quest is ready to close,
-//   tasks/transitions.ts), what waits on it goes on (tasks/depends.ts), an ask to the person dropped without their word asks back (tasks/cards.ts);
-// - removed: wakes, schedules and mini-app takes go (its room goes with it – TaskService.remove).
-// An answered or declined ask ends quietly: the person's own line in the chat says it (answer-receipt.ts).
-// Rebuild tasks P2 (30.11.2026): every wake and notice is on the task – an agent's turn runs in the task's room, a notice
-// opens the task –, never in a chat; a task created waiting on other tasks tells nobody yet: its owner hears when it is
-// free (tasks/depends.ts).
-// 04.12.2026 (A4 chains): the end is told to every giver of a task passed on (ledger.givers), nearest first, once each – no
-// longer only to the last; (A3) a new part that is an agent's ask has no "Part:" line – its asker's line stands there.
-// Owns: wakes, notifications and status lines that follow a task change.
-// Never: wakes the one who made the change, or wakes archived agents.
+// task's room (tasks/thread.ts; a to-do's into its quest's):
+// - created: its owner hears at once (tellGiven) – a person by a notification or push; a waiting task tells nobody yet;
+// - changed: one quiet line per update of words, time, quest, done-when or notes, with who did it (no "(by …)" when it
+//   stands as that agent's own line; not for the runtime's own upkeep); a changed wait replaces the last wait line; an
+//   agent owner hears when someone else reopened its work; the agent a wait names hears it at once; a reopened quest
+//   brings back the to-dos its close ended;
+// - finished: a quiet line (none for an answered or withdrawn ask), its queued wakes, unread wait request and running
+//   turn end, a closed quest ends its open to-dos, every giver hears how it ended (nearest first, once each; nobody when
+//   it ends quietly), the quest's owner hears a to-do ended, what waits on it goes on (depends.ts), an ask to the person
+//   dropped without their word asks back;
+// - removed: wakes, schedules and mini-app takes go.
+// Every wake and notice is on the task, never in a chat. A new part that is an agent's ask has no "Part:" line.
+// Owns: wakes, notifications and status lines that follow a task change. Never: wakes the one who made the change,
+// or wakes archived agents.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
 import { tell, tellGiven, withdrawWait } from './give.ts';
-import { giverOf, nameOf } from './names.ts';
+import { nameOf } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';

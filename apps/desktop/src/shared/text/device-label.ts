@@ -18,6 +18,7 @@ export function plainLabel(value: unknown, max = 60): string {
     .replace(INVISIBLE, ' ')
     .replace(/_/g, ' ')
     .replace(DISALLOWED, '')
+    .normalize('NFC') // "e!" + an accent meet once the "!" is gone
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max)

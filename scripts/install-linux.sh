@@ -218,7 +218,7 @@ install_appimage() {
 [Desktop Entry]
 Type=Application
 Name=Autark
-Comment=Local-first AI workforce: agents, chats, tasks and a calm to-do list
+Comment=A small AI company on your own PC: agents, chats, tasks and a calm to-do list
 Exec=$(exec_quote "$app") %U
 Icon=$icon
 Terminal=false

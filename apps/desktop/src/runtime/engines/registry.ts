@@ -5,15 +5,14 @@
 // (decisions, compaction) work in temp, and a CLI loads project config from its own process folder.
 // B-072: the CLI engines (Codex, Claude Code, ACP) get the agents' env – AUTARK_DATA and the `wf` shim first on
 // PATH (wf-shim.ts), built once when the first of them is. Every engine it hands out sends its model only what passed the
-// vault's redactor (redacted.ts – the one choke point at the engine-call boundary).
+// vault's redactor (redactedEngine below – the one choke point at the engine-call boundary).
 // Never: routes (router does) or starts processes at construction time (engines start lazily).
 
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { EngineId } from '../../shared/model/providers.ts';
-import type { AccountLimits, Account } from '../../shared/model/providers.ts';
+import type { EngineId, AccountLimits, Account } from '../../shared/model/providers.ts';
 import type { EngineRegistry as EngineRegistryContract } from '../contracts.ts';
-import type { Engine } from './types.ts';
+import type { Engine, EngineTurnInput, TurnInputItem } from './types.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { CodexEngine } from './codex/engine.ts';
@@ -24,12 +23,12 @@ import { CompatibleEngine } from './http/compatible.ts';
 import { FakeEngine } from './fake.ts';
 import { AcpEngine, type AcpResolver } from './acp/engine.ts';
 import type { SecurityLookup } from './codex/native-gate.ts';
-import { redactedEngine, type RedactLookup } from './redacted.ts';
 import type { FetchFn } from './http/common.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { engineCwd } from '../system/paths.ts';
 import { agentEnv } from './wf-shim.ts';
 import type { ManagedPathStore } from './managed-path.ts';
+import type { ToolOutput } from '../tools/types.ts';
 
 export type EngineFactories = Partial<Record<EngineId, () => Engine>>;
 
@@ -38,7 +37,7 @@ export class EngineRegistry implements EngineRegistryContract {
   private readonly engines = new Map<EngineId, Engine>();
   private readonly redact?: RedactLookup;
 
-  /** `redact`: the vault's redactor each model call's input passes (redacted.ts); without it the engines go as built (narrow tests). */
+  /** `redact`: the vault's redactor each model call's input passes (redactedEngine); without it the engines go as built (narrow tests). */
   constructor(factories: EngineFactories, redact?: RedactLookup) {
     this.factories = factories;
     this.redact = redact;
@@ -99,6 +98,63 @@ export function createEngineRegistry(deps: {
     acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env(), security: deps.security }),
   };
   if (deps.fake) factories.fake = () => new FakeEngine();
-  // Every model call's input passes the vault's redactor (redacted.ts), reached through the security service.
+  // Every model call's input passes the vault's redactor (below), reached through the security service.
   return new EngineRegistry(factories, () => { const security = deps.security?.(); return security?.redact ? (text) => security.redact!(text) : undefined; });
+}
+
+// The one choke point between Autark and a model: every engine the registry hands out (engines/registry.ts) passes what
+// it is about to send through the vault's redactor first – every stored secret value becomes its handle `secret://<id>`.
+// That is the whole input of a model call: the system prompt and the turn's live context, the turn's input (the full
+// history for an engine without sessions), each tool output that goes back (callTool), a steer and a kept conversation's
+// start. One pass of the vault's known values over each
+// text (secrets/redact.ts: a value under 8 characters only right after a secret label); nothing else is changed, and an
+// engine's own tools' outputs never pass Autark (their CLI reads them itself).
+// Every mode alike. A redactor that fails leaves the text as it is (the other redaction points still ran before).
+// Owns: the redacting wrapper. Never: changes a non-text part (images, ids, signatures, paths of attached files) or logs a value.
+/** What the wrapper reads at each call: the vault's redactor, or undefined (nothing known – the text goes as it is). */
+export type RedactLookup = () => ((text: string) => string) | undefined;
+
+const MAX_DEPTH = 12;
+
+type Args<K extends 'steer' | 'keepOpen'> = Parameters<NonNullable<Engine[K]>>;
+
+/** `engine` with every text it would send to its model passed through `lookup`'s redactor first. */
+export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
+  const clean = (text: string): string => {
+    if (!text) return text;
+    try { return lookup()?.(text) ?? text; } catch { return text; }
+  };
+  const deep = (value: unknown, depth = 0): unknown => {
+    if (typeof value === 'string') return clean(value);
+    if (depth > MAX_DEPTH || value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map((item) => deep(item, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, deep(item, depth + 1)]));
+  };
+  const item = (one: TurnInputItem): TurnInputItem => ('text' in one && typeof one.text === 'string' ? { ...one, text: clean(one.text) } : one);
+  const output = (out: ToolOutput): ToolOutput => ({
+    ...out,
+    content: out.content.map((part) => (part.type === 'text' ? { ...part, text: clean(part.text) } : part)),
+    ...(out.structured === undefined ? {} : { structured: deep(out.structured) }),
+  });
+  const system = (prompt: { stable: string; volatile: string }) => ({ stable: clean(prompt.stable), volatile: clean(prompt.volatile) });
+  const run = (input: EngineTurnInput) => engine.run({
+    ...input,
+    system: system(input.system),
+    input: input.input.map(item),
+    callTool: async (name, args, callId) => output(await input.callTool(name, args, callId)),
+  });
+  const own: Partial<Engine> = {
+    run,
+    // Each method changes its text and hands every other argument on as it came (`rest`). Listed by hand, steer lost `taken`:
+    // no steered line counted as read, its chat ran a second turn, and the person got "I had already answered …" (08.12.2026).
+    ...(engine.steer ? { steer: (...[runId, text, ...rest]: Args<'steer'>) => engine.steer!(runId, clean(text), ...rest) } : {}),
+    ...(engine.keepOpen ? { keepOpen: (...[input, ...rest]: Args<'keepOpen'>) => engine.keepOpen!({ ...input, system: system(input.system) }, ...rest) } : {}),
+  };
+  return new Proxy(engine, {
+    get(target, key) {
+      if (typeof key === 'string' && Object.hasOwn(own, key)) return own[key as keyof Engine];
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }

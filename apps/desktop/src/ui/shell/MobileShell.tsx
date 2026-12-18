@@ -1,45 +1,22 @@
-// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
-// over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls); a chat, an agent or a person
-// is pushed on top (Back, no tab bar) – and a to-do's or quest's detail on the Tasks page, which takes the
-// list's place (its Close leads back), and Settings (the list and a section,
-// Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
-// row (lib/header.tsx, zone 'phone', class mobile-top) is drawn by the frame unless the body draws
-// its own with Back as its lead (a chat, an agent or a person – views.ts ownHeader):
-// Back where the settings list goes to Tasks and a settings section to all settings, the title, and
-// fixed cells – on tab roots the compact update item (UpdateButton; only with the desktop bridge), search
-// and the profile, which ends the row at the caption controls as the desktop header's last cell does. Search
-// is the body's own in-place search where the body is a nav that has one (Chats, Tasks, the settings list),
-// else the command palette. Every cell keeps its box while its control shows nothing, so nothing moves –
-// but the update item's, which takes no room while empty: it is the first cell, so when an update comes
-// only the title track gets shorter (search and the profile stay where they are).
-// The global space's tabs (the desktop's pane; none fits beside a phone screen) are one pushed full-screen sheet over
-// the stack (PhonePane, workspace/phone-pane.ts): its own row with Back, the tabs, no tab bar. A way in that lands in
-// global opens it (Watch on a to-do, say); so does the row's Browser cell – in the desktop app's narrow window, where
-// websites live, and on the phone, whose pane is its PC's (B-076, workspace/phone-tabs.ts) – the frame's cell of the
-// wide window (its dot: an agent's new tab waits there). Back or any navigation closes it. Its row ends with the
-// feedback cell like every other phone row (R40: there was no feedback while the browser sheet was open).
-// The status line (StatusLine.tsx) takes its own place between the top row and the body (it pushes the body down, covers nothing). The destination tabs are always there
-// (19.11.2026, D2: a failed reconnect filtered them down to Team and every tab moved); a tab whose list this connection
-// may not read shows its empty body.
-// B-055 Q4: the feedback cell (feedback/cell.tsx: tap opens the feedback sheet, hold talks where this page can dictate)
-// sits before the profile on every top row – a placeholder of the same box where this connection may not file feedback,
-// so the profile never moves; the bodies that draw their own row end it with the same cell (feedback 16.11.2026).
-// B-078: in a chat a sideways swipe switches between its messages and its area (workspace/phone-swipe.ts, on the main
-// element) – F30: towards the right on a message, with the area closed, it replies to that message (R10: the message
-// follows the finger with a reply arrow while it goes, replyPullCheck); Back goes layer by
-// layer (pwa/back.ts). B-084: on a phone a pull down on a tab root refreshes (pwa/pull-refresh.ts).
+// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line, the body, the bottom tabs
+// in the rail's order (rail-order.ts navOrder) – all from shell/views.ts phoneView. Pushed screens (a chat, agent,
+// person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
+// the frame unless the screen is pushed (its body draws its own): Back, the title, and fixed cells – the update item (no room
+// while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,
+// a same-size placeholder where not allowed) and the profile. Every other cell keeps its box, so nothing moves.
+// The global space's tabs are one pushed full-screen sheet (PhonePane, workspace/phone-pane.ts) with its own row; Back or
+// any navigation closes it. Destination tabs are always there; one this connection may not read shows its empty body.
+// In a chat a sideways swipe switches messages and area or replies to a message (workspace/phone-swipe.ts); Back goes
+// layer by layer (pwa/back.ts); a pull down on a tab root refreshes (pwa/pull-refresh.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
 import { useEffect, useRef } from 'preact/hooks';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 import { Icon } from '../lib/ui.tsx';
-import type { IconName } from '../lib/ui.tsx';
 import { Header, backCell, searchCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
-import { forYouCount, messagesFor, route } from '../lib/store.ts';
+import { messagesFor, route } from '../lib/store.ts';
 import { navigate } from '../lib/router.ts';
-import type { Route } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
@@ -57,22 +34,14 @@ import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
-import { missedBadge, watchCalls } from '../calls/calls-list-store.ts';
+import { watchCalls } from '../calls/calls-list-store.ts';
 import { CallPillRow } from '../calls/CallPill.tsx';
 import { PanelHost } from '../lib/panel.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { phoneView } from './views.ts';
-import type { RailKey } from './nav-order.ts';
+import { destinations, navBadge } from './Rail.tsx';
 import { navOrder } from './rail-order.ts';
 import type { PhoneView } from './views.ts';
-
-interface Tab { key: RailKey; icon: IconName; route: Route; match: (r: Route) => boolean }
-
-const TABS: Readonly<Record<RailKey, Tab>> = {
-  tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
-  chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
-  calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' || r.view === 'meeting' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
-};
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
 const PROFILE: HeaderCell = { id: 'profile', slot: <ProfileButton size={30} placement="bottom-end" /> };
@@ -133,33 +102,31 @@ export function MobileShell() {
   const main = useRef<HTMLElement>(null);
   useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
-  // every screen with Back is pushed and has no tab bar: a task's detail (a detail page like the others) and the
-  // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)
-  const pushed = view.pushed || view.back !== null || (current.view === 'tasks' && !!current.task);
-  const badge = forYouCount.value;
-  const missed = missedBadge.value; // 3.1.91: missed calls not yet seen on this device
+  // every screen with Back has no tab bar: the pushed ones and the frame's rows with Back – the settings list (Back to
+  // Tasks) and a settings section (Back to all settings)
+  const deep = view.pushed || !!view.back;
   useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []);
-  const tabs = navOrder.value.map((key) => TABS[key]);
   return (
-    <div class={`mobile-shell${pushed ? ' pushed' : ''}${view.ownHeader ? ' own-header' : ''}`}>
-      {!view.ownHeader && <TopRow key={view.key} view={view} />}
+    <div class={`mobile-shell${deep ? ' pushed' : ''}${view.pushed ? ' own-header' : ''}`}>
+      {!view.pushed && <TopRow key={view.key} view={view} />}
       <StatusLine />
       {!iosStoreTextOnly() && <CallPillRow />} {/* Calls rebuilt: the shrunk call's pill, in its own row like the status line */}
       <main class="mobile-main" id="main" ref={main}>
         {view.body}
       </main>
-      {!pushed && (
-        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(tabs.length) }}>
-          {tabs.map((tab) => {
-            const active = tab.match(current);
+      {!deep && (
+        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(navOrder.value.length) }}>
+          {navOrder.value.map((id) => {
+            const tab = destinations[id];
+            const active = tab.views.includes(current.view);
+            const badge = navBadge(id);
             return (
-              <button type="button" key={tab.key} class={`tab${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => navigate(tab.route)}>
+              <button type="button" key={id} class={`tab${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={tab.open}>
                 <span class="tab-icon">
                   <Icon name={tab.icon} size={22} />
-                  {tab.key === 'tasks' && badge > 0 && <span class="tab-badge tabular">{badge > 99 ? '99+' : badge}</span>}
-                  {tab.key === 'calls' && missed > 0 && <span class="tab-badge tabular">{missed > 99 ? '99+' : missed}</span>}
+                  {badge > 0 && <span class="tab-badge tabular">{badge > 99 ? '99+' : badge}</span>}
                 </span>
-                <span class="tab-label">{DESTINATIONS[tab.key]}</span>
+                <span class="tab-label">{DESTINATIONS[id]}</span>
               </button>
             );
           })}

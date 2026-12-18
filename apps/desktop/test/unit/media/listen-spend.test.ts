@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import { listenUsd, playableSeconds } from '../../../src/runtime/tools/builtin/media-listen.ts';
+import { listenUsd, playableSeconds } from '../../../src/runtime/tools/builtin/media-listen-plan.ts';
 import { concat, mp3Cbr, str, u16le, u32be, u32le, wav, zeros } from './fixtures.ts';
 import { account, call, listenSetup, listenTool, model, textOf } from './listen-fixture.ts';
 

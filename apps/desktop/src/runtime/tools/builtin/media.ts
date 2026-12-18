@@ -18,19 +18,17 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { MediaKind } from '../../../shared/model/media.ts';
 import type { SpeechToText } from '../../contracts.ts';
 import { MEDIA_LIMITS, MediaLibrary } from '../../media/library.ts';
+import { storedForAgent } from '../../voice/hear-file.ts';
 import type { ToolDef } from '../types.ts';
-import { failure, json } from '../types.ts';
+import { FILE_ID_PROPERTY, failure, json } from '../types.ts';
 import { DATA_NOTE, mediaFileId, readableMedia, TRANSCRIPT_NOTE, untilStopped, view } from './media-common.ts';
 import { generationTools } from './media-generate.ts';
-import { hearsHere, savedText } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
+import { hearsHere } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
 import { listen } from './media-listen.ts';
 import { look } from './media-look.ts';
 import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored or workspace image
 import { mediaSegmentTools } from './media-segments.ts'; // media.segments: marked parts of a file, in a memory note
 import { clip, defineTool, internal, resolveChat } from './util.ts';
-import { FILE_ID_PROPERTY } from '../types.ts';
-
-export { MEDIA_DESCRIBE_HINT, mediaFileId } from './media-common.ts';
 
 const KINDS: MediaKind[] = ['image', 'audio', 'video', 'document', 'other'];
 const TRANSCRIPT_CHARS = 20_000;
@@ -49,7 +47,7 @@ const search = defineTool<{ query?: string; kind?: MediaKind; chatId?: string; l
   needs: {},
   describe: (args) => internal(`Search media${args.query ? ` "${clip(args.query, 60)}"` : ''}`, args.chatId),
   async run(args, ctx) {
-    const conversationId = args.chatId ? resolveChat(ctx, args.chatId, { read: true }) : undefined;
+    const conversationId = args.chatId ? resolveChat(ctx, args.chatId) : undefined;
     const items = new MediaLibrary(ctx.services).list(
       { text: args.query?.trim() || undefined, kind: args.kind, conversationId, limit: args.limit ?? 20 },
       { kind: 'agent', agentId: ctx.agent.id });
@@ -98,7 +96,7 @@ const transcribe = defineTool<{ fileId: string; from?: number }>({
     const { info } = found;
     if (info.kind !== 'audio' && info.kind !== 'video') return failure('Only recordings and videos have a transcript.');
     const gate = hearsHere(ctx, info, true); // any format the host decodes or the transcription service takes
-    if (!gate.ok && !savedText(ctx, info.fileId)) return failure(gate.reason);
+    if (!gate.ok && !storedForAgent(ctx.services.db, info.fileId)) return failure(gate.reason);
     const stt: SpeechToText | undefined = ctx.services.stt;
     if (!stt) return failure('Speech to text is not available in this runtime.');
     if (ctx.signal.aborted) return failure('Stopped before the transcript was ready.');

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { dialogAnswer, keyEvents, parseKey } from '../../../src/main/side-driver/keys.ts';
 import { checkCall } from '../../../src/main/side-driver/validate.ts';
-import { ConsoleLog, NetworkLog, redactBody, redactHeaders } from '../../../src/main/side-driver/logs.ts';
+import { ConsoleLog, NetworkLog, redactHeaders } from '../../../src/main/side-driver/logs.ts';
 import { isChallengeUrl, pageScript } from '../../../src/main/side-driver/page-script.ts';
 import { parseMainMessage } from '../../../src/shared/api/host-bridge.ts';
 
@@ -113,7 +113,6 @@ test('network: requests with status, size and time; redirects kept; failures; se
   assert.match(net.detail('1', { body: Buffer.from([0, 1, 2]).toString('base64'), base64Encoded: true })!, /Body:/);
   assert.equal(net.detail('nope'), undefined);
   assert.deepEqual(redactHeaders({ cookie: 'a=1', 'x-csrf-token': 't', accept: '*/*' }), ['cookie: [hidden]', 'x-csrf-token: [hidden]', 'accept: */*']);
-  assert.equal(redactBody('{"password": "p", "name": "x"}'), '{"password": "[hidden]", "name": "x"}');
 });
 
 test('human checks: challenge frames and pages, not invisible badges', () => {

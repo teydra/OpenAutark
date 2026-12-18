@@ -116,15 +116,10 @@ export class MediaAnalyzer {
       const ms = this.deps.timeoutMs ?? rules.jobMs;
       const timer = this.jobs.setTimer(() => job.finish(new WorkforceError('timeout', `${rules.slow} ${Math.round(ms / 1000)} s.`)), ms);
       try {
-        this.jobs.window().load(`${ANALYZER_ORIGIN}/job/${job.id}/`).catch(() => job.finish(new WorkforceError('unavailable', rules.start)));
-        return await job.done;
-      } catch (error) {
-        this.jobs.close(); // after a timeout, a crash or a failure the next job starts in a fresh window
-        throw error;
+        return await this.jobs.run(job, `${ANALYZER_ORIGIN}/job/${job.id}/`, rules.start);
       } finally {
         this.jobs.clearTimer(timer);
         if (this.job === job) this.job = null;
-        for (const stream of job.streams) stream.destroy();
       }
     } finally {
       this.queued[task.kind]--;

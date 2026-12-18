@@ -2057,28 +2057,19 @@ final class TodoButton {
     /** A taller panel stays whole on the screen, and its send button where it was (keepSend). */
     private void keepWhole() { keepSend(); }
 
-    /** Photo: the camera app gets the screen (the panel folds to the dot) and the panel comes back with the photo. */
-    private void takePhoto() {
-        if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
-        collapse();
-        BubblePick.photo(service, dp(THUMB_DP), pickResult());
-    }
+    /** Photo (the camera app), File (Android's picker, several at once) or Paste (the clipboard, an explicit action): the
+     *  panel folds to the dot and comes back with them; a result from before Forget never attaches to a new company. */
+    private interface Picker { void pick(android.content.Context context, int thumb, BubblePick.Done done); }
 
-    /** File: Android's picker (several at once); the panel comes back with them. */
-    private void pickFiles() {
-        if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
-        collapse();
-        BubblePick.files(service, dp(THUMB_DP), pickResult());
-    }
+    private void takePhoto() { pick(BubblePick::photo); }
+    private void pickFiles() { pick(BubblePick::files); }
+    private void pastePicture() { pick(BubblePick::clipboard); }
 
-    /** Paste is an explicit action. Do not let a result from before Forget attach to a new company. */
-    private void pastePicture() {
+    private void pick(Picker picker) {
         if (busy) return;
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
-        BubblePick.clipboard(service, dp(THUMB_DP), pickResult());
+        picker.pick(service, dp(THUMB_DP), pickResult());
     }
 
     private BubblePick.Done pickResult() {
@@ -2656,7 +2647,7 @@ final class TodoButton {
      * but as one phoneUse.line for the run `job` that holds the phone, never a task (`chat`: for a PC from before phoneUse.line). `taken` runs on the main
      * thread once the PC has it; `lost` when the PC says that run no longer holds the phone (or refuses it for good).
      */
-    void line(String job, String chat, String words, Runnable taken, Runnable lost) {
+    void line(String job, String words, Runnable taken, Runnable lost) {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String reply = BubbleLock.reply(choice, wasLocked, words);
@@ -2666,7 +2657,7 @@ final class TodoButton {
             Outbox.Entry entry;
             try {
                 if (!mayWrite()) { main.post(lost); return; }
-                entry = outbox.putLine(company, job, chat, reply, System.currentTimeMillis());
+                entry = outbox.putLine(company, job, reply, System.currentTimeMillis());
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
                 main.post(() -> {
@@ -2790,41 +2781,6 @@ final class TodoButton {
             throw new Failed("Not sent – the chat for the call is gone or has no agent. Hold Call and pick another.");
         }
         return target;
-    }
-
-    /** The call's draft up once – every shot (named for the agent: BubbleChat.shotName), then every file of the plus menu –
-     *  through the outbox's one uploader (Outbox.store, files.uploadChunk pieces); {fileId, name} in order. */
-    private List<String[]> uploadDraft(UseLink link) throws Failed, InterruptedException {
-        List<String[]> attachments = new ArrayList<>();
-        Outbox.Wire wire = wire(link);
-        try {
-            for (TodoPost.Shot shot : post.shots()) {
-                String name = BubbleChat.shotName(attachments.size() + 1);
-                if (shot.fileId == null) shot.fileId = taken(Outbox.store(wire, shot.jpeg, name, "image/jpeg"), name);
-                attachments.add(new String[] { shot.fileId, name });
-            }
-            for (TodoPost.Item item : post.files()) {
-                if (item.fileId == null) {
-                    File file = new File(item.path);
-                    try (InputStream in = new FileInputStream(file)) { item.fileId = taken(Outbox.store(wire, in, file.length(), item.name, item.mime), item.name); }
-                    catch (IOException gone) {
-                        throw new Failed("“" + item.name + "” is no longer on the phone – remove it and attach it again.");
-                    }
-                }
-                attachments.add(new String[] { item.fileId, item.name });
-            }
-        } catch (Outbox.Waiting waiting) {
-            throw new Unreachable("Autark did not answer.");
-        } catch (Outbox.Refused refused) {
-            throw new Failed(refused.getMessage());
-        }
-        return attachments;
-    }
-
-    /** A stored file's id, or Failed when Autark kept none. */
-    private String taken(String fileId, String name) throws Failed {
-        if (fileId == null) throw new Failed("Autark did not take “" + name + "”.");
-        return fileId;
     }
 
     /** The assistant's name for the line that says who took it; null when Autark does not say. */

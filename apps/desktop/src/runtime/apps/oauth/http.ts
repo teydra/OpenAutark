@@ -18,6 +18,9 @@ export type FetchLike = typeof fetch;
  *  origin (shared/home-address.ts) of an address the person typed: that origin and nothing else. */
 export type Reach = boolean | string;
 
+/** The other side of a sign-in call, as the user-safe messages name it. */
+export const WHAT = "The app's sign-in server";
+export const hostOf = (endpoint: string): string => new URL(endpoint).hostname;
 export const HTTP_TIMEOUT_MS = 20_000;
 /** Metadata, registration and token answers are small; anything larger is refused. */
 const MAX_BYTES = 512 * 1024;
@@ -50,11 +53,6 @@ export function safeCode(value: unknown): string | undefined {
 /** The OAuth `error` field of a JSON error body. */
 function errorCode(text: string): string | undefined {
   try { return safeCode((JSON.parse(text) as { error?: unknown } | null)?.error); } catch { return undefined; }
-}
-
-/** The address names this PC (127.0.0.1, localhost, [::1]). */
-export function isLocalUrl(url: URL): boolean {
-  return isLoopbackHost(url.hostname);
 }
 
 /**

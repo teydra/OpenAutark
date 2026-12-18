@@ -1,25 +1,13 @@
-// The page's chat outbox (Schlank 26.11.2026; owner: lines sent from the phone were lost or doubled). A Send keeps the
-// line in the page's one outbox (lib/outbox.ts, 'chat:<id>') before anything goes out, under an id this page makes –
-// the message's id on every PC (runtime/chat/message-repo.ts messageIdFor), so the same line given twice, to one PC or
-// to two that sync later, is one line. The contract:
-// - the line is an ordinary Message of the chat's own list with state 'sending' (lib/store.ts: it stands after the newest
-//   stored line; MessageItem draws it with the clock) from the tap until the PC's row with the same id replaces it
-//   (putMessage) – no second list, no filter of "unsent" lines (Einfach-Runde 29.11.2026: one source for the chat client);
-// - it is given to the connected PC now and again after every (re)connect, oldest first, until a PC has it;
-// - it leaves the outbox when a PC answers with the stored message or that message arrives as an event – never by time;
-// - no answer (the link went, nothing was sent, 'unavailable') is no failure – the PC may well have it (owner 29.11.2026:
-//   "noch nicht gesendet", while it was on the PC): the line keeps its clock and goes again by itself, after every
-//   (re)connect and, while connected, after a short wait (PACE.send, 5 s doubling to 60 s – the outbox's one loop); nothing warns;
-// - a refusal (the PC answered with any other error: wrong, not allowed, chat gone, the id taken) is final: the entry
-//   leaves, the line leaves the list, and its text, files, secrets and reply go back into the field (beside what is there
-//   now) with the reason as one plain line above the field (Draft.notSent – it stays until the next Send or a dismiss);
-// - a held dictation piece (lib/take-store.ts) moves into the entry on Send and is uploaded before each try (a try may
-//   reach another PC); a file uploaded before stays its file id (a PC that lacks it refuses the line, which comes back).
-// The entry IS the draft that was sent (Einfach-Runde 29.11.2026): the composer's Draft object with the id, the time and
-// what goes out (body, mentions, speech, marks) added – nothing is copied into a second shape, so a refusal gives the very
-// fields back. The field's own saved draft is emptied through the same kind of durable outbox (composer/draft.ts), so after a
-// reload there is nothing left to compare: the lines show again as 'sending' and the emptied draft reaches the PC with them.
-// A line still being transcribed shows from memory only (meta.pending 'transcribing') until its words are there and it is sent.
+// The page's chat outbox. A Send keeps the line in the page's one outbox (lib/outbox.ts, 'chat:<id>') under an id this
+// page makes – the message's id on every PC (runtime/chat/message-repo.ts messageIdFor), so a line given twice is one line.
+// - The line is an ordinary Message of the chat's list with state 'sending' until the PC's row with the same id replaces it.
+// - It goes to the connected PC now, after every (re)connect and on the outbox's pace, until a PC answers with the stored
+//   message or it arrives as an event – never dropped by time; no answer is no failure.
+// - A refusal is final: the line leaves and its text, files, secrets and reply go back into the field with the reason
+//   (Draft.notSent).
+// - A held dictation piece (lib/take-store.ts) is uploaded before each try.
+// The entry IS the sent Draft (composer/draft.ts) with id, time and what goes out added, so a refusal gives the very fields back.
+// A line still being transcribed shows from memory only (meta.pending 'transcribing') until it is sent.
 // Owns: the chat outbox entries, their delivery and the unsent lines' place in the lists. Never: renders (MessageItem.tsx),
 // or reads the composer's field except to give a refused line back.
 import type { ParamsOf } from '../../shared/api/methods.ts';
@@ -132,7 +120,7 @@ function show(line: Showing, pending?: Pending): void {
 }
 
 /** The line leaves its chat's list (a refusal, a cancelled transcribing) – only while it is still a line on its way. */
-function leave(conversationId: string, id: string): void {
+export function removePending(conversationId: string, id: string): void {
   heard.delete(id);
   const message = inList(conversationId, id);
   if (message && isSending(message)) dropMessage(conversationId, id);
@@ -144,17 +132,12 @@ export interface PendingSend {
   conversationId: string;
   body: string;
   attachments: readonly Attachment[];
-  state: 'transcribing';
   preview?: () => string;
 }
 
 export function addPending(line: PendingSend): void {
   if (line.preview) heard.set(line.id, line.preview);
   show({ ...line, at: Date.now() }, 'transcribing');
-}
-
-export function removePending(conversationId: string, id: string): void {
-  leave(conversationId, id);
 }
 
 /** Is this line still only being transcribed (nothing went out)? */
@@ -239,7 +222,7 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   if (line.speech) markDictated(line.conversationId);
   flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
   waiting.delete(line.id);
-  leave(line.conversationId, line.id);
+  removePending(line.conversationId, line.id);
   await box.remove(line.id); // last: a page that ends before here still holds the line
 }
 

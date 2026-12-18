@@ -5,7 +5,7 @@
 // A field that goes away mid-dictation or mid-transcription cancels it (the field's text goes with it). While a take
 // starts, records or is transcribed, `cancel` is the line's + turned × (LineExtras.tsx LinePlus). Adding while a take
 // records or is transcribed takes its words with it (settle – feedback FCMWNZ0H 20.11.2026, the composer's Send alike).
-// Owns: the hook. Never: picks the dictation path or touches the microphone itself.
+// Owns: the hook, and stopping a field's take (the feedback page's volume keys end theirs with it, too). Never: picks the dictation path or touches the microphone itself.
 
 import { useEffect } from 'preact/hooks';
 import { dictationNote } from '../lib/dictation.ts';
@@ -30,18 +30,21 @@ export interface FieldDictation {
   cancel: TakeCancel | undefined;
 }
 
+/** Stops `key`'s running take: its words ('' when none). A piece that was not heard is offered again, its words go to `append`. */
+export async function stopFieldTake(key: string, append: (said: string) => void): Promise<string> {
+  if (dictating.peek() !== key) return '';
+  const outcome = await stopDictation({ attach: false }); // a field cannot hold a recording
+  for (const kept of outcome.kept ?? []) offerRetry(kept, append, outcome.error, key);
+  return outcome.text ?? '';
+}
+
 export function useFieldDictation(key: string, append: (said: string) => void): FieldDictation {
   const active = dictating.value === key;
   useEffect(() => () => {
     if (dictating.peek() === key) void cancelDictation();
     if (transcribing.peek().has(key)) cancelTranscribing(key); // its words would have no field to go to
   }, [key]);
-  const stop = async (): Promise<string> => {
-    if (dictating.peek() !== key) return '';
-    const outcome = await stopDictation({ attach: false }); // a field cannot hold a recording
-    for (const kept of outcome.kept ?? []) offerRetry(kept, append, outcome.error, key);
-    return outcome.text ?? '';
-  };
+  const stop = () => stopFieldTake(key, append);
   return {
     available: !dictationNote(),
     active,

@@ -4,7 +4,7 @@
 // privacy page say the same in full; runtime/usage/service.ts is what it does.
 // Owns: the text. Never: renders or calls the runtime.
 
-/** The switch's label (Settings › General) – the Android app says the same (usage/UsageText.java). */
+/** The switch's label (Settings › Profile) – the Android app says the same (usage/UsageText.java). */
 export const COUNT_LABEL = 'Count my use anonymously';
 /** The hint under it. */
 export const COUNT_HINT = 'No ID, no content; applies to all your devices';

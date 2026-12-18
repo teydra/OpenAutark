@@ -37,9 +37,9 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: '`kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than").',
     properties: {
-      scope: { type: 'string', enum: ['mode', 'agent', 'global', 'space', 'conversation', 'website', 'app', 'reference', null] },
+      scope: { type: 'string', enum: [...SCOPES, null] },
       scopeId: { type: ['string', 'null'], maxLength: 200 },
-      kind: { type: 'string', enum: ['note', 'plan', 'reference', 'fact', 'preference', 'experience', 'procedure', null] },
+      kind: { type: 'string', enum: [...KINDS, null] },
       kinds: { type: ['array', 'null'] },
       pinned: { type: ['boolean', 'null'] },
       cursor: { type: ['string', 'null'], maxLength: 12 },

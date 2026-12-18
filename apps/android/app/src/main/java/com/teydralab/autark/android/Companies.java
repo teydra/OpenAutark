@@ -38,6 +38,9 @@ final class Companies {
     private final List<Map<String, Object>> list = new ArrayList<>();
     private String current;
     private int next;
+    /** Keys of companies forgotten on this phone: none comes back by itself (addLater), only by a pairing. */
+    private final List<String> forgotten = new ArrayList<>();
+    private static final int FORGOTTEN_MAX = 50;
 
     /** Loads the list; on the first start after 0.3.x it moves the old 'pairing' record (gate and askedNotifications stay there). */
     Companies(Store store, Store pairing) {
@@ -46,6 +49,8 @@ final class Companies {
         if (saved instanceof List) for (Object row : (List<?>) saved) if (row instanceof Map) list.add(row(row));
         current = store.get("current");
         next = (int) num(store.get("next"), list.size() + 1);
+        Object gone = parse(store.get("forgotten"));
+        if (gone instanceof List) for (Object pub : (List<?>) gone) if (pub instanceof String) forgotten.add((String) pub);
         if (store.get("list") == null) migrate(pairing);
         if (byId(current) == null) current = list.isEmpty() ? null : (String) list.get(0).get("id");
     }
@@ -104,7 +109,7 @@ final class Companies {
         return out;
     }
 
-    /** Only the names already paired here, never a remote company's directory. */
+    /** The accounts on this phone: each person's name in the companies it is in, once. */
     List<String> users() {
         List<String> names = new ArrayList<>();
         for (Map<String, Object> row : list) {
@@ -143,8 +148,45 @@ final class Companies {
             current = "c" + n;
             list.add(record(current, FIRST_PORT + n - 1, paired));
         }
+        if (paired.company != null) forgotten.remove(paired.company.companyPub);
         if (!extra) save();
         return current;
+    }
+
+    /** A company of the same account a PC let this phone into later (relay/MoreCompanies): added behind the one on screen. False: it is here already or was forgotten here. */
+    boolean addLater(PhoneConnection.Paired paired) {
+        if (paired.company == null || forgotten.contains(paired.company.companyPub)) return false;
+        String shown = current;
+        if (add(paired, true) == null) return false;
+        if (shown != null) current = shown;
+        save();
+        return true;
+    }
+
+    /** The companies (their keys) the question for later ones names: those here and those forgotten here. Null: no question –
+     *  the current company was accepted alone, or a record does not know its company yet. */
+    List<String> known() {
+        PhoneConnection.Paired shown = current();
+        if (shown == null || shown.company == null || shown.company.alone) return null;
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> row : list) {
+            PhoneConnection.Paired kept = paired(row);
+            if (kept == null || kept.company == null) return null;
+            out.add(kept.company.companyPub);
+        }
+        out.addAll(forgotten);
+        return out;
+    }
+
+    /** The row leaves the list for good. */
+    private void drop(Map<String, Object> row) {
+        if (row == null) return;
+        list.remove(row);
+        PhoneConnection.Paired kept = paired(row);
+        if (kept == null || kept.company == null) return;
+        forgotten.remove(kept.company.companyPub);
+        forgotten.add(kept.company.companyPub);
+        if (forgotten.size() > FORGOTTEN_MAX) forgotten.remove(0);
     }
 
     boolean setCurrent(String id) {
@@ -193,8 +235,7 @@ final class Companies {
 
     /** Removes one company; the first remaining one becomes current. Returns the new current id or null. */
     String remove(String id) {
-        Map<String, Object> row = byId(id);
-        if (row != null) list.remove(row);
+        drop(byId(id));
         if (id != null && id.equals(current)) current = list.isEmpty() ? null : (String) list.get(0).get("id");
         save();
         return current;
@@ -203,8 +244,7 @@ final class Companies {
     /** "Forget this phone": removes one company like remove(), and the list is on the disk before this returns – true once
      *  it is; false leaves the removal in memory only, and the Forget's journal open for the next start (B2). */
     boolean removeNow(String id) {
-        Map<String, Object> row = byId(id);
-        if (row != null) list.remove(row);
+        drop(byId(id));
         if (id != null && id.equals(current)) current = list.isEmpty() ? null : (String) list.get(0).get("id");
         return store.putNow(saved());
     }
@@ -282,6 +322,7 @@ final class Companies {
         out.put("list", Json.write(list));
         out.put("current", current);
         out.put("next", String.valueOf(next));
+        out.put("forgotten", forgotten.isEmpty() ? null : Json.write(forgotten));
         return out;
     }
 

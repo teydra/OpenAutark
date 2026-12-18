@@ -4,7 +4,7 @@
 // Owns: the held path of a drag. Never: timers, input, DOM or I/O (B-055 Q12).
 import { DRAG } from './hold-human-data.ts';
 import type { HoldModel, HoldTemplate } from './hold-human-data.ts';
-import type { Pt, Step } from './pointer-human.ts';
+import { clamp, type Pt, type Step } from './pointer-human.ts';
 import { seededRandom } from './pointer-motion.ts';
 
 export interface HoldOptions {
@@ -19,7 +19,6 @@ export interface HoldOptions {
 type Rect = NonNullable<HoldOptions['targetRect']>;
 type Knot = readonly [time: number, u: number, w: number];
 
-const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value));
 const sane = (value: number | undefined, fallback: number) => Number.isFinite(value) ? value! : fallback;
 const finitePoint = (point: Pt) => Number.isFinite(point.x) && Number.isFinite(point.y);
 const inside = (p: Pt, r: Rect) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;

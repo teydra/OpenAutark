@@ -22,11 +22,12 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
+import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { ProfileForm } from '../shell/LocalProfile.tsx';
 import { companyList } from './settings-lists.ts';
 import { AddBody } from './AddPanel.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
@@ -120,6 +121,11 @@ function BrowserRows() {
       {/\bAutarkSharedFiles\/1\b/.test(navigator.userAgent) && (
         <Row label="Shared files">
           <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:shared-files'; }}>Manage</button>
+        </Row>
+      )}
+      {nativeCan('aiConsent') && (
+        <Row label="AI data use" hint={AI_CONSENT_HINT}>
+          <button type="button" class="button ghost small" onClick={() => { sendNative({ t: 'ai.consent' }); }}>Change</button>
         </Row>
       )}
       {isPhoneApp() && (

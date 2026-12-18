@@ -101,10 +101,17 @@ public final class PhoneConnection {
     public static final class Pairing {
         public final List<Paired> companies = new java.util.ArrayList<>();
         public int missed;
-        public String proposedName = "";
+        /** Runs on the pairing's thread when the code is a Company ID: the person picks the account that joins, then choose(). Null: no account is named. */
+        public Runnable whoJoins;
+        private final java.util.concurrent.CompletableFuture<String> account = new java.util.concurrent.CompletableFuture<>();
+        volatile boolean fresh;
         volatile boolean cancelled;
         volatile RelayLink link;
-        public void cancel() { cancelled = true; RelayLink current = link; if (current != null) current.close(); }
+        /** The account's name; created: a new one, so it must not be someone's the company already has. */
+        public void choose(String name, boolean created) { fresh = created; account.complete(name); }
+        /** Waits for choose(); null once cancelled. */
+        String account() { whoJoins.run(); return account.join(); }
+        public void cancel() { cancelled = true; account.complete(null); RelayLink current = link; if (current != null) current.close(); }
         public boolean cancelled() { return cancelled; }
     }
 
@@ -152,6 +159,9 @@ public final class PhoneConnection {
     /** P5: a phone paired before asks a PC for its certificate once (Enrol); onEnrolled hears the pairing that gives. */
     private final Enrol enrol;
     private volatile java.util.function.Consumer<Paired> enrolled;
+    /** The account's companies this phone lacks, asked of its pinned PCs (MoreCompanies); onCompanies hears the pairings that gives. */
+    private final MoreCompanies more;
+    private volatile java.util.function.Consumer<List<Paired>> found;
     /** P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one). */
     private final java.util.Set<String> unwilling = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -159,6 +169,7 @@ public final class PhoneConnection {
         this.paired = paired;
         this.seed = Crypto.fromB64url(paired.seed);
         this.enrol = new Enrol(seed);
+        this.more = new MoreCompanies(seed);
         this.status = status;
     }
 
@@ -232,6 +243,7 @@ public final class PhoneConnection {
         attempt = 0;
         links.retryNow();
         directAgain.now();
+        askForMore();
         probe();
     }
 
@@ -249,6 +261,12 @@ public final class PhoneConnection {
 
     /** Runs on the connection's thread when a re-enrolment gave this phone its certificate, row, company and pins: the caller stores it. */
     public void onEnrolled(java.util.function.Consumer<Paired> listener) { enrolled = listener; }
+
+    /** Runs on the connection's thread when a PC let this phone into more of its account's companies: the caller stores them, then says have() again. */
+    public void onCompanies(java.util.function.Consumer<List<Paired>> listener) { found = listener; }
+
+    /** The companies (their keys) this phone has or was told to forget; null: it does not ask for more (Companies.known). */
+    public void have(List<String> companies) { if (more.have(companies)) nudge(); }
 
     /** The company's PCs changed (phoneUse.attach). */
     public void updatePcs(List<Pc> pcs) { if (!pcs.isEmpty()) update(before -> before.withPcs(pcs)); }
@@ -319,6 +337,9 @@ public final class PhoneConnection {
                 settle(order, current, failure);
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
+                List<Paired> foundNow = more.take(paired);
+                if (!foundNow.isEmpty() && found != null) found.accept(foundNow);
+                more.ask(System.currentTimeMillis());
                 upgrade(order, current);
                 long now = System.currentTimeMillis();
                 pause(Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now)));
@@ -504,6 +525,7 @@ public final class PhoneConnection {
             @Override public void message(Map<String, Object> message) {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
+                if (more.heard(current, message)) { nudge(); return; }
                 PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
@@ -521,6 +543,17 @@ public final class PhoneConnection {
         adopt(fp, next);
         if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null);
+        askForMore(fp);
+    }
+
+    /** The pinned PCs' open channels (all, or one PC's) are asked for the account's companies this phone lacks; a device the phone does not pin never is. */
+    private void askForMore(String... only) {
+        List<PeerChannel> due = new ArrayList<>();
+        for (Pc pc : paired.pcs) {
+            PeerChannel open = only.length == 0 || only[0].equals(pc.fingerprint) ? links.open(pc.fingerprint) : null;
+            if (open != null) due.add(open);
+        }
+        more.due(due);
     }
 
     /** A channel to `fp` is kept from now on (the loop's openChannel; host tests set one up the same way). */

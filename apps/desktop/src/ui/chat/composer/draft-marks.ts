@@ -88,10 +88,9 @@ export function shiftMarks(before: string, after: string, marks?: TextMarks): Te
 /**
  * A take (plain text + its spans) put into the draft at `target` (dictation-insert.ts: spacing, capital letter;
  * no target or not focused: appended). The take gets a dictated span, so typed and spoken parts stay apart
- * through later edits; `_typedBefore` is not needed for that – the send drops a
- * dictated span that covers the whole text. Marks the insert touches go (a replaced selection).
+ * through later edits; the send drops a dictated span that covers the whole text. Marks the insert touches go (a replaced selection).
  */
-export function insertMarked(text: string, marks: TextMarks | undefined, target: DictationTarget | null, piece: MarkedText, _typedBefore?: boolean): { text: string; marks?: TextMarks; caret: number } {
+export function insertMarked(text: string, marks: TextMarks | undefined, target: DictationTarget | null, piece: MarkedText): { text: string; marks?: TextMarks; caret: number } {
   const append = !target || !target.focused;
   const start = append ? text.length : Math.max(0, Math.min(target.start, text.length));
   const end = append ? text.length : Math.max(start, Math.min(target.end, text.length));

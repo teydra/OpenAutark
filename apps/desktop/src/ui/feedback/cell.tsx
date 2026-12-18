@@ -10,7 +10,8 @@ import { canSendFeedback, openFeedback } from './feedback.ts';
 export function FeedbackButton(props: { iconSize?: number }) {
   if (!canSendFeedback()) return null;
   return (
-    <button type="button" class="icon-button frame-header-button feedback-toggle" aria-label="Feedback" title="Feedback" onClick={() => { void openFeedback(); }}>
+    // data-keeps-popovers (lib/popover.tsx): a menu open at the press is still there for the screenshot.
+    <button type="button" data-keeps-popovers class="icon-button frame-header-button feedback-toggle" aria-label="Feedback" title="Feedback" onClick={() => { void openFeedback(); }}>
       <Icon name="megaphone" size={props.iconSize ?? 18} />
     </button>
   );

@@ -51,7 +51,10 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const { info } = accepted;
   const listed = numbers.deviceByKey(info.pub);
   if (listed?.removedAt !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; a removed device does not come back with the same key.');
-  let user = listed?.user ?? accepted.user; // a device that joins again takes its old place
+  // a device that joins again takes its old place, and only as the person Accept named
+  if (listed && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
+  refuseTakenPlace(deps, numbers, accepted);
+  let user = accepted.user;
   if (user === undefined) {
     if (!accepted.newPerson || !deps.createPerson) throw new WorkforceError('bad_request', 'Name the person this device belongs to.');
     const personId = deps.createPerson(accepted.newPerson);
@@ -70,6 +73,8 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
     phone = { deviceId: added.deviceId };
     ref = added.deviceId;
   }
+  const entry = numbers.deviceByKey(info.pub); // the certificate names the stored user: only ever the one Accept named
+  if (!entry || entry.removedAt !== undefined || entry.user !== user) throw new WorkforceError('conflict', 'This device is stored here under someone else. Remove it in Settings › Devices, then ask again.');
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   deps.linked?.({
@@ -77,6 +82,20 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
     body: `${info.name} joined as ${owner.name}'s ${info.kind === 'pc' ? 'device' : 'phone'} (device ${(grant.me as { device: number }).device}). Remove it in Settings › Devices.`,
   });
   return { ...grant, ...(phone ? { phone } : {}) };
+}
+
+/**
+ * Before anything is written (a new person too): the id a device brings is its own word. A stored row keeps its number and
+ * user, so a removed device's id never comes back, and one in use only with its own key, kind and person.
+ */
+function refuseTakenPlace(deps: Pick<AcceptDeps, 'db'>, numbers: Numbers, { info, user }: Accepted): void {
+  const place = numbers.deviceByRef(info.id);
+  if (place?.removedAt !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; its place is not given again.');
+  if (place && place.user !== user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
+  for (const row of new DevicesRepo(deps.db).list()) { // a phone's new pairing under the same key ends its earlier one (pwa/service.ts)
+    const taken = row.id === info.id ? row.kind !== info.kind || row.publicKey !== info.pub : row.publicKey === info.pub && !(row.kind === 'phone' && info.kind === 'phone');
+    if (taken) throw new WorkforceError('conflict', 'Another device here already uses this id or key. Remove that device first.');
+  }
 }
 
 /**

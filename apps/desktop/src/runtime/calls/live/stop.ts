@@ -1,4 +1,4 @@
-// Stop, hold and resume in a live call (DESIGN calls §5.5). The spoken stop word (stop-detector.ts), the Stop button
+// Stop, hold and resume in a live call. The spoken stop word (stop-detector.ts), the Stop button
 // (calls.stop) and the voice's pass_on stop are one trigger, in this order, in the same tick: the voice's audio is cut;
 // with nothing of an `in` agent running or about to start that is all; else each of them is held first (dispatcher.hold
 // 'call-stop:<callId>' – no turn of it starts, its wakes wait) and stopped exactly like the chat's Stop button
@@ -37,8 +37,6 @@ export interface StopDeps {
   bridge: Bridge;
   timers: Timers;
   holdMs?: number;
-  /** A voice's standing instructions again after a resume (voice-context.ts): the shared voice's (key SHARED_VOICE) or an agent's own mouth's. */
-  rules?(entry: LiveEntry, key: string): string | undefined;
 }
 
 /** Who stops: the owner, or another caller, who stops only what runs in a chat `may` lets through. */
@@ -68,7 +66,7 @@ export class CallStops {
     const s = this.s;
     const callId = entry.state.callId;
     const callChat = entry.state.conversationId;
-    this.deps.hub.mouths.stop(entry); // 1. the voices' audio: every mouth closes, nothing that waited for its turn is said (F3)
+    this.deps.hub.mouths.stop(entry); // 1. the voices' audio: every mouth closes, nothing that waited for its turn is said
     quiet(() => entry.voices.get(SHARED_VOICE)?.interrupt(), undefined); // and the shared voice is cut
     const may = (conversationId: string) => who.may?.(conversationId) ?? true;
     const ins = new Set(entry.state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId));
@@ -131,10 +129,7 @@ export class CallStops {
         s.wakes.wake({ agentId: item.agentId, reason: 'manual', conversationId: item.conversationId, ...(item.taskId ? { taskId: item.taskId } : {}), note: text, coalesceKey: `call-resume:${entry.state.callId}:${item.agentId}` });
       } catch (error) { s.log.warn('call resume wake failed', { agentId: item.agentId, error: String(error) }); }
     }
-    for (const [key, session] of entry.voices) {
-      const rules = this.deps.rules?.(entry, key);
-      if (rules) quiet(() => session.redirect(rules), undefined);
-    }
+    this.deps.hub.parts?.roles(entry); // every voice gets its standing instructions again
     return held.map((item) => item.agentId);
   }
 

@@ -30,8 +30,9 @@ export async function sideActAsking(
     let answer: SideBrowserResult;
     try { answer = await sideCall(ctx, { action: 'act', steps: group, ...how, ...on }, true); } catch (error) { Object.assign(total, { ok: false, error: reason(error) }); return false; }
     total.done = (total.done ?? 0) + (answer.done ?? (answer.ok ? group.length : 0));
-    for (const key of ['tab', 'url', 'title', 'text'] as const) if (answer[key] !== undefined) total[key] = answer[key];
-    if (answer.changes) changes.push(answer.changes);
+    for (const key of ['tab', 'url', 'title'] as const) if (answer[key] !== undefined) total[key] = answer[key];
+    // each segment's note and, when most of the page changed, its whole page – in the order they happened
+    for (const part of [answer.changes, answer.text]) if (part) changes.push(part);
     if (answer.humanCheck) total.humanCheck = true;
     if (answer.ok && !answer.timeUp) return true;
     Object.assign(total, { ok: answer.ok, ...(answer.error ? { error: answer.error } : {}), ...(answer.timeUp ? { timeUp: true } : {}), ...(answer.personActive ? { personActive: true } : {}) });

@@ -20,19 +20,17 @@
 // CLAUDE_CODE_SILENT_TURN_REMINDER overrides the nudge gate – how it parses "0" is unverified.
 // Owns: the start arguments, environment and hub config. Never: widens what a turn may do or drops the hub.
 
-import { HUB_SERVER } from './stream.ts';
+import type { Effort } from '../../../shared/model/providers.ts';
+import { HUB_SERVER } from '../shared.ts';
+import { USER_SETTINGS_ONLY } from './status.ts';
+import { cliModel } from './models.ts';
 import { RUN_TOKENS } from '../../agents/compact.ts';
 
 /** Claude Code compacts this far below the window it is told. */
 const CLAUDE_AUTOCOMPACT = RUN_TOKENS + 33_000;
 
-/** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. */
+/** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. The same on every platform. */
 export const CORE_TOOLS: readonly string[] = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch'];
-
-/** Identical tool set on all platforms. */
-export function coreTools(_platform: NodeJS.Platform = process.platform): string[] {
-  return [...CORE_TOOLS];
-}
 
 /**
  * Every turn process: no CLAUDE.md, no auto memory, no built-in git workflow text, and a damaged .claude.json is restored from
@@ -48,8 +46,12 @@ export const LEAN_ENV: Readonly<Record<string, string>> = {
  * again whole on every call, so its cache is asked for one hour (Claude Code 2.1.242+). On a plan login that is Claude Code's own
  * default for the main conversation (measured 15.–17.11.2026: all 15,807 calls asked for one hour); on an API-key login it
  * would be five minutes. A helper turn is never resumed and keeps the default.
+ * MCP_TIMEOUT (reports 0f6f4f5f, 3391df8a, 8f122e4f, Dec 2026): Claude Code waits 30 s for the hub at startup; with many turns
+ * starting at once on a loaded PC the hub answered in up to ~30 s, and a turn that gave up ran its whole first stretch without
+ * any workforce tool. HUB_CONNECT_MS: a slow start waits for the hub instead.
  */
-export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' };
+export const HUB_CONNECT_MS = 120_000;
+export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', MCP_TIMEOUT: String(HUB_CONNECT_MS) };
 
 /**
  * An agent turn's own flags (Runde "Halb" 21.11.2026): its session compacts near the run ceiling inside a run, not at about 967k
@@ -96,6 +98,12 @@ export class CliFlags {
 /** Session settings of every turn (`--settings`): only narrowing keys. A Secure-mode agent turn adds its permission rules (permissions.ts). */
 export const LEAN_SETTINGS = '{"disableAllHooks":true}';
 
+/** How every turn process starts: print mode, the JSON streams, the model and its effort (none for a model in `noEffort`). */
+export function baseArgs(model: string, effort: Effort, noEffort: ReadonlySet<string>): string[] {
+  return ['-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--model', cliModel(model), ...(noEffort.has(model) ? [] : ['--effort', effort === 'none' ? 'low' : effort])];
+}
+
 /** The prompt and tool flags: our prompt file (none: Claude Code's own), exactly `tools` (none for a helper turn), no commands, no hooks. */
 export function promptArgs(promptFile: string | undefined, tools: readonly string[], settings: string = LEAN_SETTINGS): string[] {
   return [...(promptFile ? ['--system-prompt-file', promptFile] : []), '--tools', tools.join(','), '--disable-slash-commands', '--settings', settings];
@@ -106,6 +114,9 @@ export function promptArgs(promptFile: string | undefined, tools: readonly strin
  * call goes on here. A tool's own limit and the stall watch stay what ends a call that hangs.
  */
 export const HUB_CALL_MS = 60 * 60_000;
+
+/** A process without the hub: no MCP server of the person's either, and nothing it could ask permission for. */
+export const NO_HUB: readonly string[] = ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none'];
 
 /** The hub's MCP config file text: its tools load upfront and startup waits for them (alwaysLoad). */
 export function hubConfig(mcp: { url: string; token: string }): string {

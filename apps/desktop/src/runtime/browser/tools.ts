@@ -126,7 +126,7 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
       ? `Batch: ${done} of ${steps.length} steps done – stopped before step ${done + 1} (${summaries[done]}) because one call's time was up: ${range(done + 1, steps.length)} did not run. ${done === 1 ? 'Step 1' : `Steps 1–${done}`} ran and must not be sent again; send only ${range(done + 1, steps.length)} as a new batch.`
       : headOf(done, result.ok ? undefined : result.error ?? 'unknown');
     return {
-      ...text(pageText(ctx, place, page, result.changes ?? result.text ?? '', head)),
+      ...text(pageText(ctx, place, page, [result.changes, result.text].filter(Boolean).join('\n'), head)),
       ...(done === 0 && !result.ok ? { isError: true } : {}),
       effect: outside ? { status: done === steps.length || sent(done) ? 'unknown' : 'failed' } : undefined, structured: { url: page.url, tab: page.tab, done, total: steps.length, ...(result.timeUp ? { timeUp: true } : {}) },
     };
@@ -183,7 +183,6 @@ async function inOwnChrome(computer: ComputerService | undefined, options: OwnCh
 /** The browser.* tools; `computer` reaches the person's own Chrome (browser.open where: 'chrome'), `ownChrome` is the tests' seam for starting it. */
 export function browserTools(browser: BrowserService, computer?: ComputerService, ownChrome: OwnChromeOptions = {}): ToolDef[] {
   const places = new Places();
-  const device = { remote: true, requires: 'device' as const };
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
     name: 'browser.open',
@@ -198,7 +197,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       },
       required: ['url'], additionalProperties: false,
     },
-    category: 'read', ...device, waitsOn: 'page',
+    category: 'read', remote: true, waitsOn: 'page',
     needs: { gate: 'web', web: 'open' },
     describe: (args) => ({ summary: `Open ${args.url}${args.where === 'chrome' ? " in the person's own Chrome" : ''}`, resource: hostOf(args.url), reversible: true, external: false }),
     async run(args, ctx) {
@@ -225,7 +224,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     name: 'browser.snapshot',
     description: "Returns a tab's accessibility snapshot with element refs. Its refs are what browser.act works on; browser.find returns only matching lines.",
     inputSchema: { type: 'object', properties: { tab: TAB_PROP, where: WHERE_PROP }, additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => ({ summary: 'Read the browser page', reversible: true, external: false }),
     async run(args, ctx) {
@@ -244,7 +243,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     name: 'browser.act',
     description: 'Does one action on the page, such as click, fill or select, and returns what changed. type presses real keys for autocomplete; many steps at once go in browser.batch.',
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, tab: TAB_PROP, where: WHERE_PROP, motion: MOTION_PROP, full: FULL_PROP }, required: ['action'], additionalProperties: false },
-    category: 'device', ...device, waitsOn: 'page',
+    category: 'device', remote: true, waitsOn: 'page',
     needs: { gate: 'web', web: 'tab', files: ['files'] },
     describe: (args) => ({ summary: stepSummary(args), reversible: args.submit !== true, external: args.submit === true }),
     run: (args, ctx) => runSteps(browser, places, ctx, { tab: args.tab, where: args.where, full: args.full, motion: args.motion, steps: [args] }, DEFAULT_MOTION),
@@ -261,7 +260,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       },
       required: ['steps'], additionalProperties: false,
     },
-    category: 'device', ...device, waitsOn: 'page',
+    category: 'device', remote: true, waitsOn: 'page',
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => {
       const outside = args.steps.some((step) => step.submit === true);
@@ -274,7 +273,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     name: 'browser.screenshot',
     description: 'Takes a screenshot of a tab. It is for visual checks; elements to act on come from browser.snapshot.',
     inputSchema: { type: 'object', properties: { tab: TAB_PROP, fullPage: { type: 'boolean', description: 'The whole page (my own browser).' }, where: WHERE_PROP }, additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => ({ summary: 'Screenshot of the browser page', reversible: true, external: false }),
     async run(args, ctx) {
@@ -294,7 +293,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     name: 'browser.extract',
     description: 'Returns the visible text of a page, or of a CSS selector in my own browser.',
     inputSchema: { type: 'object', properties: { tab: TAB_PROP, css: { type: 'string', maxLength: 500 }, maxChars: { type: 'integer', minimum: 500, maximum: 100_000 }, where: WHERE_PROP }, additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => ({ summary: 'Read text from the browser page', reversible: true, external: false }),
     async run(args, ctx) {
@@ -316,7 +315,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     name: 'browser.tabs',
     description: "Lists the open tabs and recent downloads, closes one or switches to one of mine. In chat and global I also see that space's tabs on the person's other PCs – what the people there have open.",
     inputSchema: { type: 'object', properties: { close: TAB_ID, activate: TAB_ID, where: WHERE_PROP }, additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => ({ summary: args.close ? `Close tab ${args.close}` : 'List browser tabs', reversible: true, external: false }),
     async run(args, ctx) {

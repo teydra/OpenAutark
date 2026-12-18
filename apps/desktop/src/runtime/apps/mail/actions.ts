@@ -7,7 +7,7 @@
 // Owns: the tool behaviour. Never: returns an attachment's bytes, a header value of the login, or a password.
 
 import { ReconnectNeeded, type McpCallResult, type MailTarget } from '../types.ts';
-import { astring, flagsOf, parseEnvelope, searchDate, str, type ImapArg, type ImapValue } from './imap-parse.ts';
+import { astring, bytesOf, flagsOf, parseEnvelope, searchDate, str, type ImapArg, type ImapValue } from './imap-parse.ts';
 import { MailError, messageId, type Folder, type Mailbox, type MessageRef } from './mailbox.ts';
 import { buildMessage, quoteOriginal, replyRecipients, replySubject, replyThreading } from './mime-build.ts';
 import { decodeWords, formatAddress, parseAddressList, type MailAddress } from './mime-text.ts';
@@ -67,9 +67,8 @@ export interface Summary { id: string; date?: string; from: string; to: string; 
 
 function summaryOf(folder: string, validity: number, uid: number, row: Map<string, ImapValue>): Summary {
   const env = parseEnvelope(row.get('ENVELOPE'));
-  const flags = flagsOf(row.get('FLAGS')).map((f) => f.toUpperCase());
-  const body = row.get('BODY[]');
-  const raw = Buffer.isBuffer(body) ? body : Buffer.from(str(body) ?? '', 'utf8');
+  const flags = flagsOf(row.get('FLAGS'));
+  const raw = bytesOf(row.get('BODY[]'));
   const parsed = raw.length ? parseMessage(raw) : undefined;
   const automatic = automaticMail(parsed?.headers ?? new Map(), env.from[0]?.address); // B-059 (headers past 8 KB: best effort)
   return {
@@ -120,10 +119,9 @@ async function fetchFull(ctx: MailContext, ref: MessageRef): Promise<{ parsed: P
   ctx.target.assertCurrent?.();
   const row = rows.get(ref.uid);
   if (!row?.get('BODY[]')) throw new MailError('That message is gone (moved or deleted) – search again.');
-  const body = row.get('BODY[]');
-  const raw = Buffer.isBuffer(body) ? body : Buffer.from(str(body) ?? '', 'utf8');
+  const raw = bytesOf(row.get('BODY[]'));
   const size = Number(str(row.get('RFC822.SIZE'))) || raw.length;
-  return { parsed: parseMessage(raw), flags: flagsOf(row.get('FLAGS')).map((f) => f.toUpperCase()), truncated: size > raw.length };
+  return { parsed: parseMessage(raw), flags: flagsOf(row.get('FLAGS')), truncated: size > raw.length };
 }
 
 function clipBytes(value: string, max: number): { text: string; clipped: boolean } {
@@ -206,7 +204,8 @@ async function deliver(ctx: MailContext, raw: Buffer, recipients: MailAddress[],
 }
 
 async function compose(ctx: MailContext, args: Args, mode: 'draft' | 'send' | 'reply'): Promise<McpCallResult> {
-  const own = { address: ctx.target.address };
+  const name = ctx.target.fromName?.();
+  const own = { address: ctx.target.address, ...(name ? { name } : {}) };
   let to: MailAddress[];
   let cc: MailAddress[];
   let bcc: MailAddress[] = [];

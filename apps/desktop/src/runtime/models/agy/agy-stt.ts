@@ -31,7 +31,7 @@ const same = (a: string, b: string) => (process.platform === 'win32' ? path.reso
 /** The model's answer as it stands (the caller cleans it, as for every hearing model). */
 export async function agyTranscribe(s: Partial<Pick<RuntimeServices, 'agy'>>, _account: Account, take: AgyTake, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<string> {
   const name = `recording.${take.extension}`;
-  return s.agy!({
+  const { response, used } = await s.agy!({
     agent: { name: 'autark-scribe', tools: ['view_file'], instructions: take.system },
     prompt: `Open the audio file ${name} in this folder and listen to it. ${take.prompt}\nIf you cannot hear it, answer exactly ${NO_AUDIO}.`,
     file: { from: take.path, as: name },
@@ -42,9 +42,8 @@ export async function agyTranscribe(s: Partial<Pick<RuntimeServices, 'agy'>>, _a
       const named = Object.entries(parameters).filter(([key]) => /path/i.test(key)).map(([, value]) => value);
       return OPEN_TOOLS.has(tool) && named.length > 0 && named.every((value) => typeof value === 'string' && same(value, path.join(dir, name)));
     },
-  }, ({ response, used }) => {
-    // an answer without the file opened is the model talking, not what was said
-    if (!used.length || response.includes(NO_AUDIO)) throw new WorkforceError('unavailable', 'Google Antigravity could not hear this recording.');
-    return response;
   });
+  // an answer without the file opened is the model talking, not what was said
+  if (!used.length || response.includes(NO_AUDIO)) throw new WorkforceError('unavailable', 'Google Antigravity could not hear this recording.');
+  return response;
 }

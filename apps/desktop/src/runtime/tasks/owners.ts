@@ -1,20 +1,13 @@
 // Owner moves of tasks:
-// - an archived agent's unfinished tasks are given to its successor (tasks/give.ts): the agent named when it was
-//   archived, else its next active manager, else a manager agent of its space, else a company-wide manager. With no
-//   manager left a task waits on the person. Rebuild tasks P2 (30.11.2026): nothing moves into a chat or a 1:1 with it – a
-//   task never lives in a chat; its successor works in the task's room like any owner;
+// - an archived agent's unfinished tasks go to its successor (tasks/give.ts): the agent named at archiving, else its next
+//   active manager, else a manager of its space, else a company-wide one; with none left a task waits on the person;
 // - the responsible manager owns work "team" could not place (tasks/give.ts pickOwner);
-// - a person's Stop pauses the work on a task (a wait on 'paused' with who stopped it – rebuild tasks P8); their line in the task's room, an answer
-//   to an ask of the task, Resume, or giving it on ends the pause; a line of the person or colleague a task waits on opens
-//   it (onPersonLine). The person ending or removing a task stops a turn still running on it.
-// 02.12.2026 (task_52zcqqxn): a colleague or Autark ending, removing or giving away an agent's task tells that agent's
-//   running turn at once instead of nothing (stopRuns); a person's end stops a to-do's turn inside a quest too.
-// 02.12.2026 (Konrad): a turn that has not ended 2 minutes after that note is interrupted hard, like a person's drop
-//   (TAKEN_GRACE_MS) – the engine's own bash bypasses the tool registry, and the block on the agent's other runs is
-//   limited to those 2 minutes.
+// - a person's Stop pauses a task (a wait on 'paused' with who stopped it); their line in its room, an answer, Resume or
+//   giving it on ends the pause; a line of the one a task waits on opens it (onPersonLine). The person ending or removing
+//   a task stops a turn still running on it; a colleague or Autark ending, removing or giving away an agent's task tells
+//   its running turn (stopRuns), and one still running TAKEN_GRACE_MS later is interrupted hard.
 // Owns: picking the successor / responsible manager and the pause rules.
-// Never: archives agents (org/service.ts does, then emits 'agent.removed'), finishes a task, or hands work to an
-// archived agent.
+// Never: archives agents (org/service.ts), finishes a task, or hands work to an archived agent.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -27,6 +20,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { addFacts } from './changes.ts';
 import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
@@ -104,7 +98,7 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
   t.emit(t.mutate(task.id, (draft) => {
     draft.status = 'waiting';
     draft.waitingOn = { on: 'who', who: HUMAN_ID, why, since: t.s.clock.now() };
-    draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `${previous} was archived; no manager could take this over.`].slice(-20) };
+    addFacts(draft, [`${previous} was archived; no manager could take this over.`]);
   }));
   tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
 }
@@ -118,9 +112,9 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | un
     draft.status = 'waiting';
     draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
   });
-  for (const agentId of new Set([before.assigneeId].filter((id): id is string => Boolean(id)))) t.s.wakes.cancel(agentId, { taskId: id });
+  if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
   withdrawWait(t.s, before);
-  t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   return task;
 }
 
@@ -133,7 +127,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
     endPause(t.repo, draft, now);
     draft.ledger = { ...draft.ledger, movedAt: now };
   });
-  t.line(task, { type: 'note', text: `Resumed:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
     tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task "${excerpt(task.title, 120)}".` });
   }

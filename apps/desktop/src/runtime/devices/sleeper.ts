@@ -1,15 +1,11 @@
-// Sicher-Runde 19.11.2026 – the wake helper ("sleeper"): what runs while this PC's app is closed, so my other devices can
-// start it again. The same Autark.exe as Node (ELECTRON_RUN_AS_NODE, sleeper-main.ts – Smart App Control blocks every new
-// unsigned executable, so it is no new program), without window, runtime or database: one outbound WebSocket to the
-// meeting server under the helper's own key (wake-sign.ts; registered findable, pinning nobody – nothing is shared with
-// anyone), and one kind of message it takes: a sealed 'pair' request carrying a wake signed by one of my own linked PCs,
-// fresh and once (checkWake). Then it answers, starts the app (an ordinary start – the person's, so a quit by the person
-// does not hold it back) and ends. Anything else gets a refusal. It ends as well when the meeting server hands its key to
-// another helper (close 4009) or when the app starts by itself (sleeper-main.ts watches run-state.json).
-// Reconnects with backoff (1 s … 30 s, PACE.link, one-shot timers); no ping from the server for 60 s ends the socket (re-armed by
-// traffic – no polling); the server's text beat is echoed (identity-sync P1, 30.11.2026: inbound data for its host).
-// Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – was a copied ladder 1, 2, 5, 15, 30, 60 s.
-// identity-sync P3 (30.11.2026): the box key and the seal are the link core's (shared/link, asynchronous WebCrypto).
+// The wake helper ("sleeper"): what runs while this PC's app is closed, so my other devices can start it again. The same
+// Autark.exe as Node (ELECTRON_RUN_AS_NODE, sleeper-main.ts – Smart App Control blocks every new unsigned executable),
+// without window, runtime or database: one outbound WebSocket to the meeting server under the helper's own key
+// (wake-sign.ts; findable, pinning nobody), and one message it takes: a sealed 'pair' request carrying a wake signed by
+// one of my own linked PCs, fresh and once (checkWake). Then it answers, starts the app (an ordinary start) and ends;
+// anything else is refused. It ends too when the server hands its key to another helper (close 4009) or the app starts
+// by itself (run-state.json). Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
+// the server's text beat is echoed. Box key and seal: shared/link.
 // Owns: the helper's server connection and its one decision. Never: tunnels data, answers anything but a wake, starts
 // anything but the app, or logs keys.
 

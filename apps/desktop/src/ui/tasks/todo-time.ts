@@ -8,7 +8,7 @@
 
 import type { Task } from '../../shared/model/tasks.ts';
 import { DAY_BOUNDARY_HOUR, clockMinutes } from '../../shared/model/day-settings.ts';
-import { LATER_MS, isRinging, onForYouList, timerAt } from '../../shared/model/todo-later.ts';
+import { LATER_MS, endOfToday, isRinging, onForYouList, timerAt } from '../../shared/model/todo-later.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { clockText } from './when-text.ts';
 
@@ -16,12 +16,6 @@ export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 
 type Listed = Pick<Task, 'assigneeKind' | 'status' | 'widget' | 'at'> & { assigneeId?: string };
-
-function nextMidnight(now: number): number {
-  const date = new Date(now);
-  date.setHours(24, 0, 0, 0);
-  return date.getTime();
-}
 
 /**
  * The next moment the list reads differently by time alone: a to-do's time passes, a timer comes within 12 h, and –
@@ -37,7 +31,7 @@ export function nextListChange(list: readonly Listed[], now: number): number | u
     consider(task.at);
     if (timerAt(task) !== undefined && !isRinging(task, now)) consider(task.at - LATER_MS);
   }
-  if (timed) consider(nextMidnight(now));
+  if (timed) consider(endOfToday(now));
   return Number.isFinite(next) ? next : undefined;
 }
 

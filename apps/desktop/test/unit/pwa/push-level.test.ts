@@ -50,20 +50,15 @@ test('a one-tap ask\'s buttons reach the payload, its id then the to-do\'s (the 
   assert.deepEqual(sent.map((item) => [item.payload.buttons, item.payload.id]), [[['Yes', 'Later'], 'task_1'], [undefined, 'note_2']]);
 });
 
-test('pushNotify passes the channel\'s silent through (Sound off); an old pwa.enabled false holds nothing back (B-078)', async () => {
+test('pushNotify passes the channel\'s silent through (Sound off)', async () => {
   const calls: Array<{ message: PushMessage; options?: { silent?: boolean } }> = [];
-  let enabled = true;
   const service = Object.create(PwaService.prototype) as PwaService;
   Object.assign(service, {
     deps: {
-      settings: { get: () => ({ pwa: { enabled } }) },
       push: { send: async (message: PushMessage, options?: { silent?: boolean }) => { calls.push({ message, options }); return 1; } },
     },
   });
   await service.pushNotify({ kind: 'reply', title: 'Tom', body: 'Done', silent: true });
   await service.pushNotify({ kind: 'reply', title: 'Tom', body: 'Done' });
   assert.deepEqual(calls.map((call) => call.options), [{ silent: true }, { silent: false }]);
-  enabled = false;
-  assert.equal(await service.pushNotify({ kind: 'important', title: 'Tom', body: 'Down', silent: false }), 1);
-  assert.equal(calls.length, 3);
 });

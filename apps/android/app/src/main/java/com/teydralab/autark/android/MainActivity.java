@@ -24,6 +24,7 @@
 // goes through PhoneUseUpgrade.begin, and resumed() continues it after Android's "install unknown apps" switch.
 // The page loads with every PC off; its data paths go through the PC it is on (one PC per page; the app is linked to
 // every PC of the company and no PC outranks another).
+// Volume up + down together on the page is the quick way into feedback (VolumePair; NativePort.feedback), one key alone the volume.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
 package com.teydralab.autark.android;
 
@@ -33,6 +34,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,6 +42,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -73,6 +76,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         @Override public void linked() { on(shown -> shown.port.resume()); }
         @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
         @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
+        @Override public void companies(List<PhoneConnection.Paired> more) { on(shown -> { for (PhoneConnection.Paired one : more) shown.companies.addLater(one); shown.sendCompanies(); }); }
     };
 
     private WebView web;
@@ -91,6 +95,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
     private ShareIn.Shared pendingShare;
+    /** Volume up + down together on the page: feedback; one key alone waits here for the other, on `keys`. */
+    private final VolumePair volume = new VolumePair();
+    private final Handler keys = new Handler(Looper.getMainLooper());
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
@@ -297,7 +304,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void showPair(String code, boolean adding) {
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
-        PairScreens.show(this, content, code, adding, companies.users(), this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
+        PairScreens.show(this, content, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
     }
 
     /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
@@ -305,7 +312,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pairing != null) { pairing.cancel(); pairing = null; }
         if (id == null) return;
         PhoneConnection.Pairing[] running = new PhoneConnection.Pairing[1];
-        running[0] = pairing = PairRun.start(this, id, (paired) -> {
+        running[0] = pairing = PairRun.start(this, id, companies.users(), (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
             if (paired != null) {
@@ -568,7 +575,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> UpdateCheck.now(this, updates));
     }
 
-    private void sendCompanies() { port.companies(companies.listJson(link == null ? null : link.pcName())); }
+    private void sendCompanies() {
+        port.companies(companies.listJson(link == null ? null : link.pcName()));
+        askForMore();
+    }
+
+    /** The link asks its PCs for the account's companies this phone lacks, by the list as it is now. */
+    private void askForMore() { if (link != null) link.connection.have(link.company.equals(companies.currentId()) ? companies.known() : null); }
 
     private static void on(Consumer<MainActivity> step) {
         MainActivity shown = current;
@@ -707,7 +720,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> AppNotices.clear(this));
         showIncomingCall();
         optional(this::offerFullScreenCalls);
-        if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        if (link != null) { askForMore(); link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
@@ -724,13 +737,35 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
         if (place != null) out.putString("route", place);
     }
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode(), action = event.getAction();
+        if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
+        if (port == null || !pageUp || setup) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }
+        VolumePair.Step step = volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,
+                action == KeyEvent.ACTION_DOWN, event.getRepeatCount(), event.getEventTime());
+        volumeStep(step);
+        return step.consumed || super.dispatchKeyEvent(event);
+    }
+
+    /** What the keys came to: the volume Android would change now (a call's, else the media's), the page's message, the wait. */
+    private void volumeStep(VolumePair.Step step) {
+        if (step.volume != 0) {
+            AudioManager audio = getSystemService(AudioManager.class);
+            if (audio != null) audio.adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
+        }
+        if (step.feedback != 0 && port != null) port.feedback(step.feedback > 0);
+        if (step.waitMs > 0) keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs);
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (!focused) volumeStep(volume.reset());
         if (focused) optional(() -> SelfUpdate.maybeShowConfirm(this));
     }
 
     @Override protected void onDestroy() {
         if (current == this) current = null;
+        keys.removeCallbacksAndMessages(null);
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again
         PhoneUseCard.close();
         PairScreens.stop();

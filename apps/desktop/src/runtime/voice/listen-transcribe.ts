@@ -18,6 +18,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { createListener, listenOptions, type Listener } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
+import { NO_TEXT } from './transcribe-endpoint.ts';
 
 export const LISTEN_TIMEOUT_MS = 120_000;
 /** What the model answers for a recording without speech. */
@@ -81,7 +82,7 @@ export function transcriptionAsk(language: string | undefined, dictation?: Liste
 export function spokenText(answer: string): string {
   const text = answer.trim().replace(/^["“„']+|["”']+$/g, '').trim();
   if (!text || text.toLowerCase() === NO_SPEECH) return '';
-  if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
+  if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', NO_TEXT);
   return text;
 }
 

@@ -1,27 +1,15 @@
-// One floating bubble per person on this PC (task_zbnv2b3h, 26.11.2026). Every company runs its own app process with
-// its own data folder, so Electron's single-instance lock holds one company only; the bubble (float-bar-window.ts) and
-// its global shortcut belong to just one of them: the first that is ready and gets this lock. The lock is a local
-// socket that the operating system frees when its process ends, however it ends: a named pipe on Windows, an abstract
-// socket on Linux. A company that finds the lock held connects to it and waits; that connection closing – the holder
-// quit or died – is its turn to try again, and a slow retry covers anything else. CEO 15.12.2026 ("bei manchen Firmen da,
-// bei manchen nicht"): every company shows the bubble's icon; a click or pull on it in a waiting company asks the holder
-// over that connection (take: "take\n"), the holder closes its bubble (onLose) and lets go, the asker takes it. A holder whose bubble fails to open
-// lets the lock go again, so a broken company never keeps the bubble from the others.
-// macOS (task_0fkwakw9): a socket file there survives a crash, and removing a stale one after a refused connect is a
-// race – two companies can both see "refused", one removes the file and listens, the other removes that new file and
-// listens too: two bubbles. So macOS takes an flock instead: open(2) with O_EXLOCK|O_NONBLOCK on a fixed file in the
-// person's own Library (XNU sys/fcntl.h: O_EXLOCK 0x20; EWOULDBLOCK while another descriptor holds it). The lock sits on
-// the open file, the descriptor stays open as long as this company holds the bubble, and the kernel lets go when it is
-// closed – a quit, a kill or a crash alike; libuv opens with O_CLOEXEC, so no child process inherits it. The file itself
-// is never removed (removing it while held would let the next company lock a new file beside the old lock). There is
-// no socket to hear the holder go, so a waiting company tries again every 2 s – one open(2) that fails at once.
-// Where the file system has no locks (EOPNOTSUPP, e.g. some network homes), onUnsupported keeps the old rule: the
-// first company alone shows the bubble. Any other platform gets no address (null) and keeps that rule too.
-// Mixed versions: up to 0.3.23 macOS keeps the first-company-alone rule. Older versions do not know this lock, so beside a
-// company on an older version only the first company shows the bubble; the lock takes over once every company runs 0.3.24+.
-// 08.12.2026: no bubble at all on a Wayland session (runsOnWayland; no company then takes the lock). There Electron cannot
-// place the bubble, and GNOME counts it as the app's window, so after closing the main window a dock or app-grid click
-// only focused the bubble. It comes back once Electron can place it properly.
+// One floating bubble per person on this PC. Every company runs its own app process, so Electron's single-instance lock
+// holds one company only; the bubble (float-bar-window.ts) and its global shortcut belong to the first company that
+// gets this lock: a local socket the OS frees when its process ends (a named pipe on Windows, an abstract socket on
+// Linux). A company that finds it held connects and waits; that connection closing is its turn to try again, a slow
+// retry covers anything else. Every company shows the bubble's icon; a click or pull in a waiting company asks the
+// holder ("take\n"), the holder closes its bubble (onLose) and lets go. A holder whose bubble fails to open lets go too.
+// macOS: a socket file survives a crash and removing a stale one races (two bubbles), so macOS takes an flock instead:
+// open(2) with O_EXLOCK|O_NONBLOCK (0x20; EWOULDBLOCK while held) on a fixed file in the person's Library, kept open
+// while this company holds the bubble; the kernel lets go on quit, kill or crash (O_CLOEXEC: no child inherits it). The
+// file is never removed. A waiting company tries again every 2 s.
+// No locks on the file system (EOPNOTSUPP, some network homes) or another platform: the first company alone shows the
+// bubble. A Wayland session shows none (runsOnWayland): Electron cannot place it and GNOME takes it for the app's window.
 // Owns: who shows the bubble – the lock, the wait for it, and where there is none. Never: opens the bubble itself, reads
 // a company's data, removes files.
 

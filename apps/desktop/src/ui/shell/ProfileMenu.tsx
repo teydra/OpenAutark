@@ -30,7 +30,6 @@ import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { confirm } from '../lib/dialog.tsx';
-import { openFeedback } from '../feedback/feedback.ts';
 import { act } from '../settings/controls.tsx';
 import { companyLine, companyMenu, plural } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
@@ -39,9 +38,6 @@ import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { QuotaRail } from './QuotaRail.tsx';
-
-/** The command palette's Feedback: a screenshot, then the feedback page. */
-export { openFeedback };
 
 const items = (): MenuItem[] => [ // read when shown: isMobile is set after this module loads
   { label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() },
@@ -174,7 +170,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   return (
     <>
       <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
-        {desktopCompany?.profile ? <Badge name={desktopCompany.profile.name} photo={desktopCompany.profile.photo} size={props.size ?? 36} /> : <HumanAvatar size={props.size ?? 36} />}
+        {desktopCompany?.profile?.photo ? <Badge name={desktopCompany.profile.name} photo={desktopCompany.profile.photo} size={props.size ?? 36} /> : <HumanAvatar size={props.size ?? 36} />}
       </button>
       <Menu
         anchor={ref.current}

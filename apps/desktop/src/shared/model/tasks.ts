@@ -242,8 +242,7 @@ export interface TaskWatch { on: WatchSource; since: number }
  * The widget of a to-do an agent programmed itself (an ```app todo=true fence): it points back at
  * the fence – the message stays the only copy of the app's HTML – and is no catalog block (never
  * validated as an ask block, no "Show as…", no timer). Stored in the to-do's widget column.
- * `Task.widget` is still typed `UiBlock`; read it as a TodoWidget through
- * shared/blocks/app-todo.ts `appWidgetOf`.
+ * `Task.widget` is still typed `UiBlock`; shared/blocks/app-todo.ts `appWidgetOf` reads this one from it.
  */
 export interface AppTodoWidget {
   type: 'app';
@@ -253,9 +252,6 @@ export interface AppTodoWidget {
   permissions: string[]; // what the app may ask the person for (granted by them, once)
   expand?: boolean;
 }
-
-/** What a human to-do's widget column holds: a catalog ask block or a mini-app. */
-export type TodoWidget = UiBlock | AppTodoWidget;
 
 // ---------------------------------------------------------------- declined to-dos (addition F06)
 

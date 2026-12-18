@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { LAST_WORDS_MS, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
+import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { noPortVoice } from '../../../src/runtime/calls/audio-port/server.ts';
@@ -134,8 +136,7 @@ test('hub: hung up right after speaking – the line 1.2 s later reaches the age
   release();
   await s.flush();
   assert.equal(s.hub.entry('call_1'), undefined, 'then the call ended');
-  const block = s.bridge.endBlock('call_1', 'ag_ava');
-  assert.ok(block && /Und schick Ben die Datei/.test(block), 'the last line is in the agent\'s end block');
+  assert.match(takeRepairNotes(s.services, 'ag_ava', MAIN_THREAD).join('\n'), /Und schick Ben die Datei/, 'the last line is in the end block the agent keeps');
 });
 
 test('hub: a normal hang-up is unchanged – a voice without drain, or a call that left this PC, ends at once', async () => {

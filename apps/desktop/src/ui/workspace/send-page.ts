@@ -6,6 +6,7 @@
 // Owns: that hand-over. Never: sends a message or reads the page beyond its picture.
 
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
+import { base64Bytes } from '../lib/base64.ts';
 import { uploadFile } from '../lib/files.ts';
 import { bridge } from '../lib/platform.ts';
 import { shownConversationId } from '../lib/store.ts';
@@ -13,12 +14,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { hostOf } from './browser-model.ts';
 import { browserPages } from './pages.ts';
 
-function jpeg(dataUrl: string): Blob {
-  const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: 'image/jpeg' });
-}
+const jpeg = (dataUrl: string): Blob => new Blob([base64Bytes(dataUrl.slice(dataUrl.indexOf(',') + 1))], { type: 'image/jpeg' });
 
 /** The page of tab `id` into the open chat's message field. */
 export async function sendPageToChat(id: string): Promise<void> {

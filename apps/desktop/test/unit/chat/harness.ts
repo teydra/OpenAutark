@@ -74,7 +74,7 @@ export class FakeTimers implements Timers {
 export interface FakeCall { name: string; category?: ActionCategory; own?: boolean; ok?: boolean; nested?: boolean }
 
 /**
- * B-080: a fake run journal for delivery's worked-line check (chat/worked.ts): `add` records a run with its trigger and
+ * B-080: a fake run journal for delivery's worked-line check (chat/delivery-route.ts): `add` records a run with its trigger and
  * tool calls (journaled as the registry and the engines do: a tool_call, then its tool_result). `runs` goes into
  * harness({ runs }).
  */

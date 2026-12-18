@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineCaps } from '../engines/types.ts';
 import type { ToolSpec } from '../tools/types.ts';
-import type { TurnPlan } from './turn-types.ts';
+import type { RoutedTurn, TurnPlan } from './turn-types.ts';
 import { engineOffer } from '../tools/core-sets.ts';
 
 /** The prompt sections whose change starts a session fresh. */
@@ -33,4 +33,12 @@ export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'ag
 export function promptKey(prompt: { stable: string; stableSections?: ReadonlyArray<{ name: string; text: string }> }): string {
   const own = prompt.stableSections?.filter((section) => OWN_SECTIONS.has(section.name)).map((section) => section.text).join('\u0000');
   return createHash('sha256').update(own ?? prompt.stable).digest('hex');
+}
+
+/**
+ * The key the session `ref` is bound with after this turn: the session the turn resumed keeps the one it started with (a
+ * native fork its parent's), a new one started with this turn's prompt; a session from before the key was kept takes this turn's.
+ */
+export function boundKey(turn: Pick<RoutedTurn, 'session' | 'promptKey'>, ref: string): RoutedTurn['promptKey'] {
+  return (turn.session?.ref === ref ? turn.session.promptKey : undefined) ?? turn.promptKey;
 }

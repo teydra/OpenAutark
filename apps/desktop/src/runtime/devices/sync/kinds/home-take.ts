@@ -159,12 +159,11 @@ async function aside(t: Take, rel: string, mine: FileState): Promise<void> {
  * device) instead of standing alone ({n: 1}), so a file only one home changed while the update ran is taken, not doubled.
  */
 export function firstVv(data: string | undefined, folder: Folder, self: number): (rel: string, sha: string) => Vv {
-  let agreed = new Map<string, Set<string>>();
+  const agreed = new Map<string, Set<string>>();
   try {
     const file = path.join(data ?? '', 'share', `project-${createHash('sha256').update(folder.key).digest('hex').slice(0, 24)}.json`);
     const value = JSON.parse(readFileSync(file, 'utf8')) as { id?: unknown; agreed?: Record<string, Record<string, unknown>> };
     if (data && value.id === folder.id && value.agreed && typeof value.agreed === 'object') {
-      agreed = new Map();
       for (const list of Object.values(value.agreed)) for (const [rel, sha] of Object.entries(list ?? {})) if (typeof sha === 'string' && sha) (agreed.get(rel) ?? agreed.set(rel, new Set()).get(rel)!).add(sha);
     }
   } catch { /* none, or not for this folder: every file stands alone */ }

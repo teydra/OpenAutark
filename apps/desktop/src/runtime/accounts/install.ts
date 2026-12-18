@@ -56,40 +56,28 @@ export interface InstallRoute { command: string; args: string[]; env?: NodeJS.Pr
 
 export interface InstallDeps { supervisor: Supervisor; finder: ExecutableFinder; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; timeoutMs?: number; demo?: boolean }
 
-/** Claude Code's official native installer (stable channel). */
-export function claudeInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
-  return platform === 'win32'
-    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://claude.ai/install.ps1'))) stable; if (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.local/bin/claude.exe'))) { exit 1 }"] }
-    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash -s stable'] };
-}
+/**
+ * The official installers: the Windows script with its arguments, the file it must leave (Join-Path of a folder variable
+ * and a path; without one the finder alone decides), and the pipe elsewhere. Claude Code: stable channel
+ * (code.claude.com/docs/en/setup); Antigravity: antigravity.google/docs; Grok Build: docs.x.ai/build, the classic CLI;
+ * Kimi Code: the global mirror (kimi.com/code/docs).
+ */
+const OFFICIAL: Readonly<Partial<Record<InstallableCli, { windows: string; args?: string; leaves?: string; unix: string }>>> = {
+  claude: { windows: 'https://claude.ai/install.ps1', args: ' stable', leaves: "$env:USERPROFILE '.local/bin/claude.exe'", unix: 'https://claude.ai/install.sh | bash -s stable' },
+  codex: { windows: 'https://chatgpt.com/codex/install.ps1', leaves: "$env:LOCALAPPDATA 'Programs\\OpenAI\\Codex\\bin\\codex.exe'", unix: 'https://chatgpt.com/codex/install.sh | sh' },
+  antigravity: { windows: 'https://antigravity.google/cli/install.ps1', leaves: "$env:LOCALAPPDATA 'agy\\bin\\agy.exe'", unix: 'https://antigravity.google/cli/install.sh | bash' },
+  'grok-cli': { windows: 'https://x.ai/cli/install.ps1', unix: 'https://x.ai/cli/install.sh | bash' },
+  'kimi-cli': { windows: 'https://code.kimi.ai/kimi-code/install.ps1', unix: 'https://code.kimi.ai/kimi-code/install.sh | bash' },
+};
 
-/** Codex's official standalone installer; the caller's env (never dropped: PATH, SystemRoot …) plus CODEX_NON_INTERACTIVE=1. */
-export function codexInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
-  const quiet: NodeJS.ProcessEnv = { ...(env ?? process.env), CODEX_NON_INTERACTIVE: '1' };
-  return platform === 'win32'
-    ? { command: 'powershell.exe', env: quiet, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://chatgpt.com/codex/install.ps1'))); if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\\OpenAI\\Codex\\bin\\codex.exe'))) { exit 1 }"] }
-    : { command: '/bin/bash', env: quiet, args: ['-c', 'set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | sh'] };
-}
-
-/** Google Antigravity CLI's official installer (antigravity.google/docs: CLI install). */
-export function antigravityInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
-  return platform === 'win32'
-    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://antigravity.google/cli/install.ps1'))); if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe'))) { exit 1 }"] }
-    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | bash'] };
-}
-
-/** #28 (Autark-Plus): Grok Build's official installer, stable channel (docs.x.ai/build; the classic CLI – providers.ts). */
-export function grokInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
-  return platform === 'win32'
-    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://x.ai/cli/install.ps1')))"] }
-    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://x.ai/cli/install.sh | bash'] };
-}
-
-/** Kimi Code's official installer from its global mirror (kimi.com/code/docs). */
-export function kimiInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
-  return platform === 'win32'
-    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://code.kimi.ai/kimi-code/install.ps1')))"] }
-    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash'] };
+/** A CLI's official installer; undefined where there is none (Gemini CLI). Codex's runs with the caller's env (never dropped: PATH, SystemRoot …) plus CODEX_NON_INTERACTIVE=1. */
+export function officialInstaller(provider: InstallableCli, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute | undefined {
+  const from = OFFICIAL[provider];
+  if (!from) return undefined;
+  const runEnv = provider === 'codex' ? { ...(env ?? process.env), CODEX_NON_INTERACTIVE: '1' } : env;
+  if (platform !== 'win32') return { command: '/bin/bash', env: runEnv, args: ['-c', `set -o pipefail; curl -fsSL ${from.unix}`] };
+  const check = from.leaves ? `; if (-not (Test-Path -LiteralPath (Join-Path ${from.leaves}))) { exit 1 }` : '';
+  return { command: 'powershell.exe', env: runEnv, args: ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod '${from.windows}')))${from.args ?? ''}${check}`] };
 }
 
 /** `npm install -g <package>@latest` (Codex's and Grok Build's fallback install, Codex's npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
@@ -106,25 +94,12 @@ export async function installCli(provider: InstallableCli, deps: InstallDeps): P
   const platform = deps.platform ?? process.platform;
   if (await deps.finder.find(EXECUTABLE[provider], { force: true })) return false; // already installed
   if (deps.demo) throw new WorkforceError('unavailable', INSTALL_OFF_IN_DEMO);
-  if (provider === 'gemini-cli') { // AF-024: npm only
-    const npm = await deps.finder.find('npm', { force: true });
-    if (!npm) throw new WorkforceError('unavailable', GEMINI_NEEDS_NODE);
-    if (await runRoute(npmInstaller(npm, platform, deps.env, NPM_PACKAGES['gemini-cli']), provider, deps)) return true;
-  } else if (provider === 'antigravity') {
-    if (await runRoute(antigravityInstaller(platform, deps.env), provider, deps)) return true;
-  } else if (provider === 'claude') {
-    if (await runRoute(claudeInstaller(platform, deps.env), provider, deps)) return true;
-  } else if (provider === 'kimi-cli') {
-    if (await runRoute(kimiInstaller(platform, deps.env), provider, deps)) return true;
-  } else if (provider === 'grok-cli') { // #28: the official installer, npm when that failed and npm exists
-    if (await runRoute(grokInstaller(platform, deps.env), provider, deps)) return true;
-    const npm = await deps.finder.find('npm', { force: true });
-    if (npm && await runRoute(npmInstaller(npm, platform, deps.env, NPM_PACKAGES['grok-cli']), provider, deps)) return true;
-  } else {
-    if (await runRoute(codexInstaller(platform, deps.env), provider, deps)) return true;
-    const npm = await deps.finder.find('npm', { force: true }); // Node may have been installed meanwhile
-    if (npm && await runRoute(npmInstaller(npm, platform, deps.env), provider, deps)) return true;
-  }
+  const official = officialInstaller(provider, platform, deps.env);
+  if (official && await runRoute(official, provider, deps)) return true;
+  const pkg = (NPM_PACKAGES as Partial<Record<InstallableCli, string>>)[provider];
+  const npm = pkg ? await deps.finder.find('npm', { force: true }) : undefined; // looked for now: Node may have been installed meanwhile
+  if (!official && !npm) throw new WorkforceError('unavailable', GEMINI_NEEDS_NODE); // AF-024: npm only
+  if (npm && await runRoute(npmInstaller(npm, platform, deps.env, pkg), provider, deps)) return true;
   throw new WorkforceError('unavailable', INSTALL_FAILED[provider]);
 }
 

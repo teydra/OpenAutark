@@ -21,7 +21,7 @@ import type { SideBrowserResult } from '../../../shared/model/side-browser.ts';
 import { SIDE_PART_BYTES, type SidePull } from '../../../shared/model/side-view.ts';
 import { inputOf } from '../../browser/input-wire.ts';
 import { sideCaller, sideNavOf, sidePartOf, sidePullOf, sideTab, sideViewOf } from '../../browser/side-view.ts';
-import { OWNER_CALLER } from '../../browser/view-pull.ts';
+import { callerOf } from './browser.ts';
 import { callPc } from '../../pane/relay.ts';
 import { bad, input, onlyKeys, optId, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -59,9 +59,6 @@ export async function openInPane(services: Pick<HandlerContext['services'], 'hos
 
 /** A colleague's device names its person to the PC the tab runs on, which checks what is shared with them (pane/shares.ts). */
 const forOf = (ctx: HandlerContext): { for?: string } => (ctx.scope.kind === 'person' ? { for: ctx.scope.personId } : {});
-
-/** The caller here: the owner, or the device's own id (an owner's phone or a person's device). */
-const callerOf = (ctx: HandlerContext): string => (ctx.scope.kind === 'device' || ctx.scope.kind === 'person' ? ctx.scope.deviceId : OWNER_CALLER);
 
 /** side.open's `url`: an http(s) address without credentials, normalised. */
 export function openUrlOf(o: Obj): string {

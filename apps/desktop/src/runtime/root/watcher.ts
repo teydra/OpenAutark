@@ -1,5 +1,4 @@
-// The one watcher on the open data folder (B-044 Phase 1, contract §5; the logic moved here from
-// agent-core/watch.ts): change detection by operating-system events, never by polling. Where the system watches a
+// The one watcher on the open data folder (B-044 Phase 1, contract §5): change detection by operating-system events, never by polling. Where the system watches a
 // whole tree with one native handle (Windows, macOS) that is ONE recursive fs.watch on <data>. Elsewhere (Linux)
 // Node would walk the tree and watch every file in it – Chromium's caches, blobs, CLI homes, browser profiles – so
 // there it is one watch on <data> itself (its entries) plus one recursive watch per owned folder, armed when the
@@ -41,9 +40,9 @@ export interface RootEvent {
   parts?: readonly string[];
 }
 
-export type RootOwner = (event: RootEvent) => void;
+type RootOwner = (event: RootEvent) => void;
 
-export interface RootWatcherOptions {
+interface RootWatcherOptions {
   /** The data folder. */
   root: string;
   clock: Clock;

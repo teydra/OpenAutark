@@ -1,4 +1,4 @@
-// Device tool definitions (names, categories, remote/requires flags, external effects in
+// Device tool definitions (names, categories, remote flag, external effects in
 // describe) and the peer handlers that execute remote calls on a linked PC. B-080 (live 09.11.): a covered window's
 // picture says a browser there may not draw its page, and computer.ui_tree of a Chrome or Edge window whose whole tree
 // holds no page document says so and why (computer/tree.ts frameOnly) – for any read at least as deep as a plain one.
@@ -47,17 +47,14 @@ test('every device tool exists with the right category, remote flag and visibili
     assert.ok(tool.description.length > 20 && tool.description.length < 500, tool.name);
     if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
     if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret') assert.equal(tool.remote, true, tool.name);
-    if (tool.name !== 'devices.list' && tool.name !== 'devices.send_file') assert.equal(tool.requires, 'device', tool.name);
   }
-  // devices.send_file is offered in every mode (no tool.modes, tools/registry.ts), so it needs no device mode.
-  assert.equal(byName.get('devices.send_file')!.requires, undefined);
+  // devices.send_file is offered in every mode (no tool.modes, tools/registry.ts).
   assert.equal(byName.get('devices.send_file')!.modes, undefined);
   for (const name of ['browser.open', 'browser.snapshot', 'browser.screenshot', 'browser.extract', 'browser.tabs', 'browser.find', 'browser.console', 'browser.network', 'browser.wait']) assert.equal(byName.get(name)!.category, 'read');
   for (const name of ['browser.act', 'browser.batch', 'browser.eval']) assert.equal(byName.get(name)!.category, 'device', name);
   assert.equal(byName.get('browser.save_secret')!.category, 'write_local');
   assert.equal(byName.get('browser.save_secret')!.remote, undefined, 'it reads the browser of this PC only');
   assert.equal(byName.get('devices.list')!.category, 'read');
-  assert.equal(byName.get('devices.list')!.requires, undefined);
 });
 
 /** computerTools over a real ComputerService whose helper answers from `answers` (no PowerShell, no screen). */

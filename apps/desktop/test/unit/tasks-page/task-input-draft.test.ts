@@ -2,12 +2,12 @@
 // a file removed while another upload goes up does not come back. TaskInput and LineExtras run as Preact virtual nodes over a
 // hook-state array (no DOM): real draft signals, rpc, upload and file picker stood in.
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { transformSync } from 'esbuild';
+import { transformSync } from '../../helpers/esbuild-gate.ts';
 import { h, Fragment } from 'preact';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import * as actions from '../../../src/ui/tasks/page-actions.ts';

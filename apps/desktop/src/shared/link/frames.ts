@@ -24,7 +24,6 @@ export interface ErrorFrame { id: number; error: WorkforceErrorData }
 export interface CancelFrame { cancel: number }
 export interface LiveFrame { event: string; data: unknown }
 export interface BeatFrame { t: 'beat' }
-export type Frame = CallFrame | AnswerFrame | ErrorFrame | CancelFrame | LiveFrame | BeatFrame;
 
 export const BEAT: BeatFrame = Object.freeze({ t: 'beat' }) as BeatFrame;
 

@@ -113,11 +113,21 @@ test('the room\'s resting line is the task\'s state: the person\'s own "Yours" (
   assert.match(face, /return task \? roomLine\(task, agentName, Date\.now\(\), dayZone\.value, heldTask\(task\), asking\) : membersLine\(chat\);/);
 });
 
+test('a phone that may not read chats is never left without a way on: every screen has Back or the tab bar', () => {
+  const views = read('shell/views.ts');
+  assert.match(views, /if \(current\.view === 'tasks'\) return !!current\.task && chatRouteAllowed\(\);/, 'a task link without chats is the Tasks page, not a pushed screen');
+  assert.match(views, /case 'meeting': return \{ \.\.\.meetingBody\(current, true\), pushed, title: pushed \? '' : tabTitle\(\{ view: 'tasks' \}\) \};/, 'a meeting link without chats: the Tasks page with its title');
+  const shell = read('shell/MobileShell.tsx');
+  assert.match(shell, /const deep = view\.pushed \|\| !!view\.back;/, 'only a screen with Back');
+  assert.match(shell, /\{!deep && \(\s*<nav class="tab-bar"/, 'goes without the tab bar');
+  assert.match(shell, /\{!view\.pushed && <TopRow /, 'and only a pushed screen brings its own top row');
+});
+
 test('#/tasks/<id> is the room as a chat; the room\'s menu is the task\'s', () => {
   const views = read('shell/views.ts');
   assert.match(views, /default: return current\.task \? taskBody\(current\.task\) : tasksBody\(\);/);
   assert.match(views, /return \{ key: `task:\$\{room\}`, body: h\(TaskChat, \{ key: room, taskId: id \}\) \};/, 'keyed by the room: a part of the same task opens in place');
-  assert.match(views, /if \(pushed && current\.task\) return \{ \.\.\.taskBody\(current\.task\), pushed, title: '', back: null, ownHeader: true \};/, 'the phone: pushed, the chat\'s own row with Back');
+  assert.match(views, /case 'tasks': return pushed && current\.task\s*\? \{ \.\.\.taskBody\(current\.task\), pushed, title: '' \}/, 'the phone: pushed, the chat\'s own row with Back');
   const actions = read('chat/chat-actions.ts');
   assert.match(actions, /if \(isTaskRoom\(chat\)\) return roomMenu\(chat, options\.open === true\);/);
   assert.match(actions, /\.\.\.\(task \? menuOfTask\(task\) : \[\]\),/);

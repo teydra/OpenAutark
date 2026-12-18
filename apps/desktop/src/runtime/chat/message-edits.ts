@@ -1,21 +1,12 @@
-// Editing and deleting a message (C6, split from chat/service.ts). The person edits only their own
-// text messages – an agent's, a contact's or a system line never, so the person's words never
-// stand under another author –; an agent or a colleague (F-52) only their own. Each change the person
-// or (B-050 K3) a colleague makes to their own text in a chat with agents – and (B-050 K10) an
-// agent's change of its own posted message (never its run's still-streaming placeholder) in a chat with other
-// agents – gets a quiet notice line at the end of the log (a 'note' status line whose details name `edited`
-// or `deleted`, the `seq`, who changed it as `by` and, for a deleted message, its time `at` –
-// shared/model/message-changes.ts): agents may hold the old text in their sessions, and
-// context/render.ts turns the notice into "· CEO edited #12; it now reads: …" (the text as it is when
-// rendered, the newest notice per message only) or "· CEO deleted their message from 11:05 (#12)".
-// The person's views hide notices – the message itself shows "edited", a deleted one of the person
-// leaves its tombstone.
-// A deleted text message of the person or a colleague leaves a quiet tombstone line at its place (same seq and time,
-// details.tombstone = the deleted id); the message is deleted with everything it held
-// (chat/lifecycle.ts removeMessage). A title taken from a chat's first line changes and goes with that line (retitle).
-// B-050 K4: demoteMessage stores a braked important line as normal (the brake is chat/delivery.ts's).
-// Owns: those rules and the notice and tombstone rows.
-// Never: keeps the old text anywhere, wakes anyone or notifies the person.
+// Editing and deleting a message. Everyone edits only their own text messages – the person's words never stand under
+// another author. A change of own text in a chat with agents (an agent's: of a posted message, never a streaming
+// placeholder) gets a quiet 'note' line at the end of the log (details `edited`/`deleted`, `seq`, `by`, `at` –
+// shared/model/message-changes.ts), which context/render.ts turns into "· CEO edited #12; it now reads: …" or
+// "· CEO deleted their message from 11:05 (#12)"; the person's views hide these notices. A deleted text message of the
+// person or a colleague leaves a quiet tombstone line (same seq and time, details.tombstone); the message goes with
+// everything it held (chat/lifecycle.ts removeMessage). A title taken from the first line follows it (retitle).
+// demoteMessage stores a braked important line as normal.
+// Owns: those rules and the notice and tombstone rows. Never: keeps the old text, wakes anyone or notifies the person.
 
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';

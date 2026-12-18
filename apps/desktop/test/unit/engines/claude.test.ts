@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import path from 'node:path';
 import { CLAUDE_MODELS } from '../../../src/runtime/engines/claude/engine.ts';
-import { HUB_CALL_MS } from '../../../src/runtime/engines/claude/lean.ts';
+import { CORE_TOOLS, HUB_CALL_MS } from '../../../src/runtime/engines/claude/lean.ts';
 import { claudeModels, parseInitialize } from '../../../src/runtime/engines/claude/models.ts';
 import { turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until, TEMP } from './claude-fixture.ts';
@@ -51,7 +51,7 @@ test('claude: a new session gets --session-id and both prompt parts; a resumed o
   const promptFile = flag(first.args, '--system-prompt-file')!; // B-049 F2: our prompt replaces Claude Code's
   assert.ok(promptFile.startsWith(path.join(TEMP, 'claude-run_1-')), 'the prompt file lives in the temp dir');
   assert.equal(h.written.get(promptFile), 'STABLE', 'the stable prompt only');
-  assert.deepEqual(snapshots, [['engine', { system: h.written.get(promptFile), stdin: userLines(first.child)[0] }]]);
+  assert.deepEqual(snapshots, [['engine', { system: h.written.get(promptFile), builtIn: [...CORE_TOOLS], stdin: userLines(first.child)[0] }]], 'with the names of Claude Code\'s own tools');
   assert.deepEqual(userLines(first.child)[0].message.content, [
     { type: 'text', text: '<live>\nVOLATILE\n</live>' }, { type: 'text', text: 'hello' },
   ], 'a new session gets the live context in the message, like a resumed one');

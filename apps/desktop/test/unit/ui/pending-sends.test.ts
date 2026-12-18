@@ -85,7 +85,7 @@ test('the event with the stored message before the answer: no double while the a
 
 test('a line on its way is a message of the list: an identical message with another id never replaces it, the PC\'s row with its id does – in the place of the stored rows', () => {
   messagesFor('ch_same').value = [stored('ch_same', 'msg_other00000001', 'ok')];
-  addPending({ id: 'msg_mine000000001', conversationId: 'ch_same', body: 'ok', attachments: [], state: 'transcribing' });
+  addPending({ id: 'msg_mine000000001', conversationId: 'ch_same', body: 'ok', attachments: [] });
   const line = messagesFor('ch_same').peek().find((message) => message.id === 'msg_mine000000001')!;
   assert.deepEqual([line.state, line.seq, line.authorId], ['sending', 1, 'human'], 'it stands after the newest stored line, at its seq');
   assert.deepEqual(shown('ch_same'), ['ok', 'ok [transcribing]']);
@@ -195,7 +195,7 @@ test('3.1.185: the line above the field is short and plain: a chat that is gone,
 
 test('a line still being transcribed shows, then goes under the same id', async () => {
   messagesFor('ch_take').value = [];
-  addPending({ id: 'msg_take000000001', conversationId: 'ch_take', body: '', attachments: [], state: 'transcribing' });
+  addPending({ id: 'msg_take000000001', conversationId: 'ch_take', body: '', attachments: [] });
   assert.deepEqual(shown('ch_take'), [' [transcribing]']);
   answer = echo('ch_take');
   updateDraft('ch_take', { text: 'heard words' });

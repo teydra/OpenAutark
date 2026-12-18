@@ -106,9 +106,6 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     public boolean isUp() { return !down && ready.isDone(); }
 
-    /** True when the server reported a pinned PC or a device of the company online (with a box key its device key signed). */
-    public boolean pcOnline() { return presence.any(); }
-
     /** True when the server reported the pinned PC (or device of the company) `fp` online. */
     public boolean online(String fp) { return presence.online(fp); }
 

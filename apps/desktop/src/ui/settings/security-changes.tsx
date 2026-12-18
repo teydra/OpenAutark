@@ -1,40 +1,19 @@
-// Settings › Security's two lower groups. Public library (17.11.2026): sharing in the public library
-// (settings.library.publish, on by default – owner 06.11.2026), the same choice as the first run's tick; off ends only the
-// sharing, the agents still search and read the library. Changes (owner 16.11.2026): the last changes of the security
+// Settings › Security's last group, Changes (owner 16.11.2026): the last changes of the security
 // settings with who, when and old → new (runtime/settings/security-log.ts, settings.securityLog): the setting names
 // each row, the recorded role and name or source sit below it (a team agent links to its page), and the recorded
 // time is on the right. A change of a text opens
 // to the recorded before and after; more than eight entries wait behind "Show all". A session that may not read the log
 // gets no group once it asks. 02.12.2026: Changes rests collapsed – one row, "Show history" – and the log is not loaded
-// before it is opened (owner: "den Sinn habe ich nicht gesehen"). The anonymous usage count's switch is gone from here
-// (always on; README › What Autark counts). 04.12.2026: the library's hint names GitHub – no server of ours.
-// Owns: these two groups. Never: writes the log.
+// before it is opened (owner: "den Sinn habe ich nicht gesehen").
+// Owns: this group. Never: writes the log.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import { SECURITY_LOG_MAX, SECURITY_LOG_TEXT, type SecurityChange } from '../../shared/model/security-log.ts';
 import { fullDate, logTime } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
-import { updateSettings } from '../lib/store.ts';
-import { act, ActionButton, Group, Note, Row, Toggle } from './controls.tsx';
+import { ActionButton, Group, Note, Row, useAsync } from './controls.tsx';
 import { changeOrigin, changeValues, fieldName, opensToTexts } from './security-model.ts';
-
-export function LibraryGroup(props: { share: boolean; locked: boolean; lockNote: string }) {
-  const [pending, setPending] = useState<boolean | null>(null);
-  const shown = pending ?? props.share;
-  const change = (to: boolean) => {
-    if (pending !== null || to === props.share) return;
-    setPending(to);
-    void act(() => updateSettings({ library: { publish: to } }), 'Could not change the sharing').finally(() => setPending(null));
-  };
-  return (
-    <Group title="Public library" hint="Skills and notes your agents find worth sharing go to the public library on GitHub for everyone (public, CC0)">
-      <Row label="Share in the public library" hint={props.locked ? props.lockNote : 'Each text is checked for secrets, paths, e-mail addresses and internal names first; what fails a check stays here. Off: nothing is shared, the agents still read the library.'}>
-        {props.locked ? <Note>{props.share ? 'On' : 'Off'}</Note> : <Toggle label="Share in the public library" checked={shown} onChange={change} />}
-      </Row>
-    </Group>
-  );
-}
 
 const SHOWN_CHANGES = 8;
 
@@ -78,14 +57,9 @@ function ChangeRow(props: { change: SecurityChange }) {
 
 export function ChangesGroup(props: { token: string; topics: Partial<Record<string, TopicText>> | null | undefined }) {
   const [open, setOpen] = useState(false); // collapsed until asked: the log is not even loaded before
-  const [changes, setChanges] = useState<SecurityChange[] | null | undefined>(undefined);
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    if (!open) return undefined;
-    let live = true;
-    rpc.call('settings.securityLog').then((list) => { if (live) setChanges(list); }, () => { if (live) setChanges(null); });
-    return () => { live = false; };
-  }, [open, props.token, props.topics]);
+  const log = useAsync(async () => (open ? rpc.call('settings.securityLog') : undefined), [open, props.token, props.topics]);
+  const changes: SecurityChange[] | null | undefined = log.error ? null : log.data;
   if (!open) {
     return (
       <Group title="Changes" hint="Who changed which security setting or text, and when">
@@ -98,7 +72,7 @@ export function ChangesGroup(props: { token: string; topics: Partial<Record<stri
   const evicted = list.find((entry) => entry.evictedTotal !== undefined)?.evictedTotal ?? 0;
   const shown = all ? list : list.slice(0, SHOWN_CHANGES);
   return (
-    <Group title="Changes" hint={`Who changed which security setting or text, and when This local history keeps the latest ${SECURITY_LOG_MAX} entries and up to ${SECURITY_LOG_TEXT} characters per value. This covers security switches, library sharing and agreement texts, not every security event. File edits are not attributed to a person or agent; a person entry identifies the session, not who operated it. Quick edits may appear as one. The history is not tamper-proof.`}>
+    <Group title="Changes" hint={`Who changed which security setting or text, and when. This local history keeps the latest ${SECURITY_LOG_MAX} entries and up to ${SECURITY_LOG_TEXT} characters per value. This covers security switches, library sharing and agreement texts, not every security event. File edits are not attributed to a person or agent; a person entry identifies the session, not who operated it. Quick edits may appear as one. The history is not tamper-proof.`}>
       {shown.length === 0
         ? <Row label="" stack><Note>{changes ? 'No changes yet.' : ''}</Note></Row>
         : shown.map((change, index) => <ChangeRow key={`${change.at}-${change.field}-${list.length - index}`} change={change} />)}

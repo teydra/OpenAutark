@@ -11,6 +11,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { MemoryTree } from '../../../src/runtime/knowledge/memory-tree.ts';
+import { Searcher } from '../../../src/runtime/knowledge/search.ts';
 import { ManualClock } from '../fakes.ts';
 import { readTextAsync, readText } from '../../../src/runtime/root/text-doc.ts';
 
@@ -89,4 +90,34 @@ test('readTextAsync judges a file as readText does', async (t) => {
   }
   assert.deepEqual(await readTextAsync(path.join(dir, 'none.md'), { maxBytes: 16 }), { kind: 'missing' });
   assert.equal((await readTextAsync(dir, { maxBytes: 16 })).kind, 'problem');
+});
+
+test('a search burst shares only a not-yet-started walk, not results or a stale snapshot', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-burst-'));
+  const db = new Db(':memory:');
+  t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
+  migrate(db);
+  const tree = new MemoryTree(() => root);
+  const searcher = new Searcher({ db, tree, clock: new ManualClock() });
+  const find = (word: string) => searcher.search(word, 5, { agentId: 'ag_a' });
+  mkdirSync(path.join(root, 'company'));
+  writeFileSync(path.join(root, 'company', 'first.md'), 'Apricot');
+  const walk = tree.filesAsync.bind(tree);
+  let walks = 0;
+  let later: ReturnType<typeof find> | undefined;
+  tree.filesAsync = async (...args) => {
+    const files = await walk(...args);
+    if (++walks === 1) {
+      writeFileSync(path.join(root, 'company', 'next.md'), 'Peach');
+      later = find('Peach');
+    }
+    if (walks === 3) throw new Error('walk failed');
+    return files;
+  };
+  const results = await Promise.all([find('Apricot'), find('Peach'), find('Apricot')]);
+  assert.deepEqual(results.map((hits) => hits.length), [1, 0, 1]);
+  assert.equal((await later)?.length, 1);
+  assert.equal(walks, 2);
+  await assert.rejects(find('Peach'), /walk failed/);
+  assert.equal((await find('Peach')).length, 1);
 });

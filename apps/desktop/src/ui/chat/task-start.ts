@@ -12,7 +12,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { requestOf } from '../../shared/model/kept-line.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
-import { lineRoomOf } from '../tasks/ask-strip-model.ts';
+import { lineRoomOf } from '../tasks/ask-task-row.ts';
 import { madeAsAsk } from '../blocks/ask.ts';
 import { isMine } from '../tasks/page-model.ts';
 

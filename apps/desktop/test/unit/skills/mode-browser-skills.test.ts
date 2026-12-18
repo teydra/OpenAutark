@@ -24,7 +24,7 @@ const modes = readdirSync(path.join(RESOURCES, 'modes')).filter((name) => name.e
   .map((name) => parseMode(name.replace(/\.md$/, ''), readFileSync(path.join(RESOURCES, 'modes', name), 'utf8')));
 const agent = { id: 'ag_x', mode: 'general', permissions: {} } as unknown as Agent;
 /** browser.act as registered by browser/tools.ts: a remote device tool. */
-const browserAct = { name: 'browser.act', description: 'act', category: 'device', remote: true, requires: 'device', inputSchema: { type: 'object' } } as unknown as ToolDef;
+const browserAct = { name: 'browser.act', description: 'act', category: 'device', remote: true, inputSchema: { type: 'object' } } as unknown as ToolDef;
 
 test('every mode that lists or is named by browser-accounts offers browser.act', () => {
   const registry = new Registry({ services: () => ({}) as RuntimeServices });

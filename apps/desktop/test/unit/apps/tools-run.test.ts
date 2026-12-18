@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appToolDefs, appToolName } from '../../../src/runtime/apps/tools.ts';
+import { appToolDefs } from '../../../src/runtime/apps/tools.ts';
+import { appToolName } from '../../../src/runtime/apps/tools-schema.ts';
 import { NO_ANSWER } from '../../../src/runtime/apps/tools-result.ts';
 import { McpTransportError, ReconnectNeeded, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from '../../../src/runtime/apps/types.ts';
 import type { AppStatus } from '../../../src/shared/model/apps.ts';

@@ -31,6 +31,7 @@ import type { SocketLike } from '../channel.ts';
 import type { DeviceIdentity } from '../identity.ts';
 import { fingerprintOf, fromB64url } from '../keys.ts';
 import type { DeviceMesh, Timers } from '../mesh.ts';
+import { DEVICE_ID } from '../pair-proof.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
 import { PcRtc, pcOffer } from './pc-rtc.ts';
@@ -174,7 +175,7 @@ export class Meeting {
       this.boxes.set(entry.fp, entry.box);
       this.foundBy.set(entry.fp, code);
       const who = await this.relay.request(entry.fp, entry.box, { op: 'wellKnown' }, { timeoutMs: WHO_TIMEOUT_MS, signal }).catch(() => undefined) as Record<string, unknown> | undefined;
-      if (!who || who.ok !== true || who.fingerprint !== entry.fp || typeof who.deviceId !== 'string' || !/^dev_[0-9a-z]{10,40}$/.test(who.deviceId)) continue;
+      if (!who || who.ok !== true || who.fingerprint !== entry.fp || typeof who.deviceId !== 'string' || !DEVICE_ID.test(who.deviceId)) continue;
       out.push({ deviceId: who.deviceId, name: typeof who.name === 'string' ? who.name.slice(0, 60) : '', fingerprint: entry.fp, pub: entry.pub, addresses: [`${RELAY_PREFIX}${entry.fp}`], cert: entry.cert, ...(entry.as !== undefined ? { as: entry.as } : {}) });
     }
     return out;

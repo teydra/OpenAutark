@@ -30,12 +30,11 @@ const methods = (value: object, names: string[]) => {
 test('MediaService: pinned API, onFileStored never throws, unknown files are not found', () => {
   const s = services();
   const media = new MediaService({ services: () => s });
-  methods(media, ['onFileStored', 'list', 'describe', 'get', 'tools']);
+  methods(media, ['onFileStored', 'list', 'describe', 'get']);
   const file = { id: FILE, name: 'a.png', mime: 'image/png', size: 3, createdAt: 1 };
   assert.doesNotThrow(() => media.onFileStored(file));
   assert.doesNotThrow(() => media.onFileStored(file, { conversationId: 'ch_1' }));
   assert.equal(media.get('c'.repeat(64)), undefined);
-  assert.ok(Array.isArray(media.tools()));
 });
 
 test('Portability: pinned API; an empty data dir has no staged restore', () => {

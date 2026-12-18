@@ -1,13 +1,9 @@
-// Device tools for agents (computer.*, browser.*, phone.*, devices.list, devices.send_file, and devices.connect where
-// connecting PCs is wired) and the peer handlers that let a linked PC run them here: 'tools.call' (remote tool execution – the tool registry forwards a
-// call whose `device` or the agent's home device names another PC), 'files.put' (a sent file or folder: receive-file.ts)
-// 'security.answer' (Umzug 21.11.2026: an approval request answered on another of my PCs, security/answer-relay.ts)
-// and 'computer.preview' (the live screen image). A call from a linked PC goes through the registry's guest door
-// (Einfach-Runde 2, point 24: tools/registry.ts callAsGuest, tools/guest.ts) – mode, arguments, idempotency and journal as
-// for a call of this PC's own agent, refused while this PC's switch "Agents may work on this device" is off (comm-only.ts)
-// and after this PC's security gate for that agent (Sicher-Runde 19.11.2026);
-// computer.* tools show in the activity pill and end at the person's Stop (computer/activity.ts). localCaps: what this PC
-// offers, with the app version it runs (F25).
+// Device tools for agents (computer.*, browser.*, phone.*, devices.list, devices.send_file, devices.connect where wired)
+// and the peer handlers that let a linked PC run them here: 'tools.call' (a call whose `device` or the agent's home names
+// another PC), 'files.put' (receive-file.ts), 'security.answer' (security/answer-relay.ts) and 'computer.preview'. A
+// call from a linked PC goes through the registry's guest door (tools/registry.ts callAsGuest) – mode, arguments,
+// idempotency and journal as for this PC's own agent, refused while agents are off here (comm-only.ts), after this PC's
+// security gate. computer.* tools show in the activity pill and end at the person's Stop. localCaps: what this PC offers.
 // Owns: the device tool list and the executor side of a remote call. Never: executes a tool that is
 // not marked remote, forwards a received call to a third PC, or sends values of this PC's secrets back.
 

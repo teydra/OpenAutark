@@ -15,7 +15,7 @@ const RUN_FIELDS = ['id', 'model', 'effort', 'engine', 'status', 'costUsd', 'not
   'inputTokens', 'outputTokens'] as const satisfies ReadonlyArray<keyof SplitRunView>;
 
 /** The run fields a split view carries (absent ones left out). */
-export function runView(run: Run): SplitRunView {
+function runView(run: Run): SplitRunView {
   const view: Record<string, unknown> = {};
   for (const key of RUN_FIELDS) if (run[key] !== undefined) view[key] = run[key];
   return view as unknown as SplitRunView;

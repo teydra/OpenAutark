@@ -1,4 +1,4 @@
-// A model that runs on this PC (3.4.77a, context/lean.ts) – a tester's first job on a local gemma4:12b once sent 20,811 prompt
+// A model that runs on this PC (3.4.77a, context/prompt-stable.ts) – a tester's first job on a local gemma4:12b once sent 20,811 prompt
 // tokens. Since 14.12.2026 every model gets the same short prompt (standard ≤ 8 KB, ~17 direct tools, "More tools" one line),
 // so the lean rule only chooses the short block prompt:
 // - runsHere: the route's account runs on this PC (engines/provider-outage.ts localRuntime) – never a model's name or tier;
@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { runsHere } from '../../../src/runtime/context/lean.ts';
+import { runsHere } from '../../../src/runtime/context/prompt-stable.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
@@ -91,7 +91,7 @@ test('an engine without its own tools holds the small core set plus file and web
   const offer = registry.offerFor(tom, mode, HTTP);
   assert.ok(names(offer).includes(FIND_TOOL) && names(offer).includes(CALL_TOOL) && names(offer).includes('files.write') && names(offer).includes('tasks.add'));
   assert.ok(names(offer).length <= 24, `direct: ${names(offer).join(', ')}`);
-  const usable = registry.specsFor(tom, mode, HTTP);
+  const usable = registry.specsFor(tom, mode);
   assert.ok(chars(offer) < chars(usable) / 3, `schemas ${chars(offer)} of ${chars(usable)} characters`);
   const more = moreToolsSection(usable, new Set(names(offer)), 'compatible');
   assert.ok(more.startsWith('## More tools') && more.split('\n').length === 3, more);

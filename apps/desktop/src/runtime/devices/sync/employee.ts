@@ -1,25 +1,14 @@
-// What an employee's PC and the CEO's PC say to each other beyond the person's scope (tables.ts `employee`) – the member
-// rules the version-vector sync's access.ts calls (identity-sync P6: what goes back is `goesBack`, what is taken
-// `takenFrom` / `heldStatus` / `theirMaker`, the perspective `asPerson`; the cursor-era "every agent once" went with the cursors).
-// Ids: the CEO's PC speaks to that PC in the person's terms, like the person's phone (people/perspective.ts):
-// there 'human' is the person and the CEO is 'owner'; a task of the person has no assignee id there (it is
-// "mine"). What comes back is mapped to this PC's ids before anything is checked. A message's secret handles
-// (meta.secrets) belong to the owner's vault and are dropped in both directions, as in people/perspective.ts.
-// Back: the employee's PC sends only what its person did in what came from that PC – their own lines in those
-// chats and their changes of the tasks assigned to them (origin marks, kv ns 'sync.origin'). The CEO's PC takes
-// only those rows, checked on its own data like a line from the person's phone (a finished text line of theirs, a
-// chat they are in that is not archived, an edit only of their own text line; the task assigned to the person
-// here and in the row); anything else is left out quietly, so nothing answers it and nothing repeats.
-// Konrad 26.11.2026 (company move, point 2): an agent the company moved to that PC runs there with its setup (SETUP goes
-// along for it alone), and its finished text lines in the company's chats come back like the person's – the CEO's PC takes
-// them only from the PC its row names. A CEO's PC of an older release strips the setup and drops such lines quietly.
-// 21.11.2026 (owner: "natürlich sieht man alle anderen Agenten"): every agent of the company reaches that PC without its
-// setup, and a chat the person starts there with company agents goes to the company once (startedWith), so those agents
-// answer it; then it is the company's like one that came from it.
-// B-078 (D20): on a PC that is only the person's seat there (seatAt), their shared open to-dos travel to
-// the company too, as tasks assigned to them there,
-// and a status change of their task runs the task service's path on the CEO's PC (heldStatus, moveStatus), as from
-// their phone: the follow-ups and wakes happen there.
+// What an employee's PC and the CEO's PC say to each other beyond the person's scope (tables.ts `employee`): the member
+// rules access.ts calls (`goesBack`, `takenFrom`, `heldStatus`, `theirMaker`, `asPerson`).
+// Ids: the CEO's PC speaks to that PC in the person's terms, like the person's phone (people/perspective.ts): there
+// 'human' is the person and the CEO is 'owner'. What comes back is mapped to this PC's ids before anything is checked;
+// a message's secret handles (meta.secrets) are dropped both ways.
+// Back: only what the person did in what came from that PC – their own lines in those chats, their changes of tasks
+// assigned to them (origin marks, kv 'sync.origin') – checked like a line from their phone; anything else is left out
+// quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's. Every
+// company agent reaches that PC without its setup; a chat started there with company agents goes to the company once
+// (startedWith). On a PC that is only the person's seat (seatAt) their shared open to-dos go to the company as tasks
+// assigned to them, and a status change runs the task service there (heldStatus, moveStatus).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -168,7 +157,7 @@ export function seatAt(db: Db, peer: string, now = Date.now()): boolean {
  * change of a task from there that is theirs, or (D20, seat PCs only) a shared open to-do of their own: once
  * it went there, its later changes (done) follow it.
  */
-export function goesBack(item: Unit, peer: string, db: Db, now = Date.now()): boolean {
+export function goesBack(item: Unit, peer: string, db: Db, now: number): boolean {
   const row = item.row;
   // The company calendar goes both ways; a removal names no owner – the company's PC drops only a company appointment.
   if (item.t === 'calendar_events') return item.gone || row?.owner_id === 'company';
@@ -253,14 +242,11 @@ export function heldStatus<T extends Unit>(db: Db, item: T, moves: StatusMove[],
 /** Runs a held status change as the person (their phone's path: the follow-ups, the creator's wake). */
 export function moveStatus(s: Pick<RuntimeServices, 'tasks' | 'log'>, move: StatusMove, personId: string): void {
   try {
-    if (move.status === 'done') {
+    if (move.status === 'open') s.tasks.update(move.id, { status: 'open' }, personId);
+    else if (move.status === 'done' || move.status === 'dropped' || move.status === 'cancelled') {
+      const status = move.status === 'done' ? 'done' : 'dropped';
       const summary = (move.result as { summary?: unknown } | undefined)?.summary;
-      s.tasks.finish(move.id, { status: 'done', summary: typeof summary === 'string' && summary.trim() ? summary : 'Done' }, personId);
-    } else if (move.status === 'dropped' || move.status === 'cancelled') {
-      const summary = (move.result as { summary?: unknown } | undefined)?.summary;
-      s.tasks.finish(move.id, { status: 'dropped', summary: typeof summary === 'string' && summary.trim() ? summary : 'Dropped' }, personId);
-    } else if (move.status === 'open') {
-      s.tasks.update(move.id, { status: 'open' }, personId);
+      s.tasks.finish(move.id, { status, summary: typeof summary === 'string' && summary.trim() ? summary : status === 'done' ? 'Done' : 'Dropped' }, personId);
     }
   } catch (error) {
     s.log.warn('synced task status not applied', { taskId: move.id, error: String((error as Error)?.message ?? error) });
@@ -271,7 +257,7 @@ export function moveStatus(s: Pick<RuntimeServices, 'tasks' | 'log'>, move: Stat
  * On the CEO's PC: whether a row from the PC of `personId` (`from`; already in this PC's ids) is that person's to change –
  * or (Konrad 26.11.2026, company move point 2) a finished line of an agent of this company that runs on that very PC.
  */
-export function takenFrom(item: Unit, personId: string, db: Db, from?: string): boolean {
+export function takenFrom(item: Unit, personId: string, db: Db, from: string): boolean {
   const row = item.row;
   if (item.t === 'calendar_events') {
     const here = db.get<{ owner_id: string }>('SELECT owner_id FROM calendar_events WHERE id = ?', [item.id]);
@@ -287,7 +273,7 @@ export function takenFrom(item: Unit, personId: string, db: Db, from?: string): 
     const here = db.get<{ author_id: string; conversation_id: string; kind: string }>('SELECT author_id, conversation_id, kind FROM messages WHERE id = ?', [item.id]);
     const author = String(row.author_id);
     const theirs = row.author_kind === 'human' ? author === personId
-      : row.author_kind === 'agent' && from !== undefined && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id = ? AND archived_at IS NULL', [author, from]));
+      : row.author_kind === 'agent' && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id = ? AND archived_at IS NULL', [author, from]));
     return theirs && row.kind === 'text' && row.state === 'final'
       && Boolean(membership(db, author, chat)) && !db.get('SELECT 1 FROM conversations WHERE id = ? AND archived_at IS NOT NULL', [chat])
       && (!here || (here.author_id === author && here.conversation_id === chat && here.kind === 'text'));

@@ -97,7 +97,7 @@ test('validation rejects out-of-range values and unknown keys without writing', 
   rejects({ notifications: { quietHours: { from: '25:00', to: '07:00' } } });
   rejects({ notifications: { pushFor: ['spam'] } });
   rejects({ permissions: { mode: 'autonomous' } }); // the section is gone
-  rejects({ feedback: { repo: 'not a repo' } });
+  rejects({ feedback: { includeDiagnostics: true } }); // gone too
   assert.equal(settings.get().preferences.sidebarWidth, 288);
   assert.equal(of('settings.updated').length, 0);
   settings.update({ preferences: { sidebarWidth: 200 } });

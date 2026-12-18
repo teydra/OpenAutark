@@ -1,12 +1,9 @@
-// Calls v3 (08.12.2026, "jedes Gerät von einem User kann joinen"): the one rule for a device coming into a ringing or
-// running call. Every way in – calls.start, a realtime session, the Audio Port – goes through CallLog.attach (call-log.ts),
-// which asks attachKind. 3.1.182 (owner 10.12.2026: no "Move call here" box – every device simply joins): Join is the only
-// way in a person sees. All of the person's devices stay in the call (owner 19.11.2026: e.g. the PC shows its screen while
-// the phone talks), but their sound is on one of them: the person's explicit Join (`handoff: true`, askedKind below) takes the call (its voice comes along) and
-// their earlier device stays in as a quiet leg – mic off, no playback, its screen or camera still shown – so two of their
-// devices in one room never echo. Its call button takes the sound back; a hang-up on the device with the sound ends their
-// quiet legs too (a lost connection hands the call on to the next device, owner 19.11.2026). Anyone else joins beside with their own sound. Answer is for a ringing call. The person is the proven
-// one (CallDevice.personId, from the authenticated connection – rpc/handlers/calls.ts), never a name or a device label.
+// The one rule for a device coming into a ringing or running call; every way in goes through CallLog.attach (call-log.ts),
+// which asks attachKind. All of a person's devices stay in the call, but their sound is on one: the explicit Join
+// (`handoff: true`) takes the call and the earlier device stays as a quiet leg (mic off, no playback, screen/camera still
+// shown), so two devices in one room never echo. A hang-up on the sound device ends the quiet legs too; a lost connection
+// hands the call on. Anyone else joins beside with their own sound. Answer is for a ringing call. The person is the proven
+// one (CallDevice.personId, from the authenticated connection), never a name or a device label.
 // Owns: that rule, the quiet legs and the holder's person on a row. Never: the row's writing, transport or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -28,9 +25,8 @@ export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, s
 }
 
 /**
- * Meetings 10.12.2026: a take moves the call and the person's sound, so only the explicit Join may ask it (`handoff: true` – the call
- * button's tap, calls.start). Without it – a speech line, a reconnect, the Audio Port – a device of the holder's person comes in as a
- * join and the sound stays where it is.
+ * A take moves the call and the person's sound, so only the explicit Join may ask it (`handoff: true`). Without it – a speech
+ * line, a reconnect, the Audio Port – a device of the holder's person joins and the sound stays where it is.
  */
 export const askedKind = (kind: AttachKind, handoff: boolean | undefined): AttachKind => (kind === 'take' && handoff !== true ? 'join' : kind);
 
@@ -52,13 +48,13 @@ export function heldBy<T extends { personId?: string }>(row: T, device: Pick<Cal
   return out;
 }
 
-/** 3.1.182: the holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. */
+/** The holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. */
 export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId'>): CallJoin {
   const { participant, name, pc, person, personId } = record;
   return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}) };
 }
 
-/** 3.1.182: the quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */
+/** The quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */
 export function quietLegs<T extends { device: Pick<CallDevice, 'personId'> }>(holder: Pick<CallDevice, 'personId'>, joined: readonly T[]): T[] {
   return holder.personId ? joined.filter((member) => member.device.personId === holder.personId) : [];
 }

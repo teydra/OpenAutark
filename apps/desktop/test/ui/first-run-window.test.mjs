@@ -2,7 +2,7 @@
 // isolated test profile:
 //   * a new profile opens on the Tasks page's place with the first-run layer (.first-run-view) at the choice card (step
 //     'tour', no step line) – "Set up my team" goes directly to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
-//     sidebar and the frame's header row stay where they always are;
+//     frame's header row stays where it always is, the sidebar and its switch come only after the setup;
 //   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
 //     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
 //   * the AI card is the model setup (settings/ModelSetup.tsx): the rows Claude Code and Codex, the four fixed buttons
@@ -35,7 +35,7 @@ import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
-import { shortModelName } from '../../src/ui/chat/live-text.ts';
+import { shortModelName } from '../../src/ui/lib/model-fit.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -114,7 +114,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // The layer in the Tasks page's place, inside the frame.
   const layer = page.locator('.first-run-view');
   await layer.waitFor({ timeout: 20_000 });
-  assert.ok(await page.locator('.sidebar').isVisible(), 'the frame stays');
+  assert.equal(await page.locator('.sidebar').count(), 0, 'no sidebar during the setup');
+  assert.equal(await page.getByRole('button', { name: /^(Hide|Show) sidebar/ }).count(), 0, 'and no switch for it');
   const choice = layer.locator('.first-run-card[data-card="first-run-choice"]');
   await choice.waitFor({ timeout: 10_000 });
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), '', 'no step line on the choice card');
@@ -126,7 +127,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const connectButton = choice.locator('button.first-run-choice', { hasText: 'Connect to an existing company' });
   assert.ok(await connectButton.isVisible(), 'the second choice');
   const connectCard = page.locator('.first-run-card[data-card="first-run-connect"]');
-  await expectStable(page, ['.first-run-view > .frame-header', '.sidebar'], async () => {
+  await expectStable(page, ['.first-run-view > .frame-header'], async () => {
     await connectButton.click();
     await connectCard.waitFor({ timeout: 10_000 });
   });
@@ -406,6 +407,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // About you is the last card (15.12.2026: no saved-passwords card after it): Start opens the Manager's chat.
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
+  await page.locator('.sidebar').waitFor({ timeout: 20_000 }); // the setup is through: the sidebar is there
   const done = await settings();
   assert.deepEqual([done.profile.name, done.profile.company], ['Test Person', 'Test GmbH']);
   assert.deepEqual(done.onboarding, { completed: true, step: 'done' });

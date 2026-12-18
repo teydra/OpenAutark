@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attemptCost, cachePrices, combineCosts, listPrice, tokenPrice, type AttemptCost } from '../../../src/runtime/models/pricing.ts';
+import { attemptCost, combineCosts, listPrice, tokenPrice, type AttemptCost } from '../../../src/runtime/models/pricing.ts';
 import { accountCharge } from '../../../src/shared/model/charge.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
@@ -174,11 +174,4 @@ test('package C: every path discounts the cached part and prices the written par
   // Cache reads and writes on the list price.
   assert.deepEqual(listPrice({ inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 500_000, cacheWriteTokens: 500_000 }, model('openai:x', AA)), { usd: 1.1, basis: 'list-price' }, '500k × 0.2 + 500k × 2');
   assert.equal(tokenPrice({ inputTokens: 100, outputTokens: 0, cacheWriteTokens: 500 }, { inputPerM: 1_000_000 }), 100, 'a write report larger than the input counts no more than the input');
-});
-
-test('one lookup of a model\'s write and read price for the fork and the effort line: the prior\'s, else the input price and a tenth of it', () => {
-  assert.deepEqual(cachePrices({ priceInputPerM: 4, priceCachedInputPerM: 0.2, priceCacheWritePerM: 8 }, undefined), { write: 8, read: 0.2 });
-  assert.deepEqual(cachePrices({ priceInputPerM: 2 }, undefined), { write: 2, read: 0.2 });
-  assert.deepEqual(cachePrices(undefined, { price: { inputPerM: 0.25, outputPerM: 2, source: 'feed' } }), { write: 0.25, read: 0.025 });
-  assert.deepEqual(cachePrices(undefined, undefined), { write: undefined, read: undefined });
 });

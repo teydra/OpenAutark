@@ -1,7 +1,5 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4; NOTES-P4.md §3): the arithmetic of the Audio Port's
-// WebRTC leg in the runtime – G.711 μ-law (PCMU, the one codec werift can carry without a native encoder, accepted by
-// GPT-Live, tested 07.12.2026) and the 24 kHz ⇄ 8 kHz steps between it and the port's PCM16 frames. Each converter keeps
-// its few leftover samples, so chunk borders add no clicks.
+// G.711 μ-law (PCMU, the codec werift carries without a native encoder) and the 24 kHz ⇄ 8 kHz steps to the port's PCM16 frames.
+// Each converter keeps its few leftover samples, so chunk borders add no clicks.
 // Owns: that arithmetic. Never: sockets, timing or buffers beyond two samples.
 
 const BIAS = 0x84;

@@ -28,7 +28,7 @@ import type { Logger } from '../contracts.ts';
 import { Db } from './database.ts';
 import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
 
-export type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
+type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
 
 /** A start that must not go on with this data (the repair screen explains it). */
 export class UpgradeError extends Error {
@@ -57,7 +57,7 @@ export const KEEP_BACKUPS = 2;
 const SPARE_BYTES = 64 * 1024 * 1024;
 const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;
 
-export interface OpenOptions {
+interface OpenOptions {
   /** The database file (<data>/workforce.db). */
   file: string;
   dataDir: string;
@@ -249,7 +249,7 @@ function fileSize(file: string): number {
  * VACUUM INTO a copy of the data as it is now – once per app version: a retry of the same version
  * (after a failed migration, or after a restore) keeps the copy it already made – then prunes.
  */
-export function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number }): UpgradeBackupInfo {
+function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number }): UpgradeBackupInfo {
   const dir = backupDir(options.dataDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const id = `${safeVersion(options.version)}-s${options.from}`;

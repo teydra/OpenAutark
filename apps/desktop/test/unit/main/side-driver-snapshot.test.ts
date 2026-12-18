@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeList, diffLines, findLines, maskUrl, snapshotLines, type AXNode } from '../../../src/main/side-driver/snapshot.ts';
+import { findLines, maskUrl, snapshotLines, type AXNode } from '../../../src/main/side-driver/snapshot.ts';
+import { changeList } from '../../../src/shared/text/change-list.ts';
 import { checkoutTree } from './side-driver-fakes.ts';
 
 test('snapshot: roles, names, states, refs and nesting like Playwright', () => {
@@ -105,14 +106,13 @@ test('change list: added and removed lines, address and title; full when the doc
   const out = changeList(before, after);
   assert.equal(out.full, false);
   assert.equal(out.text, [
-    'Address: https://shop.example/cart#pay (was https://shop.example/cart)', 'Title: "Paying"',
-    'Added:', '- button "Pay" [disabled] [ref=s24]', '- dialog "Paying…" [ref=s90]', 'Removed:', '- button "Pay" [ref=s24]',
+    'Title now "Paying".', 'Address now https://shop.example/cart#pay.', 'New dialog: dialog "Paying…" [ref=s90]',
+    'Changes since my last snapshot of this tab (+2 −1 lines; browser.snapshot shows all):',
+    '+ button "Pay" [disabled] [ref=s24]', '+ dialog "Paying…" [ref=s90]', '− button "Pay" [ref=s24]',
   ].join('\n'));
-  assert.deepEqual(changeList(before, before), { text: 'No visible changes.', full: false });
+  assert.deepEqual(changeList(before, before), { text: 'No change in the page since my last snapshot of this tab.', full: false, added: 0, removed: 0 });
   assert.equal(changeList(undefined, after).full, true, 'a first look is the whole snapshot');
   assert.equal(changeList(before, { ...after, doc: 2 }).full, true, 'another document');
   const many = { ...before, lines: Array.from({ length: 60 }, (_, n) => `- text: line ${n}`) };
   assert.equal(changeList(many, { ...many, lines: Array.from({ length: 60 }, (_, n) => `- text: other ${n}`) }).full, true, 'almost everything changed');
-  assert.match(changeList(before, before, 'confirm "Delete?"').text, /^Dialog: confirm "Delete\?" – press Enter to accept or Escape to dismiss it\./);
-  assert.deepEqual(diffLines(['  - a', '- a', '- b'], ['- a', '- c']), { added: ['- c'], removed: ['- a', '- b'] });
 });

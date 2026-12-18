@@ -44,15 +44,12 @@ test('ui.help is a builtin read tool offered to every engine as ui__help', () =>
   assert.equal(help.name, 'ui.help');
   assert.equal(help.category, 'read');
   assert.equal('audience' in help, false); // B-080 wave 3: ToolDef has no audience any more
-  assert.equal(help.requires, undefined);
   assert.equal(help.remote, undefined);
   assert.equal(toWireName(UI_HELP_TOOL), 'ui__help');
   assert.equal(mcpWireName(UI_HELP_TOOL), 'ui__help');
   const { registry, tom } = rig();
   const general = modes.get('general');
-  for (const engine of [undefined, { ownTools: false, via: 'native' as const }, { ownTools: true, via: 'mcp' as const }, { ownTools: true, via: 'native' as const }]) {
-    assert.ok(registry.specsFor(tom, general, engine).some((spec) => spec.name === UI_HELP_TOOL), `offered to ${JSON.stringify(engine)}`);
-  }
+  assert.ok(registry.specsFor(tom, general).some((spec) => spec.name === UI_HELP_TOOL), 'offered');
 });
 
 test('a call through the registry needs no approval and returns the guide', async () => {
