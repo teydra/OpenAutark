@@ -132,7 +132,7 @@ final class NativePort {
     private JSONObject companies;
     private JSONObject status;
     private String crash;
-    /** 'feedback.open' until a page has its port. */
+    /** 'feedback.open' until a page has its port; it goes with the page it waits for (leave). */
     private JSONObject feedbackOpen;
     /** The page reported live voice (and has not ended it yet). */
     private boolean voice;
@@ -416,8 +416,14 @@ final class NativePort {
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
         BubblePull.unlisten(bubble);
-        close();
+        leave();
         speech.shutdown();
+    }
+
+    /** The page is left for good: a picture that still waits for it never reaches the next page, which may be another company's. */
+    void leave() {
+        feedbackOpen = null;
+        close();
     }
 
     /** The page goes (a new document, the app page left, dispose): its port, voice, speech and half-received file end. */

@@ -88,6 +88,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The pairing levels (in pairHost) wait behind the page; `joined`: the company a parked pairing added meanwhile. */
     private boolean parked;
     private String joined;
+    private final FeedbackLeft feedbackLeft = new FeedbackLeft();
     private UpdateBar updates;
     private LinearLayout sharedFilesPrompt;
     private String sharedFilesOffered;
@@ -285,6 +286,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         chrome.cancelMedia();
         setup = false;
         pageUp = false;
+        feedbackLeft.pageLoads();
         content.removeAllViews();
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
         web.onResume();
@@ -329,6 +331,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         port.picture((image) -> {
             if (!inFront()) return;
             if (setup && (!PairScreens.shown(this) || !companyOpen())) return; // a Forget or a closed entrance took the screen meanwhile
+            if (!setup && !parked) return; // the pairing ended or was left meanwhile: its picture goes to no other page
             if (setup) { parked = true; PairScreens.park(); loadPage(); }
             port.openFeedback(image);
         });
@@ -611,7 +614,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         pageUp = false;
         chrome.cancelMedia();
         web.stopLoading();
-        web.loadUrl("about:blank"); port.close(); // Leaving the app page releases its live camera/microphone streams, port and voice.
+        web.loadUrl("about:blank"); port.leave(); // Leaving the app page releases its live camera/microphone streams, port and voice.
         web.onPause();
         SystemBars.apply(null, null);
     }
@@ -684,6 +687,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  bubble's head shows it). Its title is looked up by the bubble; the PC's own last chat never moves it. */
     @Override public void visited(String url) {
         if (setup) return;
+        if (parked && feedbackLeft.visited(url, web.copyBackForwardList().getCurrentIndex())) keys.post(this::feedbackClosed);
         String chat = com.teydralab.autark.android.phoneuse.BubbleTarget.openedChat(url);
         PhoneConnection.Paired paired = chat == null || companies == null ? null : companies.current();
         String key = paired == null ? null : com.teydralab.autark.android.phoneuse.BubbleTarget.idKey(paired.deviceId);
@@ -760,10 +764,15 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 (value) -> { if (!"true".equals(value)) moveTaskToBack(true); });
     }
 
-    /** Back while the pairing waits behind the page: the page's layers first; leaving the feedback page, or with none left, the pairing shows again. */
+    /** The page left feedback backwards (its own header's Back too): the pairing parked behind it shows again. */
+    private void feedbackClosed() { if (parked && !setup && forgetting == null) unpark(); }
+
+    /** Back while the pairing waits behind the page: the page's layers first; with none left the pairing shows again. The
+     *  feedback page is left by a step in the page's history, which lands after this answer (visited → feedbackClosed); an
+     *  older interface has left it by now. */
     private void backParked() {
         if (forgetting != null) return; // its Forget ends first (reopen)
-        if (setup) { unpark(); return; } // the entrance screen
+        if (setup || !pageUp) { unpark(); return; } // the entrance screen, or a page still loading
         web.evaluateJavascript("(function(){try{var f=function(){return location.hash.indexOf('#/settings/feedback')===0},was=f();return !!window.autarkBack&&window.autarkBack()&&!(was&&!f())}catch(e){return false}})()",
                 (value) -> { if (parked && !"true".equals(value)) unpark(); });
     }
