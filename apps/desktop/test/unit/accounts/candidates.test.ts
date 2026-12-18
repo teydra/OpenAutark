@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import {
   blockedUntil, headroom, isHealthy, modelOnlyLimit, selectCandidates,
 } from '../../../src/runtime/accounts/candidates.ts';
-import { parseClaudeRateLimitEvent, windowApplies, windowScope } from '../../../src/runtime/accounts/limits.ts';
+import { parseClaudeRateLimitEvent } from '../../../src/runtime/accounts/limits.ts';
+import { windowApplies, windowScope } from '../../../src/shared/model/plan-quota.ts';
 import { AccountServiceImpl, type AccountServiceDeps } from '../../../src/runtime/accounts/service.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { Db } from '../../../src/runtime/db/database.ts';

@@ -26,7 +26,7 @@ import { PROVIDER_NAMES, type Account, type AccountLimits, type EngineId, type U
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
-import { weeklyWindow } from './limits.ts';
+import { weeklyWindow } from '../../shared/model/plan-quota.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
 
 const MINUTE = 60_000;

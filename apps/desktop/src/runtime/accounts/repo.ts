@@ -8,8 +8,6 @@ import { bool, int, json, toJson } from '../db/database.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import type { Logger } from '../contracts.ts';
 
-const ACCOUNT_VIEW = 'SELECT a.* FROM accounts a';
-
 function toAccount(row: Row): Account {
   const opt = <T>(value: unknown): T | undefined => (value === null || value === undefined ? undefined : (value as T));
   return {
@@ -35,11 +33,11 @@ export class AccountRepo {
   constructor(db: Db, log?: Logger) { this.db = db; this.log = log; }
 
   list(): Account[] {
-    return this.db.all(`${ACCOUNT_VIEW} ORDER BY a.priority, a.created_at`).map(toAccount);
+    return this.db.all('SELECT * FROM accounts ORDER BY priority, created_at').map(toAccount);
   }
 
   get(id: string): Account | undefined {
-    const row = this.db.get(`${ACCOUNT_VIEW} WHERE a.id = ?`, [id]);
+    const row = this.db.get('SELECT * FROM accounts WHERE id = ?', [id]);
     return row ? toAccount(row) : undefined;
   }
 

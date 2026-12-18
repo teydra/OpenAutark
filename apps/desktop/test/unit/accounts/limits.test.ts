@@ -6,8 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mergeLimits, normalizeClaudeUsage, normalizeCodexLimits, normalizeCodexResets, parseClaudeRateLimitEvent, weeklyWindow, windowApplies, windowScope,
+  mergeLimits, normalizeClaudeUsage, normalizeCodexLimits, normalizeCodexResets, parseClaudeRateLimitEvent,
 } from '../../../src/runtime/accounts/limits.ts';
+import { weeklyWindow, windowApplies, windowScope } from '../../../src/shared/model/plan-quota.ts';
 
 const NOW = Date.UTC(2026, 9, 21, 9, 0, 0);
 const SEC = Math.floor(NOW / 1000);

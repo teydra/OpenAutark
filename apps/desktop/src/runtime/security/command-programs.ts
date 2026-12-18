@@ -56,7 +56,11 @@ function programOf(statement: Statement): string | null | 'unreadable' {
   let i = 0;
   let assigned = false; // `NODE_OPTIONS=… node x.js`: a variable in front can change what an interpreter runs
   for (;;) {
-    while (i < words.length && (BLOCK_WORDS.has(words[i].raw) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].raw))) assigned ||= !BLOCK_WORDS.has(words[i++].raw);
+    for (; i < words.length; i++) {
+      if (BLOCK_WORDS.has(words[i].raw)) continue;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].raw)) break;
+      assigned = true;
+    }
     if (i >= words.length) return null;
     const text = textOf(words[i]);
     if (text === undefined) return 'unreadable';

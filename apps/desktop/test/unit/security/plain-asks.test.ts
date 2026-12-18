@@ -126,6 +126,13 @@ test('the sentence never names fewer or other programs than run: anything not re
   assert.deepEqual(commandPrograms('pythonw tools/tray.pyw'), ['pythonw']);
 });
 
+test('several variables in front of a command are read to the end (two of them once looped forever)', () => {
+  assert.deepEqual(commandPrograms('A=1 B=2 npm test'), ['npm']);
+  assert.deepEqual(commandPrograms('if A=1 B=2 C=3 npm test'), ['npm']);
+  assert.equal(commandPrograms('A=1 B=2 node app.js'), undefined, 'a variable can change what an interpreter runs');
+  assert.equal(commandPrograms('A=1 B=2'), undefined, 'no program at all');
+});
+
 test('a harmless-sounding purpose never hides the step: the app\'s sentence stands first', () => {
   const why = 'I only want to look.';
   assert.equal(plainSentence({ capability: 'commands', why, detail: 'rm -rf ~/x' }), 'I want to delete files on this PC with a command. I only want to look.');

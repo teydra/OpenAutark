@@ -112,6 +112,14 @@ export interface SignInDeps {
   urlWaitMs?: number;
 }
 
+/** Waits for `done`, at most `ms`; the timer never keeps the process alive. */
+async function atMost(done: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([done, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); timer.unref?.(); })]);
+  } finally { clearTimeout(timer); }
+}
+
 export class SignIns {
   private readonly deps: SignInDeps;
   private readonly running = new Map<string, Running>();
@@ -178,9 +186,7 @@ export class SignIns {
     const stdin = entry?.paste ? entry.lease.child.stdin : null;
     if (!entry?.ended || !stdin) throw new WorkforceError('not_found', 'The sign-in ended – start it again.');
     stdin.write(`${code.trim()}\n`);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([entry.ended, new Promise<void>((resolve) => { timer = setTimeout(resolve, CODE_WAIT_MS); timer.unref?.(); })]);
-    clearTimeout(timer);
+    await atMost(entry.ended, CODE_WAIT_MS);
     const state = this.deps.state(id);
     return { ok: state === 'ok' || state === 'cooling' };
   }
@@ -190,11 +196,7 @@ export class SignIns {
     const entry = this.running.get(id);
     const wait = this.deps.urlWaitMs ?? URL_WAIT_MS;
     const missing = () => entry?.url === undefined || (entry.away === true && !entry.paste && entry.code === undefined);
-    if (entry?.printed && missing() && wait > 0) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([entry.printed, new Promise<void>((resolve) => { timer = setTimeout(resolve, wait); timer.unref?.(); })]);
-      clearTimeout(timer);
-    }
+    if (entry?.printed && missing() && wait > 0) await atMost(entry.printed, wait);
     const url = this.running.get(id) === entry ? entry?.url : undefined;
     if (!url) return { started: true };
     return { started: true, url, ...(entry?.code ? { code: entry.code } : {}), ...(entry?.paste ? { paste: true as const } : {}) };
@@ -207,7 +209,7 @@ export class SignIns {
     if (!flow?.logout || !exe) return 'done';
     const lease = await this.start(account, flow, 'logout', exe);
     if (flow.terminal) return 'window';
-    await Promise.race([lease.exited, new Promise((resolve) => setTimeout(resolve, LOGOUT_MS).unref?.())]);
+    await atMost(lease.exited, LOGOUT_MS);
     await lease.release();
     return 'done';
   }
