@@ -1,7 +1,7 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §6, package P4): the RPC methods of a call's voice engine and the Audio
 // Port – calls.engines (the offers and Auto's pick), calls.voiceOffer (a device's SDP offer for its running call → the
-// provider's answer; the runtime creates the provider call with its own credential), calls.voiceEvents (the device relays
-// its data channel when the runtime has no sideband), calls.voiceMiss (why a device's live voice did not start), calls.audioPort (address; the token only to this PC's owner
+// provider's answer; the runtime creates the provider call with its own credential), calls.voiceEvents (what the device
+// says about a voice's connection there), calls.voiceMiss (why a device's live voice did not start), calls.audioPort (address; the token only to this PC's owner
 // connection – the desktop window and wf –, never to a phone; rotate makes a new one). Shapes in shared/model/call-live.ts.
 // Registered from handlers/index.ts.
 // Owns: those methods' params and scope. Never: provider protocol or tokens (runtime/calls/voice).
