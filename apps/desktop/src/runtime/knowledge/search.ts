@@ -7,6 +7,7 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import type { Clock, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
@@ -22,6 +23,7 @@ import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 export const MAX_LIMIT = 20;
 /** Notes and earlier turns indexed at most (the newest). */
 const NOTES_MAX = 20_000;
+const READ_BATCH = 8;
 const TURNS_MAX = 2000;
 const LINE_CHARS = 200;
 /** A teammate's note ranks a little below one's own or the company's. */
@@ -60,6 +62,8 @@ export class Searcher {
   private readonly clock: Clock;
   private readonly tree: MemoryTree;
   private readonly services?: () => RuntimeServices;
+  private queuedWalk?: Promise<void>;
+  private tail = Promise.resolve();
   private readonly notes = new Map<string, Note>();
   /** Notes, skills and the home project's texts in one index, so their scores compare. */
   private readonly knowledge = new WordIndex();
@@ -76,7 +80,23 @@ export class Searcher {
   async search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
     const max = Math.max(1, Math.min(limit, MAX_LIMIT));
     if (!queryTerms(query).length) return [];
-    const known = [...(await this.knowledgeHits(query, max, by)), ...quiet(() => this.secretHits(query))].sort((a, b) => b.score - a.score);
+    // Share only a walk that has not started: even a search just after a direct file edit gets a fresh
+    // snapshot. Queue the synchronous ranking per caller (its own permissions), yielding to the hub between them.
+    const walk = this.queuedWalk ??= this.tail.then(() => {
+      this.queuedWalk = undefined;
+      return this.refresh();
+    });
+    const result = this.tail.then(async () => {
+      await walk;
+      await setImmediate();
+      return this.rank(query, max, by);
+    });
+    this.tail = result.then(() => {}, () => {}); // a failed search must not poison the next batch
+    return result;
+  }
+
+  private rank(query: string, max: number, by: SearchBy): SearchHit[] {
+    const known = [...this.knowledgeHits(query, max, by), ...quiet(() => this.secretHits(query))].sort((a, b) => b.score - a.score);
     const history = [...quiet(() => this.chatHits(query, max, by)), ...quiet(() => this.turnHits(query, max, by))].sort((a, b) => b.score - a.score);
     const share = Math.min(known.length, Math.max(Math.ceil(max * 2 / 3), max - history.length));
     return [...known.slice(0, share), ...history.slice(0, max - share)];
@@ -118,20 +138,24 @@ export class Searcher {
     const files = await this.tree.filesAsync([''], NOTES_MAX);
     const there = new Set(files.map((file) => file.rel));
     for (const rel of this.notes.keys()) if (!there.has(rel)) this.notes.delete(rel);
-    for (const { rel, mtime } of files) {
-      if (this.notes.get(rel)?.mtime === mtime) continue;
-      const entry = await this.tree.readAsync(rel);
-      if (!entry) { this.notes.delete(rel); continue; } // unreadable now: its old words go, and the next search reads it again
-      const item = itemOfEntry(entry);
-      this.notes.set(rel, {
-        mtime, updated: item.recordedAt, validFrom: item.validFrom, validTo: item.validTo, description: item.description,
-        text: { title: item.title, description: `${item.description ?? ''} ${item.tags.join(' ')}`, body: item.body },
-      });
+    const changed = files.filter(({ rel, mtime }) => this.notes.get(rel)?.mtime !== mtime);
+    // Bound the bytes in flight on a cold search and keep discovery order for ties.
+    for (let i = 0; i < changed.length; i += READ_BATCH) {
+      const batch = changed.slice(i, i + READ_BATCH);
+      const entries = await Promise.all(batch.map(({ rel }) => this.tree.readAsync(rel)));
+      for (const [j, { rel, mtime }] of batch.entries()) {
+        const entry = entries[j];
+        if (!entry) { this.notes.delete(rel); continue; } // unreadable now: its old words go, and the next search reads it again
+        const item = itemOfEntry(entry);
+        this.notes.set(rel, {
+          mtime, updated: item.recordedAt, validFrom: item.validFrom, validTo: item.validTo, description: item.description,
+          text: { title: item.title, description: `${item.description ?? ''} ${item.tags.join(' ')}`, body: item.body },
+        });
+      }
     }
   }
 
-  private async knowledgeHits(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
-    await this.refresh();
+  private knowledgeHits(query: string, limit: number, by: SearchBy): SearchHit[] {
     const now = this.clock.now();
     const mates = teammates(this.db, by.agentId);
     const reach = reaches(this.db, by.agentId, mates);
