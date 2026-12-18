@@ -34,7 +34,7 @@ import { Upload } from './ui/Upload.tsx';
 export type DisplayBlockProps = { block: UiBlock };
 
 /** All 12 display types of the catalog. */
-export const DISPLAY_BLOCKS: Record<DisplayBlockType, ComponentType<DisplayBlockProps>> = {
+const DISPLAY_BLOCKS: Record<DisplayBlockType, ComponentType<DisplayBlockProps>> = {
   callout: Callout,
   steps: Steps,
   table: Table,

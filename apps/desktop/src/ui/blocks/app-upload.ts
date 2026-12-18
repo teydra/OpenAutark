@@ -27,7 +27,7 @@ export interface AppUploadDeps {
 }
 
 /** Refused files after which a block stores nothing more in this window. */
-export const MAX_REFUSED = 3;
+const MAX_REFUSED = 3;
 export const REFUSED_TEXT = 'This mini-app\'s files were refused too often.';
 
 interface BlockUploads { count: number; bytes: number; busy: boolean; refused: number }
