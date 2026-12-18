@@ -213,6 +213,25 @@ test('accepted in the last seconds, the whole of a long answer still arrives at 
   assert.equal((await phone.part(0)).status, 'expired', 'and then it ends');
 });
 
+test('collected in the last seconds while the account\'s other companies are slow, a long answer still arrives whole', async () => {
+  const dev = await desk();
+  new KvRepo(dev.db).set('company', 'removals', removals(1_350), 1);
+  const phone = await shown(dev, true);
+  dev.remote.decide(phone.id, true, { accountLink: async () => { dev.clock.advance(10_000); return []; } });
+  dev.clock.advance(REQUEST_TTL_MS - 2_000);
+  const first = await phone.wait();
+  assert.equal(first.status, 'accepted', String(first.reason));
+  const parts = first.parts as number;
+  assert.ok(parts >= 34, `${parts} pieces`);
+  let sealed = '';
+  for (let n = 0; n < parts; n++) {
+    const reply = await phone.part(n);
+    assert.equal(reply.status, 'part', `piece ${n} of ${parts}`);
+    sealed += reply.grant as string;
+  }
+  assert.ok(await openGrant(phone.secret, phone.transcript, sealed));
+});
+
 test('asking for the same piece again does not keep an answer open', async () => {
   const dev = await desk();
   const phone = await late(dev);
