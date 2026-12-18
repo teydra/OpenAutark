@@ -15,6 +15,13 @@ here before it ships (the release check looks for it).
 - Setup: a new company goes straight into setup, and the question about importing passwords comes only for somebody new to Autark.
 - Feedback: a report that cannot become a task stays stored and no longer holds up the ones after it.
 - Android: a saved file can be opened from the chat. iPhone: consent is asked before content goes to an AI provider.
+- Android: a company is added with its ID alone. After a Company ID the phone asks which of its accounts joins, or makes a new one; no QR code follows. Phone and PC show the same 4 digits, and someone in the company accepts on a PC. A QR code can also be read from a picture in the gallery.
+- A linked phone gets its account's later companies from its PC; a device name no longer picks a person.
+- Android: volume up and down pressed together open feedback again; held, they dictate into it.
+- Meetings: own addresses for Teams, Zoom and others in Settings, for the person's own agents; Invite guests on the Meetings page makes a browser link.
+- Feedback: a company that holds the key can stop receiving reports (feedback.receive, on by default).
+- Mail goes out with a sender name: the mailbox's own, else the person's from the settings.
+- Browser: after a step that changes most of the page, the agent is shown that page again.
 - Unsent recordings older than a week are cleared at every start; a long Google or Outlook event title is no longer cut inside an emoji.
 ## 0.3.66
 - Links that hold: a PC joining a company by its ID no longer fails with "UNIQUE constraint failed: feed.kind, feed.id"; link retries spread ±20% so many devices do not knock at once; a sync pull the other side refuses waits 1 min, doubling up to 30 min, instead of asking again every 30 s. 0.3.65 and 0.3.66 PCs still hand wakes to each other.
