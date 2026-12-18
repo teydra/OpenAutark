@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.67",
-    "version": "0.3.67",
+    "tag": "v0.3.69",
+    "version": "0.3.69",
     "date": "2026-12-18",
-    "title": "Version 0.3.67",
-    "summary": "<p>Autark 0.3.67 – add a company on your phone with its ID alone, PCs that are equal, and a context view that shows what the model really received.</p><p>New</p><ul><li>Android: a company is added with its ID alone, no QR code after it. The phone asks which of its accounts joins, or makes a new one; someone in the company accepts on a PC, with the same 4 digits on both screens. A QR code can also be read from a picture in the gallery.</li><li>Your own PCs are equal: reminders, task placement and the digest are done once, by whichever of them is on. There is no single company PC any more.</li><li>A linked phone gets its account's later companies from its PC.</li><li>Context view: system prompt, tools and chat as the model received them, with a side bar to jump between the parts and Copy as file.</li><li>Meetings: own addresses for Teams, Zoom and others in Settings, and Invite guests makes a browser link to a guest chat.</li></ul><p>Fixed</p><ul><li>Each person has their own profile on a PC instead of one shared by every older company.</li><li>A device joins a company only as its own person, and a removed device's place is never given again.</li><li>A new company goes straight into setup.</li><li>Split results survive an agent's move to another PC; an edit made while the link was down no longer undoes a reminder that already rang.</li><li>Android: volume up and down pressed together open feedback again.</li></ul><p>Good to know</p><ul><li>Update the PC as well as the phone. A phone linked before 0.3.67 needs to be linked once more before later companies come by themselves.</li><li>Choosing an account when joining is on Android; the iPhone app does not have it yet.</li></ul>",
+    "title": "Version 0.3.69",
+    "summary": "<p>Autark 0.3.69 – phones that really connect, one update and one memory budget for all companies on a PC, and meetings with guests in the browser.</p><p>New</p><ul><li>Meetings: a guest opens the link in the browser and gets the app's own meeting screen with camera, screen, sound and chat. Each meeting has its own settings, also for whether guests ask first, join directly or cannot join.</li><li>Updates: one service looks for and loads updates for all companies on a PC. A download that broke off goes on where it stopped, on Android too, and one click on Update does everything.</li><li>Memory: all companies on a PC share one budget, in Settings &gt; General. Your own messages never wait for it.</li><li>Calls: the live voice now uses GPT-Live 1.2.</li><li>Context view: one running text in the order the model receives it, with every part whole.</li><li>Settings: each value belongs to this PC, to you or to the company; what belongs to the PC or to you holds in all companies there.</li><li>\"+\" &gt; Connect to an existing company joins with the other side's code.</li><li>A CEO can give a device to another person of the company, and take that back.</li></ul><p>Fixed</p><ul><li>Android: a phone accepted on the PC really connects, also when its account is used in several companies.</li><li>Android: volume up and down pressed together open feedback on the screens for adding a company too.</li><li>The bubble on the PC recovers by itself when it hangs; on the phone, a failed screenshot says why.</li><li>A Claude, Codex or other sign-in stays with the person it belongs to.</li></ul><p>Good to know</p><ul><li>Update the PC as well as the phone. If a phone still shows its code after it was accepted, link it once more after both are updated.</li><li>A company may ask you to sign in to a model again once after the update.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.67-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.69-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.69",
+      "link": "https://openautark.com/changelog/#v0.3.69",
+      "published": "2026-12-18T23:23:01Z",
+      "description": "Autark 0.3.69: phones that really connect, one update and one memory budget for all companies on a PC, and meetings with guests in the browser. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-18",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.67",
+    "version": "0.3.67",
+    "date": "2026-12-18",
+    "title": "Version 0.3.67",
+    "summary": "<p>Autark 0.3.67 – add a company on your phone with its ID alone, PCs that are equal, and a context view that shows what the model really received.</p><p>New</p><ul><li>Android: a company is added with its ID alone, no QR code after it. The phone asks which of its accounts joins, or makes a new one; someone in the company accepts on a PC, with the same 4 digits on both screens. A QR code can also be read from a picture in the gallery.</li><li>Your own PCs are equal: reminders, task placement and the digest are done once, by whichever of them is on. There is no single company PC any more.</li><li>A linked phone gets its account's later companies from its PC.</li><li>Context view: system prompt, tools and chat as the model received them, with a side bar to jump between the parts and Copy as file.</li><li>Meetings: own addresses for Teams, Zoom and others in Settings, and Invite guests makes a browser link to a guest chat.</li></ul><p>Fixed</p><ul><li>Each person has their own profile on a PC instead of one shared by every older company.</li><li>A device joins a company only as its own person, and a removed device's place is never given again.</li><li>A new company goes straight into setup.</li><li>Split results survive an agent's move to another PC; an edit made while the link was down no longer undoes a reminder that already rang.</li><li>Android: volume up and down pressed together open feedback again.</li></ul><p>Good to know</p><ul><li>Update the PC as well as the phone. A phone linked before 0.3.67 needs to be linked once more before later companies come by themselves.</li><li>Choosing an account when joining is on Android; the iPhone app does not have it yet.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.67-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 7 MB"
+      },
+      {
+        "label": "autark-android.apk · 7 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
