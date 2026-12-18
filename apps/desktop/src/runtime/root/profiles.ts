@@ -5,8 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
-import { nextCompanyId, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
+import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
+import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
+import { joinUsers } from './home-owners.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, type App, type Bound } from './person.ts';
 import { writeAtomic } from './text-doc.ts';
 
@@ -77,6 +79,50 @@ export function renamedElsewhere(app: App, before: string | undefined, after: st
   save(app.companies.dir, own.id, after, own.photo);
 }
 
+/** Exactly the person the picker showed under this id (ui/shell/LocalProfile.tsx: this company first, then the first with it). */
+function chosen(app: App, entries: CompanyEntry[], id: string): { person: Bound; shown: LocalProfile } {
+  const mine = (entry: CompanyEntry) => entry.profile?.id === id;
+  const from = entries.find((entry) => entry.current && mine(entry)) ?? entries.find(mine);
+  if (!from?.profile) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
+  if (!from.profile.name.trim()) throw new WorkforceError('bad_request', 'Add your name to this profile first.');
+  const person = bound({ ...app, dataDir: companyFolder(app, from.id)! })!;
+  if (person.failed || person.id !== id) throw new WorkforceError('unavailable', NO_RECORD);
+  return { person, shown: from.profile };
+}
+
+/** Whether another company here is still `id`'s, or that cannot be told. */
+function hasOtherCompany(app: App, id: string): boolean {
+  try {
+    return otherCompanies(app).filter((dataDir) => !existsSync(path.join(dataDir, REMOVED_FILE))).some((dataDir) => {
+      const other = bound({ ...app, dataDir });
+      return other?.failed || other?.id === id;
+    });
+  } catch { return true; }
+}
+
+/**
+ * The person at this PC says this company is theirs too: it goes to their profile here, with its plan store and accounts
+ * as they are. Never by a name alone. With the old profile's last company, what that profile ran is this person's as well.
+ */
+export function joinProfile(app: App, entries: CompanyEntry[], profileId: string): LocalProfile {
+  const own = bound(app);
+  if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
+  const { dir } = app.companies;
+  const { person, shown } = chosen(app, entries, profileId);
+  if (person.id === own.id) throw new WorkforceError('bad_request', 'Choose another profile than this company\'s.');
+  if (own.failed) throw new WorkforceError('unavailable', NO_RECORD);
+  const apart = hasOtherCompany(app, own.id);
+  try {
+    owners(app, (db) => {
+      if (!apart) joinUsers(db, own.id, person.id);
+      if (!existsSync(profileFile(dir, person.id))) save(dir, person.id, shown.name, shown.photo); // so its name follows (followProfile)
+      bind(app.dataDir, { ...own, id: person.id });
+    });
+  } catch { throw new WorkforceError('unavailable', NO_RECORD); }
+  startPerson(app); // the homes it runs are this person's now
+  return localProfile(app)!;
+}
+
 /** Reserve a new folder and choose the plan home before the new runtime starts. */
 export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
   const dir = app.companies?.dir;
@@ -84,17 +130,11 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   if (!dir || (input.start === 'join' ? input.company !== undefined : !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
     throw new WorkforceError('bad_request', 'Only a new company needs a name.');
   }
-  // Exactly the person the picker showed under this id (ui/shell/LocalProfile.tsx: this company first, then the first with it).
-  const mine = (entry: CompanyEntry) => entry.profile?.id === input.profileId;
-  const from = input.profileId ? entries.find((entry) => entry.current && mine(entry)) ?? entries.find(mine) : undefined;
-  const selected = from?.profile;
-  if (input.profileId && !selected) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
-  const account = selected ?? save(dir, randomUUID(), input.name ?? '', input.photo);
-  if (!account.name.trim()) throw new WorkforceError('bad_request', 'Add your name to this profile first.');
-  const person: Bound = from ? bound({ ...app, dataDir: companyFolder(app, from.id)! })! : { id: account.id, storeId: account.id };
-  if (person.failed || person.id !== account.id) throw new WorkforceError('unavailable', NO_RECORD);
+  const picked = input.profileId ? chosen(app, entries, input.profileId) : undefined;
+  const account = picked?.shown ?? save(dir, randomUUID(), input.name ?? '', input.photo);
+  const person: Bound = picked?.person ?? { id: account.id, storeId: account.id };
   try { owners(app, () => {}); } catch { /* a new home stays unknown */ } // before the binding: one without a record tells of a lost one
-  if (selected && !existsSync(profileFile(dir, account.id))) save(dir, account.id, selected.name, selected.photo);
+  if (picked && !existsSync(profileFile(dir, account.id))) save(dir, account.id, account.name, account.photo);
   const id = nextCompanyId(readdirSync(dir));
   const folder = path.join(dir, id);
   mkdirSync(folder);

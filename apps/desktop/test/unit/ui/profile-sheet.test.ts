@@ -325,3 +325,33 @@ test('desktop join links only the chosen profile or a new name, never a company 
       ? { start: 'join', profileId: 'other' } : { start: 'join', name: 'Robin' }]]);
   }
 });
+
+test('My profile: a company joins another profile here only by choosing it and saving; with one profile there is no such choice', () => {
+  const dialog = (ids: string[]) => {
+    const { page, body, root, fire } = open(false);
+    const calls: unknown[] = [];
+    page.rpc.call = (...args: unknown[]) => { calls.push(args); return new Promise(() => {}); };
+    const entries = ids.map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+    page.act(() => page.render(page.h(page.ProfileForm, { mode: 'edit', entries }), root));
+    return { form: body.byClass('local-profile')[0]!, rows: () => body.byClass('user-pick-row'), body, fire, calls: () => JSON.parse(JSON.stringify(calls)) };
+  };
+  const single = dialog(['own', 'own']);
+  assert.equal(single.rows().length, 0);
+  assert.match(single.form.textContent, /Your name/);
+
+  const two = dialog(['own', 'other']);
+  assert.deepEqual(two.rows().map((row) => row.attributes['aria-checked']), ['true', 'false'], 'its own profile until the person chooses');
+  assert.match(two.form.textContent, /Your name/);
+  two.fire(two.rows()[1]!, 'click');
+  assert.doesNotMatch(two.form.textContent, /Your name/);
+  assert.match(two.form.textContent, /only if this profile is yours too/);
+  assert.deepEqual(two.calls(), [], 'choosing alone joins nothing');
+  two.fire(two.form, 'submit');
+  assert.deepEqual(two.calls(), [['profiles.join', { profileId: 'other' }]]);
+
+  const back = dialog(['own', 'other']);
+  back.fire(back.rows()[1]!, 'click');
+  back.fire(back.rows()[0]!, 'click');
+  back.fire(back.form, 'submit');
+  assert.deepEqual(back.calls(), [['profiles.save', { name: 'own', photo: null }]], 'back on its own profile it is the name again');
+});

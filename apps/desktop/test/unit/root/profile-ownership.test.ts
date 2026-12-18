@@ -14,6 +14,7 @@ import { personLogins } from '../../../src/runtime/accounts/cli-homes.ts';
 import { claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { harness, row } from '../accounts/harness.ts';
 
@@ -333,6 +334,53 @@ test('third review 3: the only old company is the old profile\'s, so one made fo
   for (const n of [1, 2]) p.start(n);
   assert.deepEqual([1, 2].map(p.person), ['legacy', 'legacy']);
   assert.deepEqual(p.offered(2), ['acc_one']);
+});
+
+/** "This company is mine too", as the person at this PC says it in My profile. */
+async function join(app: { dataDir: string }, profileId: string, desktop = true): Promise<string[]> {
+  const names: string[] = [];
+  await createHandlerTable().get('profiles.join')!.handler({ profileId } as never, {
+    scope: { kind: 'owner', person: true, desktop }, services: { host: { app }, settings: { update: (patch: { profile: { name: string } }) => names.push(patch.profile.name) } },
+  } as never);
+  return names;
+}
+
+test('third review 4: a company that missed a rename joins its person\'s profile by their choice, with its store and its sign-ins', async () => {
+  const p = pc('joined', ['Alex Lane', 'A. Lane', 'A. Lane', 'Kim']);
+  for (const n of [1, 2, 3, 4]) p.book(n, [p.home('acc_' + n)]);
+  const stores = [1, 2, 3, 4].map(p.start);
+  const [alex, old, , kim] = [1, 2, 3, 4].map(p.person) as [string, string, string, string];
+  assert.notEqual(old, alex);
+  const { storeId } = p.bindingOf(2);
+
+  assert.deepEqual(await join(p.company(2), alex), ['Alex Lane'], 'it shows that profile\'s name');
+  assert.deepEqual([1, 2, 3, 4].map(p.person), [alex, alex, old, kim], 'this company only');
+  assert.equal(p.bindingOf(2).storeId, storeId);
+  assert.deepEqual([p.offered(1), p.offered(3), p.offered(4)], [['acc_1'], ['acc_3'], ['acc_4']], 'while company 3 is apart, what both ran is offered to neither');
+  const names: string[] = [];
+  followProfile(p.company(2), (name) => names.push(name), assert.fail)();
+  saveProfile(p.company(1), 'Alexandra Lane');
+  followProfile(p.company(2), (name) => names.push(name), assert.fail)();
+  assert.deepEqual(names, ['Alex Lane', 'Alexandra Lane'], 'and follows a rename from now on');
+
+  await join(p.company(3), alex);
+  assert.deepEqual([1, 2, 3, 4].map(p.person), [alex, alex, alex, kim]);
+  assert.deepEqual([1, 2, 3, 4].map(p.start), stores, 'every company keeps the folder its accounts lie in');
+  for (const n of [1, 2, 3]) assert.deepEqual(p.offered(n), ['acc_1', 'acc_2', 'acc_3'], 'one person: each sign-in in each company');
+  assert.deepEqual(p.offered(4), ['acc_4']);
+});
+
+test('third review 4: joining is the person\'s at this PC, for a profile that is here, and changes nothing while the record cannot be read', async () => {
+  const p = pc('joined-not', ['Alex Lane', 'A. Lane']);
+  for (const n of [1, 2]) p.start(n);
+  const before = p.bindingOf(2);
+  const alex = p.person(1);
+  await assert.rejects(join(p.company(2), alex, false), /on the PC/);
+  await assert.rejects(join(p.company(2), '00000000-0000-0000-0000-000000000000'), /profile on this PC/);
+  await assert.rejects(join(p.company(2), p.person(2)), /another profile/);
+  writeFileSync(path.join(p.dir, '.profiles', 'owners.db'), 'not a database, and long enough to be one that was damaged');
+  await assert.rejects(join(p.company(2), alex), /Nothing was changed/);
+  assert.deepEqual(p.bindingOf(2), before);
 });
 
 test('one person with several companies shares every sign-in, also from 0.3.66, and a second start changes nothing', () => {

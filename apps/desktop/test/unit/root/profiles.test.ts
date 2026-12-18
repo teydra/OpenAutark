@@ -321,15 +321,40 @@ test('choose an existing profile or a separate one before startup; reject empty 
   assert.equal(localProfile(second)?.name, 'Jamie');
 });
 
+const CALENDAR = `CREATE TABLE devices(name TEXT, self INTEGER, revoked_at INTEGER, kind TEXT, allow TEXT);
+      CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
+      CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);`;
+
+test('third review 4: once the person joined a company to their profile, phone and calendar take it in – and nobody else\'s', async () => {
+  const { app, other } = fixture('joined', ['Alex Lane', 'Alex Lane', 'A. Lane', 'Kim']);
+  const all = [app, ...[2, 3, 4].map((n) => other('company-' + n))];
+  for (const [i, { dataDir }] of all.entries()) {
+    const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
+    db.exec(`${CALENDAR} INSERT INTO calendar_events VALUES ('a','human','event',1,5,'local','Of ${i + 1}',NULL)`);
+    db.close();
+  }
+  all.forEach(profileLogins);
+  const reach = async () => {
+    const { asked, call } = siblings(app, other);
+    const got = await laterCompanies({ app, numbers: numbersOf({ user: 1 }), scope, call, runs: () => true }, handset, []);
+    assert.equal(got.length, asked.length, 'every company asked admits the phone');
+    const shown = all.map((company) => personalCalendar(company, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7).events.map((event) => event.title).sort());
+    return { phone: asked.sort(), accept: acceptScope(app, ['company-2']), calendar: shown };
+  };
+  assert.deepEqual(await reach(), { phone: ['company-2'], accept: { except: [] }, calendar: [['Of 2'], ['Of 1'], [], []] });
+  await createHandlerTable().get('profiles.join')!.handler({ profileId: localProfile(app)!.id } as never, {
+    scope: { kind: 'owner', person: true, desktop: true }, services: { host: { app: other('company-3') }, settings: { update() {} } },
+  } as never);
+  assert.deepEqual(await reach(), { phone: ['company-2', 'company-3'], accept: { except: ['company-3'] }, calendar: [['Of 2', 'Of 3'], ['Of 1', 'Of 3'], ['Of 1', 'Of 2'], []] });
+});
+
 test('personal calendar shows only visible events of the same local person, read-only and once on desktop and the same user’s phone', async (t) => {
   const { app, other, entries } = fixture('calendar');
   profileLogins(app);
   const separate = other(createForProfile(app, entries(), { company: 'Private', name: 'Jamie' }));
   for (const source of [other('company-2'), other('company-3'), separate]) {
     const db = new DatabaseSync(path.join(source.dataDir, 'workforce.db'));
-    db.exec(`CREATE TABLE devices(name TEXT, self INTEGER, revoked_at INTEGER, kind TEXT, allow TEXT);
-      CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
-      CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);
+    db.exec(`${CALENDAR}
       INSERT INTO calendar_sources VALUES ('off',0),('on',1);
       INSERT INTO calendar_events VALUES
         ('a','human','event',1,5,'on','Personal','one'), ('b','human','event',1,5,'on','Duplicate','one'),

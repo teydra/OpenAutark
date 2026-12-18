@@ -92,6 +92,12 @@ export function withdrawCopy(db: DatabaseSync, home: string, person: string): vo
   db.prepare('UPDATE users SET may = 0 WHERE home = ? AND person = ? AND home IN (SELECT home FROM homes WHERE synced = 1)').run(home, person);
 }
 
+/** `person` was `now` all along: what either ran, one person ran. A withdrawal from either stays. */
+export function joinUsers(db: DatabaseSync, person: string, now: string): void {
+  db.prepare('INSERT INTO users SELECT home, ?, may FROM users WHERE person = ? ON CONFLICT DO UPDATE SET may = min(may, excluded.may)').run(now, person);
+  db.prepare('DELETE FROM users WHERE person = ?').run(person);
+}
+
 /** `users`: everyone who ever ran it, and whether it may still be offered to them. */
 export interface HomeRecord { sure: boolean; synced: boolean; users: Map<string, boolean> }
 

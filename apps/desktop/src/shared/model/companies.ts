@@ -176,6 +176,8 @@ declare module '../api/methods.ts' {
      * running one its own role and linked PCs (asked from it over loopback).
      */
     'profiles.save': { params: { name: string; photo?: string | null }; result: LocalProfile };
+    /** This company is the person's too: it goes to their other profile on this PC; its accounts stay where they are. */
+    'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
