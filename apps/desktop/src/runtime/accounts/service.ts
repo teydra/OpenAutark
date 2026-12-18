@@ -63,6 +63,7 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
+import { recordHome, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -113,7 +114,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), taken: (home) => recordHome(deps.app, home), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
@@ -270,7 +271,7 @@ export class AccountServiceImpl implements AccountServiceContract {
    * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode).
    */
   async login(id: string, options: { page?: boolean; away?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
-    const account = this.require(id);
+    const account = await this.homes.forSignIn(this.require(id));
     return AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
   }
 
@@ -305,6 +306,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     await this.signIns.cancel(id);
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
+    if (options.synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
+      try { withdrawHome(this.deps.app, account.home); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
+    }
     this.forget(account, options);
   }
 

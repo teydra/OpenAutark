@@ -35,6 +35,8 @@ export interface AdoptionDeps {
   found(account: Account): Account;
   /** This PC's plan logins in its logins folder, whichever company made them (cli-homes.ts sharedLogins). */
   shared(): SharedLogin[];
+  /** The person said "Use" to the login in this home: recorded as theirs (home-access.ts). */
+  taken(home: string): void;
   /** Whose login a home holds (cli-homes.ts whoseLogin), and the address and workspace of a CLI's default one (defaultLogin). */
   whose(provider: ProviderId, home: string): string | undefined;
   defaultLogin(provider: ProviderId): { email?: string; who?: string };
@@ -201,6 +203,7 @@ export class Adoption {
     if (existing) return existing;
     const same = rows.filter((a) => a.provider === login.provider).length;
     const label = PROVIDER_NAMES[login.provider]!;
+    this.deps.taken(login.home);
     const adopted = this.deps.save({ ...this.deps.blank(login.provider, { auth: 'cli', state: 'unknown', home: login.home, label: same ? `${label} ${same + 1}` : label, ...(login.email ? { email: login.email } : {}) }), id: login.id });
     this.deps.checkOnce(adopted.id);
     return adopted;

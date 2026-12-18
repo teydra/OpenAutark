@@ -13,7 +13,7 @@ const SCHEMA = `
   CREATE TABLE pc(one INTEGER PRIMARY KEY CHECK (one = 1), owner TEXT CHECK (owner <> ''), clear INTEGER NOT NULL CHECK (clear IN (0, 1))) STRICT;
   CREATE TABLE companies(folder TEXT PRIMARY KEY, generation TEXT NOT NULL CHECK (generation <> ''), name TEXT CHECK (name <> '')) STRICT;
   CREATE TABLE homes(home TEXT PRIMARY KEY, sure INTEGER NOT NULL CHECK (sure IN (0, 1)), synced INTEGER NOT NULL CHECK (synced IN (0, 1))) STRICT;
-  CREATE TABLE users(home TEXT NOT NULL REFERENCES homes(home), person TEXT NOT NULL CHECK (person <> ''), PRIMARY KEY (home, person)) STRICT, WITHOUT ROWID;
+  CREATE TABLE users(home TEXT NOT NULL REFERENCES homes(home), person TEXT NOT NULL CHECK (person <> ''), may INTEGER NOT NULL CHECK (may IN (0, 1)), PRIMARY KEY (home, person)) STRICT, WITHOUT ROWID;
   PRAGMA user_version = 1;`;
 
 /** Whose the old plan store is (null: not known), whether that is clear enough to give others a store of their own, and
@@ -62,25 +62,32 @@ export function keepTold(db: DatabaseSync, told: Told): void {
   for (const [folder, { generation, name }] of told.companies) add.run(folder, generation, name);
 }
 
-/** `person` runs `home`. `sure` (no one else ever did) and `synced` (sync made it here) count only for a home new to the record. */
-export function addUser(db: DatabaseSync, home: string, person: string, { sure = false, synced = false } = {}): void {
+/** `person` runs `home`. `sure` (no one else ever did) and `synced` (sync made it here) count only for a home new to the
+ * record. `again`: it is given to them anew, also after a withdrawal. */
+export function addUser(db: DatabaseSync, home: string, person: string, { sure = false, synced = false, again = false } = {}): void {
   db.prepare('INSERT OR IGNORE INTO homes VALUES (?, ?, ?)').run(home, sure ? 1 : 0, synced ? 1 : 0);
-  db.prepare('INSERT OR IGNORE INTO users VALUES (?, ?)').run(home, person);
+  db.prepare(`INSERT INTO users VALUES (?, ?, 1) ON CONFLICT DO ${again ? 'UPDATE SET may = 1' : 'NOTHING'}`).run(home, person);
+}
+
+/** The PC a synced copy came from took it back: `person` did run it, but is not offered it any more. */
+export function withdrawCopy(db: DatabaseSync, home: string, person: string): void {
+  db.prepare('UPDATE users SET may = 0 WHERE home = ? AND person = ? AND home IN (SELECT home FROM homes WHERE synced = 1)').run(home, person);
 }
 
 /** What a company ran before its person was known is that person's. */
 export function movePerson(db: DatabaseSync, from: string, to: string): void {
   if (from === to) return;
-  db.prepare('INSERT OR IGNORE INTO users SELECT home, ? FROM users WHERE person = ?').run(to, from);
+  db.prepare('INSERT INTO users SELECT home, ?, may FROM users WHERE person = ? ON CONFLICT DO UPDATE SET may = min(may, excluded.may)').run(to, from);
   db.prepare('DELETE FROM users WHERE person = ?').run(from);
 }
 
-export interface HomeRecord { sure: boolean; synced: boolean; users: Set<string> }
+/** `users`: everyone who ever ran it, and whether it may still be offered to them. */
+export interface HomeRecord { sure: boolean; synced: boolean; users: Map<string, boolean> }
 
 /** Every recorded home with everyone who ever ran it. */
 export function homesIn(db: DatabaseSync): Map<string, HomeRecord> {
   const homes = new Map<string, HomeRecord>();
-  for (const row of db.prepare('SELECT home, sure, synced FROM homes').all()) homes.set(String(row.home), { sure: row.sure === 1, synced: row.synced === 1, users: new Set() });
-  for (const row of db.prepare('SELECT home, person FROM users').all()) homes.get(String(row.home))?.users.add(String(row.person));
+  for (const row of db.prepare('SELECT home, sure, synced FROM homes').all()) homes.set(String(row.home), { sure: row.sure === 1, synced: row.synced === 1, users: new Map() });
+  for (const row of db.prepare('SELECT home, person, may FROM users').all()) homes.get(String(row.home))?.users.set(String(row.person), row.may === 1);
   return homes;
 }

@@ -15,7 +15,7 @@ import { claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/ho
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
-import { row } from '../accounts/harness.ts';
+import { harness, row } from '../accounts/harness.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-owners-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -237,6 +237,55 @@ test('finding 8: while the decision cannot be kept for all, no company is bound 
   assert.equal(p.person(1), 'legacy');
   assert.equal(p.person(2), p.person(3));
   assert.notEqual(p.person(2), p.person(1));
+});
+
+test('third review 1: having run a home once is no permission for the sign-in another person makes in it later', () => {
+  const p = pc('left-home', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const both = p.home('acc_both');
+  p.book(1, [both]);
+  p.book(2, [both]);
+  for (const n of [1, 2, 3]) p.start(n);
+  p.book(2, []); // Stan removes it; Isa signs in there with another account
+  writeFileSync(path.join(both, '.credentials.json'), '{"claudeAiOauth":{"accessToken":"new","refreshToken":"new","expiresAt":1793900000000}}');
+  writeFileSync(path.join(both, '.autark-login.json'), JSON.stringify({ email: 'isa.private@example.com' }));
+  assert.deepEqual(p.offered(2), [], 'the company that left it');
+  assert.deepEqual(p.offered(3), [], 'and his other one');
+  assert.equal(usedByAnotherPerson(p.company(1), both), true, 'his past use still keeps his transcripts in it from being purged');
+});
+
+test('third review 1: a copy its PC took back is offered to no other company, also while its files are still here', async () => {
+  const p = pc('withdrawn', ['Alex Lane', 'Alex Lane']);
+  for (const n of [1, 2]) p.start(n);
+  const copy = () => claimHome(p.company(1), p.logins, 'claude', 'acc_sync', true);
+  const home = copy();
+  assert.equal(p.home('acc_sync'), home);
+  assert.deepEqual(p.offered(2), ['acc_sync'], 'a synced plan is the person\'s in each company');
+  const h = harness({ app: p.company(1), accounts: p.logins, homeDir: path.join(p.dir, 'user') });
+  h.repo.save(row('acc_sync', { provider: 'claude', auth: 'cli', home, email: 'acc_sync@example.com' }));
+  await h.service.remove('acc_sync', { synced: true });
+  assert(existsSync(path.join(home, '.credentials.json')), 'nothing has deleted the files');
+  assert.deepEqual(p.offered(2), []);
+  assert.equal(copy(), home);
+  assert.deepEqual(p.offered(2), ['acc_sync'], 'sent here again, it is theirs again');
+});
+
+test('third review 1: a new sign-in never runs in a home another person has run too', async () => {
+  const p = pc('new-sign-in', ['Isa', 'Stan Hees']);
+  const both = p.home('acc_both');
+  p.book(1, [both]);
+  p.book(2, [both]);
+  for (const n of [1, 2]) p.start(n);
+  p.book(2, []);
+  const h = harness({ app: p.company(1), accounts: p.logins, homeDir: path.join(p.dir, 'user') });
+  h.repo.save(row('acc_both', { provider: 'claude', auth: 'cli', home: both, state: 'needs_login' }));
+  await h.service.login('acc_both');
+  const ran = h.signIns[0]?.options.env?.CLAUDE_CONFIG_DIR;
+  h.signIns[0]?.child.exit(0);
+  await h.settle();
+  assert(ran, 'the sign-in started');
+  assert.notEqual(ran, both);
+  assert.equal(h.service.get('acc_both')?.home, ran, 'and the account stays on the home it signed in to');
+  assert(existsSync(path.join(both, '.credentials.json')), 'the old home is left as it was');
 });
 
 test('one person with several companies shares every sign-in, also from 0.3.66, and a second start changes nothing', () => {

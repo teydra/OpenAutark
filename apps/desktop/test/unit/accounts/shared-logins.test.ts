@@ -188,15 +188,15 @@ test('persons told apart on one PC: a sign-in in the old shared folder is offere
   const isa = await found(folder.isa);
   const stan = await found(folder.stan2);
   assert.notEqual(stan.accounts, logins, 'two persons, two plan stores');
-  assert.deepEqual(stan.keys, ['claude:acc_both', 'claude:acc_stan'], 'what his other company runs, and no login nobody can place');
-  assert.deepEqual(isa.keys, ['claude:acc_both'], 'not the one only another person\'s company runs, nor the one nobody can place');
+  assert.deepEqual(stan.keys, ['claude:acc_stan'], 'what only his other company runs: not the one Isa runs too, nor one nobody can place');
+  assert.deepEqual(isa.keys, [], 'nothing another person runs, and not the one nobody can place');
   assert.equal((await stan.h.service.useFound('claude:acc_stan')).home, theirs, 'the same home, no second sign-in');
   // A plan that arrives from a linked PC takes the home its person has here already, never another person's.
   assert.equal(sharedHome(stan.accounts, 'claude', 'stan@example.com', stan.app), theirs);
   assert.equal(sharedHome(isa.accounts, 'claude', 'stan@example.com', isa.app), undefined);
 
   writeFileSync(path.join(folder.stan, 'workforce.db'), 'not a database');
-  assert.deepEqual((await found(folder.isa)).keys, ['claude:acc_both'], 'whose the others are cannot be read: only what her own company runs');
+  assert.deepEqual((await found(folder.isa)).keys, [], 'also while another company cannot be read');
 });
 
 test('older company homes: only other companies of this local profile, read-only until Use', async (t) => {

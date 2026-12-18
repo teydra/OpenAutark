@@ -25,7 +25,7 @@ import { companyFolder, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
 import { loginStores } from '../system/paths.ts';
 import { homeKey } from './company-homes.ts';
-import { claimHome, knownHomes } from './home-access.ts';
+import { claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
@@ -264,6 +264,14 @@ export class CliHomes {
       const note = readNote(account.home);
       return !note.email && note.signedOut === undefined && !(file && loginIn(provider, loginDir(account)!, file));
     });
+  }
+
+  /** The account to sign in: from a home another person ran too it moves to one of its own first; that home stays as it is. */
+  async forSignIn(account: Account): Promise<Account> {
+    if (account.auth !== 'cli' || !account.home || !sharedWithOthers(this.deps.app, account.home)) return account;
+    const home = this.homeFor(account.provider, account.id);
+    await this.mkdir(home);
+    return this.deps.save({ ...account, home });
   }
 
   private homeFor(provider: ProviderId, id: string): string {
