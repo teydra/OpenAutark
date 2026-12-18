@@ -130,7 +130,7 @@ test('mute is said to each peer once its channel is open, and theirs is told; an
   const channel = peers[0].channel!;
   const sent: string[] = [];
   channel.send = (data) => { sent.push(data); };
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, 0, 'nothing before the channel is open');
   channel.readyState = 'open';
   channel.onopen?.();
   audio.setMuted(true);
