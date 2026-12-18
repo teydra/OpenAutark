@@ -2,7 +2,7 @@
 // (NativePort.java) posts the string 'autark-port' with ONE MessagePort to this page's origin (WebView.postWebMessage);
 // messages are JSON strings `{t: <type>, ...}` both ways. No addJavascriptInterface: an agent's sandboxed iframe can
 // neither receive this port (opaque origin) nor hand the page a fake one (only a message from the top window counts).
-// App → page types: companies, status, share, speechDone, saved, resume, shot, crash, woken, voice.stop; page → app:
+// App → page types: companies, status, share, speechDone, saved, resume, shot, crash, feedback {down} (feedback/volume-keys.ts), woken, voice.stop; page → app:
 // colors, card, switch, add, forget, pcs, speak, stopSpeech, download, save {url, name, mime} (1.12.: the app fetches
 // the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, wake (W 19.11.: settings/device-wake.ts),
 // voice.live {on, kind} (19.11.: boot/voice-live.ts – the app keeps voice running in the background; voice.stop ends it all,

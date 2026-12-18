@@ -1,7 +1,8 @@
 // Owns: the shell's wiring for the 16.11.2026 feedback round, read from the sources (the parts need Android to run):
 // the old company's link closes off the main thread with its entrance freed first (the S23 crash), the connection
 // notice is fixed and never re-posted, every notification carries the Autark mark, the camera capture and its files,
-// the page's 'shot'/'refused'/'crash' messages, the user agent's device group and, owner 27.11.2026, the interface in the APK (assets/ui)
+// the page's 'shot'/'refused'/'crash' messages, the user agent's device group, the volume pair
+// (VolumePair in dispatchKeyEvent, the page's 'feedback') and, owner 27.11.2026, the interface in the APK (assets/ui)
 // with the entrance screen as the only native screen left besides pairing.
 // Never: a device test (the screen, the camera, the notices are checked on a phone).
 package com.teydralab.autark.android;
@@ -116,6 +117,13 @@ public final class ShellWiringTest {
         check(notices.contains("builder.addAction(NoticeReply.action(app, chat, tag));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
         check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("link.call(\"messages.send\", Json.map(\"conversationId\", conversationId, \"body\", text.toString(), \"clientId\"")
                 && reply.contains("AppNotices.cancel(app, tag)"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
+        // Volume up + down together on the page: feedback, one key alone the volume.
+        check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");
+        check(main.contains("if (port == null || !pageUp || setup) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }"), "only on the page; elsewhere the keys stay Android's");
+        check(main.contains("adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)"), "a single key changes the volume as Android would");
+        check(main.contains("port.feedback(step.feedback > 0)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
+        check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");
+        check(port.contains("put(\"t\", \"feedback\").put(\"down\", down)"), "the page's message {t:'feedback', down}");
         System.out.println(assertions + " shell wiring assertions passed.");
     }
 
