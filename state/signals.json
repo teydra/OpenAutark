@@ -5,8 +5,8 @@
    "doc": "projects/autark-feedback-7/databases/(default)/documents/libshare/0a321b96-67d3-435f-88d3-022c1d42d620"
   },
   "libsig": {
-   "at": "2026-12-13T04:11:31.444Z",
-   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/007eb3ca-211d-427c-8081-cca71d020a51"
+   "at": "2026-12-18T01:09:15.482Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/f2816838-4a02-4c47-83c5-2d17ae894d62"
   }
  },
  "ratings": {
@@ -36,6 +36,9 @@
   ],
   "release-and-deployment": [
    "bc4cc20a7e2650f6"
+  ],
+  "scroll-craft": [
+   "4e21e4cc64981de5"
   ],
   "ui-from-screenshot": [
    "bc4cc20a7e2650f6"
