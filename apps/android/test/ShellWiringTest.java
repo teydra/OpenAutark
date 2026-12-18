@@ -97,6 +97,7 @@ public final class ShellWiringTest {
         check(!start.contains("EditText") && !start.contains("accounts"), "the first level has no field and no accounts");
         // 18.12.2026 (CEO): after a Company ID the phone asks which of its accounts joins, or makes a new one; the ID alone opens nothing.
         check(pair.contains("if (accounts.isEmpty()) name(); else who();") && pair.contains("look.quiet(\"Create new account\", look.link, PairScreens::name)") && source("pair/PairRun.java").contains("running.whoJoins ="), "a Company ID asks who joins");
+        check(pair.contains("look.quiet(\"I'm already in this company\", look.link, () -> joinAs(field.getText().toString().trim(), false))"), "a phone whose answer got lost can say it is the same person, never silently");
         // 29.11.2026 (S9 density 640, rc1): the refusal under the code field was cut after "accepting" by a fixed 64 dp row,
         // and the keyboard covered it. The status line grows with its text and a refusal puts the keyboard away.
         int codeAt = pair.indexOf("private static void code()");

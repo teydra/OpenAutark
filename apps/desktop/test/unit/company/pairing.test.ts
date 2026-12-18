@@ -379,6 +379,48 @@ test('a join that failed on the new device after Accept: asking again takes the 
   assert.equal(a.numbers.users().filter((user) => user.kind === 'human').length, 2, 'no second person for the same device');
 });
 
+test('a device that brings an id the company already gave – removed, or in use by another key – is refused before anything is written', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const companyId = a.company.ids().companyId!;
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await world.ask(b, companyId, 'Bea');
+  a.remote.decide(a.remote.state().incoming[0].id, true);
+  await settle(20);
+  assert.equal(b.remote.state().outgoing?.status, 'accepted', b.remote.state().outgoing?.reason);
+  const bea = a.numbers.deviceByKey(b.company.selfKey)!;
+  b.off = true;
+  const people = () => a.numbers.users().map((user) => user.name);
+  const before = people();
+  let next = 3;
+  /** A device with a key of its own that calls itself Bea's. */
+  const pretend = async (name: string, reason: RegExp) => {
+    const c = await world.add(`Gamma ${next}`, `http://10.0.0.${next++}:47812`, { setUp: false });
+    const info = c.mesh.selfInfo.bind(c.mesh);
+    c.mesh.selfInfo = () => ({ ...info(), id: b.identity.deviceId });
+    await world.ask(c, companyId, name);
+    const row = a.remote.state().incoming[0];
+    assert.ok(row, 'the request shows');
+    const stored = a.repo.get(b.identity.deviceId);
+    a.remote.decide(row.id, true);
+    await settle(20);
+    assert.equal(c.remote.state().outgoing?.status, 'declined', name);
+    assert.match(c.remote.state().outgoing?.reason ?? '', reason);
+    assert.equal(c.company.cert(), undefined, 'no certificate');
+    assert.deepEqual(people(), before, 'no new person');
+    assert.deepEqual(a.repo.get(b.identity.deviceId), stored, 'the stored row is untouched');
+    assert.equal(a.numbers.deviceByKey(c.company.selfKey), undefined, 'the new key is not listed');
+  };
+  await pretend('Cleo', /already belongs to someone else/);
+  await pretend('Bea', /already uses this id or key/);
+  a.mesh.revoke(b.identity.deviceId);
+  assert.ok(a.numbers.deviceByRef(b.identity.deviceId)?.removedAt, 'removed, its number kept');
+  await pretend('Cleo', /was removed from the company/);
+  await pretend('Bea', /was removed from the company/);
+  assert.equal(a.numbers.deviceByRef(b.identity.deviceId)?.user, bea.user);
+});
+
 test('a grant opens only with the request\'s session key, and a device in a company refuses to join another', async () => {
   const { world, a } = await companyOf();
   const other = await world.add('Omega', 'http://10.0.0.9:47812');
