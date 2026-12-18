@@ -189,7 +189,7 @@ export class PageConversation {
 // ------------------------------------------------------------------ browser defaults
 
 /** Holds `chat:<id>` while talking (rpc counts the holders: the chat list's hold and this one never drop each other). */
-export function holdChatTopic(topic: Topic): () => void {
+function holdChatTopic(topic: Topic): () => void {
   let held = true;
   rpc.subscribe([topic]);
   return () => {

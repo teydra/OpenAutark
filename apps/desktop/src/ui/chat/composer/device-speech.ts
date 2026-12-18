@@ -91,11 +91,13 @@ export class DeviceSpeech {
   }
 }
 
+/** This page's speechSynthesis, asked at each use; undefined where it cannot read a line. */
+const synthesis = () => (typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined' ? speechSynthesis : undefined);
+
 /** No speechSynthesis here or one without voices (Android's WebView), but the Android app's port: the phone's own voice. */
 export function phoneVoice(): boolean {
   if (!hasNativePort()) return false;
-  if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') return true;
-  try { return speechSynthesis.getVoices().length === 0; } catch { return true; }
+  try { return (synthesis()?.getVoices().length ?? 0) === 0; } catch { return true; }
 }
 
 let phoneLines = 0;
@@ -112,7 +114,6 @@ export const cannotSpeak = signal(false);
  */
 export function synthesisEngine(): SpeechEngine {
   let phoneLine: (() => void) | null = null; // unsubscribes the current phone line's end
-  const synthesis = () => (typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined' ? speechSynthesis : undefined);
   const canSpeak = () => {
     if (hasNativePort()) return true; // the phone's own voice
     try { return (synthesis()?.getVoices().length ?? 0) > 0; } catch { return false; }
@@ -135,19 +136,20 @@ export function synthesisEngine(): SpeechEngine {
         if (!sendNative({ t: 'speak', id, text, ...(reading.language ? { lang: reading.language } : {}) })) { off(); phoneLine = null; ended(); }
         return;
       }
-      if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined' || !text.trim()) { ended(); return; }
+      const engine = synthesis();
+      if (!engine || !text.trim()) { ended(); return; }
       const utterance = new SpeechSynthesisUtterance(text);
       if (reading.language) utterance.lang = reading.language;
-      const chosen = reading.voice ? speechSynthesis.getVoices().find((entry) => entry.name === reading.voice) : undefined;
+      const chosen = reading.voice ? engine.getVoices().find((entry) => entry.name === reading.voice) : undefined;
       if (chosen) { utterance.voice = chosen; utterance.lang = chosen.lang; }
       utterance.onend = () => ended();
       // Failed, interrupted or canceled: the line is over either way (DeviceSpeech ignores the end of a line it cut itself).
       utterance.onerror = () => ended();
-      try { speechSynthesis.speak(utterance); } catch { ended(); }
+      try { engine.speak(utterance); } catch { ended(); }
     },
     stop() {
       if (phoneLine) { phoneLine(); phoneLine = null; sendNative({ t: 'stopSpeech' }); }
-      if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+      synthesis()?.cancel();
     },
   };
 }
