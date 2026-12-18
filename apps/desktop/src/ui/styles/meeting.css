@@ -143,7 +143,9 @@
 
 /* Join and "In meeting": the green's own ink, so the word stays readable on the light green of the dark theme */
 .meeting-card > .calls-pill, .meeting-bar { color: var(--call-main-ink); }
-.meeting-card > :is(.calls-pill, .meeting-invite) { margin-block: 8px; }
+.meeting-card > :is(.calls-pill, .meeting-invite, .meeting-card-settings) { margin-block: 8px; }
+.meeting-card-settings { flex: none; color: var(--secondary); }
+.meeting-settings .set-group { margin-bottom: 8px; }
 
 /* the calls below the meetings: one line per row where it fits */
 .calls-section.compact .calls-entry { min-height: 48px; }

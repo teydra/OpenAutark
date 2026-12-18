@@ -7,7 +7,7 @@
 import { computed, signal } from '@preact/signals';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
-import { navigate } from './router.ts';
+import { meetingSettingsOpen, navigate, route } from './router.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
 /** The chat's side panel: its details, or the context its agent's model got (chat/ChatContext.tsx). */
@@ -49,7 +49,7 @@ export function setChatPanel(conversationId: string, panel: ChatPanel | null): v
 /** Members share one profile push. The source entry already remembers its own details panel. */
 export function openMemberProfile(chat: ConversationSummary, member: Member): void {
   const profile = member.kind === 'agent' ? { agentId: member.memberId } : { personId: member.memberId };
-  const fromGroupInfo = !chat.task && shownConversationId.peek() === chat.id && chatPanel.peek() === 'details';
+  const fromGroupInfo = meetingSettingsOpen(route.peek()) || (!chat.task && shownConversationId.peek() === chat.id && chatPanel.peek() === 'details');
   navigate({ view: 'team', ...profile }, { fromGroupInfo });
 }
 
