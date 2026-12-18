@@ -10,7 +10,7 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import type { Clock, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import type { SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
+import type { SearchBy, SearchHit, SkillInfo } from '../../shared/model/knowledge.ts';
 import { matchAt } from '../../shared/text/normalize.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
@@ -65,6 +65,9 @@ export class Searcher {
   private queuedWalk?: Promise<void>;
   private tail = Promise.resolve();
   private readonly notes = new Map<string, Note>();
+  private readonly noteTerms = new Map<string, { mtime: number; terms: Set<string> }>();
+  /** Per agent: the skills its route reached at its last search – what a hint reads, so a hint never rechecks skill files. */
+  private readonly routedSkills = new Map<string, SkillInfo[]>();
   /** Notes, skills and the home project's texts in one index, so their scores compare. */
   private readonly knowledge = new WordIndex();
   /** One index of earlier answers per agent. */
@@ -112,14 +115,21 @@ export class Searcher {
     const asked = queryTerms(query).filter((word) => word.length >= 4 && !(size >= 20 && this.knowledge.df(word) > size / 2));
     if (asked.length < 2) return undefined;
     const words = (...texts: string[]) => new Set(queryTerms(texts.join(' '), 1000).filter((word) => asked.includes(word)));
-    const skills = quiet(() => this.services?.().skills?.list(by.agentId) ?? []).filter((info) => !info.always)
+    // A note's terms are tokenised once per version, not once per hint.
+    const noteWords = (rel: string, note: Note) => {
+      let own = this.noteTerms.get(rel);
+      if (own?.mtime !== note.mtime) { own = { mtime: note.mtime, terms: new Set(queryTerms(`${note.text.title} ${note.text.description}`, 1000)) }; this.noteTerms.set(rel, own); }
+      return new Set(asked.filter((word) => own.terms.has(word)));
+    };
+    // The routed list the last search loaded: asking the skill service again could recheck every SKILL.md file on disk.
+    const skills = (this.routedSkills.get(by.agentId) ?? []).filter((info) => !info.always)
       .map((info) => ({ id: `skill:${info.name}`, rel: '', held: words(info.name.replace(/-/g, ' '), info.description) }));
     const folder = `chats/${by.conversationId}/`;
     const now = this.clock.now();
     const reach = reaches(this.db, by.agentId, teammates(this.db, by.agentId));
     const notes = [...this.notes].filter(([rel, note]) => rel.startsWith(folder) && !isPinned(rel) && reach(rel) && holdsAt(note, now))
       .sort((a, b) => b[1].updated - a[1].updated)
-      .map(([rel, note]) => ({ id: `note:${memoryId(rel)}`, rel, held: words(note.text.title, note.text.description) }));
+      .map(([rel, note]) => ({ id: `note:${memoryId(rel)}`, rel, held: noteWords(rel, note) }));
     // A word that many of these places hold ("check", "before") points to none of them.
     const all = [...skills, ...notes];
     const many = Math.max(2, Math.ceil(all.length / 5));
@@ -216,7 +226,9 @@ export class Searcher {
   private addSkills(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
     const skills = this.services?.().skills;
     if (!skills) return;
-    const routed = new Map(skills.list(agentId).map((info) => [info.path, info.name]));
+    const list = skills.list(agentId);
+    this.routedSkills.set(agentId, list);
+    const routed = new Map(list.map((info) => [info.path, info.name]));
     for (const info of skills.every?.() ?? skills.list(agentId)) {
       const id = `skill:${info.path}`;
       docs.push({
