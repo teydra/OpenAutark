@@ -96,7 +96,6 @@ export class Context implements ContextService {
 
 const RECENT = 20;
 const MAX_ARTIFACTS = 12;
-const MAX_CONSTRAINTS = 16;
 
 function artifactsOf(services: RuntimeServices, task: TaskView | undefined, recent: Message[]): Handoff['artifacts'] {
   const out: Handoff['artifacts'] = [];
@@ -128,7 +127,7 @@ function lastHumanRequest(recent: Message[], withTasks: boolean): Message | unde
   return [...recent].reverse().find((message) => message.authorKind === 'human' && (message.kind === 'text' || (withTasks && message.kind === 'task')) && message.body.trim());
 }
 
-export function buildCheckpoint(services: RuntimeServices, input: { agentId: string; taskId?: string; conversationId?: string }): Handoff {
+function buildCheckpoint(services: RuntimeServices, input: { agentId: string; taskId?: string; conversationId?: string }): Handoff {
   const task = input.taskId ? services.tasks.get(input.taskId) : undefined;
   const conversationId = input.conversationId ?? (task ? roomOf(task) : undefined); // a task's work: its room (rebuild tasks P2)
   const conversation = conversationId ? services.chats.get(conversationId) : undefined;
@@ -137,22 +136,20 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
 
   if (!task) {
     const goal = human ? excerpt(human.body, 300) : conversation ? `Continue the work in "${conversation.title || conversationId}"` : 'Continue the current work';
-    const loose: Handoff = {
+    return {
       goal,
       verified: [],
       open: human ? [`Latest request: ${excerpt(human.body, 300)}`] : [],
       next: human ? 'Answer the latest request.' : 'Continue where the conversation left off.',
       artifacts: artifactsOf(services, undefined, recent),
     };
-    return loose;
   }
 
   const chain = goalChain(services, task);
   const goal = chain.length ? `${task.title} (part of: ${excerpt(chain[0], 160)})` : task.title;
   const verified: string[] = [];
   const open: string[] = [];
-  const pieces = task.steps;
-  for (const piece of pieces) {
+  for (const piece of task.steps) {
     if (piece.status === 'done') verified.push(`Piece done: ${excerpt(piece.title, 160)}${piece.result?.summary ? ` – ${excerpt(piece.result.summary, 160)}` : ''}`);
     else if (piece.status !== 'dropped') open.push(`Piece: ${excerpt(piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
   }
@@ -165,16 +162,14 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
   if (task.waitingOn) open.push(`Waiting on ${task.waitingOn.who ?? task.waitingOn.on}: ${excerpt(task.waitingOn.why, 200)}`);
   if (human && human.createdAt >= task.createdAt) open.push(`Latest request in the chat: ${excerpt(human.body, 300)}`);
 
-  const ledger = task.ledger ?? {};
   let next: string;
   if (done) next = task.status === 'done' ? 'Report the result and set up follow-ups.' : 'Nothing – the task was dropped.';
   else if (task.waitingOn) next = `Check whether this is resolved: ${excerpt(task.waitingOn.why, 160)}.`;
   else next = task.doneWhen ? 'Finish the work, check the done-condition and finish the task with evidence.' : 'Do the work and finish the task with evidence.';
 
-  const constraints: string[] = [];
-  for (const fact of (ledger.facts ?? []).slice(-5)) constraints.push(`Known: ${excerpt(fact, 200)}`);
+  const constraints = (task.ledger?.facts ?? []).slice(-5).map((fact) => `Known: ${excerpt(fact, 200)}`);
 
   const handoff: Handoff = { goal, verified, open, next, artifacts: artifactsOf(services, task, recent) };
-  if (constraints.length) handoff.constraints = constraints.slice(0, MAX_CONSTRAINTS);
+  if (constraints.length) handoff.constraints = constraints;
   return handoff;
 }

@@ -252,7 +252,7 @@ test('pure rules: grouping, ordering, capacity default', () => {
   assert.equal(task.dueAt, 5);
   const sorted = [...groups].sort((x, y) => compareGroups(x, y));
   assert.deepEqual(sorted.map((group) => group.conversationId), ['c2', 'c3', 'c1'], '07.11.2026: a message before a colleague’s result');
-  const urgentFirst = [...groups].sort((x, y) => compareGroups(x, y, 'c1'));
+  const urgentFirst = [...groups].sort((x, y) => compareGroups(x, y, { conversationId: 'c1' }));
   assert.equal(urgentFirst[0].conversationId, 'c1');
 });
 
@@ -290,20 +290,20 @@ test('an abort that arrives after the turn finished its work does not hand the w
   assert.equal(openWakes(h.db).length, 0, 'finished work is not re-run after the restart');
 });
 
-test('setPaused holds new turns; resuming starts every agent with due wakes', async () => {
+test('setHalted holds new turns; resuming starts every agent with due wakes', async () => {
   const h = withAgents();
   const [tom, lea, max] = ['ag_tom', 'ag_lea', 'ag_max'].map((id) => h.chats.create({ agentIds: [id], createdBy: 'human' }));
   h.dispatcher.start();
   h.chats.send({ conversationId: tom.id, body: 'go', authorId: 'human' });
   await flush();
-  h.dispatcher.setPaused(true);
+  h.dispatcher.setHalted(true);
   h.chats.send({ conversationId: max.id, body: 'go', authorId: 'human' });
   h.chats.send({ conversationId: lea.id, body: 'go', authorId: 'human' });
   await flush();
   h.executor.last().finish();
   await flush();
-  assert.equal(h.executor.calls.length, 1, 'no new turn while paused');
-  h.dispatcher.setPaused(false);
+  assert.equal(h.executor.calls.length, 1, 'no new turn while halted');
+  h.dispatcher.setHalted(false);
   await flush();
   assert.deepEqual(h.executor.calls.slice(1).map((call) => call.request.agentId).sort(), ['ag_lea', 'ag_max']);
   for (const call of h.executor.calls) call.finish();

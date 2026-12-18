@@ -32,8 +32,6 @@ import { otherSide } from '../calls/call-row.ts';
 import { durationClock } from '../../shared/text/media-ref.ts';
 import { callRunning } from '../calls/call-log.ts';
 
-
-
 export const BODY_CAP = 6000;
 /** D15: one live-voice line as the agent reads it. */
 const VOICE_CAP = 400;
@@ -108,7 +106,7 @@ function authorLabel(ctx: RenderContext, message: Pick<Message, 'authorId' | 'au
 }
 
 /** "Anna Berg (colleague, Designer)" - a person of the organisation as agents read them (F-52). */
-export function personLabel(ctx: Pick<RenderContext, 'services' | 'humanName'>, personId: string): string {
+function personLabel(ctx: Pick<RenderContext, 'services' | 'humanName'>, personId: string): string {
   let person: { name: string; title: string } | undefined;
   try { person = ctx.services.people?.get(personId); } catch { /* people not wired */ }
   const name = person?.name ?? 'Former colleague';
@@ -378,12 +376,6 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
   return { lines, images: images.length > max ? images.slice(-max) : images, pendingSeq };
 }
 
-/** The part of context/render.ts RenderContext the notes read. */
-export interface SpeechContext {
-  services: RuntimeServices;
-  agentId: string;
-}
-
 /** `"text"` on one line, at most 120 characters, its double quotes as single ones. */
 export const quote = (text: string) => `"${text.replace(/\s+/g, ' ').replace(/"/g, "'").trim().slice(0, 120)}"`;
 
@@ -402,7 +394,7 @@ function callNote(message: Pick<Message, 'meta'>, running: boolean): string | un
 }
 
 /** The notes under the body of the person's message (the call line); none for others. */
-export function speechNotes(ctx: SpeechContext, message: Pick<Message, 'authorKind' | 'body' | 'conversationId' | 'meta'>): string[] {
+function speechNotes(ctx: Pick<RenderContext, 'services'>, message: Pick<Message, 'authorKind' | 'body' | 'conversationId' | 'meta'>): string[] {
   if (message.authorKind !== 'human') return [];
   const id = message.meta.call?.id;
   const running = id ? callRunning(ctx.services, message.conversationId, id) : false;

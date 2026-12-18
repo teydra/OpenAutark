@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatOutbox, chatBlocks, notMemberNote, stripIdle } from '../../../src/runtime/agents/chat-out.ts';
+import { ChatOutbox, chatBlocks, notMemberNote } from '../../../src/runtime/agents/chat-out.ts';
+import { stripIdle } from '../../../src/runtime/agents/idle-mark.ts';
 import { chatOverview, overviewLine } from '../../../src/runtime/context/chat-overview.ts';
 import { excerpt } from '../../../src/shared/text/chat-names.ts';
 import { lineLabel } from '../../../src/runtime/context/render.ts';

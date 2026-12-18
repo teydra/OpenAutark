@@ -52,7 +52,7 @@ function nowSection(services: RuntimeServices, input: VolatileInput, zone: strin
 }
 
 /** Below this my context is small enough to say nothing about it. */
-export const CONTEXT_LINE_MIN = 20_000;
+const CONTEXT_LINE_MIN = 20_000;
 
 /**
  * Halb 21.11.2026: how big my context is – the engine's own count on my session of this thread (SessionBinding.contextTokens,
@@ -159,7 +159,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
 
 // "## My calendar": my own unfinished tasks with a time ahead (and their repeat), then the ones that wake me on an outside change.
 /** Entry lines under the header at most (with the header ≤ 6 lines). */
-export const CALENDAR_LINES = 5;
+const CALENDAR_LINES = 5;
 
 type CalendarDeps = Pick<RuntimeServices, 'tasks' | 'clock'>;
 
@@ -191,7 +191,7 @@ export const WINDOW_MS = 30 * 60_000;
 /** Lines shown at most (the newest). */
 export const MAX_LINES = 8;
 /** First words shown of each line. */
-export const FIRST_WORDS = 90;
+const FIRST_WORDS = 90;
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'settings' | 'clock'> & Partial<Pick<RuntimeServices, 'people' | 'tasks'>>;
 

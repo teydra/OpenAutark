@@ -1,4 +1,4 @@
-// One way back (Einfach-Runde 2 point 3, agents/dispatch-runs.ts againAt): a turn whose failure heals itself
+// One way back (Einfach-Runde 2 point 3, agents/turn-wakes.ts againAt): a turn whose failure heals itself
 // (TurnOutcome.wait) puts its wakes back – a chat's, a task's and a chat-free run's alike – due after
 // againIn(attempts, PACE.work), with its restart line; a failed or crashed run with neither chat nor task (a mail, a
 // connector event) has nowhere else to keep its note, so its wakes go back after any failure (B-054). A failure the person
@@ -7,7 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { againAt, RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
+import { RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
+import { againAt } from '../../../src/runtime/agents/turn-wakes.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import type { LiveStatus } from '../../../src/runtime/agents/dispatch-live.ts';
 import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';

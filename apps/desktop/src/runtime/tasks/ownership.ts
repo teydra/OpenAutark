@@ -20,7 +20,7 @@ import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import { homeElsewhere, isSeat } from '../devices/sync/home.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
 import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
-import { AUTOMATIC_REASONS } from '../agents/restart-guard.ts';
+import { AUTOMATIC_REASONS } from '../agents/dispatch-groups.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
 import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/command.ts';

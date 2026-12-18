@@ -1,7 +1,7 @@
 // Owns: following each text's standard and one review per edited copy (context/prompt-updates.ts, KI-Texte 02.12.2026) –
 // untouched copies follow, an edited company copy goes to the reviewer once with the changed lines, an agent's own copy
-// and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, the first look only
-// records, and the one standard that replaced standard-agent / standard-manager tells each kind's own copies what changed.
+// and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, and the first
+// look only records.
 // Never: calls live models or changes real user data.
 
 import { test } from 'node:test';
@@ -171,19 +171,6 @@ test('an agent\'s own copy of a text (agents/<id>/prompts/language.md) hears a c
   f.ship('I speak with them in {{language}}; the team too.', 'language'); reviewTexts(f.s); reviewTexts(f.s);
   assert.equal(f.queue.list('lena').length, 1);
   assert.equal(f.queue.list('manager').length, 0, 'no company copy, no reviewer');
-});
-
-test('bridge: the one standard tells each kind\'s own copies what changed from their old standard, once', (t) => {
-  const f = setup(); t.after(f.done);
-  const kv = new KvRepo(f.db);
-  kv.set('prompt-defaults', 'standard-agent', { text: '# How I work\nAgent rules.' }, 1);
-  kv.set('prompt-defaults', 'standard-manager', { text: '# How I work\nLead rules.' }, 1);
-  Object.assign(f.texts, { mine: '# How I work\nMy own way.\n\n## My role\nWriter.', boss: '# How I work\nMy lead way.' });
-  f.agents([{ id: 'boss', template: 'manager' }, { id: 'mine', managerId: 'boss' }] as Agent[]);
-  f.ship('# How I work\nOne text.{{#leads}} Lead.{{/leads}}'); reviewTexts(f.s); reviewTexts(f.s);
-  assert.ok(f.queue.list('mine')[0]?.note!.includes('was: Agent rules.'));
-  assert.ok(f.queue.list('boss')[0]?.note!.includes('was: Lead rules.'));
-  assert.equal(f.queue.pending(), 2, 'once each');
 });
 
 test('every overridable prompt has its own reference and review source', (t) => {
