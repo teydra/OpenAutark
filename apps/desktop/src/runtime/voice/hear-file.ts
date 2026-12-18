@@ -21,7 +21,7 @@ import { spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
-import { partialNote, type Heard } from './transcribe-endpoint.ts';
+import { NO_TEXT, partialNote, type Heard } from './transcribe-endpoint.ts';
 
 /** What the text is for: 'dictation' goes into the person's text field (unsure places shown), 'file' is read by an agent. */
 export type HearPurpose = 'dictation' | 'file';
@@ -51,8 +51,6 @@ export type Hearing = Heard & {
 };
 
 export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'local';
-
-export const NO_TEXT = 'The transcription returned no usable text.';
 
 /**
  * The ways in the order the person's choice (routing.stt) makes:
@@ -139,7 +137,7 @@ export function shapeHearing(raw: Hearing, options: Pick<HearOptions, 'purpose' 
   const plain = spansFromInline(inline);
   if (options.purpose === 'file') {
     const { partial, marks: _marks, ...others } = rest;
-    const text = partial ? `${partialNote(partial)}\n${plain.text}` : plain.text;
+    const text = withPartialNote({ text: plain.text, partial });
     if (!text.trim()) throw new WorkforceError('unavailable', NO_TEXT);
     return { ...others, text };
   }

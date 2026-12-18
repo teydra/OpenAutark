@@ -58,15 +58,15 @@ import { planHears, USE_LOCAL, useValue } from '../../shared/model/models-uses.t
 import { readsTake, serviceLanguage, type LocalSpeech } from './local/service.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import { listenerReady, listenSkip, listenTranscript, spokenText, transcriptionAsk } from './listen-transcribe.ts';
-import { audioExtension, endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
+import { audioExtension, endpointHeard, NO_TEXT, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
 import type { Listener } from '../decision/listener.ts';
 import { planMissing, planReady, planTranscribe, type PlanTranscription } from './plan-transcribe.ts';
 import { missOf, NoWay, tryWays, type Miss, type WaysResult, type Way } from '../flow/ways.ts';
 import {
-  hearingLogin, hearingWays, NO_TEXT, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
+  hearingLogin, hearingWays, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
 } from './hear-file.ts';
 
-export { audioExtension, LANGUAGES_FIELD, languageCode, MAX_AUDIO_BYTES, PIECE_MS } from './transcribe-endpoint.ts';
+export { audioExtension, languageCode, MAX_AUDIO_BYTES } from './transcribe-endpoint.ts';
 export type { FetchFn, Heard, HeardPart } from './transcribe-endpoint.ts';
 export type { HearOptions, Hearing } from './hear-file.ts';
 
@@ -229,6 +229,13 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const plan = order.includes('plan') ? this.deps.plan ?? (planReady(s) ? planTranscribe : undefined) : undefined;
     const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' };
     const hint = serviceLanguage(options.language, this.systemLocale()); // no 'en' for speech of another language
+    /** What a hearing model gets along with a dictation (a file: nothing). */
+    const context = () => (dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live } : undefined);
+    /** No words heard: '' for a dictation, a failure for a file (the next way is asked). */
+    const worded = (text: string): Heard => {
+      if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
+      return { text };
+    };
     // Each way keeps its own limit inside (plan 45 s, the endpoint's timeoutMs 120 s, the listener 120 s).
     const all: Record<HearingWay, Way<Heard>> = {
       plan: { // B-088: whenever the plan's login is here, one request; its text is the text
@@ -249,22 +256,14 @@ export class Transcriber implements VoiceApi, SpeechToText {
       listener: { // a model that hears: it transcribes by itself – nothing corrects it afterwards
         name: 'listener',
         skip: () => listenSkip(s, ref, !options.live),
-        run: async () => {
-          const context = dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live } : undefined;
-          const text = await listenTranscript(s, ref, hint, this.deps.listener, context, !options.live);
-          if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
-          return { text };
-        },
+        run: async () => worded(await listenTranscript(s, ref, hint, this.deps.listener, context(), !options.live)),
       },
       login: { // a plan login that hears (Google Antigravity): asked like a listening model, in its CLI
         name: 'login',
         skip: () => (!login ? 'no plan login that hears' : audioExtension(ref.mime, ref.name) && ref.size <= login.login.maxBytes ? undefined : 'cannot read this recording'),
         run: async () => {
-          const context = dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live } : undefined;
-          const take = { path: await s.files.local(ref.id), extension: audioExtension(ref.mime, ref.name)!, ...transcriptionAsk(hint, context) };
-          const text = spokenText(await login!.login.run(s, login!.account, take));
-          if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
-          return { text };
+          const take = { path: await s.files.local(ref.id), extension: audioExtension(ref.mime, ref.name)!, ...transcriptionAsk(hint, context()) };
+          return worded(spokenText(await login!.login.run(s, login!.account, take)));
         },
       },
       service: {
