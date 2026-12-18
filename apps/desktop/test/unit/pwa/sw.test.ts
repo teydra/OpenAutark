@@ -8,13 +8,13 @@
 // from the worker's own cache without refreshing it in place (review #20).
 // Owns: these assertions only. Never: a real browser, push service or network.
 
-import { test } from 'node:test';
+import { test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build, buildSync } from 'esbuild';
+import { build, buildSync } from '../../helpers/esbuild-gate.ts';
 import { swPrecacheDefines } from '../../../scripts/sw-precache.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -224,7 +224,7 @@ test('a linked PC from before waitFor: said in plain words, and only for that re
 
 test('waitFor.file: the gate is asked again at every look; a read error that is not "absent" ends the wait', BOUNDED, async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-wait-'));
-  t.after(() => { chmodSync(path.join(dir, 'locked'), 0o700); rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
   const file = path.join(dir, 'out.txt');
   let verdict: 'open' | 'ask' | 'closed' = 'open';
   const probe = fileProbe(file, () => verdict) as unknown as { check(): Promise<string | undefined> };
@@ -236,9 +236,18 @@ test('waitFor.file: the gate is asked again at every look; a read error that is 
   // ENOTDIR is absent too; EACCES is not
   writeFileSync(path.join(dir, 'plain'), '');
   assert.equal(await (fileProbe(path.join(dir, 'plain', 'x'), () => 'open') as unknown as { check(): Promise<undefined> }).check(), undefined);
-  if (process.getuid?.() === 0) return;
+});
+
+// Needs a folder the OS really refuses to read: chmod 000 does that on POSIX only (Windows ignores directory modes), found by trying it.
+test('waitFor.file: a folder that cannot be read ends the wait with its error (EACCES), it is not taken for absent', BOUNDED, async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignores file modes');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-wait-'));
+  t.after(() => { chmodSync(path.join(dir, 'locked'), 0o700); rmSync(dir, { recursive: true, force: true }); });
   mkdirSync(path.join(dir, 'locked'));
   chmodSync(path.join(dir, 'locked'), 0o000);
+  let refused = false;
+  try { statSync(path.join(dir, 'locked', 'x')); } catch (error) { refused = (error as NodeJS.ErrnoException).code === 'EACCES'; }
+  if (!refused) return t.skip('this OS does not enforce directory modes (Windows): a folder cannot be made unreadable with chmod here');
   const r = rig();
   const out = await r.call('line.send', { waitFor: { file: path.join(dir, 'locked', 'x'), timeoutMs: 5_000 } });
   assert.match(out.text, /^Done\.\nThe step is done; waiting after it failed: EACCES/);

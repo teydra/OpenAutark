@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, esbuildBlocked } from '../../helpers/esbuild-gate.ts';
 import { playerGuard } from '../../../src/ui/lib/media-stream.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
@@ -106,7 +106,7 @@ async function tappedButton(android: boolean, name = 'clip.mp4') {
   return { text: () => root.textContent, answer, say, open, sent, toasted };
 }
 
-test('after a save the Android button says "Saved to Downloads" – only once the app said it wrote the file', async () => {
+test('after a save the Android button says "Saved to Downloads" – only once the app said it wrote the file', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(true);
   await button.answer('another.mp4');
   assert.equal(button.text(), 'Save to phone', 'another file\'s answer is not ours');
@@ -114,7 +114,7 @@ test('after a save the Android button says "Saved to Downloads" – only once th
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('a name that only ends like ours is another file; the number an old Android puts in front is still ours', async () => {
+test('a name that only ends like ours is another file; the number an old Android puts in front is still ours', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(true, 'other.mp4');
   await button.answer('another.mp4');
   assert.equal(button.text(), 'Save to phone');
@@ -122,7 +122,7 @@ test('a name that only ends like ours is another file; the number an old Android
   assert.equal(button.text(), 'Saved to Downloads');
 });
 
-test('on iPhone the person picked the place in the share sheet: the button says "Saved", not "Saved to Downloads"', async () => {
+test('on iPhone the person picked the place in the share sheet: the button says "Saved", not "Saved to Downloads"', { skip: esbuildBlocked }, async () => {
   const button = await tappedButton(false);
   await button.answer('clip.mp4');
   assert.equal(button.text(), 'Saved');

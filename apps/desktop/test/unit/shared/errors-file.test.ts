@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,6 +64,10 @@ test('a real read-only folder: files.write fails with forbidden and the path', {
   mkdirSync(locked);
   chmodSync(locked, 0o555);
   t.after(() => { chmodSync(locked, 0o755); rmSync(root, { recursive: true, force: true }); });
+  // Windows does not enforce directory modes (chmod only reaches a file's read-only attribute): a write into the folder succeeds, so there is nothing to refuse.
+  // Found by trying it, not by the OS name: where the folder really is read-only the test below runs in full.
+  const modesEnforced = (() => { try { writeFileSync(path.join(locked, 'probe'), ''); return false; } catch { return true; } })();
+  if (!modesEnforced) return t.skip('this OS does not enforce directory modes (Windows): a read-only folder cannot be made with chmod here');
   const tool = fileTools().find((entry) => entry.name === 'files.write')!;
   const ctx = { services: { paths: { workspace: root } }, agent: { id: 'ag_a', name: 'Ada' }, runId: 'r1', mode: 'general', signal: new AbortController().signal, status: () => undefined } as never;
   const file = path.join(locked, 'note.md');

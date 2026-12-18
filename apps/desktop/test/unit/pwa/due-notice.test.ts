@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { buildSync } from 'esbuild';
+import { buildSync, esbuildBlocked } from '../../helpers/esbuild-gate.ts';
 import { pushTarget } from '../../../src/runtime/pwa/push.ts';
 import { DUE_SHOW_MS, DUE_TAG } from '../../../src/runtime/notify/due.ts';
 
@@ -41,7 +41,7 @@ test('the due notice pushes under the tag "due" and opens the Tasks page', () =>
   assert.deepEqual(pushTarget({ kind: 'todo', tag: DUE_TAG, route: '#/tasks', taskId: 'ta_1' }), { url: '/#/tasks', tag: 'due' }, 'its own tag before the to-do\'s');
 });
 
-test('the runtime\'s second due notice replaces the first: one card says 3 to-dos due; it closes by itself after closeAfterMs', async () => {
+test('the runtime\'s second due notice replaces the first: one card says 3 to-dos due; it closes by itself after closeAfterMs', { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await sw.send(due('Due: 2 minutes at the PC', 'notes', 'n1'));
   await sw.flush();
@@ -59,7 +59,7 @@ test('the runtime\'s second due notice replaces the first: one card says 3 to-do
   assert.equal(sw.tray.length, 0, 'gone by itself');
 });
 
-test('a reworded title still replaces: the worker goes by the tag, never by "Due: "', async () => {
+test('a reworded title still replaces: the worker goes by the tag, never by "Due: "', { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await sw.send(due('Fällig: Steuerbüro anrufen', '', 'n1'));
   await sw.send(due('2 Aufgaben fällig', 'Steuerbüro anrufen · Aufnahme', 'n2'));
@@ -67,7 +67,7 @@ test('a reworded title still replaces: the worker goes by the tag, never by "Due
   assert.deepEqual(sw.tray.map((notice) => notice.title), ['2 Aufgaben fällig']);
 });
 
-test('other notices are left alone: a chat message stays when the due notice closes; a notice without closeAfterMs has no timer', async () => {
+test('other notices are left alone: a chat message stays when the due notice closes; a notice without closeAfterMs has no timer', { skip: esbuildBlocked }, async () => {
   const sw = worker();
   await sw.send({ kind: 'reply', title: 'Ida', body: 'Hello', tag: 'chat:one', id: 'm1', url: '/#/chat/one' });
   await sw.send(due('Due: Call', '', 'n1'));
