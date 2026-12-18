@@ -35,7 +35,7 @@ export interface CallDevice { key: string; name: string; personId?: string }
 export interface CallLineMeta {
   /** The call's id (its row in the chat, CallRecord). */
   id: string;
-  /** Who said it: 'device:<key>' (the person on that device) or 'agent:<agentId>' (its realtime voice, its talker or its turn). */
+  /** Who said it: 'device:<key>' (the person on that device) or 'agent:<agentId>' (its realtime voice or its turn). */
   participant: string;
   /** Its label at that time. */
   name: string;

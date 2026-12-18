@@ -72,7 +72,7 @@ export interface Held {
   /** Where its events go: the hub's sink (attachVoice), else the chat (or nothing, for `own`). */
   sink?: LiveVoiceEvents;
   closed?: boolean;
-  /** The caller (a device's realtime session, the talker) writes the call's chat lines itself: no chat sink, no chat-line guard. */
+  /** The caller (a device's realtime session) writes the call's chat lines itself: no chat sink, no chat-line guard. */
   own?: true;
   /** That caller's listener for this one session's events. */
   listener?: Partial<LiveVoiceEvents>;

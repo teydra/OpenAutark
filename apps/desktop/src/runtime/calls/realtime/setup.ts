@@ -104,7 +104,7 @@ export function otherAgents(s: Pick<RuntimeServices, 'chats' | 'org'>, conversat
 /** The most of my SYSTEM.md a live voice takes in (its role and voice; How I work stays with my turns). */
 const OWN_MAX = 2500;
 
-/** Who the live voice is: the agent's own SYSTEM.md part (role and way of speaking) and a colleague's way of addressing the person. Shared with the talker. */
+/** Who the live voice is: the agent's own SYSTEM.md part (role and way of speaking) and a colleague's way of addressing the person. */
 export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<RuntimeServices, 'prompts'>>, agent: Agent | undefined, person: string): string[] {
   const whole = agent ? coreInstructions(s, agent).trim() : ''; // SYSTEM.md, as in the agent's prompt
   const own = ownHowIWork(whole).rest; // an own "# How I work" on top stays with my turns
