@@ -12,11 +12,13 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { personLogins } from '../../../src/runtime/accounts/cli-homes.ts';
 import { claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
+import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
+import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
-import { harness, row } from '../accounts/harness.ts';
+import { harness, row, type HarnessOptions } from '../accounts/harness.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-owners-'));
 const open: Db[] = [];
@@ -327,14 +329,19 @@ test('third review 3: a name the shared old profile may have written into a comp
   for (const n of [1, 2, 3, 4]) assert.equal(usedByAnotherPerson(p.company(n), path.join(p.logins, 'claude', 'acc_' + (n % 4 + 1))), true);
 });
 
-test('third review 3: the only old company is the old profile\'s, so one made for that profile is the same person\'s', () => {
+test('fourth review 3: the only old company left is not joined to a profile another company was made for, until its person says so', async () => {
   const p = pc('only-old', ['Alex Lane', 'Alex Lane']);
   savedLegacy(p.dir, 'A. Lane');
   writeFileSync(path.join(p.company(2).dataDir, '.local-profile.json'), '{"id":"legacy","company":"Made for them"}');
   p.book(1, [p.home('acc_one')]);
   for (const n of [1, 2]) p.start(n);
+  assert.equal(p.person(2), 'legacy', 'made for that profile by the person\'s own choice');
+  assert.notEqual(p.person(1), 'legacy', 'whose the one left over is, nothing proves');
+  assert.deepEqual([1, 2].map(p.offered), [['acc_one'], []]);
+  assert.equal(p.start(1), p.logins, 'it keeps the store it runs in');
+  await join(p.company(1), 'legacy');
   assert.deepEqual([1, 2].map(p.person), ['legacy', 'legacy']);
-  assert.deepEqual(p.offered(2), ['acc_one']);
+  assert.deepEqual([1, 2].map(p.offered), [['acc_one'], ['acc_one']]);
 });
 
 /** "This company is mine too", as the person at this PC says it in My profile. */
@@ -402,15 +409,15 @@ test('one person with several companies shares every sign-in, also from 0.3.66, 
 });
 
 /** The accounts of company `n` as its app runs them, on a PC whose Claude Code has a sign-in in its default home. */
-function accountsOf(p: ReturnType<typeof pc>, n: number) {
+function accountsOf(p: ReturnType<typeof pc>, n: number, more: HarnessOptions = {}) {
   const accounts = p.start(n);
   const db = new Db(path.join(p.company(n).dataDir, 'workforce.db'));
   open.push(db);
-  const h = harness({ db, app: p.company(n), accounts, homeDir: path.join(p.dir, 'user'), realMkdir: true });
+  const h = harness({ db, app: p.company(n), accounts, homeDir: path.join(p.dir, 'user'), realMkdir: true, ...more });
   Object.assign(h.login, { codex: false, claude: true });
   const found = async () => (await h.service.detect(true)).found!.map((offer) => offer.key);
   const signOuts = () => h.calls.filter((call) => call.args.includes('logout'));
-  return { ...h, found, signOuts };
+  return { ...h, accounts, found, signOuts };
 }
 
 test('third review 5: the CLI sign-in of this PC is offered only to the person it is known to be of', async () => {
@@ -514,4 +521,131 @@ test('third review 5: a failed Codex copy takes no sign-in from the default home
   isa.repo.save(row('acc_codex', { provider: 'codex', auth: 'cli', home: own, detected: true }));
   assert.equal(isa.service.markUnavailable('acc_codex', 'needs_login'), false, 'the same account\'s newer sign-in is taken as before');
   assert.equal(refresh(), 'r2');
+});
+
+test('fourth review 1: a sign-in from before the record is offered to no other company once its PC took it back; its files stay', async () => {
+  const p = pc('withdrawn-old', ['Alex Lane', 'Alex Lane', 'Alex Lane']);
+  const home = p.home('acc_sync');
+  for (const n of [1, 3]) p.book(n, [home]); // synced here by 0.3.66: the first record cannot know that
+  const [one, two, three] = [1, 2, 3].map((n) => accountsOf(p, n)) as [Accounts, Accounts, Accounts];
+  assert.deepEqual(p.offered(2), ['acc_sync']);
+  await one.service.remove('acc_sync', { synced: true });
+  assert.deepEqual(p.offered(2), []);
+  assert(!(await two.found()).includes('claude:acc_sync'));
+  assert.deepEqual(droppedLoginFiles(p.company(1), p.logins, { id: 'acc_sync', provider: 'claude', auth: 'cli', home }, []), [], 'not proven to be a copy');
+  assert(existsSync(path.join(home, '.credentials.json')));
+  assert.equal(three.service.get('acc_sync')?.home, home, 'a company that uses it keeps it');
+});
+
+type Accounts = ReturnType<typeof accountsOf>;
+/** What sync runs on in company `n`. */
+const servicesOf = (p: ReturnType<typeof pc>, n: number, h: Accounts) => {
+  const quiet = () => {};
+  return { accounts: h.service, db: h.db, bus: h.bus, paths: { accounts: p.logins }, host: { app: p.company(n) }, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } } as never;
+};
+/** A sign-in of account `id` arrives in company `n` from a linked PC. */
+const arrive = (p: ReturnType<typeof pc>, n: number, h: Accounts, id: string, provider: string, name: string, json: unknown, at = 1893456000000) =>
+  loginsKind(servicesOf(p, n, h), { platform: 'win32', env: {}, homeDir: path.join(p.dir, 'user') })
+    .write(id, { provider, at, files: [{ name, data: Buffer.from(JSON.stringify(json)).toString('base64') }] } as never, { from: { user: { role: 'ceo' } } } as never, true);
+const claudeLogin = (token: string, expiresAt = 1893456000000) => ({ claudeAiOauth: { accessToken: 'a', refreshToken: token, expiresAt } });
+
+for (const [label, left] of [['missing', undefined], ['emptied', '{}'], ['another', JSON.stringify(claudeLogin('old', 1793900000000))]] as const) {
+  test(`fourth review 2: a sign-in from a linked PC goes into no home another person runs too (${label} login there)`, async () => {
+    const p = pc('arrives-' + label, ['Isa', 'Stan Hees']);
+    const both = p.home('acc_both');
+    const file = path.join(both, '.credentials.json');
+    if (left === undefined) rmSync(file); else writeFileSync(file, left);
+    for (const n of [1, 2]) p.book(n, [both]);
+    const [isa, stan] = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+    await arrive(p, 2, stan, 'acc_both', 'claude', '.credentials.json', claudeLogin('stans'));
+    assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : undefined, left, 'Isa\'s company runs in it');
+    assert.equal(isa.service.get('acc_both')?.home, both);
+    const { home } = stan.service.get('acc_both')!;
+    assert.notEqual(home, both);
+    assert.equal(JSON.parse(readFileSync(path.join(home!, '.credentials.json'), 'utf8')).claudeAiOauth.refreshToken, 'stans');
+    assert.deepEqual(p.offered(1), []);
+    await arrive(p, 2, stan, 'acc_both', 'claude', '.credentials.json', claudeLogin('newer', 1893456000001), 1893456000001);
+    assert.equal(stan.service.get('acc_both')?.home, home, 'it stays in that one');
+    assert.equal(JSON.parse(readFileSync(path.join(home!, '.credentials.json'), 'utf8')).claudeAiOauth.refreshToken, 'newer');
+  });
+}
+
+test('fourth review 2: a newer file of the very login both persons run stays in their home; one person\'s home takes any', async () => {
+  const p = pc('arrives-same', ['Isa', 'Stan Hees']);
+  const both = path.join(p.logins, 'codex', 'acc_codex');
+  mkdirSync(both, { recursive: true });
+  const login = (token: string, day: number) => ({ tokens: { refresh_token: token, account_id: 'acct_both' }, last_refresh: `2026-11-1${day}T00:00:00Z` });
+  writeFileSync(path.join(both, 'auth.json'), JSON.stringify(login('r1', 1)));
+  const all = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+  for (const h of all) h.repo.save(row('acc_codex', { provider: 'codex', auth: 'cli', home: both }));
+  for (const n of [1, 2]) p.start(n);
+  await arrive(p, 2, all[1], 'acc_codex', 'codex', 'auth.json', login('r2', 2));
+  assert.equal(all[1].service.get('acc_codex')?.home, both);
+  assert.equal(JSON.parse(readFileSync(path.join(both, 'auth.json'), 'utf8')).tokens.refresh_token, 'r2', 'or the other one would be signed out');
+
+  const alone = pc('arrives-alone', ['Alex Lane', 'Alex Lane']);
+  const home = alone.home('acc_own');
+  rmSync(path.join(home, '.credentials.json'));
+  for (const n of [1, 2]) alone.book(n, [home]);
+  const [one] = [1, 2].map((n) => accountsOf(alone, n)) as [Accounts, Accounts];
+  await arrive(alone, 1, one, 'acc_own', 'claude', '.credentials.json', claudeLogin('alex'));
+  assert.equal(one.service.get('acc_own')?.home, home);
+  assert(existsSync(path.join(home, '.credentials.json')));
+});
+
+/** An ACP CLI that answers its checks in this order, the last one from then on. */
+const acpSays = (...states: Array<'ok' | 'needs_login' | 'error'>): HarnessOptions => ({
+  clis: { copilot: '/bin/copilot' },
+  realEngine: (id) => (id === 'acp' ? { id, checkAccount: async () => ({ state: states.length > 1 ? states.shift()! : states[0]! }), dispose: async () => {} } as never : undefined),
+});
+
+test('fourth review 4: a CLI with one sign-in per PC is added by hand only where that sign-in is not another person\'s', async () => {
+  const p = pc('one-per-pc', ['Isa', 'Stan Hees']);
+  const [isa, stan] = [1, 2].map((n) => accountsOf(p, n, acpSays('ok'))) as [Accounts, Accounts];
+  await assert.rejects(stan.service.add({ provider: 'copilot' }), /another person/);
+  assert.deepEqual(stan.repo.list(), [], 'and leaves no account behind');
+  isa.repo.save(row('acc_hers', { provider: 'copilot', auth: 'cli' })); // from before: it keeps working
+  assert.equal((await isa.service.add({ provider: 'copilot' })).id, 'acc_hers');
+  p.start(1);
+  await assert.rejects(stan.service.add({ provider: 'copilot' }), /another person/);
+});
+
+test('fourth review 4: where nobody is signed in to that CLI, its first person can be, in each company of theirs', async () => {
+  const p = pc('one-per-pc-free', ['Isa', 'Stan Hees', 'Stan Hees']);
+  const [isa, stan, other] = [1, 2, 3].map((n) => accountsOf(p, n, acpSays('needs_login', 'ok'))) as [Accounts, Accounts, Accounts];
+  assert.equal((await stan.service.add({ provider: 'copilot' })).home, undefined);
+  await assert.rejects(isa.service.add({ provider: 'copilot' }), /another person/, 'it is his from then on');
+  await other.service.add({ provider: 'copilot' });
+  assert.equal(other.repo.list().length, 1);
+  for (const h of [isa, stan, other]) await h.settle();
+
+  const alone = pc('one-per-pc-alone', ['Alex Lane', 'Alex Lane']);
+  for (const n of [1, 2]) {
+    const h = accountsOf(alone, n, acpSays('ok'));
+    assert.equal((await h.service.add({ provider: 'copilot' })).state, 'ok');
+    await h.settle();
+  }
+});
+
+test('fourth review 4: a plan that arrives from a linked PC never runs on a CLI sign-in that may be another person\'s', () => {
+  const take = (p: ReturnType<typeof pc>, n: number, h: Accounts, id: string, provider: string, existed = false) =>
+    TABLE.get('accounts')!.write!({ id, provider, label: id, auth: 'cli', state: 'unknown', home: null, priority: 0, enabled: 1, detected: 0, created_at: 1 } as never, { s: servicesOf(p, n, h), first: false } as never, existed);
+  const p = pc('arrives-default', ['Isa', 'Stan Hees']);
+  const [isa, stan] = [1, 2].map((n) => accountsOf(p, n)) as [Accounts, Accounts];
+  take(p, 2, stan, 'acc_gemini', 'gemini-cli');
+  take(p, 2, stan, 'acc_copilot', 'copilot');
+  assert.equal(stan.repo.get('acc_gemini')?.home, path.join(p.logins, 'gemini-cli', 'acc_gemini'), 'this CLI has homes of its own');
+  assert.equal(stan.repo.get('acc_copilot'), undefined, 'this one has none');
+  isa.repo.save(row('acc_hers', { provider: 'copilot', auth: 'cli' }));
+  take(p, 1, isa, 'acc_hers', 'copilot', true);
+  assert.equal(isa.repo.get('acc_hers')?.home, undefined);
+  assert.equal(isa.repo.list().length, 1, 'one that is here stays as it is');
+
+  const alone = pc('arrives-default-alone', ['Alex Lane', 'Alex Lane']);
+  const one = accountsOf(alone, 1);
+  for (const provider of ['gemini-cli', 'copilot']) {
+    take(alone, 1, one, 'acc_' + provider, provider);
+    const here = one.repo.get('acc_' + provider);
+    assert.deepEqual([here?.id, here?.home], ['acc_' + provider, undefined]);
+  }
 });

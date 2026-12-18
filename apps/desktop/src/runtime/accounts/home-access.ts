@@ -1,13 +1,14 @@
 // What this company's person may do with a plan home on this PC, by its record of who ever ran it (root/home-owners.ts).
 // Unknown – no record of the home, or none that can be read – is never offered, purged or unlinked; a company's own rows
-// keep working whatever this says.
+// keep working whatever this says. Every path that offers a sign-in, gives an account its home or puts a sign-in into one
+// asks here: ownsDefault and claimDefault for a CLI's default home, knownHomes, claimHome and sharedWithOthers for the rest.
 // Owns: those answers and the record of each new home. Never: creates, moves or deletes a home.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { companyFolder, listCompanies, loginsFolder } from '../root/companies.ts';
-import { addUser, homesIn, lostIn, withdrawCopy, type HomeRecord } from '../root/home-owners.ts';
+import { addUser, homesIn, lostIn, withdrawUse, type HomeRecord } from '../root/home-owners.ts';
 import { bound, owners, recorded, used, type App } from '../root/person.ts';
 import { defaultKey, homeKey, usedByAnotherCompany } from './company-homes.ts';
 
@@ -42,6 +43,24 @@ export function ownsDefault(app: App | undefined, provider: ProviderId): boolean
       const dataDir = companyFolder(app, id)!;
       const other = used(dataDir) ? bound({ ...app, dataDir }) : undefined;
       return !other || (other.id === me && !other.failed);
+    });
+  } catch { return false; }
+}
+
+/**
+ * A new account here would run in a CLI's default home: true when that is this person's (ownsDefault) – and recorded as
+ * theirs by then. `signedOut`: that CLI says nobody is signed in there, so it is free unless the record names another.
+ */
+export function claimDefault(app: App | undefined, provider: ProviderId, signedOut = false): boolean {
+  if (!app?.companies) return true;
+  try {
+    const me = bound(app)!.id;
+    const free = signedOut || ownsDefault(app, provider);
+    return owners(app, (db) => {
+      const kept = homesIn(db).get(defaultKey(provider));
+      const mine = kept ? onlyHers(kept, me) : free;
+      if (mine) addUser(db, defaultKey(provider), me, { again: true });
+      return mine;
     });
   } catch { return false; }
 }
@@ -111,8 +130,8 @@ export function recordHome(app: App | undefined, { provider, home }: Pick<Accoun
   if (app && me) owners(app, (db) => addUser(db, home ? homeKey(home) : defaultKey(provider), me));
 }
 
-/** The PC this copy came from took it back; its files may still be here. */
+/** A linked PC took the account in this home back; its files may still be here. */
 export function withdrawHome(app: App | undefined, home: string): void {
   const me = app?.companies && bound(app)?.id;
-  if (app && me) owners(app, (db) => withdrawCopy(db, homeKey(home), me));
+  if (app && me) owners(app, (db) => withdrawUse(db, homeKey(home), me));
 }

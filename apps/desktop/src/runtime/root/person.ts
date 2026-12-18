@@ -95,9 +95,10 @@ function look(app: App): { seen: Seen; clear: boolean; lost: boolean } {
   }
   const named = (data: string) => nameKey(nameOf(data) ?? '');
   // Once that profile was saved, its name went into every company bound to it, whoever's they were (0.3.61–0.3.66): equal
-  // names prove nothing then. One company keeps the profile, the others are on their own until their person joins them.
-  const saved = existsSync(profileFile(dir, LEGACY));
-  const keeper = old.length === 1 ? old[0] : saved && !chosen ? old.find((data) => named(data) === savedOwner(dir)) : undefined;
+  // names prove nothing then. One company keeps the profile – the one made for it, else the only one or the one of its name –
+  // the others are on their own until their person joins them.
+  const saved = chosen || existsSync(profileFile(dir, LEGACY)); // making a company for it saved it
+  const keeper = chosen ? undefined : old.length === 1 ? old[0] : saved ? old.find((data) => named(data) === savedOwner(dir)) : undefined;
   const first = old.find((data) => nameOf(data) !== ''); // an unreadable one may be the owner's
   const owner = first && named(first);
   const clear = Boolean(owner) && !saved && !lost;

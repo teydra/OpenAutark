@@ -63,7 +63,7 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
-import { ownsDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
+import { claimDefault, ownsDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -119,7 +119,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
     this.acp = new AcpPlans({
-      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed,
+      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
     });
     this.readings = new CheckReadings(deps.log);
     this.installs = new CliInstalls({
@@ -275,11 +275,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     return AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
   }
 
+  /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
+  forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
+
   /** B-091: the code the Claude sign-in page showed the person, into the running away sign-in; ok = the account works now. */
-  async loginCode(id: string, code: string): Promise<{ ok: boolean }> {
-    this.require(id);
-    return this.signIns.code(id, code);
-  }
+  async loginCode(id: string, code: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code); }
 
   /**
    * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the

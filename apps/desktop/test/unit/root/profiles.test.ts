@@ -256,9 +256,9 @@ test('a company whose binding cannot be written stops no other company\'s start'
 test('persons are told apart once: a company made for a profile, or closed during a rename, stays linked', () => {
   const { app, other, all, entries } = boundLegacy('linked', ['Alex Lane', 'Alex Lane', 'Alex Lane', 'Kim']);
   const linked = other('company-3');
+  profileLogins(app);
   writeFileSync(path.join(linked.dataDir, '.local-profile.json'), '{"id":"legacy","company":"ORENDA"}'); // made for this profile
   writeFileSync(path.join(linked.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. L.', company: 'ORENDA' } }));
-  profileLogins(app);
   const joined = other(createForProfile(app, entries(), { start: 'join', profileId: 'legacy' }));
   writeFileSync(path.join(joined.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane' } }));
   saveProfile(app, 'Alex Berger'); // every other company is closed

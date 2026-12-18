@@ -15,6 +15,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { checkReason } from './check-result.ts';
 import { acpProvider, startAuthentication } from '../engines/acp/providers.ts';
+import type { Engine } from '../engines/types.ts';
 import type { AccountRepo } from './repo.ts';
 import type { SignIns } from './sign-in.ts';
 import { loginKey, type DismissedLogins } from './dismissed.ts';
@@ -31,6 +32,8 @@ export interface AcpPlanDeps {
   signIns: SignIns;
   /** The ACP engine (its authMethods / authenticate hooks). */
   engine(): unknown;
+  /** Takes the CLI's one sign-in on this PC for this company's person; false: it is or may be another person's (home-access.ts claimDefault). */
+  claim(provider: ProviderId, signedOut?: boolean): boolean;
   /** AF-024 (Autark-Plus #24): the agent refused the sign-in, in words for the person. */
   failed?(id: string, message: string): void;
   log?: Logger;
@@ -51,17 +54,28 @@ export class AcpPlans {
   /**
    * The provider's one account on this PC (its default home), checked; its sign-in starts when it
    * needs one. A terminal sign-in (Copilot CLI) also starts when the check failed otherwise: the CLI
-   * may answer a missing sign-in with another error, and its own window shows what is wrong.
+   * may answer a missing sign-in with another error, and its own window shows what is wrong. A new one is refused, and
+   * leaves nothing, while the sign-in on this PC may be another person's.
    */
   async add(provider: ProviderId, label: string): Promise<Account> {
+    const here = () => this.deps.repo.list().find((a) => a.provider === provider && a.home === undefined);
+    const blank = this.deps.blank(provider, { auth: 'cli', label, state: 'unknown' });
+    if (!here() && !this.deps.claim(provider) && !(await this.signedOut(blank) && this.deps.claim(provider, true))) {
+      throw new WorkforceError('conflict', `${blank.label} was not added: it has only one sign-in per PC, and the one on this PC is or may be another person's.`);
+    }
     this.deps.dismissed.delete(loginKey(provider)); // added by hand: detection may adopt it again
-    const account = this.deps.repo.list().find((a) => a.provider === provider && a.home === undefined)
-      ?? this.deps.save(this.deps.blank(provider, { auth: 'cli', label, state: 'unknown' }));
+    const account = here() ?? this.deps.save(blank);
     await this.deps.check(account.id);
     const checked = this.deps.repo.get(account.id) ?? account;
     const ownWindow = acpProvider(provider)?.signIn === 'terminal';
     if (checked.state === 'needs_login' || (checked.state === 'error' && ownWindow)) await this.login(checked);
     return this.deps.repo.get(account.id) ?? checked;
+  }
+
+  /** Whether the CLI itself says nobody is signed in to it here; any other answer does not tell. */
+  private async signedOut(account: Account): Promise<boolean> {
+    const engine = this.deps.engine() as Partial<Engine> | undefined;
+    return (await engine?.checkAccount?.(account).catch(() => undefined))?.state === 'needs_login';
   }
 
   /** Gemini CLI, Antigravity: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window. */

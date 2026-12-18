@@ -90,9 +90,10 @@ export function addUser(db: DatabaseSync, home: string, person: string, { sure =
   db.prepare(`INSERT INTO users VALUES (?, ?, 1) ON CONFLICT DO ${again ? 'UPDATE SET may = 1' : 'NOTHING'}`).run(home, person);
 }
 
-/** The PC a synced copy came from took it back: `person` did run it, but is not offered it any more. */
-export function withdrawCopy(db: DatabaseSync, home: string, person: string): void {
-  db.prepare('UPDATE users SET may = 0 WHERE home = ? AND person = ? AND home IN (SELECT home FROM homes WHERE synced = 1)').run(home, person);
+/** A linked PC took the account in `home` back: `person` did run it, but is not offered it any more – also where the record
+ * cannot say that sync made the home (it was here first); only deleting its files asks for that (`synced`). */
+export function withdrawUse(db: DatabaseSync, home: string, person: string): void {
+  db.prepare('UPDATE users SET may = 0 WHERE home = ? AND person = ?').run(home, person);
 }
 
 /** `person` was `now` all along: what either ran, one person ran. A withdrawal from either stays. */

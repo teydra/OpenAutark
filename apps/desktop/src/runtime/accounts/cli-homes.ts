@@ -25,7 +25,7 @@ import { companyFolder, listCompanies } from '../root/companies.ts';
 import { profileEntries } from '../root/profiles.ts';
 import { loginStores } from '../system/paths.ts';
 import { homeKey } from './company-homes.ts';
-import { claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
+import { claimDefault, claimHome, knownHomes, sharedWithOthers } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
@@ -179,6 +179,17 @@ export function onePerPc(provider: ProviderId, own: boolean): boolean {
   return !ownHomes(provider) || (provider === 'gemini-cli' && !own);
 }
 
+/**
+ * The home here of a plan that arrives from a linked PC. `own`: it is no one-per-PC login there. The one home of that login
+ * on this PC (by its note's e-mail), else a new one; null: the CLI's default home – undefined when that may be another
+ * person's and the CLI has no other.
+ */
+export function arrivingHome(app: AccountServiceDeps['app'], accounts: string, { id, provider, email }: Pick<Account, 'id' | 'provider' | 'email'>, own: boolean): string | null | undefined {
+  if (!own && claimDefault(app, provider)) return null;
+  if (!own && !ownHomes(provider)) return undefined;
+  return (own ? sharedHome(accounts, provider, email, app) : undefined) ?? claimHome(app, accounts, provider, id, true);
+}
+
 /** A CLI's default home, where a login this PC finds lives; undefined: none known. */
 export function defaultHome(provider: ProviderId, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | undefined {
   if (provider === 'codex') return env.CODEX_HOME || path.join(home, '.codex');
@@ -266,20 +277,20 @@ export class CliHomes {
     });
   }
 
-  /** The account to sign in: from a home another person may run too it moves to one of its own first. */
-  async forSignIn(account: Account): Promise<Account> {
-    return account.auth === 'cli' && ownHomes(account.provider) && sharedWithOthers(this.deps.app, account) ? this.leave(account) : account;
+  /** The account to sign in: from a home another person may run too it moves to one of its own first. `synced`: for a sign-in a linked PC sent. */
+  async forSignIn(account: Account, synced = false): Promise<Account> {
+    return account.auth === 'cli' && ownHomes(account.provider) && sharedWithOthers(this.deps.app, account) ? this.leave(account, synced) : account;
   }
 
   /** The account moves to a home of its own, with no sign-in in it yet; the one it ran in stays as it is. */
-  async leave(account: Account): Promise<Account> {
-    const home = this.homeFor(account.provider, account.id);
+  async leave(account: Account, synced = false): Promise<Account> {
+    const home = this.homeFor(account.provider, account.id, synced);
     await this.mkdir(home);
     return this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
   }
 
-  private homeFor(provider: ProviderId, id: string): string {
-    return claimHome(this.deps.app, this.deps.accounts, provider, id);
+  private homeFor(provider: ProviderId, id: string, synced = false): string {
+    return claimHome(this.deps.app, this.deps.accounts, provider, id, synced);
   }
 
   private mkdir(dir: string): Promise<void> {
