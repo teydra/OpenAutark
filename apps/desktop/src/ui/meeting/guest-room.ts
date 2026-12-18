@@ -9,6 +9,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { CallShareKind } from '../../shared/model/call-share.ts';
 import { DEFAULT_STUN } from '../../shared/model/relay.ts';
+import { microphoneConstraints, openCapture } from '../../shared/voice/capture.ts';
 import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
 import type { PeerMedia } from '../chat/call/people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
@@ -282,7 +283,7 @@ export function browserMedia(): GuestMedia {
     voice: () => output().stream,
     async openMic(lost) {
       const node = output();
-      const opened = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      const opened = (await openCapture({ mediaDevices: navigator.mediaDevices, constraints: microphoneConstraints() })).stream as MediaStream;
       try {
         if (node !== out) throw new Error('Closed meanwhile');
         context!.createMediaStreamSource(opened).connect(node);
