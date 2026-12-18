@@ -13,7 +13,6 @@
 // Never: a token, secret or account e-mail (labels go through cleanLabel), a check of its own that costs more than a read,
 // a throw out of the writer (a failure logs one warn), or a watcher owner.
 
-import { statfsSync } from 'node:fs';
 import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
@@ -31,26 +30,20 @@ import { BootJournal } from '../repair/journal.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
 import { profileZone } from '../context/time.ts';
 import { linkedPhones } from '../phone/linked.ts';
-import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact } from './status-devices.ts';
-import { syncHealth } from '../devices/sync/health.ts';
+import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact, type SyncStuck } from './status-devices.ts';
+import { stuckCounts, syncHealth } from '../devices/sync/health.ts';
 import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone-traffic.ts';
 import { LONG_WAIT_MS, type MemoryWaitState } from '../agents/dispatch-memory.ts'; // 08.12.2026
 import { appsText } from '../system/memory-reading.ts';
+import { DISK_LIMITS, diskSpace } from '../system/device-info.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
 export const STATUS_GATHER_MS = Math.round(README_GATHER_MS * 1.5);
 
 const GB = 1024 ** 3;
-/** Below this the data folder's disk is told (context/environment.ts diskLine uses the same limit). */
-export const DISK_TELL_BYTES = 2 * GB;
 /** Not-ok lines shown per part before "+N more". */
 const MAX_LINES = 5;
-
-/** Free space of the disk `dir` lies on; undefined when it cannot be read. */
-export function freeBytes(dir: string): number | undefined {
-  try { const stats = statfsSync(dir); return Number(stats.bavail) * Number(stats.bsize); } catch { return undefined; }
-}
 
 export type StatusWord = 'ok' | 'fallback' | 'waits' | 'needs you';
 export interface StatusLine { word: StatusWord; part: string; reason: string }
@@ -78,6 +71,7 @@ export interface StatusFacts {
   numbers?: { device?: number; user?: number };
   /** identity-sync P6: per device of the company how many changes its vector does not show yet, and its last complete link-up (devices/sync/health.ts). */
   sync?: SyncFact[];
+  syncStuck?: SyncStuck;
   /** 08.12.2026: turns waiting for memory at least LONG_WAIT_MS (agents/dispatch-memory.ts state). */
   memory?: MemoryWaitState;
   /** Linux: Autark runs without Chromium's sandbox (host/linux-sandbox.ts) – agents use that browser too. */
@@ -194,7 +188,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.memory) out.push(memoryLine(facts.memory)); // 08.12.2026: before the retries – it is why work waits
   if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'wake')} – each runs again by itself`) : line('ok', 'Work waiting to retry', 'none'));
   if (facts.devices?.length || facts.commOnlyHomes?.length) out.push(...deviceLines(facts.devices ?? [], facts.commOnlyHomes));
-  if (facts.sync?.length) out.push(syncLine(facts.sync));
+  if (facts.sync?.length) out.push(syncLine(facts.sync, facts.syncStuck));
   if (facts.meeting) out.push(meetingLine(facts.meeting));
   if (facts.meeting?.phonesOver?.length) out.push(phonesOverLine(facts.meeting.phonesOver));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
@@ -254,7 +248,7 @@ export function systemLine(facts: StatusFacts, file: string): string {
 }
 
 /** The seams of the gathering (tests pass their own). */
-export interface StatusSources {
+interface StatusSources {
   now?: () => number;
   /** Free bytes of the disk `dir` lies on. */
   disk?: (dir: string) => number | undefined;
@@ -288,6 +282,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.devices = quiet(() => deviceFacts(s, now)); // identity-sync P9: one line per device, its link state and since when
   facts.commOnlyHomes = quiet(() => { const homes = commOnlyHomes(s); return homes.length ? homes : undefined; });
   facts.sync = quiet(() => syncHealth(s).map((device) => ({ ...device, name: cleanLabel(device.name) }))); // identity-sync P6: who lags behind
+  facts.syncStuck = quiet(() => stuckCounts(s.db));
   const relay = quiet(() => sources.relay?.());
   const phonesOver = (relay?.phones ?? []).filter((phone) => phone.overShare).map((phone) => ({ name: cleanLabel(phone.name), mb: Math.round(phone.relay / 2 ** 20) }));
   if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}), ...(phonesOver.length ? { phonesOver } : {}) };
@@ -304,8 +299,8 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.memory = quiet(() => { const wait = s.memoryWaits?.(); return wait && wait.waitedMs >= LONG_WAIT_MS ? wait : undefined; }); // 08.12.2026: the gate's one threshold
   facts.sandbox = quiet(() => s.host.app.sandboxOff);
   facts.disk = quiet(() => {
-    const free = (sources.disk ?? freeBytes)(s.paths.data);
-    return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;
+    const free = (sources.disk ?? ((dir) => diskSpace(dir)?.free))(s.paths.data);
+    return free !== undefined && free < DISK_LIMITS.low ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;
   });
   for (const key of Object.keys(facts) as Array<keyof StatusFacts>) if (facts[key] === undefined) delete facts[key];
   return facts;
@@ -315,7 +310,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
 const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted', 'agent.activity']);
 const FAIL_WARN = 'STATUS.md not written';
 
-export interface StatusMapDeps {
+interface StatusMapDeps {
   /** The runtime's services, read when they are needed (they are built after this map). */
   services: () => RuntimeServices;
   bus: Pick<Bus, 'onAny'>;
@@ -364,17 +359,17 @@ export class StatusMap {
   }
 
   /** The facts now – the one source of the page and of the prompt line. */
-  facts(disk?: (dir: string) => number | undefined): StatusFacts {
+  facts(): StatusFacts {
     const sources = this.deps.sources ?? {};
-    return statusFacts(this.deps.services(), { ...sources, relay: sources.relay ?? (() => this.relay), problems: sources.problems ?? (() => (this.deps.ring ?? problemRing).list()), ...(disk ? { disk } : {}) });
+    return statusFacts(this.deps.services(), { ...sources, relay: sources.relay ?? (() => this.relay), problems: sources.problems ?? (() => (this.deps.ring ?? problemRing).list()) });
   }
 
   /** The page's text now. */
   text(): string { return statusText(this.facts()); }
 
   /** "System: …" for "## My environment now" (context/environment.ts); '' when nothing could be read. */
-  line(disk?: (dir: string) => number | undefined): string {
-    return systemLine(this.facts(disk), this.file);
+  line(): string {
+    return systemLine(this.facts(), this.file);
   }
 
   /** The page now (written when missing or out of date); never throws. */

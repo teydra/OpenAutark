@@ -14,11 +14,11 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskResult, ownerOf } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type Task, type TaskResult, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
-import { giverOf, nameOf } from './names.ts';
+import { nameOf } from './names.ts';
 
 const EVIDENCE_CAP = 8;
 

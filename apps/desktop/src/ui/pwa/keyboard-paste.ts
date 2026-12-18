@@ -5,6 +5,7 @@
 // Owns: turning the message into a File and the paste on the focused field. Never: uploads or keeps the picture itself,
 // takes a non-image type, or pastes into a field that has no focus (the picture is dropped, as the keyboard's was).
 
+import { base64Bytes } from '../lib/base64.ts';
 import { onNative } from './native-port.ts';
 
 /** The largest picture taken here, as base64 characters (the app sends at most 15 MB of bytes). */
@@ -16,11 +17,7 @@ export function pastedPicture(msg: Record<string, unknown>): File | null {
   if (typeof data !== 'string' || !data || data.length > PASTE_MAX_CHARS) return null;
   if (typeof mime !== 'string' || !/^image\/[a-z0-9.+-]+$/i.test(mime)) return null;
   let bytes: Uint8Array<ArrayBuffer>;
-  try {
-    const raw = atob(data);
-    bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  } catch { return null; }
+  try { bytes = base64Bytes(data); } catch { return null; }
   if (!bytes.length) return null;
   const base = typeof name === 'string' ? name.replace(/^.*[\\/]/, '').trim().slice(-120) : '';
   return new File([bytes], base || `pasted-${Date.now()}.${mime.split('/')[1]?.replace(/\+.*/, '') || 'png'}`, { type: mime.toLowerCase() });

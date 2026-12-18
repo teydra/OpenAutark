@@ -43,22 +43,20 @@ test('a speech model row: its progress, then "In use"; the hint says what keeps 
   assert.match(engine.hint, /^Cannot run on this PC · Dictation/);
 });
 
-test('the band: the runtime\'s own download as one line with Open; a failed one can be dismissed; a click\'s download is not shown', () => {
-  const calls: string[] = [];
-  const actions = { open: () => calls.push('open'), dismiss: (id: string) => calls.push(`dismiss:${id}`) };
-  assert.equal(speechPullNotice([pull('downloading', 84)], 20, actions), null, 'a download the person started shows in its row');
-  const line = speechPullNotice([pull('downloading', 84, { auto: true })], 20, actions)!;
-  assert.deepEqual([line.id, line.tone, line.text, line.priority], [SPEECH_NOTICE_ID, 'info', 'Downloading the speech model · FastConformer German 42 %', 20]);
-  assert.deepEqual(line.actions?.map((action) => action.label), ['Open']);
-  line.actions![0].run();
-  const tagger = speechPullNotice([{ id: AUDIO_TAGGER.id, state: 'downloading', done: 1, total: 4, auto: true }], 20, actions)!;
-  assert.equal(tagger.text, 'Downloading the sound recognizer · CED Mini 25 %');
-  assert.equal(speechPullNotice([pull('done', 200, { auto: true })], 20, actions), null, 'done: the line goes');
-  const failed = speechPullNotice([pull('failed', 3, { auto: true, error: 'No internet connection.' })], 20, actions)!;
+test('the band: the sound recognizer\'s download as one line; a failed one can be dismissed; a click\'s download is not shown', () => {
+  const dismissed: string[] = [];
+  const dismiss = (id: string) => { dismissed.push(id); };
+  const tagger = (state: LocalSpeechPull['state'], done: number, error?: string): LocalSpeechPull => ({ id: AUDIO_TAGGER.id, state, done, total: 200, auto: true, ...(error ? { error } : {}) });
+  assert.equal(speechPullNotice([pull('downloading', 84)], 20, dismiss), null, 'a download the person started shows in its row');
+  const line = speechPullNotice([tagger('downloading', 84)], 20, dismiss)!;
+  assert.deepEqual([line.id, line.tone, line.text, line.priority], [SPEECH_NOTICE_ID, 'info', 'Downloading the sound recognizer · CED Mini 42 %', 20]);
+  assert.equal(line.actions, undefined, 'nothing to open: it has no row in Settings');
+  assert.equal(speechPullNotice([tagger('done', 200)], 20, dismiss), null, 'done: the line goes');
+  const failed = speechPullNotice([tagger('failed', 3, 'No internet connection.')], 20, dismiss)!;
   assert.deepEqual([failed.tone, failed.text], ['warn', 'No internet connection.']);
-  assert.equal(failed.actions, undefined, 'nothing to open: no row for a failed download');
+  assert.equal(failed.detail, 'CED Mini is tried again the next time a sound is to be recognized.', 'on demand, not at the next start');
   failed.onDismiss!();
-  assert.deepEqual(calls, ['open', `dismiss:${FC.id}`]);
-  const both = speechPullNotice([pull('failed', 3, { auto: true }), { id: AUDIO_TAGGER.id, state: 'unpacking', done: 9, total: 9, auto: true }], 20, actions)!;
+  assert.deepEqual(dismissed, [AUDIO_TAGGER.id]);
+  const both = speechPullNotice([tagger('failed', 3), tagger('unpacking', 200)], 20, dismiss)!;
   assert.equal(both.text, 'Downloading the sound recognizer · CED Mini unpacking…', 'a running download comes before a failed one');
 });

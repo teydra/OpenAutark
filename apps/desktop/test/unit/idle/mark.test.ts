@@ -8,7 +8,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatOutbox, chatBlocks, stripIdle } from '../../../src/runtime/agents/chat-out.ts';
+import { ChatOutbox, chatBlocks } from '../../../src/runtime/agents/chat-out.ts';
+import { stripIdle } from '../../../src/runtime/agents/idle-mark.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';

@@ -19,7 +19,7 @@
 import type { WorkforceError } from '../../shared/errors.ts';
 import { isPresenceRefusal } from './presence.ts';
 import { isLeaseRefusal } from './lease.ts';
-import type { ElementAction } from './service.ts';
+import type { ElementAction } from './element-act.ts';
 
 const INVOKE_ROLES = new Set(['button', 'hyperlink', 'menuitem']);
 const SELECT_ROLES = new Set(['radiobutton', 'tabitem', 'listitem', 'treeitem', 'dataitem']);

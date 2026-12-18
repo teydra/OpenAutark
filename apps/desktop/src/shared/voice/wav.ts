@@ -35,7 +35,8 @@ export function parseWav(bytes: Uint8Array): MonoAudio {
       bits = view.getUint16(body + 14, true);
       if (format === EXTENSIBLE && size >= 26 && body + 26 <= bytes.byteLength) format = view.getUint16(body + 24, true);
     } else if (id === 'data') {
-      data = { at: body, size: Math.min(size, bytes.byteLength - body) }; // a streamed WAV may claim more than it has
+      const rest = bytes.byteLength - body;
+      data = { at: body, size: size === 0 || size > rest ? rest : size }; // a streamed WAV claims 0 or more than it has
       break;
     }
     at = body + size + (size % 2);

@@ -18,9 +18,9 @@
 // Owns: that connection, its timers and the mark's use. Never: polls, logs a message, or keeps the password.
 
 import type { MailMark, MailTarget } from '../types.ts';
-import { ImapClient, type ImapResult } from './imap.ts';
+import { codeOf, ImapClient, type ImapResult } from './imap.ts';
 import { decodeWords } from './mime-text.ts';
-import { fetchMap, flagsOf, parseEnvelope, str, type Envelope, type ImapValue, type Untagged } from './imap-parse.ts';
+import { bytesOf, fetchMap, flagsOf, parseEnvelope, searchedUids, str, type Envelope, type ImapValue, type Untagged } from './imap-parse.ts';
 import { parseMessage } from './mime.ts';
 import { AUTOMATIC_HEADERS, automaticMail } from './loops.ts';
 import type { MailSockets } from './socket.ts';
@@ -44,13 +44,10 @@ export function noticedMessageId(validity: number | undefined, row: ReadonlyMap<
     ? messageId('INBOX', validity!, uid) : undefined;
 }
 
-/** A response code's number ("UIDNEXT 42"), from the tagged line or an untagged OK. */
+/** A response code's number ("UIDNEXT 42" → 42). */
 function codeNumber(result: ImapResult, name: string): number | undefined {
-  for (const code of [result.code, ...result.untagged.map((u) => u.code)]) {
-    const m = new RegExp(`^${name} (\\d{1,10})\\b`, 'i').exec(code ?? '');
-    if (m) return Number(m[1]);
-  }
-  return undefined;
+  const m = /^\S+ (\d{1,10})\b/.exec(codeOf(result, name) ?? '');
+  return m ? Number(m[1]) : undefined;
 }
 
 const validMark = (m: MailMark | undefined): MailMark | undefined =>
@@ -60,8 +57,7 @@ const validMark = (m: MailMark | undefined): MailMark | undefined =>
 function headersOf(row: Map<string, ImapValue>): Map<string, string[]> {
   for (const [key, value] of row) {
     if (!key.startsWith('BODY[HEADER')) continue;
-    const raw = Buffer.isBuffer(value) ? value : Buffer.from(str(value) ?? '', 'utf8');
-    return parseMessage(Buffer.concat([raw, Buffer.from('\r\n\r\n')])).headers;
+    return parseMessage(Buffer.concat([bytesOf(value), Buffer.from('\r\n\r\n')])).headers;
   }
   return new Map();
 }
@@ -227,8 +223,7 @@ export class NewMailWatcher {
     let next: number | undefined;
     if (mark && mark.validity === this.validity) {
       const found = await client.command([`UID SEARCH UID ${mark.next}:*`]);
-      const uids: number[] = [];
-      for (const u of found.untagged) if (u.type === 'SEARCH') for (const v of u.values) { const n = Number(str(v)); if (Number.isInteger(n) && n >= mark.next) uids.push(n); }
+      const uids = searchedUids(found.untagged).filter((n) => n >= mark.next);
       if (!uids.length) return undefined; // "n:*" also names the newest message when nothing is newer
       uids.sort((a, b) => a - b);
       next = uids[uids.length - 1] + 1;
@@ -258,7 +253,7 @@ export class NewMailWatcher {
       const row = fetchMap(u.values);
       const env = parseEnvelope(row.get('ENVELOPE'));
       mails.push(envelopeLine(env));
-      if (flagsOf(row.get('FLAGS')).some((f) => f.toUpperCase() === '\\SEEN')) continue; // read elsewhere: handled
+      if (flagsOf(row.get('FLAGS')).includes('\\SEEN')) continue; // read elsewhere: handled
       if (automaticMail(headersOf(row), env.from[0]?.address)) continue;
       const identity = noticedMessageId(this.validity, row);
       if (identity) messageIds.push(identity);

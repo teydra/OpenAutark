@@ -74,10 +74,10 @@ export class ConversationRepo {
 
   // ------------------------------------------------------------- members
 
-  members(conversationId: string, includeLeft = false): Member[] {
+  members(conversationId: string): Member[] {
     return this.db
       .all<Row>(
-        `SELECT * FROM members WHERE conversation_id = ? ${includeLeft ? '' : 'AND left_at IS NULL'} ORDER BY joined_at, CASE kind WHEN 'human' THEN 0 ELSE 1 END, member_id`,
+        `SELECT * FROM members WHERE conversation_id = ? AND left_at IS NULL ORDER BY joined_at, CASE kind WHEN 'human' THEN 0 ELSE 1 END, member_id`,
         [conversationId],
       )
       .map(toMember);

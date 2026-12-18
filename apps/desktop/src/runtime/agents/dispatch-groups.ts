@@ -125,8 +125,7 @@ export function isUrgent(group: WakeGroup, pick: UrgentPick | undefined): boolea
 const sameChat = (a: string | undefined, b: string | undefined): boolean => (a || '') === (b || '');
 
 /** Sort order: the urgent pick first, then rank, task priority, overdue, the oldest due time, then creation. */
-export function compareGroups(a: WakeGroup, b: WakeGroup, urgent?: string | UrgentPick): number {
-  const pick = typeof urgent === 'string' ? { conversationId: urgent } : urgent;
+export function compareGroups(a: WakeGroup, b: WakeGroup, pick?: UrgentPick): number {
   if (pick) {
     const ua = isUrgent(a, pick) ? 0 : 1;
     const ub = isUrgent(b, pick) ? 0 : 1;
@@ -137,10 +136,6 @@ export function compareGroups(a: WakeGroup, b: WakeGroup, urgent?: string | Urge
   if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
   if (a.dueAt !== b.dueAt) return a.dueAt - b.dueAt;
   return a.createdAt - b.createdAt;
-}
-
-export function pickGroup(groups: WakeGroup[], urgent?: string | UrgentPick): WakeGroup | undefined {
-  return [...groups].sort((a, b) => compareGroups(a, b, urgent))[0];
 }
 
 /**
@@ -159,7 +154,7 @@ export function addPick(picks: UrgentPick[] = [], pick: UrgentPick): UrgentPick[
  */
 export function nextGroup(live: WakeGroup[], picks: UrgentPick[] = []): { group?: WakeGroup; left: UrgentPick[] } {
   const pick = picks.find((item) => live.some((group) => isUrgent(group, item)));
-  const group = pickGroup(live, pick);
+  const group = [...live].sort((a, b) => compareGroups(a, b, pick))[0] as WakeGroup | undefined;
   return { group, left: picks.filter((item) => item !== pick && live.some((other) => other !== group && isUrgent(other, item))) };
 }
 
@@ -201,15 +196,15 @@ export function isStaleMessageGroup(chats: Pick<ChatService, 'members' | 'messag
   }
 }
 
-/** The wakes that only carry the task itself on – a look back (retry, review). */
-const FOLLOW_UPS: ReadonlySet<WakeReason> = new Set<WakeReason>(['retry', 'review']);
+/** Wakes only the agent's own earlier work queues: the ownership loop's retries and re-checks, a lead's pick, a chat retry. */
+export const AUTOMATIC_REASONS: ReadonlySet<WakeReason> = new Set<WakeReason>(['retry', 'review']);
 
 /**
  * A look back at a task (only 'retry' or 'review' wakes) that is finished already: no paid turn. A 'message',
  * 'answer', 'task' or 'child' wake on a finished task still runs (a line to read, a verifier's fact, how given work ended).
  */
 export function isStaleHandOver(group: WakeGroup, statusOf: (taskId: string) => TaskStatus | undefined): boolean {
-  if (!group.taskId || !group.wakes.every((wake) => FOLLOW_UPS.has(wake.reason))) return false;
+  if (!group.taskId || !group.wakes.every((wake) => AUTOMATIC_REASONS.has(wake.reason))) return false;
   const status = statusOf(group.taskId);
   return status === 'done' || status === 'dropped';
 }

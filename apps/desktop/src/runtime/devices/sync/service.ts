@@ -26,6 +26,7 @@ import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { DevicesRepo } from '../repo.ts';
 import { settleAll } from '../../company/rows.ts';
+import { errorText } from '../basics.ts';
 
 export interface SyncInput {
   s: RuntimeServices;
@@ -36,8 +37,6 @@ export interface SyncInput {
 }
 
 export interface Sync { stop(): void; core?: DeviceSync }
-
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
 /** The change list and its peer methods; undefined while the numbers island is not wired. */
 export function startCore(s: RuntimeServices, register: SyncInput['mesh']['register'], tap?: WatcherTap): { core: DeviceSync; wakes: WakeHandOver; stop(): void } | undefined {

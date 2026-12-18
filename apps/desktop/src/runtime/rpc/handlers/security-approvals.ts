@@ -18,7 +18,7 @@ export function register(table: HandlerTable): void {
   table.add('security.answer', { agent: 'person', params: {
     type: 'object',
     description: 'The person\'s answer; \'setting\' opens the switch, \'place\' adds the folder or app to its list. Person sessions only.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, answer: { type: 'string', enum: ['once', 'setting', 'place', 'decline', null] } },
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, answer: { type: 'string', enum: [...ANSWERS, null] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);

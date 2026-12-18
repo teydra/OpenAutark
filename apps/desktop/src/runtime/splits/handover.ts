@@ -4,15 +4,16 @@
 // have started on the old PC after the move. Now:
 // - stopForMove (agents/move.ts leaveHere, before the work stops): every group of the agent that has not ended is stopped with
 //   MOVED_TEXT through the normal whole-group stop – a running part is cut, a waiting one never starts here, so no part runs on
-//   two PCs; the group ends 'stopped' and wakes nobody (its origin hears at the new PC, below).
+//   two PCs; the group ends 'stopped' and wakes nobody (its origin hears at the new PC, below). A group with a part whose work is
+//   being committed right then settles when that commit ended (runner.ts; leaveHere waits for it), so that result travels too.
 // - splitsOf (the hand-over answer, agents/move.ts serveHandover): the agent's newest groups with their parts, the parts' runs
 //   and the texts of their answers – the one canonical copy of a result (results.ts) – within BYTES.
-// - takeSplits (agents/move.ts arriveHere): writes them here – a group this PC already holds stays unless the incoming one ended
-//   later – and tells the app. 23.1.75: a group the move stopped goes on here: its parts the move cut or kept waiting are put back
+// - takeSplits (agents/move.ts arriveHere): writes them here – a group this PC already holds stays when it is open or ended
+//   no earlier – and tells the app. 23.1.75: a group the move stopped goes on here: its parts the move cut or kept waiting are put back
 //   while their runs (they travel with them) are within reconcile.ts withinPutBacks – a part that flaps between PCs stays stopped with MOVED_TEXT
 //   (reconcile.ts MOVED_AGAIN, the same put-back as after a restart – no attempt used, the part reads MOVED_NOTE and runs from its
 //   brief again; what it already did before the cut is done twice if it is not repeatable, which its note says) and the group runs
-//   again, so its results wake the agent here as any group's. A part still open in a snapshot of an older release comes in stopped.
+//   again, so its results wake the agent here as any group's – also when no part is put back. A part still open in a snapshot of an older release comes in stopped.
 //   The parts' steps (digests) and native sessions stay on the old PC: a result text and what each part was and became travel.
 // Owns: these three steps. Never: starts or runs a part (the split service does), decides where an agent runs, logs result text.
 
@@ -97,10 +98,10 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
     s.db.tx(() => {
       for (const group of groups.filter((row) => isRow(row) && row.agent_id === agentId && text(row, 'id'))) {
         const mine = held(s.db, 'split_groups', group.id);
-        if (mine && !isOpenGroup(mine.status) && Number(group.ended_at ?? 0) <= Number(mine.ended_at ?? 0)) continue; // what is here is as new
+        if (mine && (isOpenGroup(mine.status) || Number(group.ended_at ?? 0) <= Number(mine.ended_at ?? 0))) continue; // it goes on here, or is as new
         const own = splits.filter((split) => isRow(split) && split.group_id === group.id && split.agent_id === agentId && text(split, 'id'));
         const cut = (split: Row) => split.status === 'stopped' && split.error === MOVED_TEXT;
-        const resume = group.status === 'stopped' && own.some(cut); // the move stopped it: it goes on here
+        const resume = (group.status === 'stopped' || group.status === 'settled') && own.some(cut); // the move stopped it: it goes on here
         upsert(s.db, 'split_groups', resume ? { ...group, status: 'running', ended_at: null } : isOpenGroup(group.status) ? { ...group, status: 'stopped', ended_at: group.ended_at ?? now } : group);
         const ids = new Set(own.map((split) => split.id));
         for (const run of runs.filter((row) => isRow(row) && row.agent_id === agentId && ids.has(row.split_id) && text(row, 'id') && !held(s.db, 'runs', row.id))) {
@@ -108,23 +109,20 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
           upsert(s.db, 'runs', { ...portable, status: FINAL.has(String(run.status)) ? run.status : 'unknown', device_id: from });
           for (const item of items.filter((row) => isRow(row) && row.run_id === run.id && text(row, 'id') && !held(s.db, 'run_items', row.id))) upsert(s.db, 'run_items', item);
         }
-        let resumed = false;
         for (const split of own) {
           const unended = OPEN.includes(split.status as typeof OPEN[number]);
           // Put back like a restart, but only while the part's runs (they travel with it) are within the put-back bound: a part that
           // flaps between PCs stays stopped with MOVED_TEXT. A part that had started does not count that attempt; one that never started just waits.
           const runCount = s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM runs WHERE split_id = ?', [split.id as string])?.n ?? 0;
-          const again = cut(split) && withinPutBacks(runCount) ? { ...split, status: 'pending', ended_at: null, error: Number(split.attempts) > 0 ? MOVED_AGAIN : null, attempts: Math.max(0, Number(split.attempts) - 1) } : undefined;
-          if (again) resumed = true;
+          const again = cut(split) && withinPutBacks(runCount) ? { ...split, status: 'pending', ended_at: null, gathered_at: null, error: Number(split.attempts) > 0 ? MOVED_AGAIN : null, attempts: Math.max(0, Number(split.attempts) - 1) } : undefined;
           upsert(s.db, 'splits', resume && again ? again : unended ? { ...split, status: 'stopped', ended_at: split.ended_at ?? now, error: MOVED_TEXT } : split);
         }
-        if (resume && resumed) back++;
-        else if (resume) upsert(s.db, 'split_groups', group); // every cut part is over its put-back bound: the group stays stopped
+        if (resume) back++;
         took.add(group.id as string);
       }
     });
-    for (const id of took) for (const view of s.splits?.list({ groupId: id }) ?? []) s.bus.emit('split.upserted', view);
-    if (back) s.splits?.reconcile(); // queues the ready parts of the groups that go on and starts them
+    s.splits?.arrived?.(took);
+    if (back) s.splits?.reconcile(); // queues the ready parts of the groups that go on and starts them, settles those with none
     if (took.size) s.log.info('parts came with the agent', { agentId, from, groups: took.size, goingOn: back });
     return took.size;
   } catch (error) {

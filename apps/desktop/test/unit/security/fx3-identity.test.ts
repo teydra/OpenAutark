@@ -14,7 +14,8 @@ import { agentIdentity, agentProof, validProof } from '../../../src/runtime/secu
 import { AGENT_PROOF_ENV } from '../../../src/shared/api/protocol.ts';
 import { asAgent, withShim } from '../../../src/runtime/engines/wf-shim.ts';
 import { threadIsolation } from '../../../src/runtime/engines/codex/isolation.ts';
-import { CLOSE, ClientSockets, Keepalive } from '../../../src/runtime/http/ws.ts';
+import { Keepalive } from '../../../src/runtime/http/keepalive.ts';
+import { CLOSE, ClientSockets } from '../../../src/runtime/http/ws.ts';
 import { discover, type DiscoverEnv } from '../../../src/runtime/wf-cli/discover.ts';
 import { closeError } from '../../../src/runtime/wf-cli/errors.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';

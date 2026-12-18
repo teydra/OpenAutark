@@ -301,7 +301,7 @@ export async function steerNote(services: RuntimeServices, run: SteeredRun, text
 }
 
 /** Engines whose steered text waits for the running turn's next model request (Codex turn/steer, Claude Code's queued stdin line, the HTTP loop) – a soft 'next' relay. */
-export const LANDS_AT_NEXT_REQUEST: ReadonlySet<EngineId> = new Set<EngineId>(['codex', 'claude', 'openai', 'anthropic', 'compatible']);
+const LANDS_AT_NEXT_REQUEST: ReadonlySet<EngineId> = new Set<EngineId>(['codex', 'claude', 'openai', 'anthropic', 'compatible']);
 
 /**
  * D15: a live voice's relay text into the running turn (calls/talker.ts). 'now': any engine that steers;

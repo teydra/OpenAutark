@@ -30,6 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ToolContext } from '../types.ts';
 import { turnCwd } from '../../git/records.ts';
+import { isInside } from '../../system/paths.ts';
 import { walk } from './files-search.ts';
 
 /** The name search of a miss ends after this long … */
@@ -74,12 +75,6 @@ async function listing(dir: string): Promise<string> {
 /** "a, b and c". */
 const series = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
-/** `dir` is `root` or below it (path.relative folds case on Windows). */
-function inside(root: string, dir: string): boolean {
-  const relative = path.relative(root, dir);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 /**
  * The folders a name search looks below, each once: the nearest folder; the folder above it (B-080 wave 3: a file moved
  * to a sibling folder – outbox to journal – lies there) unless that is a broad folder – a drive root, the home folder or
@@ -91,7 +86,7 @@ export function searchRoots(ctx: ToolContext, near: string | undefined): string[
   let own: string | undefined;
   try { own = ctx.split?.cwd ?? turnCwd(ctx.services, undefined, ctx.agent?.id); } catch { own = undefined; }
   const workspace = ctx.services.paths.workspace;
-  const holds = (dir: string) => [own, workspace].some((d) => d && path.relative(dir, path.resolve(d)) !== '' && inside(dir, path.resolve(d)));
+  const holds = (dir: string) => [own, workspace].some((d) => d && path.relative(dir, path.resolve(d)) !== '' && isInside(dir, path.resolve(d)));
   const broad = (dir: string) => path.dirname(dir) === dir || path.relative(os.homedir(), dir) === '' || holds(dir);
   const up = near && path.dirname(near);
   const roots: string[] = [];

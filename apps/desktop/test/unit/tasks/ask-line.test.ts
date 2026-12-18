@@ -10,7 +10,7 @@ import { ASK_NEEDS } from '../../../src/shared/blocks/catalog.ts';
 import { repairNotesOf } from '../../../src/runtime/agents/repair-notes.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { blockTodo } from '../../../src/runtime/tasks/block-todo.ts';
-import { todos } from '../../../src/runtime/agents/chat-out.ts';
+import { todos } from '../../../src/runtime/agents/chat-line.ts';
 import { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { center, company } from '../task-center/fixture.ts';
 

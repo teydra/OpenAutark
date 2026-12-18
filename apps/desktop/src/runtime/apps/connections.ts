@@ -13,11 +13,11 @@
 import type { Logger } from '../contracts.ts';
 import { LoginSeries } from './mail/login-series.ts';
 import { contactStopPath } from './mail/contact-stop.ts';
-import type { MailServer, MailSignInKind } from '../../shared/model/apps.ts';
+import type { MailSignInKind } from '../../shared/model/apps.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import {
   McpTransportError, ReconnectNeeded,
-  type AppOAuth, type Connector, type MailMark, type MailTarget, type McpConnectOptions, type McpConnection, type McpTarget, type StdioTarget,
+  type AppOAuth, type Connector, type MailMark, type MailServers, type MailTarget, type McpConnectOptions, type McpConnection, type McpTarget, type StdioTarget,
 } from './types.ts';
 
 /** What a mailbox's IDLE watcher reports (types.ts MailTarget.onNewMail). */
@@ -35,9 +35,9 @@ export interface ConnectionDeps {
   clientInfo: { name: string; version: string };
   /** `text` with every secret://<id> handle filled in from the vault (`host`: where it goes, for the log). */
   resolve(text: string, host?: string): Promise<string>;
+  identity?(connector: Connector, servers: MailServers): string | undefined;
   /** A mailbox's servers: its entry's, else looked up from the address. */
-  identity?(connector: Connector, servers: { imap: MailServer; smtp: MailServer; user?: string }): string | undefined;
-  mailServers(connector: Connector): Promise<{ imap: MailServer; smtp: MailServer; user?: string }>;
+  mailServers(connector: Connector): Promise<MailServers>;
   /** An access token of a mailbox's account sign-in (vault entry `secretId`; mail/sign-in.ts). */
   mailToken?(kind: MailSignInKind, secretId: string, fresh?: boolean): Promise<string>;
   oauth: Pick<AppOAuth, 'authHeaders'>;

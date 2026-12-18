@@ -38,7 +38,7 @@ export class FakeRpc {
   }
 }
 
-export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost?: string; allowedHosts?: HttpServerDeps['allowedHosts']; log?: Logger } = {}) {
+export function fixture(options: { port?: number; bindHost?: string; allowedHosts?: HttpServerDeps['allowedHosts']; log?: Logger } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-http-'));
   const ui = path.join(root, 'ui');
   mkdirSync(path.join(ui, 'chunks'), { recursive: true });
@@ -57,7 +57,7 @@ export function fixture(options: { port?: number; pwaEnabled?: boolean; bindHost
 
   const clock = new ManualClock();
   const bus = new Bus((error) => { throw error; });
-  const settings = { pwa: { enabled: options.pwaEnabled ?? false, bind: 'localhost' as const } };
+  const settings = { pwa: { bind: 'localhost' as const } };
   const services = {
     log: silentLog,
     clock,

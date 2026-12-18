@@ -88,7 +88,7 @@ test('a move to her PC takes the agent there and the company PC gives it up; a m
   assert.match(arrival, /moved from dev_a; what I did on dev_a stays there/, 'it reads where it runs, not that a PC went away');
 
   a.h.services.wakes.wake({ agentId: MIRA, reason: 'message', conversationId: 'cnv_x' });
-  a.sync.resume();
+  a.sync.resume('dev_e');
   assert.equal(a.h.wakeRows().filter((wake) => wake.agent_id === MIRA).length, 0, 'a wake for it on the company PC is void – no turn there, none piling up');
 
   await moveTo(a, undefined); // back home

@@ -13,16 +13,16 @@ import { isId } from '../../shared/ids.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { Clock, FileStore, Logger } from '../contracts.ts';
 
-export const CHUNK_MAX_BYTES = 4 * 1024 * 1024;
+const CHUNK_MAX_BYTES = 4 * 1024 * 1024;
 export const UPLOAD_MAX_BYTES = 300 * 1024 * 1024;
-export const UPLOAD_TTL_MS = 30 * 60_000;
+const UPLOAD_TTL_MS = 30 * 60_000;
 /** Final uploads up to this size go through FileStore.put; larger ones are streamed (putPath). */
 const PUT_IN_MEMORY_MAX = 25 * 1024 * 1024;
 const MAX_SESSIONS = 32;
 const SWEEP_EVERY_MS = 10 * 60_000;
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
 
-export interface ChunkInput {
+interface ChunkInput {
   uploadId: string;
   index: number;
   dataBase64: string;
@@ -33,7 +33,7 @@ export interface ChunkInput {
   owner: string;
 }
 
-export interface ChunkUploadDeps {
+interface ChunkUploadDeps {
   /** Paths.temp – sessions live in <temp>/uploads. */
   temp: string;
   files: FileStore;

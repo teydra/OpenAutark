@@ -57,8 +57,6 @@ export interface ComputerDeps {
   now?: () => number;
 }
 
-export type { Screenshot } from './capture.ts';
-
 export interface WindowInfo {
   hwnd: number;
   title: string;
@@ -73,8 +71,6 @@ export interface WindowInfo {
 
 export interface ScreenInfo { index: number; x: number; y: number; width: number; height: number; primary: boolean; name: string }
 
-export type { ActExpectation, ActResult, ElementAction } from './element-act.ts';
-
 type TreeInput = { window?: number; depth?: number; maxNodes?: number; signal?: AbortSignal; caller?: ComputerCaller };
 export interface UiTree { text: string; count: number; truncated: boolean; window: { hwnd: number; title: string }; shared?: string }
 
@@ -82,8 +78,6 @@ type Coords = 'screen' | 'screenshot';
 /** Who takes a step and how the pointer travels (B-055). */
 type Step = { caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal };
 
-export { HUMAN_IDLE_SECONDS } from './presence.ts';
-export type { PointerResult } from './pointer-input.ts';
 const MAX_REF_TABLES = 16;
 
 export class ComputerService {

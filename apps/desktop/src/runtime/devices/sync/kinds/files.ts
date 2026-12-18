@@ -30,11 +30,11 @@ import { blobPiece } from '../blobs.ts';
 import { linkOf } from '../home.ts';
 import { homePiece } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { SHA256, unref } from '../../basics.ts';
 
 const DATA = ROOTS.data;
 const NS = 'sync.files';
 const PREFIX = 'data:';
-const SHA256 = /^[a-f0-9]{64}$/;
 
 /** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it. */
 export type WatcherTap = (listener: (name: string, parts?: readonly string[]) => void) => () => void;
@@ -212,7 +212,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         queued.add(rel);
         if (timer) return;
         timer = setTimeout(() => { timer = undefined; const roots = [...queued]; queued.clear(); void scanRoots(roots, changed); }, 1000);
-        (timer as { unref?: () => void }).unref?.();
+        unref(timer);
       };
       const bus = s.bus;
       const offs = [

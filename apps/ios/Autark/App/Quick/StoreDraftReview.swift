@@ -240,6 +240,11 @@ final class StoreDraftReview: ObservableObject {
     func sendTapped(_ model: AppModel) {
         guard active, opened, !sending, !authenticating, !approved, previewComplete,
               let post = selected, let company = presentedCompany, model.storeDraftCompanyID == company else { return }
+        guard model.aiConsent.agreed else { // the draft stays saved; the question stands behind this sheet
+            opened = false
+            model.askAiConsent()
+            return
+        }
         let ctx = LAContext()
         context = ctx
         authenticating = true
@@ -301,7 +306,7 @@ final class StoreDraftReview: ObservableObject {
     /// Called only on app activation, protected data becoming available, the current link coming up,
     /// or the explicit Send tap. Unconfirmed drafts and other companies' approvals are never sent.
     func resume(_ model: AppModel) {
-        guard active, let link = model.useLink, link.isLinked, let company = model.storeDraftCompanyID else { return }
+        guard active, model.aiConsent.agreed, let link = model.useLink, link.isLinked, let company = model.storeDraftCompanyID else { return }
         guard !sending else { resumePending = true; return }
         let box = QuickCenter.inbox
         let candidates = box.posts().compactMap { post -> (SharedPost, StoreDraftApproval)? in
@@ -350,7 +355,7 @@ struct StoreDraftPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottomTrailing) {
-                if review.hasDrafts && review.sceneActive && !review.opened {
+                if review.hasDrafts && review.sceneActive && !review.opened && !model.askingAiConsent {
                     Button {
                         review.refresh()
                         review.opened = true

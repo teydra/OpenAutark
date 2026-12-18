@@ -50,6 +50,17 @@ test("the Digest: code only – the command's first two words, never the model's
   assert.doesNotMatch(web, /private|q=1/);
 });
 
+test('a late item of a run that is over counts for nothing: the line is the running turn\'s', () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const late = working(s, 'run_old');
+  const item = working(s, 'run_new');
+  const doing = () => entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing ?? '';
+  late('tool_call', 'shell.exec', { callId: 'c1', args: JSON.stringify({ command: 'npm test' }) });
+  assert.match(doing(), /^Ava: working \d+s · step 0$/);
+  item('tool_call', 'shell.exec', { callId: 'c2', args: JSON.stringify({ command: 'git status' }) });
+  assert.match(doing(), /step 1 · now: running "git status"$/);
+});
 test('a turn held at the memory gate: the card says it waits, the voice hears it once after the grace – not "working 0s · step 0" and silence', () => {
   const s = liveSetup();
   const entry = s.startCall();

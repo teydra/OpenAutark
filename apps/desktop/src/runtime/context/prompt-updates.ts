@@ -10,17 +10,15 @@
 // Never: overwrites an edited copy, calls a model directly, or puts custom text or secret values in references.
 
 import { createHash } from 'node:crypto';
-import { rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Paths, RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
-import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, AGENT_LEVEL, standardFile, type PromptName, type PromptTemplates } from './templates.ts';
+import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, AGENT_LEVEL, standardFile } from './templates.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
-import { kindOf } from '../../shared/model/agent-kind.ts';
 import { changedLines } from '../agents/volatile-delta.ts';
 import { securityTopics } from '../security/topics.ts';
 import { SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, PC_USE_TOPICS, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
@@ -132,13 +130,12 @@ function ownersOf(s: Services, item: Reviewable, active: readonly Agent[]): Arra
 }
 
 /**
- * The standard of one text changed to `after`: each agent with its own copy hears it once, with the changed lines from what
- * it last stood on (`beforeFor` – the same text for all, or per kind for the one standard that replaced two).
+ * The standard of one text changed from `before` to `after`: each agent with its own copy hears it once, with the changed
+ * lines.
  */
-function tellOwners(s: Services, item: Reviewable, beforeFor: (agent: Agent) => string | undefined, after: string, active: readonly Agent[]): void {
+function tellOwners(s: Services, item: Reviewable, before: string, after: string, active: readonly Agent[]): void {
   for (const { agent, file, text } of ownersOf(s, item, active)) {
-    const before = beforeFor(agent);
-    if (!before || before === after || text === after) continue; // a copy that says what the new standard says needs nothing
+    if (text === after) continue; // a copy that says what the new standard says needs nothing
     wakeAgent(s, agent, `${item.rel}:${revision(after)}`, item.label, [
       `The standard of one of my texts changed (${item.rel}${s.texts?.standard(item.rel)?.from === 'feed' ? ', from Autark\'s text feed' : ''}). I have my own copy at ${file}, which stands instead of it, so the change does not reach me by itself.`,
       ...changeLines(s, item.label, before, after),
@@ -147,11 +144,16 @@ function tellOwners(s: Services, item: Reviewable, beforeFor: (agent: Agent) => 
   }
 }
 
+/** The team's reviewer (its manager, else the top agent) when at home on this PC; B-080: one at home on another PC hears it there. */
+function reviewerHere(s: Services, active: readonly Agent[]): Agent | undefined {
+  const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
+  return reviewer && !homeElsewhere(s, reviewer.id) ? reviewer : undefined;
+}
+
 /** The company's copy of one text is edited and its standard changed: the team's reviewer hears it once. */
 function offerReview(s: Services, item: Reviewable, after: string, active: readonly Agent[], before: string | undefined): boolean {
-  const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
-  // Without a recipient nothing was offered; retry at the next look. B-080: a reviewer at home on another PC gets the offer there.
-  if (!reviewer || homeElsewhere(s, reviewer.id)) return false;
+  const reviewer = reviewerHere(s, active);
+  if (!reviewer) return false; // without a recipient nothing was offered; retry at the next look
   const secure = item.security?.mode === 'secure' || (item.security && securityOf(s.settings.get()).mode === 'secure');
   const lines = before ? changeLines(s, item.label, before, after) : [`The new standard: ${promptUpdateReference(s.paths, item.label, after)}`];
   const note = [
@@ -169,22 +171,10 @@ function offerReview(s: Services, item: Reviewable, after: string, active: reado
   return true;
 }
 
-/**
- * The standard last seen of a text: its record; before KI-Texte a prompt's record had its bare name ("identity"). For the
- * one standard, `legacy` gives each kind's old standard (standard-agent / standard-manager), so an agent with its own
- * "# How I work" hears what changed once.
- */
-function previousOf(state: KvRepo, rel: string): { stored?: DefaultState; legacy?: (agent: Agent, active: readonly Agent[]) => string | undefined } {
-  const stored = state.get<DefaultState>(NS, rel);
-  if (stored) return { stored };
+/** The standard last seen of a text: its record; before KI-Texte a prompt's record had its bare name ("identity"). */
+function previousOf(state: KvRepo, rel: string): DefaultState | undefined {
   const name = /^prompts\/([a-z-]+)\.md$/.exec(rel)?.[1];
-  if (name === 'standard') {
-    const agent = state.get<DefaultState>(NS, 'standard-agent')?.text;
-    const manager = state.get<DefaultState>(NS, 'standard-manager')?.text;
-    return agent || manager ? { legacy: (one, all) => (kindOf(one, all) === 'manager' ? manager : agent) } : {};
-  }
-  const old = name ? state.get<DefaultState>(NS, name) : undefined;
-  return old ? { stored: { text: old.text, ...(old.offered ? { offered: old.offered } : {}) } } : {};
+  return state.get<DefaultState>(NS, rel) ?? (name ? state.get<DefaultState>(NS, name) : undefined);
 }
 
 /**
@@ -196,19 +186,17 @@ function previousOf(state: KvRepo, rel: string): { stored?: DefaultState; legacy
 export function reviewTexts(s: Services): void {
   const state = new KvRepo(s.db);
   const active = s.org.list().filter((agent) => agent.archivedAt === undefined);
-  portOldStandards(s, active);
   for (const item of reviewables(s)) {
     try {
       const text = standardOf(s, item.rel);
       if (!text) continue;
-      const { stored: previous, legacy } = previousOf(state, item.rel);
+      const previous = previousOf(state, item.rel);
       const changed = previous !== undefined && previous.text !== text;
-      if (legacy) tellOwners(s, item, (agent) => legacy(agent, active), text, active);
       if (!changed && !previous?.pendingFrom) {
         if (previous?.text !== text) state.set(NS, item.rel, { text }, s.clock.now());
         continue;
       }
-      if (changed) tellOwners(s, item, () => previous.text, text, active);
+      if (changed) tellOwners(s, item, previous.text, text, active);
       const custom = copyOf(item.company);
       const from = previous.pendingFrom ?? previous.text;
       const hash = revision(text);
@@ -231,34 +219,3 @@ export function reviewTexts(s: Services): void {
   }
   s.prompts?.invalidate();
 }
-
-/**
- * bridge 0.3.28 (KI-Texte 02.12.2026: the two standards standard-agent.md and standard-manager.md became one, standard.md) –
- * a company copy of an old one is moved to prompts/updates and the team's reviewer ports what it said on purpose, once.
- * Remove two releases after the one it ships in.
- */
-function portOldStandards(s: Services, active: readonly Agent[]): void {
-  for (const old of ['standard-agent', 'standard-manager']) {
-    try {
-      const file = path.join(s.paths.data, 'prompts', `${old}.md`);
-      const text = copyOf(file);
-      if (!text) continue;
-      const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
-      if (!reviewer || homeElsewhere(s, reviewer.id)) continue;
-      const kept = promptUpdateReference(s.paths, `${old}-before-one-standard`, text);
-      rmSync(file, { force: true }); // the reference keeps the text
-      s.wakes.wake({
-        agentId: reviewer.id, reason: 'review', coalesceKey: `prompt-update:${old}:one-standard`,
-        note: [
-          `The team's two standard texts (one for those who lead, one for everyone else) became one: prompts/standard.md, with parts only for those who lead. My team had its own version of ${old}; I kept it at ${kept}.`,
-          `I compare it with the new standard. Where ours said something on purpose, I write our own ${path.join(s.paths.data, 'prompts', 'standard.md')} – the new standard with those lines changed (the skill system-prompt shows how); where it only said what the old standard said, I leave it.`,
-        ].join('\n'),
-        origin: { source: `system-prompt:${old}`, label: 'System prompt update: one standard' },
-      });
-    } catch (error) {
-      s.log.warn('old standard copy not ported', { text: old, error: String(error) });
-    }
-  }
-}
-
-export type { PromptName, PromptTemplates };

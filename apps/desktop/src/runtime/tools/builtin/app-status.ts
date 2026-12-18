@@ -12,10 +12,8 @@ import type { ToolDef } from '../types.ts';
 import { collectSetupFacts, renderSetupFacts } from '../../context/setup-facts.ts';
 import { defineTool, internal } from './util.ts';
 
-export const APP_STATUS_TOOL = 'app.status';
-
 const appStatus = defineTool<Record<string, never>>({
-  name: APP_STATUS_TOOL,
+  name: 'app.status',
   description: "Shows this app's state: agents, accounts, models, linked PCs, and phones. It is the one-call overview; devices.list, models.list and spaces.list hold the detail.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',

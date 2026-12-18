@@ -290,12 +290,15 @@ export async function safeTitle(page: PageLike): Promise<string> {
   try { return (await page.title()).slice(0, 300); } catch { return ''; }
 }
 
-/** safeTitle waited for at most `ms` ('' after that): a busy page must not hold a live view up. */
-export async function titleWithin(page: PageLike, ms = 1500): Promise<string> {
+/** What `read` gives within 1.5 s, else `late`: a busy page must not hold a live view or a step up. */
+export async function orLate<T>(read: Promise<T>, late: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(''), ms); timer.unref?.(); });
-  try { return await Promise.race([safeTitle(page), late]); } finally { clearTimeout(timer); }
+  const timeout = new Promise<T>((resolve) => { timer = setTimeout(() => resolve(late), 1500); timer.unref?.(); });
+  try { return await Promise.race([read, timeout]); } finally { clearTimeout(timer); }
 }
+
+/** safeTitle, '' when the page does not answer in time. */
+export const titleWithin = (page: PageLike): Promise<string> => orLate(safeTitle(page), '');
 
 /**
  * What an element holds – a field's value (input, textarea, select; `password` for a password field),
@@ -322,15 +325,11 @@ export const PASSWORD_MASK = '•••• (password field)';
 /** The page's password field values (main frame, at most 20, read within 1.5 s; [] when the page cannot say). Never logged. */
 export async function passwordValues(page: PageLike): Promise<string[]> {
   if (!page.evaluate) return [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<unknown>((resolve) => { timer = setTimeout(() => resolve([]), 1500); timer.unref?.(); });
   try {
-    const values = await Promise.race([page.evaluate(PASSWORD_VALUES), late]);
+    const values = await orLate<unknown>(page.evaluate(PASSWORD_VALUES), []);
     return Array.isArray(values) ? values.filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 500) : [];
   } catch {
     return [];
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -413,17 +412,10 @@ export async function hiddenValues(page: PageLike): Promise<string[]> {
   const reads = frames.length
     ? frames.map((frame) => frame.evaluate(hiddenExpression(PAYMENT_FRAME.test(hostOf(frame.url())))).catch(() => []))
     : page.evaluate ? [page.evaluate(hiddenExpression(false)).catch(() => [])] : [];
-  if (!reads.length) return [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<unknown[]>((resolve) => { timer = setTimeout(() => resolve([]), 1500); timer.unref?.(); });
-  try {
-    const found = await Promise.all(reads.map((read) => Promise.race([read, late]))); // each frame for itself: one slow frame must not unmask the rest
-    const values = found.flatMap((list) => (Array.isArray(list) ? list : [])).filter((value): value is string => typeof value === 'string' && value.trim().length >= 3 && value.length <= 500); // a 1–2 character value would mask every field line it is in
-    // a grouped card number shows grouped or not, depending on the field
-    return [...new Set(values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);
-  } finally {
-    clearTimeout(timer);
-  }
+  const found = await Promise.all(reads.map((read) => orLate<unknown>(read, []))); // each frame for itself: one slow frame must not unmask the rest
+  const values = found.flatMap((list) => (Array.isArray(list) ? list : [])).filter((value): value is string => typeof value === 'string' && value.trim().length >= 3 && value.length <= 500); // a 1–2 character value would mask every field line it is in
+  // a grouped card number shows grouped or not, depending on the field
+  return [...new Set(values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);
 }
 
 /** 22.11.2026: what a screenshot paints over – the hidden fields of every frame, marked by hiddenValues just now. */

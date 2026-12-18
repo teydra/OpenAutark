@@ -31,7 +31,6 @@ export class AcpRpcError extends Error {
   }
 }
 
-/** The agent says it needs a sign-in (code -32000, or the usual wording on another code). */
 /**
  * B-059 #184: a JSON-RPC error's text – its message plus the detail an agent puts in `data` (the ACP SDK turns a thrown
  * error into "Internal error" with the real text, e.g. Gemini's "[API Error: got status: 503 …]", in data.details), at
@@ -46,6 +45,7 @@ export function rpcErrorText(error: Record<string, unknown>): string {
   return (detail && detail !== base ? `${base}: ${detail}` : base).slice(0, 300);
 }
 
+/** The agent says it needs a sign-in (code -32000, or the usual wording on another code). */
 export function isAuthError(error: unknown): boolean {
   return error instanceof AcpRpcError && error.kind === 'remote' && (error.rpcCode === AUTH_REQUIRED || AUTH_TEXT.test(error.message));
 }

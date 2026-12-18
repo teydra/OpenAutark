@@ -40,7 +40,7 @@ function place(into: Map<string, TaskView>, task: Task | TaskView, own: boolean)
   for (const step of (task as Partial<TaskView>).steps ?? []) place(into, step, false);
 }
 
-/** A task event or an RPC answer (task-cache.ts putTask hands RPC answers here too). */
+/** A task event or an RPC answer (its event follows anyway). */
 export function putTask(task: TaskView): void {
   putTasks([task]);
 }

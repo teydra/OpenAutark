@@ -29,7 +29,7 @@ const MAX_TEXT = 100_000;
 /** G8: OpenAI's gpt-transcribe models take `languages[]` (developers.openai.com speech-to-text). */
 export const LANGUAGES_FIELD = /^gpt-transcribe/i;
 const TOO_LARGE = 'Recordings for transcription must be smaller than 25 MB.';
-const NO_TEXT = 'The transcription returned no usable text.';
+export const NO_TEXT = 'The transcription returned no usable text.';
 
 /** The part of a recording a decode heard when the recording goes on after it (ms heard from the start, the whole length). */
 export interface HeardPart { heardMs: number; durationMs: number }

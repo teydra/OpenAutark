@@ -116,6 +116,8 @@ export interface EngineTurnInput {
   explain?: true;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;
+  /** 'image' – a new Codex thread whose one native tool is image_generation (codex/helper-thread.ts imageThread; media/codex-image.ts). Other engines ignore it. */
+  nativeTools?: 'image';
   /** models.ask (#570): only this model. ACP confirms it is selected and sends nothing otherwise (acp/turn.ts); Claude Code, Codex and the HTTP engines send the exact id to their CLI or API without a confirmation. */
   exactModel?: true;
   /**

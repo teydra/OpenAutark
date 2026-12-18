@@ -51,14 +51,11 @@ export function handleFor(id: string): string {
   return `secret://${id}`;
 }
 
-/** All encodings of a value we look for (raw, base64, URL-encoded, hex). */
-function variants(value: string): string[] {
-  const out = new Set<string>([value]);
-  out.add(Buffer.from(value, 'utf8').toString('base64'));
-  out.add(Buffer.from(value, 'utf8').toString('base64url'));
-  out.add(encodeURIComponent(value));
-  out.add(Buffer.from(value, 'utf8').toString('hex'));
-  return [...out].filter(variant => variant.length >= MIN_SECRET_CHARS);
+/** The forms of a value a mask looks for: raw, base64, base64url, URL-encoded and hex (each `min` characters or longer). */
+export function encodings(value: string, min: number): string[] {
+  const bytes = Buffer.from(value, 'utf8');
+  return [...new Set([value, bytes.toString('base64'), bytes.toString('base64url'), encodeURIComponent(value), bytes.toString('hex')])]
+    .filter((form) => form.length >= min);
 }
 
 export class Redactor {
@@ -93,7 +90,7 @@ export class Redactor {
       return;
     }
     if (key.length >= MIN_SECRET_CHARS) this.loose.set(key, id);
-    for (const form of variants(value)) this.byValue.set(form, id);
+    for (const form of encodings(value, MIN_SECRET_CHARS)) this.byValue.set(form, id);
     this.reorder();
   }
 

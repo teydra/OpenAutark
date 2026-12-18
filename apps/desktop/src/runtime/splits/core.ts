@@ -11,7 +11,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Dispatcher, Logger, OrgService, RunJournal, RuntimeServices, WakeQueue } from '../contracts.ts';
 import '../contracts/splits.ts'; // the dispatcher's lane members, RunJournal.listBySplit
 import type { Db } from '../db/database.ts';
-import type { Split, SplitGroup, SplitGroupStatus, SplitStatus } from '../../shared/model/splits.ts';
+import { SPLIT_TERMINAL, type Split, type SplitGroup, type SplitGroupStatus, type SplitStatus } from '../../shared/model/splits.ts';
 import type { SplitRepo } from '../store/splits.ts';
 import { releaseSessions, type ReleasedSession } from './release.ts';
 import { SplitWaits } from './wait.ts';
@@ -46,7 +46,7 @@ export const OPEN_GROUPS: readonly SplitGroupStatus[] = ['pending', 'running', '
 /** Splits that have not ended. */
 export const LIVE_SPLITS: readonly SplitStatus[] = ['pending', 'queued', 'running'];
 
-export const isTerminal = (status: SplitStatus): boolean => status === 'done' || status === 'failed' || status === 'stopped' || status === 'skipped';
+export const isTerminal = (status: SplitStatus): boolean => SPLIT_TERMINAL.includes(status);
 
 export class SplitCore {
   readonly deps: SplitServiceDeps;

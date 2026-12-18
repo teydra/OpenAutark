@@ -11,8 +11,6 @@ export interface PatternProvenance {
   ref?: string;
   sha256: string;
   at: number;
-  /** The previous content's hash after an update. */
-  previousSha256?: string;
 }
 
 export interface PatternSummary {

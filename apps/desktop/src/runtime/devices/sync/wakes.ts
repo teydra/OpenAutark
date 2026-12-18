@@ -1,10 +1,10 @@
-// Wakes for an agent that runs on another device: whom a message wakes is
-// decided once, on the device where it was written; the due wakes of an agent whose turns run elsewhere (home.ts) go there
-// that device first takes what this one has new, so a wake never overtakes the line it is for. A device this one does not know the home of gets them through every online CEO
-// device (one that knows it passes them on). No device online: they wait, and go once a device they are for was caught up
-// with (core.onPulled) – no other device takes the agent over meanwhile. A wake that arrives is stored for
-// an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is dropped. A
-// member's device sends no wakes (the company's device delivers their line itself, pull.ts).
+// Wakes for an agent that runs on another device: whom a message wakes is decided once, on the device where it was
+// written; the due wakes of an agent whose turns run elsewhere (home.ts) go there (sync.wakes), and that device first takes
+// what this one has new, so a wake never overtakes the line it is for. An agent whose device is not linked here gets them
+// through every online CEO device (one that knows it passes them on). No device online: they wait, and go once a device
+// they are for was caught up with (core.onPulled) – no other device takes the agent over meanwhile. A wake that arrives is
+// stored for an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is
+// dropped. A member's device sends no wakes (the company's device delivers their line itself, pull.ts).
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
 
 import type { RuntimeServices, Wake, WakeRequest } from '../../contracts.ts';
@@ -36,9 +36,8 @@ export class WakeHandOver {
     return this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
   }
 
-  /** `peer` is reachable: the wakes that wait for it go now. Without `peer`: every waiting wake. */
-  resume(peer?: string): void {
-    if (peer === undefined) this.holding.clear();
+  /** `peer` is reachable: the wakes that wait for it go now. */
+  resume(peer: string): void {
     for (const id of new Set([...this.s.wakes.dueAgents(), ...this.holding])) this.handOver(id, peer);
   }
 

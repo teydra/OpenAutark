@@ -16,7 +16,7 @@ import { back, canGoBack, navigate, route } from '../lib/router.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { conversationMap, messagesFor, roomOf, shownConversationId } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
-import { lineRoomOf } from './ask-strip-model.ts';
+import { lineRoomOf } from './ask-task-row.ts';
 
 /**
  * App-owned anchor chats that held task records before B-054 (the To-do chat, the task center's

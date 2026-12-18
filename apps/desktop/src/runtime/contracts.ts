@@ -242,8 +242,6 @@ export interface Dispatcher {
   tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<unknown>;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
-  /** Holds new turns (update restart); running turns continue. `false` resumes. */
-  setPaused?(paused: boolean): void;
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */
   setCall?(ctx: { agentId: string; runId: string; callId: string }, running: boolean): void;
   /** 17:09: a normal message of the person folded into the agent's running turn in that chat (engine steer); false = it waits for the next turn. */
@@ -314,6 +312,8 @@ export interface RuntimeServices {
   dispatcher: Dispatcher;
   /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
   memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
+  /** This PC's RAM, disk and power for the agents, with a line to running turns when one turns low (system/device-info.ts). */
+  deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

@@ -1,7 +1,6 @@
 // The realtime speech-to-speech engine contract: one session takes microphone audio and answers with audio,
 // detecting turns and interruptions itself, and reports both transcripts. Adapters: openai.ts, gemini-live.ts.
-// Optional additions an adapter may lack: inform (quiet fact, replaced per key), redirect, setQuiet,
-// partial transcripts (heardPartial) and function tools beyond hand_over (config.tools → events.toolCall).
+// Every session offers the hand-over function (work that needs the agent's tools); config.tools adds more.
 // Owns: the shapes only. Never: keys, chats or devices (calls/realtime/session.ts binds those).
 
 /** A function the model may call; each adapter maps it to its provider's declaration (OpenAI: function tool; Gemini: functionDeclarations). */
@@ -23,19 +22,10 @@ export interface VoiceEngineConfig {
   speed?: number;
   /** Recent chat lines as context, oldest first. */
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
-  /** Offer the hand-over function (work that needs the agent's tools). */
-  handOver?: boolean;
   /** The person's word list as a hint for the input transcription (names, special spellings). */
   vocabulary?: string;
   /** More functions besides hand_over (the call voice's tools); their calls go to `events.toolCall`. */
   tools?: readonly VoiceFunction[];
-}
-
-/** The answer to a hand-over (the function output the model reads). */
-export interface HandOverResult {
-  ok: boolean;
-  /** Why nothing was handed over – for the model to tell the person. */
-  notice?: string;
 }
 
 /** What a session reports. Every callback may come at any time until `closed`. */
@@ -49,17 +39,13 @@ export interface VoiceEngineEvents {
   /** What the person said (the engine's input transcription). */
   heard(text: string): void;
   /** What the person has said so far in the utterance still running (the whole text so far, not the new piece). */
-  heardPartial?(text: string): void;
+  heardPartial(text: string): void;
   /** A call of one of `config.tools`; resolves to the text the model reads as the function's output. */
-  toolCall?(name: string, args: Record<string, unknown>): Promise<string>;
+  toolCall(name: string, args: Record<string, unknown>): Promise<string>;
   /** What the model said, complete. */
   said(text: string): void;
-  /**
-   * The model asks the agent to do something that needs tools (`request` is the model's own words). The
-   * answer goes back to the model as the function's output: `ok: false` with a `notice` means nothing was
-   * handed over and the model says the notice instead.
-   */
-  handOver(request: string): HandOverResult | void;
+  /** The model asks the agent to do something that needs tools (`request` is the model's own words). */
+  handOver(request: string): void;
   error(message: string): void;
   closed(reason?: string): void;
 }
@@ -72,11 +58,11 @@ export interface VoiceEngineSession {
   /** Something written in the chat during the call (the person's text; 'system': the agent's result to tell): context, and optionally say it. */
   addText(role: 'user' | 'assistant' | 'system', text: string, options?: { respond?: boolean }): void;
   /** A quiet fact for the model, never answered; the same `key` replaces the earlier one where the provider can (a status line, not sixty). */
-  inform?(text: string, key?: string): void;
+  inform(text: string, key?: string): void;
   /** New standing instructions from now on. */
-  redirect?(instructions: string): void;
+  redirect(instructions: string): void;
   /** true: answer only when addressed (no automatic answer to the person's speech); false: as before. */
-  setQuiet?(quiet: boolean): void;
+  setQuiet(quiet: boolean): void;
   close(): void;
 }
 

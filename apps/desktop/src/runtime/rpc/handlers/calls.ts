@@ -39,6 +39,7 @@ import { configureCall, ringRoles, startPlace } from '../../calls/live/start-sco
 import { voiceOffer } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { liveForDevice } from '../ring-device.ts';
 import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
@@ -70,20 +71,15 @@ function callScope(o: Obj): CallScope | undefined {
   return { kind, members: members as string[] };
 }
 
-/** Whether the connection is the person – this PC's own window or main, or a device paired to them – and so a call leg. */
-export function personCaller(scope: ClientScope): boolean {
-  return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && scope.agentId === undefined);
-}
-
 /** The key of the call leg a connection is: its paired device's id, 'pc' for this PC's own window, nothing for anyone else. */
-export const callLegKey = (scope: ClientScope): string | undefined => !personCaller(scope) ? undefined : scope.kind === 'device' ? scope.deviceId : 'pc';
+export const callLegKey = (scope: ClientScope): string | undefined => !isPersonScope(scope) ? undefined : scope.kind === 'device' ? scope.deviceId : 'pc';
 
 /**
  * The calling device: this PC ('pc') or the paired phone/browser, with the person the connection proves (the PC's owner –
  * its paired devices are theirs). An agent's own `wf` and the launch token of runtime.json name nobody: no call leg.
  */
 export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'>): CallDevice {
-  if (!personCaller(ctx.scope)) throw new WorkforceError('forbidden', 'Calls are open to the person\'s own window and devices; an agent joins a call with chat.call.');
+  if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Calls are open to the person\'s own window and devices; an agent joins a call with chat.call.');
   const personId = ownerPersonId(ctx.services);
   if (ctx.scope.kind === 'device') return { key: ctx.scope.deviceId, name: callerDeviceName(ctx) ?? 'a phone', personId };
   let name = '';
@@ -144,7 +140,7 @@ export function register(table: HandlerTable): void {
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
-      const voice = voiceOffer(ctx.services, conversationId, device.key, engine);
+      const voice = voiceOffer(ctx.services, engine);
       return {
         callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const } : {}),
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
@@ -222,7 +218,7 @@ export function register(table: HandlerTable): void {
       heardMs: { type: ['number', 'null'] },
       answerMs: { type: ['number', 'null'] },
       speakMs: { type: ['number', 'null'] },
-      heardBy: { type: 'string', enum: ['plan', 'local', 'service', 'listener', 'unknown', null] },
+      heardBy: { type: 'string', enum: [...HEARD_BY, null] },
       answeredBy: { type: ['string', 'null'] },
       model: { type: ['string', 'null'] },
     },

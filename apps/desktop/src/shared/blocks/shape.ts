@@ -98,7 +98,7 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
   },
   chart(block, source, warnings) {
     let data = itemsOf(block.data ?? source.points ?? source.series, 'label');
-    if (data.length > LIMITS.chartPoints) { warnings.push(`chart cut to ${LIMITS.chartPoints} points`); block.truncated = data.length; data =data.slice(0, LIMITS.chartPoints); }
+    if (data.length > LIMITS.chartPoints) { warnings.push(`chart cut to ${LIMITS.chartPoints} points`); block.truncated = data.length; data = data.slice(0, LIMITS.chartPoints); }
     if (!block.kind) block.kind = 'bar';
     const keys = data.length ? Object.keys(data[0]) : [];
     if (!block.x) block.x = keys.find(k => typeof data[0][k] === 'string') ?? keys[0];
@@ -270,8 +270,6 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
     if (!block.src) block.src = pick(source, ['url', 'path', 'file']);
   },
 };
-
-/** Common model variants of enum values (applied before the enum check). */
 
 const FIELD_KINDS = new Set(['text', 'longtext', 'number', 'date', 'time', 'select', 'toggle', 'email', 'url', 'secret']);
 const FIELD_ALIASES: Record<string, string> = {

@@ -3,7 +3,7 @@
 // a WebSocket the runtime holds beside the media: everything the voice hears and says arrives there as transcripts, a
 // delegation there becomes `delegated`, and inform / tell / redirect / setQuiet go out there as Live's context and
 // instruction events. Decision (NOTES-P4.md §1, tested 07.12.2026 with the login): the sideband works for the ChatGPT
-// login too, so the runtime holds it in both routes; the device relay (calls.voiceEvents) feeds the same parser.
+// login too, so the runtime holds it in both routes; what a device says about its own connection (calls.voiceEvents) goes through the same parser.
 // Two dialects of one protocol – 'codex' (chatgpt.com codex/realtime/calls: session.context.append, turn.*, delegation.created) and 'public' (api.openai.com/v1/live/sessions: session.thinking/commentary/instructions.append, session.*_transcript.delta, session.delegation.created) – the parser takes both names.
 // Owns: call creation, what goes over the sideband and the event mapping (its socket and redial: sideband-link.ts). Never: reads a token itself (the route gets it from
 // login-token.ts or the account's key), logs one, or sends one anywhere but OpenAI.
@@ -16,7 +16,6 @@ import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
 
-export { LIVE_ONLY_VOICES, LIVE_VOICES, liveVoice } from './live-voices.ts';
 export type LiveDialect = 'codex' | 'public';
 
 /** The part of fetch call creation uses (a fake in tests). */
@@ -103,8 +102,6 @@ export interface SidebandOptions {
   callId: string;
   events: LiveVoiceEvents;
   connect: SocketFactory;
-  /** relay: no socket – the device relays the data channel (feed) and writes `control` to it. */
-  relay?: (event: Record<string, unknown>) => void;
   /** Ends the call at the provider (public: hangup); codex ends with session.close. */
   hangup?: () => void;
   /** The sideband dropped and is attached again (the log). */
@@ -125,13 +122,13 @@ export interface SidebandOptions {
 export const CUT_MAX_MS = 15_000;
 
 /**
- * The runtime's side of one Live call (transport webrtc): the sideband socket (or the device relay), the event mapping to
+ * The runtime's side of one Live call (transport webrtc): the sideband socket, the event mapping to
  * LiveVoiceEvents and the controls. Audio never passes here – it runs on the media leg.
  */
 export class LiveSideband implements LiveVoiceSession {
   readonly transport = 'webrtc' as const;
   private readonly options: SidebandOptions;
-  private link: SidebandLink | null = null;
+  private readonly link: SidebandLink;
   private closed = false;
   private heardText = '';
   private saidText = '';
@@ -147,7 +144,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.options = options;
     this.instructions = options.instructions;
     this.quiet = options.quiet ?? false;
-    if (!options.relay) this.link = new SidebandLink({
+    this.link = new SidebandLink({
       dial: () => options.connect(sidebandUrl(options.route.dialect, options.callId), options.route.headers),
       message: (data) => this.feed(parseJson(String(data))),
       // given up only after the redials: the media alone has no ears for the agents
@@ -158,7 +155,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private get codex(): boolean { return this.options.route.dialect === 'codex'; }
 
-  /** One provider event (sideband or relayed from the device's data channel). */
+  /** One provider event (from the sideband, or from the device: calls.voiceEvents). */
   feed(event: Record<string, unknown> | undefined): void {
     if (!event || this.closed) return;
     const type = String(event.type ?? '').replace(/^session\.(?=(input_transcript|output_transcript|delegation|turn|usage|output_audio)\b)/, '');
@@ -289,9 +286,7 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   private send(event: Record<string, unknown>): void {
-    if (this.closed) return;
-    if (this.options.relay) { this.options.relay(event); return; }
-    this.link?.send(JSON.stringify(event));
+    if (!this.closed) this.link.send(JSON.stringify(event));
   }
 
   /** Context the voice reads, in Live's chunk size. */
@@ -350,10 +345,10 @@ export class LiveSideband implements LiveVoiceSession {
 
   /**
    * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it begins now is said; the wait
-   * ends when their last turn went out as a heard line, or at `maxMs`. The relay has no ears left (its data channel ended).
+   * ends when their last turn went out as a heard line, or at `maxMs`.
    */
   drain(maxMs: number): Promise<void> {
-    if (this.closed || this.options.relay) return Promise.resolve();
+    if (this.closed) return Promise.resolve();
     if (!this.last.on) {
       this.cutTimer?.stop();
       this.cutTimer = null;
@@ -371,10 +366,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.closed = true;
     this.last.end();
     this.cutTimer?.stop();
-    const farewell = this.codex ? { type: 'session.close' } : undefined;
-    if (this.options.relay) {
-      if (farewell) try { this.options.relay(farewell); } catch { /* best effort */ }
-    } else this.link?.close(farewell ? JSON.stringify(farewell) : undefined);
+    this.link.close(this.codex ? JSON.stringify({ type: 'session.close' }) : undefined);
     try { this.options.hangup?.(); } catch { /* best effort */ }
     this.options.events.closed(reason);
   }

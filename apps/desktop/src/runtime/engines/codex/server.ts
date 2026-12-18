@@ -237,10 +237,6 @@ export class CodexServer {
   private async start(use: 'work' | 'reading'): Promise<RpcClient> {
     const file = this.loginFile();
     this.loginStamp = file ? await fileStamp(file) : undefined;
-    return this.launch(use);
-  }
-
-  private async launch(use: 'work' | 'reading'): Promise<RpcClient> {
     const { supervisor, home } = this.options;
     const executable = await this.options.finder.find('codex').catch(() => null);
     // The same answer the account check reads as "not installed" (engine.ts checkAccount): the self-install runs (accounts/cli-installs.ts).

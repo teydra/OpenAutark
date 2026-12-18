@@ -55,6 +55,12 @@ public final class ShellWiringTest {
                 && downloads.contains("DISK.execute(() -> {") && downloads.contains("PartFiles.sweepOnce(cache, System.currentTimeMillis())"), "the start sweeps old cache parts off the main thread");
         check(downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") > 0 && downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") < downloads.indexOf("File.createTempFile(\"download\"")
                 && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
+        // 18.12.2026: a saved file opens from the page, read by the app Android picks and by no other.
+        check(port.contains("case \"open\": openSaved(text(in, \"file\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
+        check(downloads.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)") && downloads.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK") && !downloads.contains("Uri.fromFile(")
+                && !downloads.contains("grantUriPermission(") && downloads.contains("No app on this phone can open this file."), "one read grant with the intent, a plain line when no app takes the file");
+        check(manifest.contains("${applicationId}.saved\"\n            android:exported=\"false\" android:grantUriPermissions=\"true\""), "the saved files' provider is private with per-file grants");
+        check(source("SavedFiles.java").contains("!name.equals(PhoneDownloads.clean(name))") && source("SavedFiles.java").contains("!\"r\".equals(mode)"), "only a plain name, read only");
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");

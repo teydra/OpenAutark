@@ -33,8 +33,7 @@ export interface EngineDeps {
 export interface EngineLegs {
   callId: string;
   conversationId: string;
-  /** WebRTC engines: the device relay (only when the runtime's sideband fails) and the playback cut of a stop. */
-  relay?: (event: Record<string, unknown>) => void;
+  /** WebRTC engines: the playback cut of a stop. */
   cut?: (on: boolean) => void;
   /** Socket engines: where the voice's answer audio goes (PCM16 LE mono 24 kHz). */
   onAudio?: (pcm: Uint8Array) => void;
@@ -43,15 +42,13 @@ export interface EngineLegs {
 export interface LiveEngineDeps {
   fetch: LiveFetch;
   connect: SocketFactory;
-  /** Device relay instead of the runtime's sideband (NOTES-P4.md: only when the sideband fails). */
-  relay?: (event: Record<string, unknown>) => void;
   /** The leg's playback cut on a stop (live-webrtc.ts SidebandOptions.cut). */
   cut?: (on: boolean) => void;
   /** The sideband dropped and is attached again (live-webrtc.ts SidebandOptions.back). */
   back?: (info: Redialed) => void;
 }
 
-/** The sideband session of an opened call, for the device relay (calls.voiceEvents feeds it). */
+/** The sideband session of an opened call (calls.voiceEvents feeds it too). */
 export type OpenedLive = { session: LiveVoiceSession & { feed(event: Record<string, unknown> | undefined): void }; answer: string };
 
 /** Creates the call and its sideband; onRefused turns a failed creation into the engine's own sentence. */
@@ -66,7 +63,7 @@ export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events
       if (error instanceof LiveCallError) throw onRefused(error.status, error.message);
       throw error;
     });
-    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, relay: deps.relay, cut: deps.cut, back: deps.back, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
+    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, cut: deps.cut, back: deps.back, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
     if (signal?.aborted) { session.close(); throw new WorkforceError('conflict', 'The call ended before its voice opened.'); }
     return { session, answer: created.answer };
   } finally { signal?.removeEventListener('abort', stop); }
@@ -95,7 +92,7 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
   const id = candidate.offer.id;
   const account = candidate.account;
   if (!account) throw new WorkforceError('unavailable', 'No account serves this voice.');
-  const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, relay: legs.relay, cut: legs.cut,
+  const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, cut: legs.cut,
     back: (info) => { try { deps.services().log.info('call voice sideband back', { callId: legs.callId, engine: id, ...info }); } catch { /* no log */ } } };
   if (id === 'codex-live') return new CodexLive(account, live);
   const apiKey = async (): Promise<string> => {

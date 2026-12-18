@@ -13,7 +13,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type CreateTaskInput, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { prepareWidget, settleRing } from './timers.ts';
@@ -25,8 +25,10 @@ import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts'
 import { makeQuest, questFor } from './quests.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
-/** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
-/** `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team). */
+/**
+ * `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat.
+ * `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team).
+ */
 export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
@@ -71,7 +73,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const given = input.parentId ? t.repo.get(input.parentId) : undefined;
   if (input.parentId && !given) throw new WorkforceError('not_found', 'Quest not found.');
   const parent = given ? questFor(t, given) : undefined; // a to-do goes into a quest (tasks/quests.ts)
-  if (parent && (parent.status === 'done' || parent.status === 'dropped')) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parent.id } });
+  if (parent && isFinished(parent.status)) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parent.id } });
   if (assigneeKind === 'agent' && input.assigneeId && s.org) {
     const owner = s.org.get(input.assigneeId);
     if (!owner || owner.archivedAt !== undefined) throw new WorkforceError('not_found', 'Agent not found.');

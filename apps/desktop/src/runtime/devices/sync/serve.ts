@@ -1,0 +1,128 @@
+// The answer to another device's 'feed.pull': the lines after its position that its user may have, each with what it
+// points at ahead of it. A line that cannot be read here is named in the answer (skipped), so the asker asks again.
+// Owns: one answer and the note of what the asker has. Never: who may have what (access.ts), pulling or links (pull.ts).
+
+import { WorkforceError } from '../../../shared/errors.ts';
+import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
+import { KvRepo } from '../../store/kv.ts';
+import { errorText } from '../basics.ts';
+import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { hashOf, type Entry } from './feed.ts';
+import type { Peer, Wire } from './kinds/kind.ts';
+import { filesIn } from './kinds/rows.ts';
+import { HAS_NS } from './notices.ts';
+import type { DeviceSync } from './pull.ts';
+import { TABLE } from './tables.ts';
+
+/** An answer's size at most (the channel takes frames up to 8 MiB). */
+const PAGE_CHARS = 1_000_000;
+/** What a phone or browser keeps (ui/pwa/units.ts). */
+const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'agents', 'tasks', 'messages', 'reads']);
+
+/** A request for lines, and its answer. */
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
+/** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
+export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; skipped?: Array<[string, string]> }
+/**
+ * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
+ * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
+ */
+export interface Has { after: number; at: number; replay?: number; unread?: number }
+
+/** 'feed.pull': the lines after the asker's position that its user may have. */
+export async function servePage(sync: DeviceSync, params: unknown, id: string): Promise<Page> {
+  const peer = sync.peer(id);
+  if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
+  await sync.ready;
+  const self = sync.self();
+  if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
+  const ask = (params ?? {}) as Ask;
+  const epoch = epochFor(sync, self, peer);
+  const latest = sync.feed.latest();
+  const after = ask.epoch === epoch && Number.isSafeInteger(ask.after) && ask.after! >= 0 && ask.after! <= latest ? ask.after! : 0;
+  const replay = noteHas(sync, peer, after);
+  const rows: Wire[] = [];
+  const out: Wire[] = [];
+  const added = new Set<string>();
+  const skipped: Array<[string, string]> = [];
+  let chars = 0;
+  const add = async (kind: string, key: string, line = sync.feed.get(kind, key)): Promise<void> => {
+    if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
+    if (kind === 'area' && !mayHave(sync.s, { k: kind, id: key, s: null }, self, peer)) return;
+    added.add(`${kind}/${key}`);
+    let wire: Wire | undefined;
+    try {
+      wire = await wireOf(sync, line);
+    } catch (error) { // the position moves past it: the asker keeps it and asks for it again – unless that can change nothing
+      if (sync.unreadable(kind, key, error)) return;
+      sync.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
+      skipped.push([kind, key]);
+      return;
+    }
+    if (!wire) return;
+    wire = outgoing(sync.s, wire, self, peer);
+    if (!mayHave(sync.s, wire, self, peer)) return;
+    for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey);
+    const shaped = shapeOut(sync.s, wire, self, peer);
+    chars += JSON.stringify(shaped).length;
+    rows.push(shaped);
+    out.push(wire);
+  };
+  for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
+  let next = after;
+  for (const line of sync.feed.after(after, sync.pageSize)) {
+    next = line.seq;
+    if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
+    await add(line.kind, line.id, line);
+    if (chars > PAGE_CHARS) break;
+  }
+  if (out.length) reached(sync.s, out, self, peer);
+  if (skipped.length) { // noteHas() wrote this answer's position without a count: none is the default
+    const kv = new KvRepo(sync.s.db);
+    const now = kv.get<Has>(HAS_NS, String(peer.device.n));
+    if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, sync.s.clock.now());
+  }
+  return { rows, next, more: next < sync.feed.latest(), epoch, ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
+}
+
+/** This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined). */
+function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
+  if (self.user.role === 'member' && peer.user.role === 'ceo') return sync.feed.epoch() + '.areas';
+  if (peer.user.role === 'ceo' || peer.user.n === self.user.n) return sync.feed.epoch();
+  const chats = sync.s.db.all<{ id: string }>('SELECT conversation_id AS id FROM members WHERE member_id = ? AND left_at IS NULL ORDER BY 1', [peer.user.ref]);
+  return `${sync.feed.epoch()}.${hashOf(chats.map((chat) => chat.id)).slice(0, 12)}`;
+}
+
+/** Keeps what `peer` has of this list (the delivery ticks and STATUS.md read it); returns how far lines are replayed to it. */
+function noteHas(sync: DeviceSync, peer: Peer, after: number): number {
+  const kv = new KvRepo(sync.s.db);
+  const before = kv.get<Has>(HAS_NS, String(peer.device.n));
+  const replay = before && after < before.after ? sync.feed.latest() : before?.replay ?? 0;
+  kv.set(HAS_NS, String(peer.device.n), { after, at: sync.s.clock.now(), ...(replay > after ? { replay } : {}) } satisfies Has, sync.s.clock.now());
+  if (after > (before?.after ?? 0)) sync.s.bus.emit('sync.seen', {});
+  return replay;
+}
+
+/** A line's state as it is here now; undefined: it stays here. */
+export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | undefined> {
+  const kind = sync.kinds.get(line.kind);
+  if (!kind) return undefined;
+  const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
+  if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
+  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state };
+}
+
+/** What a row points at, sent ahead of it: its chat, parent task, manager, space and the stored files it names. */
+function needs(wire: Wire): Array<[string, string]> {
+  const row = wire.s;
+  if (!row || !TABLE.has(wire.k)) return [];
+  const out: Array<[string, string]> = [];
+  const add = (kind: string, key: unknown) => { if (typeof key === 'string' && key) out.push([kind, key]); };
+  if (wire.k === 'messages' || wire.k === 'tasks' || wire.k === 'chat_notes') add('conversations', row.conversation_id);
+  if (wire.k === 'tasks') add('tasks', row.parent_id);
+  if (wire.k === 'calendar_events') add('tasks', row.task_id);
+  if (wire.k === 'agents') add('agents', row.manager_id);
+  if (wire.k === 'agents' || wire.k === 'conversations') add('spaces', row.space_id);
+  if (wire.k !== 'files') for (const file of filesIn(row)) add('files', file);
+  return out;
+}

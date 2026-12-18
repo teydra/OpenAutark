@@ -103,8 +103,19 @@ export function stopStream(stream: MediaStream | null): void {
   stream?.getTracks().forEach((track) => track.stop());
 }
 
+/**
+ * What `opening` brings, if it is still `wanted` by then. A permission prompt can stay open while the person leaves or
+ * cancels: what it opens after that is closed at once (undefined), so no microphone or camera stays on.
+ */
+export async function openIfWanted<T>(opening: Promise<T>, wanted: () => boolean, close: (opened: T) => void): Promise<T | undefined> {
+  const opened = await opening;
+  if (wanted()) return opened;
+  close(opened);
+  return undefined;
+}
+
 /** Reads a recorded/picked file's duration (seconds) from its metadata. */
-export function mediaDuration(url: string, kind: 'audio' | 'video'): Promise<number> {
+function mediaDuration(url: string, kind: 'audio' | 'video'): Promise<number> {
   return new Promise((resolve) => {
     const el = document.createElement(kind);
     el.preload = 'metadata';
@@ -306,8 +317,8 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     moveTo('preparing');
     release(); // never two open devices (a device switch reopens the preview)
     try {
-      const next = await openStream(mode, camera, devices.chooser?.wanted());
-      if (live.current.gone) { stopStream(next); return; } // widget left while the prompt was open
+      const next = await openIfWanted(openStream(mode, camera, devices.chooser?.wanted()), () => !live.current.gone, stopStream);
+      if (!next) return;
       stopStream(live.current.stream);
       live.current.stream = next;
       setStream(next);

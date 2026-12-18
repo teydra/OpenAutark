@@ -40,7 +40,8 @@ import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
-import { DiscoveryResponder, discover, loopbackOnly } from './discovery.ts';
+import { DiscoveryResponder, discover } from './discovery.ts';
+import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
 import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
@@ -48,7 +49,7 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
-import { DevicesRepo, publicDevice } from './repo.ts';
+import { DevicesRepo } from './repo.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 

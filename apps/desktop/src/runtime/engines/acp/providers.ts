@@ -56,8 +56,7 @@ import { runCli } from '../../accounts/cli.ts';
 import { childEnv } from '../codex/server.ts';
 import { AcpProcess, type AcpLaunch } from './process.ts';
 import { isAuthError, type AuthMethod } from './protocol.ts';
-import { HUB } from './updates.ts';
-import { isRecord, str } from '../shared.ts';
+import { HUB_SERVER, isRecord, str } from '../shared.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 
 export type AcpPlanProvider = 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli' | 'grok-cli';
@@ -139,7 +138,7 @@ export const ACP_PROVIDERS: Readonly<Record<AcpPlanProvider, AcpProviderSpec>> =
     // GEMINI_FORCE_ENCRYPTED_FILE_STORAGE is 'true' – then one keychain entry serves every home (read in 0.72.1).
     home: 'GEMINI_CLI_HOME', homeEnv: { GEMINI_FORCE_ENCRYPTED_FILE_STORAGE: 'false' },
     // B-049 F3: only our hub among MCP servers (no user or extension server); GEMINI_SYSTEM_MD: "a full replacement, not a merge".
-    lean: [{ flag: '--allowed-mcp-server-names', args: ['--allowed-mcp-server-names', HUB] }], systemPromptEnv: 'GEMINI_SYSTEM_MD',
+    lean: [{ flag: '--allowed-mcp-server-names', args: ['--allowed-mcp-server-names', HUB_SERVER] }], systemPromptEnv: 'GEMINI_SYSTEM_MD',
   },
   // A personal Google account (free or Google AI Pro/Ultra). ADC would bill a Cloud project: off like the keys.
   antigravity: {

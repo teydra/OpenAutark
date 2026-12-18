@@ -408,12 +408,10 @@ test('join across PCs: a device here joins a call another PC holds (a guest) by 
   assert.equal(h.log.joinDevice(h.chat.id, 'call_far', PC), 'dev_book/device:pc');
   assert.equal(JSON.stringify(h.record('call_far')), written, 'the other PC\'s row is not written here');
   assert.deepEqual(notes(), [['laptop joined the call', { participant: 'device:pc', name: 'laptop', pc: 'dev_book', person: 'Gerd' }]], 'the note the holder PC applies');
-  assert.equal(h.log.relays(h.chat.id, 'call_far'), true, 'its plain lines go to the holder PC\'s voice');
   assert.equal(h.log.start(h.chat.id, PC, undefined, 'call_far'), 'call_far', 'its lines go into that call');
   sync((record) => ({ ...record, joined: [{ participant: 'device:pc', name: 'laptop', pc: 'dev_book' }] })); // the holder applied the note
   sync((record) => ({ ...record, participant: 'device:pc', name: 'laptop', pc: 'dev_book', joined: undefined })); // the phone left there
   assert.equal(h.log.holder('call_far'), 'dev_book/device:pc', 'this PC writes the call now');
-  assert.equal(h.log.relays(h.chat.id, 'call_far'), false);
   assert.deepEqual(told, ['start call_far']);
   h.say('Jetzt hier', of('call_far'));
   assert.equal(h.record('call_far').lines.at(-1)?.text, 'Jetzt hier');

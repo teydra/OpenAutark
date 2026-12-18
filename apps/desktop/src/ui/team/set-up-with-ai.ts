@@ -2,7 +2,6 @@
 // Manager's 1:1 chat opens with a prepared request in its composer – the person adds the missing detail and sends it.
 // Owns: the hand-off and the request texts. Never: makes the change (the AI does, with its tools) or sends anything.
 
-import type { Agent } from '../../shared/model/org.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { rpc } from '../lib/rpc.ts';

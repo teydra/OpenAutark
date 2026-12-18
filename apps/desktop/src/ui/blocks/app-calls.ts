@@ -71,7 +71,8 @@ export class CallRing {
 
   /** Completes a pending request entry of this ring and tells the listeners. */
   finish(entry: CallEntry, result: CallResult, now = Date.now()): void {
-    finishCall(entry, result, now);
+    entry.result = result;
+    entry.ms = Math.max(0, now - entry.at);
     this.changed();
   }
 
@@ -108,7 +109,7 @@ export class CallRing {
 export const appCalls = new CallRing(200);
 
 /** Size of the file a wf_upload call hands over (its Blob argument), else 0. */
-export function uploadBytes(data: unknown): number {
+function uploadBytes(data: unknown): number {
   const params = record(record(data)?.params);
   if (params?.name !== APP_TOOLS.upload) return 0;
   const blob = record(params.arguments)?.data;
@@ -120,12 +121,6 @@ export function logCall(ring: CallRing, frame: string, data: unknown, bytes: num
   const named = callName(data);
   const size = Number.isFinite(bytes) ? bytes + (named.tool === APP_TOOLS.upload ? uploadBytes(data) : 0) : -1;
   return ring.add({ at: now, frame, ...named, bytes: size, result });
-}
-
-/** Completes a pending request entry (without telling listeners; use CallRing.finish for that). */
-export function finishCall(entry: CallEntry, result: CallResult, now = Date.now()): void {
-  entry.result = result;
-  entry.ms = Math.max(0, now - entry.at);
 }
 
 // ---------------------------------------------------------------- Activity rows

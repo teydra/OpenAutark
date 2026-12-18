@@ -74,7 +74,6 @@ function age(ms: number): string {
 export class Digest {
   private readonly deps: { services: () => RuntimeServices; hub: CallLive; timers: Timers };
   private readonly work = new Map<string, Work>();
-  private readonly runAgent = new Map<string, string>();
   private readonly offs: Array<() => void> = [];
 
   constructor(deps: { services: () => RuntimeServices; hub: CallLive; timers: Timers }) {
@@ -124,13 +123,12 @@ export class Digest {
 
   private onActivity(active: AgentActivity[]): void {
     const main = new Map(active.filter((run) => !run.split && !run.deviceId).map((run) => [run.agentId, run]));
-    for (const run of main.values()) this.runAgent.set(run.runId, run.agentId);
     const agents = new Set<string>([...this.work.keys(), ...[...main.keys()].filter((id) => this.watched(id))]);
     for (const agentId of agents) {
       const run = main.get(agentId);
       const work = this.workOf(agentId);
       if (run && run.runId !== work.runId) Object.assign(work, { runId: run.runId, startedAt: run.startedAt, steps: 0, now: undefined, errors: 0, calls: new Map(), queued: run.queued, chat: run.conversationId, told: false });
-      else if (!run && work.runId) { this.runAgent.delete(work.runId); Object.assign(work, { runId: undefined, now: undefined, queued: undefined }); }
+      else if (!run && work.runId) Object.assign(work, { runId: undefined, now: undefined, queued: undefined });
       else if (run && run.queued !== work.queued) work.queued = run.queued;
       else continue;
       this.changed(agentId);
@@ -138,10 +136,8 @@ export class Digest {
   }
 
   private onItem(item: RunItem): void {
-    const agentId = this.runAgent.get(item.runId);
-    if (!agentId || !this.watched(agentId)) return;
-    const work = this.workOf(agentId);
-    if (work.runId !== item.runId) return;
+    const [agentId, work] = [...this.work].find(([, one]) => one.runId === item.runId) ?? [];
+    if (!agentId || !work || !this.watched(agentId)) return;
     const callId = typeof item.data.callId === 'string' ? item.data.callId : '';
     if (item.kind === 'tool_call') {
       const step = digestStep(item);

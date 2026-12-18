@@ -77,7 +77,6 @@ test('settings.schema.json carries the same keys, options, ranges, defaults and 
 test('B-078: profile.notes (up to 600 characters, line breaks fine) and library.publish (default on)', () => {
   assert.equal(defaults.profile.notes, '');
   assert.equal(defaults.library?.publish, true);
-  assert.equal(defaults.feedback.includeDiagnostics, true, 'reports carry the redacted log lines');
   const s = store();
   assert.equal(s.update({ profile: { notes: 'English for code,\nGerman otherwise; "du".' } }).profile.notes, 'English for code,\nGerman otherwise; "du".');
   assert.throws(() => s.update({ profile: { notes: 'x'.repeat(601) } }), /profile\.notes/);

@@ -8,13 +8,25 @@
 import { render } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 import type { RefObject } from 'preact';
+import type { TaskStatus } from '../../shared/model/tasks.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
 import { plainPreview } from '../lib/format.ts';
-import { StatusGlyph } from './parts.tsx';
+import { Icon, Spinner } from '../lib/ui.tsx';
 import { useTask } from './task-cache.ts';
 import { openTask } from './jump.ts';
-import { todoLabel } from './todo-model.ts';
 import { TASK_STATE_WORDS, taskState } from './task-state.ts';
+
+const GLYPH_ICONS = { open: null, waiting: 'clock', done: 'check', dropped: 'x' } as const;
+
+/** The round mark before the title: a spinner only for a real running turn, else the stored state by shape and icon. The word after the title says it. */
+function Glyph(props: { status: TaskStatus; running: boolean }) {
+  const icon = GLYPH_ICONS[props.status];
+  return (
+    <span class={`task-glyph${props.running ? ' running' : ''}`} data-status={props.running ? undefined : props.status} aria-hidden="true">
+      {props.running ? <Spinner size={12} /> : icon && <Icon name={icon} size={9} />}
+    </span>
+  );
+}
 
 /**
  * The chip of task `id`. `text`: what stands while it loads or when no task has the id (the id itself in a line, a card's
@@ -30,8 +42,8 @@ export function TaskChip(props: { id: string; text: string; card?: boolean }) {
   const state = taskState(task, Date.now(), dayZone.value);
   return (
     <button type="button" class="task-chip" data-state={state} title="Open the task" aria-busy={task.running || undefined} onClick={() => openTask(task.id)}>
-      <StatusGlyph status={task.status} running={task.running} size={14} />
-      <span class="task-chip-title">{todoLabel(task)}</span>
+      <Glyph status={task.status} running={task.running} />
+      <span class="task-chip-title">{task.title}</span>
       <span class="task-chip-state">{TASK_STATE_WORDS[state]}</span>
     </button>
   );

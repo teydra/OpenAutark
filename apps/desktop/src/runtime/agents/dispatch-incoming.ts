@@ -10,14 +10,12 @@
 // B-080: a fold the engine refused
 // (its turn had not started yet) is tried again while that turn runs (dispatch-fold.ts); hear() folds a person's line
 // in a group chat into every member's running turn (no pick); an important line from another chat
-// is folded too before anything is cut. urgent() with a task id (continueNow() sends one for a task's turn; no task tool
-// does since tasks/urgent.ts went) runs that task next and interrupts the agent's turn on less urgent work; a turn on that
-// or another priority-2 task, or one serving the person's answer, finishes first. Picks run in the order named
+// is folded too before anything is cut. Picks run in the order named
 // (dispatch-groups.ts nextGroup) – B-080 wave 3: a chat where a person waits before those of agents only (addPick).
 // D15: relay() hands a call's live-voice text to the agent's running turn (dispatch-steer.ts steerRelay) – KI-Runde
 // 17.11.2026: wherever that turn runs; the call's chat then runs next. Decision 10: a person's line, an important line or
 // a 'now' relay first ends that turn's waiting agents.split call (endWait), so the turn reaches its next step and reads it.
-// Owns: a line into a running turn (folded, or that turn cut for its chat or task) and the pick that chat (task) gets.
+// Owns: a line into a running turn (folded, or that turn cut for its chat) and the pick that chat gets.
 // Never: starts a turn (the dispatcher's pump does), cuts a tool call in flight, or polls.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -47,38 +45,29 @@ export class IncomingLines {
     this.urgentPick = urgentPick;
   }
 
-  /** Important message – or, with `taskId`, a task made urgent (T10): that chat (task) runs next. */
-  async urgent(agentId: string, conversationId: string, taskId?: string): Promise<void> {
-    const services = this.deps.services();
+  /** Important message: that chat runs next. */
+  async urgent(agentId: string, conversationId: string): Promise<void> {
     const entry = this.runs.get(agentId);
     const live = entry && !entry.controller.signal.aborted ? entry : undefined;
-    if (taskId && live?.taskId === taskId) return; // already working on it
-    if (!taskId && live) this.endWait(live);
+    if (live) this.endWait(live);
     // B-080: an important line goes into the running turn like a normal one ("mittendrin", not cut) – also from another chat
     // (that chat still runs next) and while the turn's engine is not ready yet (the fold is tried again); only a line the
     // turn cannot take (a live-call line, a recording, an engine that never steers) is cut for.
-    if (!taskId && live && (await this.fold(live, conversationId)) !== 'held') {
-      if (live.conversationId !== conversationId) {
-        this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) }));
-        services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) });
-      }
+    if (live && (await this.fold(live, conversationId)) !== 'held') {
+      if (live.conversationId !== conversationId) this.runNext(agentId, conversationId);
       return;
     }
-    // No steer: this chat (task) runs next, after the ones named before; an interrupted turn keeps its
-    // wakes for later. The task's own wake comes from the task service, a message needs the chat's wake.
-    this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), taskId ? { conversationId, taskId } : { conversationId, person: hasPerson(services, conversationId) }));
-    if (!taskId) services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) });
+    // No steer: this chat runs next, after the ones named before; an interrupted turn keeps its wakes for later.
+    this.runNext(agentId, conversationId);
     const current = this.runs.get(agentId);
-    // Interrupt other work: a turn that started in this chat while we tried to steer already reads
-    // the new message; urgent task work cuts off only less urgent work (yields).
-    const overtaken = taskId ? current !== undefined && this.yields(services, current, taskId) : current === entry || current?.conversationId !== conversationId;
+    // Interrupt other work: a turn that started in this chat while we tried to steer already reads the new message.
+    const overtaken = current === entry || current?.conversationId !== conversationId;
     if (current && overtaken && !current.controller.signal.aborted) {
       // At the turn's next tool boundary: a call in flight is never cut mid-way (dispatch-boundary.ts).
-      const reason = taskId ? 'Interrupted by urgent work.' : 'Interrupted by an important message.';
       const before = current.boundary.deferred;
       // Never after the person's Stop or a shutdown (abortTurn also drops it): that turn's work must not come back.
-      if (current.boundary.at(() => { if (!current.controller.signal.aborted) abortTurn(current, reason, 'urgent'); })) await settleWithin([current.finished], SETTLE_MS);
-      else if (!taskId && !before) noteDeferred(services, agentId, conversationId);
+      if (current.boundary.at(() => { if (!current.controller.signal.aborted) abortTurn(current, 'Interrupted by an important message.', 'urgent'); })) await settleWithin([current.finished], SETTLE_MS);
+      else if (!before) noteDeferred(this.deps.services(), agentId, conversationId);
     }
   }
 
@@ -89,11 +78,8 @@ export class IncomingLines {
    */
   async steer(agentId: string, conversationId: string): Promise<boolean> {
     const entry = this.runs.get(agentId);
-    if (!entry || entry.controller.signal.aborted) return false;
-    const services = this.deps.services();
-    if (entry.conversationId === conversationId) return (await this.fold(entry, conversationId)) === 'all';
-    this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) })); // right after, before other work
-    return (await this.fold(entry, conversationId)) === 'all';
+    if (entry && !entry.controller.signal.aborted && entry.conversationId !== conversationId) this.pick(agentId, conversationId); // right after, before other work
+    return this.hear(agentId, conversationId);
   }
 
   /**
@@ -104,6 +90,17 @@ export class IncomingLines {
     const entry = this.runs.get(agentId);
     if (!entry || entry.controller.signal.aborted) return false;
     return (await this.fold(entry, conversationId)) === 'all';
+  }
+
+  /** That chat goes first after the running turn – behind the ones named before. */
+  private pick(agentId: string, conversationId: string): void {
+    this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(this.deps.services(), conversationId) }));
+  }
+
+  /** A pick together with the chat's wake, which it needs to run. */
+  private runNext(agentId: string, conversationId: string): void {
+    this.pick(agentId, conversationId);
+    this.deps.services().wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) });
   }
 
   /**
@@ -154,17 +151,8 @@ export class IncomingLines {
     const services = this.deps.services();
     if (mode === 'now') this.endWait(entry);
     const steered = await steerRelay(services, entry, text, mode, () => this.runs.get(agentId) === entry && !entry.controller.signal.aborted);
-    if (steered && options.pick !== false && entry.conversationId !== conversationId) {
-      this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) }));
-      services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) }); // the pick needs the chat's wake, as urgent() gives it
-    }
+    if (steered && options.pick !== false && entry.conversationId !== conversationId) this.runNext(agentId, conversationId);
     return steered;
-  }
-
-  /** Whether a running turn gives way to urgent task work: not one on that or another priority-2 task, or serving the person's answer. */
-  private yields(services: RuntimeServices, entry: RunEntry, taskId: string): boolean {
-    if (entry.taskId === taskId || entry.reason === 'answer') return false;
-    return !entry.taskId || taskOf(services, entry.taskId)?.priority !== 2;
   }
 }
 

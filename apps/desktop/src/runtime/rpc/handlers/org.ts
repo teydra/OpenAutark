@@ -249,7 +249,7 @@ export async function stopShown(services: StopServices, runId: string, shown?: {
 }
 
 /** agents.create's params → the hire made by `createdBy`. */
-export function hireInput(params: unknown, createdBy: string): Parameters<HandlerContext['services']['org']['create']>[0] {
+function hireInput(params: unknown, createdBy: string): Parameters<HandlerContext['services']['org']['create']>[0] {
   const o = input(params);
   onlyKeys(o, ['name', 'template', 'role', 'managerId', 'spaceId', 'instructions', 'mode', 'home']);
   return {
@@ -281,8 +281,7 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   checkPlacement(ctx, patch, agentId);
   checkPause(ctx, patch, agentId);
   // Values are validated by the org service (names, avatars, policies, cycles).
-  const updated = ctx.services.org.update(agentId, patch as AgentPatch, { by });
-  return updated;
+  return ctx.services.org.update(agentId, patch as AgentPatch, { by });
 }
 
 /** An agent's setup and place: the owner's own agents keep them as he set them (people/access.ts ownersOwnAgent). */
@@ -373,7 +372,7 @@ const FILE_ID = /^[a-f0-9]{64}$/;
 /**
  * An image avatar must be an uploaded image; `deviceId` must be this PC (stored as none – the
  * default) or a linked PC (not revoked, not still pairing) – the targets the agents.update tool
- * accepts (tools/registry.ts resolveDevice).
+ * accepts (tools/placement.ts resolveDevice).
  */
 function checkPlacement(ctx: HandlerContext, patch: Record<string, unknown>, agentId: string): void {
   const avatar = patch.avatar as { kind?: unknown; value?: unknown } | null | undefined;

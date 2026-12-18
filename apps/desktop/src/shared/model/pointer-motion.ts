@@ -13,7 +13,7 @@
 // an unknown start (non-finite) jumps, and a non-finite target throws – a path never carries NaN.
 
 import { POINTING } from './pointer-human-data.ts';
-import { humanDuration, humanPath, humanPressMs } from './pointer-human.ts';
+import { clamp, humanDuration, humanPath, humanPressMs } from './pointer-human.ts';
 
 export type MotionStyle = 'instant' | 'glide' | 'human';
 export const MOTION_STYLES: readonly MotionStyle[] = ['instant', 'glide', 'human'];
@@ -63,7 +63,6 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** A finite number, else `fallback` (NaN and ±Infinity never reach a path). */
 const finiteOr = (value: number | undefined, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 

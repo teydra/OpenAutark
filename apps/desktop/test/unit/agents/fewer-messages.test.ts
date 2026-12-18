@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatOutbox, heldNote, heldWakeNote } from '../../../src/runtime/agents/chat-out.ts';
+import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
+import { heldNote, heldWakeNote } from '../../../src/runtime/agents/pre-send.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';

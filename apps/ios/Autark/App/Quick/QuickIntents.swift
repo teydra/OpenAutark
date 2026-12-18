@@ -139,6 +139,9 @@ struct SendScreenshotIntent: AppIntent {
         }
         // else a task through the one task door
         if try await QuickCenter.post(text: text ?? "", files: [file]) { return .result(dialog: "Als Aufgabe an Autark gesendet.") }
+        guard await MainActor.run(body: { AppModel.shared.aiConsent.agreed }) else {
+            return .result(dialog: "Auf dem Handy gesichert – geht an Autark, sobald du in der App der KI-Datennutzung zustimmst.")
+        }
         return .result(dialog: "Auf dem Handy gesichert – geht an Autark, sobald die App verbunden ist.")
     }
 #endif

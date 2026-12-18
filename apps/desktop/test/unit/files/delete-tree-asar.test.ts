@@ -12,7 +12,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, esbuildBlocked } from '../../helpers/esbuild-gate.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..', '..');
@@ -61,7 +61,7 @@ async function builtApp(dir: string): Promise<string> {
   return target;
 }
 
-test('files.delete in Electron removes a built app folder with app.asar completely, the archive counted as one file', { skip: !existsSync(electronPath) && 'no Electron binary' }, async () => {
+test('files.delete in Electron removes a built app folder with app.asar completely, the archive counted as one file', { skip: (!existsSync(electronPath) && 'no Electron binary') || esbuildBlocked }, async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'delete-asar-'));
   try {
     const target = await builtApp(dir);
@@ -79,7 +79,7 @@ test('files.delete in Electron removes a built app folder with app.asar complete
   }
 });
 
-test('devices.send_file in Electron sends app.asar as a file, not leaving it out', { skip: !existsSync(electronPath) && 'no Electron binary' }, async () => {
+test('devices.send_file in Electron sends app.asar as a file, not leaving it out', { skip: (!existsSync(electronPath) && 'no Electron binary') || esbuildBlocked }, async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'send-asar-'));
   try {
     const target = await builtApp(dir);

@@ -67,10 +67,10 @@ test('compatible: another format or a recording above 10 MB is never sent – a 
 
 test('other engines: HTTP adapters get a note instead of the recording, CLI engines see it like a file', () => {
   const input: TurnInputItem[] = [{ type: 'text', text: 'Hi' }, { type: 'audio', path: '/blobs/song', name: 'song.mp3', mime: 'audio/mpeg', text: 'Ask media.listen.' }];
-  assert.deepEqual(splitInput(input).parts, [{ type: 'text', text: 'Hi' }, { type: 'text', text: audioNote(input[1] as { name: string; mime: string; text: string }) }]);
+  assert.deepEqual(splitInput(input), [{ type: 'text', text: 'Hi' }, { type: 'text', text: audioNote(input[1] as { name: string; mime: string; text: string }) }]);
   assert.equal(audioNote({ name: 'song.mp3', mime: 'audio/mpeg' }), '[audio: song.mp3 (audio/mpeg) – not heard: this model takes no audio]');
-  assert.match((splitInput(input).parts[1] as { text: string }).text, /takes no audio\]\nAsk media\.listen\./);
-  assert.deepEqual(splitInput(input, { audio: true }).parts[1], { type: 'audio', path: '/blobs/song', name: 'song.mp3', mime: 'audio/mpeg', text: 'Ask media.listen.' });
+  assert.match((splitInput(input)[1] as { text: string }).text, /takes no audio\]\nAsk media\.listen\./);
+  assert.deepEqual(splitInput(input, { audio: true })[1], { type: 'audio', path: '/blobs/song', name: 'song.mp3', mime: 'audio/mpeg', text: 'Ask media.listen.' });
   assert.deepEqual(codexInput(input)[1], { type: 'text', text: '[file: song.mp3 (audio/mpeg) at /blobs/song]\nAsk media.listen.', text_elements: [] });
 });
 

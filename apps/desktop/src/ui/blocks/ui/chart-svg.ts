@@ -31,7 +31,7 @@ const H = 220;
 const PAD = { left: 44, right: 12, top: 10, bottom: 26 };
 
 /** "Nice" tick step for a range (1, 2, 2.5, 5 × 10^n). */
-export function niceStep(range: number, ticks = 4): number {
+function niceStep(range: number, ticks = 4): number {
   if (!(range > 0)) return 1;
   const raw = range / ticks;
   const power = 10 ** Math.floor(Math.log10(raw));
@@ -41,7 +41,7 @@ export function niceStep(range: number, ticks = 4): number {
 }
 
 /** `step` is an axis tick step: its size sets the decimals, so a scale of 0.002 reads 0.002, not 0. A bare value keeps 3 significant digits below 1. */
-export function formatNumber(value: number, step?: number): string {
+function formatNumber(value: number, step?: number): string {
   const abs = Math.abs(value);
   if (abs >= 1e9) return `${+(value / 1e9).toFixed(1)}B`;
   if (abs >= 1e6) return `${+(value / 1e6).toFixed(1)}M`;

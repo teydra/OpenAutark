@@ -23,7 +23,6 @@ import type { FileRef } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MediaApi } from '../rpc/extras.ts';
 import { FileRepo } from '../store/files.ts';
-import type { ToolDef } from '../tools/types.ts';
 import { deleteFile, usesOf } from './delete.ts';
 import { MediaLibrary } from './library.ts';
 import { blockFileIds } from './outputs.ts';
@@ -139,11 +138,6 @@ export class MediaService implements MediaApi {
 
   thumb(fileId: string): Promise<MediaThumb | null> {
     return this.thumbs.thumb(fileId);
-  }
-
-  /** Agent tools are built-in (tools/builtin/media.ts) and work on MediaLibrary directly. */
-  tools(): ToolDef[] {
-    return [];
   }
 
   /** Resolves once every queued probe has finished (tests, orderly shutdown). */

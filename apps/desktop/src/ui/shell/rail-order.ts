@@ -25,7 +25,7 @@ const dragged = signal<RailKey | null>(null);
 const dropTarget = signal<RailKey | null>(null);
 
 /** This session may arrange the rail (the order lives in settings). */
-export function canArrange(): boolean {
+function canArrange(): boolean {
   return can('settings.update');
 }
 
@@ -38,17 +38,16 @@ function keepFocus(key: RailKey): void {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail [data-nav="${key}"] button`)?.focus({ preventScroll: true }));
 }
 
-/** Moves `key` one step up (-1) or down (1); false at the end it would leave. */
-export function moveDestination(key: RailKey, step: -1 | 1, focus = false): boolean {
+/** Moves `key` one step up (-1) or down (1); nothing at the end it would leave. */
+function moveDestination(key: RailKey, step: -1 | 1): void {
   const next = moveNav(navOrder.peek(), key, step);
-  if (!next) return false;
+  if (!next) return;
   save(next);
-  if (focus) keepFocus(key);
-  return true;
+  keepFocus(key);
 }
 
 /** Back to the default order. */
-export function resetNavOrder(): void {
+function resetNavOrder(): void {
   save(DEFAULT_NAV_ORDER);
 }
 
@@ -108,7 +107,7 @@ export function onNavKey(key: RailKey, event: KeyboardEvent): void {
   const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
   if (!step) return;
   event.preventDefault();
-  moveDestination(key, step, true);
+  moveDestination(key, step);
 }
 
 const ALT = os === 'mac' ? '⌥' : 'Alt+';
@@ -120,8 +119,8 @@ export function navMenu(key: RailKey): MenuSection[] {
   const at = order.indexOf(key);
   return [
     { items: [
-      { label: 'Move up', icon: 'arrow-up', hint: `${ALT}↑`, disabled: at <= 0, onSelect: () => { moveDestination(key, -1, true); } },
-      { label: 'Move down', icon: 'arrow-down', hint: `${ALT}↓`, disabled: at < 0 || at >= order.length - 1, onSelect: () => { moveDestination(key, 1, true); } },
+      { label: 'Move up', icon: 'arrow-up', hint: `${ALT}↑`, disabled: at <= 0, onSelect: () => moveDestination(key, -1) },
+      { label: 'Move down', icon: 'arrow-down', hint: `${ALT}↓`, disabled: at < 0 || at >= order.length - 1, onSelect: () => moveDestination(key, 1) },
     ] },
     { items: [
       { label: 'Reset order', icon: 'arrow-counter-clockwise', disabled: isDefaultNav(DEFAULT_NAV_ORDER, order), onSelect: resetNavOrder },

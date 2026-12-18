@@ -30,7 +30,7 @@ export interface SessionBinding {
   /** Context window the engine reported for `model` (used when the catalog has none). */
   contextWindow?: number;
   model?: string;
-  /** sha256 of the stable prompt + sorted offered tool names (session-key.ts); none for rows before SES2. */
+  /** The key of the agent's own standing text and mode the session started with (session-key.ts); none for rows before SES2. */
   promptKey?: string;
   /** Mode key of the session's last turn (S2: a changed one is told once, agents/turn-prepare.ts). */
   mode?: string;

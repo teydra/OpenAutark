@@ -161,9 +161,6 @@ export interface ActionDescription {
   ask?: AskAbout;
 }
 
-/** 'device': only modes that work on a computer or browser (or name the tool). */
-export type ToolRequirement = 'device';
-
 /**
  * What must hold on this device for a tool to be offered and run (phone.*: a linked phone or adb; feedback.report: Trust
  * AI mode). One object shared by the tools it is about: the registry reads it once per offer for all of them.
@@ -198,7 +195,6 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   worksWhen?: WorksWhen;
   /** Mode keys this tool is offered in (undefined = every mode). Masked, never removed mid-run. */
   modes?: string[];
-  requires?: ToolRequirement;
   /** Can run on a linked PC (forwarded by DeviceService); the registry adds the `device` argument. */
   remote?: boolean;
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */

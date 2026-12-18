@@ -6,7 +6,9 @@
 // (a cipher has a fresh nonce each save, so its hash says nothing about the value). A removal is a tombstone. Both
 // devices held an entry under one id before they ever synced (both at 0, e.g. `sec_github` made from the same name) and
 // the values differ: this device's own stays, under a new id, and travels like a new one. Only CEO users' PCs exchange
-// secrets (access.ts). An error is logged by its code only – its text could quote a value.
+// secrets (access.ts). An error is logged by its code only – its text could quote a value. An entry this PC's keychain cannot
+// decrypt although it works is Unreadable: not asked for again until it reads (stuck.ts); a keychain that fails altogether
+// is a fault that passes.
 // Owns: reading and writing a secret unit. Never: logs, journals or returns a value, or keeps one outside the vault.
 
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -17,7 +19,7 @@ import { fieldRows, groupRow } from '../../../secrets/groups.ts';
 import { newEntryId } from '../../../secrets/entry-id.ts';
 import { readUnit, type SecretUnit } from '../../../secrets/units.ts';
 import { hashOf } from '../feed.ts';
-import { Refused, type Changed, type Ctx, type Kind, type State } from './kind.ts';
+import { Refused, Unreadable, type Changed, type Ctx, type Kind, type State } from './kind.ts';
 
 /** A unit's id: a grouped field belongs to its group. */
 const unitOf = (db: Db, id: string) => db.get<{ group_id: string | null }>('SELECT group_id FROM secrets WHERE id = ?', [id])?.group_id ?? id;
@@ -39,12 +41,30 @@ function unitOfState(state: State): SecretUnit {
 
 export function secretKind(s: RuntimeServices): Kind {
   const db = s.db;
-  const read = async (id: string): Promise<SecretUnit | undefined> => readUnit(db, (cipher) => s.host.decrypt(cipher), id);
+  const keychainWorks = async () => {
+    try { return await s.host.decrypt(await s.host.encrypt('keychain probe')) === 'keychain probe'; } catch { return false; }
+  };
+  const read = async (id: string): Promise<SecretUnit | undefined> => {
+    let sealedHere = false;
+    const once = () => readUnit(db, async (cipher) => { try { return await s.host.decrypt(cipher); } catch (error) { sealedHere = true; throw error; } }, id);
+    try { return await once(); } catch (error) {
+      if (!sealedHere || !await keychainWorks()) throw new Error(`secret not read (${code(error)})`); // its text could quote a value
+    }
+    sealedHere = false;
+    try { return await once(); } catch (error) { // once more: the keychain may have opened between the two
+      throw sealedHere ? new Unreadable('secret not readable on this PC') : new Error(`secret not read (${code(error)})`);
+    }
+  };
   const common = (unit: SecretUnit) => ({ label: unit.label, description: unit.description, tags: unit.tags, ...(unit.source ? { source: unit.source } : {}), ...(unit.route ? { route: unit.route } : {}) });
 
-  /** The first sync and both devices hold this id with other values: this device's own stays under a new id. */
+  /** The first sync and both devices hold this id with other values: this device's own stays under a new id – one it cannot read now too, as it is stored. */
   const keepOwn = async (id: string, incoming: SecretUnit) => {
-    const own = await read(id);
+    let own: SecretUnit | undefined;
+    try { own = await read(id); } catch (error) {
+      if (!(error instanceof Unreadable) || !s.secrets.setAside) throw error;
+      s.log.info('own unreadable secret kept beside the linked device\'s', { id, copy: s.secrets.setAside(id) });
+      return;
+    }
     if (!own || valuesOf(own) === valuesOf(incoming)) return;
     const vault = s.secrets;
     const copy = newEntryId(vault.list(), vault.groups(), own.label);
@@ -61,7 +81,8 @@ export function secretKind(s: RuntimeServices): Kind {
     const unit = unitOfState(state);
     const vault = s.secrets;
     try {
-      if (ctx.local?.at === 0 && ctx.at === 0 && existsHere(db, id)) await keepOwn(id, unit);
+      // No version here although it exists: it could not be read when the sync looked, so nothing says the arriving one is newer.
+      if ((!ctx.local || (ctx.local.at === 0 && ctx.at === 0)) && existsHere(db, id)) await keepOwn(id, unit);
       if (!unit.group) {
         await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined ? { value: unit.value } : {}), ...common(unit) });
         return;
@@ -81,6 +102,7 @@ export function secretKind(s: RuntimeServices): Kind {
   return {
     name: 'secrets',
     async: true,
+    backsOff: true,
     read: async (id) => {
       const unit = await read(id);
       return unit ? { ...(unit as unknown as State), sealed: sealed(db, id) } : undefined;

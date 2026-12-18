@@ -16,6 +16,7 @@ import { geminiLiveUrl } from '../../../src/runtime/calls/realtime/gemini-live.t
 import { Pcm24To16 } from '../../../src/runtime/calls/realtime/pcm.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
+import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { realtimeChoice } from '../../../src/runtime/calls/realtime/setup.ts';
 import { wsConnect } from '../../../src/runtime/calls/wiring.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -60,7 +61,10 @@ function setup(baseUrl: string, routingVoice?: string, listed: Array<{ provider:
     catalog: { list: () => listed },
     settings: { get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: { vocabulary: ['Teydra'] }, routing: { allowPaidFallback: true, ...(routingVoice ? { voice: routingVoice } : {}) } }) },
   });
-  const calls = new RealtimeCalls({ services: () => h.services as RuntimeServices, log: new CallLog(() => h.services as RuntimeServices), connect: wsConnect, timers });
+  const services = () => h.services as RuntimeServices;
+  const log = new CallLog(services);
+  const voices = new VoiceCalls({ services, log, fetch: () => Promise.reject(new Error('no network')), connect: wsConnect });
+  const calls = new RealtimeCalls({ services, log, timers, voices: () => voices });
   return { ...h, solo, calls };
 }
 

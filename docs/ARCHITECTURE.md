@@ -2016,7 +2016,7 @@ number first (the legend's, `Device.n`) and whose it is in its line (`Device.use
 row goes out, `devices/mesh.ts` view) – with right-click Rename and Remove (a PC behind this one ends with its version,
 `device-version.ts`); the Connection group with one
 row per phone (its way and bytes, below). `remote.newCompanyId` makes a new company key and ID. Connection settings
-(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.enabled`, `pwa.bind`) are `settings.json`
+(`devices.findable`, `devices.relay`, `devices.peer`, `devices.peerPort`, `pwa.bind`) are `settings.json`
 keys the AI changes. Gone with P5 (30.11.2026): Remote IDs per device and their ID trees and chains (`remote/code.ts`), the
 nearby list, connect by address, the PC-served pairing links, `people.invite`/`join`, `phone.pairLink` and Team › PersonJoin.
 
@@ -2303,11 +2303,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), with none named all of the person's own
     PCs): the agent's lease is its row's device (`deviceId`). Nothing moves by itself: while its PC is off, however long,
     the agent stays on it and its wakes and schedules wait there; only a move by command (`agents.update device`) changes
-    it, and the move leaves `homes` as set. The company's once-only work (the person's to-do rings, placing ownerless
-    tasks, the digest) runs on one PC, `home.ts companyPcId`: the own PC whose number `preferences.companyPc` names (set
-    via `settings.update` on the person's word), else the own PC with the smallest number that agents may work on; while it
-    is off, that work waits. A pin naming no own PC known here (a removed one) makes no PC take over: the work waits until
-    the pin is set anew or cleared with null.
+    it, and the move leaves `homes` as set.
+  * **Once-only work – any own PC** (CEO 18.12.2026: no one PC does it; `home.ts turnOf`): the person's to-do rings and
+    appointments, a 'team' row nobody placed and the digest are done by whichever of the person's own PCs is on. The claim
+    is the mark the work leaves on synced data – `ledger.ringedAt`, the notice (`calendar/noticed.ts`, sync kind
+    `calendar_noticed`), the row's owner, the time in `company-picture.md` – and who finds it does nothing. Each piece has
+    its own order of the PCs that are on (a hash of piece and PC; agents off: last); one whose mark is still missing after
+    `TURN_MS` per PC before it does the piece. A 'team' row is placed at once where it is made or given. PCs that are on
+    but cannot reach each other each do the work: a reminder twice rather than never. An employee's seat does none of it.
   * **The same on every home** (units of the version-vector sync since 02.12.2026: `devices/sync/kinds/home.ts`,
     `home-folder.ts`, `home-take.ts`, `browser.ts`, door `homes.ts`; only between the agent's homes – `access.ts` with
     `files/roots.ts homePeers`, CEO PCs, inside the channel; a device that became a home gets them once, `backfill.ts
@@ -2358,8 +2361,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
   the meeting server's tunnel; `phone.forget` revokes its own row.
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
-* **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI; `pwa.enabled` and
-  `pwa.bind` (localhost, lan, tailscale) decide where. The PC-served browser pairing is gone (P5: `pwa.link`,
+* **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
+  `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
   `pwa.exchange`, the 6-digit code `pwa/pair-code.ts`, `ui/pwa` AccessRequest/JoinRequest, join and access pages); a
   browser or phone pairs through the one flow (§8 "Connecting devices"); only token hashes are stored. A paired
   phone of the owner has full access (Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to everyone" – every

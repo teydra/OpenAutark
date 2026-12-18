@@ -111,7 +111,7 @@ const THIS_COMPANY = /^this(?: company| one)?$/i;
  * spaces ignored) – against the company folders of this PC: null for this company, else the target. Unknown and
  * ambiguous names are errors that say what to pass.
  */
-export function resolveCompany(services: RuntimeServices, value: string): CompanyTarget | null | { error: string } {
+function resolveCompany(services: RuntimeServices, value: string): CompanyTarget | null | { error: string } {
   const wanted = value.trim().toLowerCase();
   if (THIS_COMPANY.test(wanted)) return null;
   const app = safe(() => services.host.app);

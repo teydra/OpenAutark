@@ -28,7 +28,7 @@ import type { SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ActionDescription, ToolContext } from '../tools/types.ts';
 import { onThisPc } from '../computer/seen.ts';
-import { handleFor } from './redact.ts';
+import { encodings, handleFor } from './redact.ts';
 
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
 /** Environment variable names a command may get (no '=' or NUL, at most 64 characters). */
@@ -59,8 +59,8 @@ export function handlesIn(values: Iterable<string>): string[] {
 const quoted = (value: string) => value.replace(/["\s]+/g, ' ').trim().slice(0, 60);
 const nameOf = (info: SecretInfo) => (info.group ? `${info.field ?? 'field'} of ${info.group.label}` : info.label);
 
-/** The secrets `ids` name, or why one cannot be used (only: it is not in the catalog). `host` is informational. */
-export function judgeHandles(ctx: ToolContext, ids: readonly string[], _host?: string): { infos: SecretInfo[] } | { problem: string } {
+/** The secrets `ids` name, or why one cannot be used (only: it is not in the catalog). */
+export function judgeHandles(ctx: ToolContext, ids: readonly string[]): { infos: SecretInfo[] } | { problem: string } {
   if (!ids.length) return { infos: [] };
   const all = ctx.services.secrets.list();
   const infos: SecretInfo[] = [];
@@ -79,13 +79,6 @@ export function withHandles(action: ActionDescription, judged: ReturnType<typeof
   const one = judged.infos.length === 1;
   const reads = command ? ` – the command can read ${one ? 'it' : 'them'} and could write ${one ? 'it' : 'them'} elsewhere; only what it prints is masked` : '';
   return { ...action, summary: `${action.summary} (with the stored secret${one ? '' : 's'} ${names} ${where}${reads})` };
-}
-
-/** The forms of a value the mask looks for: raw, base64, base64url, URL-encoded and hex (each MIN_MASK_CHARS or longer). */
-function forms(value: string): string[] {
-  const bytes = Buffer.from(value, 'utf8');
-  return [...new Set([value, bytes.toString('base64'), bytes.toString('base64url'), encodeURIComponent(value), bytes.toString('hex')])]
-    .filter((form) => form.length >= MIN_MASK_CHARS);
 }
 
 /** True when `text` holds a run of `value` at least runOf(value) long (the whole of a short value). */
@@ -139,7 +132,7 @@ export function maskValues(text: string, given: ReadonlyMap<string, string>): st
   if (!text || !values.size) return text;
   for (const value of values.values()) if (value.length < SHORT_CHARS && text.includes(value)) return WITHHELD;
   const pairs: Array<[string, string]> = [];
-  for (const [id, value] of values) for (const form of forms(value)) pairs.push([form, handleFor(id)]);
+  for (const [id, value] of values) for (const form of encodings(value, MIN_MASK_CHARS)) pairs.push([form, handleFor(id)]);
   pairs.sort((a, b) => b[0].length - a[0].length);
   let out = text;
   for (const [form, handle] of pairs) if (out.includes(form)) out = out.split(form).join(handle);
@@ -159,7 +152,7 @@ export interface Resolved {
 /** `values` with every handle replaced by its value of any length, decrypted now by the vault (`host`: where it goes, for the log). */
 export async function resolveMasked(ctx: ToolContext, values: Record<string, string>, host?: string): Promise<Resolved> {
   const ids = handlesIn(Object.values(values));
-  const judged = judgeHandles(ctx, ids, host);
+  const judged = judgeHandles(ctx, ids);
   if ('problem' in judged) throw new WorkforceError('forbidden', judged.problem);
   const plain = new Map<string, string>();
   for (const id of ids) plain.set(id, await ctx.services.secrets.use(id, ctx.agent.id, host));

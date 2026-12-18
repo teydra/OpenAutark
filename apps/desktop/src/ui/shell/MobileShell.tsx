@@ -1,7 +1,7 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line, the body, the bottom tabs
 // in the rail's order (rail-order.ts navOrder) – all from shell/views.ts phoneView. Pushed screens (a chat, agent,
 // person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
-// the frame unless the body draws its own (views.ts ownHeader): Back, the title, and fixed cells – the update item (no room
+// the frame unless the screen is pushed (its body draws its own): Back, the title, and fixed cells – the update item (no room
 // while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,
 // a same-size placeholder where not allowed) and the profile. Every other cell keeps its box, so nothing moves.
 // The global space's tabs are one pushed full-screen sheet (PhonePane, workspace/phone-pane.ts) with its own row; Back or
@@ -13,12 +13,10 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 import { Icon } from '../lib/ui.tsx';
-import type { IconName } from '../lib/ui.tsx';
 import { Header, backCell, searchCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
-import { forYouCount, messagesFor, route } from '../lib/store.ts';
+import { messagesFor, route } from '../lib/store.ts';
 import { navigate } from '../lib/router.ts';
-import type { Route } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
@@ -36,22 +34,14 @@ import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
-import { missedBadge, watchCalls } from '../calls/calls-list-store.ts';
+import { watchCalls } from '../calls/calls-list-store.ts';
 import { CallPillRow } from '../calls/CallPill.tsx';
 import { PanelHost } from '../lib/panel.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { phoneView } from './views.ts';
-import type { RailKey } from './nav-order.ts';
+import { destinations, navBadge } from './Rail.tsx';
 import { navOrder } from './rail-order.ts';
 import type { PhoneView } from './views.ts';
-
-interface Tab { key: RailKey; icon: IconName; route: Route; match: (r: Route) => boolean }
-
-const TABS: Readonly<Record<RailKey, Tab>> = {
-  tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
-  chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
-  calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' || r.view === 'meeting' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
-};
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
 const PROFILE: HeaderCell = { id: 'profile', slot: <ProfileButton size={30} placement="bottom-end" /> };
@@ -112,33 +102,31 @@ export function MobileShell() {
   const main = useRef<HTMLElement>(null);
   useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
-  // every screen with Back is pushed and has no tab bar: a task's detail (a detail page like the others) and the
-  // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)
-  const pushed = view.pushed || view.back !== null || (current.view === 'tasks' && !!current.task);
-  const badge = forYouCount.value;
-  const missed = missedBadge.value; // 3.1.91: missed calls not yet seen on this device
+  // every screen with Back has no tab bar: the pushed ones and the frame's rows with Back – the settings list (Back to
+  // Tasks) and a settings section (Back to all settings)
+  const deep = view.pushed || !!view.back;
   useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []);
-  const tabs = navOrder.value.map((key) => TABS[key]);
   return (
-    <div class={`mobile-shell${pushed ? ' pushed' : ''}${view.ownHeader ? ' own-header' : ''}`}>
-      {!view.ownHeader && <TopRow key={view.key} view={view} />}
+    <div class={`mobile-shell${deep ? ' pushed' : ''}${view.pushed ? ' own-header' : ''}`}>
+      {!view.pushed && <TopRow key={view.key} view={view} />}
       <StatusLine />
       {!iosStoreTextOnly() && <CallPillRow />} {/* Calls rebuilt: the shrunk call's pill, in its own row like the status line */}
       <main class="mobile-main" id="main" ref={main}>
         {view.body}
       </main>
-      {!pushed && (
-        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(tabs.length) }}>
-          {tabs.map((tab) => {
-            const active = tab.match(current);
+      {!deep && (
+        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(navOrder.value.length) }}>
+          {navOrder.value.map((id) => {
+            const tab = destinations[id];
+            const active = tab.views.includes(current.view);
+            const badge = navBadge(id);
             return (
-              <button type="button" key={tab.key} class={`tab${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => navigate(tab.route)}>
+              <button type="button" key={id} class={`tab${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={tab.open}>
                 <span class="tab-icon">
                   <Icon name={tab.icon} size={22} />
-                  {tab.key === 'tasks' && badge > 0 && <span class="tab-badge tabular">{badge > 99 ? '99+' : badge}</span>}
-                  {tab.key === 'calls' && missed > 0 && <span class="tab-badge tabular">{missed > 99 ? '99+' : missed}</span>}
+                  {badge > 0 && <span class="tab-badge tabular">{badge > 99 ? '99+' : badge}</span>}
                 </span>
-                <span class="tab-label">{DESTINATIONS[tab.key]}</span>
+                <span class="tab-label">{DESTINATIONS[id]}</span>
               </button>
             );
           })}

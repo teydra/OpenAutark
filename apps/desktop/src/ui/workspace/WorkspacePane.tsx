@@ -45,7 +45,7 @@ function AppTabView(props: { entry: AppEntry }) {
   if (entry.kind === 'agent') {
     return (
       <div class="workspace-body tab-browser agent-browser" role="region" aria-label={`${agentName(entry.agentId)}'s browser`}>
-        <BrowserLive key={entry.agentId} target={{ agentId: entry.agentId }} trail={<PaneMenu id={entry.id} />} />
+        <BrowserLive key={entry.agentId} agentId={entry.agentId} trail={<PaneMenu id={entry.id} />} />
       </div>
     );
   }

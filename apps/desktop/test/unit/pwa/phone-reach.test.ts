@@ -25,7 +25,7 @@ const OWN = status({ 'pc.tail1.ts.net:443': 'http://127.0.0.1:5173', 'pc.tail1.t
 const LAN = () => ({ eth0: [{ address: '192.168.1.20', family: 'IPv4', internal: false } as never] });
 
 function setup(options: { bind?: Bind; serve?: string; interfaces?: () => Record<string, never[]> } = {}) {
-  const settings = { pwa: { enabled: true, bind: options.bind ?? 'localhost' as Bind } };
+  const settings = { pwa: { bind: options.bind ?? 'localhost' as Bind } };
   const clock = new ManualClock();
   let reads = 0;
   const push = new PushService({ db: memoryDb(), clock, log: silentLog, vapid: async () => { throw new Error('not in these tests'); } });
@@ -80,20 +80,18 @@ test('urls() without waiting (people\'s addresses): an old read starts a new one
 
 test('phone access turned on without a choice: the same network while only the loopback answers, otherwise the bind stays', async () => {
   const alone = setup();
-  alone.settings.pwa.enabled = false;
   await alone.pwa.enable({ enabled: true });
-  assert.deepEqual(alone.settings.pwa, { enabled: true, bind: 'lan' });
+  assert.deepEqual(alone.settings.pwa, { bind: 'lan' });
 
   const served = setup({ serve: OWN });
-  served.settings.pwa.enabled = false;
   await served.pwa.enable({ enabled: true });
-  assert.deepEqual(served.settings.pwa, { enabled: true, bind: 'localhost' }, 'tailscale serve forwards to the loopback');
+  assert.deepEqual(served.settings.pwa, { bind: 'localhost' }, 'tailscale serve forwards to the loopback');
 
   const chosen = setup();
   await chosen.pwa.enable({ enabled: true, bind: 'localhost' });
   assert.equal(chosen.settings.pwa.bind, 'localhost', 'an explicit choice wins');
   await chosen.pwa.enable({ enabled: false });
-  assert.deepEqual(chosen.settings.pwa, { enabled: true, bind: 'localhost' }, 'D5: no switch – false turns nothing off and keeps the bind');
+  assert.deepEqual(chosen.settings.pwa, { bind: 'localhost' }, 'D5: no switch – false turns nothing off and keeps the bind');
   const tailnet = setup({ bind: 'tailscale' });
   await tailnet.pwa.enable({ enabled: true });
   assert.equal(tailnet.settings.pwa.bind, 'tailscale', 'only "This PC only" moves');

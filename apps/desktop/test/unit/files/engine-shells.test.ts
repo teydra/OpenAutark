@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CORE_TOOLS, LEAN_SETTINGS, coreTools, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
+import { CORE_TOOLS, LEAN_SETTINGS, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
 import { AGENT_FEATURES_KEPT, agentThread, helperThread, imageThread } from '../../../src/runtime/engines/codex/helper-thread.ts';
 
 const WHY = 'the delete and phone guards check shell.exec – any native shell needs equivalent coverage first';
@@ -16,11 +16,8 @@ const CLAUDE_SHELLS = ['Bash', 'PowerShell', 'Agent', 'Task'];
 const CODEX_SHELLS = ['shell_tool', 'unified_exec', 'shell_snapshot', 'shell_zsh_fork', 'js_repl'];
 
 test('Claude Code: an agent turn has no native shell, a helper turn no tool, and no hook runs', () => {
-  for (const platform of ['win32', 'darwin', 'linux'] as const) {
-    for (const name of CLAUDE_SHELLS) assert.ok(!coreTools(platform).includes(name), `${name} on ${platform}: ${WHY}`);
-  }
   for (const name of CLAUDE_SHELLS) assert.ok(!CORE_TOOLS.includes(name), `${name}: ${WHY}`);
-  const agent = promptArgs('p.md', coreTools());
+  const agent = promptArgs('p.md', CORE_TOOLS);
   assert.equal(agent[agent.indexOf('--tools') + 1], CORE_TOOLS.join(','));
   const helper = promptArgs(undefined, []);
   assert.equal(helper[helper.indexOf('--tools') + 1], '', 'a helper turn has no built-in tool');

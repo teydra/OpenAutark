@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NativeLinkSocket, onPhoneLink, phoneSocket } from '../../../src/ui/pwa/phone-link.ts';
+import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+import { NativeLinkSocket, onPhoneLink, phoneFrame, phoneSocket } from '../../../src/ui/pwa/phone-link.ts';
 
 /** Runs `body` with `agent` as navigator.userAgent. */
 function asAgent(agent: string, body: () => void): void {
@@ -33,4 +34,29 @@ test('the native iPhone app and the Android app take the link through their port
     assert.equal(phoneSocket(), undefined);
     assert.equal(onPhoneLink(), false);
   });
+});
+
+test("an app frame: the shell that kept it gives its address; a refusal, no app and another frame's answer do not", async () => {
+  const sent: unknown[] = [];
+  const port = { postMessage: (text: string) => { sent.push(JSON.parse(text)); }, close: () => undefined, onmessage: null as ((event: { data: string }) => void) | null };
+  const answer = (key: string, ok: boolean) => port.onmessage!({ data: JSON.stringify({ t: 'frame', key, ok }) });
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { value: { href: 'https://phone.local/#/chat/1' }, configurable: true });
+  resetNativePort();
+  adoptPort(port as unknown as MessagePort);
+  try {
+    const kept = phoneFrame('m1-0', '<p>', 'csp');
+    assert.deepEqual(sent.at(-1), { t: 'frame', key: 'm1-0', html: '<p>', policy: 'csp' });
+    answer('m9-0', false);
+    answer('m1-0', true);
+    assert.equal(await kept, 'https://phone.local/sandbox/frame/m1-0');
+    const refused = phoneFrame('m1-1', '<p>', 'csp');
+    answer('m1-1', false);
+    await assert.rejects(refused, /did not take the frame/);
+    resetNativePort();
+    await assert.rejects(phoneFrame('m1-2', '<p>', 'csp'), /did not take the frame/, 'no app: at once');
+  } finally {
+    resetNativePort();
+    if (before) Object.defineProperty(globalThis, 'location', before); else delete (globalThis as { location?: unknown }).location;
+  }
 });

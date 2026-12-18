@@ -25,7 +25,7 @@ test('a task status line in a chat is a button that opens the task; other status
 
 test('the task line shows it opens: a pointer and a hover underline, no box change', () => {
   const chat = readFileSync(path.join(UI, 'styles', 'chat.css'), 'utf8');
-  assert.match(chat, /\.status-line\.open:hover > span:not\(\.status-count\) \{ text-decoration: underline; text-underline-offset: 3px; \}/);
+  assert.match(chat, /\.status-line\.open:hover > span \{ text-decoration: underline; text-underline-offset: 3px; \}/);
 });
 
 test('a message\'s files come first in its menu: Open <name>, and on the desktop Show <name> in folder', () => {

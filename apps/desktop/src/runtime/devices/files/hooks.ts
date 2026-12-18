@@ -1,4 +1,4 @@
-// The conflict rules of the file roots (rebuild identity-sync P7, 30.11.2026; roots.ts `conflict`): what happens when two
+// The conflict rules of the file roots (rebuild identity-sync P7, 30.11.2026; the table in roots.ts): what happens when two
 // devices hold a file differently, one pure rule each.
 // - newer (data): the unit's version order of the version-vector sync (sync/kinds/files.ts): the newer change wins, at the
 //   first sync the older device's; a file saved here later than an arriving change stays.

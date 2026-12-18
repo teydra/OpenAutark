@@ -38,7 +38,7 @@ export function pictureTaskNotes(missing: { photo?: string; logo?: string }): st
   return [
     ...(missing.photo ? [`${missing.photo} has no profile picture yet (settings profile.avatarFileId).`] : []),
     ...(missing.logo ? [`${missing.logo} has no logo yet (settings profile.logoFileId).`] : []),
-    'Find it on the web or this PC – sure it is them, not a namesake. Crop a clean square with a small margin, store it (files.upload) and set it (settings.update {"profile":{"<key>":"<fileId>"}}).',
+    'Find it on the web or this PC – sure it is them, not a namesake. Crop a clean square with a small margin, store it and set it in the shell, the params as JSON on stdin: wf call files.upload - with {"name","mime","dataBase64"}, then wf call settings.update - with {"profile":{"<key>":"<fileId>"}}.',
     'Quietly, once: with nothing fitting I leave it and say so in the result.',
   ].join('\n');
 }
@@ -53,7 +53,7 @@ export function givePictureTask(s: PictureServices): string | undefined {
     const keys = [missing.photo ? 'profile.avatarFileId' : '', missing.logo ? 'profile.logoFileId' : ''].filter(Boolean).join(' and ');
     const view = s.tasks.create({
       title: pictureTaskTitle(missing), notes: pictureTaskNotes(missing), createdBy: SYSTEM_ID,
-      assigneeKind: 'agent', assigneeId: manager.id, doneWhen: `settings.get shows ${keys} set, or I found nothing that fits.`,
+      assigneeKind: 'agent', assigneeId: manager.id, doneWhen: `wf call settings.get shows ${keys} set, or I found nothing that fits.`,
       at: s.clock.now() + FACE_START_MS, waitingOn: { on: 'outside', why: FACE_WAIT_WHY }, origin: ORIGINS.pictures,
     }, { clientId: PICTURE_TASK_KEY });
     return view.id;

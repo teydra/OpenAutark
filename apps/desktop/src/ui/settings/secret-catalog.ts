@@ -94,10 +94,8 @@ export async function deleteEntries(
   return { deleted, failure };
 }
 
-/** The toast after an export: how many went where, and that the file holds the values in plain text. */
+/** The line after an export: how many went where, and that the file holds the values in plain text. */
 export function exportNote(result: SecretExportSummary): { title: string; body: string } {
   const skipped = result.skipped ? ` ${result.skipped} skipped (a group of free fields, or a value this PC cannot read).` : '';
   return { title: `${result.count} ${result.count === 1 ? 'entry' : 'entries'} exported`, body: `${result.file} – it holds every value in plain text.${skipped}` };
 }
-
-/** Most lines the page shows for entries a linked PC refused; the rest is one more line. */

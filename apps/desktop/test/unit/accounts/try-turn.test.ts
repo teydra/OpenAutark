@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
-import { lightEffort, limitMessage, tryAccount, TRY_INPUT, TRY_SYSTEM, type TryDeps } from '../../../src/runtime/accounts/try-turn.ts';
+import { lightEffort, limitMessage, tryAccount, type TryDeps } from '../../../src/runtime/accounts/try-turn.ts';
+import { TRY_INPUT, TRY_SYSTEM } from '../../../src/runtime/accounts/test-turn.ts';
 import { CLAUDE_FREE_PLAN } from '../../../src/runtime/accounts/cli.ts';
 import { PAID_HINT } from '../../../src/runtime/accounts/paid-lock.ts';
 import { postJson, turnError } from '../../../src/runtime/engines/http/common.ts';

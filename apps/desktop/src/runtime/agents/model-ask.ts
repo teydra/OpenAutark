@@ -19,7 +19,7 @@ type Services = Pick<RuntimeServices, 'db' | 'clock' | 'catalog' | 'dispatcher' 
 const nameOf = (s: Pick<RuntimeServices, 'catalog'>, id: string): string => s.catalog.get(id)?.name ?? id;
 
 /** The line the agent reads (first person, like every note to it). */
-export function askLine(s: Pick<RuntimeServices, 'catalog'>, ask: ModelAsk): string {
+function askLine(s: Pick<RuntimeServices, 'catalog'>, ask: ModelAsk): string {
   return `${ask.by} asks me to switch to ${nameOf(s, ask.modelId)}${ask.text ? `: "${ask.text}".` : '.'} My call: model.set {model: "${ask.modelId}", now: true} switches; if I keep my model, I tell ${ask.by} why in one line.`;
 }
 

@@ -35,13 +35,13 @@ import { isSaid } from '../chat/live.ts'; // the one rule of a working note betw
 export const LINE_CHARS = 200;
 const SECOND_UNDER = 100;
 const TITLE_CHARS = 40;
-export const PER_PART_LINES = 2;
+const PER_PART_LINES = 2;
 export const ORIGIN_CHARS = 4_800;
 export const SIBLING_CHARS = 1_600;
 /** The relay: a burst of lines gathers this long, and a group's parts hear from each other at most once every relayGap. */
 export const BATCH_MS = 10_000;
-export const RELAY_MIN_MS = 60_000;
-export const RELAY_PER_PART_MS = 5_000;
+const RELAY_MIN_MS = 60_000;
+const RELAY_PER_PART_MS = 5_000;
 
 export const ORIGIN_HEADER = '## My parts said (since my last turn)';
 export const SIBLING_HEADER = '## My other parts said';
@@ -68,7 +68,7 @@ export function saidText(raw: string, max = LINE_CHARS): string {
 }
 
 /** What `part` said in its newest run after `since` (ms), oldest first. */
-export function saidBy(runs: Pick<RuntimeServices['runs'], 'items'>, part: Pick<SplitView, 'id' | 'idx' | 'title' | 'run'>, since: number): Said[] {
+function saidBy(runs: Pick<RuntimeServices['runs'], 'items'>, part: Pick<SplitView, 'id' | 'idx' | 'title' | 'run'>, since: number): Said[] {
   if (!part.run) return [];
   let items: RunItem[];
   try { items = runs.items(part.run.id); } catch { return []; }
@@ -153,14 +153,19 @@ export function originLines(services: OriginServices, agentId: string, thread: s
   return out.join('\n');
 }
 
+/** Each part's newest of these lines within SIBLING_CHARS; `more`: the parts whose line did not fit. */
+function newestPerPart(lines: readonly Said[]): { shown: Said[]; more: number } {
+  const { shown } = withinBudget(lines, SIBLING_CHARS, 1);
+  return { shown, more: new Set(lines.map((line) => line.splitId)).size - shown.length };
+}
+
 /** "## My other parts said" of a part's turn: each other part's newest line (SIBLING_CHARS); '' when none said anything yet. */
 export function siblingLines(services: Pick<RuntimeServices, 'runs'>, facts: { split?: Pick<SplitView, 'id'>; group?: Pick<SplitGroupView, 'splits'> }): string {
   if (!facts.split || !facts.group) return '';
   const lines = facts.group.splits.filter((part) => part.id !== facts.split!.id).flatMap((part) => saidBy(services.runs, part, 0));
-  const { shown } = withinBudget(lines, SIBLING_CHARS, 1);
+  const { shown, more } = newestPerPart(lines);
   if (!shown.length) return '';
-  const parts = new Set(lines.map((line) => line.splitId)).size - shown.length;
-  return [SIBLING_HEADER, SIBLING_LEAD, ...shown.map(saidLine), ...(parts > 0 ? [`+ ${parts} more of my parts said something – agents.split_results {"idx", "steps"} shows what one does.`] : [])].join('\n');
+  return [SIBLING_HEADER, SIBLING_LEAD, ...shown.map(saidLine), ...(more > 0 ? [`+ ${more} more of my parts said something – agents.split_results {"idx", "steps"} shows what one does.`] : [])].join('\n');
 }
 
 /** How long a group's parts wait between two relayed notes: a minute, longer for a big group (RELAY_PER_PART_MS a part). */
@@ -169,12 +174,10 @@ export function relayGap(parts: number): number {
 }
 
 /** The relayed note for one working part: its other parts' newest lines of this batch; '' when none is another's. */
-export function relayText(lines: readonly Said[], self: string): string {
-  const others = lines.filter((line) => line.splitId !== self);
-  const { shown } = withinBudget(others, SIBLING_CHARS, 1);
+function relayText(lines: readonly Said[], self: string): string {
+  const { shown, more } = newestPerPart(lines.filter((line) => line.splitId !== self));
   if (!shown.length) return '';
-  const parts = new Set(others.map((line) => line.splitId)).size - shown.length;
-  return [RELAY_HEAD, ...shown.map(saidLine), ...(parts > 0 ? [`+ ${parts} more of my parts said something.`] : [])].join('\n');
+  return [RELAY_HEAD, ...shown.map(saidLine), ...(more > 0 ? [`+ ${more} more of my parts said something.`] : [])].join('\n');
 }
 
 type Timer = { cancel(): void };

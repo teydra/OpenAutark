@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AdbPhone, sdkCandidates, type ExecResult } from '../../../src/runtime/phone/adb.ts';
+import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
+import { sdkCandidates } from '../../../src/runtime/phone/adb-args.ts';
 import { notConnected, parseAddress, parseCode, parseMdns, pairThenConnect } from '../../../src/runtime/phone/connect.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';

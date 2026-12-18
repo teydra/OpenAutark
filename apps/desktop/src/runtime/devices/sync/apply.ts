@@ -13,11 +13,10 @@ import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
-import { Refused, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
+import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
-
-export const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+import { errorText } from '../basics.ts';
 
 /** What two states of a thing are compared by. */
 export const hashState = (kind: Kind, state: State): string => hashOf(kind.compared ? kind.compared(state) : state);
@@ -53,11 +52,15 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, ...(line ? { local: { at: line.at } } : {}) };
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
+      sync.stuck.clear('refused', wire.k, wire.id);
       if (outcome === 'same') continue;
       applied.push({ took, existed, ctx });
       if (outcome === 'partial') partial.push({ took, ctx, wire });
     } catch (error) {
-      if (error instanceof Refused) sync.refused.add(`${key}@${wire.l}.${wire.at}`); else {
+      if (error instanceof Refused) {
+        sync.refused.add(`${key}@${wire.l}.${wire.at}`);
+        sync.stuck.mark('refused', wire.k, wire.id);
+      } else {
         const source = wire.k === 'area' && self.user.role === 'ceo' ? areaKey(wire.id, self, from) : undefined;
         failed.push(source ?? [wire.k, wire.id]);
       }
@@ -89,9 +92,13 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   const { k, id, l, at, by, s: state } = wire;
   const gone = (value: State | null | undefined) => !value || Boolean(kind.removal?.(value));
   const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : '' });
+  /** A copy here that can never be read is none to compare with: what arrives replaces it. */
+  const readable = async () => {
+    try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }
+  };
   // The same content under another version (both held it before): only the version moves.
   if (line && !line.gone && state && !gone(state)) {
-    const here = await kind.read(id);
+    const here = await readable();
     if (here && hashState(kind, here) === hashState(kind, state)) { keep(here); return 'same'; }
   }
   if (line?.gone && state === null) { keep(null); return 'same'; }
@@ -108,7 +115,7 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
       return 'applied';
     }
     const written = await kind.write(id, state, ctx, existed);
-    return after(written, await kind.read(id));
+    return after(written, await readable());
   }
   return sync.s.db.tx(() => {
     if (state === null) { if (existed) void kind.drop(id, ctx); keep(null); return 'applied' as const; }

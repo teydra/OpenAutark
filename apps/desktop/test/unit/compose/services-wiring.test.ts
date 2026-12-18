@@ -36,6 +36,12 @@ test('the data folder files: theme.css is watched right after settings.json, the
   assert.match(SERVICES, /\n {2}apps\.start\(\);/);
 });
 
+test('the device information reads the gate\'s memory readings and tells through the dispatcher', () => {
+  const info = SERVICES.match(/s\.deviceInfo = new DeviceInfo\(\{([\s\S]*?)\n {2}\}\);\n {2}s\.deviceInfo\.start\(\);/)?.[1] ?? '';
+  assert.match(info, /dir: paths\.data, readings, bus, log, onPower: \(listener\) => host\.onPower\(listener\)/);
+  assert.match(info, /dispatcher\.activity\(\).*dispatcher\.tell\(agentId, runId, text\)/);
+});
+
 test('the browser live view and the devices are wired in network.ts', () => {
   const browser = NETWORK.indexOf('new BrowserService(');
   const view = NETWORK.indexOf('startBrowserView(services, browser);');

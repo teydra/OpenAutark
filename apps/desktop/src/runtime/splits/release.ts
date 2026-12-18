@@ -30,14 +30,12 @@ function remove(db: Db, rows: readonly Row[], released?: (session: ReleasedSessi
   return rows.length;
 }
 
-/** Releases the session bindings of these splits (each split's own thread, every engine); how many went. */
-export function releaseSessions(db: Db, splits: ReadonlyArray<Pick<Split, 'id' | 'agentId'>>, released?: (session: ReleasedSession) => void): number {
-  let count = 0;
+/** Releases the session bindings of these splits (each split's own thread, every engine). */
+export function releaseSessions(db: Db, splits: ReadonlyArray<Pick<Split, 'id' | 'agentId'>>, released?: (session: ReleasedSession) => void): void {
   for (const split of splits) {
-    count += remove(db, db.all<Row>(`SELECT ${COLUMNS} FROM engine_sessions e WHERE e.agent_id = ? AND e.conversation_id = ?`,
+    remove(db, db.all<Row>(`SELECT ${COLUMNS} FROM engine_sessions e WHERE e.agent_id = ? AND e.conversation_id = ?`,
       [split.agentId, splitThread(split.id)]), released);
   }
-  return count;
 }
 
 /** Boot recovery: the bindings of splits that ended for good, whose group was gathered or stopped, or whose split is gone. */

@@ -14,7 +14,8 @@ const TEXT_EXTENSIONS: Record<string, string> = {
   srt: 'application/x-subrip', vtt: 'text/vtt', txt: 'text/plain', log: 'text/plain',
 };
 
-const OFFICE: Record<string, string> = {
+/** Office kind (its extension) → mime type; office.ts reads these kinds. */
+export const OFFICE_MIMES: Readonly<Record<string, string>> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -43,7 +44,7 @@ export function looksLikeText(bytes: Uint8Array): boolean {
 export function detectMime(bytes: Uint8Array, name = '', hint?: string): string {
   const binary = sniffBinary(bytes);
   const ext = extension(name);
-  if (binary === 'application/zip' && OFFICE[ext]) return OFFICE[ext];
+  if (binary === 'application/zip' && OFFICE_MIMES[ext]) return OFFICE_MIMES[ext];
   if (binary) return binary;
   if (bytes.length && looksLikeText(bytes)) return TEXT_EXTENSIONS[ext] ?? 'text/plain';
   if (hint && /^[a-z]+\/[a-z0-9.+-]{1,100}$/i.test(hint) && !hint.startsWith('text/')) return hint.toLowerCase();

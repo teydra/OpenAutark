@@ -67,7 +67,7 @@ export function pageHtml(dataDir: string, name: string): string {
   return `<!doctype html><html><head><title>${name.replace(/[<&]/g, '')}</title></head><body><script type="module">${read.value.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
 }
 
-export interface PagesDeps {
+interface PagesDeps {
   dataDir: string;
   root: Pick<RootWatcher, 'register'>;
   bus: Pick<Bus, 'emit'>;

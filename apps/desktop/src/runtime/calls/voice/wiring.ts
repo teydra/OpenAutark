@@ -49,7 +49,7 @@ export function stopVoice(services: object): void {
 export const voiceCallsOf = (services: object): VoiceCalls | undefined => voices.get(services);
 
 /** The engine a call in this chat runs on and what the device connects to; undefined: no voice calls in this runtime. */
-export function voiceOffer(services: object, _conversationId: string, _deviceKey: string, wish?: VoiceEngineId): { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } | undefined {
+export function voiceOffer(services: object, wish?: VoiceEngineId): { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } | undefined {
   const voice = voices.get(services);
   if (!voice) return undefined;
   const candidates = voice.candidates();

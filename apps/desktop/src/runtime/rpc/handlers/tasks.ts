@@ -94,7 +94,6 @@ export function register(table: HandlerTable): void {
       limit: { type: ['number', 'null'] },
       completedSince: { type: ['number', 'null'] },
       givenBy: { type: ['string', 'null'] },
-      readableByPerson: { type: ['string', 'null'] },
     },
   } }, (params, ctx) => ctx.services.tasks.list(filterOf(params)));
   table.add('tasks.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => taskOrThrow(ctx.services, id(input(params))));

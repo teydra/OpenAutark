@@ -1,6 +1,6 @@
 // 11.12.2026, task 24.4.44 (after #478 for Autark's own tools): in Secure mode a native step of Claude Code, Codex or an ACP
 // agent that was held for the person's permission and let through says so first in its result (tool_end.output) – the one
-// text of security/wait-notes.ts, carried by the gate's `note`; a step that was open is left as it was. The asks of these
+// text of security/gate-words.ts, carried by the gate's `note`; a step that was open is left as it was. The asks of these
 // engines carry only the run, so the service finds the task for "Waits for you: allow a step" (service.ts whereFrom).
 // Owns: these assertions only. Never: a real Claude Code, Codex or ACP CLI (scripted ones, as the *-secure tests).
 
@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { gateSteer, WaitedSteps } from '../../../src/runtime/engines/codex/native-gate.ts';
-import { waitedText } from '../../../src/runtime/security/wait-notes.ts';
+import { waitedText } from '../../../src/runtime/security/gate-words.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { OPTIONS, setup, until as acpUntil } from './acp-fixture.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';

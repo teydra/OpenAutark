@@ -28,5 +28,8 @@ test('/todo adds the text through tasks.addLine from its chat and clears the com
   assert.deepEqual(calls[0].params.from, { chat: 'ch_1' }, 'the chat is the task\'s origin');
   assert.equal(calls[0].params.text, 'Milch kaufen morgen');
   assert.match(String(calls[0].params.clientId), /^up_/);
+  const room = { id: 'task_1', task: { id: 'task_1' } } as unknown as ConversationSummary;
+  await runSlash(command!, { chat: room, setLevel: () => undefined, send: async () => true });
+  assert.equal(calls[1].params.quest, undefined, 'in a task\'s room too it is a task of its own, not a part');
   assert.equal(await runSlash({ name: 'todo', arg: '' }, { chat: { id: 'ch_1' } as ConversationSummary, setLevel: () => undefined, send: async () => true }), false, 'nothing to add');
 });

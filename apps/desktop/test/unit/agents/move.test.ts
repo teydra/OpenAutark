@@ -75,14 +75,14 @@ test('leave: the own agents.update call is not cut – the turn ends right after
   assert.equal(await h.dispatcher.leave('ag_tom', CUT_NOTE), false, 'nothing runs: nothing to end');
 });
 
-test('noteMove: the newest line of each kind among the other notes – a newer one of the same kind replaces the older', () => {
+test('noteMove: one move line among the other notes – a newer one replaces the older', () => {
   const h = harness();
   saveRepairNotes(h.services, 'ag_tom', 'main', ['A block was not posted.']);
-  noteMove(h.services, 'ag_tom', 'Since 09:00 I run on Tower, moved from Laptop.', 'arrival');
-  noteMove(h.services, 'ag_tom', 'Since 09:05 I run on Tower, moved from Attic.', 'arrival');
+  noteMove(h.services, 'ag_tom', 'Since 09:00 I run on Tower, moved from Laptop.');
+  noteMove(h.services, 'ag_tom', 'Since 09:05 I run on Tower, moved from Attic.');
   assert.deepEqual(takeRepairNotes(h.services, 'ag_tom', 'main'), [
     'A block was not posted.', 'Since 09:05 I run on Tower, moved from Attic.',
-  ], 'the newest of its kind');
+  ], 'the newest move line');
 });
 
 /** The dispatcher's rig with Tom on dev_a (one of my PCs) and a devices fake whose hand-over answer the test gives. */
@@ -140,6 +140,30 @@ test('arrival from a PC that is offline (moved by command): no request, the turn
   assert.deepEqual(calls, []);
   assert.equal(h.executor.calls.length, 1);
   off();
+});
+
+test('a hand-over that did not come is asked for again when that PC is online and after a restart, until it answers', async () => {
+  const { h, calls, answer, arrive, off } = arrival(false);
+  const online = () => h.bus.emit('device.upserted', pc('dev_a'));
+  arrive();
+  await flush();
+  assert.equal(calls.length, 0, 'that PC is offline');
+  h.services.devices.online = (id: string) => id === 'dev_a';
+  online();
+  online();
+  assert.deepEqual(calls, [{ to: 'dev_a', method: HANDOVER_METHOD, params: { agentId: 'ag_tom' } }], 'asked once while the answer is open');
+  answer().reject(new Error('the link closed'));
+  await flush();
+  off();
+  const offAgain = startMoves(h.services); // a restart
+  assert.equal(calls.length, 2, 'still owed');
+  answer().resolve({ ok: true, notes: ['A block was not posted.'] });
+  await flush();
+  assert.ok(takeRepairNotes(h.services, 'ag_tom', 'main').includes('A block was not posted.'), 'what it hands over is kept');
+  online();
+  offAgain();
+  startMoves(h.services)();
+  assert.equal(calls.length, 2, 'answered: never asked again');
 });
 
 test('the environment line: my record goes with me; I move only when moved, never by myself while my PC is off', () => {

@@ -102,7 +102,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   create(input: Parameters<ChatService['create']>[0]): Conversation {
-    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, now: this.s.clock.now(), nameOf: (id) => this.nameOf(id) }, input);
+    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, now: this.s.clock.now() }, input);
     this.emitConversation(conversation.id);
     return conversation;
   }

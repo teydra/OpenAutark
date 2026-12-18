@@ -32,12 +32,11 @@ import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends, checkLoop, comesAfter, endPause } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
-import { giveTask, receiverOf, type GiveInput } from './give.ts';
-import { recordChange } from './changes.ts';
+import { giveTask, receiverOf, setGivenRoute, type GiveInput } from './give.ts';
+import { addFacts, recordChange } from './changes.ts';
 import { checkKind, checkMove, checkReopen, makeQuest } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
-import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import type { Spent } from '../../shared/model/tasks.ts';
@@ -92,7 +91,7 @@ export class TaskServiceImpl implements TaskService {
   constructor(deps: TaskDeps) {
     this.s = deps;
     this.repo = new TaskRepo(deps.db);
-    this.activity = new ActivityTracker(deps.bus, ({ tasks }) => {
+    this.activity = new ActivityTracker(deps.bus, (tasks) => {
       for (const id of tasks) { const task = this.repo.get(id); if (task) this.emit(task); } // "Working" follows the live run
     });
     this.human = new HumanTodos(this);
@@ -127,16 +126,16 @@ export class TaskServiceImpl implements TaskService {
    * watcher places it (tasks/give.ts placeTask); whoever wants the owner in its answer awaits `placed`. `route` is what
    * the work needs from its first turn on (for "team": the caller's, once placed).
    */
-  async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): Promise<TaskView> {
+  async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { route?: GiveInput['route'] } = {}): Promise<TaskView> {
     const receiver = receiverOf(to, input.createdBy);
     if (receiver.kind === 'team') {
       const view = this.create({ ...input, assigneeKind: 'team' }, options);
-      void this.s.ownership?.place?.(view.id); // the one placing (the watcher dedups with its own listener)
+      void this.s.ownership?.place?.(view.id); // made here, placed here
       return view;
     }
     const owner = receiver.kind === 'agent' ? { assigneeKind: 'agent' as const, assigneeId: receiver.id } : { assigneeKind: 'human' as const, ...(receiver.id ? { assigneeId: receiver.id } : {}) };
     const view = this.create({ ...input, ...owner }, options);
-    if (receiver.kind === 'agent' && options.route) setTaskRoute(this.s.db, receiver.id, view.id, { ...options.route, reason: `given by ${nameOf(this.s, input.createdBy)}`, at: this.s.clock.now() });
+    if (receiver.kind === 'agent') setGivenRoute(this.s, receiver.id, view.id, options.route, input.createdBy);
     return view;
   }
 
@@ -147,7 +146,7 @@ export class TaskServiceImpl implements TaskService {
   async placed(id: string, route?: GiveInput['route'], by?: string): Promise<TaskView | undefined> {
     try { await this.s.ownership?.place?.(id); } catch (error) { this.s.log?.warn('placing a task failed', { taskId: id, error: String(error) }); }
     const task = this.repo.get(id);
-    if (task && route && task.assigneeKind === 'agent' && task.assigneeId) setTaskRoute(this.s.db, task.assigneeId, id, { ...route, reason: `given by ${nameOf(this.s, by ?? giverOf(task))}`, at: this.s.clock.now() });
+    if (task?.assigneeKind === 'agent' && task.assigneeId) setGivenRoute(this.s, task.assigneeId, id, route, by ?? giverOf(task));
     return task ? this.views([task])[0] : undefined;
   }
 
@@ -201,7 +200,7 @@ export class TaskServiceImpl implements TaskService {
         endPause(this.repo, draft, now); // open again – a Stop ends as with resume(): what it waited on still holds
         delete draft.completedAt;
         if (isFinished(current.status)) delete draft.result; // open again claims no result; thread and change log keep it
-        if (isFinished(current.status)) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `Reopened by ${nameOf(this.s, by)}.`].slice(-20) };
+        if (isFinished(current.status)) addFacts(draft, [`Reopened by ${nameOf(this.s, by)}.`]);
         moved = true;
       } else if (patch.waitingOn && draft.status === 'waiting') {
         draft.waitingOn = { ...patch.waitingOn, since: draft.waitingOn?.since ?? now };
@@ -238,7 +237,9 @@ export class TaskServiceImpl implements TaskService {
     const receiver = receiverOf(to, by);
     if (task.private && receiver.kind !== 'human' && !isHumanActor(by)) throw new WorkforceError('conflict', onlyMeLine(), { details: { taskId: id } });
     const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}) };
-    return giveTask(this, id, receiver, by, give);
+    const given = giveTask(this, id, receiver, by, give);
+    if (receiver.kind === 'team') void this.s.ownership?.place?.(id); // given here, placed here
+    return given;
   }
 
   /**

@@ -1,8 +1,8 @@
-// Run items as the person sees them – shared by Team › agent (AgentLog.tsx) and split rows (splits/SplitRows.tsx), on
+// Run items as the person sees them – shared by the chat's live block (chat/LiveBarMore.tsx) and the splits (splits/SplitRows.tsx, SplitView.tsx), on
 // desktop and phone. Every step is one compact line – icon, verb, target (step-view.ts), a spinner while it runs, red when
 // it failed, a click opens its input and output; reasoning summaries are muted "Thought · <headline>" lines; plans, errors
 // and the answer's branch are one line each (run-steps.tsx). The chat's live block shows the newest few with
-// "+N earlier steps" (`window`, `earlier`, `onEarlier`).
+// "+N earlier steps" (`window`).
 // Loading (useRunItems): runs.items once needed, then live over `runs:<agentId>` where this connection may ('manage'),
 // otherwise read again when the run's note or step changes (at most every 2 s). A live run not journaled yet is an empty
 // list. A finished run's items are kept until the next (re)connect; a live view's latest list seeds the answer's
@@ -27,35 +27,15 @@ import { StepEntry, entryKey } from './run-steps.tsx';
  * The run's items in order, each tool call with its result, as compact lines (D5). `live`: the run
  * still runs (spinners on open calls, the newest thought shimmers). `window`: show only the newest
  * that many, with "+N earlier steps" above them (the chat's live block); the newest stays at the bottom.
- * `earlier` (B-075): steps before these that only a count names (a row keeps its newest steps) – one line; with
- * `onEarlier` a button that asks for every step (the run's journal) and shows them all once they are the items.
  */
-export function RunItemList(props: { items: RunItem[]; live?: boolean; window?: number; earlier?: number; onEarlier?: () => void; class?: string }) {
+export function RunItemList(props: { items: RunItem[]; live?: boolean; window?: number; class?: string }) {
   const [all, setAll] = useState(false);
   const live = props.live === true;
   const entries = runEntries(props.items).filter(shownEntry);
-  const earlier = props.earlier ?? 0;
   if (!entries.length) return props.window ? null : <EmptyState>Nothing recorded for this run.</EmptyState>;
   const { hidden, shown } = props.window ? liveWindow(entries, props.window, all) : { hidden: 0, shown: entries };
-  const earlierText = `+${earlier} earlier ${earlier === 1 ? 'step' : 'steps'}`;
-  const onEarlier = props.onEarlier;
   return (
     <ul class={`run-items${props.class ? ` ${props.class}` : ''}`}>
-      {earlier > 0 && hidden === 0 && (
-        <li class="run-item more">
-          {onEarlier ? (
-            <button type="button" class="run-item-head" aria-expanded={false} onClick={() => { setAll(true); onEarlier(); }}>
-              <span class="run-item-icon" aria-hidden="true"><Icon name="caret-right" size={11} /></span>
-              <span class="run-item-verb">{earlierText}</span>
-            </button>
-          ) : (
-            <span class="run-item-head">
-              <span class="run-item-icon" aria-hidden="true" />
-              <span class="run-item-verb">{earlierText}</span>
-            </span>
-          )}
-        </li>
-      )}
       {(hidden > 0 || (all && props.window && entries.length > props.window)) && (
         <li class="run-item more">
           <button type="button" class="run-item-head" aria-expanded={all} onClick={() => setAll(!all)}>

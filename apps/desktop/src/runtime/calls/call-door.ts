@@ -5,9 +5,9 @@
 // Owns: those questions. Never: the rows' writing (call-log.ts) or who may answer or move (call-attach.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { callRecord, callState, type CallDevice, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { callState, type CallDevice, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { callRowId, quiet, thisPc } from './call-row.ts';
+import { callRecordOf, quiet, thisPc } from './call-row.ts';
 import { personMayJoin } from './live/calls-chat.ts';
 
 /** The rings' list of a chat's call (ring.ts current): it knows the calls running on reachable PCs too. */
@@ -33,9 +33,7 @@ export function refuseElsewhere(s: RuntimeServices, record: Pick<CallRecord, 'pc
 
 /** Whether `callId` is a running call of this chat, by its row (a ring nobody took is not: it is answered by its id). */
 export function isRunning(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>, conversationId: string, callId: string): boolean {
-  const rowId = callRowId(s, conversationId, callId);
-  const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
-  const record = row ? callRecord(row) : undefined;
+  const record = callRecordOf(s, conversationId, callId);
   return record !== undefined && callState(record, s.clock.now()) === 'running';
 }
 

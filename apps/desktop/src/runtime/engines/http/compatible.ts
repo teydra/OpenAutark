@@ -111,10 +111,6 @@ export class CompatibleEngine extends HttpEngine {
     return { ...super.listedModel(raw, account), efforts: profile.efforts, ...(profile.defaultEffort ? { defaultEffort: profile.defaultEffort } : {}) };
   }
 
-  protected authHeaders(key: string | undefined): Record<string, string> {
-    return key ? { Authorization: `Bearer ${key}` } : {};
-  }
-
   /** MM10: the chat completions parts of a recording (then its `text`), or a note why it is not sent. */
   private async inputAudio(part: AudioPart, base: string): Promise<Array<Record<string, unknown>>> {
     const format = audioFormat(part.mime, part.name);
@@ -133,7 +129,7 @@ export class CompatibleEngine extends HttpEngine {
     const context = contextText(input.system.volatile);
     if (context) parts.push({ type: 'text', text: context });
     let media = 0; // images and recordings need a list of parts
-    for (const part of splitInput(input.input, { audio: true }).parts) {
+    for (const part of splitInput(input.input, { audio: true })) {
       if (part.type === 'text') parts.push({ type: 'text', text: part.text });
       else if (part.type === 'image') { media++; parts.push({ type: 'image_url', image_url: { url: `data:${part.mime};base64,${await this.image(part.path)}` } }); }
       else {

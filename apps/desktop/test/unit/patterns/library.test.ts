@@ -94,7 +94,7 @@ test('patterns.find and patterns.load are read-only manager tools that mark the 
   const f = fixture();
   try {
     const [find, load] = patternTools(f.library);
-    assert.deepEqual([find.category, find.requires, load.category, load.requires], ['read', undefined, 'read', undefined]);
+    assert.deepEqual([find.category, load.category], ['read', 'read']);
     const found = JSON.parse(textOf(await find.run({ query: 'research' }, f.ctx))) as { patterns: Array<{ id: string; source: string }> };
     assert.deepEqual(found.patterns.map((entry) => entry.id), ['builtin:research-team']); // B-078: the Starter team is the personal manager with heads, no researcher
     const loaded = textOf(await load.run({ id: 'builtin:research-team' }, f.ctx));

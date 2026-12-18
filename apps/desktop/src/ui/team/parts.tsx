@@ -11,13 +11,13 @@ import { Avatar } from '../lib/ui.tsx';
 import { isWorking, ownRun, presenceOfAgent } from '../lib/working.ts';
 import { agentStatusLine } from './model.ts';
 
-export function AgentStatusAvatar(props: { agent: Agent; size?: number; onClick?: (event: MouseEvent) => void }) {
+export function AgentStatusAvatar(props: { agent: Agent; size?: number }) {
   const { agent } = props;
   const shown = presenceOfAgent(agent);
   const label = shown.key === 'idle' ? agent.name : `${agent.name} · ${shown.label}`;
   return (
     <span class={`agent-status-avatar status-${shown.key}`}>
-      <Avatar name={agent.name} avatar={agent.avatar} seed={agent.id} size={props.size ?? 30} working={shown.key === 'working'} title={shown.tip ? `${label}. ${shown.tip}` : label} onClick={props.onClick} agent />
+      <Avatar name={agent.name} avatar={agent.avatar} seed={agent.id} size={props.size ?? 30} working={shown.key === 'working'} title={shown.tip ? `${label}. ${shown.tip}` : label} agent />
       {(shown.key === 'paused' || shown.key === 'open') && <span class="agent-status-dot" aria-hidden="true" />}
     </span>
   );

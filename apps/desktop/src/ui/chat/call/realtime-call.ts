@@ -19,7 +19,6 @@ import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
-import { bridge } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
@@ -48,8 +47,6 @@ export function talking(conversationId: string): boolean {
 export interface RealtimeDeps {
   call: typeof rpc.call;
   openMicrophone(onSamples: SampleListener): Promise<Microphone>;
-  /** Desktop: main arms the microphone for this page (a user gesture came first). */
-  arm?(): Promise<void>;
   newOutput(): AudioContext;
 }
 
@@ -86,7 +83,6 @@ export class RealtimeCall {
   }
 
   async start(onEnd: (reason?: string) => void): Promise<void> {
-    await this.deps.arm?.();
     const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...(this.callId ? { callId: this.callId } : {}), ...(this.callId && this.there ? { there: true } : {}) });
     if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
     this.sessionId = opened.sessionId;
@@ -182,11 +178,27 @@ export class RealtimeCall {
 const browserDeps: RealtimeDeps = {
   call: rpc.call,
   openMicrophone: (onSamples) => openMicrophone(onSamples),
-  arm: bridge ? () => bridge!.armMedia(['audio']) : undefined,
   newOutput: () => new AudioContext({ sampleRate: REALTIME_RATE }),
 };
 
-let current: { stop(): void } | null = null;
+interface Session { stop(): void }
+let current: Session | null = null;
+
+/** This device's voice is now `session`, still connecting. */
+function enter(session: Session, conversationId: string): void {
+  current = session;
+  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
+  realtimeChat.value = conversationId;
+  setCallMuted(false);
+}
+
+/** `session` is over; a newer one is left alone. */
+function leave(session: Session): void {
+  if (current !== session) return;
+  current = null;
+  realtimeChat.value = null;
+  setCallMuted(false);
+}
 
 /** The answer audio's output, made and resumed synchronously inside the tap; null where audio cannot play. */
 export function prepareRealtimeOutput(): AudioContext | null {
@@ -206,16 +218,12 @@ export function discardRealtimeOutput(output: unknown): void {
 export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
   current?.stop();
   const call = new RealtimeCall(conversationId, deps, output, callId, there);
-  current = call;
-  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
-  setCallMuted(false);
-  const ended = (reason?: string) => { if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); } onEnd(reason); };
+  enter(call, conversationId);
   try {
-    await call.start(ended);
+    await call.start((reason) => { leave(call); onEnd(reason); });
   } catch (error) {
     call.stop();
-    if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); }
+    leave(call);
     throw error;
   }
 }
@@ -295,11 +303,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   let ended = false;
   let relay: VoiceOut | null = null;
   const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
-  current = session;
-  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
-  setCallMuted(false);
-  const release = () => { relay?.close(); if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
+  enter(session, conversationId);
+  const release = () => { relay?.close(); leave(session); };
   relay = openVoiceOut(conversationId, output ?? null);
   const mix = relay;
   try {

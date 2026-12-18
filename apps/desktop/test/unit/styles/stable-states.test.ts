@@ -107,7 +107,7 @@ function declarations(file: string, selector: string): Record<string, string> {
   return Object.fromEntries(rule.declarations.map((item) => [item.property, item.value]));
 }
 
-test("lines and cells that come with a result are reserved: the dialog message, the chat sub line's halves, the composer's model and Ultra cells", () => {
+test("lines and cells that come with a result are reserved: the dialog message, the chat sub line's halves", () => {
   const message = declarations('base.css', '.dialog-message');
   assert.equal(message.height, '18px', 'one fixed line');
   assert.equal(message['white-space'], 'nowrap');
@@ -125,8 +125,6 @@ test("lines and cells that come with a result are reserved: the dialog message, 
   assert.equal(declarations('chat.css', '.chat-head-text')['grid-template-columns'], 'minmax(0, 1fr)', 'a long chat name ends in an ellipsis');
   // one fixed avatar cell: the chat name starts at the same x in a 1:1 and a group
   assert.equal(declarations('chat.css', '.chat-head-avatar').width, '36px');
-  // the agent's model chip (profile) keeps one width whatever it shows, so a pick moves nothing
-  assert.equal(declarations('composer.css', '.model-chip').width, '148px');
   const ui = path.resolve(STYLES, '..');
   const chat = readFileSync(path.join(ui, 'chat', 'ChatHeader.tsx'), 'utf8');
   assert.match(chat, /<div class="chat-sub"[ >]/, 'one sub line for every chat, always reserved');

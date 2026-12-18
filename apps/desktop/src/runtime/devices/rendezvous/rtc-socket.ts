@@ -25,7 +25,7 @@ const MORE = 1;
 const MAX_MESSAGE = 8 * 1024 * 1024 + 1024;
 /** Everything the other end may send before the handshake is done. */
 export const MAX_EARLY = 16 * 1024;
-/** Unsent bytes past which this way ends (the phone goes back to its tunnel). */
+/** Unsent bytes past which this way ends (the mesh redials, a tunnel takes over). */
 export const MAX_BUFFERED = 16 * 1024 * 1024;
 
 export class RtcSocket implements SocketLike {

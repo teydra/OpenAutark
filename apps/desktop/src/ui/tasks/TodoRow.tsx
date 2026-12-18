@@ -11,20 +11,28 @@ import { askView } from '../../shared/model/ask-view.ts';
 import { AskCard } from '../blocks/AskCard.tsx';
 import { answersInPlace, isAskTask, youAnswered } from '../blocks/ask.ts';
 import { hasThreadNews } from '../chat/threads.ts';
-import { useContextMenu } from '../lib/context-menu.tsx';
+import { openContextMenu, useContextMenu } from '../lib/context-menu.tsx';
 import { dayZone } from '../lib/day-store.ts';
-import { agentName } from '../lib/store.ts';
+import { agentName, isMobile } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Icon, IconButton, type MenuSection } from '../lib/ui.tsx';
 import { openAskedIn, openTask } from './jump.ts';
 import { tick } from './page-actions.ts';
 import { isMine } from './page-model.ts';
-import { MoreButton } from './parts.tsx';
 import { menuOfTask } from './task-menu.ts';
 import { checkAnswer } from './todo-actions.ts';
-import { todoLabel } from './todo-model.ts';
 import { doneText, whenOf } from './when-text.ts';
+
+/** ⋯ opening the row's menu under the button – on the phone only (a mouse has the right click, a finger the long press). */
+function MoreButton(props: { build: () => MenuSection[] }) {
+  if (!isMobile.value) return null;
+  const open = (event: MouseEvent) => {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    openContextMenu(box.right, box.bottom, props.build());
+  };
+  return <IconButton icon="dots-three" label="More" size="small" aria-haspopup="menu" onClick={open} />;
+}
 
 export function TodoRow(props: { task: Task; now: number }) {
   const { task, now } = props;
@@ -49,7 +57,7 @@ export function TodoRow(props: { task: Task; now: number }) {
   const when = finished || theirs ? undefined : whenOf(task, now, zone);
   return (
     <li class={`todo-row${finished ? ' done' : ''}`} data-task-id={task.id} {...menu}>
-      <button type="button" class="todo-check" aria-label={checkable ? `Done: ${todoLabel(task)}` : finished ? 'Done' : `Open: ${todoLabel(task)}`}
+      <button type="button" class="todo-check" aria-label={checkable ? `Done: ${task.title}` : finished ? 'Done' : `Open: ${task.title}`}
         title={checkable ? 'Done' : finished ? undefined : 'Open it to answer'} disabled={finished}
         onClick={() => { if (checkable) void tick(task); else open(); }}>
         <Icon name={theirs ? 'chat-circle-dots' : 'check'} size={12} />
@@ -57,7 +65,7 @@ export function TodoRow(props: { task: Task; now: number }) {
       <button type="button" class="todo-open" onClick={open}>
         <span class="todo-title">
           {hasThreadNews(task.parentId ?? task.id) && <span class="todo-news" title="New messages" />}
-          {todoLabel(task)}
+          {task.title}
         </span>
         <span class="todo-meta">
           {asker && <span>{theirs ? `${agentName(asker)} waits for you: ${task.waitingOn?.why ?? ''}` : `from ${agentName(asker)}`}</span>}

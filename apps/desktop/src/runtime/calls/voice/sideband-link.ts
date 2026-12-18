@@ -82,7 +82,7 @@ export class SidebandLink {
       this.socket = null;
       this.ready = false;
       const why = `sideband closed (${code}${String(reason ?? '') ? `: ${String(reason)}` : ''})`;
-      if (code === 1000) this.fail(why); // the provider ended it properly: nothing to attach to
+      if (code === 1000) this.options.lost(why); // the provider ended it properly: nothing to attach to
       else this.dropped(why, failed, dropped);
     });
     if (this.gap) this.timer = this.options.later(ATTACH_MS, () => {
@@ -112,18 +112,14 @@ export class SidebandLink {
     const gap = this.gap ??= { since: now, why, tries: 0 };
     if (wasOpen) { gap.since = now; gap.why = why; }
     const last = error ? ` (last: ${error})` : '';
-    if (this.attached && gap.tries > 0 && /\b404\b/.test(error)) { this.fail(`${gap.why}, the call is gone after ${gap.tries} tries${last}`); return; }
+    if (this.attached && gap.tries > 0 && /\b404\b/.test(error)) { this.options.lost(`${gap.why}, the call is gone after ${gap.tries} tries${last}`); return; }
     // never attached and "not found": the provider created the call but never started it (11.12.2026: a voice it does not
     // speak) – no redial finds it, so this is said now, not after the tries
-    if (!this.attached && /\b404\b/.test(error)) { this.fail(`the voice service never started this call (its first attach: ${error})`); return; }
+    if (!this.attached && /\b404\b/.test(error)) { this.options.lost(`the voice service never started this call (its first attach: ${error})`); return; }
     const wait = REDIAL_WAITS_MS[gap.tries];
-    if (wait === undefined || (gap.tries >= 2 && now - gap.since >= REDIAL_BUDGET_MS)) { this.fail(`${gap.why}, ${gap.tries} tries${last}`); return; }
+    if (wait === undefined || (gap.tries >= 2 && now - gap.since >= REDIAL_BUDGET_MS)) { this.options.lost(`${gap.why}, ${gap.tries} tries${last}`); return; }
     gap.tries++;
     this.timer = this.options.later(wait, () => { this.timer = null; this.dial(); });
-  }
-
-  private fail(why: string): void {
-    this.options.lost(why);
   }
 
   private stopTimer(): void {

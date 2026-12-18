@@ -31,7 +31,8 @@ export interface JoinerInfo { id: string; name: string; kind: JoinDevice; pub: s
 
 export type Reply = { ok: true; [key: string]: unknown } | { ok: false; error: { code: string; message: string } };
 
-const DEVICE_ID = /^dev_[0-9a-z]{10,40}$/;
+/** A device's id as it comes over a wire. */
+export const DEVICE_ID = /^dev_[0-9a-z]{10,40}$/;
 const addressList = (value: unknown): string[] =>
   (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, 8) : []);
 

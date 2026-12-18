@@ -33,9 +33,7 @@ export function LinePlus(props: { line: Line; mic: FieldDictation; onBusy: (delt
     } catch (error) { toastError(error, 'Upload failed'); }
   };
   return (
-    <>
-      <PlusCancel class="task-input-plus" label="Add files" iconSize={16} cancel={props.mic.cancel} onClick={() => void pickLineFiles()} />
-    </>
+    <PlusCancel class="task-input-plus" label="Add files" iconSize={16} cancel={props.mic.cancel} onClick={() => void pickLineFiles()} />
   );
 }
 

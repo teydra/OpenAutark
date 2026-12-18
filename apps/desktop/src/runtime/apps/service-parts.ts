@@ -1,5 +1,5 @@
 // The Apps service's own state shapes and two small helpers, moved out of service.ts unchanged (16.11.2026: the file
-// passed the 450-line limit). Owns: an item's live state, an attempt's mode, the real timers and filling secret://
+// passed the 450-line limit). Owns: an item's live state, an attempt's mode and filling secret://
 // handles from the vault; 3.1.138: the note "the person added this home-network address" (KV `typed:<id>`). Never: connects, registers tools or writes status (service.ts).
 
 import { homeOrigin } from '../../shared/home-address.ts';
@@ -44,9 +44,6 @@ export interface AttemptMode {
 }
 
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
-
-/** The runtime's one real pair (runtime/flow/timers.ts), kept under this name for the Apps service's importers. */
-export { realTimers } from '../flow/timers.ts';
 
 /** `text` with every secret://<id> handle filled in from the vault (the runtime's own use). */
 export async function resolveHandles(secrets: AppsDeps['services']['secrets'], text: string, host?: string): Promise<string> {

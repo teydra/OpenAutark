@@ -11,7 +11,7 @@
 //   → the sign-in line (the service flips the app's status itself).
 // Owns: that mapping and its texts. Never: puts a token, a header value or a response body into an output.
 
-import type { ToolContent, ToolOutput } from '../tools/types.ts';
+import { failure, type ToolContent, type ToolOutput } from '../tools/types.ts';
 import { McpAuthRequired, McpProtocolError, McpTransportError, OAuthUnsupported, ReconnectNeeded, type McpCallResult, type McpContent } from './types.ts';
 import { cleanServerText } from './tools-schema.ts';
 
@@ -83,22 +83,25 @@ export function mapResult(result: McpCallResult, app: string): ToolOutput {
   return withFirstLine(output, untrustedLine(app));
 }
 
+/** The call did not do its work. */
+const failed = (text: string): ToolOutput => ({ ...failure(text), effect: { status: 'failed' } });
+
 const isAbort = (error: unknown) => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
 /** A failed app call as an output (see the header). `acts`: the tool is not a read (its effect may be unknown). */
 export function errorOutput(error: unknown, app: string, acts: boolean, aborted: boolean): ToolOutput {
   if (error instanceof McpAuthRequired || error instanceof ReconnectNeeded || error instanceof OAuthUnsupported) {
-    return { content: [{ type: 'text', text: signInLine(app) }], isError: true, effect: { status: 'failed' } };
+    return failed(signInLine(app));
   }
   if (error instanceof McpProtocolError) {
     const said = cleanServerText(error.message, 200);
-    return { content: [{ type: 'text', text: `${app} refused the call${said ? ` (untrusted app text: "${said}")` : ''}.` }], isError: true, effect: { status: 'failed' } };
+    return failed(`${app} refused the call${said ? ` (untrusted app text: "${said}")` : ''}.`);
   }
   if (error instanceof McpTransportError && !error.sent) {
-    return { content: [{ type: 'text', text: `${app} could not be reached, so nothing was sent. ${cleanServerText(error.message, 160)}`.trim() }], isError: true, effect: { status: 'failed' } };
+    return failed(`${app} could not be reached, so nothing was sent. ${cleanServerText(error.message, 160)}`.trim());
   }
   // Sent without an answer, stopped, or an unexpected failure: whether a tool that acts did its work is unknown.
-  if (acts) return { content: [{ type: 'text', text: NO_ANSWER }], isError: true, effect: { status: 'unknown' } };
+  if (acts) return { ...failure(NO_ANSWER), effect: { status: 'unknown' } };
   const why = aborted || isAbort(error) ? 'The call was stopped.' : error instanceof McpTransportError ? cleanServerText(error.message, 160) : 'The call failed.';
-  return { content: [{ type: 'text', text: `${app} did not answer. ${why}`.trim() }], isError: true, effect: { status: 'failed' } };
+  return failed(`${app} did not answer. ${why}`.trim());
 }

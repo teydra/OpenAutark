@@ -44,8 +44,6 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
-  /** 18.12.2026: the number of the person's own PC that does the company's once-only work (devices/sync/home.ts companyPcId); absent = the one with the smallest number. Travels with the settings sync. */
-  companyPc?: number | null;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**
@@ -123,8 +121,7 @@ export interface Settings {
    * Where reports go is the team's receiver shipped with the build (resources/feedback/receiver.json, B-055), never a
    * setting: the old repo/privateRepo/endpoint values were removed (migration 55, 23.10.2026).
    */
-  feedback: { includeDiagnostics: boolean };
-  pwa: { enabled: boolean; bind: 'localhost' | 'lan' | 'tailscale' };
+  pwa: { bind: 'localhost' | 'lan' | 'tailscale' };
   devices: DeviceSettings;
   /** B-078: the public skill library; absent in settings read before it existed (then publish counts as on). */
   library?: LibrarySettings;

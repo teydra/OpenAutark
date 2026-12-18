@@ -79,7 +79,6 @@ export function resolvePath(ctx: Pick<ToolContext, 'services'>, given: string | 
   return path.resolve(ctx.services.paths.workspace, given ?? '.');
 }
 
-
 /** Where a command runs: `cwd` as given (resolvePath); without one, a split part's own folder (its worktree), else the workspace. */
 export function commandCwd(ctx: Pick<ToolContext, 'services' | 'split'>, given: string | undefined): string {
   const asked = given?.trim();
@@ -229,7 +228,7 @@ export const defaultShell = (command: string, options: Parameters<ShellSpawn>[1]
 };
 
 /** The resource of a shell command: its text (whitespace folded, clipped) and the working folder. */
-export function shellResource(command: string, cwd: string | undefined): string {
+function shellResource(command: string, cwd: string | undefined): string {
   return `${clip(command.trim().replace(/\s+/g, ' '), 300)}@${cwd?.trim() || '.'}`;
 }
 
@@ -262,7 +261,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         // 16.12.2026: other bytes are refused, not handed back garbled (written back they would be lost); a character cut at the window's end is left out
         try { body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, bytesRead), { stream: bytesRead < info.size }); } catch { return failure(notUtf8(file)); }
       } finally { await handle.close(); }
-      return { ...text(lineWindow(body, args, { size: info.size, readBytes: Math.min(limit, info.size) })) };
+      return text(lineWindow(body, args, { size: info.size, readBytes: Math.min(limit, info.size) }));
     },
   });
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
@@ -298,7 +297,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         const kept = await writeKeeping(ctx.services.paths.data, ctx.taskId, file, () => refusalOf(file, zonesFor(ctx)),
           () => writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' }));
         const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
-        return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
+        return json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) });
       });
     },
   });
@@ -344,7 +343,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
           replaced += found;
         }
         const kept = await writeKeeping(ctx.services.paths.data, ctx.taskId, file, () => refusalOf(file, zonesFor(ctx)), () => writeFile(file, after, 'utf8')); // as files.write
-        return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
+        return json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) });
       });
     },
   });
@@ -363,7 +362,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       const lines = entries.slice(0, LIST_ENTRIES).map((entry) => `${entry.isDirectory() ? 'dir ' : 'file'} ${entry.name}`);
       const rest = entries.length - lines.length; // B-089: what is not shown is said, with the call that finds it
       if (rest > 0) lines.push(`[${LIST_ENTRIES} of ${entries.length} entries shown; ${rest} more are in this folder – files.search with a part of a name and this path finds them.]`);
-      return { ...text(lines.length ? lines.join('\n') : '(empty)') };
+      return text(lines.length ? lines.join('\n') : '(empty)');
     },
   });
 

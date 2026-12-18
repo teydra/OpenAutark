@@ -112,11 +112,12 @@ export function saveHereWords(desktop = platform === 'desktop'): { label: string
 }
 
 /** The file onto this device: the PC that holds it stores it, then the desktop shows a copy in its folder here (temp,
- *  swept after a day) and the phone saves it. Failures throw. */
-export async function saveHere(path: string, device?: string, desktop = platform === 'desktop'): Promise<void> {
+ *  swept after a day) and the phone saves it. Gives the stored file's id; failures throw. */
+export async function saveHere(path: string, device?: string, desktop = platform === 'desktop'): Promise<string> {
   const file = await rpc.call('files.uploadPath', { path, ...onPc(device) });
   if (desktop) await rpc.call('files.open', { id: file.id, reveal: true });
   else await saveFile(file);
+  return file.id;
 }
 
 /** A page's Print: files.print makes its PDF (the one print path) and a Media tab shows it – Chromium's viewer, whose own Print button prints (two clicks).

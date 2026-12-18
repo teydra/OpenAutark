@@ -14,7 +14,7 @@
 
 import { MEDIA_ONLY_PROVIDERS, type Account, type EngineId, type ProviderId } from '../../shared/model/providers.ts';
 import { compareAccounts, isHealthy } from '../../shared/model/account-order.ts';
-import { windowApplies, windowScope } from './limits.ts';
+import { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
 
 export { applicableWindows, blockedUntil, headroom, inOverage, isCooling, isHealthy, weeklyReset } from '../../shared/model/account-order.ts';
 

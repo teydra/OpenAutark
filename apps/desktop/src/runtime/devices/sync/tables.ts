@@ -25,6 +25,7 @@ import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
@@ -211,7 +212,8 @@ const agents: Table = {
     const held = local !== undefined && local.device_id === null && typeof incoming.device_id === 'string' && at !== undefined
       && Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND started_at > ? AND (device_id IS NULL OR device_id = ?)', [sqlValue(row.id), at + LEASE_SLACK_MS, selfId(s.db)]));
     const lease = held ? local!.device_id : incoming.device_id;
-    upsert(s.db, 'agents', keep ? { ...local, device_id: lease, homes: incoming.homes } : { ...incoming, device_id: lease });
+    const homes = (Object.hasOwn(row, 'homes') ? row.homes : local?.homes) ?? '[]'; // a row without them changes none, null is none (the column takes no NULL)
+    upsert(s.db, 'agents', keep ? { ...local, device_id: lease, homes } : { ...incoming, device_id: lease, homes });
     if (held) return 'kept';
     if (manager || space) return true;
     // 'kept' only when a kept column really differs from the incoming row (a differing time alone needs no round trip)
@@ -237,8 +239,11 @@ const tasks: Table = {
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
-    if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(row));
-    return Boolean(chat || parent);
+    if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
+    const kept = keepHandled(task, current);
+    task.rev = Math.max(task.rev, current.rev + 1); // an open window takes only a higher rev (ui/lib/task-map.ts)
+    repo.save(task, current.rev);
+    return chat || parent ? true : kept ? 'kept' : undefined;
   },
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);

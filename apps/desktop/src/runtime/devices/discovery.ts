@@ -15,10 +15,9 @@
 import { randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { networkInterfaces } from 'node:os';
-import { validAddress } from './pair-proof.ts';
+import { DEVICE_ID, validAddress } from './pair-proof.ts';
 import { fingerprintOf, fromB64url } from './keys.ts';
 import { loopbackOnly } from '../root/test-network.ts';
-export { loopbackOnly } from '../root/test-network.ts';
 
 export const DISCOVERY_PORT = 47813;
 export const DISCOVER_MS = 1500;
@@ -98,7 +97,7 @@ export function parseAnswer(message: Buffer, nonce: string): Candidate | undefin
   const value = parse(message);
   if (!value || value.a !== 'wf-hello' || value.v !== 1 || value.n !== nonce) return undefined;
   const { deviceId, name, fingerprint, addresses, pub, cert } = value;
-  if (typeof deviceId !== 'string' || !/^dev_[0-9a-z]{10,40}$/.test(deviceId)) return undefined;
+  if (typeof deviceId !== 'string' || !DEVICE_ID.test(deviceId)) return undefined;
   if (typeof name !== 'string' || !name.trim() || name.length > 60) return undefined;
   if (typeof pub !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(pub) || fingerprint !== fingerprintOf(fromB64url(pub)) || !cert || typeof cert !== 'object') return undefined;
   const list = Array.isArray(addresses) ? addresses.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, 8) : [];

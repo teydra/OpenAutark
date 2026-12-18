@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { readConnectors } from '../../../src/runtime/apps/connectors.ts';
 import { APP_CATALOG, searchCatalog } from '../../../src/shared/model/apps-catalog.ts';
 import { catalogConnected } from '../../../src/ui/settings/apps-catalog.ts';
-import { appAction, appLine, freeKey, mailEntry, nameFromAddress, patchedEntry, splitCommand, tokenHeaders, withEntry, withToken } from '../../../src/ui/settings/apps-files.ts';
+import { appAction, appLine, freeKey, mailEntry, nameFromAddress, splitCommand, withEntry } from '../../../src/ui/settings/apps-files.ts';
 import { lastRestoreText } from '../../../src/ui/settings/feedback-text.ts';
 import {
   BAND_HINT, deleteGroupText, draftFields, EXPORT_SOURCES, exportMenu, fieldsOf, groupBlocked, groupPayload, importLine, normalizeFieldName, pastedRows, readyRows, withEmptyRow,
@@ -34,7 +34,7 @@ function read(mcp: string, mail = '') {
 test('connector files: an added server is what the runtime reads, the others stay, a name is never reused', () => {
   const start = JSON.stringify({ mcpServers: { files: { command: 'npx', args: ['x'], env: { A: 'secret://a' } } }, other: 1 });
   const text = withEntry('mcp.json', start, 'Notion', { url: 'https://mcp.notion.com/mcp' });
-  const again = withEntry('mcp.json', text, 'Notion', { url: 'https://example.com/mcp', headers: tokenHeaders('sec_1') });
+  const again = withEntry('mcp.json', text, 'Notion', { url: 'https://example.com/mcp', headers: { Authorization: 'Bearer secret://sec_1' } });
   assert.equal(JSON.parse(again).other, 1, 'what the app does not know stays');
   const { connectors, problems } = read(again);
   assert.deepEqual(problems, []);
@@ -42,20 +42,6 @@ test('connector files: an added server is what the runtime reads, the others sta
   assert.deepEqual(connectors[0].env, { A: 'secret://a' });
   assert.equal(connectors[2].headers?.Authorization, 'Bearer secret://sec_1');
   assert.equal(freeKey('a', { a: 1, 'a 2': 1 }), 'a 3');
-});
-
-test('connector files: a patched entry keeps the rest; a gone one says so', () => {
-  const text = withEntry('mcp.json', '', 'x', { url: 'https://x.example/mcp' });
-  const patched = patchedEntry('mcp.json', text, 'x', { headers: { A: 'b' } });
-  assert.equal(read(patched).connectors[0].headers?.A, 'b');
-  assert.throws(() => patchedEntry('mcp.json', patched, 'gone', {}), /no longer/);
-});
-
-test('connector files: a token replaces Authorization in any spelling, the other headers stay', () => {
-  const text = withEntry('mcp.json', '', 'x', { url: 'https://x.example/mcp', headers: { authorization: 'Bearer old', 'X-Team': 'a' } });
-  const [app] = read(withToken('mcp.json', text, 'x', 'sec_9')).connectors;
-  assert.deepEqual(app.headers, { 'X-Team': 'a', Authorization: 'Bearer secret://sec_9' });
-  assert.throws(() => withToken('mcp.json', text, 'gone', 'sec_9'), /no longer/);
 });
 
 test('connector files: a broken file stays untouched and says so', () => {

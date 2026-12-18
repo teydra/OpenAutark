@@ -17,10 +17,9 @@ import type { EngineId } from '../../shared/model/providers.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { VolatileSection } from '../context/prompt-volatile.ts';
 
-export type { VolatileSection };
 export const VOLATILE_SENT_NS = 'volatile-sent';
 
-export interface SentSection { hash: string; title: string }
+interface SentSection { hash: string; title: string }
 export type SentSections = Record<string, SentSection>;
 export interface SentKey { agentId: string; conversationId: string; engine: EngineId }
 /** What a session holds: the volatile sections it was sent. */

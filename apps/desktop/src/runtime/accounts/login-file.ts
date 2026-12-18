@@ -63,36 +63,25 @@ export function loginTime(provider: string, file: Json, mtime: number): number {
 export function identity(provider: string, file: Json): string | undefined {
   if (provider === 'grok-cli') { const login = grokLogin(file); return text(login?.principal_id) ?? text(login?.user_id); }
   if (provider === 'codex') return isJson(file.tokens) ? text(file.tokens.account_id) : undefined;
-  const token = text(file.id_token);
-  try {
-    const claims = token ? JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as unknown : undefined;
-    return isJson(claims) ? text(claims.sub) : undefined;
-  } catch { return undefined; }
+  return text(claims(file.id_token)?.sub);
+}
+
+/** What an id token says, unverified (it lies in this PC's own login file). */
+function claims(token: unknown): Json | undefined {
+  return parseLogin(Buffer.from(text(token)?.split('.')[1] ?? '', 'base64url'));
 }
 
 /** The e-mail a login file names (Codex: its id token's claim; Grok Build: its field); undefined where the file names none (Claude Code). */
 export function loginEmail(provider: string, file: Json): string | undefined {
   if (provider === 'grok-cli') return text(grokLogin(file)?.email);
-  const token = provider === 'codex' && isJson(file.tokens) ? text(file.tokens.id_token) : undefined;
-  try {
-    const claims = token ? JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as unknown : undefined;
-    return isJson(claims) ? text(claims.email) : undefined;
-  } catch { return undefined; }
+  return provider === 'codex' && isJson(file.tokens) ? text(claims(file.tokens.id_token)?.email) : undefined;
 }
 
 /** The deciding login file `name` in `home` with its time (0: no login in it, e.g. emptied); undefined when there is none. */
 export function loginIn(provider: ProviderId, home: string, name: string): { json: Json; at: number; bytes: Buffer } | undefined {
-  const file = path.join(home, name);
-  try {
-    const info = lstatSync(file);
-    if (!info.isFile() || info.size > MAX_LOGIN_FILE) return undefined;
-    const bytes = readFileSync(file);
-    const json = parseLogin(bytes);
-    if (!json) return undefined;
-    return { json, bytes, at: signedIn(provider, json) ? loginTime(provider, json, info.mtimeMs) : 0 };
-  } catch {
-    return undefined;
-  }
+  const file = readSmall(path.join(home, name));
+  const json = file && parseLogin(file.bytes);
+  return json && { json, bytes: file.bytes, at: signedIn(provider, json) ? loginTime(provider, json, file.mtime) : 0 };
 }
 
 /**
@@ -109,16 +98,16 @@ export function takeLogin(provider: ProviderId, names: readonly string[], from: 
   if (newerToken(mine && { at: mine.at, who: mine.at ? identity(provider, mine.json) : undefined }, { at: theirs.at, who: identity(provider, theirs.json) }) !== 'take') return false;
   mkdirSync(home, { recursive: true });
   for (const [index, name] of names.entries()) {
-    const bytes = index === 0 ? theirs.bytes : readSmall(path.join(from, name));
+    const bytes = index === 0 ? theirs.bytes : readSmall(path.join(from, name))?.bytes;
     if (bytes) writeWholeSync(path.join(home, name), bytes, { mode: 0o600 });
   }
   return true;
 }
 
-function readSmall(file: string): Buffer | undefined {
+function readSmall(file: string): { bytes: Buffer; mtime: number } | undefined {
   try {
     const info = lstatSync(file);
-    return info.isFile() && info.size <= MAX_LOGIN_FILE ? readFileSync(file) : undefined;
+    return info.isFile() && info.size <= MAX_LOGIN_FILE ? { bytes: readFileSync(file), mtime: info.mtimeMs } : undefined;
   } catch {
     return undefined;
   }

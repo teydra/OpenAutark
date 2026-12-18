@@ -7,7 +7,7 @@ import type { Agent } from '../../shared/model/org.ts';
 
 type Findable = Pick<Agent, 'id' | 'name' | 'role' | 'managerId' | 'archivedAt'> & { team?: string };
 
-export const PEOPLE_HITS = 8;
+const PEOPLE_HITS = 8;
 
 /** Active agents whose name, role or team holds the query; name hits first, then by name. */
 export function findAgents<A extends Findable>(agents: readonly A[], query: string, limit = PEOPLE_HITS): A[] {

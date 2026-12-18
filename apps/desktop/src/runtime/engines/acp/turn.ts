@@ -14,8 +14,8 @@ import type { EngineEvent, EngineTurnInput, EngineTurnResult } from '../types.ts
 import type { AcpProcess, LiveSession, SessionTurn } from './process.ts';
 import { AcpRpcError, isAuthError, isLimitError, noticeKind } from './protocol.ts';
 import { nextConfigRequest } from './config.ts';
-import { applyUpdate, hubToolName, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor, pathsOf } from './updates.ts';
-import { ERR, isRecord, str } from '../shared.ts';
+import { applyUpdate, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor, pathsOf } from './updates.ts';
+import { ERR, fromWireName, isRecord, str } from '../shared.ts';
 import { billingError } from '../billing.ts';
 import { limitFromText } from '../quota-wait.ts';
 import { acpDown, providerDownMessage } from '../provider-outage.ts';
@@ -39,7 +39,7 @@ export function failure(error: unknown, name: string, resumed = false): Pick<Eng
   if (error instanceof AcpRpcError && error.kind === 'closed') return { stop: 'error', error: ERR.unavailable(`${name} stopped unexpectedly.`) };
   if (error instanceof AcpRpcError && error.kind === 'timeout') return { stop: 'error', error: ERR.timeout() };
   if (resumed && error instanceof AcpRpcError && SESSION_GONE.test(error.message)) {
-    return { stop: 'error', error: { code: 'conflict', message: `${name} could not continue this session.`, details: { rebase: true } } };
+    return { stop: 'error', error: ERR.rebase(`${name} could not continue this session.`) };
   }
   if (error instanceof AcpRpcError && acpDown(error.message)) return { stop: 'error', error: ERR.unavailable(providerDownMessage(name)) }; // B-059 #184
   return { stop: 'error', error: ERR.failed() };
@@ -93,7 +93,7 @@ async function applyConfig(proc: AcpProcess, session: LiveSession, input: Engine
 /** A Gemini-style tool call id ("tasks__create-1760000000000") as a display name hint. */
 function nameFromId(id: string): string | undefined {
   const wire = /^([A-Za-z0-9_-]{1,64}?)-\d+$/.exec(id)?.[1];
-  return wire ? hubToolName(wire) : undefined;
+  return wire ? fromWireName(wire) : undefined;
 }
 
 export async function runAcpTurn(args: {

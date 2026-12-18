@@ -33,7 +33,7 @@ export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services, options.timers ?? realTimers);
-  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
+  const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat

@@ -16,14 +16,13 @@ import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
-import { contextError, type LocalServer } from './context-error.ts';
+import { contextError, LOOPBACK, type LocalServer } from './context-error.ts';
 import { SseParser } from '../../apps/client/sse.ts';
 import { readUpTo } from '../../../shared/bytes.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
 export const MAX_JSON = 1024 * 1024;
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 export const DEFAULT_BASE: Record<string, string> = {
   openai: 'https://api.openai.com/v1',

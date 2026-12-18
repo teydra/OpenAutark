@@ -115,7 +115,7 @@ export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { t
 export function closeApprovalTodo(s: TodoServices, todoId: string, answer: ApprovalAnswer | 'ended', label: string): void {
   try {
     const todo = s.tasks?.get(todoId);
-    if (!todo || todo.status === 'done' || todo.status === 'dropped') return;
+    if (!todo || isFinished(todo.status)) return;
     if (answer === 'ended') { s.tasks!.finish(todoId, { status: 'dropped', summary: label, quiet: true }, SYSTEM_ID); return; }
     s.tasks!.finish(todoId, { status: answer === 'decline' ? 'dropped' : 'done', summary: label, answer: { choice: answer }, quiet: true }, HUMAN_ID);
   } catch (error) {

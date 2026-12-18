@@ -127,6 +127,9 @@ const saves = new Outbox<DraftSave>({
   valid: (value): value is DraftSave => typeof (value as Partial<DraftSave> | null)?.conversationId === 'string' && typeof (value as DraftSave).text === 'string' && Array.isArray((value as DraftSave).attachments),
 });
 
+/** What of a draft is saved. */
+const savedPart = (draft: Pick<Draft, 'text' | 'attachments' | 'secrets'>) => ({ text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) });
+
 /** The newest save of each chat that no PC has answered (the entry the outbox holds): a try for an older one never removes it. */
 const latest = new Map<string, DraftSave>();
 
@@ -139,7 +142,7 @@ async function trySave(save: DraftSave): Promise<Delivered> {
   const draft = map.get(save.conversationId)?.peek() ?? save;
   let outcome: Delivered = 'sent';
   try {
-    await rpc.call('ui.saveDraft', { conversationId: save.conversationId, text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) });
+    await rpc.call('ui.saveDraft', { conversationId: save.conversationId, ...savedPart(draft) });
   } catch (error) {
     outcome = error instanceof RpcError && error.code === 'unavailable' && rpc.status.peek() !== 'open' ? 'waiting' : 'refused';
   }
@@ -156,7 +159,7 @@ function persist(conversationId: string): void {
   timers.delete(conversationId);
   const draft = draftFor(conversationId).value;
   if (conversationId.startsWith(LOCAL_PREFIX)) return; // no chat: the drafts table would refuse it
-  const save: DraftSave = { conversationId, at: Date.now(), text: draft.text, attachments: draft.attachments, ...(draft.secrets?.length ? { secrets: draft.secrets } : {}) };
+  const save: DraftSave = { conversationId, at: Date.now(), ...savedPart(draft) };
   latest.set(conversationId, save);
   void saves.put(save).catch(() => undefined); // kept before anything goes out: a reload or a lost link must not lose it
   void trySave(save).then((outcome) => (outcome === 'waiting' ? undefined : saves.remove(conversationId))).catch(() => undefined);

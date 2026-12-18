@@ -51,7 +51,7 @@ export type RunEntry =
   | { kind: 'item'; item: RunItem };
 
 /** Run items in order, each tool call joined with its result (by data.callId). */
-export function runEntries(items: RunItem[]): RunEntry[] {
+export function runEntries(items: readonly RunItem[]): RunEntry[] {
   const sorted = items.slice().sort((a, b) => a.seq - b.seq);
   const results = new Map<string, RunItem>();
   for (const item of sorted) {

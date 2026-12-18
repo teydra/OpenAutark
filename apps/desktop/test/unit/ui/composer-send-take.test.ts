@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
-import { composerControls } from '../../../src/ui/chat/composer/controls.ts';
 import { dictation } from '../../../src/ui/lib/dictation.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -34,13 +33,6 @@ const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/dr
 const voice = await import('../../../src/ui/chat/composer/voice.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { takeFieldWords } = await import('../../../src/ui/chat/composer/field-words.ts');
-
-test('Send is live while a take records or is transcribed, an empty field too; idle and empty it is not', () => {
-  assert.deepEqual(composerControls({ hasContent: false, dictating: false, transcribing: false }), { primary: 'send-disabled' });
-  assert.deepEqual(composerControls({ hasContent: false, dictating: true, transcribing: false }), { primary: 'send' });
-  assert.deepEqual(composerControls({ hasContent: false, dictating: false, transcribing: true }), { primary: 'send' });
-  assert.deepEqual(composerControls({ hasContent: true, dictating: false, transcribing: false }), { primary: 'send' });
-});
 
 test('Send while recording with an empty field: the take stops, its words are in the draft, then it may go out', async () => {
   const chat = 'ch_rec_empty';
@@ -160,7 +152,8 @@ test('the composer sends through settleTake; the model chip shows no stuck hover
   const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
   const composer = read('src/ui/chat/Composer.tsx');
   assert.match(composer, /if \(!\(await settleTake\(chat\.id\)\)\) return;/);
-  assert.match(composer, /composerControls\(\{ hasContent, dictating: isDictating, transcribing: transcribingHere \}\)/);
+  assert.match(composer, /const sendable = hasContent \|\| isDictating \|\| transcribingHere;/, 'Send is live while a take records or is transcribed, an empty field too');
+  assert.match(composer, /disabled=\{!sendable \|\| sending/);
   assert.doesNotMatch(composer, /if \(preparingSend\.current \|\| record\.held \|\| transcribing/, 'no early return while a take is transcribed');
   assert.match(read('src/ui/styles/composer.css'), /@media \(hover: none\) \{\s*\.composer-actions \.chip:hover:not\(\[aria-expanded=true\]\)/);
 });

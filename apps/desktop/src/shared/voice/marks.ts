@@ -61,11 +61,6 @@ function parseInner(inner: string): UncertainMark {
   };
 }
 
-/** The text with every mark replaced by its reading and the dictation tags removed (what was most likely said). */
-export function plainText(text: string): string {
-  return spansFromInline(text).text;
-}
-
 /** Whether a text holds uncertainty marks or dictation tags. */
 export function hasMarks(text: string): boolean {
   return text.includes(MARK_OPEN) || text.includes(DICTATION_OPEN);
@@ -209,14 +204,6 @@ export function markUncertainWords(text: string, words: ReadonlyArray<{ text: st
   }
   return out + text.slice(at);
 }
-
-/** For a listening model and the dictation corrector: how it marks what it still cannot tell (in its own voice, English for
- *  every user; it writes the words in the speaker's language). */
-export const LISTENER_MARK_RULES = [
-  'Where I truly cannot tell what was said, I mark that place, and only that place:',
-  '⟦?best reading|sure%|alternative chance%; alternative chance%⟧',
-  'The best reading is what was most likely said; the alternatives are other words it could also be. Example: We test this with ⟦?Codex|70%|Kotex 15%⟧ today.',
-].join('\n');
 
 /** For an agent reading a person's message with marks (context/render.ts adds it once); in my own voice, one point. */
 export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one.)';

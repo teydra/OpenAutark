@@ -21,8 +21,6 @@ import { SplitStep } from '../splits/SplitRows.tsx'; // B-057
 import { SPLIT_TOOL } from '../splits/split-text.ts';
 import { systemNoteText } from '../../shared/text/run-notes.ts';
 
-/** True where answers start open (the activity log): the agent's words are read, not looked up. */
-
 function Data(props: { label: string; value: unknown }) {
   const text = previewData(props.value);
   if (!text) return null;
@@ -51,7 +49,7 @@ function StepHead(props: { icon: IconName; running?: boolean; verb?: string; tar
   );
 }
 
-export function ToolEntry(props: { call: RunItem; result?: RunItem; live?: boolean }) {
+function ToolEntry(props: { call: RunItem; result?: RunItem; live?: boolean }) {
   const [open, setOpen] = useState(false);
   const { call, result, live } = props;
   const failed = result?.data.ok === false || call.effectStatus === 'failed';

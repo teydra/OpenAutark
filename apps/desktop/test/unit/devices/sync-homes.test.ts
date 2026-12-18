@@ -133,7 +133,7 @@ test('a removed home gets and gives nothing more, keeps its project files and fo
   link(a, b); link(a, c); link(b, c);
   await until(async () => await b.read('a.txt') === 'one' && await c.read('a.txt') === 'one', 'the project on B and C');
   const onA = profile({ cookies: [cookie('sid', 'signed in on A')], origins: [] });
-  await profileHooks.get(a.h.services.paths)!.closing(sessionOf(onA, 1000));
+  await profileHooks.get(a.h.services.paths)!.closing(sessionOf(onA));
   const kept = path.join(c.data, 'share', `browser-${MARA}.in.bin`);
   await until(() => existsSync(kept), 'the sign-in waits on C');
 

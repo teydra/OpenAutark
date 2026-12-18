@@ -24,7 +24,6 @@ import { postAnswer } from './answer-receipt.ts';
 export const DECLINED = 'Declined';
 /** A reason is one line; longer text is cut. */
 export const MAX_DECLINE_REASON = 500;
-const DECLINE_FACT = 'The person declined "';
 
 /** The decline answer – exactly {declined: true} plus an optional text reason; anything else is a normal answer. */
 export function declineOf(answer: unknown): DeclineAnswer | undefined {
@@ -87,7 +86,7 @@ export function declineTodo(t: TaskServiceImpl, at: DeclineContext, decline: Dec
 function markParent(t: TaskServiceImpl, todo: Task, decline: DeclineAnswer, by: string): void {
   const parent = todo.parentId ? t.repo.get(todo.parentId) : undefined;
   if (!parent || parent.assigneeKind === 'human' || isFinished(parent.status)) return;
-  const fact = `${DECLINE_FACT}${excerpt(todo.title, 80)}"${decline.reason ? `: ${excerpt(decline.reason, 200)}` : ''}. I find a way without them.`;
+  const fact = `The person declined "${excerpt(todo.title, 80)}"${decline.reason ? `: ${excerpt(decline.reason, 200)}` : ''}. I find a way without them.`;
   t.update(parent.id, { fact }, by);
 }
 

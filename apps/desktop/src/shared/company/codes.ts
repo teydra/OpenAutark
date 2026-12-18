@@ -37,9 +37,6 @@ export const personalIdOf = (companyPub: string, n: number): Promise<string> => 
  */
 export const roleText = (meaning: { kind: 'company' | 'personal'; user?: number }): string => (meaning.kind === 'company' ? 'company' : `personal:${meaning.user}`);
 
-/** "482 913 071". */
-export const formatCode = (code: string): string => (code.length === CODE_LENGTH ? `${code.slice(0, 3)} ${code.slice(3, 6)} ${code.slice(6)}` : code);
-
 /** The QR's text for a code: the pair link the Android app opens (App Links) and the iPhone app reads. */
 export const codeLink = (code: string): string => `${PHONE_PAIR_LINK}${code.replace(/\D/g, '')}`;
 

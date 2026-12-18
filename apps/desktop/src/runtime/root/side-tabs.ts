@@ -47,7 +47,7 @@ export function withoutChatSpace(text: string, chatId: string): string | undefin
   return `${JSON.stringify(doc, null, 1)}\n`;
 }
 
-export interface SideTabsOptions {
+interface SideTabsOptions {
   bus: { on(event: 'conversation.removed', listener: (data: { id: string }) => void): unknown };
   dataDir: string;
   log?: { warn(message: string, data?: Record<string, unknown>): void };
@@ -55,7 +55,7 @@ export interface SideTabsOptions {
 
 /** From now on a deleted chat's space leaves the file. */
 export function watchRemovedChats(options: SideTabsOptions): void {
-  const file = path.join(options.dataDir, ROOT_SIDE_TABS);
+  const file = sideTabsFile(options.dataDir);
   options.bus.on('conversation.removed', ({ id }) => {
     try {
       const next = withoutChatSpace(readFileSync(file, 'utf8'), id);

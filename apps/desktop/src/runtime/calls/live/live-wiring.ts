@@ -42,7 +42,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
   const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId) });
   const digest = new Digest({ services: () => services, hub, timers });
-  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => briefText(voiceBrief(hub, entry, key, digest)) });
+  const stops = new CallStops({ services: () => services, hub, bridge, timers });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
   hub.floor = new CallFloor({
     hub, timers,

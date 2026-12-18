@@ -1,5 +1,6 @@
 // Who has a task, beside its time (tasks/due.ts):
-//  - a 'team' row gets its owner (row first, owner after – place, tasks/give.ts placeTask: the router's pick);
+//  - a 'team' row gets its owner (row first, owner after – place, tasks/give.ts placeTask: the router's pick), at once where
+//    it was made or given; one that stays without is placed by the PC whose turn it is (tasks/due.ts);
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - after an owner's turn on its task: the person's Stop pauses it, a cut-off turn goes on now; an outage plans nothing
 //    here – the turn's own wake went back and the dispatcher's gate holds it until an account can run it; every other
@@ -16,10 +17,10 @@ import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import { aiOf } from '../../shared/model/system.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
-import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
+import { homeElsewhere, isSeat } from '../devices/sync/home.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
 import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
-import { AUTOMATIC_REASONS } from '../agents/restart-guard.ts';
+import { AUTOMATIC_REASONS } from '../agents/dispatch-groups.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
 import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/command.ts';
@@ -172,13 +173,13 @@ export class TaskOwnership implements OwnershipService {
     return continued;
   }
 
-  /** Rows that arrive or change (from here or another PC) with no owner that can work on them get one; returns the stop. */
+  /** Rows that arrive or change (from here or another PC) with an archived owner go to its successor; returns the stop. */
   start(): () => void {
     this.off ??= this.s.bus.on('task.upserted', (task) => {
       // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then
       if (task.status === 'dropped' || isPaused(task)) stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped');
       if (isFinished(task.status)) return;
-      if (task.assigneeKind === 'team' || (task.assigneeKind === 'agent' && task.assigneeId && !this.active(task.assigneeId))) this.owner(task);
+      if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
     });
     return () => this.stop();
   }
@@ -188,13 +189,12 @@ export class TaskOwnership implements OwnershipService {
     this.off = undefined;
   }
 
-  /** Rows without an owner get one; work of archived agents goes to their successors. Returns how many rows it touched. */
+  /** Work of archived agents goes to their successors. Returns how many of them had some. */
   pass(): number {
     let touched = 0;
     try {
-      for (const task of this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'team', includeSteps: true, limit: 500 })) { this.owner(task); touched++; }
       const owners = this.s.db.all<{ id: string }>(`SELECT DISTINCT assignee_id AS id FROM tasks WHERE assignee_kind = 'agent' AND status IN ('open', 'waiting') AND assignee_id IS NOT NULL`);
-      for (const { id } of owners) if (!this.active(id) && this.s.org.get(id)?.archivedAt !== undefined) { handOver(this.t, id); touched++; }
+      for (const { id } of owners) if (this.archived(id)) { handOver(this.t, id); touched++; }
     } catch (error) {
       this.s.log?.warn('task owner pass failed', { error: String(error) });
     }
@@ -228,15 +228,9 @@ export class TaskOwnership implements OwnershipService {
     }
   }
 
-  /** A row that needs an owner: a 'team' row is placed (place); an archived agent's goes to its successor. */
-  private owner(task: Pick<Task, 'id' | 'assigneeKind' | 'assigneeId'>): void {
-    if (task.assigneeKind === 'agent' && task.assigneeId) { if (this.s.org.get(task.assigneeId)?.archivedAt !== undefined) handOver(this.t, task.assigneeId); return; }
-    void this.place(task.id);
-  }
-
   /**
-   * Row first, owner after: places a 'team' row – the router's pick in its giver's name (tasks/give.ts placeTask) – on the
-   * PC that handles it, one placing per row at a time. A crash mid-pick leaves the row; the next start's pass places it.
+   * Row first, owner after: places a 'team' row – the router's pick in its giver's name (tasks/give.ts placeTask) – here,
+   * one placing per row at a time; on an employee's seat never. A crash mid-pick leaves the row to tasks/due.ts (unplaced).
    */
   place(taskId: string): Promise<void> {
     const running = this.placing.get(taskId);
@@ -251,11 +245,13 @@ export class TaskOwnership implements OwnershipService {
     return work;
   }
 
-  /** Where the task's owner lives: an agent where it runs, a person's work on the company PC (devices/sync/home.ts companyPcId). */
+  /** Whether the task's work may be done here: an agent's where it runs, any other on each of the person's own PCs. */
   private here(task: Task): boolean {
     if (task.assigneeKind === 'agent' && task.assigneeId) return !homeElsewhere(this.s, task.assigneeId);
-    return companyHere(this.s);
+    try { return !isSeat(this.s.db); } catch { return true; }
   }
+
+  private archived(agentId: string): boolean { return this.s.org.get(agentId)?.archivedAt !== undefined; }
 
   private active(agentId: string): boolean {
     const agent = this.s.org.get(agentId);

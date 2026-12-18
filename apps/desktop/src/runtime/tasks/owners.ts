@@ -20,6 +20,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { addFacts } from './changes.ts';
 import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
@@ -97,7 +98,7 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
   t.emit(t.mutate(task.id, (draft) => {
     draft.status = 'waiting';
     draft.waitingOn = { on: 'who', who: HUMAN_ID, why, since: t.s.clock.now() };
-    draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `${previous} was archived; no manager could take this over.`].slice(-20) };
+    addFacts(draft, [`${previous} was archived; no manager could take this over.`]);
   }));
   tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
 }
@@ -111,9 +112,9 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | un
     draft.status = 'waiting';
     draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
   });
-  for (const agentId of new Set([before.assigneeId].filter((id): id is string => Boolean(id)))) t.s.wakes.cancel(agentId, { taskId: id });
+  if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
   withdrawWait(t.s, before);
-  t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   return task;
 }
 
@@ -126,7 +127,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
     endPause(t.repo, draft, now);
     draft.ledger = { ...draft.ledger, movedAt: now };
   });
-  t.line(task, { type: 'note', text: `Resumed:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
     tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task "${excerpt(task.title, 120)}".` });
   }

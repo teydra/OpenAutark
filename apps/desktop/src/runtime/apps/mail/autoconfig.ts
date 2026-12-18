@@ -38,7 +38,7 @@ export function domainOf(address: string): string | undefined {
   return domain && DOMAIN.test(domain) ? domain : undefined;
 }
 
-export function presetFor(domain: string): MailConfigResult | undefined {
+function presetFor(domain: string): MailConfig | undefined {
   if (MICROSOFT.test(domain)) return MICROSOFT_MAIL;
   return PRESETS.find((p) => p.domains.includes(domain))?.config;
 }
@@ -136,8 +136,7 @@ export async function mailAutoconfig(address: string, fetchFn: typeof fetch = (i
     const provider = baseDomain(mx);
     if (provider !== domain && DOMAIN.test(provider)) {
       const byMx = presetFor(provider) ?? await lookup(provider, address, fetchFn);
-      if (byMx && !('unsupported' in byMx)) return { ...byMx, note: byMx.note ?? APP_PASSWORD };
-      if (byMx) return byMx;
+      if (byMx) return { ...byMx, note: byMx.note ?? APP_PASSWORD };
     }
   }
   return { unsupported: `No mail server settings were found for ${domain} – enter the IMAP and SMTP servers yourself.` };

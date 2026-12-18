@@ -28,8 +28,8 @@ import type { SplitRunner } from './runner.ts';
 import { runsBySplit } from './views.ts';
 
 export const RESTART_AGAIN = 'The app stopped while this part ran; it runs once more.';
-export const RESTART_FAILED = 'The app stopped while this part ran, too many times; it does not run again.';
-export const PARENT_GONE = 'Not started: the turn that split is gone.';
+const RESTART_FAILED = 'The app stopped while this part ran, too many times; it does not run again.';
+const PARENT_GONE = 'Not started: the turn that split is gone.';
 export const PUT_BACK = 'It did not run to the end; it runs again.';
 /** A graceful stop of the runtime cut the part's run (agents/split-turn.ts splitEnd's error). */
 export const SHUTDOWN_CUT = 'The runtime stopped while the split ran.';

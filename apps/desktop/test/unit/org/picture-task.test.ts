@@ -34,6 +34,9 @@ test('picture task: both missing – one task for the Manager names the photo an
   assert.equal(view.assigneeId, manager.id);
   assert.match(view.notes, /profile\.avatarFileId/);
   assert.match(view.notes, /profile\.logoFileId/);
+  // App methods, no tools (tools.call answers "Unknown tool"): the task names the way that runs them.
+  for (const method of ['files.upload', 'settings.update']) assert.ok(view.notes.includes(`wf call ${method} -`), method);
+  assert.match(view.doneWhen ?? '', /^wf call settings\.get shows profile\.avatarFileId and profile\.logoFileId set/);
   assert.equal(view.status, 'waiting');
   assert.equal(view.at, h.clock.now() + FACE_START_MS);
   assert.deepEqual(h.notified, [], 'the person hears nothing');

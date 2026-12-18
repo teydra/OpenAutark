@@ -191,8 +191,3 @@ export function workStopOf(services: object): WorkStop {
   if (!stop) throw new WorkforceError('unavailable', 'Agent work cannot be stopped in this runtime.');
   return stop;
 }
-
-/** The latch of this runtime, if it has one. */
-export function findWorkStop(services: object): WorkStop | undefined {
-  return latches.get(services);
-}

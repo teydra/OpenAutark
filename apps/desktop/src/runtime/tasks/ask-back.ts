@@ -7,16 +7,15 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { isFinished, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { CLOSED } from './changes.ts';
 import { tell } from './give.ts';
 import { nameOf } from './names.ts';
-
-const QUEST_CLOSED = 'Quest closed: ';
 
 /** An ask to a person that ended dropped without their word (by an agent, not a quest's close). */
 export function droppedAsk(task: Task, by: string): boolean {
   if (task.status !== 'dropped' || task.kind === 'quest' || task.assigneeKind !== 'human') return false;
   if (isHumanActor(task.createdBy) || isHumanActor(by)) return false; // the person's own to-do, or their own word (a decline says why)
-  if (by === SYSTEM_ID && task.result?.summary.startsWith(QUEST_CLOSED)) return false; // its quest's owner closed the quest
+  if (by === SYSTEM_ID && task.result?.summary.startsWith(CLOSED)) return false; // its quest's owner closed the quest
   return task.result?.answer === undefined;
 }
 

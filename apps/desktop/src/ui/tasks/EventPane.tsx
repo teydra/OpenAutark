@@ -5,7 +5,7 @@
 
 import { useState } from 'preact/hooks';
 import { wallOf, wallTime, addDays } from '../../shared/text/when.ts';
-import { COMPANY_CALENDAR, DEFAULT_MINUTES, LOCAL_SOURCE_ID } from '../../shared/model/calendar.ts';
+import { COMPANY_CALENDAR, LOCAL_SOURCE_ID } from '../../shared/model/calendar.ts';
 import { can } from '../lib/session.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { hhmm, minuteOf } from './calendar-model.ts';
@@ -19,7 +19,7 @@ function Form(props: { draft: Draft; zone: string }) {
   const { draft, zone } = props;
   const { row } = draft;
   const start = row ? wallOf(row.startAt, zone) : { date: draft.date!, minutes: draft.minute! };
-  const end = row ? wallOf(row.endAt, zone).minutes : Math.min(start.minutes + (row ? DEFAULT_MINUTES : 60), 24 * 60 - 1);
+  const end = row ? wallOf(row.endAt, zone).minutes : Math.min(start.minutes + 60, 24 * 60 - 1);
   // whole days between the entry's start date and end date (0 for a new entry)
   const spanDays = row ? Math.round((Date.parse(wallOf(row.endAt, zone).date) - Date.parse(start.date)) / DAY_MS) : 0;
   const [title, setTitle] = useState(row?.title ?? '');

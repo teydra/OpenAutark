@@ -83,8 +83,6 @@ function askOf(params: Record<string, unknown>, command?: string): { ask?: AskAb
 /** A request this mapping does not know is declined; the model reads why. */
 const UNKNOWN_STEP = 'BLOCKED – not executed. The app does not know this kind of approval request, so it declined it; this step did not run, and I never report it as done.';
 
-export { gateSteer } from './native-gate.ts'; // the line a refusal or a wait is steered in as (turn.ts)
-
 /** One Secure-mode turn's approval requests through the gate. */
 export class CodexGate {
   private readonly security: SecurityService;
@@ -108,13 +106,8 @@ export class CodexGate {
     this.files.set(str(item.id) ?? '', item.changes.flatMap((change) => (isRecord(change) && str(change.path) ? [change.path as string] : [])));
   }
 
-  /** The answer to one approval request: the gate's, for this step only. */
-  async answer(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
-    return (await this.decide(method, params)).response;
-  }
-
   /**
-   * The answer and the gate's text for the model, when there is one (25.11.2026): a refusal – Codex's decline carries no
+   * The answer to one approval request (the gate's, for this step only) and the gate's text for the model, when there is one (25.11.2026): a refusal – Codex's decline carries no
    * words of ours, the model only reads Codex's own "rejected" – or, for a step that waited and was let through (11.12.2026),
    * the wait's note; the turn steers this text in (turn.ts).
    */

@@ -118,13 +118,13 @@ const FILE_NAMES: ReadonlyArray<[RegExp, string]> = [
   [/dashlane/i, 'Dashlane'], [/proton/i, 'Proton Pass'], [/nordpass/i, 'NordPass'],
 ];
 
-const clean = (value: string | undefined): string | undefined => {
+const clean = (value: string | null | undefined): string | undefined => {
   const text = value?.replace(/\u0000/g, '').trim();
   return text ? text : undefined;
 };
 
 /** Scheme, host and path of a URL (no query, fragment or user info); an app id (android://…@com.app) as "android app com.app". */
-export function safeUrl(value: string | undefined): string | undefined {
+export function safeUrl(value: string | null | undefined): string | undefined {
   const raw = clean(value);
   if (!raw || /\s/.test(raw)) return undefined;
   const app = /^android:\/\/[^@]*@([a-z0-9_.]+)\/?/i.exec(raw);
@@ -252,7 +252,7 @@ function fromCsv(text: string, fileName?: string): ParsedExport {
     if (broken.has(rowIndex + 1)) { skips.skip(`row ${rowIndex + 2}`, 'its quotes are broken, so the columns cannot be told apart'); continue; } // no name: a guessed split could put a password in it
     const type = get(row, 'type')?.toLowerCase();
     const kind = get(row, 'kind')?.toLowerCase();
-    const password = columns.password === undefined ? undefined : row[columns.password]; // a password keeps its spaces
+    const password: string | undefined = row[columns.password]; // a password keeps its spaces
     const name = get(row, 'name')?.slice(0, 120);
     const notes = get(row, 'notes');
     const meta = metaOf((column) => get(row, column));
@@ -299,22 +299,23 @@ function fromBitwardenJson(data: { encrypted?: boolean; items?: BitwardenItem[];
   const items: ImportedItem[] = [];
   const skips = skipList();
   for (const entry of (data.items ?? []).slice(0, MAX_IMPORT_ROWS)) {
-    const folder = clean(entry.folderId ? folders.get(entry.folderId) ?? undefined : undefined);
-    const name = clean(entry.name ?? undefined)?.slice(0, 120);
-    const notes = clean(entry.notes ?? undefined);
+    const folder = clean(entry.folderId ? folders.get(entry.folderId) : undefined);
+    const name = clean(entry.name)?.slice(0, 120);
+    const notes = clean(entry.notes);
+    const number = clean(entry.card?.number);
     if (entry.type === 1 && entry.login?.password) {
-      const url = safeUrl(entry.login.uris?.find((uri) => clean(uri.uri ?? undefined))?.uri ?? undefined);
-      const username = clean(entry.login.username ?? undefined);
-      const totp = clean(entry.login.totp ?? undefined);
+      const url = safeUrl(entry.login.uris?.find((uri) => clean(uri.uri))?.uri);
+      const username = clean(entry.login.username);
+      const totp = clean(entry.login.totp);
       items.push({ type: 'login', password: entry.login.password, ...(name ? { name } : {}), ...(url ? { url } : {}), ...(username ? { username: username.slice(0, 320) } : {}), ...(totp ? { totp } : {}), ...(notes ? { notes } : {}), ...(folder ? { folder } : {}) });
-    } else if (entry.type === 3 && clean(entry.card?.number ?? undefined)) {
+    } else if (entry.type === 3 && number) {
       const card = entry.card!;
-      const month = clean(card.expMonth ?? undefined);
-      const year = clean(card.expYear ?? undefined);
+      const month = clean(card.expMonth);
+      const year = clean(card.expYear);
       const expiry = month && year ? `${month.padStart(2, '0')}/${year.slice(-2)}` : undefined;
-      const holder = clean(card.cardholderName ?? undefined);
-      const cvc = clean(card.code ?? undefined);
-      items.push({ type: 'card', number: clean(card.number ?? undefined)!, ...(name ? { name } : {}), ...(holder ? { holder } : {}), ...(expiry ? { expiry } : {}), ...(cvc ? { cvc } : {}), ...(notes ? { notes } : {}), ...(folder ? { folder } : {}) });
+      const holder = clean(card.cardholderName);
+      const cvc = clean(card.code);
+      items.push({ type: 'card', number, ...(name ? { name } : {}), ...(holder ? { holder } : {}), ...(expiry ? { expiry } : {}), ...(cvc ? { cvc } : {}), ...(notes ? { notes } : {}), ...(folder ? { folder } : {}) });
     } else skips.skip(name ?? 'unnamed item', entry.type === 1 ? 'a login without a password' : entry.type === 3 ? 'a card without a number' : entry.type === 2 ? 'a secure note' : entry.type === 4 ? 'an identity' : 'an item of an unknown type');
   }
   return { format: 'Bitwarden', items, skipped: skips.count, skippedEntries: skips.entries };

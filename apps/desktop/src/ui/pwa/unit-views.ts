@@ -9,10 +9,8 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { callLine, previewable } from '../../shared/model/call.ts';
-import { compact, toAgent, toConversation, toMember, toMessage, toPerson, toTask } from '../../shared/model/from-row.ts';
+import { compact, toConversation, toMember, toMessage, toTask } from '../../shared/model/from-row.ts';
 import type { ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
-import type { Agent } from '../../shared/model/org.ts';
-import type { Person } from '../../shared/model/people.ts';
 import { giverOf, type TaskView } from '../../shared/model/tasks.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { isSending, placedLocally } from '../lib/chat-order.ts';
@@ -30,10 +28,6 @@ export function taskOf(row: Row, chatTitle: (id: string) => string | undefined):
   const task = toTask(row);
   return { ...task, steps: [], progress: { done: 0, total: 0 }, conversationTitle: task.conversationId ? chatTitle(task.conversationId) ?? '' : '', running: false };
 }
-
-export const agentOf = (row: Row): Agent => toAgent(row);
-
-export const personOf = (row: Row): Person => toPerson(row);
 
 /** A chat's title as its row names it (a task's conversationTitle). */
 export const chatTitleOf = (row: Row | undefined): string | undefined => (row && typeof row.title === 'string' ? row.title : undefined);

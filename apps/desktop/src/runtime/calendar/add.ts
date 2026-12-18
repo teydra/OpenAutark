@@ -20,7 +20,7 @@ import { quickCreate } from '../tasks/quick.ts';
 
 const MIN = 60_000;
 /** An event's length when neither the range nor the text gives one. */
-export const DEFAULT_EVENT_MIN = 60;
+const DEFAULT_EVENT_MIN = 60;
 /** Client ids of events the service remembers (a resend answers the same row; to-dos dedupe by their task's client id). */
 const RECENT_MAX = 100;
 
@@ -28,10 +28,10 @@ const RECENT_MAX = 100;
 const TITLE_MAX = 200;
 
 /** What a slot click says. */
-export interface Slot { kind: 'event' | 'todo'; title: string; startAt: number; endAt?: number }
+interface Slot { kind: 'event' | 'todo'; title: string; startAt: number; endAt?: number }
 
 /** The slot's kind, title and span (pure). */
-export function readSlot(input: CalendarAddInput): Slot {
+function readSlot(input: CalendarAddInput): Slot {
   const line = input.text.trim().split(/\r?\n/)[0].trim(); // the first line names it; more lines are its notes
   if (!line) throw new WorkforceError('bad_request', 'Type what goes into the calendar.');
   const slot: Slot = { kind: input.kind === 'event' || input.company ? 'event' : 'todo', // a to-do is one person's, never the company's

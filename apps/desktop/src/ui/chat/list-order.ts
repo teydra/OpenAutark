@@ -91,14 +91,16 @@ export function nestChats<C extends Placed>(ordered: readonly C[], agents?: Read
   };
   const under = (chat: C) => { const parent = parentOf(chat); return parent !== undefined && parent !== chat.id && ids.has(parent); };
   const tops = new Set(rows.filter((chat) => !under(chat)).map((chat) => chat.id));
+  /** The top row a chat goes under; undefined: it is a row of its own. */
+  const topOf = (chat: C): string | undefined => { const parent = under(chat) ? parentOf(chat) : undefined; return parent !== undefined && tops.has(parent) ? parent : undefined; };
   const nodes = new Map<string, ChatNode<C>>();
   const out: ChatNode<C>[] = [];
   for (const chat of rows) {
-    if (under(chat) && tops.has(parentOf(chat)!)) continue;
+    if (topOf(chat) !== undefined) continue;
     const node = { chat, children: [] as C[] };
     nodes.set(chat.id, node);
     out.push(node);
   }
-  for (const chat of rows) if (under(chat) && tops.has(parentOf(chat)!)) nodes.get(parentOf(chat)!)!.children.push(chat);
+  for (const chat of rows) { const top = topOf(chat); if (top !== undefined) nodes.get(top)!.children.push(chat); }
   return out;
 }

@@ -15,7 +15,6 @@ button.profile-row:hover, .profile-report:hover, .profile-portrait:hover { backg
 .profile-state { margin: 0 0 8px; }
 .profile-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .profile-dot.status-working { background: var(--success); }
-.profile-dot.status-stuck { background: var(--danger); }
 .profile-end { color: var(--muted); margin-inline-start: auto; flex: none; }
 .profile-action { border: 1px solid var(--line); padding-inline: 11px; color: var(--muted); border-radius: 10px; }
 .profile-action + .profile-action { margin-top: 6px; }
@@ -47,4 +46,3 @@ textarea.input.inline { border-color: var(--line); font-size: calc(13px * var(--
 .profile-preview { margin: 0; padding: 0 5px 6px; color: var(--secondary); line-height: 1.55; overflow-wrap: anywhere; }
 .profile-text { padding: 6px 0; }
 .profile-text h3 { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 4px; font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
-.profile-file { display: block; margin-bottom: 4px; color: var(--muted); overflow-wrap: anywhere; }

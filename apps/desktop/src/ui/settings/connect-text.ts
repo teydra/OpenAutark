@@ -143,6 +143,9 @@ export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'on
 /** B-084: the Notifications row inside the Android app (the app shows them; Android's own settings turn them off). */
 export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · turn them off in Android’s settings for Autark';
 
+/** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
+export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
+
 /** B-084: the "Forget this phone" row (Settings › Devices › This phone). */
 export const FORGET_HINT = 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company';
 

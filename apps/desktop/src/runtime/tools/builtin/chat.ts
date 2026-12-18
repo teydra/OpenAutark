@@ -78,7 +78,7 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
   needs: {},
   describe: (args, ctx) => internal('Read chat', args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
-    const conversationId = resolveChat(ctx, args.chatId, { read: true });
+    const conversationId = resolveChat(ctx, args.chatId);
     const limit = args.limit ?? 30;
     if (args.seq !== undefined) {
       const one = ctx.services.chats.messages(conversationId, { afterSeq: args.seq - 1, limit: 1 }).filter((message) => message.seq === args.seq);

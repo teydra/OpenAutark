@@ -32,14 +32,14 @@ import { SYSTEM_FILE } from '../../../shared/model/agent-core.ts';
 import type { Agent } from '../../../shared/model/org.ts';
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import '../../contracts/agent-core.ts';
-import { resolveDevice } from '../registry.ts';
+import { resolveDevice } from '../placement.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { ownHowIWork } from '../../org/system-parts.ts';
 import { placeRefusal } from '../../devices/comm-only.ts';
 import { knownMode } from '../../modes/strategy.ts';
 import { clip, defineTool } from './util.ts';
 
-export const MAX_HIRES = 6;
+const MAX_HIRES = 6;
 
 type Hire = { name?: string; template?: string; role?: string; instructions?: string; mode?: string; managerId?: string; spaceId?: string; device?: number; model?: string; effort?: Effort };
 type CreateArgs = Hire & { agents?: Hire[] };

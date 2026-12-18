@@ -71,7 +71,7 @@ function placeOf(ctx: ToolContext, run: Run): string {
 }
 
 /** The log page as lines, oldest first. */
-export function logText(ctx: ToolContext, runs: readonly Run[], items: readonly RunItem[], zone: string): string[] {
+function logText(ctx: ToolContext, runs: readonly Run[], items: readonly RunItem[], zone: string): string[] {
   const { day, time } = clock(zone);
   const byRun = new Map<string, RunItem[]>();
   for (const item of items) { const list = byRun.get(item.runId); if (list) list.push(item); else byRun.set(item.runId, [item]); }

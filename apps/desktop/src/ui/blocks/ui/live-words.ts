@@ -23,9 +23,9 @@ import type { Piece } from '../../lib/take-pieces.ts';
 import { wordsPerMinute } from './prompter.ts';
 
 /** A piece is at least this long before a pause ends it. */
-export const LIVE_MIN_MS = 1_500;
+const LIVE_MIN_MS = 1_500;
 /** The pause that ends a piece. */
-export const LIVE_PAUSE_MS = 200;
+const LIVE_PAUSE_MS = 200;
 /** Without such a pause a piece is cut here, at its quietest block of the last SEARCH_MS. */
 export const LIVE_MAX_MS = 3_500;
 const SEARCH_MS = 800;

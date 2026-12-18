@@ -35,7 +35,7 @@ export function chatAgents(s: Pick<Services, 'chats' | 'org'>, conversationId: s
   });
 }
 
-/** Among the eligible seats: caller, direct partner, lead, first. The talker excludes paused seats when possible. */
+/** Among the eligible seats: caller, direct partner, lead, first. */
 export function voiceLead(s: Pick<Services, 'chats'>, conversationId: string, ids: readonly string[], caller?: string): string | undefined {
   if (caller && ids.includes(caller)) return caller;
   if (ids.length <= 1) return ids[0];

@@ -16,9 +16,10 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { CalendarRepo } from '../repo.ts';
 import type { GoogleApi } from './google-api.ts';
 import { WriteRefused, type CalendarWriter } from '../writer.ts';
-import { ReconnectNeeded } from './google-auth.ts';
+import { ReconnectNeeded } from './oauth-account.ts';
 import { isMirror, mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
-import type { GoogleCalendar, SyncWindow } from './google.ts';
+import type { GoogleCalendar } from './google.ts';
+import type { SyncWindow } from './provider.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 
 /** How long a create whose answer was lost may still show up late in Google's calendar list before the claim is let go. */

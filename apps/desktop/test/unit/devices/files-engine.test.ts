@@ -1,8 +1,7 @@
 // The one file engine (devices/files/, rebuild identity-sync P7): a pull asks the holders in turn and takes the first
 // whose bytes hash right (one that announces another size is passed at its first piece), leaves no temp file behind and
 // lets the caller put the file in place or drop it; pushed pieces arrive in order or not at all; a sealed root pulls
-// into memory; the roots are one
-// table with a holder list and a conflict rule each; the rule 'newer token' keeps an equal or older login and another
+// into memory; the roots say which paths travel; the rule 'newer token' keeps an equal or older login and another
 // person's; and the data root never follows a link inside <data> – a file behind one is neither served nor written.
 
 import { test } from 'node:test';
@@ -13,8 +12,6 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/
 import os from 'node:os';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { Settings } from '../../../src/shared/model/system.ts';
 import { MAX_FILES, PIECE, ROOTS, appendPiece, newerToken, pieceOf, pull, pullBytes, pushPieces, readPiece, tempBeside, walk, writeWhole } from '../../../src/runtime/devices/files/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
@@ -83,15 +80,12 @@ test('an agent\'s per-turn logs (context.md, last-run.md) stay on their PC; its 
   for (const rel of ['agents/1.1.1/SYSTEM.md', 'agents/1.1.1/notes/context.md', 'memory/context.md', 'agents/1.1.1/last-run.md.bak']) assert.equal(ROOTS.data.carries(rel), true, rel);
 });
 
-test('the roots are one table: each has its holders and its conflict rule, a secret is written 0600', async (t) => {
-  assert.deepEqual(Object.fromEntries(Object.entries(ROOTS).map(([name, root]) => [name, root.conflict])), { data: 'newer', blobs: 'content', home: 'both', browser: 'cookies', logins: 'token', send: 'never' });
+test('the roots say which paths travel; a secret is written 0600', async (t) => {
   for (const rel of ['agents/ag_1/SYSTEM.md', 'memory/notes/a.md', 'theme.css', 'skills/report/SKILL.md', 'connectors/mcp.json']) assert.equal(ROOTS.data.carries(rel), true, rel);
   for (const rel of ['agents/README.md', 'logs/runtime.log', 'memory/.hidden', 'memory/a.md.1234.tmp', 'connectors/status.json', '../x']) assert.equal(ROOTS.data.carries(rel), false, rel);
   assert.equal(ROOTS.data.above('connectors'), true, 'a folder above some of the root');
   assert.equal(ROOTS.home.carries('src/a.ts') && !ROOTS.home.carries('node_modules/x/i.js') && !ROOTS.home.carries('a.txt.1.autark-part'), true);
-  assert.equal(ROOTS.browser.secret && ROOTS.logins.secret, true);
   assert.equal(ROOTS.logins.carries('auth.json') && !ROOTS.logins.carries('../auth.json'), true);
-  assert.deepEqual(ROOTS.send.holders({} as never, 'dev_t'), ['dev_t'], 'the one target');
   const dir = await tmp(t, 'files-secret-');
   await writeWhole(path.join(dir, 'auth.json'), '{"a":1}', { mode: 0o600 });
   if (process.platform !== 'win32') assert.equal((await stat(path.join(dir, 'auth.json'))).mode & 0o777, 0o600);

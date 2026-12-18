@@ -1,15 +1,17 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §6, package P4): the RPC methods of a call's voice engine and the Audio
 // Port – calls.engines (the offers and Auto's pick), calls.voiceOffer (a device's SDP offer for its running call → the
-// provider's answer; the runtime creates the provider call with its own credential), calls.voiceEvents (the device relays
-// its data channel when the runtime has no sideband), calls.voiceMiss (why a device's live voice did not start), calls.audioPort (address; the token only to this PC's owner
+// provider's answer; the runtime creates the provider call with its own credential), calls.voiceEvents (what the device
+// says about a voice's connection there), calls.voiceMiss (why a device's live voice did not start), calls.audioPort (address; the token only to this PC's owner
 // connection – the desktop window and wf –, never to a phone; rotate makes a new one). Shapes in shared/model/call-live.ts.
 // Registered from handlers/index.ts.
 // Owns: those methods' params and scope. Never: provider protocol or tokens (runtime/calls/voice).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { audioPortInfo } from '../../calls/audio-port/wiring.ts';
-import { fallbackLine, TRANSPORT } from '../../calls/voice/engine-choice.ts';
-import { lastFailure, recordNow, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
+import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { TRANSPORT } from '../../calls/voice/engine-choice.ts';
+import { callRecordOf } from '../../calls/call-row.ts';
+import { lastFailure, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { id, input, oneOf, optBool, optText, text } from '../params.ts';
@@ -83,7 +85,7 @@ export function register(table: HandlerTable): void {
     const line = fallbackLine(engine, undefined, seen ? shownWhy(seen) : offer && !offer.available ? offer.why : undefined);
     voiceFailed(ctx.services, 'call live voice missed', call, engine, why, { device: callDevice(ctx).name });
     // the connect's own fallback may have put this very line into the call already
-    if (!recordNow(ctx.services, call)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
+    if (!callRecordOf(ctx.services, call.conversationId, call.callId)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
     return { line };
   });
   table.add('calls.audioPort', { agent: 'person', params: {

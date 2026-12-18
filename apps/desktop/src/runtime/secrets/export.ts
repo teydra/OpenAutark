@@ -76,8 +76,10 @@ export function freeFile(file: string): string {
   }
 }
 
+const downloads = () => path.join(os.homedir(), 'Downloads');
+
 /** ~/Downloads/autark-secrets-<local date>.csv, with " (2)" … when that name is taken. */
-export function defaultExportFile(now: number, dir = path.join(os.homedir(), 'Downloads')): string {
+export function defaultExportFile(now: number, dir = downloads()): string {
   const day = new Date(now);
   return freeFile(path.join(dir, `autark-secrets-${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}.csv`));
 }
@@ -89,21 +91,26 @@ const inside = (dir: string | undefined, file: string) => {
   return !relative.startsWith('..') && !path.isAbsolute(relative);
 };
 
+/** What `given` names: a file, or the folder to write in – `dir` without one and for a place inside the app's data. */
+function chosen(given: string | undefined, data: string | undefined, dir: string): { file: string } | { dir: string } {
+  const file = given ? path.resolve(given) : undefined;
+  if (!file || inside(data, file)) return { dir };
+  return existsSync(file) && statSync(file).isDirectory() ? { dir: file } : { file };
+}
+
 /**
  * The file an export with `given` writes, as the security gate judges it (a write need): the given file, or – for the
  * default and a given folder – autark-secrets.csv in that folder (the dated free name is only chosen when it is written).
  */
-export function exportTarget(given: string | undefined, data: string | undefined, dir = path.join(os.homedir(), 'Downloads')): string {
-  const file = given ? path.resolve(given) : undefined;
-  if (!file || inside(data, file)) return path.join(dir, 'autark-secrets.csv');
-  return existsSync(file) && statSync(file).isDirectory() ? path.join(file, 'autark-secrets.csv') : file;
+export function exportTarget(given: string | undefined, data: string | undefined, dir = downloads()): string {
+  const target = chosen(given, data, dir);
+  return 'file' in target ? target.file : path.join(target.dir, 'autark-secrets.csv');
 }
 
 /** The file to write: the default, a free name in a given folder, or the given file under a free name (see the header). */
 function targetFile(given: string | undefined, now: number, data: string | undefined): string {
-  const file = given ? path.resolve(given) : undefined;
-  if (!file || inside(data, file)) return defaultExportFile(now);
-  return existsSync(file) && statSync(file).isDirectory() ? defaultExportFile(now, file) : freeFile(file);
+  const target = chosen(given, data, downloads());
+  return 'file' in target ? freeFile(target.file) : defaultExportFile(now, target.dir);
 }
 
 /** Writes the chosen entries (`ids`, else those of `route`, else all) into `file` (default: defaultExportFile) – see the header. */

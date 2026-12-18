@@ -37,7 +37,6 @@ import { phoneGone, phoneLate } from './late.ts';
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
-/** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s); buildValue refuses longer recordings. */
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
 const ANDROID_NODE_MAX = 1500; // the app stops walking here (ScreenTree.java): a reply this long may be cut, however few rows render
@@ -74,6 +73,13 @@ interface Step { deviceId: string; job?: string; drops: number; acts: boolean; f
 const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat', 'notifications']);
 
 const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
+const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';
+
+/** For a step's catch: an app that does not know `op` yet gives `message`; every other error stays as it is. */
+const tooOldFor = (op: PhoneUseOp, message: string) => (error: unknown): never => {
+  if (error instanceof WorkforceError && new RegExp(`^Unknown step ${op}\\b`, 'i').test(error.message)) throw new WorkforceError('unavailable', message);
+  throw error;
+};
 
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
@@ -174,12 +180,8 @@ export class AppPhones implements PhoneDriver {
 
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
     const device = this.pick(serial);
-    const sample = await this.ask(device, 'state', { aside, ...(step?.waiting ? { waiting: true } : {}) }, step, 6_000).catch((error: unknown) => {
-      if (error instanceof WorkforceError && /^Unknown step state\b/i.test(error.message)) {
-        throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
-      }
-      throw error;
-    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
+    const sample = await this.ask(device, 'state', { aside, ...(step?.waiting ? { waiting: true } : {}) }, step, 6_000)
+      .catch(tooOldFor('state', 'Waiting needs a newer Autark website build on this phone.')) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
     if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
       throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
     }
@@ -215,10 +217,8 @@ export class AppPhones implements PhoneDriver {
 
   /** With `bubble` a step of its own: an app that does not know it touches nothing, never the app under the bubble. */
   async tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void> {
-    await this.ask(this.pick(serial), step?.bubble ? 'bubble_tap' : 'tap', { x: Math.round(x), y: Math.round(y) }, step).catch((error: unknown) => {
-      if (error instanceof WorkforceError && /^Unknown step bubble_tap\b/i.test(error.message)) throw new WorkforceError('unavailable', `${NEEDS_BUBBLE_APP} Nothing was touched.`);
-      throw error;
-    });
+    await this.ask(this.pick(serial), step?.bubble ? 'bubble_tap' : 'tap', { x: Math.round(x), y: Math.round(y) }, step)
+      .catch(tooOldFor('bubble_tap', `${NEEDS_BUBBLE_APP} Nothing was touched.`));
   }
 
   async swipe(serial: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }, durationMs = 400, step?: PhoneStepOptions, via?: Array<{ x: number; y: number }>): Promise<void> {
@@ -271,10 +271,8 @@ export class AppPhones implements PhoneDriver {
     const device = this.pick(serial);
     // One recording per phone (09.12.2026: two calls ended each other): the phone holds the one open recording and refuses a
     // second at once ('conflict', RecordSession.ALREADY_OPEN) – its answer is the rule, also for a second PC.
-    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, RECORD_WAIT_MS).catch((error: unknown) => {
-      if (error instanceof WorkforceError && /^Unknown step record\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was recorded.');
-      throw error;
-    }) as Record<string, unknown> | undefined;
+    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, RECORD_WAIT_MS)
+      .catch(tooOldFor('record', `${NEEDS_RECORD_APP} Nothing was recorded.`)) as Record<string, unknown> | undefined;
     return { serial: device, ...recordingOf(raw) };
   }
 
@@ -285,10 +283,8 @@ export class AppPhones implements PhoneDriver {
     if (!strokes.length || strokes.length > MAX_STROKES || end > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${REPLAY_MAX_MS / 1000} s. Nothing was touched.`);
     const args = { strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
       expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) }, durationMs: end };
-    await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000)).catch((error: unknown) => {
-      if (error instanceof WorkforceError && /^Unknown step gesture\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was touched.');
-      throw error;
-    });
+    await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000))
+      .catch(tooOldFor('gesture', `${NEEDS_RECORD_APP} Nothing was touched.`));
   }
 
   fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {

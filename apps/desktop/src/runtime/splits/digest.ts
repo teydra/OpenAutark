@@ -12,7 +12,7 @@
 import type { RunJournal } from '../contracts.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import type { Split } from '../../shared/model/splits.ts';
-import { stepLine, type Did } from './results.ts';
+import { failedCalls, stepLine, type Did } from './results.ts';
 import { runsBySplit } from './views.ts';
 
 /** Characters a part's digest gets at most (its last words come on top). */
@@ -28,7 +28,7 @@ const headline = (text: unknown) => (typeof text === 'string' ? text.trim().spli
 
 /** The lines of one run, in the order the journal has them. */
 function runLines(items: readonly RunItem[], run: Pick<Run, 'engine'>): string[] {
-  const failed = new Set(items.filter((item) => item.kind === 'tool_result' && item.data.ok === false).map((item) => String(item.data.callId)));
+  const failed = failedCalls(items);
   return items.map((item) => {
     if (item.kind === 'tool_call') return stepLine(item, failed, run.engine);
     if (item.kind === 'reasoning') return item.data.live === true ? '' : headline(item.data.summary);

@@ -10,7 +10,7 @@
 import { OPEN_LIMIT_MS } from '../../shared/api/protocol.ts';
 import { inNativeApp } from './native.ts';
 import { isCall, type CallFrame } from '../../shared/link/frames.ts';
-import { onNative, sendNative } from './native-port.ts';
+import { askNative, onNative, sendNative } from './native-port.ts';
 
 /** What lib/rpc.ts needs of a socket (the browser's WebSocket fits it too). */
 export interface PhoneSocket {
@@ -148,16 +148,8 @@ const FRAME_WAIT_MS = 3_000;
  * identity-sync P8: an ```app frame inside a phone app – the sandbox document came over the link (blocks.sandboxDoc) and the
  * phone's own shell serves it from this page's origin with its policy: the Android or iPhone app's local entrance ({t:'frame'} → {t:'frame', key, ok}). Resolves with the frame's URL.
  */
-export function phoneFrame(key: string, html: string, policy: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let off: () => void = () => undefined;
-    const timer = setTimeout(() => { off(); reject(new Error('The app did not take the frame.')); }, FRAME_WAIT_MS);
-    off = onNative('frame', (msg) => {
-      if (msg.key !== key) return;
-      clearTimeout(timer);
-      off();
-      if (msg.ok === true) resolve(new URL(`/sandbox/frame/${key}`, location.href).href); else reject(new Error('The app did not take the frame.'));
-    });
-    if (!sendNative({ t: 'frame', key, html, policy })) { clearTimeout(timer); off(); reject(new Error('The app did not take the frame.')); }
-  });
+export async function phoneFrame(key: string, html: string, policy: string): Promise<string> {
+  const kept = await askNative<boolean>('frame', { t: 'frame', key, html, policy }, FRAME_WAIT_MS, false, (msg) => (msg.key === key ? msg.ok === true : undefined));
+  if (!kept) throw new Error('The app did not take the frame.');
+  return new URL(`/sandbox/frame/${key}`, location.href).href;
 }

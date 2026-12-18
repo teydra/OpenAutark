@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { agentBody, withoutOpenLink } from '../../../src/runtime/chat/publish-message.ts';
+import { agentBody } from '../../../src/runtime/chat/publish-message.ts';
 import { maskAppLinksInText, maskLinksInText } from '../../../src/shared/secrets/secret-names.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -82,16 +82,5 @@ test('chat sink: a sent line, its edit, with the app fence masking only the expl
   const person = h.chats.send({ conversationId: chat.id, body, authorId: 'human', authorKind: 'human' });
   assert.equal(person.body, body);
   assert.ok(!sent.body.includes(`magic-link/${VALUE.slice(0, 6)}`));
-});
-
-test('withoutOpenLink: only an address that runs to the end of the text is held back', () => {
-  assert.equal(withoutOpenLink('I sent https://app.example.invalid/magic-link/Qm4x'), 'I sent ');
-  assert.equal(withoutOpenLink('I sent https://app.example.invalid/magic-link/Qm4xT8vLk2ZrN7wBc5Hd.'), 'I sent ', 'the end mark may belong to the address');
-  assert.equal(withoutOpenLink('see wss://app.example.invalid'), 'see ');
-  assert.equal(withoutOpenLink('I sent https://app.example.invalid/x and'), 'I sent https://app.example.invalid/x and');
-  assert.equal(withoutOpenLink('I sent https://app.example.invalid/x '), 'I sent https://app.example.invalid/x ');
-  assert.equal(withoutOpenLink('Normal prose. Second sentence here.'), 'Normal prose. Second sentence here.');
-  assert.equal(withoutOpenLink('A line about http and https: both fine.'), 'A line about http and https: both fine.');
-  assert.equal(withoutOpenLink(''), '');
 });
 

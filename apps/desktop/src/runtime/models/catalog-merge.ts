@@ -17,7 +17,7 @@ import { connectService } from '../../shared/model/providers-connect.ts';
 import type { EngineModel } from '../engines/types.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { json, toJson } from '../db/database.ts';
-import { CATEGORIES, relCostOfPrices, type AaDetail, type PriorEntry, type Priors } from './priors.ts';
+import { CATEGORIES, TIERS, relCostOfPrices, type AaDetail, type PriorEntry, type Priors } from './priors.ts';
 import { feedKey, type FeedPrices } from './price-feed.ts';
 import { clampEffort, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { staticMediaModel } from '../media/providers/models.ts';
@@ -59,7 +59,6 @@ const FUNCTION_NAMES: ReadonlyArray<[ModelFunction, RegExp]> = [
 const UNUSABLE_NAME = /^orpheus[-_]|prompt-guard|llama-guard|safeguard|^lyria-realtime|^gemini-[\w.-]*transcribe/;
 const SMALL_NAME = /(mini|nano|flash-lite|lite$|haiku|luna|small|tiny)/;
 const TIER_COST: Record<Tier, number> = { local: 0, small: 0.05, strong: 0.3, frontier: 0.6 };
-const TIERS: ReadonlySet<string> = new Set(['local', 'small', 'strong', 'frontier']);
 
 function bare(model: string): string {
   return model.slice(model.lastIndexOf('/') + 1).toLowerCase();
@@ -80,13 +79,12 @@ export function byProviderName(a: ModelInfo, b: ModelInfo): number {
   return a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id);
 }
 
-/** Accounts whose models count as connected (transient cooling is checked live by the router). */
+/**
+ * Accounts whose models count as connected (transient cooling is checked live by the router) and whose model list may be
+ * (re)fetched now – a cooling one too: listing models costs no quota, and a provider's new model must show while a plan waits
+ * for its reset.
+ */
 export function isConnected(account: Account): boolean {
-  return account.enabled && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
-}
-
-/** Accounts whose model list may be (re)fetched now – a cooling one too: listing models costs no quota, and a provider's new model must show while a plan waits for its reset. */
-export function isListable(account: Account): boolean {
   return account.enabled && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
 }
 

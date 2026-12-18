@@ -44,7 +44,7 @@ function fieldsOf(value: unknown): Field[] {
 }
 
 /** Shown on secret fields where the connection is not secure (the runtime refuses them there too). */
-export const INSECURE_SECRET_NOTE = 'Secrets need HTTPS – open the app through its HTTPS address or use the PC.';
+const INSECURE_SECRET_NOTE = 'Secrets need HTTPS – open the app through its HTTPS address or use the PC.';
 
 function initialValue(field: Field): string | boolean {
   if (field.kind === 'toggle') return field.value === true || field.value === 'true';

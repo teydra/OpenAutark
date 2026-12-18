@@ -5,8 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { askTaskIds } from '../../../src/ui/tasks/ask-task-row.ts';
-import { lineRoomOf } from '../../../src/ui/tasks/ask-strip-model.ts';
+import { askTaskIds, lineRoomOf } from '../../../src/ui/tasks/ask-task-row.ts';
 
 const root = path.resolve(import.meta.dirname, '../../../src/ui');
 const ask = (patch: Record<string, unknown> = {}) => ({ id: 't1', messageId: 'm1', assigneeKind: 'human' as const, widget: { type: 'choice' }, ...patch }) as never;

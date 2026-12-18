@@ -115,6 +115,13 @@ export function parseResponse(chunks: RawResponse): ImapResponse {
 export const str = (value: ImapValue | undefined): string | undefined =>
   value === null || value === undefined || Array.isArray(value) ? undefined : Buffer.isBuffer(value) ? value.toString('utf8') : value;
 
+/** A fetched body or header block as bytes (a server may send it as a quoted string); empty when it is missing. */
+export const bytesOf = (value: ImapValue | undefined): Buffer => Buffer.isBuffer(value) ? value : Buffer.from(str(value) ?? '', 'utf8');
+
+/** The UIDs of a UID SEARCH answer. */
+export const searchedUids = (untagged: readonly Untagged[]): number[] =>
+  untagged.filter((u) => u.type === 'SEARCH').flatMap((u) => u.values.map((v) => Number(str(v)))).filter((n) => Number.isInteger(n) && n > 0);
+
 /** FETCH (KEY value KEY value …) → map with upper-case keys; a partial `BODY[]<0>` becomes `BODY[]`. */
 export function fetchMap(values: ImapValue[]): Map<string, ImapValue> {
   const list = Array.isArray(values[0]) ? values[0] : values;
@@ -128,8 +135,7 @@ export function fetchMap(values: ImapValue[]): Map<string, ImapValue> {
 
 export interface ImapAddress { name?: string; address: string }
 export interface Envelope {
-  date?: string; subject?: string; from: ImapAddress[]; sender: ImapAddress[]; replyTo: ImapAddress[];
-  to: ImapAddress[]; cc: ImapAddress[]; bcc: ImapAddress[]; inReplyTo?: string; messageId?: string;
+  date?: string; subject?: string; from: ImapAddress[]; to: ImapAddress[];
 }
 
 function addresses(value: ImapValue | undefined): ImapAddress[] {
@@ -150,13 +156,13 @@ function addresses(value: ImapValue | undefined): ImapAddress[] {
 export function parseEnvelope(value: ImapValue | undefined): Envelope {
   const v = Array.isArray(value) ? value : [];
   return {
-    date: str(v[0]), subject: str(v[1]), from: addresses(v[2]), sender: addresses(v[3]), replyTo: addresses(v[4]),
-    to: addresses(v[5]), cc: addresses(v[6]), bcc: addresses(v[7]), inReplyTo: str(v[8]), messageId: str(v[9]),
+    date: str(v[0]), subject: str(v[1]), from: addresses(v[2]), to: addresses(v[5]),
   };
 }
 
+/** Message or folder flags, upper case (servers differ in it). */
 export const flagsOf = (value: ImapValue | undefined): string[] =>
-  Array.isArray(value) ? value.map((f) => str(f)).filter((f): f is string => !!f) : [];
+  Array.isArray(value) ? value.map((f) => str(f)?.toUpperCase()).filter((f): f is string => !!f) : [];
 
 // ------------------------------------------------------------------ modified UTF-7 (mailbox names)
 

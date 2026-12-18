@@ -13,8 +13,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Pushed } from '../../notify/service.ts';
 import { pushPayload, URGENT } from '../../pwa/push.ts';
 import { heldSubs, ownerHeld, pushTo } from '../../pwa/held.ts';
+import { errorText } from '../basics.ts';
 
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>;
 
 /** A notification that pushed here: to the held phones of my other PCs. */

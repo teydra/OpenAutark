@@ -43,7 +43,7 @@ function rig() {
   const asked: string[] = [];
   const driver = { say: async (_serial: unknown, text: string) => { asked.push(text); return { serial: 'dev_phone', answer: 'yes' }; } };
   for (const entry of phoneTools(driver as never)) registry.register(entry);
-  registry.register(tool('browser.open', 'device', { description: 'Opens a page in my own browser.', requires: 'device', run: async () => ({ content: [{ type: 'text', text: 'opened' }] }) }));
+  registry.register(tool('browser.open', 'device', { description: 'Opens a page in my own browser.', run: async () => ({ content: [{ type: 'text', text: 'opened' }] }) }));
   registry.register(tool('secrets.save', 'write_local', {
     description: 'Puts a password into the catalog.',
     inputSchema: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' } }, required: ['name', 'value'], additionalProperties: false },
@@ -108,7 +108,7 @@ test('a refused call journals only declared keys, minus hidden ones, and nothing
   assert.deepEqual(journaled('j7'), [{ name: 'phone.say', args: { text: 'Hallo' } }]);
 
   const unknown = await registry.call('nope.nope', {}, base, 'j4');
-  assert.equal(textOf(unknown), 'Unknown tool "nope.nope". tools.find lists what I can use here.');
+  assert.match(textOf(unknown), /^Unknown tool "nope\.nope"\. tools\.find lists what I can use here\. A method of the app /);
 });
 
 test('one offer reads the linked phones once, however many phone tools are registered', BOUNDED, () => {

@@ -251,7 +251,7 @@ function linkFile(holder: Obj, ref: Ref, key: string, file: FileRef): void {
  * Stores the local files the ```ui blocks of an agent message name and returns the body with
  * their fileIds (unchanged text when nothing was stored), plus notes for the agent's next turn.
  */
-export async function importOutputs(s: OutputServices, input: { body: string; agentId: string; conversationId?: string }): Promise<{ body: string; notes: string[]; files: FileRef[] }> {
+export async function importOutputs(s: OutputServices, input: { body: string; agentId: string }): Promise<{ body: string; notes: string[]; files: FileRef[] }> {
   const repo = new MediaRepo(s.db);
   const state: ImportState = { s, canSee: (id) => repo.visibleTo(id, input.agentId), stored: new Map(), own: new Set(), notes: [], changes: 0 };
   const lines = input.body.replace(/\r\n?/g, '\n').split('\n');
@@ -372,7 +372,7 @@ export function toAttachment(file: FileRef): Attachment {
 
 /** A <chat> block's `files`: workspace paths are stored; a 64-hex id or (B-080) a stored file's own path must be a file the
  *  agent may see. */
-export async function importFiles(s: OutputServices, agentId: string, entries: readonly string[], toChat?: string): Promise<{ attachments: Attachment[]; errors: string[] }> {
+export async function importFiles(s: OutputServices, agentId: string, entries: readonly string[]): Promise<{ attachments: Attachment[]; errors: string[] }> {
   const repo = new MediaRepo(s.db);
   const attachments = new Map<string, Attachment>();
   const errors: string[] = [];

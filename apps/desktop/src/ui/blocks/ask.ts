@@ -17,6 +17,7 @@ import { blockKey } from '../../shared/blocks/parse.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { AskView } from '../../shared/model/ask-view.ts';
 import { isFinished, type Task, ownerOf } from '../../shared/model/tasks.ts';
+import { durationClock } from '../../shared/text/media-ref.ts';
 import { rpc } from '../lib/rpc.ts';
 import { onNative } from '../pwa/native-port.ts';
 
@@ -161,10 +162,5 @@ export function shownBlock(block: UiBlock, view: Pick<AskView, 'question' | 'con
   return shown;
 }
 
-export function duration(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const rest = String(s % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;
-}
+/** A recording's length or position, to the nearest second. */
+export const duration = (seconds: number): string => durationClock(Math.round(seconds) * 1000);

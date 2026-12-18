@@ -21,8 +21,6 @@ const read = (summary: string) => ({ summary, reversible: true, external: false 
 const lines = (head: string, body: readonly string[], empty: string, structured: unknown): ToolOutput => ({ ...text([head, UNTRUSTED, ...(body.length ? body : [empty])].join('\n')), structured });
 
 export function inspectTools(browser: BrowserService, places: Places): ToolDef[] {
-  const device = { remote: true, requires: 'device' as const };
-
   /** One listen on a page – its own browser's events or the side driver's wait; `look()` is what the last one saw. */
   const pageProbe = (ctx: ToolContext, on: On & { full?: boolean }, condition: WaitFor) => {
     const place = places.use(ctx, on);
@@ -52,7 +50,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     name: 'browser.find',
     description: 'Finds elements on the page by words of their role, name or text, with refs. Only the matching snapshot lines come back.',
     inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1, maxLength: 200, description: 'e.g. "button send".' }, ...ON }, required: ['query'], additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => read(`Find "${args.query.slice(0, 80)}" on the browser page`),
     async run(args, ctx) {
@@ -72,7 +70,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     name: 'browser.console',
     description: "Returns a tab's console messages and uncaught errors since it opened, newest last.",
     inputSchema: { type: 'object', properties: { pattern: { type: 'string', maxLength: 200 }, errorsOnly: { type: 'boolean' }, limit: LIMIT, ...ON }, additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => read('Read the browser console'),
     async run(args, ctx) {
@@ -90,7 +88,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     name: 'browser.network',
     description: "Lists a tab's network requests since it opened, or shows one with its body. Cookies and auth headers stay out.",
     inputSchema: { type: 'object', properties: { urlPattern: { type: 'string', maxLength: 300 }, failedOnly: { type: 'boolean' }, limit: LIMIT, requestId: { type: 'string', maxLength: 40, description: 'One request with its body.' }, ...ON }, additionalProperties: false },
-    category: 'read', ...device,
+    category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => read(args.requestId ? `Read browser request ${args.requestId}` : 'List browser requests'),
     async run(args, ctx) {
@@ -108,7 +106,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     name: 'browser.eval',
     description: 'Evaluates a JavaScript expression in the page and returns its JSON result. It is for debugging; I act with browser.act and read with browser.find or snapshot.',
     inputSchema: { type: 'object', properties: { expression: { type: 'string', minLength: 1, maxLength: 4000 }, ...ON }, required: ['expression'], additionalProperties: false },
-    category: 'device', ...device, waitsOn: 'page',
+    category: 'device', remote: true, waitsOn: 'page',
     needs: { gate: 'web' },
     describe: (args) => ({ summary: `Run a script in the browser page: ${args.expression.replace(/\s+/g, ' ').slice(0, 120)}`, reversible: false, external: false }),
     async run(args, ctx) {
@@ -134,7 +132,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
       },
       additionalProperties: false,
     },
-    category: 'read', ...device, waits: true,
+    category: 'read', remote: true, waits: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => read('Wait for the browser page'),
     async run(args, ctx) {

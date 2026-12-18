@@ -84,9 +84,9 @@ function tagsOf(item: ImportedMeta & { folder?: string }, importTag: string, twi
 /** What an import writes for an entry that came without a description ("… not described yet."). */
 const UNDESCRIBED = /\bnot described (?:or checked )?yet\b/i;
 
-/** The description an item came with – none when it is an earlier import's placeholder (exported before the review). */
 /** B-080 wave 3: an imported description keeps what the catalog holds (secrets.save, groups.ts: 4000) – it was cut at 500. */
 const DESCRIPTION_CHARS = 4000;
+/** The description an item came with – none when it is an earlier import's placeholder (exported before the review). */
 const givenDescription = (item: ImportedMeta): string | undefined => (item.description && !UNDESCRIBED.test(item.description) ? item.description : undefined);
 
 /** One entry's group input (metadata: name, description, tags, route, source). `twin`: a stored login it differs from. */
@@ -118,12 +118,18 @@ const pathWord = (url: string | undefined): string => {
   try { return url ? /^\/([a-z][a-z-]{1,23})(?:\/|$)/i.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? '' : ''; } catch { return ''; }
 };
 
+/** The host (with its port) of a login's URL; '' when there is none (an app id has none). */
+const urlHost = (url: string | undefined): string => {
+  try { return url ? new URL(url).host : ''; } catch { return ''; }
+};
+
 /** The hosts that several logins of one import share with different paths – only their names get the path word. */
 function sharedHosts(items: ParsedExport['items']): Set<string> {
   const paths = new Map<string, Set<string>>();
   for (const item of items) {
-    if (item.type !== 'login' || !item.url || item.url.startsWith('android app ')) continue;
-    try { const host = new URL(item.url).host; (paths.get(host) ?? paths.set(host, new Set()).get(host)!).add(pathWord(item.url)); } catch { /* no host */ }
+    if (item.type !== 'login') continue;
+    const host = urlHost(item.url);
+    if (host) paths.set(host, (paths.get(host) ?? new Set<string>()).add(pathWord(item.url)));
   }
   return new Set([...paths].filter(([, set]) => set.size > 1).map(([host]) => host));
 }
@@ -133,7 +139,7 @@ function sharedHosts(items: ParsedExport['items']): Set<string> {
  * site that has several (`shared`) get the path's first plain word in the name ("example.test/shop"): no look of a duplicate.
  */
 function hostOnly(item: ImportedLogin, shared: Set<string>): ImportedLogin {
-  const host = item.url?.startsWith('android app ') ? item.url : (() => { try { return item.url ? new URL(item.url).host : ''; } catch { return ''; } })();
+  const host = item.url?.startsWith('android app ') ? item.url : urlHost(item.url);
   const word = shared.has(host) ? pathWord(item.url) : '';
   return {
     type: 'login', password: item.password, ...(item.username ? { username: item.username } : {}), ...(item.totp ? { totp: item.totp } : {}), ...(item.notes ? { notes: item.notes } : {}),

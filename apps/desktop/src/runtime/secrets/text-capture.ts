@@ -23,7 +23,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patterns.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { id, input, onlyKeys, optText } from '../rpc/params.ts';
+import { id, input, optText } from '../rpc/params.ts';
 import type { Handler, HandlerTable, MethodSpec } from '../rpc/table.ts';
 import type { JsonSchema } from '../tools/types.ts';
 import { secretKind } from './capture.ts';
@@ -77,6 +77,9 @@ function labelAt(text: string, at: number, fallback: string): string {
   return (words.replace(/[^\p{L}]/gu, '').length >= 4 ? words : fallback).slice(0, 120);
 }
 
+/** Every key `text` holds. */
+const keyPieces = (text: string): Piece[] => findKeys(text).map(({ value, name, kind }) => ({ value, name, kind }));
+
 /** What a marked piece of text is: a key by its shape, else what the words before it say (a card, a token … a password). */
 function markedPiece(text: string, value: string): Piece {
   if (inHandle(text, value)) throw new WorkforceError('bad_request', 'That is a secret handle – its value is stored already.');
@@ -114,7 +117,7 @@ async function capture(s: Services, text: string, pieces: Piece[], conversationI
 
 /** The keys `text` holds stored, and the text with their handles (see the header). */
 export function saveKeysIn(s: Services, text: string, conversationId?: string): Promise<{ text: string; ids: string[] }> {
-  return inTurn(() => capture(s, text, findKeys(text).map(({ value, name, kind }) => ({ value, name, kind })), conversationId));
+  return inTurn(() => capture(s, text, keyPieces(text), conversationId));
 }
 
 /** Whether `message` may get a handle in place of a value: no colleague's words, nothing still being written. */
@@ -136,7 +139,7 @@ export function saveFromMessage(s: Services, messageId: string, value?: string):
     if (!message) throw new WorkforceError('not_found', 'Message not found.');
     changeable(message);
     const marked = value?.trim();
-    const pieces = marked ? [markedPiece(message.body, marked)] : findKeys(message.body).map(({ value: key, name, kind }) => ({ value: key, name, kind }));
+    const pieces = marked ? [markedPiece(message.body, marked)] : keyPieces(message.body);
     if (!pieces.length) throw new WorkforceError('bad_request', 'This message holds no key.');
     const saved = await capture(s, message.body, pieces, message.conversationId);
     rewrite(s, message, saved.text);

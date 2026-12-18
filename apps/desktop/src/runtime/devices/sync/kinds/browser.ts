@@ -31,6 +31,7 @@ import { hashOf } from '../feed.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import { keyedQueue } from '../../../../shared/serial.ts';
+import { SHA256, unref } from '../../basics.ts';
 
 const BROWSER = ROOTS.browser;
 const NS = 'sync.browser';
@@ -43,7 +44,6 @@ const APPLY_MS = 20_000;
 export const APPLY_TRIES = 3;
 /** How long the bytes of a state stay unsealed in memory for the next piece another home asks for. */
 const SERVE_MS = 30_000;
-const SHA256 = /^[a-f0-9]{64}$/;
 
 /** A kept state: the sha of its exact text (what a pull asks for), its size and its content's digest. */
 interface Held { sha: string; size: number; d: string }
@@ -52,7 +52,7 @@ interface Row { base?: Held; in?: Held & { tries: number }; unit?: 'base' | 'in'
 
 const within = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> => new Promise<T | undefined>((resolve) => {
   const timer = setTimeout(() => resolve(undefined), ms);
-  (timer as { unref?: () => void }).unref?.();
+  unref(timer);
   promise.then(resolve, () => resolve(undefined)).finally(() => clearTimeout(timer));
 });
 const code = (error: unknown) => (error instanceof WorkforceError ? error.code : 'failed'); // an error text could quote a value
@@ -68,6 +68,12 @@ export function digestOf(state: StorageStateLike): string {
 }
 
 const heldOf = (text: string, state: StorageStateLike): Held => ({ sha: createHash('sha256').update(text).digest('hex'), size: Buffer.byteLength(text), d: digestOf(state) });
+
+/** A state as it is kept and travels: with what went from it since `base`. */
+const textOf = (base: SharedState | undefined, state: StorageStateLike): string => {
+  const removed = removals(base, state);
+  return JSON.stringify(removed.cookies.length || removed.keys.length ? { ...state, removed } : state);
+};
 
 export function browserKind(s: RuntimeServices): Kind {
   const kv = new KvRepo(s.db);
@@ -111,13 +117,9 @@ export function browserKind(s: RuntimeServices): Kind {
   /** The profile's state now as text, with what went from it since `base`; undefined when there is none or it is too large. */
   const stateText = async (context: ContextLike, base: SharedState | undefined): Promise<{ text: string; state: StorageStateLike } | undefined> => {
     if (!context.storageState) return undefined;
-    const text = (state: StorageStateLike) => {
-      const removed = removals(base, state);
-      return JSON.stringify(removed.cookies.length || removed.keys.length ? { ...state, removed } : state);
-    };
     let state = await context.storageState({ indexedDB: true });
-    let out = text(state);
-    if (out.length > MAX_STATE) { state = await context.storageState(); out = text(state); }
+    let out = textOf(base, state);
+    if (out.length > MAX_STATE) { state = await context.storageState(); out = textOf(base, state); }
     return out.length > MAX_STATE ? undefined : { text: out, state };
   };
 
@@ -151,7 +153,7 @@ export function browserKind(s: RuntimeServices): Kind {
     const context = session.context;
     if (!waiting.in || !context.storageState || !context.setStorageState) return;
     const done = async (base: Held | undefined) => {
-      keep(agentId, { ...(base ? { base, unit: 'base' as const } : {}) });
+      keep(agentId, base ? { base, unit: 'base' } : {});
       await rm(file(agentId, true), { force: true }).catch(() => undefined);
       tell(agentId);
     };
@@ -161,8 +163,7 @@ export function browserKind(s: RuntimeServices): Kind {
       const base = await stateIn(file(agentId));
       const next = putIn(await context.storageState({ indexedDB: true }), incoming, base);
       await context.setStorageState(next);
-      const removed = removals({ cookies: [], origins: [], removed: joinRemoved(base?.removed, incoming.removed) }, next); // those still gone are carried on
-      const text = JSON.stringify(removed.cookies.length || removed.keys.length ? { ...next, removed } : next);
+      const text = textOf({ cookies: [], origins: [], removed: joinRemoved(base?.removed, incoming.removed) }, next); // those still gone are carried on
       await seal(file(agentId), text);
       await done(heldOf(text, next));
       s.log.info('browser state put in', { agentId });

@@ -50,7 +50,7 @@ function shapeRefusal(given: string, platform: NodeJS.Platform): string | undefi
 
 const size = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
-export interface DeleteOptions {
+interface DeleteOptions {
   /** A throwaway copy with a data mark inside may go (only in the temp folder or a workspace). */
   dataCopy?: boolean;
   /** Into the Recycle Bin or Trash, or deleted for good; left out: the bin. */

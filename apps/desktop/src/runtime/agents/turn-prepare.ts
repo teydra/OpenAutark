@@ -59,7 +59,6 @@ import { mailMarker } from '../tools/mail-scope.ts';
 import { closingLine } from './closing-line.ts';
 import { hadTo } from './turn-types.ts';
 
-/** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 /** Wakes the human caused (a retry of a stopped answer is 'manual'): the only ones that end the human's pause of a task. */
 const BY_HUMAN: ReadonlySet<WakeReason> = new Set(['answer', 'manual']);
 /** Task states in which a bare 'task' wake has nothing to continue (the owner set the work aside, or it is over). */
