@@ -427,7 +427,7 @@ public final class TodoTest {
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
-        check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
+        check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // identity-sync P8: the answers come back by id through PageLink
         check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
@@ -465,8 +465,8 @@ public final class TodoTest {
         check(button.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && button.split("new BroadcastReceiver\\(\\)", -1).length == 2
                 && button.contains("if (off) holdCut();\n            BubbleTyping.lockChanged(off);\n            main.post(TodoButton.this::sync);")
                 && button.contains("if (hold.active() && !hold.released()) { holdCut(); return true; }") && button.contains("service.unregisterReceiver(lockChanged)"));
-        // the lock hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
-        check(button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();")
+        // the lock or the person hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
+        check(button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();")
                 && button.contains("BubbleCaret.insert(draft, draftStart, draftCaret, text)") && button.contains("String words = currentText().trim();"));
         // the panel's take blocks a second take from the dot (one take at a time: a cut hold becomes the panel's take)
         check(button.contains("if (busy || dictation != null || look != Look.DOT) return false;"));

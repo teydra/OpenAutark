@@ -517,10 +517,9 @@ final class TodoButton {
             if (!fresh && quickReadable != BubbleLock.readable(locked)) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
-            // only the lock hides the bubble (BubbleLock; the link and the person's choice still stand): a take running now is
-            // finished, never dropped – its words land in the draft, what nobody heard stays with it, a Send that waited goes on
-            boolean lockOnly = UseLink.linked() != null && !place.getBoolean(HIDDEN, false);
-            if (lockOnly && dictation != null) finishDictation(); else dropDictation();
+            // the lock (BubbleLock) or the person (its settings, the app's icon) hides the bubble and the link still stands: a take running
+            // now is finished, never dropped – its words land in the draft, what nobody heard stays with it, a Send that waited goes on
+            if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();
             remove();
         }
         followWake();
