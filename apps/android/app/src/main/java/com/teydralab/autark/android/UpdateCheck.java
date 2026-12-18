@@ -6,7 +6,7 @@
 // updates, a newer release downloads and installs by itself (UpdateRelease.automatic – SelfUpdate; Android installs at once
 // where it lets an app update itself, else its one confirm dialog); otherwise the line's "Update" does it. The
 // found release is remembered, so the line is there at once on the next start, even offline; after a failed download it
-// is forgotten, and "Try again" reads the feed anew before it downloads.
+// is forgotten, and "Try again" reads the feed anew before it downloads – by itself until the feed answers.
 // An install from Google Play and the Play build read no feed: Play updates them itself, and a GitHub release says nothing
 // about what Play offers (UpdateRelease.source). Their line, as often as a feed check, is the neutral "Check in Google
 // Play", which opens Autark's Play page – no version, no "available".
@@ -26,6 +26,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import com.teydralab.autark.android.phoneuse.Again;
 import com.teydralab.autark.android.relay.Json;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -41,6 +42,9 @@ final class UpdateCheck {
     private static volatile boolean fetching;
     /** "Try again" waits for the next answer: a release found downloads at once. Main thread only. */
     private static boolean retry;
+    /** How often the feed did not answer "Try again" in a row. Main thread only. */
+    private static int unanswered;
+    private static final Runnable LOOK_AGAIN = UpdateCheck::lookAgain;
 
     private UpdateCheck() {}
 
@@ -80,7 +84,13 @@ final class UpdateCheck {
         forget(shown);
         retry = true;
         shown.updates().step("Looking for the update…", -1, null, null);
-        if (!fetching) look(shown, installedCode(shown), lite(shown));
+        lookAgain();
+    }
+
+    /** Reads the feed for a "Try again" that still waits; with no screen shown the next start does it. */
+    private static void lookAgain() {
+        MainActivity shown = MainActivity.shown();
+        if (retry && !fetching && shown != null && !shown.isDestroyed()) look(shown, installedCode(shown), lite(shown));
     }
 
     /** Forgets the remembered release and when the feed was read, so the next start reads it anew (a download failed). */
@@ -93,32 +103,36 @@ final class UpdateCheck {
         fetching = true;
         new Thread(() -> {
             Map<String, Object> release = null;
-            String why = "No newer Autark is out.";
+            boolean answered = true;
             try {
                 String json = fetch(UpdateRelease.feed(lite));
                 preferences.edit().putLong("checkedAt", System.currentTimeMillis()).apply();
                 release = UpdateRelease.newer(json, installed, lite);
                 if (release != null) preferences.edit().putString("release", json).apply();
             } catch (IOException | RuntimeException error) {
-                why = "The update could not be loaded right now."; // offline or no feed yet: the next start looks again
+                answered = false; // offline or no feed yet: the next start looks again
             } finally {
                 fetching = false;
             }
             Map<String, Object> found = release;
-            String line = why;
-            MAIN.post(() -> deliver(found, line));
+            boolean read = answered;
+            MAIN.post(() -> deliver(found, read));
         }, "autark-update").start();
     }
 
     /** The answer goes to the screen shown now – a recreated activity's, never the destroyed one that asked. */
-    private static void deliver(Map<String, Object> release, String why) {
+    private static void deliver(Map<String, Object> release, boolean answered) {
         boolean wanted = retry;
-        retry = false;
+        retry = wanted && !answered; // "Try again" was pressed once and holds until the feed answers
+        unanswered = retry ? unanswered + 1 : 0;
+        MAIN.removeCallbacks(LOOK_AGAIN); // one wait at a time, also after a look of start's in between
+        if (retry) MAIN.postDelayed(LOOK_AGAIN, Again.againIn(unanswered, Again.SEND));
         MainActivity shown = MainActivity.shown();
         if (shown == null || shown.isFinishing() || shown.isDestroyed() || SelfUpdate.busy()) return; // the next start shows what is remembered
         if (release != null && wanted && UpdateRelease.route(release) == UpdateRelease.Route.DOWNLOAD) SelfUpdate.start(shown, release, shown.updates()::step, UpdateCheck::again);
         else if (release != null) present(shown, shown.updates(), release);
-        else if (wanted) shown.updates().step(why, -1, "Try again", UpdateCheck::again);
+        else if (retry) shown.updates().step("The update could not be loaded. It goes on by itself.", -1, null, null);
+        else if (wanted) shown.updates().step("No newer Autark is out.", -1, "Try again", UpdateCheck::again);
     }
 
     /** A newer release on screen: it downloads and installs by itself when it may (UpdateRelease.automatic; the try is

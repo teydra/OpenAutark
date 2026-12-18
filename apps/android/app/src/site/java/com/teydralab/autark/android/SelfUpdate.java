@@ -4,6 +4,8 @@
 // shows the real percent, checks size and SHA-256 against the release before it commits, and hands the install to
 // Android, which asks the person to confirm (or, where Android allows it for an app updating itself, installs at once).
 // The result comes back through UpdateReceiver. One update at a time; its last step survives a recreated activity.
+// A connection that breaks goes on by itself where it stopped (UpdateFetch), at once when the person is back in the app;
+// only what another try cannot change fails.
 // "Try again" runs the caller's own retry, which reads the release's feed anew – after a later release or in an upload
 // window the remembered SHA-256 is stale, and repeating it would fail the same way; a failed download also makes
 // UpdateCheck forget the remembered release.
@@ -21,15 +23,12 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import com.teydralab.autark.android.phoneuse.UseService;
 import android.provider.Settings;
+import com.teydralab.autark.android.phoneuse.Again;
+import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Map;
 
@@ -39,6 +38,7 @@ final class SelfUpdate {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile boolean running;
+    private static volatile UpdateFetch fetch;
     // Main-thread state. A checked APK waits in its Android session, not in an extra file or a second download.
     private static Staged staged;
     private static long nextProbe;
@@ -67,9 +67,12 @@ final class SelfUpdate {
 
     static boolean busy() { return running || waitingForPermission != null || CONFIRM.pending() != null; }
 
-    /** A new screen takes over the update's line and sees its last step at once. */
+    /** A screen (new, or back in front) takes over the update's line and sees its last step at once; a download that waits
+     * for its next try tries now. */
     static void attach(Activity activity, UpdateBar.Progress progress) {
         listener = progress;
+        UpdateFetch waiting = fetch;
+        if (waiting != null) waiting.now();
         if (text != null) progress.step(text, percent, action, onAction);
     }
 
@@ -129,7 +132,6 @@ final class SelfUpdate {
         long total = UpdateRelease.bytes(release);
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         PackageInstaller.Session session = null;
-        HttpURLConnection connection = null;
         try {
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(context.getPackageName());
@@ -138,28 +140,19 @@ final class SelfUpdate {
                     ? PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
             int id = installer.createSession(params);
             session = installer.openSession(id);
-            connection = (HttpURLConnection) new URL(Json.str(release, "url")).openConnection();
-            connection.setConnectTimeout(15_000);
-            connection.setReadTimeout(30_000);
-            connection.setInstanceFollowRedirects(true);
-            if (connection.getResponseCode() != 200) throw new IOException("the server answered " + connection.getResponseCode());
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long read = 0;
-            int shown = 0;
-            try (InputStream in = connection.getInputStream(); OutputStream out = session.openWrite("autark.apk", 0, total)) {
-                byte[] buffer = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buffer)) > 0) {
-                    if (read + n > total) throw new IOException("the file is larger than the release says");
-                    digest.update(buffer, 0, n);
-                    out.write(buffer, 0, n);
-                    read += n;
-                    int now = UpdateRelease.percent(read, total);
-                    if (now != shown) { shown = now; step("Downloading " + name + "… " + now + " %", now, null, null); }
-                }
+            int[] shown = { 0 };
+            fetch = new UpdateFetch(Json.str(release, "url"), total, Again.SEND, (read, waiting) -> {
+                int now = UpdateRelease.percent(read, total);
+                if (waiting) step("Download interrupted. It goes on by itself.", now, null, null);
+                else if (now != shown[0]) step("Downloading " + name + "… " + now + " %", now, null, null);
+                shown[0] = waiting ? -1 : now;
+            });
+            String sha256;
+            try (OutputStream out = session.openWrite("autark.apk", 0, total)) {
+                sha256 = fetch.into(out);
                 session.fsync(out);
             }
-            if (!UpdateRelease.verified(release, UpdateRelease.hex(digest.digest()), read)) throw new IOException("the download does not match the release (size or SHA-256)");
+            if (!UpdateRelease.verified(release, sha256, total)) throw new IOException("the download does not match the release (size or SHA-256)");
             Staged update = new Staged(context, session, id, release);
             if (silent) MAIN.post(() -> stage(update));
             else commit(update, false);
@@ -170,7 +163,7 @@ final class SelfUpdate {
             String reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             MAIN.post(() -> failed("Update failed: " + reason));
         } finally {
-            if (connection != null) connection.disconnect();
+            fetch = null;
         }
     }
 
