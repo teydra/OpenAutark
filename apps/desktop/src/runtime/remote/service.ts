@@ -258,7 +258,7 @@ export class RemoteService {
       const row = this.target.incoming().find((request) => request.id === id);
       if (!row?.accountPhone || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
     }
-    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(naming.replace ? { replace: true } : {}) });
+    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(naming.replace ? { replace: true } : {}), ...(naming.as !== undefined ? { as: naming.as } : {}) });
     this.target.decide(id, accept, naming);
   }
 

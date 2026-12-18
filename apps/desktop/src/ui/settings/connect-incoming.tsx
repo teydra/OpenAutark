@@ -47,14 +47,17 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   // A Company ID join: the name the joining device picked; one that names nobody is a new person called like the device.
   const named = (request.proposedName ?? '').trim();
   const as = named || request.name.trim();
-  const person = company && named ? people.value.find((entry) => entry.name.trim().toLowerCase() === named.toLowerCase()) : undefined;
+  // The device holding the request says who that is (request.user); one before 0.3.67 does not – then the same name counts
+  const called = (request.user?.name ?? named).trim().toLowerCase();
+  const known = company && called ? people.value.find((entry) => entry.name.trim().toLowerCase() === called) : undefined;
+  const person = company ? request.user ?? known : undefined;
   // main 9b75c069: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
   const [replace, setReplace] = useState(true);
-  const shown = request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : person ? replaceable(request.replaces, person.id === 'human' ? '' : person.id) : [];
+  const shown = request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : known ? replaceable(request.replaces, known.id === 'human' ? '' : known.id) : [];
   const accept = async (who: { folders?: string[] }) => {
     if (busy) return;
     const ends = replace && shown.length > 0;
-    const done = await run(() => rpc.call('remote.decide', { id: request.id, accept: true, ...who, ...(ends ? { replace: true } : {}) }), 'Could not accept');
+    const done = await run(() => rpc.call('remote.decide', { id: request.id, accept: true, ...who, ...(request.as !== undefined ? { as: request.as } : {}), ...(ends ? { replace: true } : {}) }), 'Could not accept');
     if (done) props.onClose();
   };
   return (

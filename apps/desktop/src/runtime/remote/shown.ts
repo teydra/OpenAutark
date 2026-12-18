@@ -16,7 +16,7 @@ import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { Bus } from '../bus.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
-import { bad, input, onlyKeys, optBool, text } from '../rpc/params.ts';
+import { bad, input, onlyKeys, optBool, optText, text } from '../rpc/params.ts';
 import { DELIVERY_GRACE_MS, MAX_OPEN, REQUEST_TTL_MS, type Naming, type Timers } from './requests.ts';
 
 export const REQUESTS_METHOD = 'remote.requests';
@@ -26,6 +26,8 @@ export const DECIDE_MS = 15_000;
 const SEND_MS = 10_000;
 const MAX_ROWS = MAX_OPEN;
 const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
+/** RemoteIncoming.as: a user number and a name. */
+const AS_CHARS = 200;
 const REQUEST_ID = /^rr_[0-9a-f]{16}$/;
 
 /** The answer to a request (remote.decide). */
@@ -37,12 +39,13 @@ export interface Decision extends Naming { id: string; accept: boolean }
  */
 export function readDecide(params: unknown): Decision {
   const o = input(params);
-  onlyKeys(o, ['id', 'accept', 'replace', 'name', 'user', 'personId', 'newPerson']);
+  onlyKeys(o, ['id', 'accept', 'replace', 'as', 'name', 'user', 'personId', 'newPerson']);
   const id = text(o, 'id', { max: 40 });
   if (!REQUEST_ID.test(id)) bad('id', 'a request id');
   const accept = optBool(o, 'accept') ?? bad('accept', 'true or false');
   const replace = optBool(o, 'replace') === true; // a phone's "Replace the old …" (main 9b75c069); never on by default
-  return { id, accept, ...(replace ? { replace } : {}) };
+  const as = optText(o, 'as', { max: AS_CHARS, allowEmpty: true });
+  return { id, accept, ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}) };
 }
 
 export interface ShownMesh {
@@ -87,12 +90,13 @@ function parseRow(value: unknown, at: number, now: number, via: RemoteIncoming['
   const left = Math.min(Math.max(expiresAt - at, 0), REQUEST_TTL_MS + DELIVERY_GRACE_MS);
   if (left <= 0) return undefined;
   const user = row.user as { n?: unknown; name?: unknown } | undefined;
-  const owner = kind === 'personal' && user && Number.isSafeInteger(user.n) ? { user: { n: user.n as number, name: plainLabel(user.name, 80) || `Person ${user.n}` } } : {};
+  const owner = user && Number.isSafeInteger(user.n) ? { user: { n: user.n as number, name: plainLabel(user.name, 80) || `Person ${user.n}` } } : {};
   const proposedName = kind === 'company' ? plainLabel(row.proposedName, 80) : '';
   return {
     id, kind, deviceKind, deviceId, name: plainLabel(row.name) || 'Device', fingerprint, code,
     ...(typeof address === 'string' && /^[0-9a-fA-F.:]{2,45}$/.test(address) ? { address } : {}),
-    expiresAt: now + left, ...(via ? { via } : {}), ...(proposedName ? { proposedName } : {}), ...owner,
+    expiresAt: now + left, ...(via ? { via } : {}), ...(proposedName ? { proposedName } : {}),
+    ...(typeof row.as === 'string' && row.as.length <= AS_CHARS ? { as: row.as } : {}), ...owner,
   };
 }
 

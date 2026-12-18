@@ -46,6 +46,8 @@ export interface Naming {
   alone?: boolean;
   /** A phone that pairs again: end its older rows (main 9b75c069). */
   replace?: boolean;
+  /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
+  as?: string;
 }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
@@ -145,12 +147,16 @@ export class TargetRequests {
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
     const name = request.proposedName ?? request.label;
-    const user = personal ? request.meaning.user : request.proposedName ? this.peopleCalled(request.proposedName)[0]?.n : undefined;
+    const user = this.userOf(request);
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
     const clash = personal ? undefined : this.clash(request.proposedName, request.newAccount);
     if (clash) throw new WorkforceError('conflict', clash);
+    if (naming.as !== undefined && naming.as !== this.shownAs(request)) {
+      this.deps.changed(); // the row as it is now
+      throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
+    }
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
     request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);
@@ -161,6 +167,15 @@ export class TargetRequests {
     }
     this.end(request, 'accepted');
   }
+
+  /** Whose device Accept makes it – for decide and for every screen that shows the request; undefined: a new person. */
+  private userOf(request: Request): number | undefined {
+    if (request.meaning.kind === 'personal') return request.meaning.user;
+    return request.proposedName ? this.peopleCalled(request.proposedName)[0]?.n : undefined;
+  }
+
+  /** Who joins, as the row shows it; an Accept sends it back (Naming.as). */
+  private shownAs(request: Request): string { return `${this.userOf(request) ?? 'new'}:${request.proposedName ?? ''}`; }
 
   private peopleCalled(name: string): Array<{ n: number; name: string }> {
     const same = (value: string) => plainLabel(value, 80).toLowerCase(); // as the joining side saw it
@@ -226,7 +241,8 @@ export class TargetRequests {
     if (!request?.key || request.stage !== 'shown') return fail('not_found', 'This request is no longer open.');
     if (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(request.key, 'remote-name', request.session, body.name), body.mac)) return fail('forbidden', 'Not your request.');
     const name = plainLabel(body.name, 80);
-    if (request.stage !== 'shown' || request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
+    if ((request.stage as Stage) !== 'shown') return fail('not_found', 'This request is no longer open.'); // answered during the check, under the name before
+    if (request.meaning.kind !== 'company' || name === (request.proposedName ?? '')) return { ok: true };
     const clash = this.clash(name, request.newAccount);
     if (clash) {
       // a phone before 0.3.67 gives up here without a cancel: its request must not stay on the screens
@@ -366,12 +382,12 @@ export class TargetRequests {
   }
 
   private view(request: Request): RemoteIncoming {
-    const user = request.meaning.user;
+    const user = this.userOf(request);
     return {
       id: request.id, kind: request.meaning.kind, deviceKind: request.info.kind, deviceId: request.info.id, name: request.label,
       fingerprint: fingerprintOf(fromB64url(request.info.pub)), code: request.code ?? '', ...(request.address ? { address: request.address } : {}),
       ...(request.accountPhone ? { accountPhone: true } : {}),
-      expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}),
+      expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}), as: this.shownAs(request),
       ...(user !== undefined ? { user: { n: user, name: plainLabel(this.deps.person(user), 80) || `Person ${user}` } } : {}),
     };
   }
