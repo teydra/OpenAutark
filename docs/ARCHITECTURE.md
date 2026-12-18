@@ -66,9 +66,10 @@ tells the AI.
   `companies.ts` (several companies per installation, §3; leaving or deleting one: `company-remove.ts`),
   `host-services.ts` (notifications with their sound, §4.2),
   `updates/*` (electron-updater state machine, one for all companies of the PC, §3: `update-share.ts`; on macOS, where
-  Squirrel.Mac refuses an ad-hoc signed app, an own self-update `updates/mac-self-update.ts`; a Linux `.deb` install – `host/package-format.ts` – only offers the new
-  `.deb` as a download; `linux-package.ts` – a `.deb` not older than the running app moves the terminal installer's
-  `~/.local/share/applications/autark.desktop` aside (only a file exactly as that script wrote it), so the menu and the
+  Squirrel.Mac refuses an ad-hoc signed app, an own self-update `updates/mac-self-update.ts`; a Linux `.deb` install –
+  `host/package-format.ts` – only offers the new `.deb` as a download; `linux-package.ts` – a `.deb` not older than the
+  running app moves the terminal installer's `~/.local/share/applications/autark.desktop` aside (only a file exactly as
+  that script wrote it), so the menu and the
   sign-in start mean the package), `keyring-name.ts` (a data folder moved from the old name keeps that name
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
@@ -132,10 +133,10 @@ removed <time>`, and a plain start then opens the next company); the only compan
 typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
 stages that backup's restore into the next free company folder (`portability/company.ts`). All companies of a PC
 share one updater (18.12.2026, `updates/update-share.ts` over the local socket of `updates/update-link.ts`): the first
-company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and when
-it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS has no
-such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at most
-every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
+company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
+when it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS
+has no such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at
+most every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
 streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
 to 1 min. Before an install every company stops its work; when one cannot, all go on and the text names it. One install
 runs at a time per PC (`updates/install-helper.ts`:
