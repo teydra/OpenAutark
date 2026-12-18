@@ -49,10 +49,6 @@ export interface ClaudeTurnsDeps {
 
 export class ClaudeTurns {
   private readonly deps: ClaudeTurnsDeps;
-  private readonly now: () => number;
-  private readonly uuid: () => string;
-  private readonly noEffort: ReadonlySet<string>;
-  private readonly purging: ReadonlyMap<string, Promise<unknown>>;
   private readonly running = new Map<string, Lease>();
   private readonly starting = new Map<string, StartingLine[]>();
   /** runId → user lines steered into the running turn (17:09): the turn ends only once each was answered or the CLI ended. */
@@ -61,10 +57,6 @@ export class ClaudeTurns {
 
   constructor(deps: ClaudeTurnsDeps) {
     this.deps = deps;
-    this.now = deps.now;
-    this.uuid = deps.uuid;
-    this.noEffort = deps.noEffort;
-    this.purging = deps.purging;
   }
 
   /**
@@ -85,7 +77,7 @@ export class ClaudeTurns {
     if (starting) { starting.push({ text, taken }); return true; }
     const stdin = this.running.get(runId)?.child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded) return false; // the turn already answered: the next turn reads it
-    const uuid = this.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
+    const uuid = this.deps.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
     if (taken) this.live.get(runId)?.waiting.set(uuid, taken);
     stdin.write(`${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
     this.steered.set(runId, (this.steered.get(runId) ?? 0) + 1);
@@ -100,8 +92,8 @@ export class ClaudeTurns {
   async setModel(runId: string, model: string, effort: Effort): Promise<boolean> {
     const turn = this.live.get(runId);
     const stdin = this.running.get(runId)?.child.stdin;
-    if (!turn || !stdin || stdin.destroyed || stdin.writableEnded || (effort !== turn.effort && !this.noEffort.has(model))) return false;
-    const id = `set_model_${this.uuid().slice(0, 8)}`;
+    if (!turn || !stdin || stdin.destroyed || stdin.writableEnded || (effort !== turn.effort && !this.deps.noEffort.has(model))) return false;
+    const id = `set_model_${this.deps.uuid().slice(0, 8)}`;
     stdin.write(`${JSON.stringify({ type: 'control_request', request_id: id, request: { subtype: 'set_model', model: cliModel(model) } })}\n`);
     turn.asked = { id, model, calls: turn.state.modelCalls };
     return true;
@@ -130,14 +122,14 @@ export class ClaudeTurns {
   /** One CLI process of a turn: the user message, then its stream until the result or its end; `fresh`: the new session it announces (B-080). */
   async attempt(command: string, args: string[], env: NodeJS.ProcessEnv, input: EngineTurnInput, content: Array<Record<string, unknown>>, fresh?: { ref: string; generation: number }, secure?: ClaudeSecure): Promise<Attempt> {
     // Wave 2: never while this account's histories are being purged (nothing awaits between here and the spawn).
-    for (let purge = this.purging.get(input.account.id); purge; purge = this.purging.get(input.account.id)) await purge.catch(() => undefined);
+    for (let purge = this.deps.purging.get(input.account.id); purge; purge = this.deps.purging.get(input.account.id)) await purge.catch(() => undefined);
     // Stopped while the turn was being prepared (a look before it, a purge): no CLI and no model call after the Stop, as on Codex (codex/turn.ts).
-    if (input.signal.aborted) return { parser: new ClaudeStreamParser(() => {}, this.now), broken: false, interrupted: true, model: input.model, started: false };
+    if (input.signal.aborted) return { parser: new ClaudeStreamParser(() => {}, this.deps.now), broken: false, interrupted: true, model: input.model, started: false };
     input.beforeDispatch?.();
     const lease = this.deps.supervisor.spawn({ command, args, owner: `claude:${input.runId}`, kind: 'heavy', turn: true, cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
     this.running.set(input.runId, lease);
     const emit = (event: EngineEvent) => { try { input.onEvent(secure?.waited ? secure.waited.stamp(event) : event); } catch { /* isolate */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
-    const parser = new ClaudeStreamParser(emit, this.now);
+    const parser = new ClaudeStreamParser(emit, this.deps.now);
     const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map() };
     this.live.set(input.runId, turn);
     // Sicher-Runde 19.11.2026: Secure mode – the CLI's permission prompts are answered here through the gate (permissions.ts).
@@ -159,7 +151,7 @@ export class ClaudeTurns {
     let backgroundWaitMs = 0, backgroundWaits = 0;
     const stopBackgroundWait = () => {
       if (backgroundSince === undefined) return;
-      backgroundWaitMs += Math.max(0, this.now() - backgroundSince);
+      backgroundWaitMs += Math.max(0, this.deps.now() - backgroundSince);
       backgroundSince = undefined;
     };
     const finished = new Promise<void>((resolve) => {
@@ -188,7 +180,7 @@ export class ClaudeTurns {
         if (result) results++;
         // B-080: native background work stays part of the turn; measure only the hold after a result.
         if (parser.state.background.size > 0 && !parser.state.isError) {
-          if (result && backgroundSince === undefined) { backgroundSince = this.now(); backgroundWaits++; }
+          if (result && backgroundSince === undefined) { backgroundSince = this.deps.now(); backgroundWaits++; }
           return;
         }
         // Steered lines (17:09) are taken into this turn or answered as their own: no more input, then each

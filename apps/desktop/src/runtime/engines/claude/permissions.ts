@@ -22,8 +22,7 @@ import type { FileScope, SecurityService } from '../../security/service.ts';
 import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-settings.ts';
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, WaitedSteps, type NativeTurn } from '../codex/native-gate.ts';
-import { isRecord, str } from '../shared.ts';
-import { HUB_SERVER } from './stream.ts';
+import { HUB_SERVER, isRecord, str } from '../shared.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
 
 /** A Secure-mode agent turn: its permission flags, its `--settings` text and the answer to one can_use_tool request. */
@@ -67,8 +66,7 @@ export function secureSettings(scope: FileScope, platform: NodeJS.Platform = pro
   else if (scope.web === 'chosen') allow.push(...(scope.sites ?? []).filter((site) => /^[a-z0-9.:-]+$/.test(site)).map((site) => `WebFetch(domain:${site})`));
   const deny = folderRules('Edit', scope.closed, platform);
   // Folders inside open ones whose edits still ask (Autark's setup there, e.g. <workspace>/skills): `ask` beats `allow`.
-  // Read when the service's FileScope names them (`guarded`, see build/S3.md); none until then.
-  const ask = folderRules('Edit', (scope as FileScope & { guarded?: string[] }).guarded ?? [], platform);
+  const ask = folderRules('Edit', scope.guarded ?? [], platform);
   return JSON.stringify({ disableAllHooks: true, permissions: { allow, deny, ...(ask.length ? { ask } : {}) } });
 }
 

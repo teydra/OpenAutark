@@ -2,7 +2,7 @@
 // blocks PortableGit's sh.exe and bash.exe – the process starts and ends at once with exit 0xC0E90002 = 3236495362, a
 // CodeIntegrity status, no error and no output; customers with Smart App Control meet the same).
 // Agents and engines run their commands in PowerShell already (tools/builtin/files.ts windowsShell; Claude Code turns
-// have no native Bash – claude/lean.ts coreTools; Codex threads no native shell – codex/helper-thread.ts). Bash is what an
+// have no native Bash – claude/lean.ts CORE_TOOLS; Codex threads no native shell – codex/helper-thread.ts). Bash is what an
 // agent reaches for itself for a POSIX script; what runs it here is decided once per process start:
 // - Git Bash where one is found (CLAUDE_CODE_GIT_BASH_PATH, the Git of a git.exe on PATH, %ProgramFiles%\Git,
 //   %LOCALAPPDATA%\Programs\Git – the places Claude Code looks too) and `bash -c "exit 0"` ends with 0;

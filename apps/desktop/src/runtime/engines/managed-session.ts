@@ -13,28 +13,10 @@ import { measure, type ManagedPathStore } from './managed-path.ts';
 
 export type { ManagedPathStore } from './managed-path.ts';
 
-type Engine = { id: string };
-const opened = new WeakMap<Engine, Map<string, Set<string>>>();
 const LIMIT_PER_ACCOUNT = 1024;
 /** How long a transcript must hold still before its seal (Codex may still be flushing its rollout after turn/completed). */
 const SETTLE_MS = 300;
 
-export function canContinueManaged(engine: Engine, account: string, ref: string): boolean {
-  if (engine.id !== 'claude' && engine.id !== 'codex') return true;
-  return opened.get(engine)?.get(account)?.has(ref) === true;
-}
-export function rememberManaged(engine: Engine, account: string, ref: string): void {
-  let accounts = opened.get(engine);
-  if (!accounts) opened.set(engine, accounts = new Map());
-  let refs = accounts.get(account);
-  if (!refs) accounts.set(account, refs = new Set());
-  refs.delete(ref);
-  refs.add(ref);
-  if (refs.size > LIMIT_PER_ACCOUNT) refs.delete(refs.values().next().value!);
-}
-export function forgetManaged(engine: Engine, account: string, ref: string): void {
-  opened.get(engine)?.get(account)?.delete(ref);
-}
 export const LEGACY_SESSION = 'This native session is not from the current managed-shell runtime. A new session starts from the Autark history.';
 
 /** Whether a bound `ref` may resume natively on `engine` (Engine.managedResume): an engine without it – always; no account or a failed check – never. */
@@ -45,7 +27,7 @@ export async function resumable(engine: { managedResume?(account: Account, ref: 
 }
 
 export interface ManagedSessionsDeps {
-  engine: Engine;
+  engine: { id: string };
   /** The persistent marks (undefined: process memory only). */
   store?: ManagedPathStore;
   /** The native transcript the engine resumes `ref` from now (undefined: none); `known` is the path its mark holds. */
@@ -56,6 +38,7 @@ export interface ManagedSessionsDeps {
 /** One engine's trust in its native refs: process memory first, then the persistent mark. */
 export class ManagedSessions {
   private readonly deps: ManagedSessionsDeps;
+  private readonly own = new Map<string, Set<string>>(); // account → the refs this process opened or wrote, newest last
   private readonly writes = new Map<string, number>(); // account + ref → its newest own write (an older write's late seal is dropped)
   private readonly sealing = new Set<Promise<void>>();
   private counter = 0;
@@ -71,9 +54,18 @@ export class ManagedSessions {
     return mine;
   }
 
+  /** Trusts `ref` while this process runs (the newest LIMIT_PER_ACCOUNT of an account). */
+  remember(accountId: string, ref: string): void {
+    let refs = this.own.get(accountId);
+    if (!refs) this.own.set(accountId, refs = new Set());
+    refs.delete(ref);
+    refs.add(ref);
+    if (refs.size > LIMIT_PER_ACCOUNT) refs.delete(refs.values().next().value!);
+  }
+
   /** An own write of `ref` starts (a turn, a fork's reservation): trusted in this process, cold after a restart until its seal. */
   opened(account: Account, ref: string): void {
-    rememberManaged(this.deps.engine, account.id, ref);
+    this.remember(account.id, ref);
     this.begin(account, ref);
     const store = this.deps.store;
     try { store?.pending(this.key(account, ref), store.transcript(this.key(account, ref))); } catch { /* no mark: cold after a restart */ }
@@ -81,7 +73,7 @@ export class ManagedSessions {
 
   /** An own write of `ref` ended under CLI version `cli`: trusted here, and its transcript sealed once it holds still. */
   sealed(account: Account, ref: string, cli: string | undefined): Promise<void> {
-    rememberManaged(this.deps.engine, account.id, ref);
+    this.remember(account.id, ref);
     const store = this.deps.store;
     if (!store) return Promise.resolve();
     const mine = this.begin(account, ref);
@@ -102,7 +94,7 @@ export class ManagedSessions {
    * at each check and not remembered, so a transcript extended outside Autark after a restart stays cold until an own write.
    */
   async trusted(account: Account, ref: string): Promise<boolean> {
-    if (canContinueManaged(this.deps.engine, account.id, ref)) return true;
+    if (this.own.get(account.id)?.has(ref)) return true;
     const store = this.deps.store;
     if (!store) return false;
     const key = this.key(account, ref);
@@ -113,7 +105,7 @@ export class ManagedSessions {
 
   /** The session was deleted: neither memory nor mark trusts its ref again. */
   forget(account: Account, ref: string): void {
-    forgetManaged(this.deps.engine, account.id, ref);
+    this.own.get(account.id)?.delete(ref);
     this.writes.delete(`${account.id}\u0000${ref}`);
     try { this.deps.store?.remove(this.key(account, ref)); } catch { /* a stale row only ever means cold */ }
   }

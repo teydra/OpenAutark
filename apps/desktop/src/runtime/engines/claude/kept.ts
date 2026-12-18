@@ -126,7 +126,6 @@ export class ClaudeKept {
     for (const proc of idle.slice(0, live.length - MAX_KEPT + 1)) this.close(proc.ref);
   }
 
-  /** Every kept process of an account (its histories are purged) or of the app (shutdown). */
   /**
    * 08.12.2026 (memory relief, agents/memory-relief.ts): while turns wait for memory, every kept process that runs no line
    * and spoke last at least `quietMs` ago is closed (a live call's next line, a second later, keeps its own); its owner's
@@ -139,6 +138,7 @@ export class ClaudeKept {
     return idle.length;
   }
 
+  /** Every kept process of an account (its histories are purged) or of the app (shutdown). */
   closeAll(accountId?: string): void {
     for (const proc of [...this.procs.values()]) if (!accountId || proc.accountId === accountId) this.close(proc.ref);
   }

@@ -54,17 +54,17 @@ import * as path from 'node:path';
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
-import type { ExecutableFinder } from '../../accounts/executables.ts';
+import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
-import { ClaudeStatus, USER_SETTINGS_ONLY } from './status.ts';
-import { HUB_SERVER } from './stream.ts';
+import { ClaudeStatus } from './status.ts';
+import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, contextText, fileLine, sameFolder, declinedError } from '../shared.ts';
+import { ERR, HUB_SERVER, contextText, fileLine, sameFolder, declinedError } from '../shared.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
-import { AGENT_ENV, CliFlags, LEAN_ENV, coreTools, hubConfig, promptArgs } from './lean.ts';
+import { AGENT_ENV, CORE_TOOLS, CliFlags, LEAN_ENV, NO_HUB, baseArgs, hubConfig, promptArgs } from './lean.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
 import { ClaudeKept, KEPT_GONE } from './kept.ts';
@@ -100,6 +100,9 @@ export interface ClaudeEngineDeps {
   managed?: ManagedPathStore;
 }
 
+/** A result the CLI marked as an error. B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts). */
+const failure = (s: ClaudeStreamParser['state']) => claudeDown(s.assistantError, s.errorText) ? ERR.unavailable(providerDownMessage('Anthropic')) : ERR.failed();
+
 export class ClaudeEngine implements Engine {
   readonly id: EngineId = 'claude';
   readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true };
@@ -113,7 +116,7 @@ export class ClaudeEngine implements Engine {
   private readonly folders = new Map<string, string>(); // session id → the folder its turns ran in (this process)
   /** Wave 2: account id → its running `claude purge`; a turn of that account starts only after it. */
   private readonly purging = new Map<string, Promise<unknown>>();
-  private readonly forks = new ClaudeForks({ files: { folders: (dir) => this.files.folders(dir), size: (file) => this.files.size(file) }, uuid: () => this.uuid() }); // B-057: pending forks (fork.ts)
+  private readonly forks: ClaudeForks; // B-057: pending forks (below)
   private readonly kept: ClaudeKept; // KI-Runde 17.11.2026: the processes kept for calls' voices (kept.ts)
   private readonly turns: ClaudeTurns; // the running turns' processes (turns.ts)
   private readonly cli = new CliFlags(); // the flags this Claude Code version takes (lean.ts)
@@ -124,6 +127,7 @@ export class ClaudeEngine implements Engine {
     this.files = deps.files ?? nodeFiles;
     this.now = deps.now ?? Date.now;
     this.uuid = deps.uuid ?? (() => crypto.randomUUID());
+    this.forks = new ClaudeForks({ files: this.files, uuid: this.uuid });
     this.status = new ClaudeStatus({ supervisor: deps.supervisor, tempDir: deps.tempDir, now: this.now, env: deps.env, graceMs: deps.graceMs });
     this.kept = new ClaudeKept({ supervisor: deps.supervisor, graceMs: deps.graceMs ?? CLAUDE_EXIT_GRACE_MS, now: this.now });
     this.trust = new ManagedSessions({ engine: this, store: deps.managed, locate: (account, ref) => this.transcriptOf(account, ref) });
@@ -164,7 +168,7 @@ export class ClaudeEngine implements Engine {
   }
 
   private async runTurn(input: EngineTurnInput, kept: boolean): Promise<EngineTurnResult> {
-    if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: { code: 'conflict', message: LEGACY_SESSION, details: { rebase: true } } };
+    if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: ERR.rebase(LEGACY_SESSION) };
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
     if (kept) return this.keptTurn(exe, input);
@@ -188,15 +192,14 @@ export class ClaudeEngine implements Engine {
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
-      const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
-        '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : [], secure?.settings),
+      const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings),
         ...(agentTurn ? this.cli.args() : [])]; // summarized thinking, and compaction near the run ceiling where the CLI can (lean.ts)
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.
         await this.files.writeFile(mcpFile, hubConfig(input.mcp));
         args.push('--mcp-config', mcpFile, '--strict-mcp-config', ...(secure?.args ?? ['--permission-mode', 'bypassPermissions']));
       } else {
-        args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none');
+        args.push(...NO_HUB);
         // A runtime helper turn (decision, verifier, compaction) never resumes, so Claude Code keeps no transcript of it (the prompt may hold outside content).
         if (input.tools.length === 0 && !resume) args.push('--no-session-persistence');
       }
@@ -225,24 +228,30 @@ export class ClaudeEngine implements Engine {
     if (s.compacted) result.compacted = true; // B-049 F6: the next turn sends every volatile section again
     if (input.mcp || input.tools.length || resume) this.ranIn(result.session!.ref, input.cwd); // helper turns keep no session
     if (interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
-    if (parser.limited()) return { ...result, stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) };
-    if (parser.billing()) return { ...result, stop: 'error', error: billingError('Anthropic', s.errorText || s.text) }; // 06.12.2026: a payment problem of the plan
-    if (parser.signedOut()) return { ...result, stop: 'error', error: ERR.unavailable('Claude Code is not signed in for this account.') };
+    const refused = this.refused(parser);
+    if (refused) return { ...result, ...refused };
     if (!ran.started && !broken) return { ...result, stop: 'error', error: ERR.unavailable('Claude Code ended before it began the turn – this Claude Code may be older than Autark needs; updating it fixes that.') };
     if (!s.done || broken) return { ...result, stop: 'error', error: ERR.unavailable('Claude Code stopped unexpectedly.') };
     if (s.isError) {
       if (resume && (MISSING_SESSION.test(s.errorText ?? '') || POISONED.test(s.errorText ?? ''))) {
         this.folders.delete(resume);
-        return { ...result, session: undefined, stop: 'error', error: { code: 'conflict', message: 'Claude Code could not resume this session.', details: { rebase: true } } };
+        return { ...result, session: undefined, stop: 'error', error: ERR.rebase('Claude Code could not resume this session.') };
       }
       // 19.11.2026 (Vera, company-2: Sonnet declined her history six turns in a row, each renewal on the same model): the model's
       // safeguards declined – a model outage, never the account's (details.local: no cooling); turn.ts leaves this model out of the turn.
       if (parser.declined()) return { ...result, session: undefined, stop: 'error', error: declinedError(parser.declinedCategory()) };
-      // B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts).
-      if (claudeDown(s.assistantError, s.errorText)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('Anthropic')) };
-      return { ...result, stop: 'error', error: ERR.failed() };
+      return { ...result, stop: 'error', error: failure(s) };
     }
     return result;
+  }
+
+  /** The account itself refused: its limit, a payment problem of the plan (06.12.2026) or no sign-in. */
+  private refused(parser: ClaudeStreamParser): Pick<EngineTurnResult, 'stop' | 'error'> | undefined {
+    const s = parser.state;
+    if (parser.limited()) return { stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) };
+    if (parser.billing()) return { stop: 'error', error: billingError('Anthropic', s.errorText || s.text) };
+    if (parser.signedOut()) return { stop: 'error', error: ERR.unavailable('Claude Code is not signed in for this account.') };
+    return undefined;
   }
 
   /**
@@ -251,7 +260,7 @@ export class ClaudeEngine implements Engine {
    * nothing, so the caller says the line again with the call so far in front. Without a ref a new process starts as a
    * helper turn does (our prompt only, no tools, nothing on disk), and its session id is the ref the next line brings.
    */
-  private async keptTurn(exe: NonNullable<Awaited<ReturnType<ExecutableFinder['find']>>>, input: EngineTurnInput): Promise<EngineTurnResult> {
+  private async keptTurn(exe: Executable, input: EngineTurnInput): Promise<EngineTurnResult> {
     let ref = input.session?.ref;
     if (ref && !this.kept.has(ref)) return { text: '', stop: 'error', error: KEPT_GONE };
     ref ??= await this.startKept(exe, input);
@@ -262,12 +271,11 @@ export class ClaudeEngine implements Engine {
     const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the call gate's lines have an answer form
     if (line.interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
-    if (line.parser.limited()) { this.kept.close(ref); return { ...result, stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) }; }
-    if (line.parser.billing()) { this.kept.close(ref); return { ...result, stop: 'error', error: billingError('Anthropic', s.errorText || s.text) }; }
-    if (line.parser.signedOut()) { this.kept.close(ref); return { ...result, stop: 'error', error: ERR.unavailable('Claude Code is not signed in for this account.') }; }
+    const refused = this.refused(line.parser);
+    if (refused) { this.kept.close(ref); return { ...result, ...refused }; }
     // A process that ended under a line it had from an earlier one is gone like an idled one; one that never answered could not start.
     if (line.broken) { this.kept.close(ref); return { ...result, stop: 'error', error: input.session ? KEPT_GONE : ERR.unavailable('Claude Code stopped unexpectedly.') }; }
-    if (s.isError) return { ...result, stop: 'error', error: claudeDown(s.assistantError, s.errorText) ? ERR.unavailable(providerDownMessage('Anthropic')) : ERR.failed() };
+    if (s.isError) return { ...result, stop: 'error', error: failure(s) };
     return result;
   }
 
@@ -284,15 +292,13 @@ export class ClaudeEngine implements Engine {
    * the process), and its prompt cache is asked for an hour like an agent session's – a kept conversation is read again on every
    * line.
    */
-  private async startKept(exe: NonNullable<Awaited<ReturnType<ExecutableFinder['find']>>>, input: KeepOpenInput): Promise<string> {
+  private async startKept(exe: Executable, input: KeepOpenInput): Promise<string> {
     for (let purge = this.purging.get(input.account.id); purge; purge = this.purging.get(input.account.id)) await purge.catch(() => undefined);
     const ref = this.uuid();
     await this.files.mkdir(this.deps.tempDir);
     const promptFile = input.system.stable ? path.join(this.deps.tempDir, `claude-kept-${ref.slice(0, 8)}.prompt.md`) : undefined;
     if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
-    const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, []),
-      '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none', '--no-session-persistence', '--session-id', ref,
+    const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), ...promptArgs(promptFile, []), ...NO_HUB, '--no-session-persistence', '--session-id', ref,
       ...(input.outputSchema ? ['--json-schema', JSON.stringify(input.outputSchema)] : [])];
     // the CLI has read the prompt file once its first line ended (or it ended)
     const read = promptFile ? () => { void this.files.rm(promptFile).catch(() => {}); } : undefined;

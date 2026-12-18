@@ -3,11 +3,11 @@
 // ("tasks.add" → "tasks__add", see engines/shared.ts toWireName).
 // Owns: our name ↔ wire name mapping for the hub. Never: decides which tools are offered.
 
-import { toWireName } from '../engines/shared.ts';
+import { HUB_SERVER, toWireName } from '../engines/shared.ts';
 import type { ToolSpec } from '../tools/types.ts';
 
-/** Server name the engines register the hub under (= HUB_SERVER in engines/claude/stream.ts). */
-export const MCP_SERVER_NAME = 'workforce';
+/** Server name the engines register the hub under. */
+export const MCP_SERVER_NAME = HUB_SERVER;
 const QUALIFIED = `mcp__${MCP_SERVER_NAME}__`;
 
 export function mcpWireName(name: string): string {
