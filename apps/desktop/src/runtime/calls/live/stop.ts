@@ -37,8 +37,6 @@ export interface StopDeps {
   bridge: Bridge;
   timers: Timers;
   holdMs?: number;
-  /** A voice's standing instructions again after a resume (voice-context.ts): the shared voice's (key SHARED_VOICE) or an agent's own mouth's. */
-  rules?(entry: LiveEntry, key: string): string | undefined;
 }
 
 /** Who stops: the owner, or another caller, who stops only what runs in a chat `may` lets through. */
@@ -131,10 +129,7 @@ export class CallStops {
         s.wakes.wake({ agentId: item.agentId, reason: 'manual', conversationId: item.conversationId, ...(item.taskId ? { taskId: item.taskId } : {}), note: text, coalesceKey: `call-resume:${entry.state.callId}:${item.agentId}` });
       } catch (error) { s.log.warn('call resume wake failed', { agentId: item.agentId, error: String(error) }); }
     }
-    for (const [key, session] of entry.voices) {
-      const rules = this.deps.rules?.(entry, key);
-      if (rules) quiet(() => session.redirect(rules), undefined);
-    }
+    this.deps.hub.parts?.roles(entry); // every voice gets its standing instructions again
     return held.map((item) => item.agentId);
   }
 

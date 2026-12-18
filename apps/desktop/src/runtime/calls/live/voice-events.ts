@@ -134,7 +134,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       entry.voices.delete(key); // this voice only: the call's other sessions go on – first, so no held word goes into it
       if (entry.ear === key) entry.ear = undefined;
       if (entry.state.floor && !refused) answer(agentId, 'end'); // a holder whose session went is no holder
-      if (key !== SHARED_VOICE) { hub.mouthChanged(entry, key); hub.mouths.closed(entry, key); } // its agent speaks in the shared voice again
+      if (key !== SHARED_VOICE) { hub.mouthChanged(entry); hub.mouths.closed(entry, key); } // its agent speaks in the shared voice again
       hub.touch(entry, true);
     },
   };

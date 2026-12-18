@@ -78,7 +78,7 @@ export interface LiveParts {
   delegated(entry: LiveEntry, agentId: string, text: string, mode: 'next' | 'now'): void;
   stop(entry: LiveEntry, by: CallStopState['by']): void;
   resume(entry: LiveEntry, how: string, note?: string): void;
-  roles(entry: LiveEntry, agentId: string): void;
+  roles(entry: LiveEntry): void;
   brief(entry: LiveEntry, key: string, as?: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
   toolCall(entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
@@ -92,12 +92,18 @@ export interface HubDeps {
   words?: () => StopWords;
 }
 
+/** Adds a listener; returns its removal. */
+function listen<T>(listeners: Set<T>, listener: T): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export class CallLive implements CallLiveHub {
   private readonly deps: HubDeps;
   private readonly entries = new Map<string, LiveEntry>();
-  private readonly changes: Array<(state: CallLiveState) => void> = [];
-  private readonly utterances: Array<(callId: string, text: string, source: AudioSource) => void> = [];
-  private readonly answers: Array<(callId: string, agentId: string) => void> = [];
+  private readonly changes = new Set<(state: CallLiveState) => void>();
+  private readonly utterances = new Set<(callId: string, text: string, source: AudioSource) => void>();
+  private readonly answers = new Set<(callId: string, agentId: string) => void>();
   private readonly offs: Array<() => void>;
   parts?: LiveParts;
   /** The calls' floors (live-wiring.ts sets it); a call has one only while it fits (CallFloor.sync). */
@@ -236,7 +242,7 @@ export class CallLive implements CallLiveHub {
       writePresent(this.s, entry.state);
       this.floor?.sync(entry);
       this.touch(entry, true);
-      try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId, error: String(error) }); }
+      this.parts?.roles(entry);
     }
     return entry.state;
   }
@@ -270,14 +276,14 @@ export class CallLive implements CallLiveHub {
     // the call's voice state is the shared voice's; a mouth shows there only while no other voice does
     if (!mouth || !entry.state.voice) entry.state = { ...entry.state, voice, media: { ...entry.state.media, transport: voice.transport } };
     this.touch(entry, true);
-    if (mouth) this.mouthChanged(entry, mouth.agentId);
+    if (mouth) this.mouthChanged(entry);
     return voiceSink(this, entry, key, session);
   }
 
   /** A mouth came or went (F3): every voice gets its rules again – never over a stop's rule, nor in a call that is ending. */
-  mouthChanged(entry: LiveEntry, agentId: string): void {
+  mouthChanged(entry: LiveEntry): void {
     if (entry.state.stop || entry.closing) return;
-    try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId: entry.state.callId, error: String(error) }); }
+    this.parts?.roles(entry);
   }
 
   brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined {
@@ -286,13 +292,11 @@ export class CallLive implements CallLiveHub {
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {
-    this.utterances.push(listener);
-    return () => { const at = this.utterances.indexOf(listener); if (at >= 0) this.utterances.splice(at, 1); };
+    return listen(this.utterances, listener);
   }
 
   onAnswerDone(listener: (callId: string, agentId: string) => void): () => void {
-    this.answers.push(listener);
-    return () => { const at = this.answers.indexOf(listener); if (at >= 0) this.answers.splice(at, 1); };
+    return listen(this.answers, listener);
   }
 
   /** The voice finished an answer as this agent (voice-events.ts answerDone): the listeners hear it. */
@@ -301,8 +305,7 @@ export class CallLive implements CallLiveHub {
   }
 
   onChange(listener: (state: CallLiveState) => void): () => void {
-    this.changes.push(listener);
-    return () => { const at = this.changes.indexOf(listener); if (at >= 0) this.changes.splice(at, 1); };
+    return listen(this.changes, listener);
   }
 
   // ------------------------------------------------------------------ lines (voice-events.ts feeds them)
