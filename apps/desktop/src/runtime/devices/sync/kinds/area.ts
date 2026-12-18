@@ -14,6 +14,10 @@ export const personal = (k: string, row: State) => k === 'calendar_events'
   ? row.owner_id === 'human' && row.source_id === 'local'
   : k === 'tasks' && row.private === 1 && row.assignee_kind === 'human' && !row.assignee_id;
 
+/** Work a person has for themselves, made on their own devices: whoever else's device asks, and whatever either's role, it stays with them. */
+export const theirOwn = (s: RuntimeServices, { k, id, s: row }: Pick<Wire, 'k' | 'id' | 's'>): boolean =>
+  Boolean(row && personal(k, row)) && !new KvRepo(s.db).has('sync.origin', k + '/' + id);
+
 export function areaOut(s: RuntimeServices, wire: Wire, self: Peer, to: Peer): Wire {
   const { k, id, s: row } = wire;
   if (self.user.role !== 'member' || to.user.role !== 'ceo' || to.device.kind !== 'pc' || (k !== 'tasks' && k !== 'calendar_events')) return wire;

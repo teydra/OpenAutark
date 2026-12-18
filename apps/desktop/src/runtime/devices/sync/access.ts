@@ -1,5 +1,5 @@
 // Who may have and who may change which row (identity-sync §3.2/§3.5, P6) – decided by users, never by the device or the
-// link: `mayHave(kind, row, to)` – a CEO user everything; a member their chats (from their join, or the whole history when
+// link: `mayHave(kind, row, to)` – a CEO user everything but another CEO's private tasks and own calendar; a member their chats (from their join, or the whole history when
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
 // secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
@@ -19,7 +19,7 @@ import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirM
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
-import { areaIn, areaKey, areaOut } from './kinds/area.ts';
+import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -73,7 +73,7 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, 
   const table = TABLE.get(wire.k);
   if (!table) return false;
   if (same(self, to)) return true; // a person's own devices hold the same
-  if (ceo(to.user)) return ceo(self.user) || (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
+  if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) : (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
   return wire.s === null || table.employee(wire.s, to.user.ref, s.db);
 }
