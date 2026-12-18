@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { Account, AccountLimits } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { deepMerge } from '../../../src/runtime/settings/validate.ts';
-import type { Pc } from './sync-net.ts';
+import { makePc, type Net, type Pc, settle } from './sync-net.ts';
 
 export const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
 
@@ -21,6 +21,24 @@ export function withSettings(pc: Pc, initial: Record<string, unknown>): { curren
   });
   return store;
 }
+
+export type SettingsPc = Pc & { store: { current: Settings } };
+
+/** A device with a settings store, its sync started again so the settings kind is on. */
+export function withStore(net: Net, id: string, settings: Record<string, unknown>): SettingsPc {
+  const pc = makePc(net, id);
+  const store = withSettings(pc, settings);
+  pc.restart();
+  return Object.assign(pc, { store });
+}
+/** A settings edit on `pc`, `later` ms after now (any keys: the fake store takes them like the real one's patch). */
+export const edit = (pc: SettingsPc, patch: Record<string, unknown>, later = 1) => { pc.h.clock.advance(later); pc.h.services.settings.update(patch as never); };
+export const settled = async () => { for (let i = 0; i < 4; i++) await settle(); };
+/** A unit as `from` would send it (its stamp `c`, its time `later` ms after now). */
+export const unit = (from: Pc, name: string, value: unknown, c: number, later: number) => ({ k: 'settings', id: name, l: c, by: from.id, at: from.h.clock.now() + later, s: { value } });
+export const send = (to: Pc, from: Pc, rows: unknown[]) => to.sync.receive(rows, from.id);
+/** What `pc` holds of a unit (what goes on from it). */
+export const heldOf = async (pc: Pc, name: string) => (await pc.sync.core.kinds.get('settings')!.read(name))?.value;
 
 export const plan = (id: string, extra: Partial<Account> = {}): Account => ({
   id, provider: 'codex', label: 'Codex', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 0, ...extra,

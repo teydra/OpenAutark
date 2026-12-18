@@ -93,6 +93,11 @@ export class Feed {
     return true;
   }
 
+  /** The line of (kind, id) says what is here now, under the version it has: nothing is sent by it. */
+  settle(kind: string, id: string, h: string): void {
+    this.db.run('UPDATE feed SET h = ? WHERE kind = ? AND id = ?', [h, kind, id]);
+  }
+
   /** Sends lines again (same version): the ids of `kinds` that are `id` or start with `id:`. */
   bump(kinds: readonly string[], id: string): void {
     this.db.run(

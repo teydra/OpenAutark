@@ -52,6 +52,8 @@ export interface Kind {
    * merge rule kept (part of) what was here – that then travels back as this device's own change. Throws: not applied.
    */
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
+  /** Whether a change from that device holds nothing for this one (another person's own settings): the line here stays as it is. */
+  skips?(key: string, ctx: Ctx): boolean;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept' (async kinds): what is here is newer than the removal and stays. */
@@ -68,8 +70,8 @@ export interface Kind {
   listen?(changed: Changed): () => void;
 }
 
-/** A local change of a thing, as the sync hears it. */
-export type Changed = (kind: string, key: string, gone?: boolean) => void;
+/** A local change of a thing, as the sync hears it; `quiet`: something else already sends it, only the line here follows. */
+export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolean) => void;
 
 /** What a write says (Kind.write). */
 export type Written = boolean | void | 'kept';

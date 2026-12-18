@@ -7,7 +7,7 @@
 // Topic texts: <data>/security/<mode>/<topic>.md (absent = the default in resources/security/<mode>/<topic>.md; `{{name}}`
 // stands for the person's name). One file per text field.
 // Umzug 21.11.2026 (PCSEC): the section belongs to this PC – each of the person's PCs keeps its own mode and switches
-// (devices/sync/settings.ts LOCAL_SECTIONS), and an agent works under the rules of the PC its tool call runs on.
+// (settings-scope.ts: nothing of it travels), and an agent works under the rules of the PC its tool call runs on.
 // Whether agents may work on this PC at all is no key here but the device's own switch (runtime/devices/comm-only.ts).
 // Owns: these shapes, the ids, the defaults per mode and which texts need a double confirm. Never: reads files, decides a
 // call (runtime/security/policy.ts) or holds a text.

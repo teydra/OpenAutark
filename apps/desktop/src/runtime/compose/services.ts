@@ -182,7 +182,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.rootWatcher.start();
 
   // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
-  const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
+  const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher, app: host.app });
   s.settings = settings;
   // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
   // stampIds (P6, on everywhere since 02.12.2026): the sync takes the lists first at every link (devices/sync/lists.ts), so
