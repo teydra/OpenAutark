@@ -172,6 +172,8 @@ test('the build keeps the site\'s hosting headers: no camera or microphone anywh
   // the one exception: the guest page of a meeting, for itself only
   const open = vercel.headers.filter((h) => /camera=\(self\)/.test(policy(h) ?? ''));
   assert.deepEqual(open.map((h) => [h.source, policy(h)]), [['/meet/(.*)', 'camera=(self), microphone=(self), display-capture=(self), geolocation=()']]);
+  // and no other site can put that page, with its buttons, into a frame of its own (a meta tag cannot say this)
+  assert.equal(open[0].headers.find((x) => x.key === 'Content-Security-Policy')?.value, "frame-ancestors 'none'");
   assert.ok(!existsSync(join(root, 'dist-app')) && !existsSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'app', 'shell.js')));
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
 });

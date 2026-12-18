@@ -1,13 +1,14 @@
 // The guest's side of a meeting (ui/meeting/guest-room.ts) over a local relay, with the host's end of the link
 // (guest-link.ts) and fake devices and connections: nothing goes out before Let in, what a refused microphone leaves, one
-// picture at a time, an older host, whose voice is played, and that leaving releases everything.
+// picture at a time, an older host, whose voice is played, who wrote a line, that the microphone button tells the truth and
+// that leaving or failing releases everything, also what the browser was still asking for.
 // Owns: these assertions. Never: real media (test/e2e/meeting-guest.test.mjs), who is let in (guest-link.test.ts).
 
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { hostGuests, joinAsGuest, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
-import { GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
+import { browserMedia, GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 import { guestLink as oldGuestLink } from '../../helpers/guest-link-v1.ts';
 import { startRelay } from '../rendezvous/rig.ts';
@@ -46,11 +47,12 @@ async function rig(t: TestContext) {
   t.after(async () => { for (const close of closers) close(); globalThis.MediaStream = before; await relay.close(); });
 
   const voice = new FakeStream([new FakeTrack('audio')]);
-  const seen = { peers: [] as FakePeer[], mics: 0, closed: 0, refuse: false, pictures: [] as FakeTrack[], played: new Map<string, unknown>() };
-  const picture = async () => { const track = new FakeTrack('video'); seen.pictures.push(track); return new FakeStream([track]) as unknown as MediaStream; };
+  // `prompt`: the browser still asks the person; `lost`: the microphone went away by itself
+  const seen = { peers: [] as FakePeer[], mics: 0, closed: 0, refuse: false, prompt: undefined as Promise<void> | undefined, lost: undefined as (() => void) | undefined, pictures: [] as FakeTrack[], played: new Map<string, unknown>() };
+  const picture = async () => { await seen.prompt; const track = new FakeTrack('video'); seen.pictures.push(track); return new FakeStream([track]) as unknown as MediaStream; };
   const media: GuestMedia = {
     voice: () => voice as unknown as MediaStream,
-    async openMic() { seen.mics++; if (seen.refuse) throw new Error('denied'); },
+    async openMic(lost) { seen.mics++; seen.lost = lost; await seen.prompt; if (seen.refuse) throw new Error('denied'); },
     openCamera: picture, openScreen: picture,
     peer: () => { const peer = new FakePeer(true); seen.peers.push(peer); return peer; },
     videoCodecs: () => [],
@@ -200,4 +202,171 @@ test('leaving, and the host ending it, release microphone, camera and connection
   host.close('ended');
   await until('over', () => net.room.state.phase === 'over');
   assert.deepEqual([net.room.state.gone, net.seen.peers[1].closed, net.room.state.people.length], ['ended', true, 0]);
+});
+
+test('joined muted and unmuted while waiting: the microphone is asked for then, and let in the voice goes out', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { seen, fragment, letIn } = await hosted(net);
+  await net.room.toggleMute();
+  void net.room.join(fragment, 'Jo');
+  await until('waiting', () => net.room.state.phase === 'waiting');
+  await net.room.toggleMute();
+  assert.deepEqual([net.seen.mics, net.room.state.muted], [1, false]);
+  await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  assert.deepEqual([net.seen.mics, net.room.state.muted, net.voice.tracks[0].enabled], [1, false, true]);
+});
+
+test('the button says live only once the microphone is open, asked for once however often Unmute is pressed', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { seen, fragment, letIn } = await hosted(net);
+  await net.room.toggleMute();
+  void net.room.join(fragment, 'Jo');
+  await until('waiting', () => net.room.state.phase === 'waiting');
+  const prompt = Promise.withResolvers<void>();
+  net.seen.prompt = prompt.promise;
+  const asked = [net.room.toggleMute(), net.room.toggleMute()];
+  // let in while the browser still asks
+  await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  assert.deepEqual([net.seen.mics, net.room.state.muted, net.voice.tracks[0].enabled], [1, true, false]);
+  prompt.resolve();
+  await Promise.all(asked);
+  assert.deepEqual([net.seen.mics, net.room.state.muted, net.voice.tracks[0].enabled], [1, false, true]);
+});
+
+test('a microphone that goes away by itself leaves the guest muted; Unmute asks again', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { seen, fragment, letIn } = await hosted(net);
+  void net.room.join(fragment, 'Jo');
+  await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  net.seen.lost?.();
+  assert.equal(net.room.state.muted, true);
+  assert.match(net.room.state.problem!, /microphone/);
+  await until('nothing goes out', () => !net.voice.tracks[0].enabled);
+  await net.room.toggleMute();
+  assert.deepEqual([net.seen.mics, net.room.state.muted, net.voice.tracks[0].enabled], [2, false, true]);
+});
+
+test('a link that is not complete: no device is asked for', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  await net.room.join('not.a.link', 'Jo');
+  assert.deepEqual([net.seen.mics, net.room.state.phase], [0, 'join']);
+  assert.match(net.room.state.problem!, /link/);
+});
+
+test('a join that fails after the microphone opened lets everything go, and can be tried again', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { fragment } = await hosted(net);
+  const { WebSocket: real } = globalThis;
+  t.after(() => { globalThis.WebSocket = real; });
+  globalThis.WebSocket = class { constructor() { throw new Error('blocked'); } } as unknown as typeof WebSocket;
+  await net.room.toggle('camera');
+  await net.room.join(fragment, 'Jo');
+  assert.deepEqual([net.room.state.phase, net.room.state.gone, net.seen.mics, net.seen.closed, net.seen.pictures[0].stopped], ['over', 'refused', 1, 1, true]);
+  globalThis.WebSocket = real;
+  void net.room.join(fragment, 'Jo');
+  await until('waiting', () => net.room.state.phase === 'waiting');
+  assert.equal(net.seen.mics, 2);
+});
+
+test('a camera or screen still asked for when the guest leaves stays off, also after joining again', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { fragment } = await hosted(net);
+  void net.room.join(fragment, 'Jo');
+  await until('waiting', () => net.room.state.phase === 'waiting');
+  const prompt = Promise.withResolvers<void>();
+  net.seen.prompt = prompt.promise;
+  const asked = [net.room.toggle('camera'), net.room.toggle('screen')];
+  net.room.leave();
+  net.seen.prompt = undefined;
+  void net.room.join(fragment, 'Jo again');
+  await until('waiting again', () => net.room.state.phase === 'waiting');
+  prompt.resolve();
+  await Promise.all(asked);
+  assert.deepEqual([net.seen.pictures.map((track) => track.stopped), net.room.state.picture], [[true, true], undefined]);
+});
+
+test('lines keep who wrote them: a guest with a member\'s name is a guest', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { host, fragment, letIn } = await hosted(net);
+  void net.room.join(fragment, 'Kim');
+  const kim = await letIn('Kim');
+  await until('in', () => net.room.state.phase === 'in');
+  host.say(HOST.id, 'Kim', 'I am the host');
+  await until('one line', () => net.room.state.lines.length === 1);
+  net.room.say('And I am the guest');
+  await until('both lines', () => net.room.state.lines.length === 2);
+  assert.deepEqual(net.room.state.lines.map(({ from, name, guest, own }) => ({ from, name, guest, own })),
+    [{ from: HOST.id, name: 'Kim', guest: undefined, own: false }, { from: kim, name: 'Kim', guest: true, own: true }]);
+});
+
+// ------------------------------------------------------------------ the browser's own devices (browserMedia)
+
+/** The browser a guest has: every microphone and sound output opened in it, and the prompts it shows. */
+function browser(t: TestContext) {
+  const seen = { mics: [] as FakeTrack[], prompts: [] as Array<PromiseWithResolvers<void>>, outputs: [] as Array<{ closed: boolean }>, broken: false };
+  class Output {
+    closed = false;
+    constructor() { seen.outputs.push(this); }
+    async resume() { /* it plays */ }
+    async close() { this.closed = true; }
+    createMediaStreamDestination() { return { stream: new FakeStream([new FakeTrack('audio')]) }; }
+    createMediaStreamSource() { if (seen.broken) throw new Error('another sample rate'); return { connect() { /* heard */ } }; }
+    createAnalyser() { return { fftSize: 0, getFloatTimeDomainData() { /* silence */ } }; }
+  }
+  const mediaDevices = {
+    async getUserMedia() {
+      const prompt = Promise.withResolvers<void>();
+      seen.prompts.push(prompt);
+      await prompt.promise;
+      const track = new FakeTrack('audio');
+      seen.mics.push(track);
+      return new FakeStream([track]);
+    },
+  };
+  for (const [name, value] of [['navigator', { mediaDevices }], ['AudioContext', Output]] as const) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => { if (before) Object.defineProperty(globalThis, name, before); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const open = () => ({ mics: seen.mics.filter((track) => !track.stopped).length, outputs: seen.outputs.filter((output) => !output.closed).length });
+  return { seen, open };
+}
+
+for (const granted of [true, false]) {
+  test(`left while the browser still asks for the microphone, then ${granted ? 'allowed' : 'refused'}: nothing stays open, the next join asks afresh`, { timeout: 20_000 }, async (t) => {
+    const net = await rig(t);
+    const { fragment } = await hosted(net);
+    const { seen, open } = browser(t);
+    const room = new GuestRoom(browserMedia(), () => undefined, net.relay.url);
+    net.closers.push(() => room.leave());
+    const first = room.join(fragment, 'Jo');
+    await until('the browser asks', () => seen.prompts.length === 1);
+    room.leave();
+    if (granted) seen.prompts[0].resolve(); else seen.prompts[0].reject(new Error('denied'));
+    await first;
+    assert.deepEqual([open(), room.state.phase, room.state.muted, room.state.problem], [{ mics: 0, outputs: 0 }, 'over', false, undefined]);
+
+    void room.join(fragment, 'Jo');
+    await until('the browser asks again', () => seen.prompts.length === 2);
+    seen.prompts[1].resolve();
+    await until('waiting', () => room.state.phase === 'waiting');
+    assert.deepEqual([open(), room.state.muted], [{ mics: 1, outputs: 1 }, false]);
+    room.leave();
+    assert.deepEqual(open(), { mics: 0, outputs: 0 });
+  });
+}
+
+test('a microphone the sound output does not take is closed again', async (t) => {
+  const { seen, open } = browser(t);
+  seen.broken = true;
+  const media = browserMedia();
+  const asked = media.openMic(() => undefined);
+  await until('the browser asks', () => seen.prompts.length === 1);
+  seen.prompts[0].resolve();
+  await assert.rejects(asked);
+  assert.equal(open().mics, 0);
+  media.close();
 });

@@ -8,13 +8,14 @@
 import { useEffect } from 'preact/hooks';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { archive, changeImage, remove, rename, setGuests, setMuted } from '../chat/chat-actions.ts';
+import { archive, changeImage, remove, rename, setMuted } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, ensureConversation } from '../lib/store.ts';
 import { ActionButton, Group, Row, Segmented, Toggle } from '../settings/controls.tsx';
+import { chooseGuests, guestAccess } from './guest-host.ts';
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
 
 export function MeetingSettings(props: { conversationId: string }) {
@@ -54,7 +55,7 @@ function Rows(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const name = meetingName(chat);
   const editable = can('chats.update');
-  const guests = chat.settings.guests ?? 'ask';
+  const guests = guestAccess(chat.id);
   const kept = chat.settings.defaultRoom === true; // the company room always stays (runtime/chat/default-room.ts)
   return (
     <>
@@ -70,7 +71,7 @@ function Rows(props: { chat: ConversationSummary }) {
         )}
         {editable && (
           <Row label="Guests" hint={GUEST_HINT[guests]}>
-            <Segmented label="Guests" value={guests} options={GUEST_CHOICES} onChange={(value) => void setGuests(chat, value)} />
+            <Segmented label="Guests" value={guests} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />
           </Row>
         )}
         {canInvite() && guests !== 'off' && (

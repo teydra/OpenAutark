@@ -62,6 +62,17 @@ function tapFrames(t: TestContext): Array<{ wire: Tunnel; data: string }> {
   return sent;
 }
 
+/** Every text any side of a link has opened and dealt with from now on. */
+function tapHeard(t: TestContext): string[] {
+  const heard: string[] = [];
+  const onMessage = Tunnel.prototype.onMessage;
+  Tunnel.prototype.onMessage = function (this: Tunnel, deal: Parameters<Tunnel['onMessage']>[0]) {
+    return onMessage.call(this, (...message: Parameters<typeof deal>) => { deal(...message); heard.push(new TextDecoder().decode(message[0])); });
+  };
+  t.after(() => { Tunnel.prototype.onMessage = onMessage; });
+  return heard;
+}
+
 test('a guest link reaches just its meeting, never another one, and dies with the host', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const a = await net.host();
@@ -248,24 +259,50 @@ test('one guest cannot flood the chat, and a full meeting refuses the next', { t
   assert.equal(seen.guests.length, MAX_GUESTS);
 });
 
-test('the page of 0.3.68 with this host: silent until let in, then it chats and is asked for no sound', { timeout: 20_000 }, async (t) => {
+/** The page of 0.3.68 as somebody still has it open. `ready`: it was welcomed, which ends its own limit of 25 seconds. */
+async function oldPage(net: Awaited<ReturnType<typeof rig>>, fragment: string, name: string) {
+  const page = { ready: false, lines: [] as OldLine[], ended: 0 };
+  const link = await oldGuestLink({ ready: () => { page.ready = true; }, ended: () => { page.ended++; }, count() {}, line: (line) => { page.lines.push(line); } }, { fragment, name }, net.url);
+  net.closers.push(() => link.close());
+  return { link, page };
+}
+
+test('the page of 0.3.68 with this host: it can wait as long as it takes and is told so; nothing crosses before Let in', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
+  const heard = tapHeard(t);
   const { host, seen, fragment, named } = await net.host();
-  const lines: OldLine[] = [];
-  let ready = false;
-  const old = await oldGuestLink({ ready: () => { ready = true; }, ended() {}, count() {}, line: (line) => { lines.push(line); } }, { fragment, name: 'Jo' }, net.url);
-  net.closers.push(() => old.close());
-  await until('asks', () => !!named('Jo'));
+  const { link, page } = await oldPage(net, fragment, 'Jo');
+  await until('welcomed and told that it waits', () => page.ready && page.lines.length === 1 && !!named('Jo'));
   assert.deepEqual([named('Jo')!.state, named('Jo')!.media], ['asking', false]);
+  assert.equal(page.lines[0].name, 'Autark');
+  assert.match(page.lines[0].text, /let you in/);
   host.say('host-person', 'Ada', 'a word among us');
+  assert.ok(link.send('too early'));
+  await until('the host has it', () => heard.some((text) => text.includes('too early')));
+  assert.deepEqual(seen.lines.map((line) => line.text), ['a word among us'], 'and nobody else gets it');
+
   host.admit(named('Jo')!.id);
-  await until('in', () => ready);
-  assert.equal(lines.length, 0);
+  await until('told that it only chats', () => page.lines.length === 2);
+  assert.equal(page.lines[1].name, 'Autark');
+  assert.match(page.lines[1].text, /only chat/);
   assert.equal(host.signal('host-person', named('Jo')!.id, OFFER), false);
-  assert.ok(old.send('Hello'));
+  assert.ok(link.send('Hello'));
   host.say('host-person', 'Ada', 'Welcome');
-  await until('the chat', () => lines.length === 2 && seen.lines.length === 3);
-  assert.deepEqual([...lines].sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'Ada', text: 'Welcome' }, { name: 'Guest · Jo', text: 'Hello' }]);
+  await until('the chat', () => page.lines.length === 4 && seen.lines.length === 3);
+  assert.deepEqual(page.lines.slice(2).sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'Ada', text: 'Welcome' }, { name: 'Guest · Jo', text: 'Hello' }]);
+});
+
+test('the page of 0.3.68 let in directly is told only that it chats; declined, it ends', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { host, fragment, named } = await net.host();
+  const waits = await oldPage(net, fragment, 'Kim');
+  await until('asks', () => waits.page.ready && !!named('Kim'));
+  host.decline(named('Kim')!.id);
+  await until('declined', () => waits.page.ended === 1);
+  host.direct(true);
+  const { page } = await oldPage(net, fragment, 'Jo');
+  await until('in', () => page.ready && page.lines.length === 1 && named('Jo')?.state === 'in');
+  assert.match(page.lines[0].text, /only chat/);
 });
 
 test('this page with the host of 0.3.68: told it is an older app, it chats and sends no signals', { timeout: 20_000 }, async (t) => {

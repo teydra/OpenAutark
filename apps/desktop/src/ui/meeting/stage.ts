@@ -1,7 +1,7 @@
 // The meeting screen's parts that the app (MeetingTiles.tsx, MeetingControls.tsx) and the guest page in the browser
-// (guest-page.ts) both draw: the grid, a tile, a picture, a round button and somebody who asks to come in. One markup, one
-// meeting.css – the two screens cannot drift apart. Written with h(): the website ships this file with its types
-// stripped (apps/website/build.mjs), where there is no JSX.
+// (guest-page.ts) both draw: the grid, a tile, a picture, a shared screen, a round button and the live chat with guests. One
+// markup, one meeting.css – the two screens cannot drift apart, and a guest is marked as one the same way on both. Written
+// with h(): the website ships this file with its types stripped (apps/website/build.mjs), where there is no JSX.
 // Owns: that markup. Never: reads stores, knows who is here (meeting-model.ts) or loads faces and icons itself (Look).
 
 import { h, type ComponentChild, type ComponentType } from 'preact';
@@ -48,7 +48,7 @@ export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
       badge && h('span', { class: 'meeting-ai' }, badge),
       word && h('span', { class: 'meeting-word' }, word)),
     tile.muted && h('span', { class: 'meeting-muted', title: 'Muted' }, h(look.icon, { name: 'microphone-slash', size: 14 })),
-    tile.guest && props.onRemove && h('button', { type: 'button', class: 'meeting-remove', title: `Remove ${tile.name}`, 'aria-label': `Remove ${tile.name}`, onClick: () => props.onRemove?.(tile.id, tile.name) }, h(look.icon, { name: 'x', size: 14 })),
+    tile.guest && tile.kind === 'person' && props.onRemove && h('button', { type: 'button', class: 'meeting-remove', title: `Remove ${tile.name}`, 'aria-label': `Remove ${tile.name}`, onClick: () => props.onRemove?.(tile.id, tile.name) }, h(look.icon, { name: 'x', size: 14 })),
   );
 }
 
@@ -85,7 +85,7 @@ export function BigScreen(props: { tile: StageTile }): ComponentChild {
   const { tile } = props;
   return h('div', { class: 'meeting-tile screen live', 'data-tile': tile.key },
     tile.stream && h(Video, { stream: tile.stream }),
-    h('span', { class: 'meeting-name' }, h('span', { class: 'meeting-name-text' }, tile.name)));
+    h('span', { class: 'meeting-name' }, h('span', { class: 'meeting-name-text' }, tile.name), tile.guest && h('span', { class: 'meeting-ai' }, 'Guest')));
 }
 
 export interface ButtonProps<I extends string> {
@@ -106,18 +106,21 @@ export function RoundButton<I extends string>(props: ButtonProps<I> & { look: Pi
     props.tone !== 'leave' && h('small', { 'aria-hidden': 'true' }, props.word ?? props.label));
 }
 
-export interface LiveLine { key: string; name: string; text: string; own: boolean }
+/** `from`: who wrote it – two people can have one name; empty from an older host's app, which names nobody else. */
+export interface LiveLine { key: string; from: string; name: string; text: string; guest?: true; own: boolean }
 
-/** The live chat of a call with guests: plain text, gone when the call ends. */
-export function LiveChat(props: { lines: LiveLine[]; empty: string; max: number; disabled?: boolean; send(text: string): boolean }): ComponentChild {
+/** The live chat of a call with guests: plain text, gone when the call ends. Lines of one person stand under one name. */
+export function LiveChat(props: { lines: readonly LiveLine[]; empty: string; max: number; disabled?: boolean; send(text: string): boolean }): ComponentChild {
   const log = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
-  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [props.lines.length]);
+  // by the newest line, not by their number: a full log drops one for each that comes
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [props.lines.at(-1)?.key]);
   const send = () => { if (text.trim() && props.send(text.trim())) setText(''); };
+  const goesOn = (line: LiveLine, before: LiveLine | undefined) => before?.from === line.from && before.name === line.name;
   return h('div', { class: 'live-chat' },
     h('div', { class: 'live-chat-log', role: 'log', 'aria-label': 'Messages', ref: log },
       props.lines.length ? props.lines.map((line, index) => h('p', { key: line.key, class: line.own ? 'own' : undefined },
-        !line.own && props.lines[index - 1]?.name !== line.name && h('b', null, line.name), h('span', null, line.text))) : h('p', { class: 'live-chat-empty' }, props.empty)),
+        !line.own && !goesOn(line, props.lines[index - 1]) && h('b', null, line.guest ? `${line.name} · Guest` : line.name), h('span', null, line.text))) : h('p', { class: 'live-chat-empty' }, props.empty)),
     h('form', { class: 'live-chat-form', onSubmit: (event: Event) => { event.preventDefault(); send(); } },
       h('input', { 'aria-label': 'Message', placeholder: 'Message', maxLength: props.max, value: text, disabled: props.disabled, autoComplete: 'off', onInput: (event: Event) => setText((event.currentTarget as HTMLInputElement).value) }),
       h('button', { type: 'submit', class: 'button primary small', disabled: props.disabled || !text.trim() }, 'Send')));

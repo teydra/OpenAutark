@@ -29,7 +29,7 @@ export interface MeetingTile<S = unknown> {
   speaking: boolean;
   /** Their microphone is off, as their own window says. */
   muted: boolean;
-  /** Came by the guest link, in a browser. */
+  /** Came by the guest link, in a browser (a screen: of somebody who did). */
   guest?: true;
   /** An agent in the background: present, not speaking. */
   listening: boolean;
@@ -128,8 +128,11 @@ export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
     const picture = input.pictures.find((one) => one.kind === 'screen' && shareKey(one.personId) === key);
     if (!picture) continue;
     const self = picture.personId === HUMAN_ID;
-    const owner = persons.find((person) => person.id === picture.personId)?.name ?? 'Someone';
-    screens.push({ key, kind: 'screen', id: picture.personId, name: self ? 'Your screen' : `${owner}'s screen`, self, speaking: false, muted: false, listening: false, stream: picture.stream });
+    const owner = persons.find((person) => person.id === picture.personId);
+    screens.push({
+      key, kind: 'screen', id: picture.personId, name: self ? 'Your screen' : `${owner?.name ?? 'Someone'}'s screen`, self, speaking: false, muted: false, listening: false,
+      ...(owner?.guest ? { guest: true as const } : {}), stream: picture.stream,
+    });
   }
   const stage = screens.pop(); // the newest takes the stage
   return { ...(stage ? { stage } : {}), tiles: [...persons, ...screens, ...agents], count: persons.length + agents.length };

@@ -18,8 +18,10 @@
 
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { callSignal, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
+import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
+import { setGuests } from '../chat/chat-actions.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { conversationMap, settings } from '../lib/store.ts';
 import { cleanGuestName, guestId, guestPeople, hostGuests, MAX_GUEST_TEXT, type GuestHost, type GuestLine, type GuestPerson, type HostedGuest } from './guest-link.ts';
@@ -31,6 +33,8 @@ export interface GuestRoom {
   link: string;
   busy: boolean;
   status: string;
+  /** A guest was removed: on this link everybody asks, also while the meeting's setting lets them in directly. */
+  asks: boolean;
   asking: readonly HostedGuest[];
   /** The guests in this call, `id` as their pictures and speaking carry it (guestKey). */
   inside: ReadonlyArray<{ id: string; name: string }>;
@@ -38,7 +42,7 @@ export interface GuestRoom {
   /** How many of the lines the person has seen. */
   seen: number;
 }
-const NONE: GuestRoom = { hosting: false, link: '', busy: false, status: '', asking: [], inside: [], lines: [], seen: 0 };
+const NONE: GuestRoom = { hosting: false, link: '', busy: false, status: '', asks: false, asking: [], inside: [], lines: [], seen: 0 };
 const MAX_LINES = 200;
 const GUEST_KEY = 'guest:';
 export const guestKey = (id: string): string => `${GUEST_KEY}${id}`;
@@ -142,7 +146,7 @@ export async function startGuests(conversationId: string): Promise<void> {
     owns.delete(conversationId);
     own.circle?.stop();
     for (const wire of wires.values()) if (wire.line.conversationId === conversationId && wire.told) { wire.told = undefined; wire.send('{"end":true}'); }
-    patch(conversationId, { hosting: false, busy: false, link: '', status });
+    patch(conversationId, { hosting: false, busy: false, link: '', status, asks: false });
     show(conversationId);
     refused?.();
   };
@@ -188,8 +192,10 @@ export function removeGuest(conversationId: string, key: string): void {
   const own = owns.get(conversationId);
   if (!own?.host) return;
   own.host.remove(key.slice(GUEST_KEY.length));
-  if (access(conversationId) === 'direct') patch(conversationId, { status: 'New guests now ask to join' });
+  if (access(conversationId) === 'direct') patch(conversationId, { status: 'New guests now ask to join', asks: true });
 }
+/** The setting holds again on this link: the person chose who may come in. */
+function trust(conversationId: string): void { if (rooms.peek().get(conversationId)?.asks) patch(conversationId, { status: '', asks: false }); }
 export function hasGuest(conversationId: string, key: string): boolean {
   return !!owns.get(conversationId)?.guests.some((guest) => guestKey(guest.id) === key);
 }
@@ -208,7 +214,19 @@ export function sawGuestLines(conversationId: string): void {
   if (room && room.seen !== room.lines.length) patch(conversationId, { seen: room.lines.length });
 }
 
-const access = (conversationId: string) => conversationMap.value.get(conversationId)?.settings.guests ?? 'ask';
+/** The meeting's setting, as it is stored. */
+const access = (conversationId: string): GuestAccess => conversationMap.value.get(conversationId)?.settings.guests ?? 'ask';
+/** How guests come in now: the setting, or asking once somebody was removed from this window's link. */
+export function guestAccess(conversationId: string): GuestAccess {
+  const set = access(conversationId);
+  return set === 'direct' && guestRoom(conversationId).asks ? 'ask' : set;
+}
+/** The person chooses how guests come in. The stored setting chosen again opens a link that only a removal had closed. */
+export function chooseGuests(chat: ConversationSummary, value: GuestAccess): void {
+  if (value !== access(chat.id)) { void setGuests(chat, value); return; }
+  const own = owns.get(chat.id);
+  if (own) { own.mode = ''; bump(); }
+}
 
 /** Who is in the call, as guests see it: opaque ids, names, and who can be heard. */
 function roster(own: Own, call: LiveCall, seats: Map<string, Wire>): GuestPerson[] {
@@ -241,7 +259,7 @@ function follow(own: Own, call: LiveCall | undefined): void {
     own.mode = mode;
     if (call) { own.callId = call.callId; own.circle ??= new GuestCircle(call, (to, data) => host.signal(own.me, to, data)); }
     host.direct(guests === 'direct' && !!call);
-    untracked(() => show(own.conversationId));
+    untracked(() => { trust(own.conversationId); show(own.conversationId); });
   }
   if (!call) return;
   const open = wiresOf(own.conversationId, call.callId);

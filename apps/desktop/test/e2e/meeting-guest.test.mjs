@@ -47,8 +47,13 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
     await page.locator('.guest-preview video').waitFor();
     await page.waitForTimeout(500);
     await shot(page, 'guest-join-' + size);
+    if (page === mia) await page.getByRole('button', { name: 'Mute', exact: true }).click();
     await page.getByRole('button', { name: 'Join', exact: true }).click();
     await page.getByText('Waiting to be let in').waitFor();
+    if (page === mia) { // joined muted, on again while waiting: everybody hears her below
+      await page.getByRole('button', { name: 'Unmute' }).click();
+      await page.getByRole('button', { name: 'Mute', exact: true }).waitFor();
+    }
     await shot(page, 'guest-waiting-' + size);
     assert.equal(new URL(page.url()).hash, '', 'the invitation leaves the address bar');
     assert.equal(await page.evaluate(() => window.testPeers.length), 0, 'no connection before the host let them in');
@@ -83,6 +88,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   for (const page of [host, mia]) {
     await page.locator('.meeting-screen video').waitFor();
     await until('the screen shows', () => page.locator('.meeting-screen video').evaluate((video) => [video.videoWidth, video.clientWidth, video.currentTime]), ([width, , time]) => width > 640 && time > 0);
+    assert.equal(await page.locator('.meeting-screen .meeting-ai').innerText(), 'Guest', 'whose screen it is');
   }
   const large = await host.locator('.meeting-screen').boundingBox();
   const strip = await host.locator('.meeting-strip .meeting-tile').first().boundingBox();
@@ -109,6 +115,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   await jo.getByText('Welcome, both').waitFor();
   await mia.getByRole('button', { name: 'Chat', exact: true }).click();
   await mia.getByText('Welcome, both').waitFor();
+  for (const page of [host, mia]) assert.equal(await page.locator('.live-chat b').first().innerText(), 'Jo · Guest', 'a guest is marked as one');
   await shot(jo, 'guest-chat-1280'); await shot(mia, 'guest-chat-390'); await shot(host, 'host-chat-1280');
   await mia.getByRole('button', { name: 'Close chat' }).click();
   const kept = JSON.stringify(await Promise.all((await runtime.client.call('chats.list')).map((chat) => runtime.client.call('chats.messages', { conversationId: chat.id }).catch(() => null))));

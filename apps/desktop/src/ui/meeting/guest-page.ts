@@ -8,7 +8,7 @@ import { h, render, type ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
-import { MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
+import { guestInvitation, MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
 import { browserMedia, GuestRoom } from './guest-room.ts';
 import { BigScreen, LiveChat, RoundButton, SharedStage, TileGrid, Video, type Look, type StageTile } from './stage.ts';
 
@@ -66,6 +66,7 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!matchMedia(PHONE).matches) field.current?.focus(); }, []);
   const asking = phase !== 'join';
+  const trouble = problem && h('p', { class: 'guest-problem', role: 'alert' }, problem);
   return h('div', { class: 'guest-entry' },
     h('div', { class: 'guest-preview' },
       h('div', { class: 'meeting-tile' },
@@ -76,11 +77,12 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
         h('h1', null, phase === 'waiting' ? 'Waiting to be let in' : 'Connecting…'),
         h('p', null, phase === 'waiting' ? 'The host sees that you are here.' : 'This can take a few seconds.'),
         h('span', { class: 'guest-pulse', 'aria-hidden': 'true' }),
+        trouble,
         h('button', { type: 'button', class: 'button secondary', onClick: () => room.leave() }, 'Cancel'))
       : h('form', { class: 'guest-card', onSubmit: (event: Event) => { event.preventDefault(); props.join(); } },
         h('h1', null, 'Join the meeting'),
         h('label', null, h('span', null, 'Your name'), h('input', { ref: field, class: 'input', value: name, maxLength: 60, autoComplete: 'name', required: true, onInput: (event: Event) => props.setName((event.currentTarget as HTMLInputElement).value) })),
-        problem && h('p', { class: 'guest-problem', role: 'alert' }, problem),
+        trouble,
         h('button', { type: 'submit', class: 'meeting-join', disabled: !name.trim() }, 'Join')));
 }
 
@@ -130,7 +132,7 @@ function Page(props: { fragment: string }): ComponentChild {
   }, []);
   const join = () => void room.join(props.fragment, name.trim());
   const { phase, gone } = room.state;
-  const over = !props.fragment ? GONE.link : phase === 'over' ? GONE[gone ?? 'left'] : undefined;
+  const over = !guestInvitation(props.fragment) ? GONE.link : phase === 'over' ? GONE[gone ?? 'left'] : undefined;
   return h('div', { class: `meeting-view${phone ? ' phone' : ''}` },
     phase === 'in' ? h(Meeting, { room, phone })
       : h('section', { class: 'meeting-stage' },

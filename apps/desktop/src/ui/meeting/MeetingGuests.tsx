@@ -5,7 +5,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { SheetFrame } from '../calls/CallSheet.tsx';
 import { inCallHere } from '../chat/call/CallHeader.tsx';
-import { setGuests } from '../chat/chat-actions.ts';
 import { Avatar } from '../lib/avatar.tsx';
 import { navigate, route } from '../lib/router.ts';
 import { conversationMap } from '../lib/store.ts';
@@ -13,7 +12,7 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { Segmented } from '../settings/controls.tsx';
 import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
-import { admitGuest, declineGuest, endGuests, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
+import { admitGuest, chooseGuests, declineGuest, endGuests, guestAccess, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
 import { MAX_GUEST_TEXT } from './guest-link.ts';
 import { GUEST_CHOICES, GUEST_HINT } from './MeetingSettings.tsx';
 import { joinMeeting, meetingName } from './open-meeting.ts';
@@ -33,9 +32,10 @@ export function GuestSheet(props: { conversationId: string; open: boolean; onClo
   const { conversationId, open } = props;
   const chat = conversationMap.value.get(conversationId);
   const room = guestRoom(conversationId);
-  const access = chat?.settings.guests ?? 'ask';
+  const access = guestAccess(conversationId);
+  const allowed = access !== 'off';
   // opening it is asking for a link: it is there at once
-  useEffect(() => { if (open && access !== 'off') void startGuests(conversationId); }, [open, access, conversationId]);
+  useEffect(() => { if (open && allowed) void startGuests(conversationId); }, [open, allowed, conversationId]);
   const field = useRef<HTMLInputElement>(null);
   return (
     <SheetFrame open={open} onClose={props.onClose} label="Invite guests">
@@ -44,9 +44,9 @@ export function GuestSheet(props: { conversationId: string; open: boolean; onClo
         <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
       </header>
       <div class="guest-sheet">
-        {chat && <Segmented label="Guests" value={access} options={GUEST_CHOICES} onChange={(value) => void setGuests(chat, value)} />}
+        {chat && <Segmented label="Guests" value={access} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />}
         <p class="call-sheet-note">{GUEST_HINT[access]}</p>
-        {access !== 'off' && (room.hosting ? (
+        {allowed && (room.hosting ? (
           <>
             <div class="guest-sheet-link">
               <input ref={field} class="input" aria-label="Guest link" readOnly value={room.link} placeholder="Making the link…" onFocus={() => field.current?.select()} />
@@ -90,11 +90,10 @@ export function ChatTabs(props: { value: 'team' | 'guests'; unseen: boolean; onC
 export function GuestChat(props: { conversationId: string }) {
   const { conversationId } = props;
   const room = guestRoom(conversationId);
-  useEffect(() => sawGuestLines(conversationId), [conversationId, room.lines.length]);
-  const lines = room.lines.map((line) => ({ key: line.key, own: line.own, text: line.text, name: line.guest ? `${line.name} · Guest` : line.name }));
+  useEffect(() => sawGuestLines(conversationId), [conversationId, room.lines.at(-1)?.key]);
   return (
     <LiveChat
-      lines={lines} max={MAX_GUEST_TEXT} disabled={!room.inside.length}
+      lines={room.lines} max={MAX_GUEST_TEXT} disabled={!room.inside.length}
       empty={room.inside.length ? 'Everyone in the call can read this, guests too. It is gone when the call ends.' : 'No guest is here yet'}
       send={(text) => sayToGuests(conversationId, text)}
     />

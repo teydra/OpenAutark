@@ -156,4 +156,8 @@ test('guests are tiles like everybody, marked, after the people; who is muted sh
   assert.equal(scene.count, 5);
   const shared = meetingScene(input({ guests: [guest], shareOrder: [shareKey('guest:jo')], pictures: [{ personId: 'guest:jo', kind: 'screen', stream: 'scr' }] }));
   assert.equal(shared.stage?.stream, 'scr');
+  assert.deepEqual([shared.stage?.name, shared.stage?.guest], ['Mia\'s screen', true], 'and is not taken for the member\'s');
+  const two = meetingScene(input({ guests: [guest], shareOrder: [shareKey('guest:jo'), shareKey('leg:Cleo')], pictures: [{ personId: 'guest:jo', kind: 'screen', stream: 'scr' }, { personId: 'leg:Cleo', kind: 'screen', stream: 'hers' }] }));
+  assert.equal(two.stage?.guest, undefined);
+  assert.equal(two.tiles.find((tile) => tile.kind === 'screen')?.guest, true);
 });

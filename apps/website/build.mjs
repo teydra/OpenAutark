@@ -252,8 +252,8 @@ await outRoot('vercel.json', JSON.stringify({
     { source: `${BASE}assets/(.*)`, headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }] },
     { source: `${BASE}(llms.txt|llms-full.txt)`, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }] },
     { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
-    // Only the guest page can request microphone access.
-    { source: '/meet/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), display-capture=(self), geolocation=()' }] },
+    // Only the guest page can request microphone access, and no other site can show it inside its own.
+    { source: '/meet/(.*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), display-capture=(self), geolocation=()' }, { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }] },
     { source: '/((?!meet/).*)', headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }] },
   ],
 }, null, 2));

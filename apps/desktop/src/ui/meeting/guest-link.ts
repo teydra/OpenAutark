@@ -7,7 +7,9 @@
 // Protocol 2 (0.3.69). Guest → host: { text } · { signal, to }. Host → guest: { wait, v } while it asks · { welcome, v, you }
 // when let in · { people } · { signal, from } · { from, name, text, guest? } · { gone: why } before it closes.
 // Protocol 1 (0.3.65–0.3.68): the host's first frame is { welcome, voice }, then { name, text } both ways and sound with
-// the host alone. An old page with this host and this page with an old host chat; they have no sound or picture.
+// the host alone. An old page with this host and this page with an old host chat; they have no sound or picture. An old
+// page gives up 25 s after it opened unless it was welcomed, and shows no wait of its own: it is welcomed at once and told
+// in a line that it still waits, and once let in, that it only chats.
 // Owns: the session, admission and what may cross it. Never: media, RPC, company data, history or persistence.
 import { b64url, fromB64url, fromUtf8, random, readU32, same, utf8 } from '../../shared/bytes.ts';
 import { fingerprint, newDeviceKey, sign } from '../../shared/link/crypto.ts';
@@ -26,6 +28,10 @@ const ID = /^[\w-]{6,40}$/;
 const MAX_PEOPLE = 60;
 /** A closing frame is sealed asynchronously; the channel stays this long so that it still leaves. */
 const LAST_WORD_MS = 250;
+/** What an old page reads in its chat, the one place where it shows words of ours. */
+const oldPageLine = (text: string) => ({ name: 'Autark', text });
+const OLD_WAITS = oldPageLine('The host sees that you are here. Nobody reads what you write until they let you in.');
+const OLD_CHATS = oldPageLine('You are in. This page can only chat: nobody hears you, whatever its microphone button says. For sound and video, open the invitation link again.');
 
 /** Somebody in the call as a guest sees them. `media`: sends and takes sound and pictures. */
 export interface GuestPerson { id: string; name: string; agent?: true; guest?: true; media?: true; speaking?: true }
@@ -192,7 +198,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     const peer = find(id);
     if (!peer || over || peer.state === 'in' || !peer.wire) return;
     peer.state = 'in';
-    tell(peer, peer.media ? { welcome: true, v: GUEST_PROTOCOL, you: peer.id } : { welcome: true, voice: false });
+    tell(peer, peer.media ? { welcome: true, v: GUEST_PROTOCOL, you: peer.id } : OLD_CHATS);
     changed();
     roster();
   }
@@ -245,8 +251,9 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
         if (!peer || peer.wire || over) return;
         peer.wire = net.tunnel(Number(f.tid), fp, peer.cipher, (frame) => got(peer, frame), () => forget(fp));
         if (!peer.wire) return;
+        if (!peer.media) tell(peer, { welcome: true, voice: false }); // only stops its 25 s: it is not in (got, inside)
         if (direct) return admit(peer.id);
-        if (peer.media) tell(peer, { wait: true, v: GUEST_PROTOCOL });
+        tell(peer, peer.media ? { wait: true, v: GUEST_PROTOCOL } : OLD_WAITS);
         return changed();
       }
       if (f.t !== 'pair') return;
@@ -316,11 +323,18 @@ export interface GuestEvents {
   ended(why: GuestGone): void;
 }
 
+/** What a link's fragment carries; undefined when the link is not complete. */
+export function guestInvitation(fragment: string): { host: string; boxKey: string; token: string } | undefined {
+  const [host = '', boxKey = '', token = ''] = fragment.split('.');
+  return FP.test(host) && KEY.test(boxKey) && KEY.test(token) ? { host, boxKey, token } : undefined;
+}
+
 /** Asks to join the meeting of a link. Throws when the link or the name cannot be one. */
 export async function joinAsGuest(events: GuestEvents, invite: { fragment: string; name: string }, relay = DEFAULT_RELAY) {
-  const [host = '', boxKey = '', token = ''] = invite.fragment.split('.');
+  const invitation = guestInvitation(invite.fragment);
   const name = cleanGuestName(invite.name);
-  if (!name || !FP.test(host) || !KEY.test(boxKey) || !KEY.test(token)) throw new Error('Invalid invitation');
+  if (!name || !invitation) throw new Error('Invalid invitation');
+  const { host, boxKey, token } = invitation;
   let state: 'new' | 'waiting' | 'in' | 'over' = 'new';
   let legacy = false;
   let why: GuestGone = 'refused';
