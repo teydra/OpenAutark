@@ -4,7 +4,7 @@
 // prove the code with the meaning it names (Proofs: 'company' – its company key's Company ID – or 'personal' – that
 // user's Personal ID); the transcript covers that role ('company' or 'personal:<user>'); remote2 with the phone's nonce and
 // signature, the other device's nonce and signature, the 4-digit code both screens show; then remote3 waits until a person
-// accepts on a device of the company – the accepted answer carries the grant sealed under the session key (Membership:
+// accepts on a device of the company – the accepted answer carries the grant (a long one in pieces) sealed under the session key (Membership:
 // certificate, row, company, its PCs). Never: trusts a device whose certificate does not prove the
 // code, an acceptance without the session key's MAC, or a grant that does not open with that key or is not for this phone.
 package com.teydralab.autark.android.relay;
@@ -30,6 +30,13 @@ public final class RemotePair {
     public static final int PROTOCOL = 2;
     private static final long STEP_MS = 20_000;
     private static final long WAIT_MS = 70_000;
+    /** That device answers each wait within 55 s: no answer after this long means that its answer got lost. */
+    static final long LOST_MS = 60_000;
+    /** A long grant comes in pieces (requests.ts GRANT_PART, 11,000 characters); openGrant takes 400,000 characters. */
+    private static final int PARTS_MAX = 37;
+    /** One piece is asked for this often; past its burst the meeting server lets one request through every 2 s. */
+    private static final int PART_TRIES = 4;
+    long partPauseMs = 2_500;
     /** remote1 names at most this many people (requests.ts onAsk): a list this long may be cut. */
     private static final int PEOPLE_MAX = 200;
 
@@ -96,6 +103,8 @@ public final class RemotePair {
         }
     }
 
+    /** Milliseconds that only go forward; tests pass their own. */
+    java.util.function.LongSupplier now = () -> System.nanoTime() / 1_000_000;
     private final Transport transport;
     private final byte[] seed;
     private final Map<String, Object> info;
@@ -186,7 +195,14 @@ public final class RemotePair {
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
     public Accepted await(Asked asked, java.util.function.BooleanSupplier cancelled) throws IOException {
         while (!cancelled.getAsBoolean()) {
-            Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "mac", mac(asked.key, "remote-wait", asked.session)), WAIT_MS);
+            long since = now.getAsLong();
+            Map<String, Object> reply;
+            try { reply = step(Json.map("kind", "remote3", "session", asked.session, "parts", true, "mac", mac(asked.key, "remote-wait", asked.session)), WAIT_MS); }
+            catch (IOException error) {
+                // an Autark before 0.3.68 sends a long answer whole, and the meeting server drops it without a word
+                if (now.getAsLong() - since < LOST_MS) throw error;
+                throw new IOException("No answer came from " + asked.pcName + ". If you accepted there, its Autark is too old for an account with several companies: update it, then try again.");
+            }
             String status = Json.str(reply, "status");
             if ("pending".equals(status)) continue;
             if ("declined".equals(status)) { String reason = Json.str(reply, "reason"); throw new IOException(reason == null ? "The other device declined." : reason); }
@@ -196,7 +212,7 @@ public final class RemotePair {
             if (!(device instanceof Map) || given == null || !constantEquals(mac(asked.key, "remote-accept", device, Crypto.b64url(asked.transcript)), given)) {
                 throw new IOException("The other device could not prove its identity.");
             }
-            Map<String, Object> grant = Proofs.openGrant(asked.key, asked.transcript, reply.get("grant"));
+            Map<String, Object> grant = Proofs.openGrant(asked.key, asked.transcript, reply.containsKey("parts") ? collect(asked, Proofs.n(reply.get("parts")), cancelled) : reply.get("grant"));
             if (grant == null) throw new IOException("The answer did not open with this request's key – update Autark on both devices.");
             Membership company = Membership.of(grant, Crypto.b64url(Crypto.ed25519Public(seed)));
             Object phone = grant.get("phone");
@@ -209,6 +225,27 @@ public final class RemotePair {
         }
         cancel(asked);
         throw new IOException("Cancelled.");
+    }
+
+    /** The sealed grant from its pieces (remote3 with `part`, MAC'd); only the whole opens. A piece that fails is asked for again. */
+    private String collect(Asked asked, long parts, java.util.function.BooleanSupplier cancelled) throws IOException {
+        if (parts < 1 || parts > PARTS_MAX) throw new IOException("The other device's answer is too long for this app – update Autark on both devices.");
+        StringBuilder sealed = new StringBuilder();
+        int tries = 0;
+        for (long part = 0; part < parts; ) {
+            if (cancelled.getAsBoolean()) throw new IOException("Cancelled.");
+            IOException failed;
+            try {
+                Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "part", part, "mac", mac(asked.key, "remote-part", asked.session, part)), STEP_MS);
+                String piece = Json.str(reply, "grant");
+                if ("part".equals(Json.str(reply, "status")) && Json.num(reply, "part", -1) == part && piece != null) { sealed.append(piece); part++; tries = 0; continue; }
+                tries = PART_TRIES; // the request ended there
+                failed = null;
+            } catch (IOException error) { failed = error; }
+            if (++tries >= PART_TRIES) throw new IOException("The other device accepted, but its answer did not arrive completely. Try again.", failed);
+            try { Thread.sleep(partPauseMs); } catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IOException("Interrupted"); }
+        }
+        return sealed.toString();
     }
 
     /** Tells the other device this request ends (≤ 3 s, errors ignored). */

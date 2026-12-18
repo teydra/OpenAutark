@@ -44,6 +44,9 @@ const MAX_INCOMING_PER_PEER = 2;
 const MAX_INCOMING = 32;
 /** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */
 const MAX_SEND_BUFFER = 16 * 1024 * 1024;
+/** The server drops a longer control frame without naming its ref (services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES). */
+const MAX_CONTROL_BYTES = 16 * 1024;
+const TOO_LONG = { ok: false, error: { code: 'unavailable', message: 'The answer is too long for the meeting server. Update Autark on both devices, then try again.' } };
 const openSocket = (url: string) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 
@@ -254,10 +257,11 @@ export class RelayClient {
         tunnel?.ended(frame.code === 'quota' ? { error: 'relay daily limit' } : undefined);
         return;
       }
-      case 'pair': return this.pairIn(frame);
-      case RELAY_BEAT: return this.sendJson({ t: RELAY_BEAT }); // the echo: inbound data for the server's host
+      case 'pair': return this.pairIn(ws, frame);
+      case RELAY_BEAT: this.sendJson({ t: RELAY_BEAT }); return; // the echo: inbound data for the server's host
       default: {
         const pending = typeof frame.ref === 'number' ? this.pending.get(frame.ref) : undefined;
+        if (frame.t === 'error' && frame.ref === undefined) this.deps.log.warn('the meeting server dropped a message of this PC', { code: String(frame.code).slice(0, 20) });
         if (!pending || (frame.t !== pending.expect && frame.t !== 'error')) return;
         if (frame.t === 'error' && (frame.code === 'quota' || frame.code === 'off')) this.hold(frame.code);
         if (frame.t === 'error') pending.reject(unavailable(`The meeting server refused this (${String(frame.code).slice(0, 20)}).`));
@@ -307,16 +311,27 @@ export class RelayClient {
   }
 
   /** A sealed pairing message: opened in arrival order; its answer (it may wait for a person) goes back whenever it is ready. */
-  private async pairIn(frame: Record<string, unknown>): Promise<void> {
+  private async pairIn(ws: WebSocket, frame: Record<string, unknown>): Promise<void> {
     const ref = frame.ref;
     const cipher = await fromSender(await this.box, frame.e, PAIR_INFO);
     const body = cipher ? await openJson(cipher, frame.c) : undefined;
     if (!cipher || body === undefined || typeof frame.from !== 'string' || !FINGERPRINT.test(frame.from)) { this.sendJson({ t: 'pairReply', ref, error: 'stale' }); return; }
     const source = typeof frame.src === 'string' && SOURCE_TAG.test(frame.src) ? frame.src : undefined;
-    void this.deps.events.pair(frame.from, body, source).then(
-      async (reply) => this.sendJson({ t: 'pairReply', ref, c: await sealJson(cipher, reply) }),
-      () => this.sendJson({ t: 'pairReply', ref, error: 'failed' }),
-    ).catch(() => this.sendJson({ t: 'pairReply', ref, error: 'failed' }));
+    const answer = (reply: Record<string, unknown>) => {
+      if (this.ws === ws && this.sendJson(reply)) return;
+      this.deps.log.warn('pairing answer not sent: the meeting server connection ended'); // the server told the asking device; its ref means nothing on a new connection
+    };
+    void this.deps.events.pair(frame.from, body, source)
+      .then(async (reply) => answer({ t: 'pairReply', ref, c: await sealJson(cipher, this.fitting(ref, reply)) })) // sealed once: the cipher counts
+      .catch(() => answer({ t: 'pairReply', ref, error: 'failed' }));
+  }
+
+  /** `reply`, or a short refusal when its frame would be too long for the server: the asking device hears it at once. */
+  private fitting(ref: unknown, reply: unknown): unknown {
+    const bytes = JSON.stringify({ t: 'pairReply', ref, c: '' }).length + Math.ceil((Buffer.byteLength(JSON.stringify(reply)) + 16) * 4 / 3);
+    if (bytes <= MAX_CONTROL_BYTES) return reply;
+    this.deps.log.warn('pairing answer not sent: too long for the meeting server', { bytes });
+    return TOO_LONG;
   }
 
   private track(tunnel: Tunnel): Tunnel {
@@ -340,7 +355,7 @@ export class RelayClient {
         }
         ws.send(frame);
       },
-      close: () => this.sendJson({ t: 'close', tid }),
+      close: () => { this.sendJson({ t: 'close', tid }); },
     };
   }
 
@@ -379,8 +394,10 @@ export class RelayClient {
     });
   }
 
-  private sendJson(frame: Record<string, unknown>): void {
-    try { this.ws?.send(JSON.stringify(frame)); } catch { /* closing: the close handler cleans up */ }
+  /** False when it could not be handed to the socket. */
+  private sendJson(frame: Record<string, unknown>): boolean {
+    if (!this.ws) return false;
+    try { this.ws.send(JSON.stringify(frame)); return true; } catch { return false; /* closing: the close handler cleans up */ }
   }
 
   private armWatchdog(): void {

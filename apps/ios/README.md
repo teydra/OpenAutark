@@ -39,7 +39,7 @@ Firmenschlüssel für genau diesen Schlüssel signiert hat und das den Code bewe
 antwortet) – bei einer My ID die eigenen Geräte der Person vor denen der CEOs. `remote1` (v 2) mit dem Code; die Antwort muss vom gefundenen Gerät kommen und
 ihr Zertifikat den Code mit der genannten Bedeutung beweisen; das Transkript deckt die Rolle (`company` / `personal:<n>`); `remote2`: beide Schlüssel
 signieren, beide Bildschirme zeigen **denselben 4-stelligen Code** und „Joining <Firma> (as <Person>'s device)“. `remote3` wartet, bis eine Person auf einem
-Gerät der Firma annimmt; die Annahme trägt die **Zusage, versiegelt mit dem Sitzungsschlüssel** (`Proofs.openGrant`): Zertifikat, Zeile, Nummern, Name und
+Gerät der Firma annimmt; die Annahme trägt die **Zusage, versiegelt mit dem Sitzungsschlüssel** (`Proofs.openGrant`; eine lange in Stücken, `parts`/`part`, seit 0.3.68): Zertifikat, Zeile, Nummern, Name und
 Schlüssel der Firma, ihre Geräte – die PCs werden die Pins (`Membership.pcs`). Kein Token: der Link nennt das Handy.
 
 **iPhone-Eigenheit (wie die iPhone-Web-App):** sperrt die Person das Handy auf dem Weg zum anderen Gerät, beendet iOS den Socket; das Warten auf die Annahme
