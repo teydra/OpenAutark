@@ -1,5 +1,6 @@
 // RPC handlers: pairing devices to the company (Settings › Devices; identity-sync §3.4, P5 30.11.2026) – this device's
-// codes and requests, "Enter a code" (a Company ID or My ID) and whom this device joins as (remote.joinAs), deciding
+// codes and requests, "Enter a code" (a Company ID or My ID) and whom this device joins as (remote.joinAs), the look
+// before a new company is made here for a code (remote.find, CEO 18.12.2026 – "+" › Connect to an existing company), deciding
 // requests waiting here or on another device (accept or decline only – CEO 17.12.2026: the joining side picks its person),
 // the codes' QR, and a new Company ID (a CEO's device).
 // The owner and the owner's phone on a secure transport, so Settings › Devices on the phone is the device's.
@@ -10,10 +11,13 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
 import { approvedPhone, acceptScope, linkProfile, takePhone } from '../../remote/profile-phone.ts';
 import { readDecide } from '../../remote/shown.ts';
-import { input, optText, text } from '../params.ts';
+import { companyWithCode } from '../../root/companies.ts';
+import { input, optText, pairCode, text } from '../params.ts';
 import type { HandlerTable, MethodSpec } from '../table.ts';
 
 const NAME = { type: ['string', 'null'], maxLength: 200 };
+/** How long remote.find waits for each company running here to say its codes. */
+const CODES_MS = 3_000;
 
 export function register(table: HandlerTable): void {
   table.add('remote.state', { agent: 'open', secure: true, params: {
@@ -21,6 +25,23 @@ export function register(table: HandlerTable): void {
     description: 'Owner: this device (name, codes, numbers, findable), the devices asking here, and this device\'s own request.',
     properties: {},
   } }, (_params, ctx) => { const { remote } = ctx.extras; remote.codesShown(); return remote.state(); }); // 11.12.2026: the codes are on screen – the linking window
+  table.add('remote.find', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Owner: is a device of the company this code names reachable, and is it not on this PC already? Asks nobody to accept ("+" › Connect to an existing company, before a new company is made here).',
+    properties: { code: { type: 'string', maxLength: 200 } },
+    required: ['code'],
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const { remote } = ctx.extras;
+    const code = pairCode(input(params), 'code');
+    await remote.keyReady();
+    const { companyId, myId } = remote.ids();
+    if (code === companyId || code === myId) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.');
+    const here = await companyWithCode(ctx.services.host.app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
+    if (here) throw new WorkforceError('conflict', `${here.label} is on this PC already. Open it from the menu at the company name.`);
+    await remote.find(code);
+    return { ok: true as const };
+  });
   table.add('remote.connect', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Owner: "Enter a code" – a Company ID or My ID (or the QR\'s link); `name`: the name I propose for my person (Company ID).',

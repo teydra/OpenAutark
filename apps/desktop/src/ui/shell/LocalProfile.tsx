@@ -1,5 +1,8 @@
-// Owns: the person's own face, and choosing a local profile when creating or joining a company (name and picture are edited in Settings › Profile).
-import { useState } from 'preact/hooks';
+// Owns: the person's own face, and the two forms behind "+" beside the company name (ProfileMenu.tsx), each with the local
+// profile to use: a new company, or the code of an existing one (name and picture are edited in Settings › Profile).
+// CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
+// here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CompanyEntry, LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
@@ -7,6 +10,7 @@ import { pickFiles } from '../lib/field/pick-files.ts';
 import { toastError } from '../lib/toasts.ts';
 import { settings } from '../lib/store.ts';
 import { HumanAvatar, paletteIndex } from '../lib/ui.tsx';
+import { FIND_CODE_HINT, readCode, typedCode } from '../settings/connect-text.ts';
 import { companyList } from '../settings/settings-lists.ts';
 
 export const profileLine = (account: LocalProfile) => account.name + ' · @' + account.username;
@@ -45,7 +49,6 @@ export function Photo({ name, photo, change }: { name: string; photo?: string; c
 }
 
 export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[]; mode: 'new' | 'join'; close: () => void }) {
-  const create = mode === 'new';
   const join = mode === 'join';
   const own = entries.find((entry) => entry.current)?.profile;
   const profiles = new Map(entries.flatMap(({ profile }) => profile?.name ? [[profile.id, profile] as const] : []));
@@ -53,20 +56,27 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   const [name, rename] = useState('');
   const [photo, change] = useState<string>();
   const [company, setCompany] = useState('');
+  const [typed, setTyped] = useState('');
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
+  const gone = useRef(false);
+  useEffect(() => () => { gone.current = true; }, []);
   const existing = profiles.get(selected);
-  const ready = (!create || company.trim()) && (existing || name.trim());
+  const code = readCode(typed);
+  const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
   const save = async () => {
     if (!ready || busy) return;
     setFailure('');
     setBusy(true);
     try {
       const identity = existing ? { profileId: existing.id } : { name, photo };
-      if (join) await rpc.call('profiles.createCompany', { start: 'join', ...identity });
-      else await rpc.call('profiles.createCompany', { company, ...identity });
+      if (join) {
+        await rpc.call('remote.find', { code: code.digits! });
+        if (gone.current) return; // cancelled while looking
+        await rpc.call('profiles.createCompany', { start: 'join', code: code.digits!, ...identity });
+      } else await rpc.call('profiles.createCompany', { company, ...identity });
       companyList.reload();
-      close();
+      if (!gone.current) close();
     } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
   const fields = <>
@@ -78,23 +88,22 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
     </div>
     <label class="first-run-field">New user<input class="input" required={!existing} maxLength={120} placeholder="Name of a new user" value={name}
       onInput={(e) => { rename(e.currentTarget.value); select(''); }} /></label>
-    {existing ? !join && <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
+    {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
       <Photo name={name} photo={photo} change={change} />
       <p class="dialog-text">Saved on this PC. You can change your picture later in Settings › Profile, the company logo at the top of Settings.</p>
     </>}
-    <p role="alert" hidden={!failure}>{failure}</p>
+    <p class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
+    {join && <p class="dialog-text" role="status" hidden={!busy}>{busy && 'Looking for the company…'}</p>}
   </>;
-  if (join) return <form class="set-row local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    {fields}
-    <button type="submit" class="button primary small" style={{ justifySelf: 'start' }} disabled={!ready || busy}>Link profile and continue</button>
-  </form>;
-  return <Dialog open onClose={close} title="New company" width={420}>
+  return <Dialog open onClose={close} title={join ? 'Connect to an existing company' : 'New company'} width={420}>
     <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>
+      {join ? <label class="first-run-field">Company ID or My ID<input class="input" required maxLength={200} autoFocus autoComplete="off" inputMode="numeric" placeholder="482 913 076" readOnly={busy} value={typed}
+        onInput={(e) => { setTyped(typedCode(e.currentTarget.value)); setFailure(''); }} /><small class={code.problem ? 'remote-error' : undefined} role="status">{code.problem ?? FIND_CODE_HINT}</small></label>
+        : <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>}
       {fields}
       <DialogActions>
         <button type="button" class="button secondary" onClick={close}>Cancel</button>
-        <button form="local-profile" type="submit" class="button primary" disabled={!ready || busy}>Create company</button>
+        <button form="local-profile" type="submit" class="button primary" disabled={!ready || busy}>{join ? 'Connect' : 'Create company'}</button>
       </DialogActions>
     </form>
   </Dialog>;

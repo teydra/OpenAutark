@@ -1,8 +1,8 @@
-// Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*; only a local desktop
-// can link a profile on this PC):
+// Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
 // "This phone" (a phone or browser only): install, notifications, shared files, forget.
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
-// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window).
+// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
+// others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Wake, Remove.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
@@ -23,11 +23,9 @@ import { can } from '../lib/session.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
-import { ProfileForm } from '../shell/LocalProfile.tsx';
-import { companyList } from './settings-lists.ts';
 import { AddBody } from './AddPanel.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
@@ -141,19 +139,10 @@ function BrowserRows() {
 function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
   const privacy = <>End-to-end encrypted. <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>;
   return (
-    <Group title="Add a device" id="settings-add-device" hint={<>{IDS_HELP} {privacy}</>}>
+    <Group title="Add a device" id="settings-add-device" hint={<>{OWN_CODES_HINT} {IDS_HELP} {privacy}</>}>
       <AddBody remote={props.remote} relay={props.relay} />
     </Group>
   );
-}
-
-function ConnectCompany() {
-  const entries = companyList.use();
-  const [revision, reset] = useState(0);
-  if (!entries.length) return null;
-  return <Group title="Connect to a company" hint="Choose a profile on this PC, then enter the Company ID or your My ID in the new window">
-    <ProfileForm key={revision} mode="join" entries={entries} close={() => reset(revision + 1)} />
-  </Group>;
 }
 
 export function DevicesGroup() {
@@ -164,7 +153,6 @@ export function DevicesGroup() {
   return (
     <>
       {platform !== 'desktop' && <BrowserRows />}
-      {platform === 'desktop' && can('companies.list') && can('profiles.createCompany') && <ConnectCompany />}
       {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>

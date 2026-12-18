@@ -124,6 +124,20 @@ export async function withOtherFacts(app: CompanyApp, entries: CompanyEntry[], o
   }));
 }
 
+/**
+ * The company running on this PC beside this one whose Company ID or My ID `code` is, as it says itself (remote.qr over
+ * loopback, `timeoutMs` each). One that does not run cannot say.
+ */
+export async function companyWithCode(app: CompanyApp, code: string, options: { signal?: AbortSignal; timeoutMs: number }): Promise<CompanyEntry | undefined> {
+  const found = await Promise.all(listCompanies(app).map(async (entry) => {
+    const dir = entry.current ? undefined : companyFolder(app, entry.id);
+    if (!dir) return undefined;
+    const own = await callCompany(dir, 'remote.qr', undefined, options).catch(() => undefined) as { companyId?: { code?: unknown }; myId?: { code?: unknown } } | null | undefined;
+    return own?.companyId?.code === code || own?.myId?.code === code ? entry : undefined;
+  }));
+  return found.find((entry) => entry !== undefined);
+}
+
 /** Another company's workspace: <data>/workspace; undefined for the first company (the runtime's default). */
 export function companyWorkspace(app: CompanyApp): string | undefined {
   const info = app.companies;

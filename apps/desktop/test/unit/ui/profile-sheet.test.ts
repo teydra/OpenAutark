@@ -45,7 +45,7 @@ const bundle = await build({
   stdin: {
     resolveDir: UI, loader: 'ts',
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
-      export { ProfileForm } from './shell/LocalProfile.tsx'; export { rpc } from './lib/rpc.ts';
+      export { ProfileForm } from './shell/LocalProfile.tsx'; export { rpc, RpcError } from './lib/rpc.ts';
       export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
       export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
       export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts';`,
@@ -306,22 +306,74 @@ test('PC with a mouse: a rail badge\u2019s details open on a click only, in the 
   assert.deepEqual(shown(), []);
 });
 
-test('desktop join links only the chosen profile or a new name, never a company name', () => {
+/** "+" › Connect to an existing company, open; `find`: how the search for the typed code ends. */
+function connectForm(find: (page: any) => Promise<unknown>) {
+  const { page, root, fire } = open(false);
+  const calls: unknown[][] = [];
+  let closed = 0;
+  page.rpc.call = (method: string, params: unknown) => {
+    if (/^remote\.find$|^profiles\./.test(method)) calls.push([method, params]);
+    return method === 'remote.find' ? find(page) : Promise.resolve({ ok: true, id: 'company-5' });
+  };
+  const entries = ['own', 'other', 'other'].map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+  const close = () => { closed++; page.act(() => page.render(null, root)); };
+  page.act(() => page.render(page.h(page.ProfileForm, { mode: 'join', entries, close }), root));
+  const form = root.byClass('local-profile')[0]!;
+  const [code, user] = form.byClass('input') as [Node, Node];
+  return {
+    form, code, user, fire, closed: () => closed, made: () => JSON.parse(JSON.stringify(calls)) as unknown[][],
+    type: (node: Node, value: string) => fire(Object.assign(node, { value }), 'input'),
+    button: (text: string) => root.byClass('button').find((node) => node.textContent === text)!,
+  };
+}
+
+test('Connect to an existing company asks for the other side\'s code and looks for it before a company is made here', async () => {
   for (const choice of ['other', '']) {
-    const { page, root, fire } = open(false);
-    const calls: unknown[] = [];
-    page.rpc.call = (...args: unknown[]) => { calls.push(args); return new Promise(() => {}); };
-    const entries = ['own', 'other', 'other'].map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
-    page.act(() => page.render(page.h(page.ProfileForm, { mode: 'join', entries }), root));
-    const form = root.byClass('local-profile')[0]!;
-    assert.doesNotMatch(form.textContent, /Company name|Your name/);
-    assert.equal(form.byClass('user-pick-row').length, 2, 'the two distinct users are shown as rows, no dropdown');
-    assert.match(form.textContent, /New user/);
-    if (choice) fire(form.byClass('user-pick-row')[1]!, 'click');
-    else fire(Object.assign(form.byClass('input')[0]!, { value: 'Robin' }), 'input');
-    assert.equal(calls.length, 0, 'selection alone never links a profile');
-    fire(form, 'submit');
-    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', choice
-      ? { start: 'join', profileId: 'other' } : { start: 'join', name: 'Robin' }]]);
+    const it = connectForm(() => Promise.resolve({ ok: true }));
+    assert.match(it.form.textContent, /Company ID or My ID/);
+    assert.doesNotMatch(it.form.textContent, /Company name|Your name/);
+    assert.equal(it.form.byClass('user-pick-row').length, 2, 'the two distinct users are shown as rows, no dropdown');
+    if (choice) it.fire(it.form.byClass('user-pick-row')[1]!, 'click');
+    else it.type(it.user, 'Robin');
+    it.fire(it.form, 'submit');
+    it.type(it.code, '482913070');
+    assert.match(it.form.textContent, /A digit is off/);
+    it.fire(it.form, 'submit');
+    await settle(5);
+    assert.deepEqual(it.made(), [], 'no code, or one with a typo: nothing is asked or made');
+    it.type(it.code, 'https://openautark.com/pair/#482913076');
+    it.fire(it.form, 'submit');
+    await settle(5);
+    assert.deepEqual(it.made(), [['remote.find', { code: '482913076' }], ['profiles.createCompany', choice
+      ? { start: 'join', code: '482913076', profileId: 'other' } : { start: 'join', code: '482913076', name: 'Robin' }]]);
+    assert.equal(it.closed(), 1);
   }
+});
+
+test('Connect to an existing company: nobody answers the code – the reason shows, the code stays, nothing is made here', async () => {
+  const it = connectForm((page) => Promise.reject(new page.RpcError('No device with this code is online.')));
+  it.type(it.code, '482 913 076');
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.match(it.form.textContent, /No device with this code is online/);
+  assert.deepEqual(it.made().map(([method]) => method), ['remote.find']);
+  assert.equal(it.closed(), 0);
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.equal(it.made().length, 2, 'Connect again asks again');
+});
+
+test('Connect to an existing company: Cancel while it looks – an answer that comes later makes nothing', async () => {
+  let answer = (_found: unknown) => {};
+  const it = connectForm(() => new Promise((resolve) => { answer = resolve; }));
+  it.type(it.code, '482913076');
+  assert.doesNotMatch(it.form.textContent, /Looking for the company/);
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.match(it.form.textContent, /Looking for the company/);
+  it.fire(it.button('Cancel'), 'click');
+  assert.equal(it.closed(), 1);
+  answer({ ok: true });
+  await settle(5);
+  assert.deepEqual(it.made().map(([method]) => method), ['remote.find']);
 });

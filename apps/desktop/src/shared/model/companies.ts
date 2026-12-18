@@ -87,7 +87,7 @@ export interface CompanyEntry {
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** 16.11.2026: only where the others' facts were asked – whether this other company runs now. */
   running?: boolean;
-  /** B-078: only on the current entry – how this start was asked for (`--start=`; its first run opens that way). */
+  /** B-078: only on the current entry – how it was asked for (devices/connect.ts askedStart; its first run opens that way). */
   start?: CompanyStart;
   /** CEO 17.12.2026: its logo (profile.logoFileId) as a small image data URL, for the PC's own menus – tells two companies of the same name apart. */
   logo?: string;
@@ -164,8 +164,8 @@ export interface CompanyToolCall {
   from?: string;
 }
 
-/** Pick a profile before opening either a named company or the join screen. */
-export type ProfileCompanyInput = ({ company: string; start?: never } | { start: 'join'; company?: never })
+/** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card). */
+export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
   & { profileId?: string; name?: string; photo?: string };
 
 declare module '../api/methods.ts' {
