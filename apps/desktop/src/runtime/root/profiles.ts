@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { LOCAL_PROFILE_FILE, nextCompanyId, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
-import { companyFolder, loginsFolder, profileOf } from './companies.ts';
+import { companyFolder, listCompanies, loginsFolder, profileOf } from './companies.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { writeAtomic } from './text-doc.ts';
 
@@ -22,13 +22,23 @@ const nameOf = (data: string) => {
   return typeof name === 'string' ? name.trim() : '';
 };
 
-/** A company from before local profiles: the first company's person keeps the old plan store ('legacy'); another
- * person gets a profile of their own – derived from their name, so all their companies land on the same one. */
+/** A company from before local profiles: the first company's person keeps the old plan store ('legacy'), and so does
+ * a company without a name; another person gets a profile of their own – derived from their name, so all their
+ * companies land on the same one. Its old sign-ins stay where its accounts point. */
 function migratedId(app: App): string {
-  const name = nameOf(app.dataDir);
-  if (!app.companies || name === nameOf(app.companies.first)) return 'legacy';
+  const key = (data: string) => nameOf(data).toLowerCase().replace(/\s+/g, ' ');
+  const name = key(app.dataDir);
+  if (!app.companies || !name || !key(app.companies.first) || name === key(app.companies.first)) return 'legacy';
   const h = createHash('sha256').update('autark-profile:' + name).digest('hex');
   return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
+}
+
+/** Every old company is bound in one go, from one look at the names: a rename before another company's first start
+ * cannot split that one off. */
+function bindOld(app: App): void {
+  const dirs = app.companies ? listCompanies(app).map((entry) => companyFolder(app, entry.id)!) : [];
+  const ids = dirs.filter((dir) => !existsSync(binding(dir))).map((dir) => [dir, localId({ ...app, dataDir: dir })] as const);
+  for (const [dir, id] of ids) if (id) writeAtomic(binding(dir), JSON.stringify({ id }));
 }
 
 function localId(app: App): string | undefined {
@@ -44,6 +54,7 @@ function localId(app: App): string | undefined {
 export function profileLogins(app: App): string | undefined {
   const root = loginsFolder(app);
   if (!root) return undefined;
+  if (!existsSync(binding(app.dataDir))) bindOld(app);
   const id = localId(app) ?? randomUUID();
   if (!existsSync(binding(app.dataDir))) writeAtomic(binding(app.dataDir), JSON.stringify({ id }));
   return id === 'legacy' ? root : path.join(root, '.profiles', id);

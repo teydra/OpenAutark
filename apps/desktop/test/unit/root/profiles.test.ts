@@ -76,6 +76,25 @@ test('old companies of different persons get their own profiles; a new company a
   }
 });
 
+test('the first start binds every old company at once: a rename before another one starts does not split it off', () => {
+  const { app, other, dir } = fixture('rename-first');
+  const old = profileLogins(app);
+  saveProfile(app, 'A. Lane');
+  writeFileSync(path.join(app.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'A. Lane', company: 'YMAD' } })); // followProfile's push
+  for (const id of ['company-2', 'company-3', 'company-4']) {
+    assert.equal(profileLogins(other(id)), old, `${id} keeps the old plan store`);
+    assert.equal(localProfile(other(id))?.name, 'A. Lane');
+  }
+  assert.equal(path.join(dir, 'logins'), old);
+});
+
+test('an old company without a name, or with the same name spelled differently, stays with the first person', () => {
+  const { app, other } = fixture('spelling', ['Alex Lane', '', ' alex  LANE', 'Kim']);
+  const old = profileLogins(app);
+  assert.deepEqual(['company-2', 'company-3'].map((id) => profileLogins(other(id))), [old, old]);
+  assert.notEqual(profileLogins(other('company-4')), old);
+});
+
 test('a new company from one already shared as "legacy" takes the name this company shows, not the first one\'s', () => {
   const { app, other } = fixture('shared', ['Isa', 'Stan Hees', 'Stan Hees', 'Stan Hees']);
   for (const company of [app, other('company-2'), other('company-3'), other('company-4')]) {
