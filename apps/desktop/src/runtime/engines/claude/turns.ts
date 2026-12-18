@@ -14,7 +14,7 @@ import type { Supervisor, Lease } from '../../system/supervisor.ts';
 import { CLAUDE_EXIT_GRACE_MS } from '../../accounts/cli.ts';
 import { ClaudeStreamParser, type ClaudeTurnState } from './stream.ts';
 import { cliModel } from './models.ts';
-import { coreTools } from './lean.ts';
+import { CORE_TOOLS } from './lean.ts';
 import { isRecord, letGo, readJsonLines } from '../shared.ts';
 import { interrupt } from './kept.ts';
 import { hostRequests, type ClaudeSecure } from './permissions.ts';
@@ -199,7 +199,7 @@ export class ClaudeTurns {
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
       stdin?.on('error', () => {});
-      if (stdin) input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: coreTools() } : {}), stdin: user });
+      if (stdin) input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), stdin: user });
       stdin?.write(first);
       if (input.signal.aborted) onAbort();
       await finished;
