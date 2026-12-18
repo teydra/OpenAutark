@@ -60,7 +60,15 @@ enum QuickCenter {
         switch command {
         case .answer(let job, let label):
             let model = await linkedModel()
-            await MainActor.run { _ = model?.responder?.answer(job: job, label: label) }
+            await MainActor.run {
+                // an answer reaches the AI like a message: without consent the question stays open (✕ still refuses the step)
+                guard let model = model else { return }
+                if model.aiConsent.agreed || label == SayChoices.no {
+                    _ = model.responder?.answer(job: job, label: label)
+                } else {
+                    model.askAiConsent()
+                }
+            }
         case .control(let job, let action):
             let model = await linkedModel()
             await MainActor.run { model?.control(job: job, action: action) }
@@ -133,7 +141,11 @@ enum QuickCenter {
     }
 
     /// What a task that could not go yet says: it is kept and goes by itself.
-    static let keptNote = "Kept on the phone – it goes to Autark as soon as the app is connected."
+    @MainActor static var keptNote: String {
+        AppModel.shared.aiConsent.agreed
+            ? "Kept on the phone – it goes to Autark as soon as the app is connected."
+            : "Kept on the phone – it goes to Autark once you agree to AI data use (Settings › Devices)."
+    }
 
     /// A task (the dictation, a screenshot without a chosen chat): kept in the inbox with `clientId` (made once for it), then the
     /// inbox goes out if the PC answers in time. True when this post went now; false when it waits in the inbox.
@@ -141,6 +153,11 @@ enum QuickCenter {
     static func post(text: String, files: [OutFile], clientId: String = QuickSend.clientId()) async throws -> Bool {
         let box = inbox
         let kept = try box.put(chat: nil, text: text, files: files, clientId: clientId)
+        let agreed = await MainActor.run { () -> Bool in
+            if !AppModel.shared.aiConsent.agreed { AppModel.shared.askAiConsent() }
+            return AppModel.shared.aiConsent.agreed
+        }
+        guard agreed else { return false } // it waits in the inbox; Agree sends it
         guard let link = try? await caller() else { return false }
         await Task.detached { _ = box.sendAll(link) }.value
         return !box.posts().contains { $0.id == kept.id }
