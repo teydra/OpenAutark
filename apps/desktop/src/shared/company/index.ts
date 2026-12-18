@@ -5,6 +5,6 @@
 
 export { codeLink, companyIdOf, personalIdOf, readCode, roleText } from './codes.ts';
 export {
-  certOk, certText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant,
+  GRANT_MAX, certOk, certText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant, sealedLength,
   type Cert, type Removal, type RowBody, type RowDevice, type RowUser, type SignedRow,
 } from './proofs.ts';

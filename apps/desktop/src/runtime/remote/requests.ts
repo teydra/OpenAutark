@@ -10,7 +10,8 @@
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
 // several companies needs more: a requester that says `parts` collects a long sealed grant piece by piece (MAC'd); one that
-// does not gets its main company alone, or hears at once why not. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
+// does not gets its main company alone. An answer it could not take at all stores nothing (accept.ts measures first): both
+// sides hear why. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
 // while findable; 3 open; 5 per address per 10 minutes; one per device; remote2 ≤ 60 s. The first answer wins.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: stores a device without a person's Accept, or keeps nonces/keys beyond the request.
@@ -19,7 +20,7 @@ import { randomBytes } from 'node:crypto';
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { roleText, sealGrant, type Cert } from '../../shared/company/index.ts';
+import { GRANT_MAX, roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
@@ -43,9 +44,11 @@ export const IDENTITY_FAILED = 'The other device could not prove its identity �
 
 /** How a remote3 came: `parts` – it collects a long grant in pieces; `relayed` – through the meeting server. */
 interface Way { parts: boolean; relayed: boolean }
-/** True when `grant`, sealed (16 bytes of tag, base64url), is longer than one answer takes. */
-const tooLong = (grant: unknown) => Math.ceil((Buffer.byteLength(JSON.stringify(grant)) + 16) * 4 / 3) > GRANT_PART;
-const TOO_LONG = 'The other device accepted, but its answer is too long for the Autark here. Update Autark on this device, then ask again.';
+/**
+ * The longest sealed answer this requester takes: an Autark from before 0.3.68 takes one answer, and the meeting server
+ * drops a longer one.
+ */
+const roomOf = (way: Way) => (way.parts || !way.relayed ? GRANT_MAX : GRANT_PART);
 
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
@@ -64,8 +67,11 @@ export interface Naming {
 }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
-/** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+/**
+ * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
+ * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything.
+ */
+export interface Accepted { room?: number; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -107,6 +113,8 @@ export interface TargetDeps {
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
+  /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
+  notLinked(note: { title: string; body: string }): void;
   /** A request is shown: tell the person once (a notification). */
   shown(view: RemoteIncoming): void;
   changed(): void;
@@ -356,37 +364,31 @@ export class TargetRequests {
   }
 
   /**
-   * The grant as this requester can take it. An Autark from before 0.3.68 takes one answer, and the meeting server drops a
-   * longer one: its phone gets its main company alone (0.3.67 asks for the others over its link); undefined: not even that fits.
+   * The grant as this requester can take it: an account longer than `room` goes as its main company alone, which `link`
+   * measured before it stored the device (a phone since 0.3.67 asks for the others over its link).
    */
-  private fitted(request: Request, grant: unknown, way: Way): unknown {
-    if (way.parts || !way.relayed || !tooLong(grant)) return grant;
+  private fitted(request: Request, grant: unknown, room: number): unknown {
     const { companies, ...main } = grant as { companies?: unknown[] };
-    if (!companies?.length || tooLong(main)) return undefined;
-    this.deps.log.warn('pairing answer shortened for an older app', { id: request.id, companiesLeftOut: companies.length });
+    if (!companies?.length || sealedLength(grant) <= room) return grant;
+    this.deps.log.warn('pairing answer shortened to its main company', { id: request.id, companiesLeftOut: companies.length });
     return main;
   }
 
-  /** Runs `link` once and seals its grant (once too: the seal's key and counter serve one text); a refusal declines the request with its reason. */
+  /** Runs `link` once and seals its grant (once too: the seal's key and counter serve one text); a refusal declines the request, with one reason for both sides. */
   private async linkOnce(request: Request, way: Way): Promise<Reply | undefined> {
     try {
-      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted });
+      const room = roomOf(way);
+      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room });
       this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
-      const grant = this.fitted(request, made, way);
-      if (grant === undefined) {
-        request.stage = 'declined';
-        request.reason = TOO_LONG;
-        this.deps.log.warn('pairing answer not sent: too long for the meeting server', { id: request.id, device: request.info.kind });
-        return { ok: true, status: 'declined', reason: request.reason };
-      }
-      request.grant = await sealGrant(request.key!, request.t!, grant);
+      request.grant = await sealGrant(request.key!, request.t!, this.fitted(request, made, room));
       request.delivered = true;
       return undefined;
     } catch (error) {
       request.stage = 'declined';
-      request.reason = error instanceof WorkforceError ? error.message : 'The other device could not add this device.';
+      const reason = request.reason = error instanceof WorkforceError ? error.message : `${request.label} could not be added to the company.`;
       this.deps.log.warn('pairing request not linked', { id: request.id, error: errorText(error) });
-      return { ok: true, status: 'declined', reason: request.reason };
+      try { this.deps.notLinked({ title: `${request.label} was not added`, body: reason }); } catch { /* the device still hears it */ }
+      return { ok: true, status: 'declined', reason };
     }
   }
 

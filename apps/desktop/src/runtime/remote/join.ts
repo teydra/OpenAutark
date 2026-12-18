@@ -19,7 +19,7 @@ import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { certOk, companyIdOf, openGrant, personalIdOf, readCode } from '../../shared/company/index.ts';
+import { GRANT_MAX, certOk, companyIdOf, openGrant, personalIdOf, readCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import { notFoundText, type Proven } from './find.ts';
@@ -27,8 +27,8 @@ import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PRO
 import { sas } from '../../shared/link/index.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
-/** A long grant comes in pieces (requests.ts GRANT_PART); openGrant takes 400,000 characters. */
-const PARTS_MAX = Math.ceil(400_000 / GRANT_PART);
+/** A long grant comes in pieces (requests.ts GRANT_PART), up to what openGrant takes. */
+const PARTS_MAX = Math.ceil(GRANT_MAX / GRANT_PART);
 /** One piece is asked for this often; past its burst the meeting server lets one request through every 2 s. */
 const PART_TRIES = 4;
 const PART_PAUSE_MS = 2_500;

@@ -158,8 +158,8 @@ public final class RemotePair {
             if cancelled() { throw AutarkError("Cancelled.") }
             let body: JSONObject = ["kind": "remote3", "session": asked.session, "part": part, "mac": RemotePair.mac(key: asked.key, label: "remote-part", parts: [asked.session, part])]
             if let reply = try? step(body, RemotePair.stepMs) {
-                // anything else: the request ended there
-                guard Json.str(reply, "status") == "part", let piece = Json.str(reply, "grant"), !piece.isEmpty else { throw incomplete }
+                // anything else, another piece than the asked one too: the request ended there
+                guard Json.str(reply, "status") == "part", Json.num(reply, "part", -1) == part, let piece = Json.str(reply, "grant"), !piece.isEmpty else { throw incomplete }
                 sealed += piece
                 part += 1
                 tries = 0
