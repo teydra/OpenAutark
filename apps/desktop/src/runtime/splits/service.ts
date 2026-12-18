@@ -63,6 +63,10 @@ declare module '../contracts/splits.ts' {
     endWait?(runId: string): void;
     /** Whether a live parent call is holding for this part. Optional for fakes. */
     waitingForSplit?(splitId: string): boolean;
+    /** Resolves when the work of this agent's worktree parts that is being committed now is kept (agents/move.ts waits for it). Optional for fakes. */
+    committed?(agentId: string): Promise<void>;
+    /** Groups that came with an agent from another PC: the app sees them, and ended ones whose results it has not read wake it. Optional for fakes. */
+    arrived?(groupIds: Iterable<string>): void;
   }
 }
 
@@ -91,13 +95,9 @@ export class SplitServiceImpl implements SplitService {
       ...(origin ? { origin } : {}), thread: ctx.thread, ...(ctx.modeKey ? { modeKey: ctx.modeKey } : {}), ...(ctx.cwd ? { cwd: ctx.cwd } : {}),
       goal, ultra: this.ultraOf(ctx.conversationId), status: 'pending', parts: parts.length, createdAt: now,
     };
-    const splits: Split[] = parts.map((part, index) => ({
-      id: newId('spl', now), groupId: group.id, agentId: ctx.agentId, idx: index + 1, of: parts.length, ...part,
-      status: 'pending', attempts: 0, createdAt: now,
-    }));
     deps.db.tx(() => {
       repo.saveGroup(group);
-      for (const split of splits) repo.saveSplit(split);
+      this.saveParts(group, parts, 0, now);
     });
     deps.log.info('split group created', { agentId: ctx.agentId, groupId: group.id, parts: parts.length, runId: ctx.runId });
     if (input.wait) this.runner.startGroup(group.id); // decision 10: the call that split waits for them, so they start now
@@ -138,17 +138,20 @@ export class SplitServiceImpl implements SplitService {
   /** B-083: a part's agents.split – its new parts join its running group after its last part and start at once. */
   private join(group: SplitGroup, parts: CheckedPart[], offset: number, runId: string): SplitGroupView {
     const { repo, deps } = this.core;
-    const now = this.core.now();
-    const splits: Split[] = parts.map((part, index) => ({
-      id: newId('spl', now), groupId: group.id, agentId: group.agentId, idx: offset + index + 1, of: offset + parts.length, ...part,
-      status: 'pending', attempts: 0, createdAt: now,
-    }));
-    deps.db.tx(() => { for (const split of splits) repo.saveSplit(split); });
+    deps.db.tx(() => this.saveParts(group, parts, offset, this.core.now()));
     deps.log.info('parts added to a split group', { agentId: group.agentId, groupId: group.id, parts: parts.length, runId });
     this.runner.advance(group.id);
     this.core.emit([group.id]);
     this.runner.pump();
     return groupView(deps, repo.getGroup(group.id) ?? group);
+  }
+
+  /** New parts of `group`, numbered after the `offset` it has. */
+  private saveParts(group: SplitGroup, parts: readonly CheckedPart[], offset: number, now: number): void {
+    parts.forEach((part, index) => this.core.repo.saveSplit({
+      id: newId('spl', now), groupId: group.id, agentId: group.agentId, idx: offset + index + 1, of: offset + parts.length, ...part,
+      status: 'pending', attempts: 0, createdAt: now,
+    }));
   }
 
   /** Did the person's latest message in the chat the group was split in suggest Ultra (MessageMeta.ultra)? A record only. */
@@ -329,6 +332,14 @@ export class SplitServiceImpl implements SplitService {
 
   pump(): void {
     this.runner.pump();
+  }
+
+  committed(agentId: string): Promise<void> { return this.runner.committed(agentId); }
+
+  arrived(groupIds: Iterable<string>): void {
+    const ids = [...groupIds];
+    this.core.emit(ids);
+    for (const id of ids) { const group = this.core.repo.getGroup(id); if (group?.status === 'settled') wakeUnread(this.core, group); }
   }
 
   reconcile(): SplitRecovery {

@@ -27,7 +27,7 @@
 // aborted on their lane (dispatcher.stopSplit), waiting ones stopped (one whose work is being committed ends as it ran).
 // Owns: those transitions, the in-process worktree folders and the per-agent cap. Never: runs a turn or changes results.
 
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SPLIT_LIMITS, type Split, type SplitGroup, type SplitStatus } from '../../shared/model/splits.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
@@ -56,8 +56,8 @@ export class SplitRunner {
   private readonly opening = new Map<string, string>();
   /** Worktree folders of parts opened in this process (their turns' cwd). */
   private readonly folders = new Map<string, string>();
-  /** Worktree parts whose work is being committed (still running until that ends). */
-  private readonly finishing = new Set<string>();
+  /** Worktree parts whose work is being committed (still running until that ends) → their agent and that step. */
+  private readonly finishing = new Map<string, { agentId: string; done: Promise<void> }>();
   /** Parts whose current attempt runs after a restart put them back (their input says so – reconcile.ts RESTART_NOTE). */
   private readonly restarts = new Map<string, string>();
 
@@ -69,6 +69,8 @@ export class SplitRunner {
   folderOf(splitId: string): string | undefined { return this.folders.get(splitId); }
   /** A worktree step of this part is in flight (reconcile leaves it alone). */
   busy(splitId: string): boolean { return this.opening.has(splitId) || this.finishing.has(splitId); }
+  /** Resolves when the work of this agent's parts being committed now is kept and those parts ended. */
+  async committed(agentId: string): Promise<void> { await Promise.all([...this.finishing.values()].filter((step) => step.agentId === agentId).map((step) => step.done)); }
   /** The line of a part whose current attempt runs because a restart or a move put it back, else undefined. */
   restarted(splitId: string): string | undefined { return this.restarts.get(splitId); }
   private dispatcher(): Dispatcher | undefined { try { return this.core.deps.dispatcher(); } catch { return undefined; } }
@@ -266,8 +268,7 @@ export class SplitRunner {
 
   /** A worktree part's work is committed on its branch (with its diff stat) before the part counts as ended (also at boot). */
   finishThenEnd(split: Split, outcome: { status: SplitStatus; error?: string }): void {
-    this.finishing.add(split.id);
-    this.commit(split).then(({ stat, failed }) => {
+    const done = this.commit(split).then(({ stat, failed }) => {
       this.finishing.delete(split.id);
       this.folders.delete(split.id);
       const now = this.core.repo.getSplit(split.id);
@@ -283,6 +284,7 @@ export class SplitRunner {
       returned(this.core, split.id);
       this.after(split.groupId);
     }).catch(this.lost);
+    this.finishing.set(split.id, { agentId: split.agentId, done });
   }
 
   /** A part that ended while it ran (stopped): its folder is committed and closed in the background. */
@@ -335,8 +337,10 @@ export class SplitRunner {
       const live = splits.filter((split) => LIVE_SPLITS.includes(split.status) && !this.finishing.has(split.id));
       for (const split of live) { this.stopOne(split, why); count++; changed.add(group.id); }
       const ended = this.core.repo.listSplits({ groupId: group.id }).every((split) => isTerminal(split.status));
+      // A move (the system's stop) lets a part whose work is being committed end: its group settles then and wakes its origin.
+      const committing = by === SYSTEM_ID && splits.some((split) => this.finishing.has(split.id));
       // Nothing ran yet, or the person stopped the whole group: it ends without results. Otherwise it ends normally.
-      if ((group.status === 'pending' && (whole || ended)) || (group.status === 'running' && whole && !self)) {
+      if ((group.status === 'pending' && (whole || ended)) || (group.status === 'running' && whole && !self && !committing)) {
         this.core.repo.updateGroup(group.id, { status: 'stopped', endedAt: this.core.now() });
         this.core.release(this.core.repo.listSplits({ groupId: group.id }));
         cancelSplitWakes(this.core, group);

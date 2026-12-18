@@ -15,6 +15,7 @@ import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -119,4 +120,26 @@ test('part 2 (18.12.2026): a move leaves the agent\'s homes as they were – the
   await settle();
   assert.equal(h2.h.services.org.get(MARA)?.homes, undefined);
   off2();
+});
+
+test('an agents row whose homes are null, or that has none (an older PC), is written: null is no homes, a missing list changes none', () => {
+  const agents = TABLE.get('agents')!;
+  const net = new Net();
+  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_h', 'dev_c'] });
+  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_h', 'dev_c'] });
+  link(h, c);
+  const { homes: _homes, ...older } = readRow(h.h.services, agents, MARA, 'dev_h')!;
+  const homes = () => new AgentRepo(c.h.db).get(MARA)?.homes;
+  const write = (row: Record<string, unknown>) => agents.write!(row, { s: c.h.services, first: false }, true);
+  const newer = Number(older.updated_at) + 1;
+
+  write({ ...older, name: 'Mara B.', updated_at: newer });
+  assert.equal(new AgentRepo(c.h.db).get(MARA)?.name, 'Mara B.');
+  assert.deepEqual(homes(), ['dev_h', 'dev_c']);
+  write({ ...older }); // the older profile: the row here is kept
+  assert.deepEqual(homes(), ['dev_h', 'dev_c']);
+  write({ ...older, homes: null, updated_at: newer });
+  assert.equal(homes(), undefined);
+  write({ ...older, homes: null }); // older profile, null homes
+  assert.equal(homes(), undefined);
 });
