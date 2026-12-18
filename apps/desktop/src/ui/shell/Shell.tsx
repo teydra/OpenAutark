@@ -52,6 +52,7 @@ import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
+import { firstRunActive } from '../onboarding/first-run.ts';
 
 function useGlobalHotkeys(): void {
   useEffect(() => {
@@ -102,7 +103,7 @@ function Overlays() {
 
 function DesktopShell() {
   const prefs = preferences.value;
-  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value); // 3.1.184: a meeting takes the whole width
+  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value) && !firstRunActive(); // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));

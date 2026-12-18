@@ -66,7 +66,7 @@ test('"Enter a code" is only where no company exists yet: the first run\'s Conne
   assert.doesNotMatch(card, /goStep|IncomingRow|IdRows/, 'no step written here; a company being set up has no codes and takes no requests');
   assert.match(card, /const done = settings\.value\?\.onboarding\.step === 'done';\n\s*useEffect\(\(\) => \{ if \(done\) props\.onClose\(\); \}, \[done\]\);/);
   assert.match(code('onboarding/ChoiceCard.tsx'), /title="Connect to an existing company"/);
-  assert.match(code('onboarding/FirstRun.tsx'), /if \(start === 'join' && /);
+  assert.match(code('onboarding/FirstRun.tsx'), /if \(preset === 'connect'\) connecting\.value = true;/, 'join opens the Connect card (startPreset, tour-step.test.ts)');
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /await rpc\.call\('remote\.connect', \{ code: code\.digits!?, \.\.\.\(name \? \{ name \} : \{\}\) \}\);/, 'the checked 9 digits, my profile name as the name I propose');
   assert.match(rows, /disabled=\{!code\.digits\}/, 'Join only with a whole code');

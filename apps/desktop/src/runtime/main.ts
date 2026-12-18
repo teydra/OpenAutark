@@ -27,6 +27,7 @@ import { recordStart } from './system/install-record.ts';
 import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { giveTeamFaceTasks } from './org/own-face.ts';
+import { givePictureTask } from './org/picture-task.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
@@ -140,7 +141,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // the person is asked whether their AI should try to bring back the rest (old-data/consent.ts).
   const offOldData = startOldData(s);
   // After a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
-  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the face tasks' start)
+  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); givePictureTask(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the face tasks' start)
   const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
   // the team (router/digest.ts); not in the offline demo.
@@ -155,6 +156,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   try { adoptSchedules(s); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
+  givePictureTask(s); // CEO 17.12.2026: the person's photo and the company's logo are the Manager's real task, once (org/picture-task.ts)
   // RC1: one notice after an update or a crash ("Updated to X · N tasks continued"), read by system.info.
   try { recordStart(s, { version: options.version, interrupted: runs.interrupted, continued }); } catch (error) { log.warn('start notice not stored', { error: String(error) }); }
 

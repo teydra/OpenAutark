@@ -44,7 +44,7 @@ import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS, SECURE_WEAKER } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
-import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
+import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, secureAsks, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -61,7 +61,7 @@ export const MODE_LATER = 'You can change this later in Settings › Security.';
 export const SHARE_TITLE = 'Public library';
 export const SHARE_TEXT = 'Let agents share skills and notes anyone can reuse. Autark checks for private details first.';
 
-/** Said once when Start is pressed with Secure preselected and untouched (untouchedSecure). */
+/** Said once when Start is pressed with Secure on a first run, preselected or clicked (secureAsks). */
 export const SECURE_NOTE = `Secure: you have to approve many steps, and your team can't do everything on its own. ${SECURE_WEAKER} You can switch any time in Settings › Security.`;
 export const SECURE_SWITCH = 'Start with Trust AI';
 export const SECURE_START = 'Start with Secure';
@@ -82,8 +82,8 @@ export function AboutCard() {
   const [noted, setNotedState] = useState(draft.noted ?? false); // in the draft too: a resize to the phone layout remounts the card
   const setNoted = (next: boolean) => { draft.noted = next; setNotedState(next); };
   const firstRun = !ranBefore(settings.value, conversations.value);
-  const untouched = untouchedSecure({ firstRun, chosen: chosenMode, mode });
-  const secureNote = noted && untouched; // shown once said, until the person picks a row
+  const asks = secureAsks({ firstRun, mode });
+  const secureNote = noted && asks; // shown once said, until the person picks Trust AI
   const noteLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (secureNote) noteLine.current?.scrollIntoView({ block: 'nearest' }); }, [secureNote]); // once, not on every keystroke
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
@@ -98,7 +98,7 @@ export function AboutCard() {
   const canStart = busy === null && !!name.trim() && !!company.trim();
   const start = async (pick?: SecurityMode) => {
     if (!canStart) return;
-    if (!pick && untouched && !noted) { setNoted(true); return; }
+    if (!pick && asks && !noted) { setNoted(true); return; }
     if (pick) setMode(pick);
     setBusy('start');
     setError(undefined);

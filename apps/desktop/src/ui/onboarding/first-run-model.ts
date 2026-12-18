@@ -6,12 +6,13 @@
 // themselves when they need them) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
-// what the About card preselects (aboutDefaults) and
+// what the About card preselects (aboutDefaults), where a company started from the profile menu opens (startPreset) and
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does) and
 // which open old-data questions the Welcome card shows (oldDataChoices).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { accountCharge } from '../../shared/model/charge.ts';
+import type { CompanyStart } from '../../shared/model/companies.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import { OLD_DATA_ORIGIN } from '../../shared/model/old-profile.ts';
@@ -47,6 +48,16 @@ export function nextStep(step: OnboardingStep): OnboardingStep {
 export function previousStep(step: OnboardingStep): OnboardingStep {
   const index = indexOf(step);
   return index <= 0 ? TOUR_STEP : CARDS[index - 1];
+}
+
+/**
+ * B-078 / CEO 17.12.2026 (#281): where a company started from the profile menu opens, read once while the choice card
+ * (step tour) is up – 'join' opens the Connect card, 'new' ("New company") skips the choice and goes straight into
+ * setting up (the AI card, whose Back then has no choice to return to). Any other start or step: nothing.
+ */
+export function startPreset(start: CompanyStart | undefined, step: OnboardingStep): 'connect' | 'setup' | undefined {
+  if (step !== TOUR_STEP) return undefined;
+  return start === 'join' ? 'connect' : start === 'new' ? 'setup' : undefined;
 }
 
 /** "Step 2 of 2" ('' for the choice, which is no numbered card). */
@@ -138,9 +149,11 @@ export function ranBefore(settings: Pick<Settings, 'onboarding'> | null | undefi
  * 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and the mode rows never touched says once what
  * Secure means before it starts – someone who clicks straight through should know why the team asks and can't do
  * everything alone. Only a company's first run (Secure is preselected only there); the card says it once.
+ * CEO 17.12.2026 (#282): also when Secure was clicked on purpose – every first start with Secure hears its limits once
+ * and gets the offer of Trust AI.
  */
-export function untouchedSecure(input: { firstRun: boolean; chosen: SecurityMode | undefined; mode: SecurityMode }): boolean {
-  return input.firstRun && input.chosen === undefined && input.mode === 'secure';
+export function secureAsks(input: { firstRun: boolean; mode: SecurityMode }): boolean {
+  return input.firstRun && input.mode === 'secure';
 }
 
 /**

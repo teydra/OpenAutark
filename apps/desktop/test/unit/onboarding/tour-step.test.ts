@@ -10,7 +10,7 @@ import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { ONBOARDING_STEPS } from '../../../src/shared/model/system.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { CARDS, TOUR_STEP, firstRunShown, nextStep, previousStep, stepText } from '../../../src/ui/onboarding/first-run-model.ts';
+import { CARDS, TOUR_STEP, firstRunShown, nextStep, previousStep, startPreset, stepText } from '../../../src/ui/onboarding/first-run-model.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const env = { locale: 'en-US', timezone: 'UTC' };
@@ -52,4 +52,14 @@ test('UI step order: the tour leads to the AI card and shows no "Step n of 3"; t
   assert.equal(stepText('tour'), '');
   assert.deepEqual(CARDS, ['ai', 'about']);
   assert.deepEqual([stepText('ai'), stepText('about')], ['Step 1 of 2', 'Step 2 of 2']);
+});
+
+test('CEO 17.12.2026 (#281): a company started with "New company" skips the choice card; join opens the Connect card; a plain start keeps the choice', () => {
+  assert.equal(startPreset('new', 'tour'), 'setup', 'New company: straight into setting up');
+  assert.equal(startPreset('join', 'tour'), 'connect', 'joining stays its own path');
+  assert.equal(startPreset(undefined, 'tour'), undefined, 'first install: the choice card');
+  for (const step of ['ai', 'about', 'done'] as const) {
+    assert.equal(startPreset('new', step), undefined, `${step}: a step already taken stays`);
+    assert.equal(startPreset('join', step), undefined, step);
+  }
 });
