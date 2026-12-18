@@ -15,6 +15,7 @@
 
 import { batch, effect } from '@preact/signals';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { toAgent, toPerson } from '../../shared/model/from-row.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
@@ -25,7 +26,7 @@ import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/ta
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
 import { idbUnitBackend, PhoneUnits, type UnitChange } from './units.ts';
-import { PAGE_KINDS, agentOf, chatOf, chatTitleOf, lineOf, marksOf, personOf, taskOf } from './unit-views.ts';
+import { PAGE_KINDS, chatOf, chatTitleOf, lineOf, marksOf, taskOf } from './unit-views.ts';
 import { onPhoneLink } from './phone-link.ts';
 import { rpc } from '../lib/rpc.ts';
 
@@ -91,9 +92,9 @@ export class LocalPage {
     batch(() => {
       for (const unit of chats) { this.chats.set(unit.id, unit.s!); this.dirty.add(unit.id); }
       for (const unit of reads) this.marks.set(unit.id, marksOf(unit.s));
-      for (const unit of people) this.people.set(unit.id, personOf(unit.s!));
+      for (const unit of people) this.people.set(unit.id, toPerson(unit.s!));
       if (this.people.size) takePeople([...this.people.values()]);
-      if (agents.length) allAgents.value = agents.map((unit) => agentOf(unit.s!));
+      if (agents.length) allAgents.value = agents.map((unit) => toAgent(unit.s!));
       putTasks(tasks.map((unit) => taskOf(unit.s!, this.title)));
       for (const [id, list] of byChat) this.setLines(id, list);
       this.flush();
@@ -130,9 +131,9 @@ export class LocalPage {
             if (this.chats.has(id)) this.dirty.add(id); // a task's room
             if (s) { const view = taskOf(s, this.title); put.push(view); for (const room of [view.conversationId, view.parentId]) if (room) this.dirty.add(room); } else dropTask(id); // a step's end stands in its quest's room
           } else if (k === 'agents') {
-            if (s) upsertById(allAgents, agentOf(s)); else removeById(allAgents, id);
+            if (s) upsertById(allAgents, toAgent(s)); else removeById(allAgents, id);
           } else if (k === 'people') {
-            if (s) this.people.set(id, personOf(s)); else this.people.delete(id);
+            if (s) this.people.set(id, toPerson(s)); else this.people.delete(id);
             people = true;
           }
         }

@@ -22,7 +22,7 @@ import type { Refusal } from '../lib/refusal.ts';
 import { onNative, sendNative } from './native-port.ts';
 
 /** The address the app's WebView intercepts for "Forget this phone" (MainActivity / PhoneNavigation). */
-export const FORGET_ADDRESS = 'autark-app:forget';
+const FORGET_ADDRESS = 'autark-app:forget';
 
 /** True inside the Autark Android app. */
 export function isAndroidApp(agent: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {

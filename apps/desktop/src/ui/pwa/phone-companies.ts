@@ -10,6 +10,7 @@ import { effect, signal } from '@preact/signals';
 import { companyLabel } from '../../shared/model/companies.ts';
 import type { Profile } from '../../shared/model/system.ts';
 import { theme } from '../blocks/host.ts';
+import { base64Bytes } from '../lib/base64.ts';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { settings } from '../lib/store.ts';
@@ -18,10 +19,10 @@ import { startShare } from './share.ts';
 import { startKeyboardPaste } from './keyboard-paste.ts';
 
 export interface PhoneCompany { id: string; name: string; person?: string; avatar?: string; logo?: string; current: boolean; pc?: string }
-/** `online` of `total` PCs of the company have a channel now (absent while the app knows no PC of it: the PC's name is shown). */
-/** `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
-/** `floor` (floor hint 0.3.29): why a PC gave this app no channel – 'app': this app is older than `pc` (Autark `app`), 'pc': `pc` is older. */
+/** (Floor hint 0.3.29): why a PC gave this app no channel – 'app': this app is older than `pc` (Autark `app`), 'pc': `pc` is older. */
 export interface PhoneFloor { side: 'app' | 'pc'; pc: string; app?: string }
+/** `online` of `total` PCs of the company have a channel now (absent while the app knows no PC of it: the PC's name is shown);
+ *  `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
 export interface PhoneStatus { pc?: string; connected: boolean; online?: number; total?: number; limit?: number; floor?: PhoneFloor }
 
 /** The companies this phone is paired with (empty outside the Android app). */
@@ -106,10 +107,7 @@ async function cardPicture(id?: string, fit = false): Promise<string | undefined
   if (!id) return;
   try {
     const { dataBase64, mime } = await rpc.call('files.read', { id, maxBytes: 8 * 1024 * 1024 });
-    const binary = atob(dataBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return picture(await thumbnail(new Blob([bytes], { type: mime }), fit));
+    return picture(await thumbnail(new Blob([base64Bytes(dataBase64)], { type: mime }), fit));
   } catch { return undefined; } // The other badge still works.
 }
 
