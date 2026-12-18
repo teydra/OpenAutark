@@ -24,7 +24,7 @@ import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloTe
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
-import { FINGERPRINT, SOURCE_TAG, addressesOf, socketError, today } from './relay-wire.ts';
+import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
 
 export type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
@@ -38,15 +38,6 @@ export interface RelayClientDeps {
   now?: () => number;
 }
 
-const PROBE_MS = 5_000;
-const OPEN_TIMEOUT_MS = 10_000;
-const MAX_INCOMING_PER_PEER = 2;
-const MAX_INCOMING = 32;
-/** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */
-const MAX_SEND_BUFFER = 16 * 1024 * 1024;
-/** The server drops a longer control frame without naming its ref (services/remote-relay/src/protocol.ts MAX_CONTROL_BYTES). */
-const MAX_CONTROL_BYTES = 16 * 1024;
-const TOO_LONG = { ok: false, error: { code: 'unavailable', message: 'The answer is too long for the meeting server. Update Autark on both devices, then try again.' } };
 const openSocket = (url: string) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 

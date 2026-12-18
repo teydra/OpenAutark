@@ -108,6 +108,9 @@ public final class RemotePair {
     private final Transport transport;
     private final byte[] seed;
     private final Map<String, Object> info;
+    /** What cancel() takes back: known from remote1's answer on, null again once the other device was told. */
+    private volatile String open;
+    private byte[] openKey;
 
     /** `deviceId` "dev_…" and `name` (≤ 60 characters) as the company will store them; `seed` the phone's Ed25519 key. */
     public RemotePair(Transport transport, byte[] seed, String deviceId, String name) {
@@ -153,6 +156,8 @@ public final class RemotePair {
         byte[] t = transcript(pc, info, ephA, eph[1], commit, Proofs.role(kind, user));
         byte[] nb = Crypto.random(16);
         byte[] key = Crypto.hkdf(Crypto.x25519(eph[0], ephA), t, "wf-remote-v1 key", 32);
+        openKey = key;
+        open = session;
         Map<String, Object> reveal = Json.map("kind", "remote2", "session", session, "nb", Crypto.b64url(nb), "sig", Crypto.b64url(Crypto.sign(seed, signed("B", t))));
         if (account != null && "company".equals(kind)) {
             reveal.put("name", account); reveal.put("new", fresh); reveal.put("mac", mac(key, "remote-name", session, account, fresh));
@@ -189,7 +194,7 @@ public final class RemotePair {
             if (same > 1) throw new AccountRefused("More than one person here is called " + name + ". Join with My ID instead.");
             if (asked.people.isEmpty() || asked.people.size() >= PEOPLE_MAX) throw new AccountRefused("Update Autark on the other device, then try again.");
             step(Json.map("kind", "remoteName", "session", asked.session, "name", plain, "mac", mac(asked.key, "remote-name", asked.session, plain)), STEP_MS);
-        } catch (IOException failed) { cancel(asked); throw failed; }
+        } catch (IOException failed) { cancel(); throw failed; }
     }
 
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
@@ -223,7 +228,7 @@ public final class RemotePair {
             if ("personal".equals(asked.kind)) primary.include(grant.get("companies"), Crypto.b64url(Crypto.ed25519Public(seed)));
             return primary;
         }
-        cancel(asked);
+        cancel();
         throw new IOException("Cancelled.");
     }
 
@@ -233,7 +238,7 @@ public final class RemotePair {
         StringBuilder sealed = new StringBuilder();
         int tries = 0;
         for (long part = 0; part < parts; ) {
-            if (cancelled.getAsBoolean()) throw new IOException("Cancelled.");
+            if (cancelled.getAsBoolean()) { cancel(); throw new IOException("Cancelled."); }
             IOException failed;
             try {
                 Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "part", part, "mac", mac(asked.key, "remote-part", asked.session, part)), STEP_MS);
@@ -248,9 +253,12 @@ public final class RemotePair {
         return sealed.toString();
     }
 
-    /** Tells the other device this request ends (≤ 3 s, errors ignored). */
-    public void cancel(Asked asked) {
-        try { transport.send(Json.map("kind", "remoteCancel", "session", asked.session, "mac", mac(asked.key, "remote-cancel", asked.session)), 3_000); }
+    /** Tells the other device this request ends, once (≤ 3 s, errors ignored); whoever comes second waits until that is done. */
+    public synchronized void cancel() {
+        String session = open;
+        if (session == null) return; // nothing a person there could accept
+        open = null;
+        try { transport.send(Json.map("kind", "remoteCancel", "session", session, "mac", mac(openKey, "remote-cancel", session)), 3_000); }
         catch (IOException ignored) { /* the other device lets it expire */ }
     }
 

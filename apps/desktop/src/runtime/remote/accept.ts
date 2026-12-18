@@ -48,6 +48,7 @@ export interface AcceptDeps {
 /** Accept: the new device stored here, numbered and certified; returns the grant for it. */
 export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promise<Record<string, unknown>> {
   await deps.company.keys.ready(); // 5.1.7: a stored key the keychain was slow to open is loaded again first
+  if (accepted.wanted?.() === false) throw new WorkforceError('conflict', 'This request ended before the device could be added. Ask again.');
   const numbers = deps.numbers();
   const self = numbers?.self();
   const key = deps.company.keys.grant();

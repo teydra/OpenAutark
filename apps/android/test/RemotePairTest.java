@@ -234,6 +234,7 @@ public final class RemotePairTest {
         StandIn stopped = new StandIn(code, "personal", 2);
         stopped.partSize = 1_000;
         refused(() -> { RemotePair p = new RemotePair(stopped, PHONE_SEED, "dev_phone0000000000001", "P"); p.await(p.ask(code, PC, COMPANY), () -> stopped.seen.size() > 3); }, "Cancelled.");
+        equal("remoteCancel", stopped.seen.get(stopped.seen.size() - 1).get("kind")); // Back between two pieces: the PC hears it too
     }
 
     /** An older Autark's long answer never arrives: the phone names that cause; a failure before that keeps its own words. */
@@ -251,7 +252,7 @@ public final class RemotePairTest {
     }
 
     /** The accepting PC as runtime/remote/requests.ts answers – every message goes through JSON, as on the wire. */
-    private static final class StandIn implements RemotePair.Transport {
+    static final class StandIn implements RemotePair.Transport {
         final String typed, kind;
         final long user;
         final List<Map<String, Object>> seen = new ArrayList<>();
@@ -269,6 +270,8 @@ public final class RemotePairTest {
         private byte[] na, t, key;
 
         StandIn(String typed, String kind, long user) { this.typed = typed; this.kind = kind; this.user = user; }
+
+        String mac(String label) { return RemotePair.mac(key, label, "sess1"); }
 
         @Override public Map<String, Object> send(Map<String, Object> sent, long timeoutMs) throws IOException {
             Map<String, Object> body = Json.object(Json.write(sent));
@@ -300,7 +303,7 @@ public final class RemotePairTest {
                 case "remote2": {
                     if (refuse != null) return Json.map("ok", false, "error", Json.map("code", refuse, "message", "Taken."));
                     byte[] nb = Crypto.fromB64url(Json.str(body, "nb"));
-                    if (!Crypto.verify(Crypto.fromB64url(PHONE), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
+                    if (!Crypto.verify(Crypto.fromB64url(Json.str(phone, "pub")), RemotePair.signed("B", t), Crypto.fromB64url(Json.str(body, "sig")))) return Json.map("ok", false, "error", Json.map("code", "forbidden", "message", "B"));
                     code = RemotePair.code(t, na, nb);
                     Map<String, Object> shown = Json.map("ok", true, "na", Crypto.b64url(na), "sig", Crypto.b64url(Crypto.sign(PC_SEED, RemotePair.signed("A", t))));
                     if (takesName && body.containsKey("name")) shown.put("named", true);

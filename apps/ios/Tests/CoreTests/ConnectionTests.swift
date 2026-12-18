@@ -231,6 +231,7 @@ final class PairingAndConnectionTests: XCTestCase {
         eventually(5, "code shown") { !codes.value.isEmpty }
         pairing.cancel()
         XCTAssertEqual(try done.get(timeout: 10), false)
+        XCTAssertTrue(w.pc.remote.wasCancelled, "the PC heard it before the link closed")
     }
 
     /// iPhone: the phone locks while the person walks to the other device, iOS ends its socket – the wait registers again and asks for
