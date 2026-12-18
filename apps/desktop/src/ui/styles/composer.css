@@ -66,8 +66,6 @@
 
 
 /* the agent's model chip (team/AgentModelPicker.tsx): one fixed width, the name ends in an ellipsis */
-.model-chip { width: 148px; justify-content: space-between; color: var(--text); }
-.model-chip .chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .popover.model-menu { padding: 6px; }
 .menu-item.unavailable { color: var(--muted); }
 .menu-search.input { width: calc(100% - 8px); margin: 2px 4px 6px; padding: 7px 10px; border-radius: 8px; font-size: calc(13px * var(--ui-text, 1)); }

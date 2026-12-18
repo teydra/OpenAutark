@@ -10,11 +10,8 @@
   border-radius: 50%; background: var(--muted);
 }
 .team-nav .agent-status-dot { border-color: var(--sidebar); }
-.agent-status-avatar.status-waiting .agent-status-dot { background: var(--warn); }
-.agent-status-avatar.status-error .agent-status-dot { background: var(--danger); }
 /* 04.12.2026: stopped with work open – amber (Not finished) */
 .agent-status-avatar.status-open .agent-status-dot { background: var(--warn); }
-.agent-status-line.status-open .agent-status-label { color: var(--warn); }
 
 /* ---------------------------------------------------------------- team list */
 .team-nav { display: flex; flex-direction: column; padding: 4px 0 18px; }
@@ -116,7 +113,3 @@
 .title-menu-caret { flex: none; opacity: .55; }
 .title-menu[aria-expanded=true] .title-menu-caret { opacity: 1; }
 
-/* ---------------------------------------------------------------- Work page sections */
-.agent-section { margin: 0 0 28px; }
-.agent-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }
-.agent-section-head > .agent-section-title { margin: 0; }

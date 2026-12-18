@@ -27,7 +27,7 @@ test('a pick sends the start model alone; the other fields stay; Auto drops it',
 
 test('one click: no second menu, no "Switch now?" pop-up, no `now`', () => {
   const page = read('team/AgentModelPicker.tsx');
-  assert.match(page, /rpc\.call\('models\.setPolicy', switchRequest\(agentId, agent\.modelPolicy, model\?\.id \?\? '', props\.failed\)\)/);
+  assert.match(page, /rpc\.call\('models\.setPolicy', switchRequest\(agentId, agent\.modelPolicy, model\.id, props\.failed\)\)/);
   assert.doesNotMatch(page, /Switch now|now: true|setPicked/);
   assert.match(read('team/Profile.tsx'), /switchRequest\(agent\.id, agent\.modelPolicy, model\)/);
 });
