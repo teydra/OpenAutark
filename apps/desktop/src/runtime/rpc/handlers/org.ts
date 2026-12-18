@@ -373,7 +373,7 @@ const FILE_ID = /^[a-f0-9]{64}$/;
 /**
  * An image avatar must be an uploaded image; `deviceId` must be this PC (stored as none – the
  * default) or a linked PC (not revoked, not still pairing) – the targets the agents.update tool
- * accepts (tools/registry.ts resolveDevice).
+ * accepts (tools/placement.ts resolveDevice).
  */
 function checkPlacement(ctx: HandlerContext, patch: Record<string, unknown>, agentId: string): void {
   const avatar = patch.avatar as { kind?: unknown; value?: unknown } | null | undefined;

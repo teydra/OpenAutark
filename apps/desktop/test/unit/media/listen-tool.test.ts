@@ -14,7 +14,7 @@ import path from 'node:path';
 import { NO_LISTENER } from '../../../src/runtime/decision/listener.ts';
 import { AUDIO_INPUT_BYTES } from '../../../src/runtime/engines/http/base.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
-import { listenUsd } from '../../../src/runtime/tools/builtin/media-listen.ts';
+import { listenUsd } from '../../../src/runtime/tools/builtin/media-listen-plan.ts';
 import { sendJson, sendSse } from '../engines/http-fixture.ts';
 import { mp3Cbr, mp4, oggOpus, png, wav } from './fixtures.ts';
 import { KEY, account, answer, call, chunk, listenSetup, listenTool, model, textOf, usage } from './listen-fixture.ts';

@@ -50,9 +50,7 @@ test('ui.help is a builtin read tool offered to every engine as ui__help', () =>
   assert.equal(mcpWireName(UI_HELP_TOOL), 'ui__help');
   const { registry, tom } = rig();
   const general = modes.get('general');
-  for (const engine of [undefined, { ownTools: false, via: 'native' as const }, { ownTools: true, via: 'mcp' as const }, { ownTools: true, via: 'native' as const }]) {
-    assert.ok(registry.specsFor(tom, general, engine).some((spec) => spec.name === UI_HELP_TOOL), `offered to ${JSON.stringify(engine)}`);
-  }
+  assert.ok(registry.specsFor(tom, general).some((spec) => spec.name === UI_HELP_TOOL), 'offered');
 });
 
 test('a call through the registry needs no approval and returns the guide', async () => {

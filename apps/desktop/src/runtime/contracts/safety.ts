@@ -75,9 +75,9 @@ export interface ToolRegistry {
   /** B-052 (addition; optional so simple fakes stay valid): removes a registered tool (a connected app's, when its
    *  tool list changes or the app is removed). Unknown names are ignored. */
   unregister?(name: string): void;
-  /** Tools offered to this agent in this mode (deterministic order for prompt caching). */
-  /** `engine` (addition): the calling engine; B-080: every engine reaches the same tools (offerFor is where they differ). */
-  specsFor(agent: Agent, mode: ModeInfo, engine?: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[];
+  /** Tools offered to this agent in this mode (deterministic order for prompt caching); B-080: every engine reaches the
+   *  same tools (offerFor is where they differ). */
+  specsFor(agent: Agent, mode: ModeInfo): ToolSpec[];
   /**
    * B-049 F4 (addition; optional so simple fakes stay valid – callers then offer specsFor): what an engine is
    * offered directly – the mode's core set (tools/core-sets.ts), the `learned` tools and tools.find / tools.call –

@@ -42,7 +42,7 @@ const OPEN: TaskStatus[] = ['open', 'waiting'];
 const ANSWERS: Record<ReplyMode, string> = { auto: 'when the lead or a pick decides', mentions: 'only when @mentioned', all: 'to every message' };
 
 /** D7: the person is reached where they talk with me, never by joining a room of ours. */
-export const NO_OWNER_INVITE = 'The person is not added to rooms: what they should know I tell them in my 1:1 with them, and a discussion with them I open as a group with chat.create (members: ["human", …]).';
+const NO_OWNER_INVITE = 'The person is not added to rooms: what they should know I tell them in my 1:1 with them, and a discussion with them I open as a group with chat.create (members: ["human", …]).';
 
 /** The person named the chat: they renamed it, or gave its title when they started it. */
 export function personNamed(chat: Pick<Conversation, 'titleNamed' | 'createdBy' | 'settings'>): boolean {

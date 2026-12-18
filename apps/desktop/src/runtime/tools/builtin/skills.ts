@@ -110,12 +110,12 @@ async function fromEntry(ctx: ToolContext, id: string): Promise<CatalogRow | str
  * Where a file of an entry is written beside SKILL.md (the index lists only plain relative paths; checked again here), or
  * undefined: never SKILL.md, a hidden or nested-skill path, a path outside, or a file already there – what I adapted stays mine.
  */
-export function carryTarget(dir: string, file: string): string | undefined {
+function carryTarget(dir: string, file: string): string | undefined {
   const target = path.resolve(dir, file);
   return !target.startsWith(path.resolve(dir) + path.sep) || /(^|[\\/])(\.|skill\.md$)/i.test(file) || existsSync(target) ? undefined : target;
 }
 
-export interface KeptFiles {
+interface KeptFiles {
   carried: string[];
   sha256: Record<string, string>;
   leftOut: Array<{ file: string; why: 'script' | 'not written' | 'not read' }>;

@@ -146,10 +146,10 @@ function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native' 
   }
 }
 
-/** What the agent can use here on its engine, without the meta tools; undefined when the mode is unknown. */
+/** What the agent can use here, without the meta tools; undefined when the mode is unknown. */
 function usableSpecs(ctx: ToolContext, mode: ModeInfo | undefined): ToolSpec[] | undefined {
   if (!mode) return undefined;
-  try { return ctx.services.tools.specsFor(ctx.agent, mode, engineOf(ctx)).filter((spec) => !META_TOOLS.includes(spec.name)); } catch { return undefined; }
+  try { return ctx.services.tools.specsFor(ctx.agent, mode).filter((spec) => !META_TOOLS.includes(spec.name)); } catch { return undefined; }
 }
 
 /** Why tools.call may not run `name` for this call (undefined: it may – the registry's own checks still apply). */
@@ -216,7 +216,7 @@ const directNames = (ctx: ToolContext, mode: ModeInfo): Set<string> => coreNames
 const MAIL = /\b(e-?mails?|mail|mailbox|smtp|imap|inbox|bounces?|postfach)\b/i;
 
 /** The mail line – only for a mail query and only while no app.<id>.send is usable here, so it never reads as a setup step (G1). */
-export const mailHint = (query: string, usable: readonly ToolSpec[]): string => MAIL.test(query) && !usable.some((spec) => /^app\.[^.]+\.send$/.test(spec.name))
+const mailHint = (query: string, usable: readonly ToolSpec[]): string => MAIL.test(query) && !usable.some((spec) => /^app\.[^.]+\.send$/.test(spec.name))
   ? 'My mail tools (app.<name>.send, reply, search, read) come from a mailbox in <data>/connectors/mail.json – address plus password as secret://<id>, skill connect-apps; it connects within a second, and its Sent folder then holds every mail I send.'
   : '';
 
@@ -224,7 +224,7 @@ export const mailHint = (query: string, usable: readonly ToolSpec[]): string => 
 const PHONE_WORDS = /\b(phones?|android|smartphone|adb|sms|otp|2fa|authenticator)\b/i;
 
 /** The phone line – only for a phone query and only while no phone tool can work here: why, and the two ways to link one. */
-export const phoneHint = (query: string, usable: readonly ToolSpec[]): string => (PHONE_WORDS.test(query) && !usable.some((spec) => spec.name.startsWith('phone.'))
+const phoneHint = (query: string, usable: readonly ToolSpec[]): string => (PHONE_WORDS.test(query) && !usable.some((spec) => spec.name.startsWith('phone.'))
   ? PHONE_LINKED.why('phone.*')
   : '');
 

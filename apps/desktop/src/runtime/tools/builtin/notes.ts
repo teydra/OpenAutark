@@ -24,7 +24,7 @@ const readNotes = defineTool<{ chatId?: string }>({
   needs: {},
   describe: (args, ctx) => internal('Read chat notes', args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
-    const chatId = resolveChat(ctx, args.chatId, { read: true });
+    const chatId = resolveChat(ctx, args.chatId);
     const notes = getNotes(ctx.services, chatId);
     if (notes.version === 0) return text(`Notes of chat ${chatId}: empty. Add to them with chat.notes.write (append).`);
     return text(`Notes of chat ${chatId} · last changed by ${writer(ctx, notes.updatedBy)} at ${iso(notes.updatedAt) ?? '?'}.\n\n${notes.text}`);
@@ -43,7 +43,7 @@ const writeTool = defineTool<{ chatId?: string; text: string; append?: boolean }
   needs: {},
   describe: (args, ctx) => internal(`${args.append ? 'Add to' : 'Rewrite'} the notes of chat ${args.chatId ?? ctx.conversationId ?? '?'}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
-    const chatId = resolveChat(ctx, args.chatId, { read: true });
+    const chatId = resolveChat(ctx, args.chatId);
     if (args.append && !args.text.trim()) return failure('Nothing to add: the text is empty.');
     const notes = args.append ? appendNotes(ctx.services, chatId, args.text, ctx.agent.id) : saveNotes(ctx.services, chatId, args.text, ctx.agent.id);
     return json({ ok: true, chatId, version: notes.version });

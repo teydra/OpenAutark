@@ -18,7 +18,7 @@ export const searchChats = defineTool<{ query: string; chatId?: string; limit?: 
   async run(args, ctx) {
     const memberId = localAgentId(ctx);
     if (!memberId) throw new WorkforceError('forbidden', 'Chat search requires a verified agent of this company.');
-    if (args.chatId) resolveChat(ctx, args.chatId, { read: true });
+    if (args.chatId) resolveChat(ctx, args.chatId);
     const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId, limit: args.limit ?? 10 });
     if (!hits.length) return text('No matches.');
     return text(hitLines(ctx, hits, args.query).join('\n'));

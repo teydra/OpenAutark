@@ -52,8 +52,6 @@ import { FailedCalls } from './failed-calls.ts';
 import { prepareWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
 
-export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
-
 export interface ToolRegistryOptions {
   /** Late-bound: the registry is itself part of RuntimeServices. */
   services: () => RuntimeServices;
@@ -148,8 +146,8 @@ export class Registry implements ToolRegistry {
     try { return when.here(this.options.services()); } catch { return false; }
   }
 
-  /** B-080: the same tools for every engine (`_engine` names the caller; its direct offer is offerFor's core set). */
-  specsFor(agent: Agent, mode: ModeInfo, _engine?: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
+  /** B-080: the same tools for every engine (an engine's direct offer is offerFor's core set). */
+  specsFor(agent: Agent, mode: ModeInfo): ToolSpec[] {
     const read = new Map<WorksWhen, boolean>(); // one read per condition for the whole offer, however many tools share it
     const works = (when: WorksWhen) => { let holds = read.get(when); if (holds === undefined) read.set(when, holds = this.works(when)); return holds; };
     return this.all()
@@ -160,7 +158,7 @@ export class Registry implements ToolRegistry {
   /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order). */
   offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
     const direct = coreNames(mode, engine);
-    return this.specsFor(agent, mode, engine).filter((spec) => direct.has(spec.name));
+    return this.specsFor(agent, mode).filter((spec) => direct.has(spec.name));
   }
 
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */
@@ -442,7 +440,7 @@ async function forward(company: CompanyTarget, tool: ToolDef, input: Record<stri
 }
 
 /** Accepts plain strings or partial outputs from tools/devices and returns a valid ToolOutput. */
-export function normalizeOutput(value: unknown): ToolOutput {
+function normalizeOutput(value: unknown): ToolOutput {
   if (typeof value === 'string') return { content: [{ type: 'text', text: value }] };
   if (value && typeof value === 'object' && Array.isArray((value as ToolOutput).content)) return value as ToolOutput;
   return { content: [{ type: 'text', text: JSON.stringify(value ?? null) }], structured: value };

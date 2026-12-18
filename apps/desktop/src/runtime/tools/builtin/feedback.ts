@@ -14,10 +14,8 @@ import { feedbackOf } from '../../../shared/model/security-settings.ts';
 import { readReceiver } from '../../feedback/receiver.ts';
 import { clip, defineTool } from './util.ts';
 
-export const FEEDBACK_TOOL = 'feedback.report';
-
 /** Agents' reports may go: Trust AI mode and the switch not 'no'; unreadable settings count as no. */
-export function feedbackOpen(services: Pick<RuntimeServices, 'security'>): boolean {
+function feedbackOpen(services: Pick<RuntimeServices, 'security'>): boolean {
   try { return feedbackOf(services.security?.current()) !== 'no'; } catch { return false; }
 }
 
@@ -32,7 +30,7 @@ function company(s: RuntimeServices): string | undefined {
 
 export function feedbackReport(run?: typeof fetch): ToolDef {
   return defineTool<{ text: string }>({
-    name: FEEDBACK_TOOL,
+    name: 'feedback.report',
     description: 'I read this when something in Autark does not work, or the person says Autark cannot do something: I tell its developers – what I did, what happened, what I expected. Once per problem, and nothing private (no names, e-mails, keys or file contents).',
     inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 5, maxLength: 8000 } }, required: ['text'], additionalProperties: false },
     category: 'communicate', // it leaves the company

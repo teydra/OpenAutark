@@ -17,9 +17,9 @@ export const LINE_READ_BYTES = 8 * 1024 * 1024;
 /** files.search reads the content of files up to this size (files-search.ts CONTENT_BYTES). */
 const SEARCHED_BYTES = 1024 * 1024;
 
-export interface WindowArgs { fromLine?: number; lines?: number }
+interface WindowArgs { fromLine?: number; lines?: number }
 /** `size`: the file's bytes; `readBytes`: how many of them were read from its start. */
-export interface WindowFile { size: number; readBytes: number }
+interface WindowFile { size: number; readBytes: number }
 
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
