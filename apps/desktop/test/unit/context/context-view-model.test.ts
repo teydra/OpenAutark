@@ -1,4 +1,4 @@
-// What the Context view rests on besides its blocks: long texts in pieces, the rail's ticks, and the one "Copy as file" control
+// What the Context view rests on besides its blocks: long texts in pieces and their rows, the rail's ticks, and the one "Copy as file" control
 // on each platform (ui/team/context-pieces.ts, ui/team/context-file.ts, main/clipboard-file.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { copyAsFile } from '../../../src/main/clipboard-file.ts';
 import { contextFileName as allowedName } from '../../../src/main/ipc-args.ts';
 import { contextFileName, copyContextFile, type ContextFileDeps } from '../../../src/ui/team/context-file.ts';
-import { blockKeys, railIndex, railTicks, textPieces } from '../../../src/ui/team/context-pieces.ts';
+import { blockKeys, railIndex, railTicks, textPieces, textRows } from '../../../src/ui/team/context-pieces.ts';
 
 test('a long text in pieces is the same text, cut at line ends and never inside a character', () => {
   const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`).join('\n');
@@ -21,9 +21,15 @@ test('a long text in pieces is the same text, cut at line ends and never inside 
   assert.deepEqual(textPieces('short'), ['short']);
 });
 
+test('a text\'s rows: one per line, a long line takes several, an empty text one', () => {
+  assert.deepEqual(['', 'short', 'a\nb\n\nc', 'x'.repeat(161), `${'x'.repeat(80)}\ny`].map(textRows), [1, 1, 4, 3, 2]);
+  const text = Array.from({ length: 900 }, (_, i) => `line ${i}`).join('\n');
+  assert.equal(textRows(text), 900);
+});
+
 test('a block keeps its key when blocks before it come or go, and equal blocks stay apart', () => {
-  const call = { kind: 'call', title: 'files.read', text: 'path: a' }, said = { kind: 'user', title: 'To the agent', text: 'Hi' };
-  const before = blockKeys([said, call, call]), after = blockKeys([{ kind: 'note', title: 'Note', text: 'left out' }, said, call, call, { kind: 'agent', title: 'Agent', text: 'Done' }]);
+  const call = { kind: 'call', title: 'tool_use', text: 'name: files__read' }, said = { kind: 'user', title: 'user', text: 'Hi' };
+  const before = blockKeys([said, call, call]), after = blockKeys([{ kind: 'note', title: 'note', text: 'left out' }, said, call, call, { kind: 'agent', title: 'assistant', text: 'Done' }]);
   assert.deepEqual(after.slice(1, 4), before);
   assert.equal(new Set(after).size, 5);
 });

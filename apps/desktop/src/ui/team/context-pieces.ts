@@ -1,4 +1,5 @@
-// The Context view's arithmetic: long texts in pieces the browser can lay out one by one, the blocks' keys and the rail's ticks.
+// The Context view's arithmetic: long texts in pieces the browser can lay out one by one, the height a text will take, the
+// blocks' keys and the rail's ticks.
 // Owns: those rules. Never: touches the page.
 
 const PIECE = 4000;
@@ -16,6 +17,19 @@ export function textPieces(text: string, size = PIECE): string[] {
   }
   out.push(text.slice(at));
   return out;
+}
+
+const COLUMNS = 80; // characters in a row: about the Activity page's width; a narrower panel corrects itself once drawn
+
+/** About how many rows a text takes: the room it holds before the browser lays it out, so the rail lands right. */
+export function textRows(text: string): number {
+  let rows = 0;
+  for (let at = 0; at <= text.length;) {
+    const line = text.indexOf('\n', at), end = line < 0 ? text.length : line;
+    rows += Math.max(1, Math.ceil((end - at) / COLUMNS));
+    at = end + 1;
+  }
+  return rows;
 }
 
 /** A key per block that stays with it when the view refreshes and blocks before it come or go: what is open stays open. */

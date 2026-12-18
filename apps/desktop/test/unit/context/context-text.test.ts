@@ -129,6 +129,7 @@ test("an engine's session: prompt and tools first, then one line that says whose
   assert.equal(blocks[5]!.text, 'name: mcp__workforce__chat__send\ninput:\n{\n  "text": "Hi"\n}');
   assert.equal(blocks[14]!.text, 'name: Write\ninput: {"text":"abc…', 'cut arguments stay as they are kept');
   assert.deepEqual([blocks[6]!.ok, blocks[15]!.ok], [undefined, false]);
+  assert.deepEqual([blocks[6]!.text, blocks[15]!.text], ['content: sent', 'is_error: true\ncontent: no'], 'a failed result says so in the text, so the file has it too');
   assert.equal(blocks.at(-1)!.kind, 'call', 'a call that still runs has no result');
   const gap = read({ ...ENGINE, earlier: [], gap: 'Earlier turns are missing.', left_out: 2 });
   assert.deepEqual(gap.slice(3, 5).map((block) => block.text), ['Earlier turns are missing.', '2 older items are left out here: the context is too long to keep whole. The model had them.']);

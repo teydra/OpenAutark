@@ -1,7 +1,7 @@
 // The rail beside an agent's context (ContextView.tsx; CEO 18.12.2026: a bar at the side to scroll along and jump with): a named
-// stop per area and under "Chat" a small tick per message – wide ones went to the agent, short ones came from it; in a long chat
-// neighbours share a short one. A press jumps,
-// dragging runs along the chat, the arrow keys go message by message; the mark shows what is on screen now.
+// stop per area in the text's order and under them a small tick per message – wide ones went to the agent, short ones came from
+// it; in a long chat neighbours share a short one. A press jumps, dragging runs along the chat, the arrow keys go message by
+// message; the mark shows what is on screen now. It only finds parts of the one text, by the marks on its blocks.
 // It stays in view inside whatever scrolls around it (the side panel, the phone's sheet, the Activity page).
 // Owns: the rail, where it stands and the jump. Never: draws or changes a block.
 
@@ -10,10 +10,11 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextArea, ContextBlock } from '../../shared/text/context-text.ts';
 import { railIndex, railTicks } from './context-pieces.ts';
 
-const STOPS: Record<ContextArea, string> = { tools: 'Tools', system: 'System prompt', chat: 'Chat' };
+const STOPS: Record<ContextArea, string> = { system: 'System prompt', tools: 'Tools', chat: 'Chat' };
 const ROOM = 12; // px above a block after a jump, and the rail's own distance to the edges
 const TICK = 12; // px between two ticks while there is room …
 const TIGHT = 8; // … and at the least
+const SETTLE = 4; // frames a jump holds its block in place
 
 function scrollerOf(node: HTMLElement): HTMLElement {
   for (let up = node.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) return up;
@@ -56,12 +57,17 @@ export function ContextRail(props: { root: RefObject<HTMLElement>; areas: Contex
     return () => { sized.disconnect(); cancelAnimationFrame(frame); box.removeEventListener('scroll', onScroll); };
   }, [messages]);
 
+  const jumping = useRef(0);
   const jump = (selector: string) => {
     const box = scroller.current, node = root.current?.querySelector<HTMLElement>(selector);
     if (!box || !node) return;
-    const go = () => { box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - ROOM; };
+    cancelAnimationFrame(jumping.current);
+    let left = SETTLE;
+    const go = () => {
+      box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - ROOM;
+      if (--left) jumping.current = requestAnimationFrame(go); // blocks around it are laid out only now and may move it
+    };
     go();
-    requestAnimationFrame(go); // blocks on the way are laid out only now and may have moved it
   };
   const toMessage = (index: number) => { if (index >= 0 && index < n) jump(`[data-stop="${index}"]`); };
 

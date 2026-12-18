@@ -134,8 +134,9 @@ function workBlocks(work: ContextWork): ContextBlock[] {
   try { input = JSON.parse(work.args ?? ''); } catch { /* cut or no JSON: shown as it is kept */ }
   const title = `assistant · tool_use${work.cut ? ' · shortened here' : ''}${work.script ? ' · inside a script' : ''}`;
   const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields({ name: work.name, input }) };
-  return work.result === undefined ? [call]
-    : [call, { area: 'chat', kind: 'result', title: 'user · tool_result', text: work.result, ...(work.ok === false ? { ok: false } : {}) }];
+  if (work.result === undefined) return [call];
+  const failed = work.ok === false;
+  return [call, { area: 'chat', kind: 'result', title: 'user · tool_result', text: fields({ is_error: failed || undefined, content: work.result }), ...(failed ? { ok: false } : {}) }];
 }
 const turnBlocks = (turn: ContextTurn): ContextBlock[] => [...said(turn.input), ...turn.work.flatMap(workBlocks)];
 
