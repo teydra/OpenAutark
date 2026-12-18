@@ -85,7 +85,7 @@ Areas still without a one-line purpose: 0.
 | `runtime/entry-electron.ts` | 147 | 1 | runtime/entry-electron.ts (147) | utility-process entry: waits for init, builds runtime, serves MessagePorts to the UI |  |
 | `runtime/host-electron.ts` | 141 | 1 | runtime/host-electron.ts (141) | Electron host adapter: forwards host capabilities to main over parentPort |  |
 | `runtime/host.ts` | 127 | 1 | runtime/host.ts (127) | interface of capabilities only the host process can provide (notify, power, encryption, open) |  |
-| `runtime/offers` | 120 | 1 | runtime/offers/offers.ts (120) | one registry/rule for cards Autark offers by itself (password, star), one at a time |  |
+| `runtime/offers` | 120 | 1 | runtime/offers/offers.ts (120) | the one card Autark shows by itself (browser passwords), to somebody new to Autark only |  |
 | `runtime/host-node.ts` | 110 | 1 | runtime/host-node.ts (110) | headless host: file-key secret encryption, OS opener, inert notify/power answers |  |
 | `runtime/notes` | 66 | 1 | runtime/notes/store.ts (66) | one shared Markdown note per chat, last write wins, versioned with update event |  |
 | `runtime/cli.ts` | 62 | 1 | runtime/cli.ts (62) | headless runtime launcher for worker PCs, dev and e2e tests |  |
