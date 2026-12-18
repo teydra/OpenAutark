@@ -10,6 +10,7 @@ import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { collectDigestInput, shared, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_EVERY_MS, PICTURE_FIRST_MS, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
 import { RuntimeClock, type ClockDeps } from '../../../src/runtime/wakes/clock.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
@@ -255,19 +256,19 @@ test('a chat reaches the picture only while every agent is in it; a group of som
   c.close();
 });
 
-test('one PC writes the picture: the one that places the router\'s work, so the CEO\'s other PCs write none', async () => {
+test('any own PC writes the picture, whatever its id; an employee\'s seat never does', async () => {
   const c = company();
   const m = model();
   c.chat('ch_agents', ['ag_dev', 'ag_post']);
   c.say('ch_agents', 'ag_dev', 'news');
-  const pc = (id: string, self: number) => c.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, self) VALUES (?, ?, 'pc', 'home', ?, ?)`, [id, id, id, self]);
-  pc('dev_b', 1);
-  pc('dev_a', 0); // another own PC with a smaller id
-  assert.equal(await writeCompanyPicture(c.deps, m.ask), 'skipped');
-  assert.equal(m.asked.length, 0);
-  c.db.run(`DELETE FROM devices WHERE id = 'dev_a'`);
-  pc('dev_c', 0); // a larger one: this PC is the one
+  const pc = (id: string, self: boolean, joinedAs: 'ceo' | 'employee' = 'ceo') => new DevicesRepo(c.db).upsert({ id, name: id, kind: 'pc', role: 'home', fingerprint: id, publicKey: id, addresses: [], caps: {}, status: 'offline', self, ...(self ? {} : { joinedAs, pairedAt: 1 }) });
+  pc('dev_b', true);
+  pc('dev_a', false); // another own PC with a smaller id
   assert.equal(await writeCompanyPicture(c.deps, m.ask), 'written');
+  c.say('ch_agents', 'ag_dev', 'more news');
+  pc('dev_boss', false, 'employee'); // this PC joined that one as an employee
+  assert.equal(await writeCompanyPicture(c.deps, m.ask), 'skipped');
+  assert.equal(m.asked.length, 1);
   c.close();
 });
 

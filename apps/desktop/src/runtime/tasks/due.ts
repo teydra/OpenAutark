@@ -1,30 +1,31 @@
 // A task's own time (`at`) is the one way to do something later. When it comes:
 //  - a person's to-do pushes them once (all that fall due together in one notice, notify/due.ts; a timer in its own words; a
-//    day without a time at the start of that working day). It rings on one PC (companyHere), and after a start or a sleep it
-//    waits SETTLE_MS so that a stamp another PC set arrives first;
+//    day without a time at the start of that working day). It rings on one of their PCs (devices/sync/home.ts turnOf), and
+//    after a start or a sleep it waits SETTLE_MS so that a stamp another PC set arrives first;
 //    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; "Later" never goes past it – human.ts snooze – and before it only reminds);
-//  - a person's own appointment (calendar, not all day) joins the same notice SOON_MS before it starts, once per start (kv);
+//  - a person's own appointment (calendar, not all day) joins the same notice SOON_MS before it starts, once per start (calendar/noticed.ts);
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.
+//  - a 'team' row that its maker's PC did not place (it went off, or made it without asking for an owner) is placed in turn.
 // Either way the row is stamped first (ledger.ringedAt, "handled up to"): never twice, never lost.
 // 16.12.2026: a time that passed while the PC slept or Autark was closed, handled LATE_MS or more after it, leaves a fact on the
 // task ("Ran 2 h late: the PC was asleep.") – the agent's wake says it too – so a late run is never silent.
-// Owns: those three. Never: calls a model or wakes a paused task.
+// Owns: those four. Never: calls a model or wakes a paused task.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { deadlineAnswer } from '../../shared/blocks/catalog.ts';
 import { nextRepeat, repeatText } from '../../shared/model/repeat.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
-import { isPaused, ownerOf, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, ownerOf, type Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
+import { homeElsewhere, TURN_MS, turnOf } from '../devices/sync/home.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import { DueNotices, type DueItem } from '../notify/due.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
 import { clockText, dueText } from '../context/time.ts';
+import { NoticedMarks, noticeKey } from '../calendar/noticed.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
-import { KvRepo } from '../store/kv.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { tell } from './give.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -37,17 +38,17 @@ const RETRY_MS = 60_000;
 export const LATE_MS = 5 * 60_000;
 /** How long before its start a person's appointment is noticed. */
 export const SOON_MS = 10 * 60_000;
-/** kv: appointment id -> the start it was noticed for (a moved one is noticed again). */
-const SOON_NS = 'calendar-soon';
 
 export type DueDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
-  & Partial<Pick<RuntimeServices, 'log' | 'notifications' | 'people' | 'devices' | 'paths'>>;
+  & Partial<Pick<RuntimeServices, 'log' | 'notifications' | 'people' | 'devices' | 'paths' | 'ownership'>>;
 
 export class TaskTimes implements ClockSource {
   private readonly s: DueDeps;
   private readonly notices = new DueNotices();
   private backAt: number | undefined;
   private awayWhy = 'Autark was not running';
+  /** 'team' rows placed from here, at the revision they had: one whose placing failed waits for a change or the next start. */
+  private readonly tried = new Map<string, number>();
 
   constructor(deps: DueDeps) { this.s = deps; }
 
@@ -56,6 +57,7 @@ export class TaskTimes implements ClockSource {
     this.backAt = this.s.clock.now(); // what came due while the app was closed waits for the sync
     clock.add(this);
     this.s.bus.on('task.upserted', (task) => {
+      if (task.assigneeKind === 'team' && !isFinished(task.status)) { queueMicrotask(() => clock.tick()); return; }
       if (task.at === undefined) return;
       if (task.at > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
     });
@@ -80,18 +82,17 @@ export class TaskTimes implements ClockSource {
     const moments: number[] = [];
     const later = this.t.repo.nextTimeAfter(now);
     if (later !== undefined) moments.push(later);
-    for (const { task, at } of this.unhandled(now)) {
-      const wait = this.settling(task, at, now);
-      moments.push(at > now ? at : wait ?? now + RETRY_MS);
-    }
-    for (const { startAt } of this.coming(now)) moments.push(startAt - SOON_MS > now ? startAt - SOON_MS : now + RETRY_MS);
+    const reached = (from: number) => moments.push(from > now ? from : now + RETRY_MS);
+    for (const { at, from } of this.unhandled(now)) reached(at > now ? at : from); // at its time the order of the PCs is read anew
+    for (const { event, from } of this.coming(now)) reached(event.startAt - SOON_MS > now ? event.startAt - SOON_MS : from);
+    for (const { from } of this.unplaced()) reached(from);
     return moments.length ? Math.min(...moments) : undefined;
   }
 
   run(now: number): void {
     const rings: DueItem[] = [];
-    for (const { task, at } of this.unhandled(now)) {
-      if (at > now || this.settling(task, at, now) !== undefined) continue;
+    for (const { task, at, from } of this.unhandled(now)) {
+      if (from > now) continue;
       try {
         if (task.assigneeKind === 'agent') this.wake(task, now);
         else this.ring(task, at, rings);
@@ -101,21 +102,48 @@ export class TaskTimes implements ClockSource {
     }
     this.soon(now, rings);
     for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice); // one due notice per person
+    for (const { task, from } of this.unplaced()) {
+      if (from > now) continue;
+      this.tried.set(task.id, task.rev);
+      void this.s.ownership?.place?.(task.id); // it logs what fails
+    }
+  }
+
+  /** 'team' rows still without an owner, and when this PC places one: the PC that made it goes first, so another one waits a turn more. */
+  private unplaced(): Array<{ task: Task; from: number }> {
+    if (!this.s.ownership?.place) return [];
+    return this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'team', includeSteps: true, limit: 500 }).flatMap((task) => {
+      const turn = this.tried.get(task.id) === task.rev ? undefined : turnOf(this.s, task.id);
+      return turn ? [{ task, from: Math.max(this.settled(), turn.others ? task.updatedAt + (turn.ahead + 1) * TURN_MS : 0) }] : [];
+    });
+  }
+
+  /** The end of the wait for the sync after a start or a sleep. */
+  private settled(): number { return this.backAt === undefined ? 0 : this.backAt + SETTLE_MS; }
+
+  /** When this PC handles a piece that came due at `at`: after the sync if it was away then, and in its turn. Undefined: never. */
+  private mine(key: string, at: number, changedAt = 0): number | undefined {
+    const turn = turnOf(this.s, key);
+    if (!turn) return undefined;
+    const ready = this.backAt !== undefined && at < this.backAt ? Math.max(at, this.settled()) : at;
+    return turn.ahead ? Math.max(ready, changedAt) + turn.ahead * TURN_MS : ready;
   }
 
   /** The persons' appointments still ahead and not yet noticed; declined ones never. */
-  private coming(now: number): CalendarEvent[] {
-    if (!companyHere(this.s)) return [];
-    const kv = new KvRepo(this.s.db);
-    return new CalendarRepo(this.s.db).personalFrom(now)
-      .filter((event) => event.meeting?.response !== 'declined' && kv.get<number>(SOON_NS, event.id) !== event.startAt);
+  private coming(now: number): Array<{ event: CalendarEvent; from: number }> {
+    const marks = new NoticedMarks(this.s.db);
+    return new CalendarRepo(this.s.db).personalFrom(now).flatMap((event) => {
+      if (event.meeting?.response === 'declined' || marks.has(noticeKey(event))) return [];
+      const from = this.mine(noticeKey(event), event.startAt - SOON_MS, event.updatedAt);
+      return from === undefined ? [] : [{ event, from: Math.min(from, event.startAt - 60_000) }]; // before it starts, even out of turn
+    });
   }
 
   private soon(now: number, rings: DueItem[]): void {
-    for (const event of this.coming(now)) {
-      if (event.startAt - SOON_MS > now) continue;
+    for (const { event, from } of this.coming(now)) {
+      if (from > now) continue;
       try {
-        new KvRepo(this.s.db).set(SOON_NS, event.id, event.startAt, now); // stamped first, as a to-do is
+        new NoticedMarks(this.s.db).mark(event, now); // stamped first, as a to-do is
         rings.push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
           body: excerpt(event.meeting?.location ?? event.notes ?? '', 160) });
       } catch (error) {
@@ -124,31 +152,24 @@ export class TaskTimes implements ClockSource {
     }
   }
 
-  /** Tasks handled here whose time is reached (or is today's work start) and not yet handled. */
-  private unhandled(now: number): Array<{ task: Task; at: number }> {
+  /** Tasks whose time is reached (or is today's work start) and not yet handled, with when this PC does it. */
+  private unhandled(now: number): Array<{ task: Task; at: number; from: number }> {
     const zone = dayZone(this.s);
     const { workStart } = daySettings(this.s);
-    const out: Array<{ task: Task; at: number }> = [];
+    const out: Array<{ task: Task; at: number; from: number }> = [];
     for (const task of this.t.repo.dueTimes(now)) {
       // a timer's or a deadline's 00:00 is a clock time, not a day without one
       const at = task.assigneeKind === 'human' && task.widget?.type !== 'timer' && !task.widget?.deadline ? ringAt(task, zone, workStart) : task.at;
-      if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || task.waitingOn?.on === 'task' || !this.here(task)) continue; // a wait on other tasks holds its time until released
-      out.push({ task, at });
+      if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || task.waitingOn?.on === 'task') continue; // a wait on other tasks holds its time until released
+      const from = task.assigneeKind === 'agent' ? (this.runsHere(task) ? at : undefined) : this.mine(task.id, at, task.updatedAt);
+      if (from !== undefined) out.push({ task, at, from });
     }
     return out;
   }
 
-  private here(task: Task): boolean {
-    if (task.assigneeKind !== 'agent') return companyHere(this.s);
+  private runsHere(task: Task): boolean {
     const agent = task.assigneeId ? this.s.org.get(task.assigneeId) : undefined;
     return agent !== undefined && agent.archivedAt === undefined && !homeElsewhere(this.s, agent.id);
-  }
-
-  /** When a person's ring that came due while this PC was away may go; undefined: now. */
-  private settling(task: Task, at: number, now: number): number | undefined {
-    if (task.assigneeKind !== 'human' || this.backAt === undefined) return undefined;
-    const end = this.backAt + SETTLE_MS;
-    return at < this.backAt && now < end ? end : undefined;
   }
 
   private ring(task: Task, at: number, rings: DueItem[]): void {

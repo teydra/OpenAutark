@@ -126,18 +126,15 @@ test('the extra Codex check requires a boolean opt-in and survives a restart', (
   assert.equal(again.get().preferences.relistCodexOnQuickRestart, true);
 });
 
-test('preferences.companyPc (18.12.2026): unset by default, a PC number survives a restart, null clears it again', (t) => {
-  const h = setup();
+test('a file that still names a company PC (preferences.companyPc, gone since 18.12.2026) loads without an error, and the key goes', (t) => {
+  const h = setup((_db, file) => writeFileSync(file, '{ "preferences": { "companyPc": 8, "theme": "dark" } }', 'utf8'));
   t.after(h.done);
-  assert.equal(h.settings.get().preferences.companyPc ?? null, null);
-  assert.throws(() => h.settings.update({ preferences: { companyPc: 0 } }), /preferences\.companyPc/);
-  h.settings.update({ preferences: { companyPc: 8 } });
-  h.settings.close();
-  const again = h.make();
-  t.after(() => again.close());
-  assert.equal(again.get().preferences.companyPc, 8);
-  again.update({ preferences: { companyPc: null } });
-  assert.equal(again.get().preferences.companyPc ?? null, null, 'the handoff can always clear a pin that names a removed PC');
+  const { preferences } = h.settings.get();
+  assert.deepEqual([preferences.theme, 'companyPc' in preferences], ['dark', false]);
+  h.settings.update({ preferences: { enterSends: false } });
+  assert.equal(h.json().preferences.theme, 'dark');
+  assert.doesNotMatch(h.text(), /companyPc/);
+  assert.ok(!existsSync(path.join(h.temp.dir, 'settings.rejected.json')));
 });
 
 test('update() writes the file whole and survives a restart', (t) => {

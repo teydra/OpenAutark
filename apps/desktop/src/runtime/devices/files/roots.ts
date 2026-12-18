@@ -11,7 +11,7 @@
 //   logins:<plan>    the PCs that share the plan    newer token        sync/kinds/logins.ts (units 'logins')
 //   send:<id>        the one target device          never overwrite    send-file.ts, receive-file.ts ('files.put')
 //
-// data: from <data> theme.css, prompts/, modes/, agents/** (not the generated agents/README.md nor an agent's context.md, last-run.md and last-request.md), memory/**,
+// data: from <data> theme.css, company-picture.md, prompts/, modes/, agents/** (not the generated agents/README.md nor an agent's context.md, last-run.md and last-request.md), memory/**,
 // connectors/mcp.json and mail.json, security/<mode>/<topic>.md (only the topic files, never a rejected copy), and the
 // workspace's skills/** – never a dotfile, a temp or part file, or a name with \ : or NUL. blobs: <blobs>/ab/cd/<sha256>.
 // home: never .git, node_modules, .venv, __pycache__, a pull's part file, a name another system cannot hold or a file
@@ -25,6 +25,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
 import { SECURITY_DIR } from '../../../shared/model/security-settings.ts';
 import { MAX_LOGIN_FILE } from '../../accounts/login-file.ts';
+import { ROOT_PICTURE } from '../../root/layout.ts';
 import { topicOfRel } from '../../security/topics.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { homesOf, isCeoPc, links, selfId } from '../sync/home.ts';
@@ -65,7 +66,7 @@ export function homePeers(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeS
   }
 }
 
-const DATA_TOPS = ['theme.css', 'prompts', 'modes', 'agents', 'memory', 'connectors/mcp.json', 'connectors/mail.json', SECURITY_DIR];
+const DATA_TOPS = ['theme.css', ROOT_PICTURE, 'prompts', 'modes', 'agents', 'memory', 'connectors/mcp.json', 'connectors/mail.json', SECURITY_DIR];
 const WORKSPACE_TOPS = ['skills'];
 const NEVER: ReadonlySet<string> = new Set(['agents/README.md']);
 /** An agent's per-turn logs (context/context-file.ts, context/last-run.ts): rewritten every turn, read by no prompt – they stay on their PC. */

@@ -131,7 +131,7 @@ export class TaskServiceImpl implements TaskService {
     const receiver = receiverOf(to, input.createdBy);
     if (receiver.kind === 'team') {
       const view = this.create({ ...input, assigneeKind: 'team' }, options);
-      void this.s.ownership?.place?.(view.id); // the one placing (the watcher dedups with its own listener)
+      void this.s.ownership?.place?.(view.id); // made here, placed here
       return view;
     }
     const owner = receiver.kind === 'agent' ? { assigneeKind: 'agent' as const, assigneeId: receiver.id } : { assigneeKind: 'human' as const, ...(receiver.id ? { assigneeId: receiver.id } : {}) };
@@ -238,7 +238,9 @@ export class TaskServiceImpl implements TaskService {
     const receiver = receiverOf(to, by);
     if (task.private && receiver.kind !== 'human' && !isHumanActor(by)) throw new WorkforceError('conflict', onlyMeLine(), { details: { taskId: id } });
     const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}) };
-    return giveTask(this, id, receiver, by, give);
+    const given = giveTask(this, id, receiver, by, give);
+    if (receiver.kind === 'team') void this.s.ownership?.place?.(id); // given here, placed here
+    return given;
   }
 
   /**
