@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Settings, SettingsPatch } from '../../../src/shared/model/system.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { receiveSettings, settings, updateSettings } from '../../../src/ui/lib/store.ts';
+import { loadAll, receiveSettings, settings, updateSettings } from '../../../src/ui/lib/store.ts';
 
 const state = (workspaceWidth: number): Settings => ({ preferences: { workspaceWidth } }) as unknown as Settings;
 const width = (): number | undefined => settings.value?.preferences.workspaceWidth;
@@ -40,4 +40,30 @@ test('a refused change reverts, and the PC\'s state shows again afterwards', asy
   assert.equal(width(), 280);
   receiveSettings(state(500));
   assert.equal(width(), 500);
+});
+
+test('a change that arrives while the page loads is not undone by the older settings the load asked for', async () => {
+  const held = settings.value;
+  const answers: Record<string, unknown> = { 'ui.state': { drafts: {} }, 'system.info': {} };
+  let answerSettings: (value: unknown) => void = () => undefined;
+  let asked: () => void = () => undefined;
+  const settingsAsked = new Promise<void>((resolve) => { asked = resolve; });
+  (rpc as unknown as { call: unknown }).call = (method: string) => {
+    if (method !== 'settings.get') return Promise.resolve(answers[method] ?? []);
+    asked();
+    return new Promise((resolve) => { answerSettings = resolve; });
+  };
+  const loading = loadAll();
+  await settingsAsked;
+  receiveSettings(state(620)); // the event comes before the answer read earlier
+  answerSettings(state(280));
+  await loading;
+  assert.deepEqual(settings.value, state(620), 'the newer state stays');
+
+  const again = loadAll();
+  await new Promise((resolve) => setImmediate(resolve));
+  answerSettings(state(300));
+  await again;
+  assert.deepEqual(settings.value, state(300), 'without a change meanwhile the load shows the PC\'s state');
+  settings.value = held;
 });
