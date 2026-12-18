@@ -362,7 +362,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
   s.devices = mesh;
   // "Agents may work on this device" is one switch for all companies of this PC – settled before an agent is made or runs.
-  shareAgentsOff({ numbers: s.numbers, bus, shared: settings.onThisPc, told: (ref) => mesh.emit(ref), log });
+  shareAgentsOff({ db, clock, numbers: s.numbers, bus, shared: settings.onThisPc, told: (ref) => mesh.emit(ref), log });
 
   // 08.12.2026: the gate counts Windows' commit and Linux/macOS pressure too, frees Autark's own memory before a turn waits
   // (agents/memory-relief.ts) and tells a long wait – in the turn's live line and, through the log's warn, in STATUS.md.

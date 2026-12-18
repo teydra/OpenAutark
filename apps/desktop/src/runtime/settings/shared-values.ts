@@ -109,6 +109,14 @@ export class SharedValues {
     this.offs.push(this.watcher.tap((name) => { if (name === DEVICE) changed(); }));
   }
 
+  /** Calls `run` once in `ms`, unless this closes before (a failed write is tried again: devices/agents-off.ts). */
+  later(run: () => void, ms: number): void {
+    const timer = setTimeout(() => { this.offs.splice(this.offs.indexOf(off), 1); run(); }, ms);
+    timer.unref?.();
+    const off = (): void => clearTimeout(timer);
+    this.offs.push(off);
+  }
+
   close(): void {
     for (const off of this.offs.splice(0)) off();
     this.watcher.stop();
@@ -130,6 +138,12 @@ export class SharedValues {
     if (!this.said.has(file)) this.deps.log?.warn('shared setting not usable, the last value stays', { file });
     this.said.add(file);
     return undefined;
+  }
+
+  /** Whether `key` has a file, also one that cannot be read. */
+  has(key: string, name: string | undefined): boolean {
+    const file = this.file(key, name);
+    return file !== undefined && existsSync(file);
   }
 
   /** What this company's own file said for `key` before its values were first shared (null: not set, undefined: not known). */
