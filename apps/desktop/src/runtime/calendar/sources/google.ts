@@ -30,8 +30,6 @@ import { AccountConsent, AccountTokens, ReconnectNeeded, revokeToken, type OAuth
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import type { SourceRecord } from './repo.ts';
 
-export type { SyncWindow };
-
 export const SCOPE_READ = 'https://www.googleapis.com/auth/calendar.events.readonly';
 export const SCOPE_APP_CALENDAR = 'https://www.googleapis.com/auth/calendar.app.created';
 /** Writing events into the person's main calendar (meetings, invitations, answers). */

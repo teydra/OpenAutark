@@ -16,14 +16,14 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
 import { tell, tellGiven, withdrawWait } from './give.ts';
-import { giverOf, nameOf } from './names.ts';
+import { nameOf } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';

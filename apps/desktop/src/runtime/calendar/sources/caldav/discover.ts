@@ -58,8 +58,8 @@ export async function* candidates(input: CaldavInput, srv: SrvResolver): AsyncGe
   if (!domain) throw new WorkforceError('bad_request', 'Give the e-mail address of the account (or the server address).');
   if (GOOGLE.test(domain)) throw new WorkforceError('bad_request', 'Google calendars connect through Google sign-in or their secret address in iCal format.');
   if (MICROSOFT.test(domain)) throw new WorkforceError('bad_request', 'Outlook calendars connect through Microsoft sign-in or their published ICS address.');
-  const preset = PRESETS.find((entry) => entry.domains.includes(domain));
-  if (preset) { yield new URL(`${preset.server}/`); return; }
+  const preset = presetServer(input.address);
+  if (preset) { yield new URL(`${preset}/`); return; }
   yield new URL(`https://${domain}/.well-known/caldav`);
   try {
     const [record] = (await srv(`_caldavs._tcp.${domain}`)).sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));

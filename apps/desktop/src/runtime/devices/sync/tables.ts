@@ -25,6 +25,7 @@ import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
@@ -238,8 +239,11 @@ const tasks: Table = {
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
-    if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(row));
-    return Boolean(chat || parent);
+    if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
+    const kept = keepHandled(task, current);
+    task.rev = Math.max(task.rev, current.rev + 1); // an open window takes only a higher rev (ui/lib/task-map.ts)
+    repo.save(task, current.rev);
+    return chat || parent ? true : kept ? 'kept' : undefined;
   },
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);

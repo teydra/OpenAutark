@@ -38,8 +38,6 @@ export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | '
 /** Coalesce key of the normal message wake of a chat. */
 export const chatWakeKey = (conversationId: string) => `chat:${conversationId}`;
 
-export type RouteOptions = LoopGuardOptions;
-
 /** How a routed message reaches agents: urgently (important) or not. */
 interface Urgency { urgent?: boolean }
 
@@ -47,7 +45,7 @@ export class DeliveryRouter {
   private readonly s: DeliveryDeps;
   private readonly guard: LoopGuard;
 
-  constructor(deps: DeliveryDeps, options: RouteOptions = {}) {
+  constructor(deps: DeliveryDeps, options: LoopGuardOptions = {}) {
     this.s = deps;
     this.guard = new LoopGuard(options);
   }

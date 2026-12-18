@@ -53,7 +53,7 @@ export function keepDirectPair(convs: ConversationRepo, conversation: Conversati
   convs.update(conversation);
 }
 
-export interface MemberDeps {
+interface MemberDeps {
   db: Db;
   convs: ConversationRepo;
   org?: OrgService;
@@ -68,7 +68,6 @@ export function changeMembers(deps: MemberDeps, conversation: Conversation, chan
   deps.db.tx(() => {
     const peopleChat = conversation.settings.peopleChat === true; // F-52: the people's own chat before this change
     const before = convs.members(id);
-    const hiddenBefore = peopleChat;
     for (const memberId of change.add ?? []) {
       const existing = convs.member(id, memberId);
       if (existing && existing.leftAt === undefined) continue;
@@ -79,7 +78,7 @@ export function changeMembers(deps: MemberDeps, conversation: Conversation, chan
       if (isPersonId(memberId) && !activePerson(deps.db, memberId)) throw new WorkforceError('not_found', 'This person is no longer in the organisation.', { details: { personId: memberId } });
       convs.upsertMember({ conversationId: id, memberId, kind, role: 'member', readSeq: kind === 'human' ? conversation.lastSeq : 0, joinedAt: now });
       // The owner joining the people's own chat is a visible take-over (people/service.ts audits it for each person in it).
-      const takeover = memberId === HUMAN_ID && hiddenBefore;
+      const takeover = memberId === HUMAN_ID && peopleChat;
       lines.push({ type: 'member_added', text: `Added ${deps.nameOf(memberId)}`, details: { memberId, by, ...(takeover ? { takeover: true } : {}) } });
     }
     for (const memberId of change.remove ?? []) {

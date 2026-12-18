@@ -26,3 +26,8 @@ test('a remote copy that shows free is not the busy block; no transparency count
   assert.equal(sameMirror({ id: 'g', ...body, transparency: 'opaque' }, body), true);
   assert.equal(sameMirror({ id: 'g', ...body, transparency: undefined }, body), true);
 });
+
+test('a title too long for Google is never cut inside an emoji', () => {
+  const row = { id: 'ev_1', kind: 'event', state: 'planned', title: `${'a'.repeat(198)}😀 and more`, startAt: 0, endAt: 3_600_000 } as unknown as Parameters<typeof mirrorBody>[0];
+  assert.equal(mirrorBody(row, { zone: 'UTC' }).summary, `${'a'.repeat(198)}…`);
+});

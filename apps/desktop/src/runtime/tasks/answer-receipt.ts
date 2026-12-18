@@ -17,6 +17,7 @@ import type { Task, TaskResult } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { markAddressed } from '../chat/addressed.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
+import { FILE_ID } from '../files/references.ts';
 import { answerLines, type AnswerFile } from './answer-files.ts';
 import { taskInRoom } from './thread.ts';
 
@@ -89,8 +90,6 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
     s.dispatcher.steer(author, chat).catch((error: unknown) => s.log?.warn('answer fold failed', { agentId: author, error: String(error) }));
   }
 }
-
-const FILE_ID = /^[a-f0-9]{64}$/;
 
 /**
  * Evidence of an answered to-do: its stored files (by name); else file names or paths the answer

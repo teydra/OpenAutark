@@ -1,12 +1,10 @@
-// Words about a task for notes, lines and the agents' task texts: who gave it (giverOf), the names a note uses
+// Words about a task for notes, lines and the agents' task texts: the names a note uses
 // (namesFor – the owner's profile name, a colleague's, an agent's) and what a wait waits on (waitWords).
 // Owns: those small reads. Never: wakes anyone or writes a task.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
-
-export { giverOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 export interface NoteNames { nameOf(id: string): string; zone: string }

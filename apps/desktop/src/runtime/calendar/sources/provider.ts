@@ -2,8 +2,8 @@
 // one seam between the sync (sources/index.ts) and a kind of account – ICS links (sources/ics.ts), Google
 // (sources/google.ts), Microsoft = Outlook.com, Microsoft 365 and Teams meetings (sources/microsoft/), CalDAV = iCloud,
 // Fastmail, Nextcloud, mailbox.org, Posteo, GMX, web.de and any other CalDAV server (sources/caldav/). A provider reads
-// the sync window; when it can write it puts an entry into the person's main calendar, removes one, answers an
-// invitation and reads other people's free/busy. Every write answers with the entry as the calendar has it now, which
+// the sync window; when it can write it puts an entry into the person's main calendar, removes one and answers an
+// invitation. Every write answers with the entry as the calendar has it now, which
 // becomes the source's row at once (sources/apply.ts change) – the calendar stays the one source, the row its copy.
 // A sign-in provider (Google, Microsoft) also opens its browser consent (sources/oauth-account.ts AccountConsent).
 // Every provider gets the same ProviderDeps from the sources service and is built as `new X(deps)`.

@@ -13,8 +13,8 @@ import { chatSection } from '../../shared/text/chat-sections.ts';
 import type { DeliveryService, WakeInitiatorEvidence } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { deliveryMessage } from './delivery-recovery.ts';
-import { DeliveryRouter, type DeliveryDeps, type RouteOptions } from './delivery-route.ts';
-import { ImportantBrake, type ImportantBrakeOptions } from './loop-guard.ts';
+import { DeliveryRouter, type DeliveryDeps } from './delivery-route.ts';
+import { ImportantBrake, type ImportantBrakeOptions, type LoopGuardOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
 import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
@@ -37,7 +37,7 @@ export class DeliveryServiceImpl implements DeliveryService {
   private readonly brake: ImportantBrake;
   private readonly dictation: DictationWait;
 
-  constructor(deps: DictationWaitDeps, options: RouteOptions & ImportantBrakeOptions & { dictationWaitMs?: number } = {}) {
+  constructor(deps: DictationWaitDeps, options: LoopGuardOptions & ImportantBrakeOptions & { dictationWaitMs?: number } = {}) {
     this.s = deps;
     this.router = new DeliveryRouter(deps, options);
     this.brake = new ImportantBrake(options);
@@ -109,13 +109,13 @@ export class DeliveryServiceImpl implements DeliveryService {
     }
   }
 
-  /** The first important message over the brake: one quiet line says that they count as normal now. */
   private demote(message: Message): void {
     try { this.s.chats.demote?.(message.id); } catch (error) {
       this.s.log?.warn('demoting a braked important message failed', { messageId: message.id, error: String(error) });
     }
   }
 
+  /** The first important message over the brake: one quiet line says that they count as normal now. */
   private braked(message: Message): void {
     const name = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'a colleague' : this.s.org?.get(message.authorId)?.name ?? message.authorId;
     this.s.log?.warn('important brake', { conversationId: message.conversationId, authorId: message.authorId });
