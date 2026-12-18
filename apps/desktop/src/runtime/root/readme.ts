@@ -19,7 +19,7 @@ import { SETTINGS_SCHEMA_FILE } from '../settings/schema.ts';
 export const GATHER_MS = 1000;
 const MAX_BYTES = 512 * 1024;
 
-export interface MapPaths {
+interface MapPaths {
   data: string;
   workspace: string;
 }
@@ -106,7 +106,7 @@ export function writeMap(file: string, text: string, writes?: OwnWrites): boolea
   return true;
 }
 
-export interface RootMapsDeps {
+interface RootMapsDeps {
   paths: MapPaths;
   bus: Pick<Bus, 'on'>;
   log: Logger;

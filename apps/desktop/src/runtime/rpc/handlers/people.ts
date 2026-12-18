@@ -29,7 +29,7 @@ export function peopleOf(services: RuntimeServices): PeopleService {
 }
 
 /** people.save's params (the owner's and a CEO's). */
-export function saveInput(params: unknown): SaveInput {
+function saveInput(params: unknown): SaveInput {
   const o = input(params);
   onlyKeys(o, ['id', 'name', 'title', 'avatar', 'managerId', 'scopes', 'role']);
   const managerId = o.managerId === null ? null : optText(o, 'managerId', { max: 128 });

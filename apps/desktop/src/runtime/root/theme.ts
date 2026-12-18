@@ -32,7 +32,7 @@ export function readTheme(dataDir: string, log?: Logger): string {
   return file.read().value;
 }
 
-export interface ThemeDeps {
+interface ThemeDeps {
   dataDir: string;
   root: Pick<RootWatcher, 'register'>;
   bus: Pick<Bus, 'emit'>;
