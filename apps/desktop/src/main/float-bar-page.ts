@@ -135,6 +135,8 @@ function render(next) {
 }
 window.render = render;
 
+const MOVE_MS = 2000; // 18.12.2026: one move whose answer never came kept the dot where it was for good
+
 // Drag by screen coordinates: one move in flight, the newest position wins. Anything but a control drags (CEO 17.12.2026:
 // "manchmal nicht bewegen" – a press that rested HOLD_MS became the hold and every move after it was dropped; now moving
 // ends the hold and drags, and the panel and the pill drag from all of their free space, not only from a label).
@@ -143,8 +145,8 @@ function draggable(el, onTap, onHold) {
   const pump = async () => {
     if (flight || !next) return;
     flight = true; const at = next; next = null;
-    try { await fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify({ act: 'move', x: at.x, y: at.y }) }); } catch {}
-    flight = false; pump();
+    try { await fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify({ act: 'move', x: at.x, y: at.y }), signal: AbortSignal.timeout(MOVE_MS) }); } catch {} finally { flight = false; }
+    pump();
   };
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button, textarea, img, #quick, #hide')) return;
@@ -168,6 +170,7 @@ function draggable(el, onTap, onHold) {
     else if (tap) onTap();
   };
   el.addEventListener('pointerup', () => end(true));
+  el.addEventListener('pointercancel', () => end(false)); // the system took the pointer
   el.addEventListener('lostpointercapture', () => end(false)); // capture lost without a release: the drag still ends
 }
 
@@ -184,6 +187,13 @@ async function record() {
     mic.close();
     return wav(parts, heardRate);
   } };
+}
+const MIC_MS = 20000;
+function openMic() { // one that does not open in time is given up, and closed again should it open later
+  let late = false, timer = 0;
+  const mic = record();
+  mic.then((take) => { clearTimeout(timer); if (late) take.stop().catch(() => {}); }, () => clearTimeout(timer));
+  return Promise.race([mic, new Promise((_, fail) => { timer = setTimeout(() => { late = true; fail(new Error('no microphone')); }, MIC_MS); })]);
 }
 let rec = null, hearing = null, takes = 0; // hearing: the stopped take's words on their way ({ n, done })
 function takeState() { // while a take runs the × cancels it
@@ -205,7 +215,7 @@ async function micToggle() {
     done();
     return;
   }
-  try { rec = await record(); $('mic').classList.add('on'); takeState(); } catch { say('No microphone.'); }
+  try { rec = await openMic(); $('mic').classList.add('on'); takeState(); } catch { say('No microphone.'); }
 }
 /** Throws the running take away, or drops the words still being heard; true when there was one. */
 function cancelTake() {
@@ -230,7 +240,7 @@ let taking = null, shooting = null; // promises: the release may come before the
 function holdDown() {
   $('dot').classList.add('rec');
   shooting = act({ act: 'hold' });
-  taking = record().catch(() => null); // at once, beside the shot: the first words count
+  taking = openMic().catch(() => null); // at once, beside the shot: the first words count
 }
 async function holdUp() {
   const pending = taking; taking = null;
@@ -249,8 +259,15 @@ async function holdCancel() { // the hold turned into a drag: its take is thrown
   if (take) take.stop().catch(() => {});
 }
 
+let typed = 0; // main has the words while they are typed, so a page that dies does not take them along
+function keepText() {
+  clearTimeout(typed);
+  typed = setTimeout(() => { if (!busy && !hearing) fetch('wf-file://float/act', { method: 'POST', body: JSON.stringify({ act: 'text', text: $('text').value }) }).catch(() => {}); }, 400);
+}
+
 async function post(call) {
   if (busy) return;
+  clearTimeout(typed);
   if (rec) await micToggle(); else if (hearing) await hearing.done; // the take's words go along
   busy = true; say(call ? 'Calling…' : 'Sending…');
   await act({ act: 'send', text: $('text').value, call });
@@ -277,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(false); }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !cancelTake()) act({ act: 'close' }); });
+  $('text').addEventListener('input', keepText);
   $('text').addEventListener('change', () => act({ act: 'text', text: $('text').value }));
   act({ act: 'view' });
 });

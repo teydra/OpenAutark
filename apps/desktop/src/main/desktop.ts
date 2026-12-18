@@ -1,7 +1,7 @@
 // Composition root of the Electron main process (started by index.ts once the app is ready): the runtime utility process
 // and main's RpcClient, protocols, session guards, IPC, window, tray, updates, power events, "Keep agents running"
 // (launcher-*.ts), close-to-tray, the emergency stop of all agent work (work-stop.ts), the hidden media and print windows,
-// the side browser's driver, the AI cursor, the floating bubble (float-bar*.ts, bubble-owner.ts), the desktop broker offer
+// the side browser's driver, the AI cursor, the floating bubble (bubble-wiring.ts, float-bar*.ts), the desktop broker offer
 // (broker-*.ts), the wake helper (sleeper.ts) and graceful quit (shutdown.ts). Another company (companies.ts) keeps its own
 // folders, launcher task and title ("Autark – <label>") and updates itself like the first; main only opens the microphone.
 // Owns: constructing and connecting the main-side modules. Never: business logic (runtime), UI decisions (renderer), long work on the main thread.
@@ -15,7 +15,7 @@ import {
   powerSaveBlocker, protocol, safeStorage, screen, session, shell, utilityProcess,
 } from 'electron';
 import type { MessagePortMain } from 'electron';
-import { IPC, type BubbleHandleState } from '../shared/api/desktop.ts';
+import { IPC } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
@@ -65,8 +65,8 @@ import { personalDownloads } from './workspace-downloads.ts';
 import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
 import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-081
 import { loadWindowState, saveWindowState } from './window-state.ts';
-import { startFloatBar } from './float-bar-window.ts'; // owner 18.11.2026: the floating to-do button
-import { bubbleLockAddress, holdBubbleLock, runsOnWayland, type BubbleLock } from './bubble-owner.ts'; // 26.11.2026: one bubble per person, the company with the lock; 08.12.: none on Wayland
+import { wireBubble, type BubbleWiring } from './bubble-wiring.ts'; // owner 18.11.2026: the floating to-do button
+import { runsOnWayland } from './bubble-owner.ts'; // 08.12.2026: no bubble on Wayland
 
 export interface DesktopOptions {
   background: boolean; // started at sign-in or by the launcher: tray + runtime, no window
@@ -111,7 +111,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onLoaded: () => {
       renderer.send(IPC.runtimeStatus, link.status);
       if (updates) renderer.send(IPC.updateState, updates.state());
-      retitle(); startFloat(); renderer.send(IPC.bubbleState, bubbleState()); // the page's <title> replaced the window's; 18.11.: the float bar after the main page (it is the first window); CEO 17.12.2026: a company waiting for the lock shows the icon too (the page asked before the lock was there)
+      retitle(); bubble.start(); renderer.send(IPC.bubbleState, bubble.state()); // the page's <title> replaced the window's; 18.11.: the float bar after the main page (it is the first window); CEO 17.12.2026: a company waiting for the lock shows the icon too (the page asked before the lock was there)
     },
   });
 
@@ -141,7 +141,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onOpen: () => appWindow?.show(),
     onQuit: () => stop.requestStop(),
     onStopWork: () => { void workStop.stop(); },
-    onResumeWork: () => { void workStop.resume(); }, onBubble: show => { if (floatBar) floatBar.bar.setHidden(!show); else if (show) takeBubble(); }, // 19.11.2026: Show/Hide bubble
+    onResumeWork: () => { void workStop.resume(); }, onBubble: show => bubble.show(show), // 19.11.2026: Show/Hide bubble
   });
   let badge = 0;
   /** B-072: another company (07.12.2026: every one, once there are several) names itself in the window title and the tray tooltip ("Autark – <label>"). */
@@ -394,18 +394,18 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     clipboardFile: (name, text) => copyAsFile(name, text, { platform: process.platform, env: process.env, temp: os.tmpdir(), run: runHidden }),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
-    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState, // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
+    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => bubble.call(call), bubbleHandle: step => bubble.handle(step), bubbleHome: at => bubble.home(at), bubbleState: () => bubble.state(), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
   });
 
   // ---------------------------------------------------------------- power events
-  powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
-  powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => link.power('unlock'));
+  powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); bubble.wake(); });
+  powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => { link.power('unlock'); bubble.wake(); });
 
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
@@ -420,23 +420,12 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
-  let bubbleHomeAt: { x: number; y: number } | null = null; // 15.12.2026: the rail icon's middle in the page (IPC.bubbleHome)
-  let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
-  function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
-    // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland). A test profile keeps it closed –
-    // its global shortcut and its one window would reach the person's own Autark – unless that test asks for it itself.
-    // A test that asks for it opens the bubble window alone – never the lock, which belongs to the person's own Autark.
-    if (testMode) { if (process.env.WORKFORCE_TEST_BUBBLE === '1' && !wayland) openFloat(); return; }
-    if (bubbleLock || wayland) return;
-    const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
-    if (!address) { if (!company) openFloat(); return; }
-    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, onLose: closeFloat, log: line => log.line(line) });
-  }
-  // CEO 15.12.2026: the icon shows in every company; a click or pull on it here, while another company has the bubble, brings it here
-  let bubbleWanted = false;
-  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; } function bubbleState(): BubbleHandleState { return { available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }; } // the rail icon; Settings' Wayland line
-  function closeFloat(): void { floatBar?.close(); floatBar = null; tray.setBubble(false); renderer.send(IPC.bubbleState, { available: true, out: false }); }
-  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); if (bubbleWanted) { bubbleWanted = false; floatBar.bar.setHidden(false); } } if (options.background) startFloat();
+  const bubble: BubbleWiring = wireBubble({ BrowserWindow, session, screen, globalShortcut, nativeImage }, {
+    rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line),
+    file: path.join(companies?.first ?? paths.data, 'float-bar.json'), // 18.12.2026: one place per person, as there is one bubble
+    lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, testMode,
+  });
+  if (options.background) bubble.start();
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();

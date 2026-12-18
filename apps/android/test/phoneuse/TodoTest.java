@@ -4,8 +4,8 @@
 // BubbleChat: tasks.addLine's frame and result, the call's chat and shots line – Einfach-Runde 29.11.2026: a send is a task)
 // and the overlay's wiring read from its source (the AI's screenshot leaves
 // the button out, the head never takes key focus, the panel uses BubbleTyping, dictation is heard by the PC),
-// and the plus menu (task_r0y9wcex: the input line [+] [camera] [text] [mic] [send], photo, audio sent as audio – never heard by a
-// recognizer –, files from the phone within their limits, uploaded in pieces into the same task).
+// the composer and its attach menu (task_r0y9wcex; 18.12.2026: the text, under it [screenshot] [photo] [attach] … [mic] [send]; audio sent
+// as audio – never heard by a recognizer –, files from the phone within their limits, uploaded in pieces into the same task).
 // Never: claims the overlay shows or a task arrives – that
 // needs a phone and a PC.
 package com.teydralab.autark.android.phoneuse;
@@ -36,7 +36,7 @@ public final class TodoTest {
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java"),
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
         attachments();
-        plusWiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
+        panelWiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/AudioNote.java"),
                 source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubblePick.java"),
                 source("app/src/main/AndroidManifest.xml"));
@@ -207,8 +207,6 @@ public final class TodoTest {
         check(Arrays.equals(TodoPlace.shotSize(1080, 2400), new int[] {720, 1600}));
         check(Arrays.equals(TodoPlace.shotSize(2400, 1080), new int[] {1600, 720}));
         check(Arrays.equals(TodoPlace.shotSize(720, 1600), new int[] {720, 1600}) && Arrays.equals(TodoPlace.shotSize(800, 600), new int[] {800, 600}));
-        check(Arrays.equals(TodoPlace.binCorner(1080, 2400, 168, 216), new int[] {456, 2016})); // the hide target: bottom centre
-        check(TodoPlace.near(540, 2100, 540, 2100, 10) && TodoPlace.near(540, 1910, 540, 2100, 192) && !TodoPlace.near(540, 1900, 540, 2100, 192));
     }
 
     private static void post() {
@@ -340,7 +338,7 @@ public final class TodoTest {
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
         check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked)")
                 && button.contains("put(company, text, new TodoPost(), page, audio, choice, wasLocked)")
-                && button.contains("Not sent. No safe screenshot."));
+                && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
                 && sendTap.contains("omitPage ? explicit : TodoPost.Page.required(captureAtSend())")
@@ -429,7 +427,7 @@ public final class TodoTest {
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
-        check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
+        check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // identity-sync P8: the answers come back by id through PageLink
         check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
@@ -467,8 +465,8 @@ public final class TodoTest {
         check(button.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && button.split("new BroadcastReceiver\\(\\)", -1).length == 2
                 && button.contains("if (off) holdCut();\n            BubbleTyping.lockChanged(off);\n            main.post(TodoButton.this::sync);")
                 && button.contains("if (hold.active() && !hold.released()) { holdCut(); return true; }") && button.contains("service.unregisterReceiver(lockChanged)"));
-        // the lock hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
-        check(button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();")
+        // the lock or the person hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
+        check(button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();")
                 && button.contains("BubbleCaret.insert(draft, draftStart, draftCaret, text)") && button.contains("String words = currentText().trim();"));
         // the panel's take blocks a second take from the dot (one take at a time: a cut hold becomes the panel's take)
         check(button.contains("if (busy || dictation != null || look != Look.DOT) return false;"));
@@ -482,7 +480,7 @@ public final class TodoTest {
     }
 
     /**
-     * task_r0y9wcex (owner 24.11.2026): the plus menu's files – a photo, an audio recording sent as audio and files from the
+     * task_r0y9wcex (owner 24.11.2026): the attach menu's files – a photo, an audio recording sent as audio and files from the
      * phone – join the draft within their limits, go up in pieces and stand in the same chat line as the shots.
      */
     private static void attachments() {
@@ -543,15 +541,31 @@ public final class TodoTest {
         check("".equals(line.get("text")) && !line.containsKey("silent") && !line.containsKey("conversationId")); // files alone make a to-do too
     }
 
-    /** The plus menu's wiring, read from the sources: the input line, audio never heard by a recognizer, Send while dictating or recording. */
-    private static void plusWiring(String button, String note, String pick, String manifest) throws Exception {
+    /** The panel's wiring, read from the sources: head, composer and attach menu, closing and hiding, audio never heard by a recognizer, Send while dictating or recording. */
+    private static void panelWiring(String button, String note, String pick, String manifest) throws Exception {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private ImageView icon("));
-        // the input line as in a chat: [+] [camera] [text] [mic] [send], send on the right; call and collapse above it
-        int plusAt = panel.indexOf("R.drawable.ic_todo_plus"), fieldAt = panel.indexOf("input.addView(editorSlot"), micAt = panel.indexOf("R.drawable.ic_todo_mic"), sendAt = panel.indexOf("R.drawable.ic_todo_send");
-        check(plusAt > 0 && plusAt < fieldAt && fieldAt < micAt && micAt < sendAt && panel.indexOf("menu = makeMenu()") < plusAt);
-        check(panel.indexOf("R.drawable.ic_todo_call") < plusAt && panel.contains("R.drawable.ic_todo_camera") && panel.contains("takePhoto()"));
-        check(panel.contains("Build.VERSION.SDK_INT >= 30") && panel.contains("R.drawable.ic_todo_screen") && panel.contains("shoot()"));
-        check(panel.contains("R.drawable.ic_todo_settings") && panel.contains("toggleQuick(true)"));
+        // one composer as in the app's chat: the text, under it screenshot, photo and attach side by side, mic and send at the right; the menu above it
+        String[] order = { "R.drawable.ic_todo_up", "R.drawable.ic_todo_settings", "R.drawable.ic_todo_call", "R.drawable.ic_todo_close", "menu = makeMenu()",
+                "composer.addView(editorSlot", "R.drawable.ic_todo_screen", "R.drawable.ic_todo_camera", "R.drawable.ic_todo_attach", "R.drawable.ic_todo_mic", "R.drawable.ic_todo_send",
+                "composer.addView(input", "view.addView(composer" };
+        for (int at = 0, from = -1; at < order.length; at++) {
+            int found = panel.indexOf(order[at]);
+            check(found > from && panel.indexOf(order[at], found + 1) < 0, "the panel's order: " + order[at]);
+            from = found;
+        }
+        check(panel.contains("if (Build.VERSION.SDK_INT >= 30) input.addView(icon(R.id.autark_action_screenshot") && panel.contains("shoot()") && panel.contains("takePhoto()"));
+        check(panel.contains("toggleQuick(true)") && !button.contains("ic_todo_plus"));
+        check(!panel.contains("Color.argb(40, 255, 255, 255)"), "no box inside the panel's box");
+        // Stanislaus, 18.12.2026: the x closes the small window only – the dot stays, also over the Autark app; hiding it is a settings row, no drag target
+        check(panel.contains("\"Collapse\", () -> { dodgeTouched = appFront; collapse(); }"));
+        String collapse = button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say("));
+        check(!collapse.substring(0, collapse.indexOf("\n    }\n")).contains("HIDDEN") && !collapse.substring(0, collapse.indexOf("\n    }\n")).contains("hide("));
+        String rows = button.substring(button.indexOf("private void renderSettings()"), button.indexOf("private void togglePhoneAudio()"));
+        check(rows.contains("quickRow(\"Hide bubble\", this::hide, true)") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && !button.contains("showBin") && !button.contains("overBin"));
+        // a picture that did not come: its reason is said and kept for the PC's log, never only "failed"
+        String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap shot("));
+        check(shoot.contains("shotFailed(why); say(why.say());") && shoot.contains("catch (ShotFail error)") && button.contains("report(company, \"shot.failed\", Json.map(\"reason\", fail.log()"));
+        check(!button.contains("No safe screenshot"));
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
         check(!menu.contains("this::shoot") && !menu.contains("this::takePhoto")
                 && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture"));
@@ -661,10 +675,9 @@ public final class TodoTest {
         check("Vorher nachher".equals(BubbleQuick.line("Vorher\n```ui\n{\"type\":\"table\"}\n```\nnachher")) && "".equals(BubbleQuick.line(null)));
         String longLine = BubbleQuick.line("wort ".repeat(100));
         check(longLine.length() == BubbleQuick.LINE_MAX && longLine.endsWith("…"));
-        // the row: title · words; without words the preview; without a title the words alone
-        check("Felix · Neuer: Bericht ist da".equals(BubbleQuick.row(chats.get(0), BubbleQuick.newest(messages))));
-        check("Felix · neu".equals(BubbleQuick.row(chats.get(0), null)) && "Ruhig".equals(BubbleQuick.row(new BubbleQuick.Chat("c", "Ruhig", 1, 0, null), null)));
-        check("x".equals(BubbleQuick.row(new BubbleQuick.Chat("c", "", 1, 0, null), "x")));
+        // the row under the chat's title: the words; without words the preview; without both nothing
+        check("Neuer: Bericht ist da".equals(BubbleQuick.words(chats.get(0), BubbleQuick.newest(messages))));
+        check("neu".equals(BubbleQuick.words(chats.get(0), null)) && BubbleQuick.words(new BubbleQuick.Chat("c", "Ruhig", 1, 0, null), null).isEmpty());
         // the lock screen: how many, never the words
         check(BubbleQuick.waiting(0).equals("Nothing important unread.") && BubbleQuick.waiting(1).startsWith("1 important message") && BubbleQuick.waiting(3).startsWith("3 important messages"));
         // the places a tap opens are the phone UI's own
@@ -695,12 +708,12 @@ public final class TodoTest {
                 && load.contains("BubbleLock.readable(locked())") && load.contains("round != quickRound") && !load.contains("messages.send") && !load.contains("work.execute"));
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::lockSettings"));
-        check(render.contains("PhoneRoutes.chat(row[0])") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
+        check(render.contains("message(row[1], row[2], ") && render.contains("PhoneRoutes.chat(row[0])") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
         // S9 check 27.11.2026: Tasks and the lock-screen row keep their › – it is its own view, only the words are cut
         check(render.contains("quickLink(\"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));
         check(link.contains("new LinearLayout.LayoutParams(0, -2, 1)") && link.contains("quickRow(\"›\"") && link.contains("new LinearLayout.LayoutParams(-2, -2)"));
-        // S9 check 27.11.2026: the panel is opaque – the home screen showed through behind + and the field
+        // S9 check 27.11.2026: the panel is opaque – the home screen showed through behind the buttons and the field
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private LinearLayout makeAsk()"));
         check(button.contains("PANEL_BG = Color.rgb(") && button.contains("FIELD_BG = Color.rgb(") && panel.contains("background.setColor(PANEL_BG)")
                 && button.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
@@ -750,6 +763,7 @@ public final class TodoTest {
         return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), path)), StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    private static void check(boolean value, String what) { assertions++; if (!value) throw new AssertionError(what); }
     private static void check(boolean value) { assertions++; if (!value) throw new AssertionError("Unexpected result " + assertions); }
 }
 

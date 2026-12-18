@@ -631,8 +631,8 @@ final class UseBubble {
         return background;
     }
 
-    /** The AI's answer choices under the pill: the pill's dark shape with the same 1 dp light outline the hide target wears
-     *  (TodoButton), so they read as buttons and never as something the person said (S9 check 09.12.2026). */
+    /** The AI's answer choices under the pill: the pill's dark shape with a 1 dp light outline,
+     *  so they read as buttons and never as something the person said (S9 check 09.12.2026). */
     private GradientDrawable buttonBackground() {
         GradientDrawable background = pillBackground();
         background.setStroke(Math.max(1, Math.round(density)), BUTTON_OUTLINE);
