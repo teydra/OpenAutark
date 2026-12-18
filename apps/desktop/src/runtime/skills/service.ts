@@ -74,7 +74,7 @@ export interface SkillServiceOptions {
 
 export class SkillLibrary implements SkillService {
   private options: SkillServiceOptions;
-  private cache?: { at: number; signature: string; entries: Entry[] };
+  private cache?: { at: number; entries: Entry[] };
 
   constructor(options: SkillServiceOptions) {
     this.options = options;
@@ -105,7 +105,7 @@ export class SkillLibrary implements SkillService {
    * path; a copy reached through a junction or link is not read for another device.
    */
   open(id: string): { info: SkillInfo; body: string } {
-    this.cache = undefined;
+    this.invalidate();
     const entry = this.entries().find(entry => entry.info.id === id);
     try {
       if (entry && realpathSync(entry.file) === path.resolve(entry.file)) return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
@@ -151,7 +151,7 @@ export class SkillLibrary implements SkillService {
       mkdirSync(dir, { recursive: true });
       writeFileSync(path.join(dir, 'SKILL.md'), mainFile, 'utf8');
     }
-    return this.reread(name, viewer);
+    return this.reread(name, dir, viewer);
   }
 
   /** An agent file's skill as the owner's own, under a free name (a taken name gets -2, -3 …). */
@@ -169,7 +169,7 @@ export class SkillLibrary implements SkillService {
       rmSync(dir, { recursive: true, force: true });
       throw error;
     }
-    return this.reread(name, input.ownerAgentId);
+    return this.reread(name, dir, input.ownerAgentId);
   }
 
   remove(name: string): void {
@@ -178,7 +178,7 @@ export class SkillLibrary implements SkillService {
     if (entry.readOnly) throw new WorkforceError('bad_request', `Skill '${name}' is built in or imported from another tool's folder; change a copy in <workspace>/skills instead.`);
     this.refuseOtherSkill(entry.info.path, name);
     rmSync(entry.info.path, { recursive: true, force: true });
-    this.cache = undefined;
+    this.invalidate();
   }
 
   indexFor(agent: Agent, mode: ModeInfo): SkillInfo[] {
@@ -204,7 +204,7 @@ export class SkillLibrary implements SkillService {
     return this.routed(agent).filter(info => info.always === true && (info.modes.length === 0 || info.modes.includes(mode.key))); // one cap for the whole always set: knowledge/always.ts
   }
 
-  /** The next read checks the folders again at once (their signature; unchanged files are not parsed again). */
+  /** The next read checks folder contents and file revisions again at once. */
   invalidate(): void {
     if (this.cache) this.cache.at = Number.NEGATIVE_INFINITY;
   }
@@ -249,8 +249,10 @@ export class SkillLibrary implements SkillService {
     throw new WorkforceError('conflict', `The folder '${folder}' holds the skill '${held}', so it was left as it is.`);
   }
 
-  private reread(name: string, viewerId?: string): SkillInfo {
-    this.cache = undefined;
+  private reread(name: string, dir: string, viewerId?: string): SkillInfo {
+    // Even on a filesystem with coarse timestamps the skill just written must be read back.
+    if (this.cache) this.cache.entries = this.cache.entries.filter(entry => entry.info.path !== dir);
+    this.invalidate();
     const saved = this.visible(viewerId).get(name);
     if (!saved) throw new WorkforceError('internal', 'Skill was written but could not be read back.');
     return saved.info;
@@ -300,51 +302,45 @@ export class SkillLibrary implements SkillService {
     return roots;
   }
 
-  /** Every skill copy, root order. Cheap signature: every SKILL.md path + revision. Re-checked at most every CACHE_MS. */
+  /** Recheck revisions in root order. One edit must not reread every other skill on the hub thread. */
   private entries(): Entry[] {
     const now = this.options.clock.now();
     if (this.cache && now - this.cache.at < CACHE_MS) return this.cache.entries;
-    const files: Array<{ root: Root; file: string; folder: string; mtime: number; rev: string }> = [];
+    const previous = new Map(this.cache?.entries.map(entry => [entry.file, entry]));
+    const entries: Entry[] = [];
+    const builtin = new Set<string>(); // the feed's copy comes before the shipped one
     for (const root of this.roots()) {
+      const names = root.source === 'builtin' ? builtin : new Set<string>();
       for (const folder of safeReaddir(root.dir)) {
         const file = path.join(root.dir, folder, 'SKILL.md');
         const stat = safeStat(file);
+        if (!stat) continue;
         // A copy can keep mtime and size; the change time (ctime) moves with every write.
-        if (stat) files.push({ root, file, folder, mtime: stat.mtimeMs, rev: `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` });
+        const rev = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+        let entry = previous.get(file);
+        if (!entry || entry.info.rev !== rev || entry.info.ownerAgentId !== root.ownerAgentId ||
+          entry.info.source !== root.source || entry.info.main !== root.main || entry.readOnly !== root.readOnly) {
+          try {
+            const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
+            const given = typeof data.description === 'string' ? data.description.replace(/\s+/g, ' ').trim() : '';
+            const info: SkillInfo = {
+              id: skillId(file), readOnly: root.readOnly, name: declaredName(data, folder), description: given || fallbackDescription(body),
+              source: root.source, ownerAgentId: root.ownerAgentId, path: path.dirname(file), modes: skillModes(data), updatedAt: Math.round(stat.mtimeMs), rev,
+            };
+            if (root.main) info.main = true;
+            if (skillAlways(data)) info.always = true;
+            entry = { file, readOnly: root.readOnly, info };
+          } catch (error) {
+            this.options.log?.warn('skill could not be read', { file, error: String(error) });
+            continue;
+          }
+        }
+        if (names.has(entry.info.name)) continue; // two folders of one root carry this name: the first counts
+        names.add(entry.info.name);
+        entries.push(entry);
       }
     }
-    const signature = files.map(entry => `${entry.file}@${entry.rev}`).join('|');
-    if (this.cache && this.cache.signature === signature) {
-      this.cache.at = now;
-      return this.cache.entries;
-    }
-    const entries: Entry[] = [];
-    const names = new Map<Root, Set<string>>();
-    const builtin = new Set<string>(); // the feed's copy of a built-in skill comes first and stands for the shipped one
-    for (const { root, file, folder, mtime, rev } of files) {
-      try {
-        const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
-        const name = declaredName(data, folder);
-        const inRoot = names.get(root) ?? new Set<string>();
-        names.set(root, inRoot);
-        if (inRoot.has(name)) continue; // two folders of one root carry this name: the first counts
-        if (root.source === 'builtin' && builtin.has(name)) continue;
-        inRoot.add(name);
-        if (root.source === 'builtin') builtin.add(name);
-        const given = typeof data.description === 'string' ? data.description.replace(/\s+/g, ' ').trim() : '';
-        const description = given || fallbackDescription(body); // B-078: a hand-written SKILL.md without one is still found
-        const info: SkillInfo = {
-          id: skillId(file), readOnly: root.readOnly, name, description, source: root.source, ownerAgentId: root.ownerAgentId,
-          path: path.dirname(file), modes: skillModes(data), updatedAt: Math.round(mtime), rev,
-        };
-        if (root.main) info.main = true;
-        if (skillAlways(data)) info.always = true;
-        entries.push({ file, readOnly: root.readOnly, info });
-      } catch (error) {
-        this.options.log?.warn('skill could not be read', { file, error: String(error) });
-      }
-    }
-    this.cache = { at: now, signature, entries };
+    this.cache = { at: now, entries };
     return entries;
   }
 }
