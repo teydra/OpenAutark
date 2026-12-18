@@ -54,9 +54,9 @@
 .ctx-stop[aria-current] { border-left-color: var(--text); color: var(--text); }
 .ctx-ticks { flex: 1 1 auto; min-height: 0; padding: 8px 0 4px; cursor: pointer; touch-action: none; }
 .ctx-strip { position: relative; }
-.ctx-strip > * { position: absolute; left: 0; width: 10px; height: 2px; border-radius: 1px; background: var(--line); transform: translateY(-50%); }
-.ctx-strip > .user { width: 22px; background: var(--muted); }
-.ctx-strip > b { width: 34px; height: 3px; background: var(--text); }
+.ctx-strip > * { position: absolute; left: 0; width: 10px; height: 2px; border-radius: 1px; background: var(--muted); opacity: .5; transform: translateY(-50%); }
+.ctx-strip > .user { width: 22px; opacity: 1; }
+.ctx-strip > b { width: 34px; height: 3px; background: var(--text); opacity: 1; }
 .chat-context { padding: 8px 12px; }
 .chat-context > select { width: 100%; margin-bottom: 8px; }
 

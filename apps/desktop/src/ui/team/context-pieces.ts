@@ -20,7 +20,7 @@ export function textPieces(text: string, size = PIECE): string[] {
 
 export interface RailTick { at: number; user: boolean }
 
-/** The ticks for `users.length` messages (true: to the agent), at most `most` of them: neighbours share one, at 0 to 1 along the rail. */
+/** The ticks for `users.length` messages (true: to the agent), at most `most` of them: neighbours share one, and then all are alike. `at`: 0 to 1 along the rail. */
 export function railTicks(users: readonly boolean[], most: number): RailTick[] {
   const n = users.length;
   const slots = Math.max(1, Math.min(n, Math.floor(most)));
@@ -29,7 +29,7 @@ export function railTicks(users: readonly boolean[], most: number): RailTick[] {
     const slot = n <= slots ? i : Math.floor((i * slots) / n);
     const at = slots === 1 ? 0 : slot / (slots - 1);
     const last = ticks.at(-1);
-    if (last && last.at === at) last.user ||= user; else ticks.push({ at, user });
+    if (last?.at !== at) ticks.push({ at, user: user && n <= slots });
   });
   return ticks;
 }

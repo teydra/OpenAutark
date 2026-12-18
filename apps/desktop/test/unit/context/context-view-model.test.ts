@@ -26,6 +26,7 @@ test('the rail: a tick per message while there is room, else neighbours share on
   const many = railTicks(Array.from({ length: 5000 }, (_, i) => i % 50 === 0), 100);
   assert.equal(many.length, 100);
   assert.deepEqual([many[0]!.at, many.at(-1)!.at], [0, 1]);
+  assert.ok(many.every((tick) => !tick.user), 'shared ticks are all alike, no wall of wide ones');
   assert.deepEqual(railTicks([], 10), []);
   assert.equal(railIndex(0, 5000), 0);
   assert.equal(railIndex(1, 5000), 4999);

@@ -1,5 +1,6 @@
 // The rail beside an agent's context (ContextView.tsx; CEO 18.12.2026: a bar at the side to scroll along and jump with): a named
-// stop per area and under "Chat" a small tick per message – wide ones went to the agent, short ones came from it. A press jumps,
+// stop per area and under "Chat" a small tick per message – wide ones went to the agent, short ones came from it; in a long chat
+// neighbours share a short one. A press jumps,
 // dragging runs along the chat, the arrow keys go message by message; the mark shows what is on screen now.
 // It stays in view inside whatever scrolls around it (the side panel, the phone's sheet, the Activity page).
 // Owns: the rail, where it stands and the jump. Never: draws or changes a block.
@@ -12,7 +13,7 @@ import { railIndex, railTicks } from './context-pieces.ts';
 const STOPS: Record<ContextArea, string> = { tools: 'Tools', system: 'System prompt', chat: 'Chat' };
 const ROOM = 12; // px above a block after a jump, and the rail's own distance to the edges
 const TICK = 12; // px between two ticks while there is room …
-const TIGHT = 4; // … and at the least
+const TIGHT = 8; // … and at the least
 
 function scrollerOf(node: HTMLElement): HTMLElement {
   for (let up = node.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) return up;
