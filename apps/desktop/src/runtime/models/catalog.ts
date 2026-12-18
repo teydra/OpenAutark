@@ -21,7 +21,7 @@ import { withNamedModels } from './catalog-named.ts';
 import { modelOwner } from '../../shared/model/provider-entries.ts';
 import { refreshFeed, storedFeed, type FeedDeps, type FeedPrices } from './price-feed.ts';
 import { refreshPriorsFeed } from './priors-feed.ts';
-import { buildModel, fingerprint, fromRow, isConnected, isListable, listingsFromRows, sanitizeListing, toRowParams, type Listing, type ModelRow } from './catalog-merge.ts';
+import { buildModel, fingerprint, fromRow, isConnected, listingsFromRows, sanitizeListing, toRowParams, type Listing, type ModelRow } from './catalog-merge.ts';
 import { catalogOrder } from './order.ts';
 import { STATIC_MEDIA_MODELS } from '../media/providers/models.ts';
 
@@ -90,7 +90,7 @@ export class Catalog implements ModelCatalog {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private relist: ReturnType<typeof setInterval> | undefined;
   private debounced: { accounts: Set<string>; rebuild: boolean } = { accounts: new Set(), rebuild: false };
-  private readonly seen = new Map<string, { print: string; connected: boolean; listable: boolean; enabled: boolean }>();
+  private readonly seen = new Map<string, { print: string; connected: boolean; enabled: boolean }>();
   /** Last failed listing per account: usage/limits churn must not re-run a failing CLI listing every turn. */
   private readonly failedAt = new Map<string, number>();
   private fakeMode: boolean | undefined;
@@ -137,7 +137,7 @@ export class Catalog implements ModelCatalog {
 
   // ---------------------------------------------------------------- refresh
 
-  /** Re-lists every listable account (unforced: at most every 10 min) and rebuilds. */
+  /** Re-lists every connected account (unforced: at most every 10 min) and rebuilds. */
   refresh(options: { force?: boolean; startup?: boolean } = {}): Promise<void> {
     if (this.inflight && this.inflightFull) return this.inflight; // coalesce with the running full refresh
     if (!options.force) {
@@ -149,7 +149,7 @@ export class Catalog implements ModelCatalog {
         // A plan can gain models without changing the account fingerprint. On a quick restart,
         // merge Codex reads with pending detection events and leave the full refresh timestamp alone.
         for (const account of this.s.accounts.list()) {
-          if (account.provider === 'codex' && isListable(account)) this.pendingAccounts.add(account.id);
+          if (account.provider === 'codex' && isConnected(account)) this.pendingAccounts.add(account.id);
         }
         return this.flush();
       }
@@ -200,7 +200,7 @@ export class Catalog implements ModelCatalog {
     const listings = this.loadListings();
     const byId = new Map(accounts.map((account) => [account.id, account]));
     for (const id of [...listings.keys()]) if (!byId.has(id)) this.dropListing(id);
-    const targets = (full ? accounts : ids.map((id) => byId.get(id)).filter((account): account is Account => Boolean(account))).filter(isListable);
+    const targets = (full ? accounts : ids.map((id) => byId.get(id)).filter((account): account is Account => Boolean(account))).filter(isConnected);
 
     // HTTP/local lists in parallel; CLI engines one at a time (each may start a process).
     const cli = targets.filter(isCli);
@@ -209,8 +209,9 @@ export class Catalog implements ModelCatalog {
     for (const account of cli) await this.listAccount(account);
 
     this.rebuild();
-    if (full) this.kv().set(NS, 'refreshed_at', s.clock.now(), s.clock.now());
-    if (full) this.refreshPrices();
+    if (!full) return;
+    this.kv().set(NS, 'refreshed_at', s.clock.now(), s.clock.now());
+    this.refreshPrices();
   }
 
   /** The stored keyless list prices (read once; refreshPrices replaces them). */
@@ -344,7 +345,7 @@ export class Catalog implements ModelCatalog {
     this.relist.unref?.();
     // A connection the file added while the app was closed: listed and in the catalog without waiting for the next refresh.
     const fresh = s.accounts.list().filter((account) => this.settings().providers?.[account.id]);
-    if (fresh.length) this.schedule({ accounts: fresh.filter((account) => isListable(account) && !this.loadListings().has(account.id)).map((account) => account.id), rebuild: true });
+    if (fresh.length) this.schedule({ accounts: fresh.filter((account) => isConnected(account) && !this.loadListings().has(account.id)).map((account) => account.id), rebuild: true });
   }
 
   stop(): void {
@@ -357,7 +358,7 @@ export class Catalog implements ModelCatalog {
   }
 
   private snapshot(account: Account) {
-    return { print: fingerprint(account), connected: isConnected(account), listable: isListable(account), enabled: account.enabled };
+    return { print: fingerprint(account), connected: isConnected(account), enabled: account.enabled };
   }
 
   private onAccount(account: Account): void {
@@ -367,7 +368,7 @@ export class Catalog implements ModelCatalog {
     // An account without a listing is retried on its events, but not again within 10 min of a failure.
     const retryMissing = !this.loadListings().has(account.id)
       && this.s.clock.now() - (this.failedAt.get(account.id) ?? Number.NEGATIVE_INFINITY) >= REFRESH_INTERVAL_MS;
-    if (now.listable && (!was || retryMissing || was.print !== now.print || (!was.listable && !was.connected))) {
+    if (now.connected && (!was || retryMissing || was.print !== now.print || !was.connected)) {
       this.schedule({ accounts: [account.id] }); // new, re-logged-in or re-pointed account → list it
     } else if (!was || was.connected !== now.connected || was.enabled !== now.enabled || was.print !== now.print) {
       this.schedule({ rebuild: true }); // availability changed

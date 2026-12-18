@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import { ACP_PROVIDERS, ACP_SYSTEM_PROMPT, AcpLaunches, COPILOT_EXCLUDED_TOOLS, GOOGLE_SIGN_IN_ONLY, acpArgs } from '../../../src/runtime/engines/acp/providers.ts';
-import { HUB } from '../../../src/runtime/engines/acp/updates.ts';
+import { HUB_SERVER } from '../../../src/runtime/engines/shared.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor } from './fakes.ts';
 import os from 'node:os';
 import { readFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ const COPILOT_HELP = 'Options:\n  --acp  Start as Agent Client Protocol server\n
 const PROMPTS = path.resolve('fake-data', 'engine-prompts');
 
 test('acp lean: Gemini CLI keeps only our hub among MCP servers when its --help lists the flag; an older one starts as before', () => {
-  assert.equal(HUB, 'workforce');
+  assert.equal(HUB_SERVER, 'workforce');
   assert.deepEqual(acpArgs(GEMINI, GEMINI_HELP), ['--experimental-acp', '--allowed-mcp-server-names', 'workforce']);
   assert.deepEqual(acpArgs(GEMINI, 'Options:\n  --experimental-acp  ACP mode\n'), ['--experimental-acp'], 'not listed: not passed');
   assert.deepEqual(acpArgs(GEMINI, ''), ['--experimental-acp'], 'no help output: the known form only');

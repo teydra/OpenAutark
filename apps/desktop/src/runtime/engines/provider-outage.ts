@@ -20,13 +20,13 @@ import type { Account } from '../../shared/model/providers.ts';
 import type { EngineTurnResult } from './types.ts';
 import { isRecord, num } from './shared.ts';
 import { LOCAL_PROVIDERS } from './http/common.ts';
+import { LOOPBACK } from './http/context-error.ts';
 
 /** The outage text of a provider that did not serve the turn (`who`: 'Anthropic', 'OpenAI', an ACP agent's name). */
 export const providerDownMessage = (who: string): string => `${who} is overloaded or unreachable right now.`;
 
 /** engines/http/common.ts statusError's text for the 5xx of a passing outage: 500, 502, 504 (503 and 529 it maps itself). */
 const HTTP_DOWN = /^The model request failed \(HTTP 50[024]\)\.$/;
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** A local runtime: a local provider, or any account whose server runs on this PC. */
 export function localRuntime(account: Pick<Account, 'provider' | 'baseUrl'>): boolean {

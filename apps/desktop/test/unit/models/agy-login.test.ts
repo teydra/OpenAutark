@@ -227,7 +227,7 @@ test('every step but the plain text ones is asked about, also an unknown kind or
   try {
     for (const mode of ['new-step', 'nameless']) {
       f.mode(mode);
-      await assert.rejects(f.agy(BARE, () => 'read'), /started something else than asked/, mode);
+      await assert.rejects(f.agy(BARE), /started something else than asked/, mode);
     }
   } finally { f.cleanup(); }
 });
@@ -236,12 +236,12 @@ test('a run that is stopped, late or strays leaves nothing: the process is gone 
   const f = await fake();
   try {
     f.mode('silent');
-    await assert.rejects(f.agy({ ...BARE, timeoutMs: 1500 }, () => 'read'), { code: 'timeout' });
+    await assert.rejects(f.agy({ ...BARE, timeoutMs: 1500 }), { code: 'timeout' });
     const abort = new AbortController();
     setTimeout(() => abort.abort(), 500);
-    await assert.rejects(f.agy({ ...BARE, signal: abort.signal }, () => 'read'), { code: 'cancelled' });
+    await assert.rejects(f.agy({ ...BARE, signal: abort.signal }), { code: 'cancelled' });
     f.mode('stray-writing');
-    await assert.rejects(f.agy(BARE, () => 'read'), /started something else than asked/);
+    await assert.rejects(f.agy(BARE), /started something else than asked/);
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.deepEqual(f.calls().map((call) => existsSync(call.cwd)), [false, false, false]);
     assert.equal(f.left(), false, 'nothing written back after the clean-up');
@@ -252,7 +252,7 @@ test('a file of a run that cannot be removed is warned about', async () => {
   const f = await fake({ home: 'no\0path' });
   try {
     f.mode('not-opened');
-    assert.equal(await f.agy(BARE, (done) => done.response), 'I cannot listen to audio.');
+    assert.equal((await f.agy(BARE)).response, 'I cannot listen to audio.');
     assert.match(f.warnings[0] ?? '', /could not be removed/);
   } finally { f.cleanup(); }
 });

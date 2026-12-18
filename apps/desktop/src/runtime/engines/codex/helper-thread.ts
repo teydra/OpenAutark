@@ -87,13 +87,6 @@ export const AGENT_FEATURES_OFF: readonly string[] = [
   'shell_zsh_fork', 'js_repl',
 ];
 
-declare module '../types.ts' {
-  interface EngineTurnInput {
-    /** 'image' – a new Codex thread whose one native tool is image_generation (imageThread; media/codex-image.ts). Other engines ignore it. */
-    nativeTools?: 'image';
-  }
-}
-
 /**
  * thread/start settings of a plan-image turn – the helper features all off except image_generation (on),
  * isolation.ts's workspace features off, no environment; the lean instruction blocks, web search and apps off as
@@ -111,11 +104,6 @@ export function imageThread<T extends { config?: Record<string, unknown> }>(sett
 
 /** What a helper thread knows about the functions Codex still offers it (its answer is its reply), naming no engine's tools. */
 export const HELPER_NOTE = 'The functions offered in this thread reach nothing, and no tool my instructions name is behind them. My answer is my reply, not a function call.';
-
-/** Config keys merged into a helper thread's `config` (on top of isolation.ts's overrides). */
-export function helperConfig(): Record<string, unknown> {
-  return leanConfig(HELPER_FEATURES_OFF);
-}
 
 /**
  * Config keys of a lean agent thread (merged under isolation.ts's overrides), Codex's own live web search on, and (Runde "Halb"
@@ -152,7 +140,7 @@ export function helperThread<T extends { config?: Record<string, unknown>; devel
   return {
     ...rest,
     developerInstructions: developerInstructions?.trim() ? `${developerInstructions}\n\n${HELPER_NOTE}` : HELPER_NOTE,
-    config: { ...(settings.config ?? {}), ...helperConfig() },
+    config: { ...(settings.config ?? {}), ...leanConfig(HELPER_FEATURES_OFF) },
     environments: [],
     ephemeral: true,
   };

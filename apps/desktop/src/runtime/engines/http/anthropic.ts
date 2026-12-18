@@ -60,7 +60,7 @@ export function anthropicTemperature(model: string, value: number | undefined): 
 export class AnthropicEngine extends HttpEngine {
   readonly id: EngineId = 'anthropic';
 
-  protected authHeaders(key: string | undefined): Record<string, string> {
+  protected override authHeaders(key: string | undefined): Record<string, string> {
     return { 'anthropic-version': '2023-06-01', ...(key ? { 'x-api-key': key } : {}) };
   }
 
@@ -77,7 +77,7 @@ export class AnthropicEngine extends HttpEngine {
     const content: Array<Record<string, unknown>> = [];
     const context = contextText(input.system.volatile);
     if (context) content.push({ type: 'text', text: context });
-    for (const part of splitInput(input.input).parts) {
+    for (const part of splitInput(input.input)) {
       if (part.type === 'text') content.push({ type: 'text', text: part.text });
       else content.push({ type: 'image', source: { type: 'base64', media_type: part.mime, data: await this.image(part.path) } });
     }

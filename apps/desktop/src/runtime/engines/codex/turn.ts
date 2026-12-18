@@ -22,11 +22,11 @@
 
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
-import type { RpcClient } from './rpc.ts';
+import { RpcError, type RpcClient } from './rpc.ts';
 import type { RpcNote } from '../line-rpc.ts';
-import { RpcError } from './rpc.ts';
 import type { CodexServer } from './server.ts';
-import { APPROVAL_METHODS, approvalResponse, declineUserInput, gateSteer, type CodexSecure } from './approvals.ts';
+import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure } from './approvals.ts';
+import { gateSteer } from './native-gate.ts'; // the line a refusal or a wait is steered in as
 import { turnPermissions, type TurnAccess } from './isolation.ts';
 import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -421,7 +421,7 @@ export async function runCodexTurn(args: {
     const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
     if (info === 'cyberPolicy' || /flagged (for|as) (potential|possible)|violat\w+ (our |the )?usage polic/i.test(said ?? '')) return { ...result, stop: 'error', error: declinedError(info === 'cyberPolicy' ? 'cyber' : undefined) };
     if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
-    if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: { code: 'conflict', message: 'The conversation is too long for this session.', details: { rebase: true } } };
+    if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: ERR.rebase('The conversation is too long for this session.') };
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure
     return { ...result, stop: 'error', error: ERR.failed() };
   } finally {

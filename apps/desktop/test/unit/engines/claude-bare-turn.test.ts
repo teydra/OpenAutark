@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coreTools } from '../../../src/runtime/engines/claude/lean.ts';
+import { CORE_TOOLS } from '../../../src/runtime/engines/claude/lean.ts';
 import { turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup } from './claude-fixture.ts';
 
@@ -41,7 +41,7 @@ test('claude: a helper turn with an output schema has no built-in tool (--json-s
 
 test('claude: a hub turn keeps the built-in execution core (B-049 F2 – its own tools ask through the hub) and keeps its session', async () => {
   const args = await argsOf({ tools: [], mcp: { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' } });
-  assert.deepEqual(args[args.indexOf('--tools') + 1].split(','), coreTools(), 'the core list, never an empty one');
+  assert.deepEqual(args[args.indexOf('--tools') + 1].split(','), CORE_TOOLS, 'the core list, never an empty one');
   assert.equal(args.filter((arg) => arg === '--tools').length, 1);
   assert.equal(args.includes('--no-session-persistence'), false);
   assert.deepEqual(args.slice(args.indexOf('--permission-mode'), args.indexOf('--permission-mode') + 2), ['--permission-mode', 'bypassPermissions'], 'Claude Code never asks');
@@ -49,7 +49,7 @@ test('claude: a hub turn keeps the built-in execution core (B-049 F2 – its own
 
 test('claude: a turn without the hub that still names tools is an agent turn: the core list, its session kept', async () => {
   const args = await argsOf({});
-  assert.deepEqual(args[args.indexOf('--tools') + 1].split(','), coreTools());
+  assert.deepEqual(args[args.indexOf('--tools') + 1].split(','), CORE_TOOLS);
   assert.equal(args.filter((arg) => arg === '--tools').length, 1);
   assert.equal(args.includes('--no-session-persistence'), false);
 });

@@ -34,9 +34,9 @@ export class RpcClient extends LineRpc {
     super(child, {
       jsonrpc2: false, lineMax: CODEX_LINE_MAX,
       closed: (reason) => new Error(reason ? `codex connection closed (${reason})` : 'codex connection closed'),
-      timeout: (method) => new RpcError(-32000, `codex did not answer ${method}`), // RPC_TIMEOUT
+      timeout: (method) => new RpcError(RPC_TIMEOUT, `codex did not answer ${method}`),
       remote: (error) => new RpcError(
-        typeof error.code === 'number' ? error.code : -32000, typeof error.message === 'string' ? error.message.slice(0, 300) : 'codex error', error.data,
+        typeof error.code === 'number' ? error.code : RPC_TIMEOUT, typeof error.message === 'string' ? error.message.slice(0, 300) : 'codex error', error.data,
       ),
       codeOf: (error) => (error instanceof RpcError ? error.rpcCode : undefined),
     });

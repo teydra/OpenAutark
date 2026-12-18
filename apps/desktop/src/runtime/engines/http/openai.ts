@@ -52,10 +52,6 @@ function reasoningFor(model: string, effort: Effort): Record<string, string> | u
 export class OpenAiEngine extends HttpEngine {
   readonly id: EngineId = 'openai';
 
-  protected authHeaders(key: string | undefined): Record<string, string> {
-    return key ? { Authorization: `Bearer ${key}` } : {};
-  }
-
   protected override effortsFor(model: string): Effort[] {
     if (!REASONING.test(model)) return ['none'];
     return NO_NONE.test(model) ? [...LEVELS] : ['none', ...LEVELS];
@@ -65,7 +61,7 @@ export class OpenAiEngine extends HttpEngine {
     const content: Array<Record<string, unknown>> = [];
     const context = contextText(input.system.volatile);
     if (context) content.push({ type: 'input_text', text: context });
-    for (const part of splitInput(input.input).parts) {
+    for (const part of splitInput(input.input)) {
       if (part.type === 'text') content.push({ type: 'input_text', text: part.text });
       else content.push({ type: 'input_image', image_url: `data:${part.mime};base64,${await this.image(part.path)}` });
     }

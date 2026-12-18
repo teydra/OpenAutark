@@ -20,19 +20,17 @@
 // CLAUDE_CODE_SILENT_TURN_REMINDER overrides the nudge gate – how it parses "0" is unverified.
 // Owns: the start arguments, environment and hub config. Never: widens what a turn may do or drops the hub.
 
-import { HUB_SERVER } from './stream.ts';
+import type { Effort } from '../../../shared/model/providers.ts';
+import { HUB_SERVER } from '../shared.ts';
+import { USER_SETTINGS_ONLY } from './status.ts';
+import { cliModel } from './models.ts';
 import { RUN_TOKENS } from '../../agents/compact.ts';
 
 /** Claude Code compacts this far below the window it is told. */
 const CLAUDE_AUTOCOMPACT = RUN_TOKENS + 33_000;
 
-/** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. */
+/** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. The same on every platform. */
 export const CORE_TOOLS: readonly string[] = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch'];
-
-/** Identical tool set on all platforms. */
-export function coreTools(_platform: NodeJS.Platform = process.platform): string[] {
-  return [...CORE_TOOLS];
-}
 
 /**
  * Every turn process: no CLAUDE.md, no auto memory, no built-in git workflow text, and a damaged .claude.json is restored from
@@ -100,6 +98,12 @@ export class CliFlags {
 /** Session settings of every turn (`--settings`): only narrowing keys. A Secure-mode agent turn adds its permission rules (permissions.ts). */
 export const LEAN_SETTINGS = '{"disableAllHooks":true}';
 
+/** How every turn process starts: print mode, the JSON streams, the model and its effort (none for a model in `noEffort`). */
+export function baseArgs(model: string, effort: Effort, noEffort: ReadonlySet<string>): string[] {
+  return ['-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--model', cliModel(model), ...(noEffort.has(model) ? [] : ['--effort', effort === 'none' ? 'low' : effort])];
+}
+
 /** The prompt and tool flags: our prompt file (none: Claude Code's own), exactly `tools` (none for a helper turn), no commands, no hooks. */
 export function promptArgs(promptFile: string | undefined, tools: readonly string[], settings: string = LEAN_SETTINGS): string[] {
   return [...(promptFile ? ['--system-prompt-file', promptFile] : []), '--tools', tools.join(','), '--disable-slash-commands', '--settings', settings];
@@ -110,6 +114,9 @@ export function promptArgs(promptFile: string | undefined, tools: readonly strin
  * call goes on here. A tool's own limit and the stall watch stay what ends a call that hangs.
  */
 export const HUB_CALL_MS = 60 * 60_000;
+
+/** A process without the hub: no MCP server of the person's either, and nothing it could ask permission for. */
+export const NO_HUB: readonly string[] = ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none'];
 
 /** The hub's MCP config file text: its tools load upfront and startup waits for them (alwaysLoad). */
 export function hubConfig(mcp: { url: string; token: string }): string {

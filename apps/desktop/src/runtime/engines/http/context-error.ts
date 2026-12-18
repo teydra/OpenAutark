@@ -19,12 +19,13 @@
 
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
 
-/** Room for the answer that the suggested size adds (the same reserve as ollama-context.ts). */
+/** Room for the answer on top of the prompt, also in ollama-context.ts – a thinking model's reasoning counts (gemma4: 1.8k for a one-word answer). */
 export const ANSWER_TOKENS = 8192;
 const SIZES = [16_384, 32_768, 65_536, 131_072];
 /** How much of a server's message is read to recognise it. */
 const READ = 2000;
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+/** The host names of this PC in a server's URL. */
+export const LOOPBACK: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /** Which server's step the line gives: a named local runtime, or any OpenAI-compatible server on this PC. */
 export type LocalServer = 'llamacpp' | 'lmstudio' | 'vllm' | 'compatible';

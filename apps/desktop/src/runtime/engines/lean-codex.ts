@@ -261,11 +261,6 @@ export async function hedged<T>(start: (signal: AbortSignal) => Promise<T>, hedg
   });
 }
 
-/** Whether a plan login could answer right now (cheap: no network, no file). */
-export function leanReady(s: LeanServices, tier: 'small' | 'strong' = 'strong'): boolean {
-  try { return routes(s, tier).length > 0; } catch { return false; }
-}
-
 /**
  * The decisions this way answers, each with its tier. The endpoint is undocumented, so a job joins only with the owner's
  * yes: the router's picks (07.12.2026) and the call gate's question who is spoken to (08.12.2026: a new kept thread took

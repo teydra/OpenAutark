@@ -72,7 +72,7 @@ export const CATEGORIES = [
   'social-media', 'business-workflows', 'coding', 'cheap-chat', 'decision', 'embeddings',
 ] as const;
 
-const TIERS: ReadonlySet<string> = new Set(['local', 'small', 'strong', 'frontier']);
+export const TIERS: ReadonlySet<string> = new Set(['local', 'small', 'strong', 'frontier']);
 
 /** A plausible list price per 1M tokens (0 = free), else undefined. */
 function price(value: unknown): number | undefined {

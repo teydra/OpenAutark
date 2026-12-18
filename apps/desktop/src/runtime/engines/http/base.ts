@@ -114,7 +114,10 @@ export abstract class HttpEngine implements Engine {
     this.fetchFn = deps.fetch ?? streamFetch; // 09.12.2026: not the global fetch – its 5-minute timers cut a slow local model (streamFetch below)
   }
 
-  protected abstract authHeaders(key: string | undefined): Record<string, string>;
+  protected authHeaders(key: string | undefined): Record<string, string> {
+    return key ? { Authorization: `Bearer ${key}` } : {};
+  }
+
   /** Prepares provider state for a turn; `step` runs one request; `addResults` appends tool results. */
   protected abstract startConversation(input: EngineTurnInput, names: ToolNames, base: string): Promise<{
     step(key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep>;
@@ -145,14 +148,17 @@ export abstract class HttpEngine implements Engine {
     return !LOCAL_PROVIDERS.has(account.provider) && account.provider !== 'compatible';
   }
 
+  private readFile(path: string): Promise<Uint8Array> {
+    return (this.deps.readFile ?? ((p: string) => fsp.readFile(p)))(path);
+  }
+
   protected async image(path: string): Promise<string> {
-    const data = await (this.deps.readFile ?? ((p: string) => fsp.readFile(p)))(path);
-    return Buffer.from(data).toString('base64');
+    return Buffer.from(await this.readFile(path)).toString('base64');
   }
 
   /** MM10: a recording as base64, or undefined when it is larger than AUDIO_INPUT_BYTES. */
   protected async audio(path: string): Promise<string | undefined> {
-    const data = await (this.deps.readFile ?? ((p: string) => fsp.readFile(p)))(path);
+    const data = await this.readFile(path);
     return data.byteLength <= AUDIO_INPUT_BYTES ? Buffer.from(data).toString('base64') : undefined;
   }
 
@@ -307,16 +313,14 @@ export function audioNote(item: { name: string; mime: string; text?: string }): 
  * Renders the stateless turn input into text + images (projection is already in input.input);
  * recordings stay audio parts only for an adapter that asks for them (`audio: true`), else a note.
  */
-export function splitInput(input: EngineTurnInput['input']): { parts: Array<TextPart | ImagePart> };
-export function splitInput(input: EngineTurnInput['input'], options: { audio: true }): { parts: Array<TextPart | ImagePart | AudioPart> };
-export function splitInput(input: EngineTurnInput['input'], options: { audio?: boolean } = {}): { parts: Array<TextPart | ImagePart | AudioPart> } {
-  return {
-    parts: input.map((item): TextPart | ImagePart | AudioPart => {
-      if (item.type === 'file') return { type: 'text', text: `[file: ${item.name} (${item.mime})]${item.text ? `\n${item.text}` : ''}` };
-      if (item.type === 'audio') return options.audio ? item : { type: 'text', text: audioNote(item) };
-      return item;
-    }),
-  };
+export function splitInput(input: EngineTurnInput['input']): Array<TextPart | ImagePart>;
+export function splitInput(input: EngineTurnInput['input'], options: { audio: true }): Array<TextPart | ImagePart | AudioPart>;
+export function splitInput(input: EngineTurnInput['input'], options: { audio?: boolean } = {}): Array<TextPart | ImagePart | AudioPart> {
+  return input.map((item): TextPart | ImagePart | AudioPart => {
+    if (item.type === 'file') return { type: 'text', text: `[file: ${item.name} (${item.mime})]${item.text ? `\n${item.text}` : ''}` };
+    if (item.type === 'audio') return options.audio ? item : { type: 'text', text: audioNote(item) };
+    return item;
+  });
 }
 
 // The HTTP engines' fetch (09.12.2026, task 3.4.32). Node's global fetch (undici) cuts a request that gets no response headers
