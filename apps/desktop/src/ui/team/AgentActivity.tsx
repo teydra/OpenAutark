@@ -31,7 +31,7 @@ import { holdRunsTopic } from './run-items.tsx';
 import { StepEntry, entryKey } from './run-steps.tsx';
 import { runEntries } from './model.ts';
 import { useAgent } from './AgentView.tsx';
-import { type Log, dayKey, fromPage, isLive, newestFirst, withRun } from './activity-model.ts';
+import { type Log, dayKey, fromPage, isLive, withRun } from './activity-model.ts';
 
 /** "Today", "Yesterday", else "30 Oct". */
 function dayLine(ms: number): string {
@@ -90,7 +90,7 @@ function Turn(props: { run: Run; items: readonly RunItem[] }) {
   const [stopping, setStopping] = useState(false);
   const live = isLive(run);
   const chat = run.conversationId ? conversationMap.value.get(run.conversationId) : undefined;
-  const entries = newestFirst(runEntries(props.items.slice()).filter(shownEntry));
+  const entries = runEntries(props.items).filter(shownEntry).reverse();
   const stop = async () => {
     setStopping(true);
     try { await rpc.call('runs.cancel', { runId: run.id }); } catch (err) { toastError(err, 'Could not stop the run'); } finally { setStopping(false); }
@@ -118,7 +118,7 @@ function Steps({ agentId }: { agentId: string }) {
   if (error) return <p class="run-error">{error}</p>;
   if (!log) return <div class="run-loading"><Spinner size={16} /></div>;
   if (!log.runs.length) return <EmptyState>Nothing yet. Everything this agent does shows up here by itself.</EmptyState>;
-  const runs = newestFirst(log.runs);
+  const runs = [...log.runs].reverse();
   return (
     <SplitColumns.Provider value={true}>
       <ol class="log-list">

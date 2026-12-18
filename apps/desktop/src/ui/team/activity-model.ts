@@ -1,6 +1,6 @@
-// What an agent's Activity page (AgentActivity.tsx) reads: the log pages merged into one list, newest first.
+// What an agent's Activity page (AgentActivity.tsx) reads: the log pages merged into one list.
 // Pure – no signals, no rpc.
-// Owns: the log's shape and its merges, the order the page shows. Never: renders or reads.
+// Owns: the log's shape and its merges. Never: renders or reads.
 
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import type { AgentLogPage } from '../../shared/api/methods-log.ts';
@@ -24,11 +24,6 @@ export function withRun(log: Log, run: Run): Log {
   const known = log.runs.some((entry) => entry.id === run.id);
   if (!known && log.runs.length && (run.startedAt ?? 0) < (log.runs[0].startedAt ?? 0)) return log;
   return { ...log, runs: known ? log.runs.map((entry) => (entry.id === run.id ? run : entry)) : [...log.runs, run].sort(byStart) };
-}
-
-/** The log's runs as the page lists them: the newest turn first. */
-export function newestFirst<T>(list: readonly T[]): T[] {
-  return list.slice().reverse();
 }
 
 export const dayKey = (ms: number | undefined): string => (ms ? new Date(ms).toDateString() : '');
