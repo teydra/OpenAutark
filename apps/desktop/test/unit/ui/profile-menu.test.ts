@@ -1,9 +1,10 @@
 // B-072 the profile menu (owner 04.11.2026: "unten auf dem Profilbild ... kann dann die Account switchen", "einen neuen
 // Account erstellen"): in the desktop window it lists the companies on this PC (the current one ticked) above Settings;
 // B-078 (owner 06.11.2026): a "+" beside the company name offers New company / Connect to an existing company
-// (identity-sync P5: "Enter a code", no role to pick) / Import a company, joining first picks a local profile in Devices. Picking a listed company calls companies.open (main opens that window
+// (identity-sync P5: no role to pick) / Import a company. CEO 18.12.2026: Connect opens the form for the other side's code
+// at once (LocalProfile.tsx ProfileForm), never Settings › Devices, whose codes are for others. Picking a listed company calls companies.open (main opens that window
 // and sends this one to the tray). The list is loaded when the bubble mounts and again on each opening, so the fixed-width menu opens at its
-// full height; the PWA and phones never ask for it. No new icons. B-084: inside the Android app (with its port) the
+// full height; the PWA and phones never ask for it. B-084: inside the Android app (with its port) the
 // menu is the phone sheet (the paired companies with their pictures, Add a company, Settings; one status line);
 // "Forget this phone" left the menu for Settings › Devices.
 // Owns: these assertions on the source (a .tsx file cannot run under node --test). Never: renders or calls a runtime.
@@ -28,18 +29,20 @@ test('the companies come from companies.list, only in the desktop window', () =>
 test('one section: the companies (the current one ticked), then Settings; B-078: the "+" beside the company name adds one three ways', () => {
   assert.match(source, /checked: company\.current/);
   assert.match(source, /if \(!company\.current\) openCompany\(\{ id: company\.id \}\)/, 'picking the current one does nothing');
-  assert.match(source, /\{ label: 'New company', [^\n]*onSelect: create \}/);
-  assert.match(source, /label: 'Connect to an existing company', [^\n]*onSelect: \(\) => go\.settings\('devices'\)/);
-  assert.doesNotMatch(source, /start: 'join'/, 'the menu cannot bypass profile selection');
+  assert.match(source, /\{ label: 'New company', [^\n]*onSelect: \(\) => form\('new'\) \}/);
+  assert.match(source, /\{ label: 'Connect to an existing company', [^\n]*onSelect: \(\) => form\('join'\) \}/, 'the place to enter the other side\'s code, not the own codes');
+  assert.match(source, /<ProfileForm mode=\{form\} entries=\{companies\.value\}/);
+  assert.doesNotMatch(source, /start: 'join'/, 'the menu cannot bypass the code and the profile');
   const devices = readFileSync(path.join(UI, 'settings', 'DevicesGroup.tsx'), 'utf8');
-  assert.match(devices, /platform === 'desktop' && can\('companies.list'\) && can\('profiles.createCompany'\) && <ConnectCompany/);
-  assert.match(devices, /<ProfileForm [^\n]*mode="join" entries=\{entries\}/);
+  assert.doesNotMatch(devices, /ConnectCompany|ProfileForm/, 'Devices holds this company\'s codes only');
+  assert.match(devices, /hint=\{<>\{OWN_CODES_HINT\} \{IDS_HELP\}/, 'and says they are for others');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /\{ label: 'Import a company', [^\n]*importCompany\(\)/);
   assert.doesNotMatch(source, /start: 'mine'|start: 'employee'|as my other device|as employee/, 'no role to pick');
   assert.equal(source.match(/^ {2}\{ label: '/gm)?.length, 4, 'Settings + the three of the "+"');
   assert.match(source, /<IconButton icon="plus" label="Add a company"[^\n]*onClick=\{\(\) => \{ setOpen\(false\); setAdding\(true\); \}\}/, 'the "+" opens the add menu in the same place');
-  assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ items: ADD_ITEMS \}\]\}/);
+  assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ title: 'Add a company', items: addItems\(showForm\) \}\]\}/);
+  assert.doesNotMatch(source.match(/<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*/)![0], /class=/, 'the app\'s standard menu look');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
   assert.match(source, /if \(!list\.length\) return \[\];/, 'no list (a test profile): no section');
   assert.match(source, / : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'Settings stays last');
@@ -60,9 +63,9 @@ test('B-084 the phone sheet inside the Android app and the native iPhone app: ph
   assert.match(source, /<HumanAvatar size=\{40\} \/>/);
 });
 
-test('nothing shifts: the same fixed-width popover; the only icon is the plus of Add a company', () => {
+test('nothing shifts: the same fixed-width popover; icons only where a company is added', () => {
   assert.match(source, /width=\{256\}/);
-  assert.equal(source.match(/icon:/g)?.length, 1, 'menu items stay text only, but for Add a company');
+  assert.deepEqual(source.match(/icon: '[a-z-]+'/g), ["icon: 'plus'", "icon: 'plugs'", "icon: 'download-simple'", "icon: 'plus'"], 'the three of the "+", and the phone\'s Add a company');
   assert.doesNotMatch(source, /<Icon\b/);
   const css = readFileSync(path.join(UI, 'styles', 'settings.css'), 'utf8');
   assert.match(css, /\.profile-status \{[^}]*height: 32px;[^}]*white-space: nowrap;/, 'the status line keeps one fixed height');

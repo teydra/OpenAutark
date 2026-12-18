@@ -8,7 +8,8 @@ import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { acceptScope, laterCompanies, linkProfile, takePhone, approvedPhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, renamedElsewhere, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { createForProfile, dropHandedCode, followProfile, handedCode, localProfile, profileEntries, profileLogins, renamedElsewhere, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { withOwnFacts } from '../../../src/runtime/tools/builtin/companies.ts';
 import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import { rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
@@ -216,6 +217,41 @@ test('Connect binds the chosen local profile before join starts, without a compa
   assert.equal(profileLogins(other(old.id)), profileLogins(app));
   assert.notEqual(profileLogins(other(fresh.id)), profileLogins(app));
   assert.equal(localProfile(app)!.id, profileId);
+});
+
+test('the code typed under "+" › Connect goes along to the new company: handed over once, and only a whole code with a join', async () => {
+  const { app, other, entries } = fixture('handed');
+  const join = createHandlerTable().get('profiles.createCompany')!;
+  const host = { app, openCompany: async ({ id }: { id: string }) => ({ ok: true, id }) };
+  const submit = async (input: unknown) => join.handler(input as never, {
+    scope: { kind: 'owner', person: true, desktop: true }, services: { host },
+  } as never) as Promise<{ id: string }>;
+  const profileId = localProfile(app)!.id;
+  await assert.rejects(submit({ start: 'join', profileId, code: '482913070' }), /typo/);
+  await assert.rejects(submit({ company: 'Mistake', profileId, code: '482913076' }));
+  assert.equal(entries().length, 4, 'nothing refused leaves a folder');
+  const { id } = await submit({ start: 'join', profileId, code: 'https://openautark.com/pair/#482913076' });
+  const made = other(id);
+  assert.equal(handedCode(made), '482913076');
+  dropHandedCode(made);
+  assert.equal(handedCode(made), undefined);
+  assert.equal(localProfile(made)!.id, profileId, 'the profile stays bound');
+  dropHandedCode(made);
+  assert.equal(handedCode(app), undefined);
+});
+
+test('a company made to connect still opens there after a restart without --start=join, until its first run moves on', () => {
+  const { app, other, entries } = fixture('restart');
+  const start = (made: typeof app, step: string) => withOwnFacts({
+    host: { app: made }, settings: { get: () => ({ onboarding: { step } }) }, db: {},
+  } as never, [{ id: null, label: 'Made', folder: 'made', current: true }])[0]!.start;
+  const profileId = localProfile(app)!.id;
+  const joining = other(createForProfile(app, entries(), { start: 'join', profileId, code: '482913076' }));
+  dropHandedCode(joining);
+  assert.equal(start(joining, 'tour'), 'join', 'also once its code went out');
+  assert.equal(start(joining, 'ai'), undefined, 'the person sets up a company of their own there instead');
+  assert.equal(start(joining, 'done'), undefined);
+  assert.equal(start(other(createForProfile(app, entries(), { company: 'Fresh', profileId })), 'tour'), undefined);
 });
 
 test('one accepted phone: explicit siblings only, one ticket each, scoped to this profile and never reusable', async () => {

@@ -24,6 +24,7 @@ function setup(options: { prompts?: boolean } = {}) {
     accounts: { list: () => [], detect: async () => ({}) },
     ...(options.prompts ? { prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')) } : {}),
   });
+  Object.assign(h.org, { ensureSeed: () => undefined }); // as on a device where no agent runs: start() finds no Manager and gets none
   const services = h.services as RuntimeServices;
   const make = () => new Onboarding({ services: () => services });
   return { ...h, services, settings, make };

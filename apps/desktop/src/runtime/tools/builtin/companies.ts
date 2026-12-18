@@ -21,6 +21,7 @@ import { listCompanies, withOtherFacts } from '../../root/companies.ts';
 import { links } from '../../devices/sync/home.ts';
 import { linkedPcs } from '../../context/setup-facts.ts';
 import { employerFacts, type CompanyFacts } from '../../devices/company-facts.ts';
+import { askedStart } from '../../devices/connect.ts';
 import { defineTool, internal } from './util.ts';
 
 /** How long companies.list waits for another company's own facts. */
@@ -46,7 +47,7 @@ export function withOwnFacts(services: RuntimeServices, entries: CompanyEntry[])
     try { out.role = companyRole(services); } catch { /* not readable: no role named */ }
     if (out.role === 'employee') { const title = personTitle(employerFacts(services)); if (title) out.title = title; } // owner 21.11.2026
     try { out.linkedPcs = linkedPcs(services); } catch { /* no devices here */ }
-    const start = services.host.app.start; // B-078: the "+" menu's --start=; FirstRun opens the Connect card that way
+    const start = askedStart(services); // B-078: the "+" menu's --start=; FirstRun opens the Connect card that way
     if (start) out.start = start;
     return out;
   });

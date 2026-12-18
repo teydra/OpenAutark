@@ -93,6 +93,20 @@ test('first open adopts an older untitled chat of the two, never a chat named af
   assert.equal(allChats(h).length, 3, 'topic, Tom\'s adopted chat, the one new chat with Mira');
 });
 
+test('a company made to connect (no Manager seeded) that becomes one of its own instead: Start makes the Manager and its 1:1', () => {
+  const h = setup();
+  const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
+  Object.assign(h.services, {
+    settings, accounts: { list: () => [], detect: async () => ({}) },
+    prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')),
+  });
+  const { conversationId } = new Onboarding({ services: () => h.services }).start();
+  const team = h.org.list();
+  assert.deepEqual(team.map((agent) => agent.template), ['manager']);
+  assert.equal(findDirect(h.services, HUMAN_ID, team[0]!.id), conversationId);
+  assert.equal(settings.get().onboarding.step, 'done');
+});
+
 test('first run: firstDirect makes the Manager\'s 1:1 – onboarding.start uses it, no second chat; idempotent; never throws', () => {
   const h = setup();
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });

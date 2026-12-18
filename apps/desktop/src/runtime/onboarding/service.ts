@@ -46,7 +46,7 @@ export class Onboarding {
    */
   start(): { conversationId: string } {
     const s = this.deps.services();
-    const manager = managerAgent(s.org.list());
+    const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
     if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
     const conversationId = managerFirstChat(s.chats.list(), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
     const { start, answer } = setupLines(s);

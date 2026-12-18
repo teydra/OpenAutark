@@ -1,6 +1,8 @@
 // Owns: local profile identity and company bindings.
 // A local profile belongs to the OS user, not to an exported/synced company. The binding
-// is local too. It is not a pairing credential; My ID still proves company membership.
+// is local too. It is not a pairing credential; My ID still proves company membership. The binding of a company made
+// under "+" › Connect says so (madeToJoin) and, until it asked, carries the code the person typed there (handedCode) –
+// the other side still accepts by hand.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
@@ -115,7 +117,7 @@ export function renamedElsewhere(app: App, before: string | undefined, after: st
 export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
   const dir = app.companies?.dir;
   const company = input.company?.trim();
-  if (!dir || (input.start === 'join' ? input.company !== undefined : !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
+  if (!dir || (input.start === 'join' ? input.company !== undefined : input.code !== undefined || !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
     throw new WorkforceError('bad_request', 'Only a new company needs a name.');
   }
   // The profile as this company shows it, not as the first company with that id does.
@@ -128,8 +130,26 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   const id = nextCompanyId(readdirSync(dir));
   const folder = path.join(dir, id);
   mkdirSync(folder);
-  writeAtomic(binding(folder), JSON.stringify({ id: account.id, company }));
+  writeAtomic(binding(folder), JSON.stringify({ id: account.id, company, start: input.start, code: input.code }));
   return id;
+}
+
+/** Was this company made under "+" › Connect? A restart comes without `--start=join`. */
+export function madeToJoin(app: App): boolean {
+  const file = binding(app.dataDir);
+  return existsSync(file) && read(file).start === 'join';
+}
+
+/** The other side's code this company was made for, until its request went out (remote.state `enter`). */
+export function handedCode(app: App): string | undefined {
+  const file = binding(app.dataDir);
+  const code: unknown = existsSync(file) ? read(file).code : undefined;
+  return typeof code === 'string' ? code : undefined;
+}
+
+export function dropHandedCode(app: App): void {
+  if (handedCode(app) === undefined) return;
+  writeAtomic(binding(app.dataDir), JSON.stringify({ ...read(binding(app.dataDir)), code: undefined }));
 }
 
 /** Keep the existing name field as a compatibility view for company members and prompts.

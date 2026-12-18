@@ -120,6 +120,8 @@ export interface RemoteState {
   self: RemoteSelf;
   incoming: RemoteIncoming[];
   outgoing?: RemoteOutgoing;
+  /** A first run only: the code typed under "+" › Connect before this company existed here – its Connect card asks with it. */
+  enter?: string;
 }
 
 /** A code with its QR, as the Devices page shows it. */
@@ -129,6 +131,8 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this device (name, codes, numbers, findable), the devices asking here, and this device's own request. */
     'remote.state': { params: void; result: RemoteState };
+    /** Owner: "+" › Connect to an existing company – is a device of the company this code names reachable, and is it not here already? Asks nobody to accept. */
+    'remote.find': { params: { code: string }; result: { ok: true } };
     /** Owner: "Enter a code" – a Company ID or My ID (or the QR's link); `name`: the name I propose for my person (Company ID). */
     'remote.connect': { params: { code: string; name?: string }; result: RemoteOutgoing };
     /** An agent's request (status 'confirm'): the person's yes; the request goes on. */
