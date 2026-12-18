@@ -54,7 +54,9 @@ import { repairNotesOf } from './repair-notes.ts';
 import { takeTurnRead } from '../chat/turn-reads.ts';
 import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
-import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
+import { chatBlocks, type ChatOutbox } from './chat-out.ts';
+import { todos } from './chat-line.ts';
+import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
@@ -76,9 +78,9 @@ import { threadEvent } from '../tasks/thread.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
+import { KvRepo } from '../store/kv.ts';
 
 const REPAIR_NS = 'repair_notes';
-import { KvRepo } from '../store/kv.ts';
 
 /** Repair notes (invalid ```ui blocks, blocks that were not posted) are handed to the agent's next turn on that thread (no extra turn). */
 export function takeRepairNotes(services: RuntimeServices, agentId: string, thread: string | undefined): string[] {
@@ -176,11 +178,10 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
-    const { blocks, rest: written } = chatBlocks(answer, { final: true });
+    const { blocks, rest: written } = ended;
     const mimicked = writtenCall(written, (name) => services.tools.get(name) !== undefined); // BEFUND §3 + 3.4.32: see the header
     const rest = mimicked ? '' : written;
     if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked, text: written.slice(0, 2000) }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
-    const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     services.db.tx(() => {
       // A call's answer is spoken: the blocks to the call's chat (its outbox left those out); without one, the text outside
@@ -189,7 +190,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
       // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out) is a normal line there.
       const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
-      const waiting = call ? undefined : personChat(services, plan, request, cursor);
+      const waiting = call ? undefined : personChat(services, plan, request, had);
       const person = waiting && !(late && waiting === conversationId) && !out?.blocksClosing(waiting) ? waiting : undefined;
       // Blocks, chat.send and wf send use the same landed-answer check. An outbox hold/refusal is a guard, not an answer.
       const net = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person }) ? person : undefined;
@@ -199,7 +200,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : net ? rest : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? net ?? (files.length && member ? conversationId : undefined);
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
-      const seen = Math.max(cursor, readTo);
+      const seen = Math.max(had, readTo);
       if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
       for (const chatId of request.control.others?.keys() ?? []) { // one context: lines folded in are seen
         const seq = hadTo(request.control, chatId, conversationId);
@@ -226,7 +227,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
     out?.cut();
     saveRepairNotes(services, agentId, thread, [...(out?.notes ?? []), ...(out?.untold ?? [])]);
-    const partial = chatBlocks(attempt.streamed, { final: true }).rest;
+    const { blocks, rest: partial } = chatBlocks(attempt.streamed, { final: true });
     answer = attempt.streamed;
     const files = result.files ?? [];
     // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake back (dispatch-runs.ts) –
@@ -249,10 +250,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       return asked !== undefined && !alreadySaid(services, asked, agentId, failure, required);
     };
     const shown = member && !plan.split && (!plan.task || owed());
-    const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
-    if (goes) {
-      // nothing goes to the chat
-    } else if (shown) {
+    const silent = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
+    if (shown && !silent) {
       finalMessage = services.chats.postAgentMessage(conversationId!, agentId, request.runId, {
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
@@ -261,7 +260,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
-    const late = plan.callId && member && conversationId ? toCallChat(chatBlocks(attempt.streamed, { final: true }).blocks, conversationId, out) : '';
+    const late = plan.callId && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
     if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
   }
   const visibility: AnswerVisibility = finalMessage || out?.posted.length ? 'notify' : 'internal';

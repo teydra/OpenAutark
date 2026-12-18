@@ -18,8 +18,7 @@
 //   dispatcher starts nothing for it, its wakes wait); no answer within HANDOVER_MS or a dropped link: it goes on with what
 //   is here (one info line). Then the wakes that waited here run.
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
-//   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival,
-//   branch – different kinds stand together); never a wake of its own.
+//   main thread, read by that turn whatever woke it; a newer line replaces the older one; never a wake of its own.
 // - moveRefused: the one reason a move is refused (the tool and the app): that PC of mine cannot be reached now.
 // Owns: these reactions, the hand-over request and answer and the move line. Never: otherwise decides
 // where an agent runs (its row does), dials a PC that is not online or logs what it did.
@@ -86,9 +85,6 @@ export function movingMyself(s: RuntimeServices, agentId: string, runId: string)
   return () => { if (own.get(agentId) === runId) own.delete(agentId); };
 }
 
-/** The kinds of move line: an arrival here. A newer line replaces the older of its kind. */
-export type MoveLine = 'arrival';
-
 /** The agent's due wakes are announced again: the dispatcher or sync/wakes.ts handOver takes them where it runs now. */
 function announceWakes(s: RuntimeServices, agentId: string): void {
   try {
@@ -99,21 +95,17 @@ function announceWakes(s: RuntimeServices, agentId: string): void {
   }
 }
 
-/** The move lines still waiting for `agentId` here, by kind (kv). */
-const linesOf = (kv: KvRepo, agentId: string): Partial<Record<MoveLine, string>> => {
-  const value = kv.get<unknown>(NOTE_NS, agentId);
-  return value && typeof value === 'object' ? value as Partial<Record<MoveLine, string>> : {};
-};
+/** The move line still waiting for `agentId` here (kv). */
+const waitingLine = (kv: KvRepo, agentId: string): string | undefined => kv.get<{ arrival?: string }>(NOTE_NS, agentId)?.arrival;
 
-/** The line `agentId` reads at the start of its next turn here; replaces the line of the same `kind` still waiting there. */
-export function noteMove(s: RuntimeServices, agentId: string, text: string, kind: MoveLine): void {
+/** The line `agentId` reads at the start of its next turn here; replaces the one still waiting there. */
+export function noteMove(s: RuntimeServices, agentId: string, text: string): void {
   try {
     const kv = new KvRepo(s.db);
-    const lines = linesOf(kv, agentId);
-    const old = lines[kind];
+    const old = waitingLine(kv, agentId);
     const waiting = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => note !== old);
     saveRepairNotes(s, agentId, MAIN_THREAD, [...waiting, text]);
-    kv.set(NOTE_NS, agentId, { ...lines, [kind]: text }, s.clock.now());
+    kv.set(NOTE_NS, agentId, { arrival: text }, s.clock.now());
   } catch (error) {
     s.log.warn('move line not kept', { agentId, error: String(error) });
   }
@@ -178,13 +170,13 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     const since = `Since ${clockText(s.clock.now(), profileZone(s))} I run on ${pcName(s, selfId(s.db))}, moved from ${pcName(s, from)}`;
     const line = (came: boolean) => (came ? `${since}; my chats, tasks and memory are here.`
       : kind && !ceo ? `${since}; what I did on ${pcName(s, from)} stays there.` : `${since}; ${pcName(s, from)} cannot be reached now – what I did there arrives once it is back.`);
-    if (ceo || !reachable) noteMove(s, agentId, line(reachable), 'arrival');
+    if (ceo || !reachable) noteMove(s, agentId, line(reachable));
     s.log.info('agent moved here', { agentId, from });
     if (reachable) {
       arriving.add(agentId);
       const answer = await within(s.devices.call(from, HANDOVER_METHOD, { agentId }, undefined, HANDOVER_MS), HANDOVER_MS, undefined);
       if (answer === undefined) s.log.info('hand-over not answered, going on with what is here', { agentId, from });
-      if (!ceo) noteMove(s, agentId, line((answer as { ok?: unknown } | undefined)?.ok === true), 'arrival');
+      if (!ceo) noteMove(s, agentId, line((answer as { ok?: unknown } | undefined)?.ok === true));
       const notes = notesIn(answer);
       if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
       takeSplits(s, agentId, from, (answer as { splits?: unknown } | undefined)?.splits); // its split groups, parts and results
@@ -220,9 +212,9 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
   await state.get(s)?.leaves.get(agentId);
   if (!homeElsewhere(s, agentId)) return { ok: true }; // it runs here after all: its notes stay
   const kv = new KvRepo(s.db);
-  const lines = new Set(Object.values(linesOf(kv, agentId))); // this PC's own move lines are about this PC: they stay out
+  const line = waitingLine(kv, agentId); // this PC's own move line is about this PC: it stays out
   kv.delete(NOTE_NS, agentId);
-  const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => !lines.has(note)).slice(-NOTES);
+  const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => note !== line).slice(-NOTES);
   const splits = splitsOf(s, agentId);
   return { ok: true, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}) };
 }

@@ -75,14 +75,14 @@ test('leave: the own agents.update call is not cut – the turn ends right after
   assert.equal(await h.dispatcher.leave('ag_tom', CUT_NOTE), false, 'nothing runs: nothing to end');
 });
 
-test('noteMove: the newest line of each kind among the other notes – a newer one of the same kind replaces the older', () => {
+test('noteMove: one move line among the other notes – a newer one replaces the older', () => {
   const h = harness();
   saveRepairNotes(h.services, 'ag_tom', 'main', ['A block was not posted.']);
-  noteMove(h.services, 'ag_tom', 'Since 09:00 I run on Tower, moved from Laptop.', 'arrival');
-  noteMove(h.services, 'ag_tom', 'Since 09:05 I run on Tower, moved from Attic.', 'arrival');
+  noteMove(h.services, 'ag_tom', 'Since 09:00 I run on Tower, moved from Laptop.');
+  noteMove(h.services, 'ag_tom', 'Since 09:05 I run on Tower, moved from Attic.');
   assert.deepEqual(takeRepairNotes(h.services, 'ag_tom', 'main'), [
     'A block was not posted.', 'Since 09:05 I run on Tower, moved from Attic.',
-  ], 'the newest of its kind');
+  ], 'the newest move line');
 });
 
 /** The dispatcher's rig with Tom on dev_a (one of my PCs) and a devices fake whose hand-over answer the test gives. */

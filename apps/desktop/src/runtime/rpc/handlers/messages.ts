@@ -28,7 +28,7 @@ import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice, personCaller } from './calls.ts';
-import { todos } from '../../agents/chat-out.ts';
+import { todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
