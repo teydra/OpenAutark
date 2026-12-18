@@ -184,9 +184,16 @@ export class CallLog {
 
   /** The call's record (open here or in the chat), else undefined. */
   record(conversationId: string, callId: string): CallRecord | undefined {
-    const rowId = this.calls.get(callId)?.rowId ?? this.guests.get(callId)?.rowId ?? callRowId(this.s, conversationId, callId);
-    const row = rowId ? quiet(() => this.s.chats.message(rowId), undefined) : undefined;
+    const row = this.message(conversationId, callId);
     return row ? callRecord(row) : undefined;
+  }
+
+  private rowId(conversationId: string, callId: string): string | undefined {
+    return this.calls.get(callId)?.rowId ?? this.guests.get(callId)?.rowId ?? callRowId(this.s, conversationId, callId);
+  }
+  private message(conversationId: string, callId: string): Message | undefined {
+    const rowId = this.rowId(conversationId, callId);
+    return rowId ? quiet(() => this.s.chats.message(rowId), undefined) : undefined;
   }
 
   /** What a device of this PC shows in a call held here (calls.share, null: nothing) – on its leg, so it goes with it. */
@@ -197,7 +204,7 @@ export class CallLog {
 
   /** An agent joins a call of this PC: it is in record.agents from now on. */
   join(conversationId: string, callId: string, agentId: string): void {
-    const rowId = this.calls.get(callId)?.rowId ?? callRowId(this.s, conversationId, callId);
+    const rowId = this.rowId(conversationId, callId);
     if (rowId) writeCallRow(this.s, rowId, (record) => (record.agents?.includes(agentId) ? record : { ...record, agents: [...(record.agents ?? []), agentId] }));
   }
 
@@ -271,12 +278,10 @@ export class CallLog {
 
   /** The call row of `callId` in the chat, its record and state; not_found without one. */
   private row(conversationId: string, callId: string): { row: Message; record: CallRecord; state: CallState } {
-    const s = this.s;
-    const rowId = this.calls.get(callId)?.rowId ?? this.guests.get(callId)?.rowId ?? callRowId(s, conversationId, callId);
-    const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
+    const row = this.message(conversationId, callId);
     const record = row ? callRecord(row) : undefined;
     if (!row || !record || row.conversationId !== conversationId) throw new WorkforceError('not_found', 'Call not found.', { details: { callId } });
-    return { row, record, state: callState(record, s.clock.now()) };
+    return { row, record, state: callState(record, this.s.clock.now()) };
   }
 
   /** A device of this PC in a call: its connection closing makes it leave – after the grace of call-members.ts. */

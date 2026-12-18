@@ -16,7 +16,7 @@
 // Owns: that method, the peers and who counts as another person. Never: audio or arbitrary employee row edits.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callRecord, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { links } from '../devices/sync/home.ts';
@@ -24,7 +24,7 @@ import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { isRoomChat as isRoom } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
-import { writeCallRow, callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
+import { writeCallRow, callRecordOf, callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
 
 export const PEER_METHOD = 'calls.peer';
 /** How long a note or signal may take to reach the other PC. */
@@ -40,9 +40,7 @@ export function otherPerson(s: Pick<RuntimeServices, 'db'>, pc: string): boolean
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */
 function runningHere(s: RuntimeServices, conversationId: string, callId: string): CallRecord | undefined {
-  const rowId = callRowId(s, conversationId, callId);
-  const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
-  const record = row && row.conversationId === conversationId ? callRecord(row) : undefined;
+  const record = callRecordOf(s, conversationId, callId);
   return record && callState(record, s.clock.now()) === 'running' ? record : undefined;
 }
 

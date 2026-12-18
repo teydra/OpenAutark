@@ -10,7 +10,8 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { audioPortInfo } from '../../calls/audio-port/wiring.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { TRANSPORT } from '../../calls/voice/engine-choice.ts';
-import { lastFailure, recordNow, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
+import { callRecordOf } from '../../calls/call-row.ts';
+import { lastFailure, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { id, input, oneOf, optBool, optText, text } from '../params.ts';
@@ -84,7 +85,7 @@ export function register(table: HandlerTable): void {
     const line = fallbackLine(engine, undefined, seen ? shownWhy(seen) : offer && !offer.available ? offer.why : undefined);
     voiceFailed(ctx.services, 'call live voice missed', call, engine, why, { device: callDevice(ctx).name });
     // the connect's own fallback may have put this very line into the call already
-    if (!recordNow(ctx.services, call)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
+    if (!callRecordOf(ctx.services, call.conversationId, call.callId)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
     return { line };
   });
   table.add('calls.audioPort', { agent: 'person', params: {
