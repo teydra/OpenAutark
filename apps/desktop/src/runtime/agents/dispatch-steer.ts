@@ -52,6 +52,7 @@
 // line is not delivered again.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { safeRedact } from '../tools/outputs.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 
@@ -216,7 +217,7 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
   }
   if (!ok && pending) run.control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
   if (!ok || !stillRunning()) return 'refused';
-  try { services.runs.item(run.runId, { kind: 'note', data: 'text' in note ? note : { ...note, said: services.secrets.redact(text) }, effectStatus: 'none' }); appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: services.secrets.redact(text) }); } catch { /* audit and record are best effort */ }
+  try { services.runs.item(run.runId, { kind: 'note', data: 'text' in note ? note : { ...note, said: safeRedact(services.secrets, text) }, effectStatus: 'none' }); appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: services.secrets.redact(text) }); } catch { /* audit and record are best effort */ }
   return 'all';
 }
 
