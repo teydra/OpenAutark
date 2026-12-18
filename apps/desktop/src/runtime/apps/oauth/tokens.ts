@@ -10,8 +10,8 @@
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { ReconnectNeeded, type AppKv } from '../types.ts';
-import { callJson, OAuthHttpError, record, type FetchLike } from './http.ts';
-import { clientAuth, dropRegistration, type ClientRef, type VaultLike } from './register.ts';
+import { callJson, hostOf, OAuthHttpError, record, WHAT, type FetchLike } from './http.ts';
+import { clientAuth, dropRegistration, GRANT_PREFIX, type ClientRef, type VaultLike } from './register.ts';
 import { resourceCovers } from './discover.ts';
 
 /** The stored grant of one app (no token: `secretId` points into the vault). */
@@ -32,14 +32,11 @@ export interface TokenAnswer { accessToken: string; expiresAt?: number; refreshT
 
 export interface GrantDeps { kv: AppKv; secrets: VaultLike; fetch: FetchLike; now: () => number }
 
-export const GRANT_PREFIX = 'oauth:grant:';
 export const grantKey = (appId: string) => `${GRANT_PREFIX}${appId}`;
 /** Refresh this long before the access token expires. */
 export const EARLY_MS = 60_000;
 /** Assumed lifetime when a refreshable answer names none (so a refresh happens now and then). */
 const DEFAULT_LIFETIME_MS = 3_600_000;
-const WHAT = "The app's sign-in server";
-const hostOf = (endpoint: string) => new URL(endpoint).hostname;
 
 /** The checked token answer (Bearer only). */
 function tokenAnswer(value: unknown, now: number): TokenAnswer {
@@ -61,6 +58,11 @@ async function tokenCall(deps: GrantDeps, client: ClientRef, fields: Record<stri
   return tokenAnswer(await callJson<unknown>(deps.fetch, client.tokenEndpoint, { method: 'POST', form: { ...fields, ...auth.fields }, headers: auth.headers }, WHAT), now);
 }
 
+/** A server that no longer knows the client: its registration is forgotten, so the next sign-in registers again. */
+function forgetUnknownClient(deps: GrantDeps, error: OAuthHttpError, client: ClientRef & { issuer: string }): void {
+  if (error.code === 'invalid_client' || error.code === 'unauthorized_client') dropRegistration(deps.kv, deps.secrets, client.issuer, client.clientId);
+}
+
 /** The code from the browser → tokens. `invalid_client` forgets the registration (the next sign-in registers again). */
 export async function exchangeCode(deps: GrantDeps, client: ClientRef & { issuer: string; resource: string }, answer: { code: string; verifier: string; redirectUri: string }): Promise<TokenAnswer> {
   try {
@@ -69,7 +71,7 @@ export async function exchangeCode(deps: GrantDeps, client: ClientRef & { issuer
     });
   } catch (error) {
     if (!(error instanceof OAuthHttpError)) throw error;
-    if (error.code === 'invalid_client' || error.code === 'unauthorized_client') dropRegistration(deps.kv, deps.secrets, client.issuer, client.clientId);
+    forgetUnknownClient(deps, error, client);
     throw new WorkforceError('unavailable', `The sign-in could not be finished (${error.message}). Try again.`);
   }
 }
@@ -121,7 +123,7 @@ export class Grants {
       scopes: answer.scopes ?? base.scopes, ...(answer.expiresAt !== undefined ? { expiresAt: answer.expiresAt } : {}),
     };
     this.deps.kv.set(grantKey(appId), grant);
-    this.held.set(appId, { token: answer.accessToken, ...(answer.expiresAt !== undefined ? { expiresAt: answer.expiresAt } : {}) });
+    this.held.set(appId, { token: answer.accessToken, expiresAt: answer.expiresAt });
   }
 
   /**
@@ -139,7 +141,7 @@ export class Grants {
     if (!grant.refresh) {
       if (grant.expiresAt !== undefined && grant.expiresAt <= now) { this.drop(appId); throw new ReconnectNeeded(); }
       const token = await this.read(appId, grant);
-      this.held.set(appId, { token, ...(grant.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}) });
+      this.held.set(appId, { token, expiresAt: grant.expiresAt });
       return { authorization: `Bearer ${token}` };
     }
     let running = this.pending.get(appId);
@@ -203,7 +205,7 @@ export class Grants {
       if (!(error instanceof OAuthHttpError)) throw error;
       if (error.status === 400 || error.status === 401 || error.code === 'invalid_grant') {
         if (current()) {
-          if (error.code === 'invalid_client' || error.code === 'unauthorized_client') dropRegistration(this.deps.kv, this.deps.secrets, grant.issuer, grant.clientId);
+          forgetUnknownClient(this.deps, error, grant);
           this.bump(appId);
           this.drop(appId);
         }
@@ -219,7 +221,7 @@ export class Grants {
     const next: Grant = { ...grant, scopes: answer.scopes ?? grant.scopes };
     if (answer.expiresAt !== undefined) next.expiresAt = answer.expiresAt; else delete next.expiresAt;
     this.deps.kv.set(grantKey(appId), next);
-    this.held.set(appId, { token: answer.accessToken, ...(answer.expiresAt !== undefined ? { expiresAt: answer.expiresAt } : {}) });
+    this.held.set(appId, { token: answer.accessToken, expiresAt: answer.expiresAt });
     return answer.accessToken;
   }
 }

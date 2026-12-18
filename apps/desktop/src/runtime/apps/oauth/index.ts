@@ -20,10 +20,9 @@ import { OAuthUnsupported, type AppKv, type AppOAuth, type OAuthStart } from '..
 import { chooseScopes, discover, type AuthServer } from './discover.ts';
 import type { FetchLike } from './http.ts';
 import { openLoopback, type LoopbackListener, type LoopbackServerFactory } from './loopback.ts';
-import { dropRegistration, register, storedRegistration, type Registration, type VaultLike } from './register.ts';
+import { dropRegistration, GRANT_PREFIX, register, storedRegistration, type Registration, type VaultLike } from './register.ts';
 import { exchangeCode, Grants } from './tokens.ts';
 
-export type { LoopbackServerFactory } from './loopback.ts';
 
 /** The stable loopback ports: one is picked per install. */
 export const PORT_FIRST = 33418;
@@ -153,7 +152,7 @@ export function createAppOAuth(deps: AppOAuthDeps): AppOAuthImpl {
       open.delete(appId);
       const grant = grants.get(appId);
       await grants.forget(appId);
-      if (grant && !deps.kv.keys('oauth:grant:').some((key) => deps.kv.get<{ clientId?: unknown }>(key)?.clientId === grant.clientId)) {
+      if (grant && !deps.kv.keys(GRANT_PREFIX).some((key) => deps.kv.get<{ clientId?: unknown }>(key)?.clientId === grant.clientId)) {
         dropRegistration(deps.kv, deps.secrets, grant.issuer, grant.clientId);
       }
     },

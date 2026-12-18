@@ -4,12 +4,12 @@
 // cannot be read holds the tool: never silently free. A "tools" list of names (other MCP clients' allowlist) says nothing here.
 // Owns: reading and checking the prices and their words. Never: calls, books or locks anything.
 
+import { isRecord } from '../mcp/jsonrpc.ts';
 import { cleanServerText } from './tools-schema.ts';
 
 /** By exact MCP tool name, USD per call; null: declared but unreadable. A null map: the whole "tools" value is unreadable. */
 export type ToolPrices = ReadonlyMap<string, number | null> | null;
 
-const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const SHAPE = '{"usdPerCall": <number above 0>}';
 const PRICE_WORD = /cost|price|usd/i;
 
@@ -17,7 +17,7 @@ const PRICE_WORD = /cost|price|usd/i;
 const USD_MAX = 1e9;
 
 function usdPerCall(cost: unknown): number | null {
-  if (!record(cost) || Object.keys(cost).length !== 1) return null;
+  if (!isRecord(cost) || Object.keys(cost).length !== 1) return null;
   const usd = cost.usdPerCall;
   return typeof usd === 'number' && Number.isFinite(usd) && usd > 0 && usd <= USD_MAX ? usd : null;
 }
@@ -25,13 +25,13 @@ function usdPerCall(cost: unknown): number | null {
 /** The prices an entry's "tools" value declares, and what is wrong with them (for the connector file's problems). */
 export function parseToolPrices(value: unknown): { prices?: ToolPrices; problems: string[] } {
   if (value === undefined || (Array.isArray(value) && value.every((item) => typeof item === 'string'))) return { problems: [] };
-  if (!record(value)) return { prices: null, problems: [`"tools" must be an object like {"<tool name>": {"cost": ${SHAPE}}}; none of its tools runs until it is.`] };
+  if (!isRecord(value)) return { prices: null, problems: [`"tools" must be an object like {"<tool name>": {"cost": ${SHAPE}}}; none of its tools runs until it is.`] };
   const prices = new Map<string, number | null>();
   const problems: string[] = [];
   for (const [tool, spec] of Object.entries(value)) {
     // another client's per-tool settings say nothing about money; a price in the wrong place or spelling does
-    if (typeof spec === 'boolean' || (record(spec) && !Object.keys(spec).some((key) => PRICE_WORD.test(key)))) continue;
-    const usd = record(spec) ? usdPerCall(spec.cost) : null;
+    if (typeof spec === 'boolean' || (isRecord(spec) && !Object.keys(spec).some((key) => PRICE_WORD.test(key)))) continue;
+    const usd = isRecord(spec) ? usdPerCall(spec.cost) : null;
     prices.set(tool, usd);
     if (usd === null) problems.push(`tools.${JSON.stringify(tool)}.cost must be ${SHAPE}; the tool does not run until it is.`);
   }

@@ -145,6 +145,13 @@ export class ByteReader {
   }
 }
 
+/** `promise`, or after `ms` the error that the server did not answer. */
+export function answerWithin<T>(promise: Promise<T>, host: string, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new McpTransportError(`${host} did not answer in time.`, false)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Writes to the socket; resolves once the bytes are handed to the OS (or rejects when the socket is gone). */
 export function writeAll(socket: net.Socket, data: string | Buffer): Promise<void> {
   return new Promise((resolve, reject) => {

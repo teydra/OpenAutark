@@ -12,6 +12,9 @@ import type { ToolPrices } from './tool-price.ts';
 import type { AppTransport, ConnectedApp, MailServer, MailSignInKind } from '../../shared/model/apps.ts';
 import type { LoginSeries } from './mail/login-series.ts';
 
+/** A mailbox's servers, with its login name when that is not the address. */
+export type MailServers = { imap: MailServer; smtp: MailServer; user?: string };
+
 // ------------------------------------------------------------------ MCP wire shapes (client side)
 
 export interface McpToolAnnotations {
@@ -149,10 +152,10 @@ export class McpAuthRequired extends Error {
   }
 }
 
-/** Network/process failure. `sent`: the request may have reached the server. Message is user-safe. */
 /** A retained tool definition cannot send through a reloaded connector. */
 export class ConnectorChanged extends Error {}
 
+/** Network/process failure. `sent`: the request may have reached the server. Message is user-safe. */
 export class McpTransportError extends Error {
   readonly sent: boolean;
   /** Nothing listens at the address (ECONNREFUSED): for a local server, its app is not running (#29). */
@@ -262,7 +265,7 @@ export interface AppsService {
   list(): ConnectedApp[];
   mailGeneration?(id: string): string | undefined;
   /** Connects again; an MCP server that needs a sign-in opens it in the system browser. */
-  reconnect(id: string, expected?: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' }): Promise<ConnectedApp>;
+  reconnect(id: string, expected?: { id: string; name: string; transport: AppTransport }): Promise<ConnectedApp>;
     /** Checks a complete MCP add batch against the current files without writing or connecting. */
     validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void;
   /** `byPerson`: the person's own apps.add – only then may an added home-network http address be used (3.1.138). */

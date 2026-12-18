@@ -3,7 +3,6 @@
 // tests pass fakes.
 // Owns: AppsServices, MailAutoconfig, AppsDeps. Never: behaviour.
 
-import type { MailServer } from '../../shared/model/apps.ts';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { SecretService } from '../contracts/safety.ts';
@@ -12,7 +11,7 @@ import type { Timers } from '../../shared/flow/timers.ts';
 import type { ToolDef } from '../tools/types.ts';
 import type { NewMailInfo } from './connections.ts';
 import type { MailSignIn } from './mail/sign-in.ts';
-import type { AppKv, AppOAuth, McpConnectOptions, McpConnection, McpTarget } from './types.ts';
+import type { AppKv, AppOAuth, MailServers, McpConnectOptions, McpConnection, McpTarget } from './types.ts';
 
 /** What the service needs of RuntimeServices (the real ones fit; tests pass fakes). */
 export interface AppsServices {
@@ -26,7 +25,7 @@ export interface AppsServices {
   rootWatcher?: Pick<RootWatcher, 'register'> & Partial<Pick<RootWatcher, 'wrote'>>;
 }
 
-export type MailAutoconfig = { imap: MailServer; smtp: MailServer; user?: string } | { unsupported: string };
+export type MailAutoconfig = MailServers | { unsupported: string };
 
 export interface AppsDeps {
   services: AppsServices;
@@ -39,7 +38,7 @@ export interface AppsDeps {
   /** runtime/apps/client: opens one MCP connection. */
   connect: (target: McpTarget, opts: McpConnectOptions) => Promise<McpConnection>;
   /** runtime/apps/oauth: MCP authorization; `invalidate` drops an access token the server refused. */
-  oauth: AppOAuth & { invalidate?(appId: string): void };
+  oauth: AppOAuth & { invalidate(appId: string): void };
   /** Opens the sign-in page in the system browser. */
   openExternal: (url: string) => void | Promise<void>;
   clientInfo: { name: string; version: string };

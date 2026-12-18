@@ -11,9 +11,8 @@ import { HttpWire } from './http.ts';
 import { McpSession } from './session.ts';
 import { StdioWire } from './stdio.ts';
 
-export { checkHttpUrl } from './http.ts';
-export { DEFAULT_TIMEOUT_MS, MAX_TOOLS, McpTimeout, McpVersionUnsupported } from './session.ts';
-export { childEnv, defaultSpawner, resolveCommand, supervisorSpawner } from './spawn.ts';
+export { McpTimeout, McpVersionUnsupported } from './session.ts';
+export { supervisorSpawner } from './spawn.ts';
 
 /** Connects and completes the handshake; rejects with McpAuthRequired, McpTransportError or McpProtocolError. */
 export async function connectMcp(target: McpTarget, opts: McpConnectOptions): Promise<McpConnection> {

@@ -41,6 +41,8 @@ function envGet(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return key ? env[key] : undefined;
 }
 
+const pathDirs = (env: NodeJS.ProcessEnv) => (envGet(env, 'PATH') ?? '').split(';').map((dir) => dir.trim()).filter(Boolean);
+
 /** The program Windows would start for `command` (POSIX: unchanged – spawn searches PATH and runs shebangs itself). */
 export async function resolveCommand(command: string, args: string[], deps: ResolveDeps = defaultResolveDeps(), cwd?: string): Promise<Resolved> {
   if (deps.platform !== 'win32') return { command, args };
@@ -48,7 +50,7 @@ export async function resolveCommand(command: string, args: string[], deps: Reso
   const exts = (envGet(deps.env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').map((ext) => ext.trim().toLowerCase()).filter((ext) => ext.startsWith('.'));
   const hasExt = exts.includes(win.extname(command).toLowerCase());
   const names = hasExt ? [command] : exts.map((ext) => command + ext);
-  const dirs = /[\\/]/.test(command) || win.isAbsolute(command) ? [''] : (envGet(deps.env, 'PATH') ?? '').split(';').map((dir) => dir.trim()).filter(Boolean);
+  const dirs = /[\\/]/.test(command) || win.isAbsolute(command) ? [''] : pathDirs(deps.env);
   let found: string | undefined;
   search: for (const dir of dirs) {
     for (const name of names) {
@@ -99,7 +101,7 @@ async function resolveShim(shim: string, deps: ResolveDeps): Promise<{ command: 
 }
 
 async function findOnPath(name: string, deps: ResolveDeps): Promise<string | undefined> {
-  for (const dir of (envGet(deps.env, 'PATH') ?? '').split(';').map((entry) => entry.trim()).filter(Boolean)) {
+  for (const dir of pathDirs(deps.env)) {
     const candidate = path.win32.join(dir, name);
     if (await deps.isFile(candidate)) return candidate;
   }

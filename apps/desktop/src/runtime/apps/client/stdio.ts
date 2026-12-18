@@ -96,7 +96,7 @@ export class StdioWire implements Wire {
   async close(): Promise<void> {
     if (this.closing) { await this.waitExit(KILL_WAIT_MS); return; }
     this.closing = true;
-    this.rejectAll((entry) => new McpTransportError('The connection to the app was closed.', entry.toolCall));
+    this.calls.close((entry) => new McpTransportError('The connection to the app was closed.', entry.toolCall));
     try { this.child.stdin.end(); } catch { /* gone */ }
     if (await this.waitExit(CLOSE_WAIT_MS)) return;
     try { this.child.kill(); } catch { /* gone */ }
@@ -170,12 +170,8 @@ export class StdioWire implements Wire {
     this.stopTimer = setTimeout(() => {
       this.failure = this.stopMessage();
       const failure = this.failure;
-      this.rejectAll((entry) => new McpTransportError(failure, entry.toolCall));
+      this.calls.close((entry) => new McpTransportError(failure, entry.toolCall));
     }, EXIT_GRACE_MS);
-  }
-
-  private rejectAll(error: (sent: Sent) => Error): void {
-    this.calls.close(error);
   }
 
   private stopMessage(): string {
