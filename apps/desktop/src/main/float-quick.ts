@@ -6,7 +6,7 @@
 // Owns: the lines from chats.list and messages.list. Never: marks anything read or keeps what it read.
 
 import type { NavigateRequest } from '../shared/api/desktop.ts';
-import type { FloatRpc } from './float-bar.ts';
+import type { FloatRpc } from './float-bar-types.ts';
 
 /** The words both bubbles say (the phone's are pinned to these by test/unit/main/float-quick.test.ts). */
 export const QUICK_WORDS = {
