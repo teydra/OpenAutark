@@ -211,7 +211,7 @@ export const SECTIONS: readonly SectionDef[] = [
     // 16.12.2026 (research: cost while it runs): past it the task brake pauses a task with one question (tasks/ownership.ts spentCheck)
     int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
     // 18.12.2026 (owner: Autark takes all the memory it can): the budget of all companies on this PC (system/pc-memory.ts)
-    int('memoryGb', 'GB of memory all of Autark may use on this PC; over it, parts nobody waits for start later (never a person\'s line, never running work); 0 = automatic: half of the RAM, at least 3 GB; the smallest number set in a company on this PC counts for all of them', 0, MEMORY_MAX_GB, 0),
+    int('memoryGb', 'GB of memory all of Autark may use on this PC; over it, parts nobody waits for start later (never a person\'s line, never running work); 0 = automatic: half of the RAM; the smallest number set in a company on this PC counts for all of them, and never less than 3 GB', 0, MEMORY_MAX_GB, 0),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [

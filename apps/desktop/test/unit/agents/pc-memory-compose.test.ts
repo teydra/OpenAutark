@@ -18,7 +18,7 @@ function compose(t: TestContext, data: string, companies: Args[1]['companies'], 
     paths: { data }, settings: { get: () => ({ ai: { memoryGb } }) }, dispatcher: { activity: () => [] },
     log: { debug() {}, info() {}, warn() {}, error() {} },
   } as unknown as Args[0];
-  const supervisor = { leases: () => [], endTree: async () => {} } as unknown as Args[1]['supervisor'];
+  const supervisor = { leases: () => [], endListed: async () => 0 } as unknown as Args[1]['supervisor'];
   const memory = createPcMemory(s, { readings: new MemoryReadings({ platform: 'win32', now: () => 0 }), supervisor, companies });
   t.after(() => memory.stop());
   assert.equal(s.pcMemory, memory, 'shutdown finds it there');

@@ -1,15 +1,24 @@
 // A command that takes the PC down (18.12.2026, the memory budget): one program an agent started – a build, a test run, a
 // script in a loop – holds more than half of what all of Autark may hold (system/pc-memory.ts budget) while memory is critical.
 // Windows then refuses allocations and every program dies, the turn with it, so the command goes instead:
+// - a command is what the shell tool runs (system/shell-job.ts) or a shell below an engine that carries a turn. An App's server,
+//   a sign-in and any other process of the runtime is none, also behind `cmd /c` or npx, nor is anything below it;
 // - first the turn it belongs to hears it and can end or shrink it itself;
-// - only when the next measurement, half a minute to a minute later, finds the same command still that big and memory still
-//   critical, it is ended.
+// - a later measurement that finds the same command still that big and memory still critical ends it, GRACE_MS to WARNING_MS
+//   after the warning. An older warning has expired – the turn may have answered it long ago – and it is warned anew;
+// - the measurement is up to half a minute old and may come from another company, so it only raises the question: what ends
+//   is read from a fresh list of this runtime's own processes, and nothing when that list no longer shows the command.
 // No job limit and no pause: a limit fails the program at once, without that warning; a paused one gives no memory back.
-// Owns: that decision and its words. Never: ends an engine, a turn or a browser (pc-usage.ts leaves them out).
+// Owns: that decision and its words. Never: ends an engine, a turn, an App or a browser (pc-usage.ts leaves browsers out).
 
-import type { HeavyCommand } from '../system/pc-usage.ts';
+import { commandsOf, processesOf, type HeavyCommand, type UsageRow } from '../system/pc-usage.ts';
 import { appText, type MemoryReadings } from '../system/memory-reading.ts';
 import { CRITICAL_BYTES } from './dispatch-memory.ts';
+
+/** The turn has at least this long to end the command itself … */
+export const GRACE_MS = 30_000;
+/** … and the warning holds this long: two measurements a minute apart and their reading fit in. */
+export const WARNING_MS = 2 * 60_000;
 
 /**
  * Programs may die of missing memory now. Where Windows' commit is known it alone says so: with little RAM free Windows still
@@ -21,46 +30,83 @@ export function criticalMemory(readings: Pick<MemoryReadings, 'commit' | 'availa
 }
 
 export interface RunawayDeps {
+  now: () => number;
+  /** This runtime's process. */
+  runtime: number;
   /** Memory is critical now (criticalMemory). */
   critical: () => boolean;
-  /** The engines' processes; owner "claude:run_…". */
-  leases: () => ReadonlyArray<{ pid?: number; owner: string }>;
+  /** The runtime's child processes; owner "claude:run_…", `turn`: an engine that carries one. */
+  leases: () => ReadonlyArray<{ pid?: number; owner: string; turn?: boolean }>;
+  /** The shell tool's commands that run now, by the process the runtime started. */
+  shells: () => ReadonlySet<number>;
   /** The turns here; `queued`: it has not started yet. */
   runs: () => ReadonlyArray<{ agentId: string; runId: string; queued?: unknown }>;
   tell: (agentId: string, runId: string, text: string) => Promise<unknown>;
-  end: (pid: number) => Promise<unknown>;
+  /** All processes now; undefined when they cannot be listed at the moment. */
+  list: () => Promise<readonly UsageRow[] | undefined>;
+  /** Ends exactly these processes; how many ended. */
+  end: (processes: readonly UsageRow[]) => Promise<number>;
   warn: (message: string, data: Record<string, unknown>) => void;
 }
 
+const same = (a: Pick<HeavyCommand, 'pid' | 'created'>, b: Pick<HeavyCommand, 'pid' | 'created'>) => a.pid === b.pid && a.created === b.created;
+
 export class RunawayGuard {
   private readonly deps: RunawayDeps;
-  /** The command told at the last measurement. */
-  private told?: number;
+  /** The command its turn was told of, and when. */
+  private told?: { pid: number; created?: number; at: number };
+  private ending = false;
 
   constructor(deps: RunawayDeps) { this.deps = deps; }
 
-  /** A new measurement found `heavy` as this company's biggest command. */
-  async saw(heavy: HeavyCommand, budget: number): Promise<void> {
-    const before = this.told;
+  /** A new measurement found these below this runtime (also none): each may be a command. */
+  async saw(found: readonly HeavyCommand[], budget: number): Promise<void> {
+    if (this.ending) return;
+    const heavy = this.heavy(found, budget);
+    const told = this.told;
+    const still = told && heavy.find((one) => same(one, told));
+    const age = still ? this.deps.now() - told.at : -1;
+    if (still && age >= 0 && age < GRACE_MS) return;
+    if (still && age >= GRACE_MS && age <= WARNING_MS) return this.end(still, budget);
     this.told = undefined;
-    if (heavy.bytes < budget / 2 || !this.deps.critical()) return;
-    const what = `${appText(heavy)}, process ${heavy.pid}`;
-    if (before !== heavy.pid) {
-      this.told = heavy.pid;
-      this.deps.warn('a command takes the memory of this PC', { ...heavy });
-      await this.tell(heavy, `This PC is almost out of memory, and a command a turn of mine started takes most of what Autark may use: ${what}. If it is mine, I end it or make it smaller now. Autark ends it within a minute if it is still that big; my turn goes on.`);
-      return;
-    }
-    await this.deps.end(heavy.pid);
-    this.deps.warn('command ended: it took the memory of this PC', { ...heavy });
-    await this.tell(heavy, `Autark ended a command because this PC was out of memory: ${what}. If it was mine, I run it again in smaller pieces (fewer workers, part of the files), and check first what it had already written.`);
+    const command = still ?? heavy[0];
+    if (!command) return;
+    this.told = { pid: command.pid, created: command.created, at: this.deps.now() };
+    this.deps.warn('a command takes the memory of this PC', { ...command });
+    await this.tell(command, `This PC is almost out of memory, and a command a turn of mine started takes most of what Autark may use: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
+  }
+
+  private async end(seen: HeavyCommand, budget: number): Promise<void> {
+    this.ending = true;
+    try {
+      const list = await this.deps.list();
+      if (!list) return; // the next measurement tries again while the warning holds
+      this.told = undefined;
+      const command = this.heavy(commandsOf(list, this.deps.runtime), budget).find((one) => same(one, seen));
+      if (!command) { this.deps.warn('a heavy command is not ended: it is gone, smaller or memory is back', { ...seen }); return; }
+      const count = await this.deps.end(processesOf(list, command.pid));
+      if (!count) { this.deps.warn('a heavy command could not be ended', { ...command }); return; }
+      this.deps.warn('command ended: it took the memory of this PC', { ...command, processes: count });
+      await this.tell(command, `Autark ended a command because this PC was out of memory: ${nameOf(command)}. If it was mine, I run it again in smaller pieces (fewer workers, part of the files), and check first what it had already written.`);
+    } finally { this.ending = false; }
+  }
+
+  /** The commands of this runtime's turns that take at least half the budget while memory is critical, biggest first. */
+  private heavy(found: readonly HeavyCommand[], budget: number): HeavyCommand[] {
+    const big = found.filter((one) => one.runtime === this.deps.runtime && one.bytes >= budget / 2);
+    if (!big.length || !this.deps.critical()) return [];
+    const shells = this.deps.shells();
+    const engines = new Set(this.deps.leases().flatMap((lease) => (lease.turn && lease.pid ? [lease.pid] : [])));
+    return big.filter((one) => shells.has(one.root) || (engines.has(one.root) && one.pid !== one.root)).sort((a, b) => b.bytes - a.bytes);
   }
 
   /** The turn whose engine runs the command, else every turn at work (the shell tool's commands name none). */
-  private async tell(heavy: HeavyCommand, text: string): Promise<void> {
-    const owner = this.deps.leases().find((lease) => lease.pid === heavy.engine && heavy.engine !== undefined)?.owner;
+  private async tell(command: HeavyCommand, text: string): Promise<void> {
+    const owner = this.deps.leases().find((lease) => lease.pid === command.root)?.owner;
     const atWork = this.deps.runs().filter((run) => !run.queued);
     const own = atWork.filter((run) => owner?.endsWith(`:${run.runId}`));
     await Promise.all((own.length ? own : atWork).map((run) => this.deps.tell(run.agentId, run.runId, text).catch(() => undefined)));
   }
 }
+
+const nameOf = (command: HeavyCommand) => `${appText(command)}, process ${command.pid}`;

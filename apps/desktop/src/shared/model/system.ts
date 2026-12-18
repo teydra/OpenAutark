@@ -154,12 +154,14 @@ export interface AiSettings {
   partsAtOnce?: number;
   /** 16.12.2026: USD one task may use (own turns + split parts, plan turns at list price) before the task brake asks; 0 = none. */
   taskSpendUsd?: number;
-  /** 18.12.2026: GB of memory all of Autark may use on this PC (runtime/system/pc-memory.ts budgetOf); 0 = automatic. Not synced. */
+  /** 18.12.2026: GB of memory all of Autark may use on this PC (runtime/system/pc-memory.ts budgetOf); 0 = automatic, else MEMORY_LEAST_GB at least. Not synced. */
   memoryGb?: number;
 }
 
 /** The most ai.memoryGb takes. */
 export const MEMORY_MAX_GB = 1024;
+/** The least that counts, set or automatic: five idle companies alone hold about 1.4 GB on Windows (18.12.2026); less would only ever hold parts back. */
+export const MEMORY_LEAST_GB = 3;
 
 /** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit, the automatic memory budget). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
@@ -257,6 +259,8 @@ export interface SystemInfo {
   sandboxOff?: SandboxOff;
   /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
   wakeTimers?: { ac: boolean; battery: boolean };
+  /** 18.12.2026: GB all of Autark may use on this PC now – the smallest number set in a company here, else automatic (runtime/system/pc-memory.ts budget). */
+  memoryBudgetGb?: number;
 }
 
 /** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */

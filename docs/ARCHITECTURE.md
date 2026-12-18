@@ -287,7 +287,8 @@ watcher's ring and morning-pass timers §4.3).
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
   At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
-  there is no fixed global slot count. The dispatcher holds additional main/split turns only while memory is critical:
+  there is no fixed global slot count. A turn a person waits on never waits for memory. The dispatcher holds other additional
+  main/split turns only while memory is critical:
   available RAM or (Windows) commit still available below 1 GiB (`CRITICAL_BYTES`, with a short reserve for recent starts),
   or the system's own critical signal (Linux PSI, macOS). Held turns are re-checked every 3 s and start as soon as memory
   is back. One turn still starts when none runs, and a parent waiting for parts can start one needed part at a time under
@@ -295,12 +296,14 @@ watcher's ring and morning-pass timers §4.3).
   `<companies>/.memory` (`system/pc-memory.ts`): critical memory counts for the whole PC (another company's turns hold one of a
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
-  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM, at least 3 GB; the smallest number set counts).
+  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM; the smallest number set counts, 3 GB at least).
   Over it only further splits nobody waits for are held, ten minutes at most; a person's turn, an agent's own turn and an awaited
-  split start. What Autark holds is measured along its process trees (`system/pc-usage.ts`), at most twice a minute, and only
-  while turns work and the PC uses more than the budget. No engine and no turn is stopped for memory. Only a command an engine or the
-  shell tool started that holds half the budget while memory is critical goes: its turn hears it first, and it is ended if the
-  next measurement still finds it that big (`agents/runaway.ts`). Low disk space is information in the agent's
+  split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
+  trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute, and only while turns work and the PC uses more
+  than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
+  shell, or the shell tool's own, goes when it holds half the budget while memory is critical: its turn hears it first, and 30 s
+  to 2 min later it is ended if a fresh process list still shows it that big below this runtime; an older warning is given anew
+  (`agents/runaway.ts`). Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).

@@ -224,6 +224,14 @@ function beginDesktopLoad(port: NonNullable<typeof desktopPort>) {
   };
 }
 
+/** Version, PC and its state (system.info): read at each connect, and by a page that shows a value which changes between. */
+export async function loadSystemInfo(current?: () => boolean): Promise<void> {
+  try {
+    const info = await rpc.call('system.info');
+    if (!current || current()) systemInfo.value = info;
+  } catch { /* the last one stays */ }
+}
+
 /**
  * Loads every snapshot the shell needs (lib/load.ts) and applies them in one batch. Called on
  * first connect and after reconnects. First asks session.info what this connection may call
@@ -276,7 +284,7 @@ export async function loadAll(): Promise<void> {
       putMessage(last, true, false);
       if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
     }
-    void rpc.call('system.info').then((info) => { if (!current || current()) systemInfo.value = info; }).catch(() => undefined);
+    void loadSystemInfo(current);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels(false, current).catch(() => undefined);
   } catch (error) {

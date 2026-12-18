@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { shellJobBroker, brokerPath } from '../../../src/runtime/system/shell-job.ts';
+import { shellCommands, shellJobBroker, brokerPath } from '../../../src/runtime/system/shell-job.ts';
 import { defaultShell, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -16,6 +16,17 @@ test('broker discovery uses the app resource, not an installed service or cwd', 
   assert.equal(brokerPath(path.join(base, 'app.asar', 'app', 'runtime.mjs'), false),
     path.join(base, 'app.asar.unpacked', 'resources', 'broker', 'AutarkDesktopBroker.exe'));
   assert.equal(brokerPath(path.join(base, 'src', 'runtime.mjs'), false), '');
+});
+
+test('the shell tool\'s command is known while it runs, one that did not start never is (the memory guard reads it)', async () => {
+  const signal = new AbortController().signal;
+  const child = defaultShell('exit 0', { cwd: os.tmpdir(), signal });
+  assert.deepEqual([...shellCommands()], [child.pid]);
+  await once(child, 'exit');
+  assert.equal(shellCommands().size, 0);
+  const failed = defaultShell('exit 0', { cwd: path.join(os.tmpdir(), 'no such folder', 'here'), signal });
+  await once(failed, 'error');
+  assert.equal(shellCommands().size, 0);
 });
 
 const WIN = { skip: process.platform !== 'win32' || process.env.AUTARK_SHELL_JOB_TEST !== '1', timeout: 30_000 };

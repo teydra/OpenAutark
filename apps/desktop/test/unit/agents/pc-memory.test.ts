@@ -4,18 +4,19 @@
 // - critical memory: one start per PC, not one per company; another company's recent start counts; nobody stays stuck;
 // - relief asked by one company reaches the others, quiet ones too;
 // - over the budget only further parts wait – a person's turn, an agent's own turn and an awaited part start – and not for ever;
+// - a person's turn never waits for memory; the processes are listed by one company at a time;
 // - a broken, missing or dead company's file holds nobody.
 // Owns: these assertions only.
 
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { flush } from '../dispatcher/fakes.ts';
-import { BUDGET_MAX_MS, CRITICAL_BYTES, LONG_WAIT_MS, OTHERS_MAX_MS, QUEUE_WORDS, RELIEF_MS, TurnMemoryGate, longWaitLine, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { BUDGET_MAX_MS, CRITICAL_BYTES, LONG_WAIT_MS, OTHERS_MAX_MS, PARKED_RELIEF_MS, QUEUE_WORDS, RELIEF_MS, TurnMemoryGate, longWaitLine, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { BEAT_MS, MEASURE_MS, PcMemory, STALE_MS, budgetOf } from '../../../src/runtime/system/pc-memory.ts';
-import type { PcUsage } from '../../../src/runtime/system/pc-usage.ts';
+import { LIST_TIMEOUT_MS, type HeavyCommand, type PcUsage } from '../../../src/runtime/system/pc-usage.ts';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -27,19 +28,19 @@ interface Turn { person?: boolean; parent?: string }
 function pc(t: TestContext, options: { folder?: boolean } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'pc-memory-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, gb: 0, dead: new Set<number>(), usage: undefined as PcUsage | undefined, measured: 0, awaited: new Set<string>() };
+  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, gb: 0, dead: new Set<number>(), usage: undefined as PcUsage | undefined, listing: undefined as Promise<void> | undefined, measured: 0, awaited: new Set<string>() };
   const checks = new Set<() => void>();
   let pids = 100;
   const company = (id: string, gb?: number) => {
     const pid = ++pids;
     const started: string[] = [];
     const notes: WaitNote[] = [];
-    const heavy: unknown[] = [];
+    const heavy: HeavyCommand[][] = [];
     let relieved = 0;
     const memory = new PcMemory({
       ...(options.folder === false ? {} : { dir }), id, pid, now: () => state.now, alive: (other) => !state.dead.has(other), total: TOTAL,
       limitGb: () => gb ?? state.gb, relieve: async () => { relieved += 1; }, inUse: () => state.inUse,
-      measure: async () => { state.measured += 1; return state.usage; }, onHeavy: (found) => heavy.push(found),
+      measure: async () => { state.measured += 1; await state.listing; return state.usage; }, onHeavy: (found) => heavy.push(found),
     });
     const gate = new TurnMemoryGate({
       free: () => state.free, now: () => state.now, waitingForSplit: (splitId) => state.awaited.has(splitId), pc: memory, relieve: async () => { relieved += 1; return undefined; },
@@ -207,7 +208,7 @@ test('over the budget further parts wait; a person, an agent and an awaited part
   const f = pc(t);
   const a = f.company('first');
   await a.run('parent');
-  f.state.usage = { bytes: 6.5 * GIB };
+  f.state.usage = { bytes: 6.5 * GIB, heavy: [] };
   await f.pass(BEAT_MS);
   void a.run('part', { parent: 'parent' });
   await flush();
@@ -218,7 +219,7 @@ test('over the budget further parts wait; a person, an agent and an awaited part
   await a.run('own');
   await a.run('awaited', { parent: 'parent' });
   assert.deepEqual(a.started, ['parent', 'person', 'own', 'awaited'], 'a waiting part is in nobody\'s way');
-  f.state.usage = { bytes: 3 * GIB };
+  f.state.usage = { bytes: 3 * GIB, heavy: [] };
   await f.pass(MEASURE_MS);
   assert.deepEqual(a.started.at(-1), 'part');
 });
@@ -228,7 +229,7 @@ test('the budget is one for the PC: what the others hold counts, and starts sinc
   const a = f.company('first');
   const b = f.company('company-2');
   await a.run('a1');
-  f.state.usage = { bytes: 5.5 * GIB }; // 512 MiB left: one engine more, not two
+  f.state.usage = { bytes: 5.5 * GIB, heavy: [] }; // 512 MiB left: one engine more, not two
   await f.pass(BEAT_MS);
   await b.run('b1');
   void b.run('b-part-1', { parent: 'b1' });
@@ -241,7 +242,7 @@ test('a part waits for the budget ten minutes at most, then one a minute starts'
   const f = pc(t);
   const a = f.company('first');
   await a.run('parent');
-  f.state.usage = { bytes: 8 * GIB };
+  f.state.usage = { bytes: 8 * GIB, heavy: [] };
   await f.pass(BEAT_MS);
   void a.run('p1', { parent: 'parent' });
   void a.run('p2', { parent: 'parent' });
@@ -257,7 +258,7 @@ test('with nothing else at work a part starts whatever the budget says', async (
   const f = pc(t);
   const a = f.company('first');
   const release = await a.run('parent');
-  f.state.usage = { bytes: 8 * GIB };
+  f.state.usage = { bytes: 8 * GIB, heavy: [] };
   await f.pass(BEAT_MS);
   void a.run('part', { parent: 'parent' });
   await flush();
@@ -276,28 +277,124 @@ test('nothing is measured while nobody works or while the whole PC uses less tha
   await f.pass(3 * MEASURE_MS);
   assert.equal(f.state.measured, 0, 'Autark cannot hold more than the PC does');
   f.state.inUse = 9 * GIB;
-  f.state.usage = { bytes: 4 * GIB };
+  f.state.usage = { bytes: 4 * GIB, heavy: [] };
   await f.pass(3 * MEASURE_MS);
   assert.equal(f.state.measured, 3, 'else once a minute');
 });
 
-test('the heaviest command goes to the company it belongs to, once per measurement', async (t) => {
+test('what may be a heavy command goes to the company it runs below, once per measurement; the others hear that they have none', async (t) => {
   const f = pc(t);
   const a = f.company('first');
   const b = f.company('company-2');
   await a.run('a1');
-  f.state.usage = { bytes: 5 * GIB, heavy: { runtime: b.pid, pid: 777, name: 'node', bytes: 4 * GIB } };
+  const command: HeavyCommand = { runtime: b.pid, root: 776, pid: 777, created: 5, name: 'node', bytes: 4 * GIB };
+  f.state.usage = { bytes: 5 * GIB, heavy: [command, { ...command, pid: 778, bytes: 2 * GIB }] };
   await f.pass(2 * BEAT_MS);
-  assert.deepEqual([a.heavy.length, b.heavy.length], [0, 1]);
+  assert.deepEqual([a.heavy, b.heavy], [[[]], [[command]]], 'less than half the budget is not worth a word');
   await f.pass(2 * BEAT_MS);
   assert.equal(b.heavy.length, 1);
 });
 
-test('the budget: half of the RAM, 3 GB at least, or the number the person set', () => {
+test('one company lists the processes at a time; one that hangs or dies holds the others only until its listing is given up', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  await a.run('a1');
+  await b.run('b1');
+  let done!: () => void;
+  f.state.listing = new Promise((resolve) => { done = resolve; });
+  f.state.usage = { bytes: 7 * GIB, heavy: [] };
+  await f.pass(2 * BEAT_MS);
+  assert.equal(f.state.measured, 1, 'before: each company listed, and the second one\'s result came seconds after the first');
+  assert.equal(await b.memory.alone(async () => 'listed'), undefined, 'nor for the guard');
+  done();
+  await f.pass(BEAT_MS);
+  assert.equal(f.state.measured, 1, 'its result serves both');
+  assert.equal(await b.memory.alone(async () => 'listed'), 'listed');
+
+  f.state.listing = new Promise(() => {}); // the next one never comes back
+  await f.pass(2 * MEASURE_MS);
+  assert.ok(f.state.measured >= 3, `the other company took over: ${f.state.measured}`);
+  assert.ok(LIST_TIMEOUT_MS < MEASURE_MS);
+});
+
+test('critical memory: a person\'s turn starts at once, other turns wait, and relief is asked for beside it', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  const b = f.company('company-2');
+  f.state.free = 300 * MIB;
+  await a.run('a1');
+  void a.run('own');
+  await flush();
+  assert.deepEqual(a.started, ['a1']);
+  await Promise.race([a.run('person', { person: true }), flush()]);
+  await Promise.race([b.run('person-b', { person: true }), flush()]);
+  assert.deepEqual([a.started, b.started], [['a1', 'person'], ['person-b']], 'before: it waited behind the running turn, in the other company up to five minutes');
+  assert.deepEqual([a.relieved(), b.relieved()], [1, 1]);
+});
+
+test('parked parts ask for relief once when the parking begins, then every few minutes', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  await a.run('parent');
+  f.state.usage = { bytes: 8 * GIB, heavy: [] };
+  await f.pass(BEAT_MS);
+  void a.run('part', { parent: 'parent' });
+  await flush();
+  assert.equal(a.relieved(), 1);
+  await f.pass(PARKED_RELIEF_MS - BEAT_MS);
+  assert.equal(a.relieved(), 1, 'before: every minute, and every company closed its idle engines each time');
+  await f.pass(BEAT_MS);
+  assert.equal(a.relieved(), 2);
+});
+
+test('a part the budget holds hears that reason, also while another turn waits for free memory', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  await a.run('parent');
+  f.state.usage = { bytes: 8 * GIB, heavy: [] };
+  await f.pass(BEAT_MS);
+  void a.run('part', { parent: 'parent' });
+  await f.pass(LONG_WAIT_MS - 1);
+  f.state.free = 300 * MIB;
+  void a.run('own');
+  void a.run('own-2');
+  f.state.free = CRITICAL_BYTES + 300 * MIB; // room for one more engine, not for two: one starts, the other waits for memory
+  await f.pass(1);
+  assert.deepEqual(a.started, ['parent', 'own']);
+  assert.deepEqual(a.notes.map((note) => [note.short, note.waitedMs]), [['budget', undefined], ['ram', undefined], ['ram', undefined], ['budget', LONG_WAIT_MS]]);
+});
+
+test('the gate reads the ledger once for each look at its queue', async () => {
+  let looks = 0;
+  const gate = new TurnMemoryGate({
+    free: () => 8 * GIB, now: () => 1_000_000, waitingForSplit: () => false, schedule: () => () => {},
+    pc: { look: () => { looks += 1; return { turns: [60_000], use: { bytes: 8 * GIB, ageMs: 0, budget: 6 * GIB } }; }, tell: () => {}, askRelief: () => {} },
+  });
+  const signal = new AbortController().signal;
+  await gate.acquire({ runId: 'parent', signal }, () => {});
+  assert.equal(looks, 1);
+  void gate.acquire({ runId: 'part', split: { splitId: 's', parentRunId: 'parent' }, signal }, () => {});
+  assert.equal(looks, 2, 'before: three reads of every company\'s file');
+});
+
+test('an entry that could not be written is written at the next beat', async (t) => {
+  const f = pc(t);
+  const file = path.join(f.dir, 'first.json');
+  mkdirSync(file); // the write fails
+  const a = f.company('first');
+  await a.run('a1');
+  rmdirSync(file);
+  await f.pass(BEAT_MS);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).turns.length, 1, 'before: up to a minute later');
+});
+
+test('the budget: half of the RAM or the number the person set, 3 GB at least', () => {
   assert.equal(budgetOf(12 * GIB, 0), 6 * GIB);
   assert.equal(budgetOf(4 * GIB, 0), 3 * GIB);
   assert.equal(budgetOf(64 * GIB, 0), 32 * GIB);
   assert.equal(budgetOf(12 * GIB, 8), 8 * GIB);
+  assert.equal(budgetOf(12 * GIB, 1), 3 * GIB, 'less would only ever hold parts back');
 });
 
 test('the budget set in one company holds for every company: the smallest number set counts', async (t) => {

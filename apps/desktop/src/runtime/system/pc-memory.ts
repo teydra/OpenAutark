@@ -4,19 +4,22 @@
 // while memory is critical, and only the one that needs memory let go of its idle processes.
 // - The ledger: one small file per company, "<first> Companies/.memory/<company>.json" – its runtime's pid, the start times of its
 //   turns, the budget set in it, when it last asked for relief, the last measurement. Each company writes only its own file, so
-//   no write can get lost.
+//   no write can get lost; one that failed is made good at the next beat.
 // - An entry counts while its process lives and its heartbeat is fresh (STALE_MS). A missing, broken or old file counts as a
 //   company without turns: it can hold nobody. Without that folder (headless, a test profile) this company is alone.
-// - The budget is set in a company's settings and holds for all: the smallest number set counts.
+// - The budget is set in a company's settings and holds for all: the smallest number set counts, MEMORY_LEAST_GB at least.
 // - Relief one company asks for, every company gives (its idle engines and hidden pages), also a quiet one.
 // - The measurement (pc-usage.ts) is taken by one company for all, once a minute, only while turns work, and not at all while
-//   the whole PC uses less than the budget. Its heaviest command goes to the company it belongs to (agents/runaway.ts).
+//   the whole PC uses less than the budget. What in it may be a heavy command goes to the company it runs below
+//   (agents/runaway.ts), which looks for itself before it acts on it.
+// - Listing all processes takes a short PC about 2 s of work, so one company does it at a time (alone, `measuringAt`).
 // Owns: the ledger, the budget and when the PC is measured. Never: decides which turn starts (the gate does) or ends a process.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { MEMORY_LEAST_GB } from '../../shared/model/system.ts';
 import { writeAtomic } from '../root/text-doc.ts';
-import type { HeavyCommand, PcUsage } from './pc-usage.ts';
+import { LIST_TIMEOUT_MS, type HeavyCommand, type PcUsage } from './pc-usage.ts';
 
 const GIB = 1024 ** 3;
 export const MEMORY_FOLDER = '.memory';
@@ -29,20 +32,20 @@ export const STALE_MS = 3 * HEARTBEAT_MS;
 export const MEASURE_MS = 60_000;
 /** … and twice as often while Autark is over its budget, so waiting parts start soon after memory is back. */
 const MEASURE_OVER_MS = 30_000;
-/** 18.12.2026: five idle companies alone hold about 1.4 GB on Windows; a smaller budget would only ever hold parts back. */
-const LEAST_BUDGET = 3 * GIB;
+/** Another company's listing that is older than this was given up. */
+const LISTING_MS = LIST_TIMEOUT_MS + 5_000;
 
-/** What all of Autark may hold: `gb` as the person set it (settings ai.memoryGb), else half of this PC's RAM. */
+/** What all of Autark may hold: `gb` as the person set it (settings ai.memoryGb), else half of this PC's RAM; MEMORY_LEAST_GB at least. */
 export function budgetOf(total: number, gb: number): number {
-  return gb > 0 ? gb * GIB : Math.max(LEAST_BUDGET, total / 2);
+  return Math.max(MEMORY_LEAST_GB * GIB, gb > 0 ? gb * GIB : total / 2);
 }
+
+export interface PcLook { turns: number[]; use?: { bytes: number; ageMs: number; budget: number } }
 
 /** What a company's turn gate asks and tells here (agents/dispatch-memory.ts). Ages, not times: each gate has its own clock. */
 export interface PcTurns {
-  /** How long ago each turn at work in the other companies started. */
-  others(): number[];
-  /** What all of Autark holds and may hold; undefined while unknown. */
-  use(): { bytes: number; ageMs: number; budget: number } | undefined;
+  /** The other companies now: how long ago each of their turns started, and what all of Autark holds and may hold (absent while unknown). */
+  look(): PcLook;
   /** This company's turns at work and how long ago each started. */
   tell(turns: ReadonlyMap<string, number>): void;
   /** This company frees its own memory: the others do the same. */
@@ -50,7 +53,7 @@ export interface PcTurns {
 }
 
 interface Measured extends PcUsage { at: number }
-interface Entry { pid: number; at: number; turns: number[]; gb: number; reliefAt?: number; used?: Measured }
+interface Entry { pid: number; at: number; turns: number[]; gb: number; reliefAt?: number; used?: Measured; /** It lists the PC's processes since then. */ measuringAt?: number }
 
 export interface PcMemoryDeps {
   /** The folder all companies share (AppInfo.companies.dir/.memory); undefined: this company is alone. */
@@ -69,10 +72,10 @@ export interface PcMemoryDeps {
   relieve: () => Promise<unknown>;
   /** What the whole PC uses now, in the unit `measure` counts; undefined: unknown. */
   inUse: () => number | undefined;
-  /** What the companies with these runtimes hold (pc-usage.ts readUsage). */
+  /** What the companies with these runtimes hold (pc-usage.ts usageOf). */
   measure: (runtimes: number[]) => Promise<PcUsage | undefined>;
-  /** A new measurement's heaviest command, when it is this company's. */
-  onHeavy?: (heavy: HeavyCommand, budget: number) => void;
+  /** A new measurement: what below this runtime may be a command of at least half the budget (also none). */
+  onHeavy?: (heavy: HeavyCommand[], budget: number) => void;
 }
 
 export class PcMemory implements PcTurns {
@@ -81,8 +84,11 @@ export class PcMemory implements PcTurns {
   /** Start times of the turns at work, by run. */
   private readonly started = new Map<string, number>();
   private timer?: NodeJS.Timeout;
-  private measuredAt = -Infinity;
-  private measuring = false;
+  /** The last listing this company began, also one that failed. */
+  private listedAt = -Infinity;
+  private listing = false;
+  /** The last write failed: the others still see the entry before it. */
+  private unwritten = false;
   /** The newest relief request answered, and the newest measurement looked at. */
   private answered: number;
   private seen = 0;
@@ -104,20 +110,18 @@ export class PcMemory implements PcTurns {
 
   stop(): void { clearInterval(this.timer); }
 
-  /** How long ago each turn of this PC's other companies started. */
-  others(): number[] {
+  look(): PcLook {
     const now = this.deps.now();
-    return this.read().flatMap((entry) => (now - entry.at <= STALE_MS ? entry.turns.map((at) => Math.max(0, now - at)) : []));
-  }
-
-  /** What all of Autark holds (the last measurement) and may hold; undefined without a fresh measurement. */
-  use(): { bytes: number; ageMs: number; budget: number } | undefined {
     const others = this.read();
     const used = this.newest(others);
-    const ageMs = used ? this.deps.now() - used.at : Infinity;
-    return used && ageMs <= STALE_MS ? { bytes: used.bytes, ageMs: Math.max(0, ageMs), budget: this.budget(others) } : undefined;
+    const ageMs = used ? now - used.at : Infinity;
+    return {
+      turns: others.flatMap((entry) => (now - entry.at <= STALE_MS ? entry.turns.map((at) => Math.max(0, now - at)) : [])),
+      ...(used && ageMs <= STALE_MS ? { use: { bytes: used.bytes, ageMs: Math.max(0, ageMs), budget: this.budget(others) } } : {}),
+    };
   }
 
+  /** What all of Autark may hold on this PC now (Settings › General shows it). */
   budget(others = this.read()): number {
     const set = [this.deps.limitGb(), ...others.map((entry) => entry.gb)].filter((gb) => gb > 0);
     return budgetOf(this.deps.total, set.length ? Math.min(...set) : 0);
@@ -143,7 +147,7 @@ export class PcMemory implements PcTurns {
   beat(): void {
     const now = this.deps.now();
     const others = this.read();
-    if (this.own.gb !== this.deps.limitGb() || (this.own.turns.length && now - this.own.at >= HEARTBEAT_MS)) this.write();
+    if (this.unwritten || this.own.gb !== this.deps.limitGb() || (this.own.turns.length && now - this.own.at >= HEARTBEAT_MS)) this.write();
     const asked = Math.max(0, ...others.map((entry) => entry.reliefAt ?? 0));
     if (asked > this.answered) {
       this.answered = asked;
@@ -152,25 +156,48 @@ export class PcMemory implements PcTurns {
     const used = this.newest(others);
     if (used && used.at > this.seen) {
       this.seen = used.at;
-      if (used.heavy?.runtime === this.own.pid && now - used.at <= MEASURE_OVER_MS) this.deps.onHeavy?.(used.heavy, this.budget(others));
+      if (now - used.at <= MEASURE_OVER_MS) this.deps.onHeavy?.(used.heavy.filter((one) => one.runtime === this.own.pid), this.budget(others));
     }
     this.measure(now, used, others);
   }
 
   private measure(now: number, used: Measured | undefined, others: Entry[]): void {
-    if (this.measuring || !this.own.turns.length) return;
+    if (this.listing || !this.own.turns.length) return;
     const budget = this.budget(others);
     const inUse = this.deps.inUse(); // at every beat: the reading the runaway guard compares stays fresh
     if (inUse !== undefined && inUse < budget) return;
     const every = used && used.bytes > budget ? MEASURE_OVER_MS : MEASURE_MS;
-    if (now - Math.max(used?.at ?? -Infinity, this.measuredAt) < every) return; // measuredAt: a failed try counts too
-    this.measuring = true;
-    this.measuredAt = now;
-    void this.deps.measure([this.own.pid, ...others.map((entry) => entry.pid)]).then((usage) => {
-      if (!usage) return;
-      this.own.used = { ...usage, at: this.deps.now() };
+    if (now - Math.max(used?.at ?? -Infinity, this.listedAt) < every) return; // listedAt: a failed try counts too
+    void this.alone(async () => {
+      const usage = await this.deps.measure([this.own.pid, ...others.map((entry) => entry.pid)]);
+      if (usage) this.own.used = { bytes: usage.bytes, heavy: usage.heavy.filter((one) => one.bytes >= budget / 2), at: this.deps.now() };
+      return usage;
+    });
+  }
+
+  /**
+   * One listing of the PC's processes at a time, all companies together: undefined while another one lists, or when `list`
+   * fails. Two that begin at the same moment both let go; each tries again at its next beat.
+   */
+  async alone<T>(list: () => Promise<T | undefined>): Promise<T | undefined> {
+    if (this.listing || this.othersList()) return undefined;
+    this.listing = true;
+    this.own.measuringAt = this.deps.now();
+    this.write();
+    try {
+      if (this.othersList()) return undefined;
+      this.listedAt = this.own.measuringAt;
+      return await list();
+    } catch { return undefined; } finally {
+      this.listing = false;
+      delete this.own.measuringAt;
       this.write();
-    }, () => undefined).finally(() => { this.measuring = false; });
+    }
+  }
+
+  private othersList(): boolean {
+    const now = this.deps.now();
+    return this.read().some(({ measuringAt }) => measuringAt !== undefined && now - measuringAt < LISTING_MS);
   }
 
   private newest(others: Entry[]): Measured | undefined {
@@ -198,7 +225,7 @@ export class PcMemory implements PcTurns {
     this.own.at = this.deps.now();
     this.own.gb = this.deps.limitGb();
     if (!this.deps.dir) return;
-    try { writeAtomic(path.join(this.deps.dir, `${this.deps.id}.json`), JSON.stringify(this.own)); } catch { /* the others see the last entry until it is stale */ }
+    try { writeAtomic(path.join(this.deps.dir, `${this.deps.id}.json`), JSON.stringify(this.own)); this.unwritten = false; } catch { this.unwritten = true; } // the next beat tries again
   }
 }
 
@@ -211,11 +238,18 @@ function entryOf(value: unknown, now: number): Entry | undefined {
   const used = given.used;
   const usedAt = time(used?.at);
   const reliefAt = time(given.reliefAt);
+  const measuringAt = time(given.measuringAt);
   return {
     pid: given.pid!, at, turns: given.turns.flatMap((turn) => time(turn) ?? []), gb: typeof given.gb === 'number' ? given.gb : 0,
     ...(reliefAt !== undefined ? { reliefAt } : {}),
-    ...(used && usedAt !== undefined && typeof used.bytes === 'number' && used.bytes >= 0 ? { used: { at: usedAt, bytes: used.bytes, ...(used.heavy ? { heavy: used.heavy } : {}) } } : {}),
+    ...(measuringAt !== undefined ? { measuringAt } : {}),
+    ...(used && usedAt !== undefined && typeof used.bytes === 'number' && used.bytes >= 0 ? { used: { at: usedAt, bytes: used.bytes, heavy: Array.isArray(used.heavy) ? used.heavy.filter(isHeavy) : [] } } : {}),
   };
+}
+
+function isHeavy(value: unknown): value is HeavyCommand {
+  const one = value as Partial<HeavyCommand> | null;
+  return Boolean(one) && [one!.runtime, one!.root, one!.pid, one!.bytes].every(Number.isFinite) && typeof one!.name === 'string' && (one!.created === undefined || Number.isFinite(one!.created));
 }
 
 function lives(pid: number): boolean {

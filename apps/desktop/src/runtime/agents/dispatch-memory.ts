@@ -7,7 +7,7 @@
 // - short memory is critical memory only (17.12.2026, no switch): available RAM or Windows' commit still available below
 //   CRITICAL_BYTES, or the system's own critical signal on Linux/macOS (system/memory-reading.ts); merely low memory holds nothing;
 // - before any turn waits, Autark frees its own memory (relieve: idle engine processes, hidden browser tabs –
-//   agents/memory-relief.ts), at most every RELIEF_MS, and checks the queue again the moment that is done;
+//   agents/memory-relief.ts), every RELIEF_MS at most (PARKED_RELIEF_MS while only the budget holds parts), then checks the queue;
 // - a waiting turn starts by itself as soon as memory is back (re-check every RECHECK_MS, never a timeout that drops it);
 //   past LONG_WAIT_MS its live line says so in plain words with the biggest apps, and the log's warn puts a Memory line
 //   into STATUS.md, which every agent's prompt shows.
@@ -19,12 +19,12 @@
 // - critical memory counts for the whole PC: the other companies' turns at work and their recent starts hold a turn here too –
 //   a company without a turn of its own for OTHERS_MAX_MS, then one company after the other starts, so none is ever stuck;
 // - over the budget all companies share ('budget') further parts wait, the ones neither a person nor their parent waits for,
-//   until there is room or BUDGET_MAX_MS passed. Every other turn starts as before, and a waiting part is in nobody's way.
-// A turn a person waits on goes before the others, whatever holds the queue.
+//   until there is room or BUDGET_MAX_MS passed. Every other turn starts as before, and a waiting part is in nobody's way;
+// - a turn a person waits on never waits for memory, however short it is: it starts first, and relief is asked for beside it.
 // Owns: deciding when the next dispatched turn may start (this PC's memory, Autark's own lateness and budget), and asking for relief.
 // Never: selects engines, caps engine memory, stops a running turn or closes another program.
 import { MemoryReadings, appText, type HeavyApp } from '../system/memory-reading.ts';
-import type { PcTurns } from '../system/pc-memory.ts';
+import type { PcLook, PcTurns } from '../system/pc-memory.ts';
 
 const MIB = 1024 ** 2;
 // A cold Claude CLI was measured around 290–350 MiB of RAM, and it takes more in Windows commit. Debit recent starts until
@@ -52,8 +52,10 @@ export const BUSY_MAX_MS = 4 * 60_000;
  */
 export const CRITICAL_BYTES = 1024 * MIB;
 
-/** While memory is short Autark frees its own (agents/memory-relief.ts) at most this often. */
+/** While memory is critical Autark frees its own (agents/memory-relief.ts) at most this often. */
 export const RELIEF_MS = 60_000;
+/** Parts parked by the budget ask for it when the parking begins, then this often: what one relief left is in use or comes back soon. */
+export const PARKED_RELIEF_MS = 5 * 60_000;
 /** A turn waiting this long says so in its live line, again every such step, and the first one of a wait tells the log (STATUS.md Memory). */
 export const LONG_WAIT_MS = 5 * 60_000;
 /**
@@ -78,7 +80,7 @@ export interface MemoryDeps {
   /** How late the runtime's event loop is in milliseconds (system/loop-lag.ts); undefined while unknown. */
   lag?: () => number | undefined;
   /**
-   * Autark frees its own memory (idle engine processes, hidden browser tabs) – before any turn waits, at most every RELIEF_MS.
+   * Autark frees its own memory (idle engine processes, hidden browser tabs) – before any turn waits (relieve() says how often).
    * Resolves with what it freed in words ("2 idle engine processes"), or undefined when nothing went.
    */
   relieve?: () => Promise<string | undefined | void>;
@@ -124,7 +126,7 @@ export type MemoryShort = 'ram' | 'commit' | 'pressure' | 'busy' | 'budget';
 interface Admission {
   runId: string;
   split?: { splitId: string; parentRunId: string };
-  /** A person waits on this turn: first in the queue, and never held because Autark is busy. */
+  /** A person waits on this turn: first in the queue, and never held – not by memory, not because Autark is busy. */
   person?: boolean;
   signal: AbortSignal;
 }
@@ -291,8 +293,7 @@ export class TurnMemoryGate {
   }
 
   /** What Autark may still take of its budget after the starts the last measurement does not show (turns at work, by age). */
-  private room(ages: readonly number[], cost: number): number {
-    const use = this.deps.pc?.use();
+  private room(use: PcLook['use'], ages: readonly number[], cost: number): number {
     if (!use) return Infinity;
     return use.budget - use.bytes - cost * ages.filter((age) => age <= use.ageMs + START_WINDOW_MS).length;
   }
@@ -305,14 +306,14 @@ export class TurnMemoryGate {
     return false;
   }
 
-  /** The note as this waiter hears it: a part only the budget holds is not told another turn's reason, 'busy'. */
+  /** The note as this waiter hears it: a part the budget holds is not told the reason another turn waits for. */
   private noteOf(waiter: Waiter, note: WaitNote): WaitNote {
-    return note.short === 'busy' && this.parked.has(waiter) ? { ...note, short: 'budget' } : note;
+    return this.parked.has(waiter) ? { ...note, short: 'budget' } : note;
   }
 
-  /** Autark frees its own memory first (at most every RELIEF_MS); the queue is checked again as soon as it is done. */
-  private relieve(now: number): void {
-    if (!this.deps.relieve || (this.reliefAt !== undefined && now - this.reliefAt < RELIEF_MS && now >= this.reliefAt)) return;
+  /** Autark frees its own memory first, at most `every` so often; the queue is checked again as soon as it is done. */
+  private relieve(now: number, every = RELIEF_MS): void {
+    if (!this.deps.relieve || (this.reliefAt !== undefined && now - this.reliefAt < every && now >= this.reliefAt)) return;
     this.reliefAt = now;
     this.deps.pc?.askRelief();
     let done: Promise<string | undefined | void>;
@@ -334,27 +335,30 @@ export class TurnMemoryGate {
   private admit(): WaitNote | undefined {
     this.stopCheck?.();
     this.stopCheck = undefined;
+    const wasParked = this.parked.size > 0;
     this.parked = new Set();
     if (!this.queue.size) { this.longTold = false; return; }
     const now = this.deps.now();
     const reading = this.read();
     const cost = reading.commit !== undefined ? START_COST : RAM_START_COST;
-    const others = this.deps.pc?.others() ?? [];
+    const pc = this.deps.pc?.look();
+    const others = pc?.turns ?? [];
     const newest = Math.min(...others);
     const own = [...this.active.values()].map((active) => now - active.startedAt);
     let reserved = cost * [...own, ...others].filter((age) => age < START_WINDOW_MS).length;
     let starts = own.filter((age) => age < START_WINDOW_MS).length;
     let splitActive = [...this.active.values()].some((active) => active.split);
-    let room = this.room([...own, ...others], cost);
+    let room = this.room(pc?.use, [...own, ...others], cost);
     if (this.short(reading, reserved)) this.relieve(now);
     while (this.queue.size) {
       let next = this.head();
       if (!next) break;
       const waited = now - next.at;
       const atWork = this.active.size > 0 || (others.length > 0 && (waited < OTHERS_MAX_MS || (newest < OTHERS_MAX_MS && waited < LONG_WAIT_MS)));
-      let held = Boolean(atWork && this.short(reading, reserved));
+      const person = this.forPerson(next.turn);
+      let held = Boolean(!person && atWork && this.short(reading, reserved));
       let overdue = false;
-      if (!held && !this.forPerson(next.turn) && this.busy(starts)) {
+      if (!held && !person && this.busy(starts)) {
         // Waited long enough: it starts anyway, one per recheck so they do not all arrive at once.
         overdue = now - next.at >= BUSY_MAX_MS && (this.overdueAt === undefined || now - this.overdueAt >= RECHECK_MS);
         held = !overdue;
@@ -380,17 +384,16 @@ export class TurnMemoryGate {
       resolve(() => { if (this.active.delete(turn.runId)) this.drain(); });
     }
     if (!this.queue.size) { this.longTold = false; this.lastShort = undefined; return; }
-    if (this.parked.size) this.relieve(now); // over the budget: idle engines and hidden pages go before a part waits long
+    if (this.parked.size) this.relieve(now, wasParked ? PARKED_RELIEF_MS : RELIEF_MS); // over the budget: idle engines and hidden pages go before a part waits long
     this.stopCheck = this.deps.schedule(() => this.drain());
-    this.lastShort = this.short(reading, reserved) ?? (this.parked.size === this.queue.size ? 'budget' : this.busy(starts) ? 'busy' : undefined);
-    const use = this.parked.size ? this.deps.pc?.use() : undefined;
+    this.lastShort = this.parked.size === this.queue.size ? 'budget' : this.short(reading, reserved) ?? (this.busy(starts) ? 'busy' : undefined);
     const note: WaitNote = {
       freeMiB: Math.round(reading.free / MIB), reservedMiB: reserved / MIB, targetMiB: CRITICAL_BYTES / MIB,
       ...(reading.commit !== undefined ? { commitFreeMiB: Math.round(reading.commit / MIB) } : {}),
       ...(reading.pressured ? { pressured: true as const } : {}),
       ...(this.lastShort ? { short: this.lastShort } : {}),
       ...(this.lastShort === 'busy' ? { lagMs: this.lag(), atWork: this.active.size } : {}),
-      ...(use ? { usedMiB: Math.round(use.bytes / MIB), budgetMiB: Math.round(use.budget / MIB) } : {}),
+      ...(pc?.use && this.parked.size ? { usedMiB: Math.round(pc.use.bytes / MIB), budgetMiB: Math.round(pc.use.budget / MIB) } : {}),
     };
     this.tellLong(now, note);
     return note;
