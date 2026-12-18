@@ -6,7 +6,8 @@
 //    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at`;
 //  * a choice's `deadline` is its to-do's `at` the same way (kept only where catalog.ts deadlineAnswer allows it);
 //  * a timer's `repeat` word becomes its to-do's (ledger.repeat, shared/model/repeat.ts);
-//  * settleRing: the ring is stored once (ledger.ringedAt) – a time set that came already counts as rung.
+//  * settleRing: the ring is stored once (ledger.ringedAt) – a time set that came already counts as rung;
+//  * keepHandled: a copy from another PC never undoes a ring or a round that happened here.
 // Owns: those rules. Never: arms or rings anyone.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -15,7 +16,7 @@ import { deadlineAnswer, specFor, type UiBlock } from '../../shared/blocks/catal
 import { validateBlock } from '../../shared/blocks/validate.ts';
 import { parseDuration } from '../../shared/blocks/coerce.ts';
 import { repeatWord } from '../../shared/model/repeat.ts';
-import type { Task } from '../../shared/model/tasks.ts';
+import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { isAskBlock } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 
@@ -59,4 +60,25 @@ export function prepareWidget(widget: UiBlock, from: number, by: string, zone: s
 export function settleRing(draft: Task, before: Pick<Task, 'at'> | undefined, now: number): void {
   if (draft.assigneeKind !== 'human' || draft.at === undefined || draft.at === before?.at || draft.at >= now - LATE_MS) return;
   draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, now) };
+}
+
+/**
+ * The sync replaces a row whole (devices/sync/tables.ts): an edit made on another PC while the link was down comes without
+ * what was handled here meanwhile, and the same ring or round would come a second time. The later ringedAt stays; a round
+ * that ran keeps the next time it set, unless the edit set one still ahead. True when `incoming` was changed: it goes back.
+ */
+export function keepHandled(incoming: Task, here: Task): boolean {
+  const handled = here.ledger.ringedAt ?? 0;
+  if (handled <= (incoming.ledger.ringedAt ?? 0)) return false;
+  if (incoming.at !== undefined && incoming.at <= handled && !isFinished(incoming.status)) {
+    if (incoming.ledger.repeat) {
+      if (here.at !== undefined && here.at > handled) {
+        incoming.at = here.at;
+        incoming.ledger = { ...incoming.ledger, repeatFrom: here.ledger.repeatFrom };
+      } else if (incoming.assigneeKind === 'agent') return false; // it repeats only since the edit: its first round sets the next time
+    }
+    if (incoming.waitingOn?.on === 'outside' && here.status === 'open') { incoming.status = 'open'; delete incoming.waitingOn; } // its time opened it (tasks/due.ts wake)
+  }
+  incoming.ledger = { ...incoming.ledger, ringedAt: handled };
+  return true;
 }

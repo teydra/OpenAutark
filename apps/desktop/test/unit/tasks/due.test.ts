@@ -100,7 +100,7 @@ test('a PC that starts after a ring came due waits for the sync, then rings what
   } finally { stop(); }
 });
 
-/** dev_a (the smaller id) and dev_b, linked; `leave` takes dev_a out of reach, `back` brings it again. */
+/** dev_a (the smaller id) and dev_b, linked; `leave` takes dev_a out of reach, `back` brings it again; `apart` cuts the link both ways, `joined` brings it up and syncs. */
 function twoPcs() {
   const net = new Net();
   const a = makePc(net, 'dev_a');
@@ -113,7 +113,9 @@ function twoPcs() {
   const leave = () => { net.pcs.delete('dev_a'); b.repo.patch('dev_a', { status: 'offline', lastSeenAt: b.h.clock.now() }); };
   const back = () => { net.pcs.set('dev_a', a); b.repo.patch('dev_a', { status: 'online', lastSeenAt: b.h.clock.now() }); };
   const both = (ms: number) => { for (const pc of [a, b]) pc.h.clock.advance(ms); };
-  return { a, b, leave, back, both };
+  const apart = () => net.part(a, b);
+  const joined = async () => { net.together(a, b); a.sync.core.online('dev_b'); b.sync.core.online('dev_a'); await settle(); await settle(); };
+  return { a, b, leave, back, both, apart, joined };
 }
 const ringOf = (pc: Pc) => watcherOf(pc.h).ring();
 const total = (pcs: Pc[], taskId: string) => pcs.reduce((sum, pc) => sum + rings(pc.h, taskId), 0);
@@ -135,6 +137,75 @@ test('two devices of one company (18.12.2026): only the company PC rings – the
   for (const todo of todos) assert.ok(a.h.tasks.get(todo.id)!.ledger.ringedAt, `${todo.title} rang`);
   assert.equal(b.h.notified.length, 0, 'dev_b rang nothing at all');
   for (const pc of [a, b]) assert.equal(ringOf(pc), 0, 'nothing is left to ring');
+});
+
+/** dev_b's next change wins over what dev_a changes meanwhile: its list is further on. */
+const getAhead = (pc: Pc) => { for (let i = 0; i < 6; i++) pc.h.tasks.create({ title: `Filler ${i}`, assigneeKind: 'human', createdBy: HUMAN_ID }); };
+
+test('a to-do edited on the other PC while the link was down does not ring again: what rang stays rung, the edit wins', async () => {
+  const { a, b, both, apart, joined } = twoPcs();
+  const todo = a.h.tasks.create({ title: 'Zahnarzt', assigneeKind: 'human', createdBy: HUMAN_ID, at: a.h.clock.now() + H });
+  await settle();
+  apart();
+  both(H + 1000);
+  assert.equal(ringOf(a), 1, 'dev_a rings it');
+  getAhead(b);
+  both(M);
+  b.h.tasks.update(todo.id, { title: 'Zahnarzt, Karte mitnehmen' }, HUMAN_ID);
+  await joined();
+  assert.equal(a.h.tasks.get(todo.id)!.title, 'Zahnarzt, Karte mitnehmen', 'the later edit wins');
+  assert.deepEqual([ringOf(a), ringOf(b)], [0, 0], 'it rang already');
+  assert.ok(b.h.tasks.get(todo.id)!.ledger.ringedAt, 'dev_b knows it rang');
+  b.h.tasks.snooze(todo.id, b.h.clock.now() + H);
+  await settle();
+  both(H + 1000);
+  assert.deepEqual([ringOf(a), ringOf(b)], [1, 0], 'a new time rings again');
+});
+
+test('a repeating task edited on the other PC while the link was down: its round runs once and its next time stays; a new time set there wins', async () => {
+  const { a, b, both, apart, joined } = twoPcs();
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_ida', 'Ida', pc === a ? {} : { deviceId: 'dev_a' }));
+  const t0 = a.h.clock.now();
+  const make = (title: string) => a.h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: t0 + H, repeat: '2h' });
+  const [task, moved] = [make('Check the reply'), make('Check the shop')];
+  const wakes = (id: string) => a.h.wakeRows().filter((row) => row.task_id === id && row.reason === 'schedule').length;
+  await settle();
+  apart();
+  both(H + 1000);
+  ringOf(a);
+  const next = a.h.tasks.get(task.id)!.at!;
+  assert.ok(next > a.h.clock.now(), 'the round ran, the next time is ahead');
+  const ran = wakes(task.id);
+  a.h.db.run("DELETE FROM wakes"); // the round was taken and done
+  getAhead(b);
+  both(M);
+  b.h.tasks.update(task.id, { title: 'Check the reply from Paul' }, HUMAN_ID);
+  const chosen = b.h.clock.now() + 5 * H;
+  b.h.tasks.update(moved.id, { at: chosen }, HUMAN_ID);
+  await joined();
+  ringOf(a);
+  assert.equal(ran, 1);
+  assert.equal(wakes(task.id), 0, 'the round does not run a second time');
+  for (const pc of [a, b]) {
+    assert.deepEqual([pc.h.tasks.get(task.id)!.title, pc.h.tasks.get(task.id)!.at], ['Check the reply from Paul', next], `${pc.id}: the edit and the next time`);
+    assert.equal(pc.h.tasks.get(moved.id)!.at, chosen, `${pc.id}: the new time set there`);
+  }
+});
+
+test('a task the sync replaced has a higher rev than the copy it replaced, so an open window takes it', async () => {
+  const { a, b, both, apart, joined } = twoPcs();
+  const task = a.h.tasks.create({ title: 'Invoice', assigneeKind: 'human', createdBy: HUMAN_ID });
+  await settle();
+  apart();
+  for (const title of ['Invoice 1', 'Invoice 2', 'Invoice 3']) a.h.tasks.update(task.id, { title }, HUMAN_ID);
+  const before = a.h.tasks.get(task.id)!.rev;
+  getAhead(b);
+  both(M);
+  b.h.tasks.update(task.id, { title: 'Invoice, paid' }, HUMAN_ID);
+  await joined();
+  const after = a.h.tasks.get(task.id)!;
+  assert.equal(after.title, 'Invoice, paid');
+  assert.ok(after.rev > before, `rev ${after.rev} is newer than ${before}`);
 });
 
 test('preferences.companyPc names the company PC by its number on every PC; a number no own PC carries: nobody takes over, the work waits until it is cleared', async () => {
