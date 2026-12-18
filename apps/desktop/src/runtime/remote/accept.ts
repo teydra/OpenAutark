@@ -51,7 +51,9 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const { info } = accepted;
   const listed = numbers.deviceByKey(info.pub);
   if (listed?.removedAt !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; a removed device does not come back with the same key.');
-  let user = listed?.user ?? accepted.user; // a device that joins again takes its old place
+  // a device that joins again takes its old place, and only as the person Accept named
+  if (listed && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
+  let user = accepted.user;
   if (user === undefined) {
     if (!accepted.newPerson || !deps.createPerson) throw new WorkforceError('bad_request', 'Name the person this device belongs to.');
     const personId = deps.createPerson(accepted.newPerson);
