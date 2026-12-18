@@ -61,8 +61,12 @@ export function shareAgentsOff({ db, clock, numbers, bus, shared, told, log }: A
   /** Takes the PC's value into this company's list. */
   const take = (n: number, ref: string | undefined, off: boolean): void => {
     unsaid = false; failed = 0;
+    const was = seen;
     seen = off; // first: the announcement of the change comes back here
-    numbers.setCommOnly(n, off);
+    try { numbers.setCommOnly(n, off); } catch (error) {
+      seen = was; // not taken: the next look must not read the difference as a change made here
+      throw error;
+    }
     agree(off);
     if (ref) told(ref);
   };
