@@ -113,6 +113,7 @@ export function harness(options: HarnessOptions = {}) {
     mkdir: options.realMkdir ? undefined : async (dir) => { made.push(dir); },
     detectDeps: { fetch: options.fetch ?? offline, probeTimeoutMs: 1 },
     settings: options.settings,
+    terminal: { platform: 'win32' }, // the spawn is fake; a Linux runner without a terminal app must not decide the test
   });
   const upserts: Account[] = [];
   bus.on('account.upserted', (account) => upserts.push(account));
