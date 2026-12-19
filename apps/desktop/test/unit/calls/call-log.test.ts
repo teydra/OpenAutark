@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { CALL_LINES, CALL_LINE_TEXT, callLength, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { CALL_LINES, CALL_LINE_TEXT, callHolder, callLength, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
@@ -462,6 +462,51 @@ test('join: the holder leaving with only a device on another PC in hands the cal
   writeCallRow(h.services as RuntimeServices, nextRow, (record) => ({ ...record, joined: [{ participant: 'device:pc', name: 'office-pc', pc: 'dev_server' }] }));
   h.log.end(next, PC.key);
   assert.ok(h.record(next).endedAt !== undefined, 'nobody reachable takes it: it ends');
+});
+
+test('the row says whose app draws the recording sign, and it follows the call to its next holder', () => {
+  const h = setup();
+  new DevicesRepo(h.db).upsert({ id: 'dev_book', name: 'laptop', kind: 'pc', role: 'home', fingerprint: 'fp_book', addresses: [], caps: {}, status: 'online', self: true });
+  Object.assign(h.services, { devices: { online: () => true } });
+  for (const signs of [true, undefined] as const) {
+    const id = h.log.start(h.chat.id, { ...PC, signs: true });
+    assert.equal(h.record(id).signs, 'dev_book/device:pc', 'the holder by its name');
+    h.log.joinDevice(h.chat.id, id, { ...PHONE_DEVICE, ...(signs ? { signs } : {}) });
+    assert.equal(h.record(id).joined?.[0]?.signs, signs);
+    h.log.end(id, PC.key);
+    assert.deepEqual([callHolder(h.record(id)), h.record(id).signs], ['dev_book/device:dev_phone', signs && 'dev_book/device:dev_phone'], 'handed on here');
+    const office = { participant: 'device:pc', name: 'office-pc', pc: 'dev_server', ...(signs ? { signs } : {}) };
+    h.chats.send({ conversationId: h.chat.id, body: 'x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'x', details: { callId: id, device: office } } } });
+    h.log.end(id, PHONE_DEVICE.key);
+    assert.deepEqual([callHolder(h.record(id)), h.record(id).signs], ['dev_server/device:pc', signs && 'dev_server/device:pc'], 'handed to another PC');
+    writeCallRow(h.services as RuntimeServices, h.chats.messages(h.chat.id, { limit: 50 }).find((m) => callRecord(m)?.id === id)!.id, (record) => ({ ...record, endedAt: h.clock.now() }));
+  }
+});
+
+test('a page that says it only now signs its legs that stand: in the row here, by a note to the PC that holds the call', () => {
+  const h = setup();
+  const s = h.services as RuntimeServices;
+  const id = h.log.start(h.chat.id, PC);
+  h.log.joinDevice(h.chat.id, id, PHONE_DEVICE);
+  assert.deepEqual([h.record(id).signs, h.record(id).joined?.[0]?.signs], [undefined, undefined]);
+  h.log.showsRecording({ ...PC, signs: true });
+  h.log.showsRecording({ ...PHONE_DEVICE, signs: true });
+  assert.deepEqual([h.record(id).signs, h.record(id).joined?.[0]?.signs], [callHolder(h.record(id)), true]);
+  h.log.end(id);
+  const notes = () => h.chats.messages(h.chat.id, { limit: 100 }).map((m) => m.meta.status?.details).filter((details) => details?.callId === 'call_far').map((details) => (details!.device as { signs?: true }).signs);
+  const far: CallRecord = { id: 'call_far', participant: 'device:pc', name: 'office-pc', pc: 'dev_server', startedAt: h.clock.now(), lines: [] };
+  const row = h.chats.send({ conversationId: h.chat.id, body: 'Call', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call: far } });
+  h.log.joinDevice(h.chat.id, 'call_far', PC);
+  const me = { participant: 'device:pc', name: 'laptop' };
+  writeCallRow(s, row.id, (record) => ({ ...record, joined: [me] }));
+  h.log.showsRecording({ ...PC, signs: true });
+  assert.deepEqual(notes(), [undefined], 'an older app holds the call: it would not write it');
+  writeCallRow(s, row.id, (record) => ({ ...record, signs: 'dev_server/device:pc' }));
+  h.log.showsRecording({ ...PC, signs: true });
+  assert.deepEqual(notes(), [undefined, true]);
+  writeCallRow(s, row.id, (record) => ({ ...record, joined: [{ ...me, signs: true }] }));
+  h.log.showsRecording({ ...PC, signs: true });
+  assert.deepEqual(notes(), [undefined, true], 'once');
 });
 
 test('rpc: the person\'s second device joins and gets the sound, the first stays in quiet; a start without the call\'s id (a line) never takes the sound back, its Join does', async (t) => {

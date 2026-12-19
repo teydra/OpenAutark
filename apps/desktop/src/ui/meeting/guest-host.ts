@@ -269,6 +269,7 @@ function follow(own: Own, call: LiveCall | undefined): void {
   const mine = selfIdentity(settings.value?.profile).name;
   for (const wire of open) if (wire.line.name && wire.line.name !== mine && !seats.has(wire.line.name)) seats.set(wire.line.name, wire);
   host.people(roster(own, call, seats));
+  host.recording(cleanGuestName(call.recording?.name ?? '') || (call.recording ? 'Somebody' : ''));
   const inside = own.guests.filter((guest) => guest.state === 'in');
   untracked(() => {
     own.circle?.update(own.me, inside);

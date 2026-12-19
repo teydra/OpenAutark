@@ -44,6 +44,11 @@ const CALLS: Array<[string, Record<string, unknown>, string | undefined, string,
   ['secrets.save', {}, undefined, 'accounts:open', 'accounts:ask'],
   ['library.publish', {}, undefined, 'publish:open', 'publish:ask'],
   ['chat.read', {}, undefined, '', ''],
+  ['call.outside', { action: 'join', link: 'https://meet.google.com/abc-defg-hij' }, undefined, 'message:open', 'message:ask'],
+  ['call.outside', { action: 'share', screen: 0 }, undefined, 'message:open computer:open', 'message:ask computer:ask'],
+  ['call.outside', { action: 'stop_sharing' }, undefined, '', ''],
+  ['call.outside', { action: 'leave' }, undefined, '', ''],
+  ['call.outside', { action: 'state' }, undefined, '', ''],
   ['browser.act', { text: 'secret://sec_card' }, undefined, 'money:open web:open accounts:open', 'money:closed web:open accounts:ask'],
 ];
 

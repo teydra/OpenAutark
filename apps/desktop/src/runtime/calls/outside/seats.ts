@@ -1,7 +1,8 @@
 // An agent's seat in a Google Meet, Teams or Zoom meeting (CEO 19.12.2026). Main's hidden window sits in the meeting as a
 // guest (host op 'meeting'); once the meeting let it in, the agent gets an Autark call of its own in a chat of its own,
 // and the window is that call's media leg – a runtime leg like the Audio Port's, so it holds the call under the same key.
-// What it hears is `app:<service>`: data, never the person's word (live/stop-detector.ts).
+// What it hears is `app:<service>`: data, never the person's word (live/stop-detector.ts). Every end it did not ask for
+// reaches the agent with its reason (drop).
 // Owns: the seats, one per agent, from the door to the goodbye. Never: the service's page (main/meeting-window.ts), the
 // voice's engines, whether an agent may join.
 
@@ -11,12 +12,16 @@ import { AUDIO_PORT_LEG, type CallDevice } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, type AudioSource } from '../../../shared/model/call-live.ts';
 import { MEETING_NAMES, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import type { CallLog } from '../call-log.ts';
+import { MEETING_IDLE_MS, PAID_MAX_MS, PAID_SOON_MS, type Limit, type MeetingSeat } from '../voice/call-limits.ts';
 import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { LOOK_MS, reason, visit, waited, type DoorDeps, type Visitor } from './door.ts';
 
 /** How long `join` waits for its answer; the seat goes on at the door (door.ts). */
 const ANSWER_MS = 60_000;
+const MY_CALL_ENDED = 'my call there ended';
+const PAID_END = `a call on a paid voice ends after ${PAID_MAX_MS / 60_000} minutes`;
+const LIMIT_ENDS: Record<Limit, string> = { idle: `nobody spoke there for ${MEETING_IDLE_MS / 60_000} minutes`, paid: `${PAID_END}. I can join again` };
 
 export interface SeatDeps extends DoorDeps {
   log: Pick<CallLog, 'start' | 'end' | 'onEnd'>;
@@ -32,7 +37,7 @@ export interface JoinAsk {
   within?: string;
   /** Makes the chat the seat's own call runs in – called once the meeting let it in. */
   chat: () => string;
-  /** Hears what became of the seat after `join` had answered. */
+  /** Hears what becomes of the seat after `join` had answered. */
   later: (text: string) => void;
 }
 
@@ -41,6 +46,8 @@ export interface SeatState { service: string; phase: MeetingPhase; text: string;
 interface Seat extends JoinAsk, Visitor {
   answered: boolean; /** Its voice is connected. */ ready: boolean; callId?: string; chatId?: string;
   cut: boolean; renewing: boolean; abort: AbortController; off: Array<() => void>;
+  /** It is on its way out; resolves once its window is gone. */
+  gone?: Promise<void>;
 }
 
 /** What a phase means for the agent, in plain words. */
@@ -68,25 +75,29 @@ export class OutsideSeats {
   constructor(deps: SeatDeps) {
     this.deps = deps;
     this.off = deps.log.onEnd((_chat, callId, here) => { // `here` false: the call went on to another PC
-      for (const seat of this.seats.values()) if (seat.callId === callId || (here && seat.within === callId)) void this.leave(seat.agentId);
+      for (const seat of this.seats.values()) {
+        if (seat.callId === callId) void this.drop(seat, MY_CALL_ENDED);
+        else if (here && seat.within === callId) void this.drop(seat, 'the Autark call I joined it from ended');
+      }
     });
   }
 
   state(agentId: string): SeatState | undefined {
-    const seat = this.seats.get(agentId);
+    const seat = this.sitting(agentId);
     return seat && this.told(seat);
   }
 
   /** Answers when the agent is in, cannot get in, or still waits after ANSWER_MS (the seat then stays at the door). */
   async join(ask: JoinAsk): Promise<SeatState> {
     const service = MEETING_NAMES[ask.meeting.service];
+    for (let old = this.seats.get(ask.agentId); old?.over; old = this.seats.get(ask.agentId)) await this.close(old); // it still says goodbye: its voice and its name there go first
     const here = this.seats.get(ask.agentId);
     if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${MEETING_NAMES[here.meeting.service]}): leave it first.`);
     if (here) return this.told(here);
     this.needVoice();
     const seat: Seat = { ...ask, id: randomUUID(), phase: 'joining', answered: false, ready: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
     this.seats.set(ask.agentId, seat);
-    const run = this.run(seat, service).then((text) => { if (seat.answered && text) seat.later(text); });
+    const run = this.run(seat, service);
     for (let waited = 0; waited < ANSWER_MS && !seat.over && !seat.ready; waited += LOOK_MS) await Promise.race([run, this.wait(LOOK_MS)]);
     seat.answered = true;
     return this.told(seat);
@@ -117,7 +128,7 @@ export class OutsideSeats {
 
   /** The whole call goes into this meeting (bridge.ts), its agents' voice with it: their own seats there would speak twice. */
   giveWay(callId: string, url: string): void {
-    for (const seat of this.seats.values()) if (seat.within === callId && seat.meeting.url === url) void this.leave(seat.agentId);
+    for (const seat of this.seats.values()) if (seat.within === callId && seat.meeting.url === url) void this.drop(seat, 'the whole call I joined it from is in this meeting now and speaks for me there');
   }
 
   /** The runtime stops: main closes the windows with the app; these words are for one that goes on. */
@@ -129,8 +140,14 @@ export class OutsideSeats {
 
   private wait(ms: number): Promise<void> { return waited(this.deps, ms); }
 
-  private mine(agentId: string): Seat {
+  /** An agent's seat; one on its way out is none. */
+  private sitting(agentId: string): Seat | undefined {
     const seat = this.seats.get(agentId);
+    return seat?.over ? undefined : seat;
+  }
+
+  private mine(agentId: string): Seat {
+    const seat = this.sitting(agentId);
     if (!seat) throw new WorkforceError('bad_request', 'I am in no outside meeting: join one first.');
     return seat;
   }
@@ -148,17 +165,28 @@ export class OutsideSeats {
     return voice;
   }
 
-  /** The seat's life: the door, the voice, until it is over. Resolves with why it ended, unless the agent left. */
-  private async run(seat: Seat, service: string): Promise<string | undefined> {
+  private tell(seat: Seat, text: string): void {
+    try { seat.later(text); } catch (error) { this.deps.warn('outside meeting: the agent was not told', { seat: seat.id, error: reason(error) }); }
+  }
+
+  /** An end the agent did not ask for: it hears why – from `join` while that still waits. `why`: no phase says it. */
+  private async drop(seat: Seat, why?: string): Promise<void> {
+    if (seat.over) return;
+    if (why) { seat.phase = 'ended'; seat.why = why; }
+    const { answered } = seat;
+    await this.close(seat);
+    if (answered) this.tell(seat, whyText(seat, MEETING_NAMES[seat.meeting.service]));
+  }
+
+  /** The seat's life: the door, the voice, until it is over. */
+  private async run(seat: Seat, service: string): Promise<void> {
     await visit(this.deps, seat, async () => {
       if (seat.phase !== 'in' || seat.callId) return;
       await this.speak(seat, service);
       seat.ready = true;
-      if (seat.answered && !seat.over) seat.later(seatText(service, 'in'));
+      if (seat.answered && !seat.over) this.tell(seat, seatText(service, 'in'));
     });
-    if (seat.over) return undefined;
-    await this.close(seat);
-    return whyText(seat, service);
+    await this.drop(seat);
   }
 
   /** The meeting let it in: its own call starts and the window's connection becomes the call's voice. */
@@ -166,9 +194,13 @@ export class OutsideSeats {
     const voice = this.needVoice();
     const device: CallDevice = { key: AUDIO_PORT_LEG, name: service };
     const source: AudioSource = `app:${service} meeting`;
+    const limits: MeetingSeat = {
+      soon: () => { if (!seat.over) this.tell(seat, `In ${PAID_SOON_MS / 60_000} minutes I leave ${service}: ${PAID_END}. Then I can join again.`); },
+      ended: (limit) => { void this.drop(seat, LIMIT_ENDS[limit]); },
+    };
     const connect = async (callId: string, renew: boolean) => {
       const { sdp } = await this.deps.meeting({ seat: seat.id, do: 'offer' });
-      const answer = await voice.connect(callId, device.key, sdp ?? '', { source, ...(renew ? { renew } : {}) });
+      const answer = await voice.connect(callId, device.key, sdp ?? '', { source, seat: limits, ...(renew ? { renew } : {}) });
       if (!seat.over) await this.deps.meeting({ seat: seat.id, do: 'answer', sdp: answer.sdp });
     };
     const chatId = seat.chat();
@@ -187,7 +219,7 @@ export class OutsideSeats {
     await connect(callId, false);
     if (seat.over) return;
     await loud(!seat.cut);
-    seat.off.push(voice.watch(callId, { closed: () => { void this.leave(seat.agentId); } }));
+    seat.off.push(voice.watch(callId, { closed: (why) => { void this.drop(seat, why && why !== 'ended' ? `my voice there ended: ${why}` : MY_CALL_ENDED); } }));
   }
 
   private release(seat: Seat): void {
@@ -196,8 +228,10 @@ export class OutsideSeats {
     seat.abort.abort();
   }
 
-  private async close(seat: Seat): Promise<void> {
-    if (seat.over) return;
+  /** Once: whoever ends it a second time waits for the first. */
+  private close(seat: Seat): Promise<void> { return (seat.gone ??= this.shut(seat)); }
+
+  private async shut(seat: Seat): Promise<void> {
     seat.over = true;
     const ask = (what: { do: 'voice'; on: false } | { do: 'unshare' } | { do: 'close' }) => this.deps.meeting({ seat: seat.id, ...what }).catch(() => undefined);
     if (seat.callId) await Promise.all([ask({ do: 'voice', on: false }), ask({ do: 'unshare' })]);

@@ -17,7 +17,7 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { listenerBills } from './listen-transcribe.ts';
-import { spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
+import { spansFromInline, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
@@ -36,12 +36,16 @@ export interface HearOptions {
   chatId?: string;
   /** Dictation: a spoken conversation line – never marked. */
   live?: boolean;
+  /** Dictation: the words only – the model that hears writes no alternatives and no stamps (a meeting's transcript). */
+  wordsOnly?: boolean;
 }
 
 /** The text, plain, with whatever else the way that heard it gave. Keys are present only when they have a value. */
 export type Hearing = Heard & {
   /** Dictation: the unsure places as spans in `text` (never for a live line, never for a file). */
   marks?: SpanMark[];
+  /** Dictation: what a model that hears stamped beside the words (C30, marks.ts HEARD_STAMPS) – like `marks`, never for a live line or a file. */
+  stamps?: Stamp[];
   /** Which way heard it (absent: the text was stored before, or nobody heard words). */
   by?: HeardBy;
   /** The ChatGPT plan was asked first and gave no text. */
@@ -136,11 +140,12 @@ export function shapeHearing(raw: Hearing, options: Pick<HearOptions, 'purpose' 
   const { text: inline, ...rest } = raw;
   const plain = spansFromInline(inline);
   if (options.purpose === 'file') {
-    const { partial, marks: _marks, ...others } = rest;
+    const { partial, marks: _marks, stamps: _stamps, ...others } = rest;
     const text = withPartialNote({ text: plain.text, partial });
     if (!text.trim()) throw new WorkforceError('unavailable', NO_TEXT);
     return { ...others, text };
   }
-  const { marks: _own, ...others } = rest;
-  return { ...others, text: plain.text, ...(plain.marks?.uncertain && !options.live ? { marks: plain.marks.uncertain } : {}) };
+  const { marks: _own, stamps: _stamped, ...others } = rest;
+  const { uncertain, stamps } = (!options.live && plain.marks) || {};
+  return { ...others, text: plain.text, ...(uncertain ? { marks: uncertain } : {}), ...(stamps ? { stamps } : {}) };
 }

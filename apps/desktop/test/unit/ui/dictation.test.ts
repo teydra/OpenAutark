@@ -169,6 +169,18 @@ test('a long take is heard piece by piece while recording, with the earlier text
   assert.equal(result.kept, undefined);
 });
 
+test('C30: a finished take carries its pauses and what the hearing model stamped, beside a text that shows neither', async () => {
+  const text = 'Ich nehme den ersten Entwurf. Nein, doch lieber den zweiten.';
+  const t = setup({ heard: () => ({ text, stamps: [{ at: 0, say: 'sighs' }] }) });
+  await t.dictation.start();
+  t.say(4_000);
+  t.say(5_000, 0);
+  t.say(4_000);
+  const result = await t.dictation.finish('de');
+  assert.equal(result.text, text);
+  assert.deepEqual(result.marks?.stamps, [{ at: 0, say: 'sighs' }, { at: text.indexOf('Nein'), say: 'pause 5 s' }]);
+});
+
 test("a failed piece is kept (with why) while the other pieces' text comes back", async () => {
   const t = setup({ heard: (call) => (call === 2 ? new Error('plan limit reached') : { text: `part ${call}` }) });
   await t.dictation.start();

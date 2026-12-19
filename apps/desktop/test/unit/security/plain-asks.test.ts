@@ -20,6 +20,7 @@ import { answerOptions } from '../../../src/ui/settings/security-model.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { ctxFor, setup as toolSetup, tool } from '../tools/helpers.ts';
+import { realTool } from './declared.ts';
 
 const COMMAND = 'cd /tmp && for b in google-chrome chromium; do find ~ -iname "*lebenslauf*"; done';
 
@@ -166,6 +167,17 @@ test('a file search and a web search say what they look for', () => {
   assert.equal(plainSentence({ capability: 'read', verb: 'search', text: 'Mietvertrag' }), 'I want to search your files for “Mietvertrag”.');
   assert.equal(plainSentence({ capability: 'web', web: 'search', text: 'Heizung kaputt Mietrecht' }), 'I want to search the web for “Heizung kaputt Mietrecht”.');
   assert.equal(plainSentence({ capability: 'read', name: 'Mietvertrag.pdf' }), 'I want to read the file “Mietvertrag.pdf”.');
+});
+
+test('a meeting outside Autark: the ask names the service, what people there will see and hear, and that this PC is captured', () => {
+  const words = (args: Record<string, unknown>) => realTool('call.outside').describe!(args as never, ctxFor(toolSetup())).ask;
+  const join = { action: 'join', link: 'https://meet.google.com/abc-defg-hij' };
+  assert.equal(plainSentence({ capability: 'message', ...words(join) }), 'I want to join a Google Meet meeting as a guest.');
+  assert.equal(plainSentence({ capability: 'message', ...words({ action: 'join' }) }), 'I want to join a meeting outside Autark as a guest.');
+  const share = words({ action: 'share', window: 'Budget.xlsx', audio: ['mic'] });
+  assert.equal(plainSentence({ capability: 'message', ...share }), 'I want to share the microphone and the window “Budget.xlsx” in a meeting outside Autark.');
+  assert.equal(plainSentence({ capability: 'computer', ...share }), 'I want to capture the microphone and the window “Budget.xlsx” on this PC for a meeting outside Autark.');
+  assert.match(plainSentence({ capability: 'message', ...words({ action: 'share', window: 'A long window title '.repeat(8), audio: ['mic', 'pc'] }) }), /^I want to share the microphone, this PC's sound and the window “A long/);
 });
 
 test('every switch has a sentence, never "undefined"', () => {

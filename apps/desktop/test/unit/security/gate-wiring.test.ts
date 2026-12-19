@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { declaredNeed } from './declared.ts';
+import { declaredNeed, realTool } from './declared.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
@@ -61,6 +61,63 @@ test('registry: Trust AI mode passes everything but its switches', async () => {
   assert.equal(ran, 1);
 });
 
+/** The real call.outside behind the real gate; only its run is a stand-in that notes what got through. */
+function outsideMeeting(h: ReturnType<typeof secured>) {
+  const ran: string[] = [];
+  const registry = new Registry({ services: () => h.services });
+  registry.register({ ...realTool('call.outside'), run: async (args) => { ran.push((args as { action: string }).action); return { content: [{ type: 'text', text: 'ok' }] }; } });
+  const { services: _s, ...base } = ctxFor(h);
+  const step = async (args: Record<string, unknown>) => (await registry.call('call.outside', args, base, `call_${Math.random()}`)).isError !== true;
+  const held = () => h.services.security.requests().map((one) => one.capability);
+  return { ran, step, held };
+}
+const MEET = 'https://meet.google.com/abc-defg-hij';
+
+test('outside meeting, Secure mode: joining and sharing wait for the person, leaving and stopping do not', async () => {
+  const h = secured();
+  const { ran, step, held } = outsideMeeting(h);
+  assert.equal(await step({ action: 'join', link: MEET }), false);
+  assert.deepEqual([ran, held()], [[], ['message']]);
+  assert.equal(await step({ action: 'share', screen: 0, audio: ['mic'] }), false);
+  assert.deepEqual(ran, [], 'nothing reached the meeting');
+  h.settings.update({ security: { ...securityDefaults('secure'), message: 'yes' } } as never);
+  assert.equal(await step({ action: 'share', screen: 1 }), false, 'messages open: this PC\'s picture is a switch of its own');
+  assert.ok(held().includes('computer'));
+  for (const action of ['stop_sharing', 'leave']) assert.equal(await step({ action }), true, action);
+  assert.deepEqual(ran, ['stop_sharing', 'leave']);
+});
+
+test('outside meeting, Trust AI mode: joining and sharing follow the switch for messages to other people', async () => {
+  const h = secured();
+  const { ran, step } = outsideMeeting(h);
+  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  for (const args of [{ action: 'join', link: MEET }, { action: 'share' }]) assert.equal(await step(args), false, args.action);
+  assert.deepEqual(ran, []);
+  h.settings.update({ security: securityDefaults('trust') } as never);
+  for (const args of [{ action: 'join', link: MEET }, { action: 'share' }]) assert.equal(await step(args), true, args.action);
+  assert.deepEqual(ran, ['join', 'share']);
+});
+
+test('outside meeting: a late yes is for that meeting and that picture only', async () => {
+  const h = secured();
+  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  const { ran, step } = outsideMeeting(h);
+  const allow = () => h.services.security.answer(h.services.security.requests()[0].id, 'once');
+  const here = (outsideLink: string) => h.chats.update(h.chat.id, { settings: { outsideLink } }, 'human');
+  here(MEET);
+  assert.equal(await step({ action: 'join' }), false);
+  allow();
+  here('https://meet.google.com/zzz-zzzz-zzz');
+  assert.equal(await step({ action: 'join' }), false, 'the chat names another meeting now');
+  here(MEET);
+  assert.equal(await step({ action: 'join' }), true);
+  h.services.security.answer(h.services.security.requests()[0].id, 'decline');
+  assert.equal(await step({ action: 'share', window: 'Budget' }), false);
+  allow();
+  assert.equal(await step({ action: 'share', window: 'Budget', audio: ['mic'] }), false, 'the microphone was not in the yes');
+  assert.equal(await step({ action: 'share', window: 'Budget' }), true);
+  assert.deepEqual(ran, ['join', 'share']);
+});
 function agentCtx(services: RuntimeServices, agentId?: string): HandlerContext {
   // FX1: no agent here = the person's window
   return { scope: { kind: 'owner', ...(agentId ? { agentId } : { person: true as const }) }, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal };
