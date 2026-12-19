@@ -1,5 +1,6 @@
 // Owns: host checks of WordEar with the app's own net (res/raw/hey_autark.bin) on sound files (test/phoneuse/hotword): "Hey
-// Autark" said in German and English by voices the net was never trained on is heard once, within half a second of its end;
+// Autark" said in German and English by voices the net was never trained on is heard once, within half a second of its end,
+// though it begins right after the ear was started (each clip is only 1.3 s long up to there);
 // other sentences – look-alikes among them – are not; the numbers are front.py's; blocks of any size give the same.
 // Never: the measurement (hotword/README.md has it: hits and false alarms over hours) or a real person on a real phone.
 package com.teydralab.autark.android.phoneuse;
@@ -40,13 +41,13 @@ public final class WordEarTest {
     private static List<Integer> heard(WordEar ear, short[] sound, int size) {
         List<Integer> out = new ArrayList<>();
         short[] block = new short[size];
-        boolean before = false;
+        int last = -SpokenAudio.RATE;
         for (int at = 0; at < sound.length; at += size) {
             int count = Math.min(size, sound.length - at);
             System.arraycopy(sound, at, block, 0, count);
-            boolean now = ear.heard(block, count);
-            if (now && !before) out.add(at + count);
-            before = now;
+            if (!ear.heard(block, count)) continue;
+            if (at + count - last > 2 * WordEar.HOP) out.add(at + count); // a block within a hop says nothing new
+            last = at + count;
         }
         return out;
     }

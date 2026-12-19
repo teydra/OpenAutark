@@ -1,0 +1,77 @@
+# The ear that hears "Hey Autark"
+
+Owns: how `app/src/main/res/raw/hey_autark.bin` is made, what it was made from, and how well it hears. The phone runs it
+in `phoneuse/WordEar.java`; nothing here is in the app. Never: sound or voices in the repository beyond the test clips.
+
+Tested on computer voices and recorded reading only. **No person's recording of "Hey Autark" was available**: how well it
+hears a real person on a real phone is not measured.
+
+## What it is
+
+One row of 40 numbers every 20 ms (`front.py`; `WordEar` must give the same bytes), a net of 31,233 weights that looks back
+about 1.6 s (`train.py`), and one likelihood per row. The mean of the last three rows over the limit in the file: heard.
+About 1.5 million multiplications a second, 61 KB in the app. It knows two words and writes down nothing.
+
+## How well it hears
+
+Measured with `WordEar` itself at the limit in the file (0.85). "Heard" is one hit from 0.2 s before to 0.5 s after the end of
+the words, in the middle about 0.15 s after it. None of these voices was trained on. "In a room" adds echo and other people
+talking. The look-alikes are nasty on purpose ("Hey, the dark side", "Hey Alter", "autark" in a sentence).
+
+| Voice | heard, quiet | heard, in a room | look-alikes wrongly heard, quiet | in a room |
+|---|---|---|---|---|
+| Piper Kerstin, German | 56 of 60 | 53 of 60 | 1 of 60 | 5 of 60 |
+| Piper VCTK, English | 90 of 100 | 85 of 100 | 2 of 100 | 3 of 100 |
+| Piper LibriTTS, American | 47 of 60 | 42 of 60 | 1 of 60 | 3 of 60 |
+| Windows Hedda, Katja, Stefan, German | 106 of 108 | – | 9 of 78 | – |
+| Windows Zira, American | 36 of 36 | – | 3 of 24 | – |
+| Supertonic, German | 18 of 20 | – | 1 of 30 | – |
+| Supertonic, English | 19 of 20 | – | 8 of 30 | – |
+
+People reading aloud without a pause (FLEURS `test`), where every hit is a false one: 7 in 3.2 h of German, 6 in 1.8 h of
+English, so between two and four an hour of steady talk. On `dev`, where the limit was chosen: 3 in 2.3 h. 0.9 would have made
+it 9 instead of 13 on `test`, and 0.95 4, for 4 and 13 of 100 words fewer heard.
+
+Weak: American English, and English words close to it.
+
+## Made from
+
+| What | Used for | Licence |
+|---|---|---|
+| Piper voice `de_DE-thorsten-medium` | training | CC0 |
+| Piper voice `de_DE-thorsten_emotional-medium` | training | CC0 |
+| Piper voices `de_DE-eva_k-x_low`, `de_DE-ramona-low` (M-AILABS) | training | M-AILABS licence, below |
+| Piper voice `en_GB-vctk-medium`, speakers 0–98 | training; speakers from 99 on only for the test | CC BY 4.0 (CSTR VCTK Corpus, University of Edinburgh) |
+| FLEURS German and English, `train` (Google) | training: speech that is not the words | CC BY 4.0 |
+| FLEURS `dev` / `test` | the limit / the false alarms above | CC BY 4.0 |
+| Piper voice `de_DE-kerstin-medium` | test only | CC0 |
+| Piper voice `en_US-libritts-high` | test only | CC BY 4.0 (LibriTTS) |
+| Windows voices, Supertonic 3 (another engine) | test only, no sound of them is kept here | – |
+
+Piper itself (GPL-3.0-or-later) and espeak-ng only spoke the sentences; no part of them is in the app or in this repository.
+
+M-AILABS: Copyright (c) 2017-2019 by the original creators @ M-AILABS, (c) 2020 I. Celeste Aurora Solak. Redistribution and
+use in any form, including any commercial use, with or without modification are permitted provided that the source keeps this
+notice, and nobody uses their names to endorse a product
+(<https://github.com/imdatceleste/m-ailabs-dataset/blob/master/README.md>). Neither a voice nor a recording is redistributed here.
+
+## Making it again
+
+Python 3.12 on Linux with `numpy scipy torch onnxruntime piper-tts`, two threads, about two hours. A voice folder holds Piper's
+`v.onnx` and `v.onnx.json` (<https://huggingface.co/rhasspy/piper-voices>), `data` starts empty.
+
+```sh
+F=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+for l in de:de_de en:en_us; do # pool-*.npy: people talking, mixed behind the voices
+  curl -sSfL $F/${l#*:}/audio/dev.tar.gz | python sounds.py speech data dev-${l%:*} 1 pool-${l%:*}.npy
+  curl -sSfL $F/${l#*:}/audio/train.tar.gz | python sounds.py speech data train-${l%:*} 1
+done
+say() { python sounds.py say voices/$1 $1 $2 data pool-$4.npy && python sounds.py near voices/$1 $1 $3 data pool-$4.npy; }
+say thorsten 450 350 de; say eva_k 600 350 de; say ramona 700 350 de; say thorsten_emotional 700 350 de
+say kerstin 150 100 de; say vctk 2600 800 en
+python train.py data 6000 hey_autark.bin 2
+```
+
+`train.py` prints hits and false alarms of the held-out voices every 1,000 steps. The limit is the float at byte 4 of the file;
+it was chosen on FLEURS `dev`, never on `test`. Then `test/phoneuse/WordEarTest.java` (in `test.ps1`) checks the file with the app's
+own code on twelve clips of voices it was not trained on.

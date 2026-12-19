@@ -1,6 +1,7 @@
 """Makes the sounds the detector learns from: "Hey Autark" in many made-up voices, look-alikes, and real speech.
 
 sounds.py say <voice folder> <name> <count> <out folder> <pool.npy>
+sounds.py near <voice folder> <name> <count> <out folder> <pool.npy>    near misses only: the words with one part changed
 sounds.py speech <out folder> <name> <copies> [pool.npy to write] < a tar.gz of wav files
 """
 import io, os, sys, tarfile
@@ -33,6 +34,14 @@ EN = dict(
            "Hey Siri, set an alarm.", "Hey Google, play music.", "Alexa, what time is it?", "Hey you, got a minute?", "Hey, hello!", "Hey guys, let's go.", "Hey, what talk?",
            "They taught art.", "Hey, talk to me.", "a day at the park", "They ought to ask.", "Hey doctor.", "Hey, the dark side.", "the outer arc", "Hey, our talk went well.",
            "an automatic car", "Say it out loud.", "Hey Olaf.", "It is dark outside.", "He got a tart.", "We have a lot to do today.", "I will be home later.", "Can you pass me the salt?"])
+
+# "hey", the first vowel, the consonant, the second vowel, the end: what each may not be. One wrong part makes another word.
+WRONG = (["jˈaː", "ˈʊnt", "dˈeːɾ", "mˈaɪn", "ʃˈoːn", "nˈɔx", "dˈuː", "zˈoː"], ["iː", "uː", "ɪ", "eː", "yː"],
+         ["p", "b", "k", "ɡ", "s", "ʃ", "m", "n", "l", "f", "st", "ks"], ["iː", "uː", "oː", "ɪ", "ʊ", "ɛ", "eː"],
+         ["n", "s", "l", "m", "f", "ʃ", "nt", "st", "tɪst", "tɪk", "nə", "mə"])
+WRONG_EN = (["mˈaɪ", "ðə", "sˈoʊ", "ænd", "nˈaʊ", "jʊɹ", "wˈʌn"], ["iː", "uː", "ɪ", "iː", "ɛ"],
+            ["p", "b", "k", "ɡ", "s", "ʃ", "m", "n", "l", "f", "st", "ks"], ["iː", "uː", "oʊ", "ɪ", "ʊ", "ɛ", "eɪ"],
+            ["n", "s", "l", "m", "f", "ʃ", "nt", "st", "tɪst", "tɪk", "nɚ", "mə"])
 
 
 def pick(rng, items):
@@ -118,21 +127,31 @@ class Out:
         self.rows.close()
 
 
-def say(folder, name, count, out, pool):
+def miss(rng, words, wrong):
+    """The words with one part of five, sometimes two, changed."""
+    parts = [pick(rng, words["hey"]), pick(rng, ["aʊ", "ɔː", "oː", "ɑː", "a"]), "t", pick(rng, ["aː", "ɑː", "a"]), pick(rng, ["k", "ɾk", "ɹk"])]
+    for k in rng.choice(5, 1 if rng.random() < .75 else 2, replace=False):
+        parts[k] = pick(rng, wrong[k])
+    at = rng.integers(2)
+    parts[1 if at else 3] = "ˈ" + parts[1 if at else 3]
+    return list(parts[0] + " " + "".join(parts[1:]))
+
+
+def say(folder, name, count, out, pool, near=False):
     import onnxruntime
     from piper_tts import PiperVoice
     from piper_tts.config import SynthesisConfig
-    rng = np.random.default_rng(sum(map(ord, name)))
+    rng = np.random.default_rng(sum(map(ord, name)) + near)
     one = onnxruntime.SessionOptions()
     one.intra_op_num_threads = 1  # several of these run side by side; more threads each only wait for each other
     onnxruntime.SessionOptions = lambda: one
     voice = PiperVoice.load(f"{folder}/v.onnx", include_alignments=True)
-    words = DE if voice.config.espeak_voice.startswith("de") else EN
+    words, wrong = (DE, WRONG) if voice.config.espeak_voice.startswith("de") else (EN, WRONG_EN)
     then = [voice.phonemize(t)[0] for t in words["then"]]
     other = [voice.phonemize(t)[0] for t in words["other"]]
     people = max(1, voice.config.num_speakers)
     pool = np.load(pool, mmap_mode="r")
-    yes, no = Out(out, name + "-yes"), Out(out, name + "-no")
+    yes, no = None if near else Out(out, name + "-yes"), Out(out, name + (".near-no" if near else "-no"))
 
     def speak(phonemes, who):
         how = SynthesisConfig(speaker_id=who if people > 1 else None, length_scale=float(rng.uniform(.75, 1.3)),
@@ -142,6 +161,21 @@ def say(folder, name, count, out, pool):
         rate = round(voice.config.sample_rate * rng.uniform(.84, 1.2) / 50)
         return resample_poly(sound, RATE // 50, rate).astype(np.float32), np.cumsum(lengths) * (RATE // 50) / rate
 
+    def other_words(phonemes, who, copies):
+        sound, _ = speak(phonemes, who)
+        for _ in range(copies):
+            full, begin = np.zeros(CLIP, np.float32), int(rng.integers(0, CLIP // 2))
+            piece = sound[:CLIP - begin]
+            full[begin:begin + len(piece)] = piece
+            no.add(worn(rng, full, pool), -1, who)
+
+    for i in range(count if near else 0):
+        tail = list(pick(rng, [", ", " "])) + pick(rng, then) if rng.random() < .4 else ["."]
+        other_words(miss(rng, words, wrong) + tail, int(rng.integers(people)), 3)
+        if i % 500 == 499:
+            print(name, "near", i + 1, flush=True)
+    if near:
+        return no.close()
     i = 0
     while i < count:
         who = int(rng.integers(people))
@@ -171,12 +205,7 @@ def say(folder, name, count, out, pool):
             phonemes = list(pick(rng, words["name"]) + " ") + pick(rng, then)
         else:
             phonemes = pick(rng, then)
-        sound, _ = speak(phonemes, who)
-        for _ in range(2):
-            full, begin = np.zeros(CLIP, np.float32), int(rng.integers(0, CLIP // 2))
-            piece = sound[:CLIP - begin]
-            full[begin:begin + len(piece)] = piece
-            no.add(worn(rng, full, pool), -1, who)
+        other_words(phonemes, who, 2)
         if i % 500 == 0:
             print(name, i, flush=True)
     yes.close(), no.close()
@@ -214,7 +243,7 @@ def speech(out, name, copies, keep):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[0] == "say":
-        say(a[1], a[2], int(a[3]), a[4], a[5])
+    if a[0] in ("say", "near"):
+        say(a[1], a[2], int(a[3]), a[4], a[5], a[0] == "near")
     else:
         speech(a[1], a[2], int(a[3]), a[4] if len(a) > 4 else None)

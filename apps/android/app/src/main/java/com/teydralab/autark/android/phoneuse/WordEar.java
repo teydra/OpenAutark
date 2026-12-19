@@ -17,6 +17,7 @@ final class WordEar implements WakeEar.Spotter {
     private static final int BINS = WINDOW / 2 + 1;
     private static final float[] HANN = new float[WINDOW];
     private static final float[][] FILTERS = new float[MELS][BINS];
+    private static final int[] FROM = new int[MELS], TO = new int[MELS]; // the bins a filter lets through
     private static final float[] COS = new float[WINDOW / 2];
     private static final float[] SIN = new float[WINDOW / 2];
 
@@ -32,6 +33,10 @@ final class WordEar implements WakeEar.Spotter {
         for (int m = 0; m < MELS; m++) for (int b = 0; b < BINS; b++) {
             double f = (double) b * RATE / WINDOW;
             FILTERS[m][b] = (float) Math.max(0, Math.min((f - hertz[m]) / (hertz[m + 1] - hertz[m]), (hertz[m + 2] - f) / (hertz[m + 2] - hertz[m + 1])));
+            if (FILTERS[m][b] > 0) {
+                if (TO[m] == 0) FROM[m] = b;
+                TO[m] = b + 1;
+            }
         }
     }
 
@@ -133,15 +138,27 @@ final class WordEar implements WakeEar.Spotter {
         return row;
     }
 
-    /** How likely the words just ended (0 to 1): the mean of the last three rows, so one odd row opens nothing. */
+    /**
+     * How likely the words just ended (0 to 1): the mean of the last three rows, so one odd row opens nothing. The first row
+     * counts as if it had been so for a while: a net that remembers nothing at all is deaf for its first 1.5 s.
+     */
     float next(float[] numbers) {
+        if (rows == 0) {
+            int back = first.past.length;
+            for (Layer layer : depth) back += layer.past.length - 1;
+            for (int i = 0; i < back; i++) likely(numbers);
+        }
+        lately[rows++ % lately.length] = likely(numbers);
+        return (lately[0] + lately[1] + lately[2]) / 3;
+    }
+
+    private float likely(float[] numbers) {
         float[] x = relu(first.next(numbers)).clone();
         for (int i = 0; i < depth.length; i++) {
             float[] add = relu(point[i].next(relu(depth[i].next(x))));
             for (int c = 0; c < x.length; c++) x[c] += add[c];
         }
-        lately[rows++ % lately.length] = (float) (1 / (1 + Math.exp(-last.next(x)[0])));
-        return (lately[0] + lately[1] + lately[2]) / 3;
+        return (float) (1 / (1 + Math.exp(-last.next(x)[0])));
     }
 
     private static float[] relu(float[] x) {
@@ -171,7 +188,7 @@ final class WordEar implements WakeEar.Spotter {
         float scale = 1f / ((WINDOW / 2) * (WINDOW / 2));
         for (int m = 0; m < MELS; m++) {
             float band = 0;
-            for (int b = 0; b < BINS; b++) if (FILTERS[m][b] > 0) band += FILTERS[m][b] * (re[b] * re[b] + im[b] * im[b]) * scale;
+            for (int b = FROM[m]; b < TO[m]; b++) band += FILTERS[m][b] * (re[b] * re[b] + im[b] * im[b]) * scale;
             level[m] = started ? level[m] + 0.04f * (band - level[m]) : band;
             double out = Math.sqrt(band / Math.pow(1e-10 + level[m], 0.98) + 2) - Math.sqrt(2);
             row[m] = (float) (Math.min(255, Math.rint(out * 48)) / 64);

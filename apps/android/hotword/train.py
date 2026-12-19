@@ -71,7 +71,7 @@ def load(folder):
         name = os.path.basename(path)[:-4]
         about = np.load(path)
         rows = np.fromfile(path[:-4] + ".u8", np.uint8)[:len(about) * ROWS * MELS].reshape(-1, ROWS, MELS)
-        voice = name.rsplit("-", 1)[0]
+        voice = name.rsplit("-", 1)[0].split(".")[0]
         if name.startswith("train-"):
             real.append(rows)
         elif name.startswith("dev-") or voice in TEST_VOICES:
