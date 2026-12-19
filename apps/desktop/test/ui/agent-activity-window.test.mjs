@@ -87,6 +87,17 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   await context.locator('.ctx-stop', { hasText: 'Chat' }).click();
   await context.locator('.ctx-stop[aria-current]', { hasText: 'Chat' }).waitFor();
   assert.ok(await context.getByRole('button', { name: 'Copy as file' }).isEnabled());
+  // Copy as JSON hands over the request itself (Linux has no file clipboard, so the page downloads it).
+  await page.evaluate(() => {
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => { window.copied = blob; return create(blob); };
+    HTMLAnchorElement.prototype.click = () => {};
+  });
+  await context.getByRole('button', { name: 'Copy as JSON' }).click();
+  await page.waitForFunction(() => window.copied);
+  const copied = JSON.parse(await page.evaluate(() => window.copied.text()));
+  assert.match(JSON.stringify(copied), /Ship it/, 'the running turn is in the JSON');
+  assert.ok(copied.system && copied.tools.length > 5, 'with the system prompt and the tools');
   await shot('activity-02-context');
 
   // Stop ends the running turn.
