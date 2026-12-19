@@ -177,9 +177,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 8,
-   "sha256": "8bf2f664dd8302c3239a7c826029c93dd6a32494388e29af0f1af16bde8b9342",
-   "minApp": "0.3.68"
+   "v": 9,
+   "sha256": "80721d6f9eb0775fc9577306ef77b7098b92d11f8b9dba2fab62ecef9f1dcc95",
+   "minApp": "0.3.69"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,

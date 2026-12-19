@@ -1,7 +1,7 @@
 // Settings › Profile (CEO 17.12.2026: settings split into this device, this user and this company): the person's own rows –
 // their picture (profile.avatarFileId), their name (profile.name), their preferences (18.12.2026: the theme – on the PC's window
-// only, a phone follows its own light/dark; finer looks are <data>/theme.css –, Enter sends and the sound; to-dos, blockers
-// and important messages always arrive, notify/service.ts) and, last, "Count my use anonymously" (usage.count: one value
+// only, a phone follows its own light/dark; finer looks are <data>/theme.css –, Enter sends, the sound – to-dos, blockers and
+// important messages always arrive, notify/service.ts – and the PC's ring tone, played once when chosen) and, last, "Count my use anonymously" (usage.count: one value
 // for every device of the person, usage-count.ts; the Android app follows it). A securely paired owner phone edits them
 // too; colleagues and plain-LAN devices see them locked. On the PC the name is the account's (profiles.save): all its
 // companies here take it, and a company that runs under another profile of the same person joins it here. PictureRow also
@@ -10,6 +10,8 @@
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { DEFAULT_RINGTONE, RINGTONE_NAMES, RINGTONES } from '../../shared/model/ringtone.ts';
+import { tryTone } from '../chat/call/ring-tone.ts';
 import { JoinProfileForm, otherProfiles, OwnFace } from '../shell/LocalProfile.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
@@ -17,7 +19,7 @@ import { bridge, platform } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { act, CLEAR, Group, Row, Segmented, TextField, Toggle } from './controls.tsx';
+import { act, CLEAR, Group, Row, Segmented, Select, TextField, Toggle } from './controls.tsx';
 import { companyList } from './settings-lists.ts';
 import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
@@ -49,6 +51,7 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
 }
 
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
+const TONES = RINGTONE_NAMES.map((value) => ({ value, label: RINGTONES[value].label }));
 
 export function ProfilePage() {
   const value = settings.value;
@@ -89,6 +92,12 @@ export function ProfilePage() {
         <Row label="Sound" hint="Important alerts always arrive">
           <Toggle label="Sound" checked={value.notifications.sound} onChange={(sound) => void save({ notifications: { sound } })} />
         </Row>
+        {bridge && ( // wish 18.12.2026: per person, no page of its own; the Android app rings with its own copy of the bell
+          <Row label="Ringtone" hint="When an agent calls">
+            <Select label="Ringtone" value={value.notifications.ringtone ?? DEFAULT_RINGTONE} options={TONES}
+              onChange={(ringtone) => { tryTone(ringtone); void save({ notifications: { ringtone } }); }} />
+          </Row>
+        )}
         <Row label={COUNT_LABEL} hint={COUNT_HINT}>
           <Toggle label={COUNT_LABEL} checked={value.usage?.count !== false} disabled={locked} onChange={(count) => { if (!locked) void save({ usage: { count } }); }} />
         </Row>

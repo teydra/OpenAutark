@@ -144,6 +144,7 @@ export function validateSettings(s: Settings): void {
   const n = s.notifications;
   boolean(n.enabled, 'notifications.enabled');
   boolean(n.sound, 'notifications.sound');
+  if (n.ringtone !== undefined) oneOf(n.ringtone, 'notifications.ringtone');
   boolean(n.computerUse, 'notifications.computerUse');
   subset(n.pushFor, 'notifications.pushFor');
   if (n.quietHours !== undefined) {

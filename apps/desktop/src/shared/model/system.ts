@@ -5,6 +5,7 @@
 import type { CallSettings, VoiceEngineId } from './call-live.ts';
 import type { MeetingAddress } from './meeting-addresses.ts';
 import type { ProviderEntry } from './provider-entries.ts';
+import type { RingtoneName } from './ringtone.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
 import { partsAtOnceOf } from './splits.ts';
 
@@ -58,6 +59,8 @@ export interface Preferences {
 export interface NotificationSettings {
   enabled: boolean;
   sound: boolean;
+  /** How a PC rings when an agent calls (model/ringtone.ts); absent = the bell. */
+  ringtone?: RingtoneName;
   /** A line at the bottom while an agent uses this PC, with Watch (default false: feedback 17.11.2026 – agents use the PC all day). */
   computerUse: boolean;
   quietHours?: { from: string; to: string };

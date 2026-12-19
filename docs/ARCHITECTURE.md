@@ -2678,8 +2678,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   whatever the chat's notification level: that PC pushes once, urgent, to every owner phone (own and held
   subscriptions, TTL = the ring time; the notice stays until touched and vibrates), every PC rings its window once
   (`host.notify`), and every window shows a status line "<agent> calls · <why>" with Accept (opens the chat and
-  answers) and Decline, plus a WebAudio ring tone scheduled once for the rest of the ring (`ui/chat/call/call-notices.ts`
-  from `calls.live` – the ringing and running calls, also an event on topic `chats`; a running call only while its PC
+  answers) and Decline, plus the person's ring tone (`notifications.ringtone`, `ui/chat/call/ring-tone.ts`) in WebAudio,
+  scheduled once for the rest of the ring (`ui/chat/call/call-notices.ts` from `calls.live` – the ringing and running calls, also an event on topic `chats`; a running call only while its PC
   is this one or reachable). A device takes the call with `calls.start {conversationId, callId}` (or
   `calls.realtimeOpen` with `callId`): it answers a ring – the agent's opening line follows – or takes a running call
   over from another device; the row's holder (`callHolder` = `<pc>/<participant>`) writes it from then on, and the old
