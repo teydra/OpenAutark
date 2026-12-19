@@ -64,7 +64,8 @@ export function meetingPage(): void {
     let leg: RTCPeerConnection | null = null;
     let shared: { stream: MediaStream; stop(): void } | null = null;
     let taken = false;
-    const unshare = (): void => { const last = shared; shared = null; taken = false; last?.stop(); };
+    let round = 0; // a share that is still starting when it is stopped ends itself
+    const unshare = (): void => { round++; const last = shared; shared = null; taken = false; last?.stop(); };
 
     /** The same picture cut to `crop`. A still screen sends no frames, so the last one is repeated. */
     const cropped = (track: MediaStreamTrack, crop: MeetingCrop): { track: MediaStreamTrack; stop(): void } => {
@@ -125,9 +126,11 @@ export function meetingPage(): void {
       answer: async (sdp) => { await leg?.setRemoteDescription({ type: 'answer', sdp }); },
       share: async (crop, sound) => {
         unshare();
+        const mine = round;
         const stream = await nativeDisplay({ video: { frameRate: 15 }, audio: sound.pc });
         const [picture] = stream.getVideoTracks();
         const own = sound.mic ? await nativeUserMedia({ audio: true }).catch((error: unknown) => { for (const track of stream.getTracks()) track.stop(); throw error; }) : null;
+        if (mine !== round) { for (const track of [...stream.getTracks(), ...own?.getTracks() ?? []]) track.stop(); throw new Error('stopped before it started'); }
         const extra = [stream, own].filter((one) => one?.getAudioTracks().length).map((one) => ctx.createMediaStreamSource(one!));
         for (const source of extra) source.connect(toMeeting);
         const cut = crop ? cropped(picture, crop) : null;
@@ -138,6 +141,9 @@ export function meetingPage(): void {
           for (const track of [...stream.getTracks(), ...own?.getTracks() ?? []]) track.stop();
           for (const track of shown.getTracks()) track.dispatchEvent(new Event('ended')); // a track stopped here does not say so itself
         } };
+        const over = (): void => { if (shared?.stream === shown) unshare(); }; // the sound goes with the picture
+        picture.addEventListener('ended', over); // the shown window was closed
+        for (const track of shown.getTracks()) { const stop = track.stop.bind(track); track.stop = () => { stop(); over(); }; } // the service stopped it
         const { width = 0, height = 0 } = picture.getSettings();
         return { width: Math.round(width * (crop?.width ?? 1)), height: Math.round(height * (crop?.height ?? 1)) };
       },

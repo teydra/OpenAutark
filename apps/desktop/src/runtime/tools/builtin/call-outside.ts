@@ -7,6 +7,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { MEETING_NAMES, meetingLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
+import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { outsideSeatsOf } from '../../calls/outside/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -22,7 +23,7 @@ interface Args {
 /** The meeting link in the settings of the call's chat. */
 function chatLink(ctx: ToolContext, chatId: string | undefined): string | undefined {
   if (!chatId) return undefined;
-  return (ctx.services.chats.get(chatId)?.settings as { outsideLink?: string } | undefined)?.outsideLink;
+  return ctx.services.chats.get(chatId)?.settings.outsideLink;
 }
 
 const outside = defineTool<Args>({
@@ -32,7 +33,7 @@ const outside = defineTool<Args>({
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['join', 'share', 'stop_sharing', 'leave'] },
-      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link, with its passcode. Default: the outside link in the settings of the call's chat." },
+      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link, with its passcode, or a Meet code or Zoom number. Default: the outside link in the settings of the call's chat." },
       callId: { type: 'string', maxLength: 64, description: 'join: the Autark call this belongs to (I leave the meeting when it ends). Default: the call in this chat, else the call I am part of.' },
       screen: { type: 'integer', minimum: 0, maximum: 15, description: 'share: this whole screen, counted from 0 as in computer.screenshot. Default: 0.' },
       window: { type: 'string', minLength: 1, maxLength: 200, description: "share: only this app's window, by words of its title." },
@@ -66,11 +67,12 @@ const outside = defineTool<Args>({
     }
     const hub = callHub(ctx.services);
     const call = hub && myCall(hub, ctx, args.callId);
-    if (args.callId && !call) return failure(`No running call ${args.callId}.`);
+    const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
+    if (args.callId && !part) return failure(`No running call ${args.callId} that I am part of.`);
     const there = seats.state(me);
     const text = args.link ?? chatLink(ctx, call?.conversationId ?? ctx.conversationId);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");
-    const meeting = meetingLink(text);
+    const meeting = meetingLink(outsideLinkOf(text) ?? text);
     if (!meeting) return failure('This is no meeting link I can open: I take https links to a Google Meet, Microsoft Teams or Zoom meeting (Zoom with its meeting number, not a personal /my/ link).');
     const name = MEETING_NAMES[meeting.service];
     const state = await seats.join({

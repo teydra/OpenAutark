@@ -24,12 +24,15 @@ export interface MeetingWindowDeps extends ElectronAnalyzerDeps {
 }
 
 interface OpenSeat {
-  window: BrowserWindow; service: MeetingService; name: string; entered: boolean; failed?: string;
+  window: BrowserWindow; service: MeetingService; name: string; entered: boolean; failed?: string; sharing: boolean;
+  /** Closes a window no runtime looks at any more (it restarted). */
+  forgotten?: ReturnType<typeof setTimeout>;
   /** Set only while the page takes what this agent shares. */
   armed: { source: DesktopCapturerSource; sound: MeetingSound } | null;
 }
 
 const PAGE_MS = 8_000;
+const FORGOTTEN_MS = 60_000;
 const SMALLEST = 16;
 const wait = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 const refuse = (text: string) => new WorkforceError('bad_request', text);
@@ -62,18 +65,23 @@ export class MeetingWindows {
     if (ask.do === 'close') { if (seat) await this.close(ask.seat, seat); return {}; }
     if (!seat || seat.window.isDestroyed()) return ask.do === 'look' ? { phase: 'ended', words: 'the window is gone' } : Promise.reject(new WorkforceError('unavailable', 'This meeting window is closed.'));
     switch (ask.do) {
-      case 'look': return this.look(seat);
+      case 'look': this.watched(ask.seat, seat); return this.look(seat);
       case 'offer': return { sdp: await this.page<string>(seat, 'offer') };
       case 'answer': await this.page(seat, 'answer', ask.sdp); return {};
       case 'voice': await this.page(seat, 'voice', ask.on); return {};
       case 'share': return this.share(seat, ask.picture, ask.sound);
-      case 'unshare': await this.page(seat, 'unshare'); return {};
+      case 'unshare': seat.sharing = false; await this.page(seat, 'unshare'); return {};
     }
   }
 
   dispose(): void {
-    for (const { window } of this.seats.values()) if (!window.isDestroyed()) window.destroy();
+    for (const { window, forgotten } of this.seats.values()) { clearTimeout(forgotten); if (!window.isDestroyed()) window.destroy(); }
     this.seats.clear();
+  }
+
+  private watched(id: string, seat: OpenSeat): void {
+    clearTimeout(seat.forgotten);
+    seat.forgotten = setTimeout(() => { void this.close(id, seat); }, FORGOTTEN_MS);
   }
 
   private open(id: string, link: string, name: string): MeetingTell {
@@ -90,15 +98,16 @@ export class MeetingWindows {
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });
-    const seat: OpenSeat = { window, service, name, entered: false, armed: null };
+    const seat: OpenSeat = { window, service, name, entered: false, sharing: false, armed: null };
     this.seats.set(id, seat);
+    this.watched(id, seat);
+    const contents = window.webContents;
     session.setPermissionCheckHandler((_contents, permission) => permission === 'media');
     session.setPermissionRequestHandler((_contents, permission, answer, details) => answer(details.isMainFrame && seat.armed !== null
       && (String(permission) === 'display-capture' || (permission === 'media' && seat.armed.sound.mic && 'mediaTypes' in details && details.mediaTypes?.join() === 'audio'))));
     session.setDevicePermissionHandler(() => false);
-    session.setDisplayMediaRequestHandler((_request, answer) => answer(seat.armed ? { video: seat.armed.source, ...(seat.armed.sound.pc ? { audio: 'loopback' } : {}) } : {}));
+    session.setDisplayMediaRequestHandler((request, answer) => answer(seat.armed && request.frame === contents.mainFrame ? { video: seat.armed.source, ...(seat.armed.sound.pc ? { audio: 'loopback' } : {}) } : {}));
     session.on('will-download', (event) => event.preventDefault());
-    const contents = window.webContents;
     contents.setAudioMuted(true); // the agent hears it through its voice, this PC stays quiet
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     const stay = (event: Electron.Event, to: string) => { if (!onMeetingSite(service, to)) event.preventDefault(); };
@@ -115,25 +124,37 @@ export class MeetingWindows {
     if (seat.failed) return { phase: seat.entered ? 'ended' : 'refused', words: `the page did not load (${seat.failed})` };
     const args = [MEETING_WORDS[seat.service], ROBOT, seat.name, seat.entered];
     const seen = await this.run<{ phase: MeetingPhase; words?: string }>(seat, `(${lookAtMeeting})(${args.map((one) => JSON.stringify(one)).join(',')})`).catch(() => null);
-    if (!seen) return { phase: seat.entered ? 'in' : 'joining' }; // between two pages
+    if (!seen) {
+      if (seat.entered) throw new WorkforceError('unavailable', 'The meeting page does not answer.'); // the seat gives up after a few of these
+      return { phase: 'joining' }; // between two pages
+    }
     if (seen.phase === 'in') seat.entered = true;
-    return seen;
+    if (!seat.sharing || (await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).sharing) return seen;
+    seat.sharing = false;
+    return { ...seen, stopped: true };
   }
 
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {
     if (!seat.entered) throw refuse('Not in the meeting yet.');
     if (sound.pc && this.deps.platform !== 'win32') throw refuse("This PC's sound can be shared on Windows only; share without it.");
     const { source, crop, shown } = await this.pick(picture);
+    seat.sharing = false;
+    try { return await this.show(seat, source, crop, shown, sound); } catch (error) {
+      await this.page(seat, 'unshare').catch(() => undefined); // nothing stays captured that nobody was told of
+      throw error;
+    }
+  }
+
+  private async show(seat: OpenSeat, source: DesktopCapturerSource, crop: MeetingCrop | null, shown: string, sound: MeetingSound): Promise<MeetingTell> {
     seat.armed = { source, sound };
     const size = await this.page<{ width: number; height: number }>(seat, 'share', crop, sound).finally(() => { seat.armed = null; });
     const words = MEETING_WORDS[seat.service];
     let step = 0;
     for (const until = Date.now() + PAGE_MS; Date.now() < until; await wait(500)) {
-      if ((await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).taken) return { shown: `${shown} (${size.width}×${size.height})` };
+      if ((await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).taken) { seat.sharing = true; return { shown: `${shown} (${size.width}×${size.height})` }; }
       if (step < words.present.length && await this.run<boolean>(seat, `(${pressInMeeting})(${JSON.stringify(words.present[step])})`)) step++;
     }
     const why = await this.run<string | null>(seat, `(${sharingRefused})(${JSON.stringify(words.noShare)})`).catch(() => null);
-    await this.page(seat, 'unshare');
     throw new WorkforceError('unavailable', `${MEETING_NAMES[seat.service]} did not take the picture${why ? `: "${why}"` : step ? '; the host may not let guests share' : '; this seat has no share button'}.`);
   }
 
@@ -160,6 +181,7 @@ export class MeetingWindows {
   /** Through the service's own button, so the others see the agent leave at once. */
   private async close(id: string, seat: OpenSeat): Promise<void> {
     this.seats.delete(id);
+    clearTimeout(seat.forgotten);
     if (seat.window.isDestroyed()) return;
     if (seat.entered) {
       for (const pattern of [MEETING_WORDS[seat.service].leave, MEETING_WORDS[seat.service].confirm]) {

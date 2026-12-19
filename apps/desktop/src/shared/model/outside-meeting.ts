@@ -35,7 +35,7 @@ export function meetingLink(text: string): MeetingLink | null {
   const { hostname: host, pathname: path } = url;
   if (host === 'meet.google.com' && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(path)) return { service: 'meet', url: `https://${host}${path}?hl=en` };
   if ((host === 'teams.microsoft.com' && /^\/(l\/meetup-join|meet)\/./.test(path)) || (host === 'teams.live.com' && /^\/meet\/./.test(path))) return { service: 'teams', url: url.href };
-  const zoom = on(host, 'zoom.us') ? /^\/(?:j|s|wc|wc\/join)\/(\d{9,12})(?:\/|$)/.exec(path) : null;
+  const zoom = on(host, 'zoom.us') ? /^\/(?:j|s|wc|wc\/join)\/(\d{9,11})(?:\/|$)/.exec(path) : null;
   if (!zoom) return null;
   // Zoom's own link asks for its app first; its browser client has an address of its own
   const join = new URL(`https://app.zoom.us/wc/${zoom[1]}/join?from=pwa`);
@@ -78,5 +78,5 @@ export type MeetingAsk = { seat: string } & (
   | { do: 'close' }
 );
 
-/** `words`: the service's own words behind a phase; `shown`: what is shared; `sdp`: the window's offer. */
-export interface MeetingTell { phase?: MeetingPhase; words?: string; sdp?: string; shown?: string }
+/** `words`: the service's own words behind a phase; `shown`: what is shared; `stopped`: the service or the shown window ended the sharing; `sdp`: the window's offer. */
+export interface MeetingTell { phase?: MeetingPhase; words?: string; sdp?: string; shown?: string; stopped?: true }

@@ -5,6 +5,7 @@
 // Owns: the seats, one per agent, from the door to the goodbye. Never: the service's page (main/meeting-window.ts), the
 // voice's engines, whether an agent may join.
 
+import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_LEG, type CallDevice } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, type AudioSource } from '../../../shared/model/call-live.ts';
@@ -69,7 +70,6 @@ export class OutsideSeats {
   private readonly deps: SeatDeps;
   private readonly seats = new Map<string, Seat>();
   private readonly off: () => void;
-  private count = 0;
 
   constructor(deps: SeatDeps) {
     this.deps = deps;
@@ -90,7 +90,7 @@ export class OutsideSeats {
     if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${MEETING_NAMES[here.meeting.service]}): leave it first.`);
     if (here) return this.told(here);
     this.needVoice();
-    const seat: Seat = { ...ask, id: `${++this.count}-${ask.agentId}`, phase: 'joining', answered: false, ready: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
+    const seat: Seat = { ...ask, id: randomUUID(), phase: 'joining', answered: false, ready: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
     this.seats.set(ask.agentId, seat);
     const run = this.run(seat, service).then((text) => { if (seat.answered && text) seat.later(text); });
     for (let waited = 0; waited < ANSWER_MS && !seat.over && !seat.ready; waited += LOOK_MS) await Promise.race([run, this.wait(LOOK_MS)]);
@@ -160,6 +160,7 @@ export class OutsideSeats {
         lost = 0;
         seat.phase = seen.phase;
         seat.words = seen.words;
+        if (seen.stopped) seat.sharing = undefined;
         if (seen.phase === 'in') {
           if (!seat.callId) { await this.speak(seat, service); seat.ready = true; if (seat.answered && !seat.over) seat.later(seatText(service, 'in')); }
           continue;
@@ -219,7 +220,7 @@ export class OutsideSeats {
     if (seat.over) return;
     seat.over = true;
     const ask = (what: { do: 'voice'; on: false } | { do: 'unshare' } | { do: 'close' }) => this.deps.meeting({ seat: seat.id, ...what }).catch(() => undefined);
-    if (seat.callId) await Promise.all([ask({ do: 'voice', on: false }), ...(seat.sharing ? [ask({ do: 'unshare' })] : [])]);
+    if (seat.callId) await Promise.all([ask({ do: 'voice', on: false }), ask({ do: 'unshare' })]);
     this.release(seat);
     if (seat.callId) await this.wait(LAST_WORDS_MS);
     await ask({ do: 'close' });

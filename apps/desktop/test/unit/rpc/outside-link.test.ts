@@ -34,7 +34,7 @@ test('chats.update stores the link of that meeting alone, keeps it when a text i
   assert.equal((await save('abc-defg-hij')).error, undefined);
   assert.equal(stored(), MEET);
   assert.equal(f.chats.get(other!.id)!.settings.outsideLink, undefined, 'the other meeting has none');
-  assert.ok(line().endsWith(` · this meeting's outside link: ${MEET}`), line());
+  assert.ok(line().endsWith(` · this meeting's outside link (call.outside joins it): ${MEET}`), line());
   for (const bad of [...BAD, 5, {}]) {
     const { error } = await save(bad);
     assert.deepEqual([error?.code, error?.message], ['bad_request', OUTSIDE_LINK_HELP]);

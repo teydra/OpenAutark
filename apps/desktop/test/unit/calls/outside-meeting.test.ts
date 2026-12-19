@@ -104,7 +104,7 @@ test('a seat waits at the door, then gets its own call with the meeting as `app:
   const f = setup(t, [{ phase: 'joining' }, { phase: 'waiting', words: 'Asking to be let in' }, { phase: 'in' }]);
   const state = await f.seats.join(f.ask());
   assert.equal(state.phase, 'in');
-  assert.deepEqual(f.asked[0], { seat: '1-ag_ava', do: 'open', link: `${MEET}?hl=en`, name: 'Ava (AI)' });
+  assert.deepEqual(f.asked[0], { seat: f.asked[0].seat, do: 'open', link: `${MEET}?hl=en`, name: 'Ava (AI)' });
   assert.deepEqual(f.log.running(), [{ callId: state.callId, conversationId: f.chats[0] }]);
   await f.until(() => f.done().includes('voice'), 'the voice speaks');
   assert.deepEqual(f.done(), ['open', 'offer', 'answer', 'voice']);
@@ -112,12 +112,21 @@ test('a seat waits at the door, then gets its own call with the meeting as `app:
   assert.equal((await f.seats.join(f.ask())).callId, state.callId, 'joining again tells the state');
   await assert.rejects(f.seats.join(f.ask({ meeting: meetingLink('https://zoom.us/j/81234567890')! })), /already in another meeting \(Google Meet\): leave it first/);
   assert.equal((await f.seats.share('ag_ava', { screen: 0 }, { pc: true, mic: false })).sharing, 'screen 0 (640×400)');
-  assert.deepEqual(f.asked.find((one) => one.do === 'share'), { seat: '1-ag_ava', do: 'share', picture: { screen: 0 }, sound: { pc: true, mic: false } });
+  assert.deepEqual(f.asked.find((one) => one.do === 'share'), { seat: f.asked[0].seat, do: 'share', picture: { screen: 0 }, sound: { pc: true, mic: false } });
   assert.equal((await f.seats.unshare('ag_ava')).sharing, undefined);
   assert.equal(await f.seats.leave('ag_ava'), true);
-  assert.deepEqual(f.done().slice(-2), ['voice', 'close'], 'silent first, then the window goes');
+  assert.deepEqual(f.done().slice(-3), ['voice', 'unshare', 'close'], 'silent first, then the window goes');
   assert.deepEqual([f.log.running(), f.seats.state('ag_ava'), f.later], [[], undefined, []]);
   await assert.rejects(f.seats.share('ag_ava', {}, { pc: false, mic: false }), /in no outside meeting/);
+});
+
+test('sharing that the service ended is no longer told as shared', async (t) => {
+  const looks: MeetingTell[] = [{ phase: 'in' }];
+  const f = setup(t, looks);
+  await f.seats.join(f.ask());
+  assert.ok((await f.seats.share('ag_ava', { screen: 0 }, { pc: true, mic: false })).sharing);
+  looks[0] = { phase: 'in', stopped: true };
+  await f.until(() => f.seats.state('ag_ava')?.sharing === undefined, 'cleared');
 });
 
 test('a service that wants an account, a passcode or a human says so plainly: no call starts and the window closes', async (t) => {
@@ -172,6 +181,7 @@ test('the tool names what is missing or not allowed', async (t) => {
   createCalls(h.services as unknown as RuntimeServices);
   t.after(() => stopCalls(h.services));
   assert.match(String(await run({ action: 'join' })), /No meeting link/);
+  assert.match(String(await run({ action: 'join', link: MEET, callId: 'call_other' })), /No running call call_other that I am part of/);
   assert.match(String(await run({ action: 'join', link: 'https://example.com/x' })), /no meeting link I can open/);
   assert.match(String(await run({ action: 'share', screen: 0, window: 'Word' })), /one of screen, window or area/);
   assert.deepEqual(await run({ action: 'leave' }), { ok: true, left: false });

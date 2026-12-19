@@ -65,7 +65,7 @@ function whatChat(services: Services, chat: ConversationSummary, agentId: string
 }
 
 /** Where a meeting also takes place: its own link on Google Meet, Teams, Zoom … (settings.outsideLink). */
-const outside = (chat: ConversationSummary): string => (chat.settings.room && chat.settings.outsideLink ? ` · this meeting's outside link: ${chat.settings.outsideLink}` : '');
+const outside = (chat: ConversationSummary): string => (chat.settings.room && chat.settings.outsideLink ? ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}` : '');
 
 /** The stable line of one chat for `agentId`. */
 export function overviewLine(services: Services, chat: ConversationSummary, agentId: string): string {

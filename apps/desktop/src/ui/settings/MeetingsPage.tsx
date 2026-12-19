@@ -29,7 +29,7 @@ export function MeetingsPage() {
   return (
     <>
       <Group title="Your meeting addresses" hint={locked ? settingsLockNote()
-        : 'Your agents put these into invitations and can open them in the browser. They cannot speak or listen in Teams, Zoom or Google Meet yet. The link of one meeting goes into that meeting\'s settings.'}>
+        : 'Your agents put these into invitations and can join by link as guests that speak and listen. The link of one meeting goes into that meeting\'s settings.'}>
         {MEETING_PLATFORMS.map((name) => <Row key={name} label={name}>{field(name)}</Row>)}
         {list.filter((entry) => !isFixed(entry.name)).map((entry) => (
           <Row key={entry.name} label={entry.name}>
