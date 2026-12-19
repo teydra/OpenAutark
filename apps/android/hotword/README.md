@@ -28,9 +28,9 @@ talking. The look-alikes are nasty on purpose ("Hey, the dark side", "Hey Alter"
 | Supertonic, German | 18 of 20 | – | 1 of 30 | – |
 | Supertonic, English | 19 of 20 | – | 8 of 30 | – |
 
-People reading aloud without a pause (FLEURS `test`), where every hit is a false one: 7 in 3.2 h of German, 6 in 1.8 h of
+People reading aloud without a pause (FLEURS `test`), where every hit is a false one: 7 in 3.2 h of German, 7 in 1.8 h of
 English, so between two and four an hour of steady talk. On `dev`, where the limit was chosen: 3 in 2.3 h. 0.9 would have made
-it 9 instead of 13 on `test`, and 0.95 4, for 4 and 13 of 100 words fewer heard.
+it 10 instead of 14 on `test`, and 0.95 5, for 4 and 13 of 100 words fewer heard.
 
 Weak: American English, and English words close to it.
 
