@@ -1,0 +1,239 @@
+// Owns: host checks of the handover from "Hey Autark" to the take (19.12.2026): one recorder at a time – stop() comes back only
+// once the listener's is released, whoever opens the microphone next finds it free, and the old order (open while the listener
+// still holds it) does overlap on the same fake phone; the take goes on with the listener's own microphone and has every sample
+// from before the words on; a late stop of the old listener leaves the new take alone. The real WakeEar, MicRun and LiveMic on
+// their real threads, over a fake microphone that runs ten times as fast as the clock and takes a moment to release. Never: a
+// device test (whether Android's recorder overlapped on the owner's phone stays unproven).
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class WakeEarTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    /** The phone's one microphone: what is said is a running number, whoever records it. */
+    private static final class Phone {
+        static final int PER_MS = 160, TURN = 30_000, RELEASE_MS = 40;
+        private final long began = System.nanoTime();
+        private int open, most, opens;
+        volatile boolean refuses, breaks;
+
+        long said() { return (System.nanoTime() - began) / 1_000 * PER_MS / 1_000; }
+
+        LiveMic.Recorder open() {
+            if (refuses) return null;
+            synchronized (this) { open++; opens++; most = Math.max(most, open); }
+            long[] next = { said() };
+            return new LiveMic.Recorder() {
+                @Override public int read(short[] into, int from, int count) {
+                    if (breaks) return -6;
+                    int ready = (int) Math.min(count, said() - next[0]);
+                    for (int i = 0; i < ready; i++) into[from + i] = (short) (next[0]++ % TURN + 1);
+                    return ready;
+                }
+                @Override public void close() {
+                    sleep(RELEASE_MS); // Android's release takes a moment too
+                    synchronized (Phone.this) { open--; }
+                }
+            };
+        }
+
+        MicRun mic() { return new MicRun(this::open, this::open, CLOCK); }
+
+        synchronized int openNow() { return open; }
+        synchronized int most() { return most; }
+        synchronized int opens() { return opens; }
+    }
+
+    private static final LiveMic.Clock CLOCK = new LiveMic.Clock() {
+        @Override public long now() { return System.nanoTime() / 1_000_000; }
+        @Override public void pause(long ms) throws InterruptedException { Thread.sleep(1); }
+    };
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException stop) { throw new IllegalStateException(stop); }
+    }
+
+    /** What a take recorded. */
+    private static final class Heard implements MicSource.Sink {
+        private final List<short[]> blocks = new ArrayList<>();
+        @Override public synchronized void heard(short[] block, int count) { blocks.add(java.util.Arrays.copyOf(block, count)); }
+
+        synchronized int samples() { int all = 0; for (short[] block : blocks) all += block.length; return all; }
+
+        synchronized int first() { return blocks.get(0)[0]; }
+
+        /** Every sample follows the one before: nothing missing, nothing twice. */
+        synchronized boolean whole() {
+            int last = 0;
+            for (short[] block : blocks) for (short one : block) {
+                if (last != 0 && one != last % Phone.TURN + 1) return false;
+                last = one;
+            }
+            return last != 0;
+        }
+    }
+
+    /** Hears the words in the block that holds the sample `at` blocks after the start. */
+    private static WakeEar.Spotter after(int blocks, int[] lastSample) {
+        int[] count = { 0 };
+        return (block, n) -> {
+            lastSample[0] = block[n - 1];
+            return ++count[0] == blocks;
+        };
+    }
+
+    private static void await(CountDownLatch latch, String what) throws InterruptedException { check(latch.await(10, TimeUnit.SECONDS), what); }
+
+    public static void main(String[] args) throws Exception {
+        nothingLost();
+        endedAtOnce();
+        oneAtATime();
+        lateStop();
+        stoppedMeanwhile();
+        goesAway();
+        System.out.println("WakeEarTest: " + assertions + " assertions passed");
+    }
+
+    /** The panel needs a moment to open: what was said in it, and the words themselves, are in the take, on one recorder. */
+    private static void nothingLost() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        AtomicInteger times = new AtomicInteger();
+        int[] at = { 0 };
+        int back = 10 * LiveMic.BLOCK;
+        WakeEar ear = new WakeEar(phone.mic(), after(40, at), back);
+        check(ear.start(() -> { times.incrementAndGet(); words.countDown(); }, () -> check(false, "lost")), "it listens");
+        check(ear.take() == null, "no take before the words");
+        await(words, "the words are heard");
+        sleep(120); // the panel opens: 1.2 seconds of speech
+        MicSource source = ear.take();
+        check(source != null && ear.take() == null, "one take gets the microphone");
+        Heard take = new Heard();
+        check(source.start(take, () -> check(false, "lost")), "it starts at once");
+        sleep(100);
+        source.stop();
+        check(phone.openNow() == 0, "the take's stop releases it");
+        check(take.whole(), "every sample once and in order across the handover");
+        int before = Math.floorMod(at[0] - take.first(), Phone.TURN) + 1;
+        check(before == back, "it begins just before the words were known: " + before + " samples");
+        check(take.samples() > back + 180 * Phone.PER_MS, "and has what was said while the panel opened: " + take.samples());
+        check(phone.opens() == 1 && phone.most() == 1 && times.get() == 1, "one recorder from the listening to the take's end");
+    }
+
+    /** A take that ends before the microphone gave another block still has what was said until then. */
+    private static void endedAtOnce() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        WakeEar ear = new WakeEar(phone.mic(), after(10, new int[1]), 4 * LiveMic.BLOCK);
+        ear.start(words::countDown, () -> { });
+        await(words, "heard");
+        sleep(30);
+        MicSource source = ear.take();
+        Heard take = new Heard();
+        source.start(take, () -> { });
+        source.stop();
+        source.stop();
+        check(take.whole() && take.samples() >= 4 * LiveMic.BLOCK, "nothing is dropped: " + take.samples());
+    }
+
+    /** Every other take (the dot's hold, an audio recording, the phone's sound): the listener stops, then they open. */
+    private static void oneAtATime() throws Exception {
+        for (int round = 0; round < 10; round++) {
+            Phone phone = new Phone();
+            WakeEar ear = new WakeEar(phone.mic(), (block, count) -> false, LiveMic.BLOCK);
+            ear.start(() -> { }, () -> { });
+            sleep(5 + round);
+            ear.stop();
+            check(phone.openNow() == 0, "released when stop() returns");
+            MicRun next = phone.mic();
+            Heard take = new Heard();
+            check(next.start(take, () -> { }), "the next one opens");
+            sleep(20);
+            next.stop();
+            check(phone.most() == 1 && take.samples() > 0 && take.whole(), "never two at once: " + phone.most());
+        }
+        // the same phone with the order before this change: stop() only asks, the next one opens in the same turn
+        Phone phone = new Phone();
+        LiveMic old = new LiveMic(phone::open, (block, count) -> { }, () -> { }, CLOCK);
+        LiveMic.Recorder recorder = phone.open();
+        Thread reader = new Thread(() -> old.run(recorder));
+        reader.start();
+        sleep(10);
+        old.stop();
+        MicRun next = phone.mic();
+        next.start((block, count) -> { }, () -> { });
+        check(phone.most() == 2, "the old order does open a second recorder beside the first, and this phone sees it");
+        next.stop();
+        reader.join();
+    }
+
+    private static void lateStop() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        WakeEar ear = new WakeEar(phone.mic(), after(5, new int[1]), LiveMic.BLOCK);
+        ear.start(words::countDown, () -> { });
+        await(words, "heard");
+        MicSource source = ear.take();
+        Heard take = new Heard();
+        source.start(take, () -> { });
+        ear.stop(); // late
+        sleep(20);
+        int then = take.samples();
+        sleep(60);
+        check(phone.openNow() == 1 && take.samples() > then, "the take records on after a late stop of its listener");
+        source.stop();
+        check(take.whole() && phone.openNow() == 0, "and ends by its own stop");
+        MicRun next = phone.mic();
+        Heard second = new Heard();
+        next.start(second, () -> { });
+        ear.stop(); // later still
+        source.stop();
+        sleep(30);
+        check(phone.openNow() == 1 && second.samples() > 0, "nor does it reach the next recording");
+        next.stop();
+    }
+
+    private static void stoppedMeanwhile() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        WakeEar ear = new WakeEar(phone.mic(), after(5, new int[1]), LiveMic.BLOCK);
+        ear.start(words::countDown, () -> { });
+        await(words, "heard");
+        ear.stop();
+        check(phone.openNow() == 0 && ear.take() == null, "heard, then stopped: the microphone is free and nobody gets it");
+        // a stop from the microphone's own thread must not wait for itself
+        WakeEar[] own = new WakeEar[1];
+        CountDownLatch back = new CountDownLatch(1);
+        own[0] = new WakeEar(phone.mic(), after(5, new int[1]), LiveMic.BLOCK);
+        own[0].start(() -> { own[0].stop(); back.countDown(); }, () -> { });
+        await(back, "a stop inside the callback comes back");
+        for (int i = 0; i < 200 && phone.openNow() > 0; i++) sleep(5);
+        check(phone.openNow() == 0, "and the recorder goes");
+    }
+
+    private static void goesAway() throws Exception {
+        Phone refusing = new Phone();
+        refusing.refuses = true;
+        check(!new WakeEar(refusing.mic(), (block, count) -> false, 1).start(() -> { }, () -> { }), "no microphone: it says so");
+        Phone phone = new Phone();
+        CountDownLatch lost = new CountDownLatch(1);
+        WakeEar ear = new WakeEar(phone.mic(), (block, count) -> false, 1);
+        ear.start(() -> { }, lost::countDown);
+        sleep(10);
+        phone.breaks = true;
+        phone.refuses = true;
+        await(lost, "a microphone that went is told");
+        ear.stop();
+        check(phone.openNow() == 0 && ear.take() == null, "and nothing stays open");
+    }
+}
