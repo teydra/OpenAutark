@@ -2,7 +2,7 @@
 // nothing sorted, merged or renamed –, the app's own record of an engine's session marked as that; the file holds the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextBlocks, contextFile, contextJson, contextTokens, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextBlocks, contextFile, contextJson, contextTokens, engineInput, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
 
 const read = (body: unknown) => contextBlocks(JSON.stringify(body));
 const short = (blocks: ContextBlock[]) => blocks.map((block) => `${block.area}/${block.kind}: ${block.title}`);
@@ -144,6 +144,19 @@ test("an engine's session: prompt and tools first, then one line that says whose
   assert.equal(blocks.at(-1)!.kind, 'call', 'a call that still runs has no result');
   const gap = read({ ...ENGINE, earlier: [], gap: 'Earlier turns are missing.', left_out: 2 });
   assert.deepEqual(gap.slice(3, 5).map((block) => block.text), ['Earlier turns are missing.', '2 older items are left out here: the context is too long to keep whole. The model had them.']);
+});
+
+test('the turns a fresh session was given read as turns: mine as my answers, the others as what was said to me', () => {
+  const given = engineInput({ system: 'I am Anton.', earlier: [{ role: 'assistant', text: 'Earlier.' }, { role: 'user', text: 'One' }, { role: 'assistant', text: 'Did it.' }, { role: 'user', text: 'Two' }, { role: 'tool' }], stdin: { type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] } } })!;
+  assert.deepEqual(given.earlier, [
+    { input: [], work: [{ kind: 'answer', text: 'Earlier.' }] },
+    { input: ['One'], work: [{ kind: 'answer', text: 'Did it.' }] },
+    { input: ['Two'], work: [] },
+  ]);
+  assert.deepEqual(given.input, ['Hi']);
+  const blocks = read({ ...ENGINE, earlier: given.earlier, input: given.input, work: [] }).slice(3);
+  assert.deepEqual(blocks.map((block) => [block.kind, block.text]), [['agent', 'Earlier.'], ['user', 'One'], ['agent', 'Did it.'], ['user', 'Two'], ['user', 'Hi']]);
+  assert.deepEqual(engineInput({ stdin: { message: { content: 'Hi' } } })?.earlier, []);
 });
 
 test('a row from an older version still reads: what the engine was handed, and one line that says what is missing', () => {

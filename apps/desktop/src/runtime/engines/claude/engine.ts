@@ -222,7 +222,8 @@ export class ClaudeEngine implements Engine {
       const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
       if (fresh || resume) this.trust.opened(input.account, fresh?.ref ?? resume!); // pending until the turn's end seals it
-      ran = await this.turns.attempt(exe.command, args, env, input, content, fresh, secure, bodies);
+      const before = input.earlier?.slice(0, input.earlier.length - rest.length); // the rest stands in the first message: the record has it there only
+      ran = await this.turns.attempt(exe.command, args, env, { ...input, earlier: before }, content, fresh, secure, bodies);
     } finally {
       await bodies?.remove();
       for (const file of temp) await this.files.rm(file).catch(() => {});
