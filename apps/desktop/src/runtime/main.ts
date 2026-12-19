@@ -40,7 +40,7 @@ import { askedStart } from './devices/connect.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
-import { endCallsLeftOpen } from './calls/wiring.ts';
+import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
@@ -127,6 +127,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
+  void finishRecordings(s).then((found) => { if (found) log.info('recordings left by the last stop', { found }); }, (error: unknown) => log.warn('recordings not finished', { error: String(error) })); // C38
   try { log.info('resumed pending deliveries', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // First run: the Manager. Rebuild B step 1 (12.12.2026): the Manager's 1:1 – untitled, named after the agent, so the person can
   // start talking right away – is the one default 1:1 made here (chat/direct.ts firstDirect; empty, unread nothing, wakes

@@ -230,7 +230,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' };
     const hint = serviceLanguage(options.language, this.systemLocale()); // no 'en' for speech of another language
     /** What a hearing model gets along with a dictation (a file: nothing). */
-    const context = () => (dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live } : undefined);
+    const context = () => (dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live && !options.wordsOnly } : undefined);
     /** No words heard: '' for a dictation, a failure for a file (the next way is asked). */
     const worded = (text: string): Heard => {
       if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);

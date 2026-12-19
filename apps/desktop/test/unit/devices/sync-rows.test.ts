@@ -7,7 +7,7 @@
 // from her phone and delivers (anything else is left out quietly); the first link-up's history
 // wakes nobody; a joining PC retires its untouched first-run Manager; B-087: a waiting wake goes at its own PC's
 // link-up, and a catch-up whose link goes sends no further page; an agents row carries no instructions (its SYSTEM.md
-// travels as a file), and an older release's copy in one is no change.
+// travels as a file), and an older release's copy in one is no change; a message deleted on one PC frees its files on the other.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +19,25 @@ import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { link, makePc, Net, settle, unitCalls, unitsIn, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
+
+test('a message deleted on one PC frees its files on the other PC too', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  link(a, b);
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_b' }));
+  const freed: string[] = [];
+  Object.assign(b.h.services, { files: { reclaim: (ids: string[]) => { freed.push(...ids); }, reconcileOrphans: async () => undefined, remove: async () => true } });
+  const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
+  const sound = 'f'.repeat(64);
+  const sent = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'The meeting', attachments: [{ fileId: sound, name: 'meeting.webm', mime: 'audio/webm', size: 1200 }] });
+  await settle();
+  assert.equal(b.h.chats.message(sent.id)?.attachments[0]?.fileId, sound);
+  await a.h.chats.removeMessage(sent.id, 'human');
+  await settle();
+  assert.equal(b.h.chats.message(sent.id), undefined);
+  assert.deepEqual(freed, [sound]);
+});
 
 test('a chat and its message reach the linked PC through its repositories; the agent wakes on its home PC only', async () => {
   const net = new Net();
