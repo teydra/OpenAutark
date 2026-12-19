@@ -93,6 +93,12 @@ export class Bridges {
     return { service, phase: bridge.phase, text: bridgeText(service, bridge.phase, bridge.words, bridge.why), ...(bridge.sharing ? { sharing: bridge.sharing } : {}) };
   }
 
+  /** The meeting the call's seat is in (its link, for the gate: a yes to share there is for that meeting only). */
+  meetingOf(callId: string): string | undefined {
+    const bridge = this.bridges.get(callId);
+    return bridge && !bridge.over ? bridge.meeting.url : undefined;
+  }
+
   async share(callId: string, picture: MeetingPicture, sound: MeetingSound): Promise<BridgeState> {
     const bridge = this.bridges.get(callId);
     if (!bridge || bridge.over || bridge.phase !== 'in') throw new WorkforceError('bad_request', this.state(callId)?.text ?? 'This call is in no outside meeting.');

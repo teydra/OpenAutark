@@ -37,7 +37,7 @@ export interface StoredRequest extends ApprovalRequest {
   /** The run whose call asked (a request ends with it, and a job grant holds for it). */
   runId?: string;
   /** What the step reached besides its switch (the request's capability), so a later settings change can look at it again (service.ts releaseOpened); absent on requests made before 0.3.42. */
-  step?: { path?: string; app?: string; site?: string; web?: 'search' | 'tab' };
+  step?: { path?: string; app?: string; site?: string; web?: 'search' | 'tab'; capture?: true };
   /** A 'use' job's app: "once" allows it there only. */
   scope?: JobScope;
 }
