@@ -49,6 +49,7 @@ async function launch() {
     cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
+  assert.ok(await app.evaluate(({ app: main }) => main.commandLine.hasSwitch('mute-audio')), 'the fake microphone never reaches the speakers (lib/env.mjs)');
   await app.evaluate(({ app: main }) => {
     globalThis.captureCrashes = [];
     main.on('child-process-gone', (_event, details) => {

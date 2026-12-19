@@ -5,7 +5,7 @@
 // re-posted on every request – no ten-minute throttle) and, with Autark open in front, the large card (PhoneUseCard); the
 // card's button or the notification's tap is begin(): the download starts there and only there (nothing starts silently any
 // more), after Android's "install unknown apps" switch for this app when it is off (Settings, then on return the flow goes
-// on). It reads the full feed latest-android.json (never the lite one), takes its release when it is the phone-use build of at
+// on). It reads the full feed latest-android.json (UpdateCheck.feed, never the lite one), takes its release when it is the phone-use build of at
 // least this version with SHA-256 and size, and hands it to the app's own installer (SelfUpdate's install session, which
 // checks size and SHA-256 before it commits and shows its steps in the update line) – not a browser or file-manager
 // sideload. Once installed, phone use still waits for the disclosure and Android's Accessibility switch (EnablePrompt).
@@ -22,12 +22,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
 import com.teydralab.autark.android.phoneuse.UseConsent;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 public final class PhoneUseUpgrade {
@@ -99,7 +94,7 @@ public final class PhoneUseUpgrade {
             Map<String, Object> release = null;
             String why = "The phone-use version could not be loaded right now.";
             try {
-                release = release(fetch(UpdateRelease.feed(false)), installed, installer);
+                release = release(UpdateCheck.feed(activity, false), installed, installer);
                 why = "The phone-use version of this Autark is not out yet.";
             } catch (IOException | RuntimeException error) { /* offline: `why` says so */ }
             Map<String, Object> found = release;
@@ -124,25 +119,5 @@ public final class PhoneUseUpgrade {
         if (release == null || Boolean.FALSE.equals(release.get("accessibilityService"))) return null;
         boolean own = UpdateRelease.source(installer, SelfUpdate.BUILT) == UpdateRelease.Source.FEED;
         return own && UpdateRelease.route(release) == UpdateRelease.Route.DOWNLOAD ? release : null;
-    }
-
-    private static String fetch(String feed) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(feed).openConnection();
-        connection.setConnectTimeout(10_000);
-        connection.setReadTimeout(10_000);
-        connection.setInstanceFollowRedirects(true);
-        try (InputStream in = connection.getInputStream()) {
-            if (connection.getResponseCode() != 200) throw new IOException("HTTP " + connection.getResponseCode());
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                out.write(buffer, 0, read);
-                if (out.size() > 16 * 1024) throw new IOException("too large");
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            connection.disconnect();
-        }
     }
 }
