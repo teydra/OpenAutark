@@ -16,9 +16,11 @@ test('phone Settings: the company on top, its groups, no PC named by its name', 
       import { h, render } from 'preact';
       import { settings, systemInfo } from './src/ui/lib/store.ts';
       import { session } from './src/ui/lib/session.ts';
+      import { watchLayout } from './src/ui/lib/platform.ts';
       import { SettingsNav } from './src/ui/settings/SettingsNav.tsx';
       session.value = { kind: 'device', secure: true, allowedMethods: ['settings.update', 'calendar.sources'] }; // the owner's linked phone
       settings.value = { profile: { company: 'Side Shop' } };
+      watchLayout(); // as main.tsx does: a phone's width
       window.pcIs = (deviceName) => { systemInfo.value = { deviceName }; };
       render(h('main', {}, h(SettingsNav, {})), document.body);
     `, resolveDir: root },

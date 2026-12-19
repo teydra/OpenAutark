@@ -75,7 +75,8 @@ test('settings: the PC\'s rows stand under the PC, on a phone too', { timeout: 2
   const executablePath = process.env.AUTARK_TEST_CHROMIUM;
   browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: process.env.WORKFORCE_PWA_CHANNEL || detectChannel() }), headless: true, args: ['--mute-audio'] });
   const at = async (viewport, phone) => {
-    const context = await browser.newContext({ viewport, isMobile: phone, hasTouch: phone });
+    // Chromium's headless shell ends a page whose service worker touches the app badge (no BadgeService there); nothing here needs the worker.
+    const context = await browser.newContext({ viewport, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
     const target = await context.newPage();
     target.on('pageerror', (error) => errors.push(error.message));
     await target.goto(`http://localhost:${info.port}/#token=${PERSON}`);
