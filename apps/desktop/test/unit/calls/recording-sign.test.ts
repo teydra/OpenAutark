@@ -2,12 +2,14 @@
 // tellRecording, call-peer.ts, ring.ts live). The sign is one field of the call row, written by the PC holding the call: it is
 // off until a device in the call starts a recording, one recording at a time, only the recording itself ends it, it goes with its
 // device, and calls.live carries it – also to who looks later. From another person's PC it travels by the mesh.
+// It runs only while everyone in the call can see it: a device whose app did not say that it draws the sign, or the seat in a
+// Teams, Meet or Zoom meeting, keeps a start out and ends a recording that runs; agents and the Audio Port do not.
 // Owns: these assertions only. Never: audio (recording.test.ts) or a real link.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { AUDIO_PORT_LEG, callRecord, OUTSIDE_LEG, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { PEER_METHOD, servePeer } from '../../../src/runtime/calls/call-peer.ts';
@@ -17,9 +19,11 @@ import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const LIVE = { live: () => true };
-const PC = { key: 'pc', name: 'office' };
-const PHONE = { key: 'dev_phone', name: 'Pixel' };
-const MOMO = { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' };
+const PC = { key: 'pc', name: 'office', signs: true as const };
+const PHONE = { key: 'dev_phone', name: 'Pixel', signs: true as const };
+/** Momo's Mac with an app from before the sign: its join says nothing about it. */
+const OLD_MOMO = { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' };
+const MOMO = { ...OLD_MOMO, signs: true };
 const TIMERS = { set: () => 0, clear: () => undefined };
 const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name: id.slice(4), kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra }) as DeviceRecord;
 
@@ -119,5 +123,64 @@ test('a phone in the call that leaves does not take the PC\'s recording with it'
   h.log.start(h.chat.id, PHONE);
   h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_1', startedAt: 1000 });
   h.log.end(id, PHONE.key);
+  assert.equal(h.record(id).recording?.id, 'rec_1');
+});
+
+test('while someone is in whose app draws no sign, no start is noted; once that app says it draws it, one is', () => {
+  const h = ceo();
+  const id = h.log.start(h.chat.id, PC);
+  h.note(id, OLD_MOMO);
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_1', startedAt: 1000 });
+  assert.equal(h.record(id).recording, undefined, 'Momo would not see it');
+  h.note(id, { ...OLD_MOMO, signs: 'yes' });
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_1', startedAt: 1000 });
+  assert.equal(h.record(id).recording, undefined, 'only a plain true counts');
+  h.note(id, MOMO);
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_2', startedAt: 2000 });
+  assert.equal(h.record(id).recording?.id, 'rec_2', 'updated and back on the same leg');
+});
+
+test('someone who comes in with an app that draws no sign ends the recording, and stays in the call', () => {
+  const h = ceo();
+  const id = h.log.start(h.chat.id, PC);
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_1', startedAt: 1000 });
+  h.note(id, OLD_MOMO);
+  assert.deepEqual([h.record(id).recording, h.record(id).joined?.map((leg) => leg.name)], [undefined, ['MacBook']]);
+  assert.equal(h.live()[0]!.recording, undefined);
+});
+
+test('the person at the PC holding the call counts as well; a leg that comes back with an older app ends the recording', () => {
+  const h = ceo();
+  const id = h.log.start(h.chat.id, { key: PC.key, name: PC.name });
+  h.note(id, MOMO);
+  h.note(id, MOMO, { id: 'rec_1', startedAt: 1000 });
+  assert.equal(h.record(id).recording, undefined, 'the holder would not see it');
+  h.log.showsRecording(PC);
+  h.note(id, MOMO, { id: 'rec_1', startedAt: 1000 });
+  assert.equal(h.record(id).recording?.name, 'Momo');
+  h.note(id, OLD_MOMO);
+  assert.equal(h.record(id).recording, undefined);
+});
+
+test('a seat in a Teams, Meet or Zoom meeting keeps a start out, and ends a recording when it comes in', () => {
+  const h = ceo();
+  const id = h.log.start(h.chat.id, PC);
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_1', startedAt: 1000 });
+  h.log.joinDevice(h.chat.id, id, { key: OUTSIDE_LEG, name: 'Google Meet' });
+  assert.equal(h.record(id).recording, undefined, 'ended as the meeting was linked');
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_2', startedAt: 2000 });
+  assert.equal(h.record(id).recording, undefined, 'not started while it is linked');
+  h.log.end(id, OUTSIDE_LEG);
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_3', startedAt: 3000 });
+  assert.equal(h.record(id).recording?.id, 'rec_3', 'the link is gone');
+});
+
+test('agents and the Audio Port keep no recording out and end none', () => {
+  const h = ceo();
+  const id = h.log.start(h.chat.id, PC);
+  h.log.join(h.chat.id, id, 'ag_jonas');
+  h.log.tellRecording(h.chat.id, id, PC, { id: 'rec_1', startedAt: 1000 });
+  assert.equal(h.record(id).recording?.id, 'rec_1');
+  h.log.joinDevice(h.chat.id, id, { key: AUDIO_PORT_LEG, name: 'Audio Port' });
   assert.equal(h.record(id).recording?.id, 'rec_1');
 });

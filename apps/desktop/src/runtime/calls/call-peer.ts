@@ -103,11 +103,11 @@ export async function sendSignal(s: RuntimeServices, conversationId: string, cal
 export function sendRingReply(s: RuntimeServices, conversationId: string, record: CallRecord, data: 'running' | 'ended' | 'declined'): void {
   const pc = record.ring?.callerPc;
   if (!pc || !otherPerson(s, pc)) return;
-  void s.devices.call(pc, PEER_METHOD, { op: 'ring', conversationId, callId: record.id, data, device: record.participant.slice(7) }, undefined, SEND_MS)
+  void s.devices.call(pc, PEER_METHOD, { op: 'ring', conversationId, callId: record.id, data, device: record.participant.slice(7), signs: record.signs === callHolder(record) }, undefined, SEND_MS)
     .catch((error: unknown) => s.log.warn('call reply did not reach caller', { callId: record.id, error: String(error) }));
 }
 
-interface PeerParams { op?: unknown; conversationId?: unknown; callId?: unknown; device?: unknown; left?: unknown; hungUp?: unknown; handoff?: unknown; recording?: unknown; from?: unknown; to?: unknown; data?: unknown }
+interface PeerParams { op?: unknown; conversationId?: unknown; callId?: unknown; device?: unknown; left?: unknown; hungUp?: unknown; handoff?: unknown; recording?: unknown; signs?: unknown; from?: unknown; to?: unknown; data?: unknown }
 
 /** 'calls.peer' from the linked PC `from` (see the header). */
 export function servePeer(s: RuntimeServices, params: unknown, from: string, log: LiveLegs): { ok: true } {
@@ -133,7 +133,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
       if (o.data === 'declined' && ring.devices.some(own)) return { ...call, endedAt: now, ring: { ...ring, declined: { at: now, name: peer.record.name } } };
       const device = o.device === 'pc' ? from : o.device;
       if ((o.data !== 'running' && o.data !== 'ended') || typeof device !== 'string' || !ring.devices.includes(device) || !own(device)) return call;
-      return { ...call, pc: from, participant: `device:${o.device}`, name: peer.record.name, personId: personOfPc(peer.record),
+      return { ...call, pc: from, participant: `device:${o.device}`, name: peer.record.name, personId: personOfPc(peer.record), signs: o.signs === true ? callHolder({ pc: from, participant: `device:${o.device}` }) : undefined,
         ring: { ...ring, answeredAt: now }, ...(o.data === 'ended' ? { endedAt: now } : {}) };
     });
     if (!replied) throw new WorkforceError('not_found', 'That call does not run here.');

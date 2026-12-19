@@ -1,9 +1,10 @@
 // C38: the recording of a call. Off until a person starts it on a PC that is in the call; it runs only while the call's row
-// shows the sign (call-row.ts CallRecording), so nobody is ever recorded without seeing it. The window sends two things as
-// they happen: the mixed sound (small Opus, appended to one file) and each person's turns (shared/voice/turns.ts – who spoke is
-// known from the connection). Both are on the disk the moment they arrive, in <data>/recordings/<id>/ with a log of what is
-// known so far, so a crash, a full disk or a closed window costs the last moments only – and the message says so. The turns
-// are heard one after another while the meeting runs (voice/hear-file.ts: the person's own choice of model).
+// shows the sign (call-row.ts CallRecording) and every app in it draws that sign (unseen), so nobody is ever recorded without
+// seeing it. The window sends two things as they happen: the mixed sound (small Opus, appended to one file) and each person's
+// turns (shared/voice/turns.ts – who spoke is known from the connection). Both are on the disk the moment they arrive, in
+// <data>/recordings/<id>/ with a log of what is known so far, so a crash, a full disk or a closed window costs the last
+// moments only – and the message says so. The turns are heard one after another while the meeting runs (voice/hear-file.ts:
+// the person's own choice of model).
 // At the end one quiet line of the person who recorded goes into the call's chat, with the sound and the transcript attached
 // and the summary added when it is written. Everything that reads it – people, agents, a later delete – follows that chat's
 // rights; the transcript is also what an agent gets when it opens the sound. Then the folder goes. What a stop left here is
@@ -14,7 +15,7 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat } from 'node:f
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
-import type { CallDevice } from '../../shared/model/call.ts';
+import { isOutsideLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -24,6 +25,7 @@ import type { Timers } from '../flow/timers.ts';
 import { toAttachment } from '../media/outputs.ts';
 import { HEAR_TRIES, hearAgainIn, mayPass, storeHearing } from '../voice/hear-file.ts';
 import type { CallLog } from './call-log.ts';
+import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
 import { flat } from './voice-text.ts';
 
@@ -44,15 +46,16 @@ const SOUND = 'sound.webm';
 const RATE = 16_000;
 const PENDING = '_The summary follows._';
 
-/** Why a recording ended: stopped by the person, the call or their place in it ended, the window went silent, no room, too long, the app stopped. */
-type Why = 'stopped' | 'left' | 'quiet' | 'disk' | 'long' | 'restart';
+/** Why a recording ended: stopped by the person, the call or their place in it ended, the window went silent, no room, too long, the app stopped,
+ *  someone came in whose app draws no sign, an outside meeting was linked. */
+type Why = 'stopped' | 'left' | 'quiet' | 'disk' | 'long' | 'restart' | 'unseen' | 'outside';
 
 interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
 interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
 /** One line of the log; together they are the recording as far as it is known. */
-type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number } | { posted: string };
+type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string };
 interface Recording {
-  start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number }; posted?: string;
+  start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
   /** Bytes of sound, and when the last of it came. */
   bytes: number; lastAt: number;
   writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
@@ -68,6 +71,8 @@ const ENDED: Record<Why, string> = {
   disk: 'The disk is almost full, so the recording ended. What was recorded until now is kept and comes into the chat.',
   long: 'The recording reached its longest length and ended. It comes into the chat.',
   restart: 'The recording ended when the app stopped.',
+  unseen: 'The recording ended: {who} came in with an app that cannot show that you record. What was recorded until then comes into the chat. Once Autark is up to date there, you can record again.',
+  outside: 'The recording ended: a Teams, Meet or Zoom meeting was linked, and the people there would not reliably see that you record. What was recorded until then comes into the chat.',
 };
 /** What the message says about an end nobody chose. */
 const BROKE_OFF: Partial<Record<Why, string>> = {
@@ -75,11 +80,23 @@ const BROKE_OFF: Partial<Record<Why, string>> = {
   restart: 'The app stopped while it recorded; the last seconds may be missing.',
   disk: 'The disk was almost full, so the recording ended early. What came before is here.',
   long: 'The recording reached its longest length and ended there.',
+  unseen: 'The recording ended early: the app of {who} cannot show that the meeting is recorded. What came before is here.',
+  outside: 'The recording ended when a Teams, Meet or Zoom meeting was linked to this call. What came before is here.',
 };
 
-const ended = (why: Why) => new WorkforceError(why === 'disk' ? 'unavailable' : 'not_found', ENDED[why], { details: { recording: why } });
 /** A name or title on one line that mentions nobody. */
 const plain = (value: string, max = 80) => flat(value, max).replace(/@/g, '');
+const naming = (text: string, who?: string) => text.replace('{who}', () => who || 'someone');
+const ended = ({ why, who }: { why: Why; who?: string }) => new WorkforceError(why === 'disk' ? 'unavailable' : 'not_found', naming(ENDED[why], who), { details: { recording: why } });
+const whose = (leg: CallJoin) => plain(leg.person && leg.person !== leg.name ? `${leg.person} (on ${leg.name})` : leg.name) || 'someone';
+/** Nothing is recorded while someone in the call could not see it. */
+function mustShow(record: CallRecord | undefined): void {
+  const leg = record && unseen(record);
+  if (!leg) return;
+  throw new WorkforceError('conflict', isOutsideLeg(leg)
+    ? 'A call with a linked Teams, Meet or Zoom meeting cannot be recorded yet: the people there would not reliably see that you record.'
+    : `Nothing is recorded: the app of ${whose(leg)} cannot show that you record. Once Autark is up to date there and they have joined the call again, you can start.`);
+}
 const two = (value: number) => String(value).padStart(2, '0');
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`; };
 const day = (ms: number) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -93,7 +110,7 @@ function take(rec: Recording, line: Line): void {
     const turn = rec.turns.get(line.heard);
     if (turn && line.text !== undefined) turn.text = line.text;
     else if (turn) turn.lost = true;
-  } else if ('end' in line) rec.end = { why: line.end, at: line.at };
+  } else if ('end' in line) rec.end = { why: line.end, at: line.at, ...(line.who ? { who: line.who } : {}) };
   else rec.posted = line.posted;
 }
 
@@ -126,6 +143,7 @@ export class Recordings {
     if (!record || record.endedAt !== undefined) throw new WorkforceError('not_found', 'This call is not running.');
     if (!log.live(conversationId, callId, device.key)) throw new WorkforceError('conflict', 'Join the call first; then you can record it.');
     if (record.recording) throw new WorkforceError('conflict', `${record.recording.name} is already recording.`);
+    mustShow(record);
     const id = newId('rec', this.s.clock.now());
     const dir = path.join(this.root, id);
     await mkdir(dir, { recursive: true });
@@ -213,7 +231,7 @@ export class Recordings {
   private running(id: string, deviceKey: string): Recording {
     const rec = this.all.get(id);
     if (!rec || rec.start.device.key !== deviceKey) throw new WorkforceError('not_found', 'This recording has ended.');
-    if (rec.end) throw ended(rec.end.why);
+    if (rec.end) throw ended(rec.end);
     return rec;
   }
 
@@ -234,18 +252,14 @@ export class Recordings {
   /** The sign stands in this PC's own copy of the call's row; the PC that holds the call writes it. */
   private async shown(conversationId: string, callId: string, id: string): Promise<void> {
     for (let waited = 0; ; waited += SIGN_LOOK_MS) {
-      const recording = this.options.log.record(conversationId, callId)?.recording;
+      const record = this.options.log.record(conversationId, callId), recording = record?.recording;
+      mustShow(record); // this copy of the row may have been behind
       if (recording?.id === id) return;
       if (recording) throw new WorkforceError('conflict', `${recording.name} is already recording.`);
       if (waited >= SIGN_WAIT_MS || this.stopped) break;
       await this.wait(SIGN_LOOK_MS);
     }
     throw new WorkforceError('unavailable', 'The others could not be shown that you record, so nothing is recorded. The PC that holds this call may be offline or run an older version of the app.');
-  }
-
-  private signed(rec: Recording): boolean {
-    const record = this.options.log.record(rec.start.conversationId, rec.start.callId);
-    return record?.endedAt === undefined && record?.recording?.id === rec.start.id;
   }
 
   private watch(rec: Recording): void {
@@ -256,10 +270,13 @@ export class Recordings {
   /** One write after the other, only while the sign stands and there is room; a write that fails ends the recording. */
   private write(rec: Recording, job: () => Promise<void>): Promise<void> {
     this.watch(rec);
-    const stopFor = (why: Why) => { this.finish(rec, why); return ended(why); };
+    const stopFor = (why: Why, who?: string) => { this.finish(rec, why, who); return ended(rec.end ?? { why, who }); };
     const mine = rec.writes.then(async () => {
-      if (rec.end) throw ended(rec.end.why);
-      if (!this.signed(rec)) throw stopFor('left');
+      if (rec.end) throw ended(rec.end);
+      const record = this.options.log.record(rec.start.conversationId, rec.start.callId);
+      const blind = record && record.endedAt === undefined ? unseen(record) : undefined;
+      if (blind) throw isOutsideLeg(blind) ? stopFor('outside') : stopFor('unseen', whose(blind));
+      if (record?.endedAt !== undefined || record?.recording?.id !== rec.start.id) throw stopFor('left');
       if (rec.bytes >= SOUND_MAX) throw stopFor('long');
       if (await this.full(rec.dir)) throw stopFor('disk');
       try { await job(); } catch (error) {
@@ -293,10 +310,10 @@ export class Recordings {
     return rec;
   }
 
-  private finish(rec: Recording, why: Why): void {
+  private finish(rec: Recording, why: Why, who?: string): void {
     if (rec.end || this.stopped) return;
     this.options.timers.clear(rec.idle);
-    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : this.s.clock.now() };
+    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : this.s.clock.now(), ...(who ? { who } : {}) };
     this.s.log.info('call recording ended', { recording: rec.start.id, why, turns: rec.turns.size, bytes: rec.bytes });
     this.waitNoMore();
     this.toChat(rec);
@@ -311,7 +328,7 @@ export class Recordings {
   private async complete(rec: Recording): Promise<void> {
     const { conversationId, callId, device, id } = rec.start;
     try {
-      await this.jot(rec, { end: rec.end!.why, at: rec.end!.at });
+      await this.jot(rec, { end: rec.end!.why, at: rec.end!.at, ...(rec.end!.who ? { who: rec.end!.who } : {}) });
       try { if (this.options.log.record(conversationId, callId)?.recording?.id === id) this.options.log.tellRecording(conversationId, callId, device, { id }); } catch (error) {
         this.s.log.warn('call recording sign not taken back', { callId, error: String(error) });
       }
@@ -396,7 +413,7 @@ export class Recordings {
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),
-      ...(BROKE_OFF[rec.end!.why] ? [BROKE_OFF[rec.end!.why]!] : []),
+      ...(BROKE_OFF[rec.end!.why] ? [naming(BROKE_OFF[rec.end!.why]!, rec.end!.who)] : []),
       ...(!rec.bytes ? ['No sound of it was kept.'] : []),
       ...(lost && !words ? ['Nothing here could turn the spoken words into text, so there is no transcript and no summary.'] : []),
       ...(lost && words ? [`${lost === 1 ? 'One spoken part' : `${lost} spoken parts`} could not be turned into text; the transcript marks ${lost === 1 ? 'it' : 'them'}.`] : []),

@@ -5,7 +5,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { CALL_LINE_TEXT, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -38,6 +38,31 @@ export function withoutRecording(record: CallRecord): CallRecord {
   return next;
 }
 
+/**
+ * Who in the call could not see that it is recorded, else undefined; while there is one, nothing is recorded. First the seat in a
+ * Teams, Meet or Zoom meeting (isOutsideLeg: the people there are not reliably told), then a device whose app did not say that it
+ * draws the sign. The holder counts also when it is out: its PC writes the sign. Agents see no screen, and the Audio Port is a
+ * program whose sound is in no recording.
+ */
+export function unseen(record: CallRecord): CallJoin | undefined {
+  const legs = callDevices({ ...record, holderOut: undefined });
+  return legs.find(isOutsideLeg) ?? legs.find((leg) => !leg.signs && !leg.participant.startsWith('agent:') && leg.participant !== `device:${AUDIO_PORT_LEG}`);
+}
+
+/** The row with what the app of the device `who` says now about the sign: a member who updated comes back to a leg that still stands. */
+export function signsAs(record: CallRecord, who: string, signs: true | undefined): CallRecord {
+  if (callHolder(record) === who) return (record.signs === who) === Boolean(signs) ? record : holderSigns({ ...record }, signs);
+  if (!record.joined?.some((leg) => callHolder(leg) === who && leg.signs !== signs)) return record;
+  const told = (leg: CallJoin): CallJoin => { const next = { ...leg, signs }; if (!signs) delete next.signs; return next; };
+  return { ...record, joined: record.joined.map((leg) => (callHolder(leg) === who ? told(leg) : leg)) };
+}
+
+/** Writes into `built` whether its holder's app draws the sign. */
+export function holderSigns(built: CallRecord, signs: true | undefined): CallRecord {
+  if (signs) built.signs = callHolder(built); else delete built.signs;
+  return built;
+}
+
 /** What a device tells about its recording of the call: it starts at `startedAt`, or the one with this id is over. */
 export interface RecordingNote { id: string; startedAt?: number }
 
@@ -55,12 +80,12 @@ export function notedRecording(value: unknown): RecordingNote | undefined {
   return { id: told.id.slice(0, 80), ...(typeof told.startedAt === 'number' && Number.isFinite(told.startedAt) ? { startedAt: told.startedAt } : {}) };
 }
 
-/** The row with a device's recording start or stop: only a device in the call records, one at a time, and only the same recording ends it. */
+/** The row with a device's recording start or stop: only a device in the call records, one at a time, only while everyone can see it, and only the same recording ends it. */
 function recordingNoted(record: CallRecord, device: CallJoin, told: RecordingNote): CallRecord {
   const by = callHolder(device);
   if (told.startedAt === undefined) return record.recording?.id === told.id && record.recording.by === by ? withoutRecording(record) : record;
   const recording: CallRecording = { id: told.id, by, name: device.person || device.name, startedAt: told.startedAt };
-  return record.recording || !callMember(record, by) ? record : { ...record, recording };
+  return record.recording || !callMember(record, by) || unseen(record) ? record : { ...record, recording };
 }
 
 /**
@@ -80,7 +105,7 @@ export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDev
   const built: CallRecord = heldBy({ ...rest, ...(joined.length ? { joined } : {}), participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), ...(answeredAt !== undefined && record.ring ? { ring: { ...record.ring, answeredAt } } : {}) }, device);
   if (!pc) delete built.pc;
   delete built.holderOut;
-  return soundToHolder(built);
+  return soundToHolder(holderSigns(built, device.signs));
 }
 
 /** The row with its holder's person's sound on the holder. */
@@ -100,12 +125,13 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
   const asked = details.handoff as Partial<AudioHandoff> | null | undefined; // the sound is never read from a note's device: the row's holder writes it
   const from = typeof asked?.from === 'string' ? asked.from.slice(0, 200) : undefined;
   const recording = notedRecording(details.recording);
-  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}) } };
 }
 
 /**
  * What a join or leave note does to the row this PC holds. A note never says who has a sound: this PC, the one writer, gives it
  * to a person's first leg or to the leg whose handoff saw the sound where it still is. The existing sound is pinned first, so a newcomer never takes it.
+ * A newcomer who could not see it ends a recording that runs.
  */
 export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }): CallRecord {
   if (noted.recording) return recordingNoted(record, noted.device, noted.recording);
@@ -113,7 +139,8 @@ export function applyNote(record: CallRecord, noted: { device: CallJoin; left: b
   if (noted.left) return withoutDevices(record, [who]);
   const had = person ? soundLeg(record, person) : undefined;
   const known = callMember(record, who);
-  const joined = known ? record : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), noted.device] };
+  const all = known ? signsAs(record, who, noted.device.signs) : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), noted.device] };
+  const joined = all.recording && unseen(all) ? withoutRecording(all) : all;
   const asked = person !== undefined && noted.handoff !== undefined && noted.handoff.from === had;
   return asked ? grantAudio(joined, who) : joined;
 }

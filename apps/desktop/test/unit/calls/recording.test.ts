@@ -9,10 +9,11 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { OUTSIDE_LEG, type CallJoin } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { QUIET_END_MS, Recordings, ROOM_MIN } from '../../../src/runtime/calls/recording.ts';
 import { headWithDuration } from '../../../src/runtime/calls/recording-duration.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
@@ -27,7 +28,9 @@ import { agent, harness } from '../chat/harness.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { tempDir } from '../store/helpers.ts';
 
-const PC = { key: 'pc', name: 'office' };
+const PC = { key: 'pc', name: 'office', signs: true as const };
+/** Momo's Mac with an app from before the sign: its join says nothing about it. */
+const OLD_MOMO: CallJoin = { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' };
 const SPEECH = new Uint8Array(3200).fill(7);
 
 /** A WebM's head as a browser streams it: no size, no length; `extra` goes into its Info. */
@@ -90,10 +93,12 @@ function setup() {
   const posted = (): Message[] => h.chats.messages(chat.id, { limit: 200 }).filter((message) => message.body.startsWith('**Recording of this meeting**'));
   const read = (message: Message, name: RegExp) => readFileSync(blobs.path(message.attachments.find((file) => name.test(file.name))!.fileId));
   const say = (text: string, callId: string) => h.chats.send({ conversationId: chat.id, body: text, kind: 'text', silent: true, authorId: 'ag_jonas', authorKind: 'agent', mentions: [], meta: { call: { id: callId } } as never });
+  /** Another PC's device comes into the call, as its note arrives here. */
+  const joins = (callId: string, device: CallJoin) => h.chats.send({ conversationId: chat.id, body: 'x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'x', details: { callId, device } } } });
   const settleFiles = async () => { await media.idle(); storeTimers.fire(); await blobs.cleanup.idle(); await media.idle(); };
   const files = () => h.db.get<{ n: number }>('SELECT count(*) AS n FROM files')!.n;
   const left = () => (existsSync(folder) ? readdirSync(folder) : []);
-  return { ...h, s, temp, timers, blobs, chat, log, make, recordings: make(), folder, sign, posted, read, say, settleFiles, files, left, heard, asked, state, logger };
+  return { ...h, s, temp, timers, blobs, chat, log, make, recordings: make(), folder, sign, posted, read, say, joins, settleFiles, files, left, heard, asked, state, logger };
 }
 type Setup = ReturnType<typeof setup>;
 const part = (turn: number, name: string, at: number, done = true, data = SPEECH) => ({ turn, name, at, data, done });
@@ -176,6 +181,63 @@ test('nothing is recorded without the call, the sign, room, or while somebody el
   await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /Dominik is already recording/);
   await assert.rejects(async () => h.recordings.audio(id, 'dev_phone', webm()), /has ended/, 'only the device that records sends to it');
   assert.deepEqual(h.left(), [id]);
+}));
+
+test('while someone in the call could not see it, a start is refused with their name and what helps; nothing is on the disk', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  h.joins(callId, OLD_MOMO);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), { message: 'Nothing is recorded: the app of Momo (on MacBook) cannot show that you record. Once Autark is up to date there and they have joined the call again, you can start.' });
+  assert.deepEqual([h.left(), h.sign(callId)], [[], undefined]);
+  h.joins(callId, { ...OLD_MOMO, signs: true });
+  await h.recordings.start(h.chat.id, callId, PC);
+  assert.equal(h.sign(callId)?.name, 'Dominik', 'updated and joined again');
+}));
+
+test('a call held by a PC with an older app is refused, whatever its row kept of the new field', () => within(async (h) => {
+  for (const [n, kept] of [{}, { signs: 'dev_before/device:pc' }].entries()) {
+    const id = `call_old${n}`, call = { id, participant: 'device:pc', name: 'old-pc', pc: 'dev_old', person: 'Ida', startedAt: h.clock.now(), lines: [], ...kept };
+    const row = h.chats.send({ conversationId: h.chat.id, body: 'Call', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call } });
+    h.log.joinDevice(h.chat.id, id, PC);
+    writeCallRow(h.s, row.id, (record) => ({ ...record, joined: [{ participant: 'device:pc', name: 'office', pc: 'dev_ceo' }] })); // its PC wrote the join without the field it does not know
+    await assert.rejects(h.recordings.start(h.chat.id, id, PC), /the app of Ida \(on old-pc\) cannot show/);
+    writeCallRow(h.s, row.id, (record) => ({ ...record, endedAt: h.clock.now() }));
+  }
+  assert.deepEqual(h.left(), []);
+}));
+
+test('someone who comes in and could not see it ends the recording; what was recorded until then comes into the chat with the reason', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  h.joins(callId, OLD_MOMO);
+  assert.equal(h.sign(callId), undefined);
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), (error: WorkforceError) => error.details?.recording === 'unseen' && /Momo \(on MacBook\) came in with an app that cannot show/.test(error.message));
+  await h.recordings.settled();
+  const message = h.posted()[0]!;
+  assert.match(message.body, /The recording ended early: the app of Momo \(on MacBook\) cannot show that the meeting is recorded\. What came before is here\./);
+  assert.equal(message.attachments.length, 2);
+  assert.match(h.read(message, /transcript\.md$/).toString('utf8'), /Anna: /);
+}));
+
+test('a linked Teams, Meet or Zoom meeting keeps a start out and ends a running recording, with the reason', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  h.log.joinDevice(h.chat.id, callId, { key: OUTSIDE_LEG, name: 'Google Meet' });
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), (error: WorkforceError) => error.details?.recording === 'outside' && /a Teams, Meet or Zoom meeting was linked/.test(error.message));
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /ended when a Teams, Meet or Zoom meeting was linked to this call\. What came before is here\./);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /A call with a linked Teams, Meet or Zoom meeting cannot be recorded yet/);
+}));
+
+test('with everyone on a new app and agents in the call it records as before', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  h.log.joinDevice(h.chat.id, callId, { key: 'dev_phone', name: 'Pixel', signs: true });
+  h.log.join(h.chat.id, callId, 'ag_jonas');
+  h.joins(callId, { ...OLD_MOMO, signs: true });
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 2000));
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.posted()[0]!.attachments.length, 2);
+  assert.doesNotMatch(h.posted()[0]!.body, /ended/);
 }));
 
 test('when the call ends, nothing more is written and what there is comes into the chat', () => within(async (h) => {

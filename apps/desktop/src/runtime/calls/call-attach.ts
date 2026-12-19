@@ -7,7 +7,7 @@
 // Owns: that rule, the quiet legs and the holder's person on a row. Never: the row's writing, transport or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { CallDevice, CallJoin, CallRecord, CallState } from '../../shared/model/call.ts';
+import { callHolder, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
 
 /** How a device comes into a call: it answers a ring, takes its person's own call, or joins beside the devices in it. */
 export type AttachKind = 'answer' | 'join' | 'take';
@@ -49,9 +49,9 @@ export function heldBy<T extends { personId?: string }>(row: T, device: Pick<Cal
 }
 
 /** The holder a take keeps in the call as its person's quiet leg – how the row names it among `joined`. */
-export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId'>): CallJoin {
+export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId' | 'signs'>): CallJoin {
   const { participant, name, pc, person, personId } = record;
-  return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}) };
+  return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
 }
 
 /** The quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */

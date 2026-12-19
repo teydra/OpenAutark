@@ -75,17 +75,20 @@ function callScope(o: Obj): CallScope | undefined {
 /** The key of the call leg a connection is: its paired device's id, 'pc' for this PC's own window, nothing for anyone else. */
 export const callLegKey = (scope: ClientScope): string | undefined => !isPersonScope(scope) ? undefined : scope.kind === 'device' ? scope.deviceId : 'pc';
 
+/** Connections whose page said that it shows when a meeting is recorded (calls.showsRecording). Only the page knows: it can be older than this PC. */
+const drawsSign = new WeakSet<AbortSignal>();
+
 /**
  * The calling device: this PC ('pc') or the paired phone/browser, with the person the connection proves (the PC's owner –
  * its paired devices are theirs). An agent's own `wf` and the launch token of runtime.json name nobody: no call leg.
  */
-export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'>): CallDevice {
+export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'> & { signal?: AbortSignal }): CallDevice {
   if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Calls are open to the person\'s own window and devices; an agent joins a call with chat.call.');
-  const personId = ownerPersonId(ctx.services);
-  if (ctx.scope.kind === 'device') return { key: ctx.scope.deviceId, name: callerDeviceName(ctx) ?? 'a phone', personId };
+  const personId = ownerPersonId(ctx.services), signs = ctx.signal && drawsSign.has(ctx.signal) ? { signs: true as const } : {};
+  if (ctx.scope.kind === 'device') return { key: ctx.scope.deviceId, name: callerDeviceName(ctx) ?? 'a phone', personId, ...signs };
   let name = '';
   try { name = ctx.services.devices.self().name?.trim() ?? ''; } catch { name = ''; }
-  return { key: 'pc', name: name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60) || 'This PC', personId };
+  return { key: 'pc', name: name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60) || 'This PC', personId, ...signs };
 }
 
 function requireCallSignalKey(scope: ClientScope): string {
@@ -201,6 +204,17 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     callLog(ctx).end(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
+    return { ok: true };
+  });
+  table.add('calls.showsRecording', { agent: 'person', params: {
+    type: 'object',
+    description: 'This page shows when a meeting is recorded; said first on every connection. While someone in a call is on a page that does not say it, nothing is recorded.',
+    properties: {},
+    additionalProperties: false,
+  } }, (_params, ctx) => {
+    callDevice(ctx); // the person's own window or device only
+    drawsSign.add(ctx.signal);
+    callLogOf(ctx.services)?.showsRecording(callDevice(ctx));
     return { ok: true };
   });
   table.add('calls.recordStart', { agent: 'person', secure: true, params: {

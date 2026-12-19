@@ -8,13 +8,14 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { isOutsideLeg } from '../../../src/shared/model/call.ts';
 import type { MeetingAsk, MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { callRowId } from '../../../src/runtime/calls/call-row.ts';
 import { Bridges, seatName } from '../../../src/runtime/calls/outside/bridge.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const MEET = 'https://meet.google.com/abc-defg-hij';
 const ZOOM = 'https://zoom.us/j/81234567890';
-const PC = { key: 'desk', name: 'PC' };
+const PC = { key: 'desk', name: 'PC', signs: true as const };
 
 function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Promise<MeetingTell> = () => ({ phase: 'in' }), link = MEET) {
   const h = harness();
@@ -40,7 +41,7 @@ function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Pro
   const closed = () => asked.filter((one) => one.do === 'close').length;
   const told = () => h.chats.messages(chat.id).map((one) => one.body).filter((line) => /^(This call is|Autark (waits|is bringing)|The .* meeting is over)/.test(line));
   const outside = (callId: string) => (log.record(chat.id, callId)?.joined ?? []).filter((leg) => isOutsideLeg(leg));
-  return { h, log, chat, bridges, asked, answers, alone, setLink, until, idle, opened, closed, told, outside };
+  return { h, services, log, chat, bridges, asked, answers, alone, setLink, until, idle, opened, closed, told, outside };
 }
 
 test('a call of a meeting with a link brings one seat along, with its names; it is one more leg and goes with the call', async (t) => {
@@ -65,7 +66,7 @@ test('a call of a meeting with a link brings one seat along, with its names; it 
   assert.equal(f.asked.length, count, 'nothing is asked after the end');
 });
 
-test('a recording stands first on the card the people outside see, as long as it runs', async (t) => {
+test('no recording starts with the seat in; one the row still has stands first on the card the people outside see, as long as it does', async (t) => {
   const f = setup(t);
   const callId = f.log.start(f.chat.id, PC);
   f.log.joinDevice(f.chat.id, callId, PC, new AbortController().signal);
@@ -73,9 +74,12 @@ test('a recording stands first on the card the people outside see, as long as it
   await f.until(() => card().includes('Ben'), 'the card');
   assert.ok(!card().some((line) => /recording/.test(line)), 'nothing before somebody records');
   f.log.tellRecording(f.chat.id, callId, PC, { id: 'rec1', startedAt: 1 });
+  assert.equal(f.log.record(f.chat.id, callId)?.recording, undefined, 'the people outside are not reliably told');
+  const rowId = callRowId(f.services, f.chat.id, callId)!;
+  writeCallRow(f.services, rowId, (record) => ({ ...record, recording: { id: 'rec1', by: '/device:desk', name: 'Ben', startedAt: 1 } }));
   await f.until(() => /^● .+ is recording this meeting$/.test(card()[0] ?? ''), 'first on the card');
   assert.ok(card().includes('Ben'), 'the names stay');
-  f.log.tellRecording(f.chat.id, callId, PC, { id: 'rec1' });
+  writeCallRow(f.services, rowId, ({ recording: _over, ...record }) => record);
   await f.until(() => !card().some((line) => /recording/.test(line)), 'gone with it');
 });
 
