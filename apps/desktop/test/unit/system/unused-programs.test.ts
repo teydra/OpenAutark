@@ -52,6 +52,18 @@ test('terminals, document editors and whole machines stay open: Windows does not
   }
 });
 
+test('an editor, a mail or chat program and a download stay open: a job, a draft or a call in them does not show; a browser may still close', () => {
+  const kept = [
+    'Code.exe', 'Code - Insiders.exe', 'VSCodium.exe', 'Cursor.exe', 'Windsurf.exe', 'devenv.exe', 'idea64.exe', 'pycharm64.exe', 'studio64.exe', 'rider64.exe', 'sublime_text.exe', 'notepad++.exe',
+    'thunderbird.exe', 'slack.exe', 'ms-teams.exe', 'Teams.exe', 'Discord.exe', 'WhatsApp.exe', 'WhatsApp.Root.exe', 'Telegram.exe', 'Signal.exe', 'Zoom.exe',
+    'qbittorrent.exe', 'steam.exe', 'JDownloader2.exe', 'IDMan.exe',
+  ];
+  for (const name of kept) assert.match(programsOf([row(200, 10, name, 900)], scene({ windows: [win(200, 'x')] }))[0]?.keep ?? '', /does not show/, name);
+  for (const name of ['chrome.exe', 'msedge.exe', 'firefox.exe', 'Spotify.exe', 'codeblocks-help.exe']) {
+    assert.equal(programsOf([row(200, 10, name, 900)], scene({ windows: [win(200, 'News')] }))[0]?.keep, undefined, name);
+  }
+});
+
 test('what Autark started is Autark\'s: shown with its window, never closed; the person\'s own Chrome is judged apart', () => {
   const list = [...LIST, row(20, 10, 'Autark.exe', 900), row(200, 20, 'chrome.exe', 500), row(201, 20, 'codex.exe', 800)];
   const found = programsOf(list, scene({ windows: [win(100, 'News'), win(200, 'A page an agent opened')] }));
@@ -59,9 +71,9 @@ test('what Autark started is Autark\'s: shown with its window, never closed; the
 });
 
 test('a reused parent pid is no parent, a small program is not worth it, and the biggest comes first', () => {
-  const list = [row(300, 999, 'slack.exe', 500, 5), row(999, 10, 'autark.exe', 100, 50), row(100, 10, 'chrome.exe', 900), row(200, 10, 'calc.exe', 40)];
-  const found = programsOf(list, scene({ windows: [win(100, 'News'), win(200, 'Calculator'), win(300, 'Team')] }));
-  assert.deepEqual(found.map((one) => [one.name, one.keep]), [['chrome', undefined], ['slack', undefined]]);
+  const list = [row(300, 999, 'spotify.exe', 500, 5), row(999, 10, 'autark.exe', 100, 50), row(100, 10, 'chrome.exe', 900), row(200, 10, 'calc.exe', 40)];
+  const found = programsOf(list, scene({ windows: [win(100, 'News'), win(200, 'Calculator'), win(300, 'Music')] }));
+  assert.deepEqual(found.map((one) => [one.name, one.keep]), [['chrome', undefined], ['spotify', undefined]]);
 });
 
 test('a program with the open window of another one it started stays, and without Windows nothing is said to be unused', () => {
