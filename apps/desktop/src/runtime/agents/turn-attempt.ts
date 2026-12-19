@@ -161,7 +161,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
         case 'tool_start': {
           thoughts.close();
           // D5: what the step does in words ("Ran npm test", "Read src/app.ts") – the live status while it runs.
-          const shown = event.own ? event : calledTool(event.name, event.args); // B-049 F4: a tools.call shows and counts as the tool it runs
+          const shown = event.own ? event : calledTool(event.name, event.args, (name) => services.tools.get(name)); // B-049 F4: a tools.call shows and counts as the tool it runs, an old name as today's
           const step = stepLabel(shown.name, shown.args, { own: event.own, ...(event.title ? { title: event.title } : {}) });
           status(preview(services.secrets, stepText(step, true) || event.name, 140));
           watch.call(event.callId, true);
@@ -339,7 +339,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
         boundary(callId, true);
         watch.call(callId, true);
         try {
-          const use = countOurs(callId, calledTool(name, args).name); // B-049 F4: tools.call counts as its target
+          const use = countOurs(callId, calledTool(name, args, (asked) => services.tools.get(asked)).name); // B-049 F4: tools.call counts as its target
           if (callSignal.aborted) return failure('The turn was stopped; this call did not run.'); // the call that blew the fuse
           const output = await services.tools.call(name, args, toolCtx, callId);
           // Failed or refused: no progress by itself. An unknown external effect may have happened.

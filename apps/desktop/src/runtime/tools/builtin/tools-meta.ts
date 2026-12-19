@@ -19,6 +19,7 @@ import { COMPANY_ARG, isRecord } from '../placement.ts';
 import { companyTools } from './companies.ts';
 import { APP_TOOL_PREFIX } from '../../apps/tools-schema.ts';
 import { PHONE_LINKED } from '../../phone/linked.ts';
+import { shownName, todaysCall } from '../old-names.ts';
 import { clip, defineTool, internal } from './util.ts';
 
 const DEFAULT_LIMIT = 6;
@@ -111,11 +112,11 @@ export function callTarget(args: unknown): { name: string; args: Record<string, 
   return company === undefined || inner === extra ? { name, args: inner } : { name, args: inner, company };
 }
 
-/** A tools.call as the tool it runs (turn-attempt counts and labels it so); any other call unchanged. */
-export function calledTool(name: string, args: unknown): { name: string; args: unknown } {
-  if (name !== CALL_TOOL) return { name, args };
-  const target = callTarget(args);
-  return 'error' in target ? { name, args } : target;
+/** The tool a call runs (turn-attempt counts and labels it so): a tools.call's target, and with `get` an old name's current tool. */
+export function calledTool(name: string, args: unknown, get?: (name: string) => ToolDef | undefined): { name: string; args: unknown } {
+  const target = name === CALL_TOOL ? callTarget(args) : { name, args };
+  if ('error' in target) return { name, args };
+  return get ? todaysCall(get, target.name, target.args) : target;
 }
 
 /** Why a registered tool is not offered here, with the reason the registry judged by (`tool`: the registered definition –
@@ -129,6 +130,8 @@ export function cannotWork(name: string, tool?: Pick<ToolDef, 'modes' | 'worksWh
 
 /** A tool of this name is registered (a registry without the lookup counts as none). */
 const registered = (ctx: ToolContext, name: string): boolean => { try { return Boolean(ctx.services.tools.get(name)); } catch { return false; } };
+/** The name tools.find shows for what was asked: an old name's current tool. */
+const listedName = (ctx: ToolContext, name: string): string => { try { return shownName((asked) => ctx.services.tools.get(asked), name); } catch { return name; } };
 
 function modeOf(ctx: ToolContext): ModeInfo | undefined {
   try { return ctx.services.modes.get(ctx.mode); } catch { return undefined; }
@@ -160,6 +163,7 @@ export function callRefusal(ctx: ToolContext, name: string): string | undefined 
   const usable = usableSpecs(ctx, modeOf(ctx));
   if (!usable || usable.some((spec) => spec.name === name)) return undefined;
   const tool = ctx.services.tools.get(name);
+  if (tool?.hidden) return undefined; // in no list, still callable: the registry checks whether it can work here
   return tool ? cannotWork(name, tool) : unknownTool(name, usable);
 }
 
@@ -285,7 +289,7 @@ const find = defineTool<{ query: string; limit?: number }>({
     if (!mode || !usable) return failure('My tools cannot be listed right now.');
     const direct = directNames(ctx, mode);
     // Exact names share one lookup; mixed prose or an unknown name still gets ranked suggestions.
-    const names = [...new Set(args.query.trim().split(/[\s,]+/).map(normalizeName))];
+    const names = [...new Set(args.query.trim().split(/[\s,]+/).map((name) => listedName(ctx, normalizeName(name))))];
     if (names.every((name) => registered(ctx, name) || usable.some((spec) => spec.name === name))) {
       return text(names.slice(0, args.limit ?? DEFAULT_LIMIT).map((name) => {
         const exact = META_TOOLS.includes(name) ? ctx.services.tools.get(name) : usable.find((spec) => spec.name === name);

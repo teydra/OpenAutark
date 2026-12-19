@@ -26,6 +26,7 @@ function setup(run: (call: Call) => Promise<ToolOutput> = async () => ({ content
     tools: {
       offerFor: (agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }) => { specsFor.push({ agent, mode, engine }); return specs; },
       call: (name: string, args: unknown, ctx: Omit<ToolContext, 'services'>, callId: string) => { const call = { name, args, ctx, callId }; calls.push(call); return run(call); },
+      get: (name: string) => (name === 'human.question' ? { name: 'human.ask' } : specs.find((spec) => spec.name === name)), // human.question: an old name of human.ask
     },
   } as unknown as RuntimeServices;
   const hub = new Mcp({ services: () => services, baseUrl: () => 'http://127.0.0.1:4000/' });
@@ -143,6 +144,15 @@ test('tool failures are results; unknown tools, methods and bad params are JSON-
   const parse = await rpc('{not json');
   assert.equal(parse.status, 400);
   assert.equal((parse.body as { error: { code: number } }).error.code, -32700);
+});
+
+test('an old tool name a running session still says reaches the registry, which knows today\'s tool; it is in no list', async () => {
+  const { rpc, calls } = setup();
+  const listed = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
+  assert.doesNotMatch(JSON.stringify(listed.body), /human__question/);
+  const reply = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'human__question', arguments: { question: 'Which?' } } });
+  assert.equal((reply.body as { error?: unknown }).error, undefined);
+  assert.deepEqual(calls.map((call) => [call.name, call.args]), [['human.question', { question: 'Which?' }]]);
 });
 
 test('B-044: no resources – the secret area resources are gone, resources/* are unknown methods and run no tool', async () => {

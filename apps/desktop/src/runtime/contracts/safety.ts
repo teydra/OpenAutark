@@ -86,6 +86,7 @@ export interface ToolRegistry {
    * out of specsFor (same order). Everything else in specsFor stays reachable through tools.call.
    */
   offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[];
+  /** The tool of this name, also under an old name it took over (ToolDef.replaces). */
   get(name: string): ToolDef | undefined;
   /** Validates args, executes (locally or on a device), journals the call. */
   call(name: string, args: unknown, ctx: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput>;

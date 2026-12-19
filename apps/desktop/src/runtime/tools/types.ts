@@ -197,6 +197,15 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   modes?: string[];
   /** Can run on a linked PC (forwarded by DeviceService); the registry adds the `device` argument. */
   remote?: boolean;
+  /** Old names of this tool: a call under one runs here, its arguments through the function first where their shape changed,
+   *  and its answer starts with the current name (old-names.ts). */
+  replaces?: Readonly<Record<string, true | ((args: Record<string, unknown>) => Record<string, unknown>)>>;
+  /** Old field name → today's: still read where the schema knows only today's and the call does not give it. */
+  oldFields?: Readonly<Record<string, string>>;
+  /** An old tool kept callable with its own code and shown in no list: the name of the tool that stands for it today. */
+  hidden?: string;
+  /** This call as a linked PC of any version knows it: the name and fields it had before they changed. */
+  wire?(args: A): { name: string; args: Record<string, unknown> };
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
   waits?: true;
   /** It acts, so a call may wait in itself for what comes of it: the registry adds `waitFor` (waits/step.ts). The value

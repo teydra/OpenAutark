@@ -23,6 +23,7 @@ import { classify, clip, isRecord, RPC_ERROR, rpcError, rpcResult, type JsonRpcI
 import { errorResult, toCallResult, toMcpTool } from './convert.ts';
 import { McpToolNames } from './names.ts';
 import { engineOffer } from '../tools/core-sets.ts';
+import { normalizeName } from '../tools/builtin/tools-meta.ts';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'] as const;
 export const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
@@ -225,10 +226,9 @@ export class Mcp implements McpHub {
     if (lease.specs) return lease.specs;
     const services = this.deps.services();
     if (lease.tools) {
-      lease.specs = lease.tools.flatMap((name) => {
-        const tool = services.tools.get(name);
-        return tool ? [{ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }] : [];
-      });
+      const tools = lease.tools.flatMap((name) => services.tools.get(name) ?? []);
+      // Two old names of a resumed session's list may be one tool today.
+      lease.specs = [...new Map(tools.map((tool) => [tool.name, { name: tool.name, description: tool.description, inputSchema: tool.inputSchema }])).values()];
       return lease.specs;
     }
     let mode: ModeInfo;
@@ -244,10 +244,9 @@ export class Mcp implements McpHub {
     if (typeof called !== 'string' || !called) return rpcError(id, RPC_ERROR.invalidParams, 'Missing tool name.');
     const args = params.arguments ?? {};
     if (!isRecord(args)) return rpcError(id, RPC_ERROR.invalidParams, 'Tool arguments must be an object.');
-    const name = new McpToolNames(this.specs(lease)).resolve(called);
-    if (!name) return rpcError(id, RPC_ERROR.invalidParams, `Unknown tool: ${clip(called)}`);
-
     const services = this.deps.services();
+    const name = new McpToolNames(this.specs(lease)).resolve(called) ?? oldName(services, called);
+    if (!name) return rpcError(id, RPC_ERROR.invalidParams, `Unknown tool: ${clip(called)}`);
     const call = new AbortController();
     const key = String(id);
     // tools.call runs another tool: remember the one that runs, so cutWaits sees a wait behind it.
@@ -286,6 +285,13 @@ function parseBody(body: unknown): unknown {
   else if (body instanceof Uint8Array) text = new TextDecoder().decode(body);
   if (text === undefined) return body === undefined ? PARSE_ERROR : body;
   try { return JSON.parse(text) as unknown; } catch { return PARSE_ERROR; }
+}
+
+/** A running session may still say an old name that is in no list: the registry runs it as today's tool and checks it so. */
+function oldName(services: RuntimeServices, called: string): string | undefined {
+  const name = normalizeName(called);
+  const tool = services.tools.get(name);
+  return tool && (tool.hidden || tool.name !== name) ? name : undefined;
 }
 
 function isInitialize(message: unknown): boolean {
