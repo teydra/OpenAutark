@@ -5,11 +5,14 @@
 // outbox's (Outbox.keepDraft/draft/dropDraft: one file, temp file and rename; with it what the line agreed on with the PC's,
 // DraftSync), read back once when the bubble starts again
 // (restore). A shut executor (the bubble closing) writes on the caller's thread instead, so the last change is never dropped.
+// A dictation drops its own copy of the words only once they are on the disk here (onDisk): a write that failed keeps it.
 // Kept words hold no silent self-update (holdsUpdate): an update ends the process, and the words come back after it.
 // Never: Android classes, a second store of its own, or logs the words.
 package com.teydralab.autark.android.phoneuse;
 
 import java.io.IOException;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -20,6 +23,10 @@ final class BubbleDraft {
     private final Executor work;
     private final AtomicReference<Outbox.Draft> newest = new AtomicReference<>();
     private final AtomicBoolean queued = new AtomicBoolean();
+    /** The last write failed: the disk does not have the newest words. */
+    private volatile boolean behind;
+    /** What waits for the words to be on the disk (onDisk). */
+    private final Queue<Runnable> waiting = new ConcurrentLinkedQueue<>();
 
     BubbleDraft(Outbox store, Executor work) {
         this.store = store;
@@ -42,13 +49,25 @@ final class BubbleDraft {
         return panelOpen || working || files;
     }
 
+    /** Runs `job` on the writing thread once the draft as it is now is on the disk: after a write that failed only with the next
+     *  one that works. Throws when the bubble closed. */
+    void onDisk(Runnable job) {
+        work.execute(() -> { waiting.add(job); settle(); });
+    }
+
     /** The draft kept from before (a crash, an OS kill, an update), or null. */
     Outbox.Draft restore() { return store.draft(); }
 
     private void write() {
         queued.set(false); // set before reading: a change from now on queues one more write
         Outbox.Draft now = newest.get();
-        try { store.keepDraft(now); }
-        catch (IOException | RuntimeException failed) { /* the next change writes again; the words stay in the field */ }
+        try { store.keepDraft(now); behind = false; }
+        catch (IOException | RuntimeException failed) { behind = true; } // the next change writes again; the words stay in the field
+        settle();
+    }
+
+    private void settle() {
+        if (behind) return;
+        for (Runnable job = waiting.poll(); job != null; job = waiting.poll()) job.run();
     }
 }

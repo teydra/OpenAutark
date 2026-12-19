@@ -2973,9 +2973,9 @@ final class TodoButton {
         if (item.here()) new File(item.path).delete();
     }
 
-    /** Runs once the draft as it is now is on the disk. */
+    /** Runs once the draft as it is now is on the disk (BubbleDraft.onDisk: a write that failed is not that). */
     private void afterDraft(Runnable job) {
-        try { draftWork.execute(job); } catch (RuntimeException shutDown) { /* the service went off: the take stays as it is */ }
+        try { kept.onDisk(job); } catch (RuntimeException shutDown) { /* the service went off: the take stays as it is */ }
     }
 
     /** Something of the bubble records, hears or sends: a take that comes back waits for it. */
@@ -2993,7 +2993,7 @@ final class TodoButton {
         if (closed) return;
         if (takeRuns()) { main.postDelayed(recover, RECOVER_MS); return; }
         int epoch = draftEpoch;
-        afterDraft(() -> {
+        Runnable find = () -> {
             List<HeldAudio> left = sound.recover(takes, System.currentTimeMillis());
             main.post(() -> {
                 if (closed || epoch != draftEpoch || takeRuns()) { // later; of a forgotten one nothing is left
@@ -3015,7 +3015,8 @@ final class TodoButton {
                 if (!words.isEmpty() || sounds) say(backNote != null ? backNote : "Your last recording is back in the draft.");
                 backNote = null;
             });
-        });
+        };
+        try { draftWork.execute(find); } catch (RuntimeException shutDown) { /* the service went off: the next start finds them */ }
     }
 
     private String heldLine() {
