@@ -404,9 +404,9 @@
  },
  "tasks": {
   "tasks/2026-12-17-github-star.md": {
-   "v": 1,
-   "sha256": "4bac3e9c333b5890359f07e8083c38b8dba3b71dc2e3c9707805924e258d4509",
-   "minApp": "0.3.65",
+   "v": 2,
+   "sha256": "962869e5e85856e98579038e4e7e6bf20cb7e2fdf45552b6a771f7dc803ef91a",
+   "minApp": "0.3.69",
    "date": "2026-12-17",
    "needs": [
     "reply"
