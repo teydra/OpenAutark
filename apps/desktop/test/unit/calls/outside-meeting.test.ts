@@ -189,7 +189,7 @@ test('in a meeting the voice asks nobody whether they are still there: it goes w
   f.timers.advance(50 * 60_000);
   f.events().heard('next point', 'person-mic');
   f.timers.advance(50 * 60_000);
-  f.events().said('My part: the numbers');
+  f.events().said('My part: the numbers', { words: 4 });
   f.timers.advance(60 * 60_000 - 1);
   assert.equal(running(), true, 'what others say and what it says itself start the hour over');
   f.timers.advance(1);
