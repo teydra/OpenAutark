@@ -18,21 +18,26 @@
 // arrival, a message another device wrote (a retry pulls its bytes), overwrites a body or title someone already wrote, retries without end, or logs a transcript.
 
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { cleanMarks, type MarkedText } from '../../shared/voice/marks.ts';
+import { cleanMarks, someMarks, type MarkedText, type Stamp } from '../../shared/voice/marks.ts';
+import { measuredStamps, soundOfSamples } from '../../shared/voice/stamps.ts';
+import { parseWav } from '../../shared/voice/wav.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { needBlob } from '../devices/sync/blobs.ts';
 import { realTimers } from '../flow/timers.ts';
 import { quickFiles } from '../tasks/quick.ts';
-import { HEAR_TRIES, hearAgainIn, mayPass } from '../voice/hear-file.ts';
+import { HEAR_TRIES, hearAgainIn, mayPass, type Hearing } from '../voice/hear-file.ts';
 
 const MAX_BODY = 20_000;
+/** Up to this size (25 min at 16 kHz mono) a recording's samples are measured: they are read into memory whole. */
+const MEASURE_BYTES = 50 * 1024 * 1024;
 
 export interface DictationDeps {
   services: () => RuntimeServices;
@@ -143,7 +148,8 @@ export class Dictation {
         const heard = await stt.hearFile(file.fileId, { purpose: 'dictation', ...(job.chatId ? { chatId: job.chatId } : {}) });
         const text = heard.text.trim();
         // B-082: plain text, the unsure places as spans beside it (the hearing's spans point into its untrimmed text)
-        if (text) { write({ text: heard.text, ...(heard.marks?.length ? { marks: { uncertain: heard.marks } } : {}) }); wrote = true; }
+        const marks = text ? someMarks({ uncertain: heard.marks, stamps: [...await this.measured(file, heard), ...(heard.stamps ?? [])] }) : undefined;
+        if (text) { write({ text: heard.text, ...(marks ? { marks } : {}) }); wrote = true; }
       }
     } catch (error) {
       again = mayPass(error); // busy, no network, a limit: later
@@ -151,6 +157,15 @@ export class Dictation {
     }
     if (!again || tries >= HEAR_TRIES) { this.finish(job, wrote); return; }
     (this.deps.later ?? realTimers.set)(() => { void this.attempt(job, tries + 1); }, hearAgainIn(tries + 1));
+  }
+
+  /** C30: the pauses and loudness a WAV's own samples show (shared/voice/stamps.ts); another format has no samples here. */
+  private async measured(file: Attachment, heard: Hearing): Promise<Stamp[]> {
+    if (!/wav/i.test(file.mime) || file.size > MEASURE_BYTES) return [];
+    try {
+      const { samples, sampleRate } = parseWav(await readFile(this.deps.services().files.path(file.fileId)));
+      return measuredStamps([{ text: heard.text, sound: soundOfSamples(samples, sampleRate), words: heard.words }])[0];
+    } catch { return []; }
   }
 
   private finish(job: Job, wrote: boolean): void {

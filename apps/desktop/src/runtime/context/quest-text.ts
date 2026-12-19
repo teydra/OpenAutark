@@ -278,10 +278,10 @@ export function takenLines(s: Pick<RuntimeServices, 'chats'>, agentId: string, c
   } catch { return []; }
 }
 
-/** The lines of a person among them – the turn started from them. */
+/** The lines of a person among them – the turn started from them (never a call's recording: a model wrote its words). */
 export function personLinesOf(s: Pick<RuntimeServices, 'chats'>, agentId: string, conversationId: string | undefined): Message[] {
   return takenLines(s, agentId, conversationId)
-    .filter((line) => line.authorKind === 'human' && line.kind === 'text' && line.state !== 'streaming' && line.body.trim());
+    .filter((line) => line.authorKind === 'human' && line.kind === 'text' && line.state !== 'streaming' && !line.meta.recording && line.body.trim());
 }
 
 /** The newest of them – the line the turn started from. */

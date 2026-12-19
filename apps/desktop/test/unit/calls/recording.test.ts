@@ -1,0 +1,384 @@
+// C38 (19.12.2026): the recording of a call from its start to its message (src/runtime/calls/recording.ts, recording-duration.ts)
+// with the real call row, the real file store and a real folder: it runs only while the sign stands, every end – stop, hang-up,
+// closed window, full disk, crash – leaves what was recorded in the call's chat, who may read that chat may read it and nobody
+// else, and deleting the message deletes the files. The hearing and the summary's model are fakes.
+// Owns: these assertions only. Never: a microphone, a model, or what the sign looks like (recording-sign.test.ts).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { OUTSIDE_LEG, type CallJoin } from '../../../src/shared/model/call.ts';
+import type { Message } from '../../../src/shared/model/chat.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { QUIET_END_MS, Recordings, ROOM_MIN } from '../../../src/runtime/calls/recording.ts';
+import { headWithDuration } from '../../../src/runtime/calls/recording-duration.ts';
+import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { Blobs } from '../../../src/runtime/files/store.ts';
+import { withMediaHook } from '../../../src/runtime/media/hook.ts';
+import { matroskaFacts } from '../../../src/runtime/media/probe-container.ts';
+import { MediaRepo } from '../../../src/runtime/media/repo.ts';
+import { MediaService } from '../../../src/runtime/media/service.ts';
+import { mayReadFile } from '../../../src/runtime/people/access.ts';
+import { storedForAgent } from '../../../src/runtime/voice/hear-file.ts';
+import { agent, harness } from '../chat/harness.ts';
+import { MemoryLogger } from '../fakes.ts';
+import { tempDir } from '../store/helpers.ts';
+
+const PC = { key: 'pc', name: 'office', signs: true as const };
+/** Momo's Mac with an app from before the sign: its join says nothing about it. */
+const OLD_MOMO: CallJoin = { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' };
+const SPEECH = new Uint8Array(3200).fill(7);
+
+/** A WebM's head as a browser streams it: no size, no length; `extra` goes into its Info. */
+const webm = (extra: number[] = []) => {
+  const info = [0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40, 0x4d, 0x80, 0x81, 0x41, ...extra]; // TimestampScale 1 ms, MuxingApp "A"
+  const tracks = [0xae, 0x86, 0xd7, 0x81, 0x01, 0x83, 0x81, 0x02]; // one audio track
+  return Uint8Array.from([
+    0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d, // EBML, DocType "webm"
+    0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // Segment, size unknown
+    0x15, 0x49, 0xa9, 0x66, 0x80 | info.length, ...info,
+    0x16, 0x54, 0xae, 0x6b, 0x80 | tracks.length, ...tracks,
+    0x1f, 0x43, 0xb6, 0x75, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe7, 0x81, 0x00, // Cluster, size unknown
+  ]);
+};
+
+/** Waits run at once, those `holds` names when the test says so (the watch over a silent window, the file store's hold). */
+class Timers {
+  held: Array<{ fn: () => void; ms: number; id: number }> = [];
+  waited: number[] = [];
+  private seq = 0;
+  private readonly holds: (ms: number) => boolean;
+  constructor(holds: (ms: number) => boolean) { this.holds = holds; }
+  set(fn: () => void, ms: number): unknown { const id = ++this.seq; this.held.push({ fn, ms, id }); if (!this.holds(ms)) { this.waited.push(ms); setImmediate(() => this.run(id)); } return id; }
+  clear(handle: unknown): void { this.held = this.held.filter((timer) => timer.id !== handle); }
+  private run(id: number): void { const timer = this.held.find((one) => one.id === id); this.clear(id); timer?.fn(); }
+  fire(): void { for (const timer of [...this.held]) this.run(timer.id); }
+}
+
+function setup() {
+  const h = harness();
+  const temp = tempDir();
+  const storeTimers = new Timers((ms) => ms >= QUIET_END_MS);
+  const timers = new Timers((ms) => ms === QUIET_END_MS);
+  const logger = new MemoryLogger();
+  const blobs = new Blobs({ db: h.db, blobs: path.join(temp.dir, 'blobs'), clock: h.clock, log: logger, timers: storeTimers });
+  const media = new MediaService({ services: () => h.services, pdfPages: async () => undefined });
+  h.org.add(agent('ag_jonas', 'Jonas'));
+  h.org.add(agent('ag_lin', 'Lin'));
+  const heard: string[] = [];
+  const hearings: unknown[] = [];
+  const asked: Array<{ system: string; input: string }> = [];
+  const state = { free: ROOM_MIN * 4, hear: (): string => `words ${heard.length}`, summary: async () => 'Anna sends the offer by Friday.' };
+  Object.assign(h.services, {
+    files: withMediaHook(blobs, (file) => media.onFileStored(file), logger),
+    paths: { data: temp.dir }, log: logger,
+    settings: { get: () => ({ profile: { name: 'Dominik' } }) },
+    devices: { online: () => false, call: async () => ({ ok: true }) },
+    stt: { hearFile: async (fileId: string, options: unknown) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); hearings.push(options); return { text: state.hear() }; } },
+  });
+  const s = h.services as RuntimeServices;
+  new DevicesRepo(h.db).upsert({ id: 'dev_ceo', name: 'ceo', kind: 'pc', role: 'home', fingerprint: 'fp', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
+  const chat = h.chats.create({ title: 'Sales @all', agentIds: ['ag_jonas'], createdBy: HUMAN_ID, lead: 'ag_jonas' });
+  h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_momo', 'human', 1)", [chat.id]);
+  const log = new CallLog(() => s);
+  const make = () => new Recordings({
+    services: () => s, log, timers, free: async () => state.free,
+    open: (request) => ({ say: async ({ input }: { input: string }) => { asked.push({ system: request.system, input }); return { text: await state.summary() }; }, close: () => undefined }) as never,
+  });
+  const folder = path.join(temp.dir, 'recordings');
+  const sign = (callId: string) => log.record(chat.id, callId)?.recording;
+  const posted = (): Message[] => h.chats.messages(chat.id, { limit: 200 }).filter((message) => message.body.startsWith('**Recording of this meeting**'));
+  const read = (message: Message, name: RegExp) => readFileSync(blobs.path(message.attachments.find((file) => name.test(file.name))!.fileId));
+  const say = (text: string, callId: string) => h.chats.send({ conversationId: chat.id, body: text, kind: 'text', silent: true, authorId: 'ag_jonas', authorKind: 'agent', mentions: [], meta: { call: { id: callId } } as never });
+  /** Another PC's device comes into the call, as its note arrives here. */
+  const joins = (callId: string, device: CallJoin) => h.chats.send({ conversationId: chat.id, body: 'x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'x', details: { callId, device } } } });
+  const settleFiles = async () => { await media.idle(); storeTimers.fire(); await blobs.cleanup.idle(); await media.idle(); };
+  const files = () => h.db.get<{ n: number }>('SELECT count(*) AS n FROM files')!.n;
+  const left = () => (existsSync(folder) ? readdirSync(folder) : []);
+  return { ...h, s, temp, timers, blobs, chat, log, make, recordings: make(), folder, sign, posted, read, say, joins, settleFiles, files, left, heard, hearings, asked, state, logger };
+}
+type Setup = ReturnType<typeof setup>;
+const part = (turn: number, name: string, at: number, done = true, data = SPEECH) => ({ turn, name, at, data, done });
+
+async function within(body: (h: Setup) => Promise<void>): Promise<void> {
+  const h = setup();
+  try { await body(h); await h.settleFiles(); } finally { h.recordings.close(); h.temp.cleanup(); }
+}
+/** A running recording with one second of sound and one finished turn of Anna. */
+async function recorded(h: Setup, wish?: string) {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC, wish);
+  await h.recordings.audio(id, 'pc', webm());
+  h.clock.advance(65_000);
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 2000));
+  return { callId, id };
+}
+
+test('a stopped recording comes into the chat once: sound with its length, transcript with who said what and when, and the summary', () => within(async (h) => {
+  const wakes = h.dueRows().length;
+  const { callId, id } = await recorded(h, 'only the dates');
+  assert.equal(h.sign(callId)?.id, id, 'the sign stands while it runs');
+  h.say('I checked the stock.', callId);
+  h.clock.advance(5000);
+  await h.recordings.speech(id, 'pc', part(2, 'Ben @Jonas', 66_000, false));
+  await h.recordings.speech(id, 'pc', part(2, 'Ben @Jonas', 66_000, true, new Uint8Array(0)));
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.sign(callId), undefined);
+  const [message, ...more] = h.posted();
+  assert.equal(more.length, 0);
+  assert.equal(message!.authorId, HUMAN_ID);
+  assert.deepEqual(message!.meta.recording, { id }, 'marked as a recording, also after the summary came: nobody takes it for the person\'s own words');
+  assert.deepEqual(h.hearings[0], { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
+  assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\n\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
+  assert.equal(message!.attachments.length, 2, 'the summary\'s edit kept both files');
+  assert.equal(message!.attachments[0]!.durationMs, 70_000);
+  assert.equal(message!.attachments[0]!.mime, 'audio/webm', 'a player in the chat, not a video');
+  const sound = h.read(message!, /\.webm$/);
+  assert.equal((await matroskaFacts({ size: sound.length, read: async (at, length) => sound.subarray(at, at + length) }))?.durationMs, 70_000, 'a player can show its length');
+  const transcript = h.read(message!, /transcript\.md$/).toString('utf8');
+  assert.match(transcript, /# Sales all: transcript/);
+  assert.match(transcript, /\[00:00:02\] Anna: words 1\n\n\[00:01:05\] Jonas: I checked the stock\.\n\n\[00:01:06\] Ben Jonas: words 2\n/);
+  assert.equal(storedForAgent(h.db, message!.attachments[0]!.fileId), transcript, 'an agent that opens the sound reads who said what');
+  assert.match(h.asked[0]!.input, /only the dates/);
+  assert.equal(h.dueRows().length, wakes, 'nobody is woken by it');
+  assert.deepEqual(h.left(), [], 'its folder is gone');
+  await h.settleFiles();
+  assert.equal(h.files(), 2, 'the single turns are not kept');
+}));
+
+test('who may read the chat may read the recording, nobody else, and deleting the message deletes it', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  const [message] = h.posted();
+  const media = new MediaRepo(h.db);
+  for (const file of message!.attachments) {
+    assert.equal(mayReadFile(h.db, 'per_momo', file.fileId), true);
+    assert.equal(mayReadFile(h.db, 'per_other', file.fileId), false);
+    assert.equal(media.visibleTo(file.fileId, 'ag_jonas'), true);
+    assert.equal(media.visibleTo(file.fileId, 'ag_lin'), false);
+  }
+  await h.chats.removeMessage(message!.id, HUMAN_ID);
+  h.clock.advance(3_600_000);
+  await h.settleFiles();
+  assert.deepEqual(message!.attachments.map((file) => existsSync(h.blobs.path(file.fileId))), [false, false]);
+}));
+
+test('nothing is recorded without the call, the sign, room, or while somebody else records', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  await assert.rejects(h.recordings.start(h.chat.id, 'call_other', PC), /not running/);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, { key: 'dev_phone', name: 'Pixel' }), /Join the call first/);
+  h.state.free = ROOM_MIN - 1;
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /almost full/);
+  h.state.free = ROOM_MIN * 4;
+  const tell = h.log.tellRecording.bind(h.log);
+  h.log.tellRecording = () => undefined; // a PC holding the call that is offline or too old
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /could not be shown/);
+  h.log.tellRecording = tell;
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /Dominik is already recording/);
+  await assert.rejects(async () => h.recordings.audio(id, 'dev_phone', webm()), /has ended/, 'only the device that records sends to it');
+  assert.deepEqual(h.left(), [id]);
+}));
+
+test('while someone in the call could not see it, a start is refused with their name and what helps; nothing is on the disk', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  h.joins(callId, OLD_MOMO);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), { message: 'Nothing is recorded: the app of Momo (on MacBook) cannot show that you record. Once Autark is up to date there and they have joined the call again, you can start.' });
+  assert.deepEqual([h.left(), h.sign(callId)], [[], undefined]);
+  h.joins(callId, { ...OLD_MOMO, signs: true });
+  await h.recordings.start(h.chat.id, callId, PC);
+  assert.equal(h.sign(callId)?.name, 'Dominik', 'updated and joined again');
+}));
+
+test('a call held by a PC with an older app is refused, whatever its row kept of the new field', () => within(async (h) => {
+  for (const [n, kept] of [{}, { signs: 'dev_before/device:pc' }].entries()) {
+    const id = `call_old${n}`, call = { id, participant: 'device:pc', name: 'old-pc', pc: 'dev_old', person: 'Ida', startedAt: h.clock.now(), lines: [], ...kept };
+    const row = h.chats.send({ conversationId: h.chat.id, body: 'Call', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call } });
+    h.log.joinDevice(h.chat.id, id, PC);
+    writeCallRow(h.s, row.id, (record) => ({ ...record, joined: [{ participant: 'device:pc', name: 'office', pc: 'dev_ceo' }] })); // its PC wrote the join without the field it does not know
+    await assert.rejects(h.recordings.start(h.chat.id, id, PC), /the app of Ida \(on old-pc\) cannot show/);
+    writeCallRow(h.s, row.id, (record) => ({ ...record, endedAt: h.clock.now() }));
+  }
+  assert.deepEqual(h.left(), []);
+}));
+
+test('someone who comes in and could not see it ends the recording; what was recorded until then comes into the chat with the reason', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  h.joins(callId, OLD_MOMO);
+  assert.equal(h.sign(callId), undefined);
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), (error: WorkforceError) => error.details?.recording === 'unseen' && /Momo \(on MacBook\) came in with an app that cannot show/.test(error.message));
+  await h.recordings.settled();
+  const message = h.posted()[0]!;
+  assert.match(message.body, /The recording ended early: the app of Momo \(on MacBook\) cannot show that the meeting is recorded\. What came before is here\./);
+  assert.equal(message.attachments.length, 2);
+  assert.match(h.read(message, /transcript\.md$/).toString('utf8'), /Anna: /);
+}));
+
+test('a linked Teams, Meet or Zoom meeting keeps a start out and ends a running recording, with the reason', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  h.log.joinDevice(h.chat.id, callId, { key: OUTSIDE_LEG, name: 'Google Meet' });
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), (error: WorkforceError) => error.details?.recording === 'outside' && /a Teams, Meet or Zoom meeting was linked/.test(error.message));
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /ended when a Teams, Meet or Zoom meeting was linked to this call\. What came before is here\./);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /A call with a linked Teams, Meet or Zoom meeting cannot be recorded yet/);
+}));
+
+test('with everyone on a new app and agents in the call it records as before', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  h.log.joinDevice(h.chat.id, callId, { key: 'dev_phone', name: 'Pixel', signs: true });
+  h.log.join(h.chat.id, callId, 'ag_jonas');
+  h.joins(callId, { ...OLD_MOMO, signs: true });
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 2000));
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.posted()[0]!.attachments.length, 2);
+  assert.doesNotMatch(h.posted()[0]!.body, /ended/);
+}));
+
+test('when the call ends, nothing more is written and what there is comes into the chat', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  h.log.end(callId, 'pc');
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), (error: WorkforceError) => error.details?.recording === 'left');
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /Anna sends the offer/);
+}));
+
+test('a window that went silent ends it, and the message says that the end may be missing', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  h.timers.fire();
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /broke off; its last seconds may be missing/);
+  assert.equal(h.sign(callId), undefined);
+  await assert.rejects(async () => h.recordings.stop(id, 'pc'), /has ended/);
+}));
+
+test('a disk that fills up ends it and says so; what came before is kept', () => within(async (h) => {
+  const { id } = await recorded(h);
+  h.state.free = ROOM_MIN - 1;
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), (error: WorkforceError) => error.code === 'unavailable' && error.details?.recording === 'disk');
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /disk was almost full, so the recording ended early/);
+  assert.equal(h.posted()[0]!.attachments.length, 2);
+}));
+
+test('after a crash the next start brings the recording into the chat, also an unfinished turn and a torn last line', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await h.recordings.speech(id, 'pc', part(2, 'Ben', 60_000, false));
+  h.recordings.close(); // the app is gone without an end
+  appendFileSync(path.join(h.folder, id, 'log.jsonl'), '{"turn":3,"na');
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  const [message, ...more] = h.posted();
+  assert.equal(more.length, 0);
+  assert.match(message!.body, /The app stopped while it recorded; the last seconds may be missing\./);
+  assert.match(h.read(message!, /transcript\.md$/).toString('utf8'), /Anna: .+\n\n\[00:01:00\] Ben: /);
+  assert.deepEqual(h.left(), []);
+  assert.equal(await h.make().finishLeftOver(), 0);
+}));
+
+test('a stop of the app between message and summary posts no second message; the next start writes the summary', () => within(async (h) => {
+  const { id } = await recorded(h);
+  let go = (): void => undefined;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('too late'); });
+  await h.recordings.stop(id, 'pc');
+  while (!h.asked.length) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.match(h.posted()[0]!.body, /_The summary follows\._/);
+  h.recordings.close();
+  go();
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /_The summary follows\._/);
+  h.state.summary = async () => 'Written later.';
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.match(h.posted()[0]!.body, /Written later\.$/);
+}));
+
+test('a recording that does not come into its chat is tried five times, then its folder stays with the sound', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const send = h.chats.send.bind(h.chats);
+  let tries = 0;
+  const refuse = (which: string) => { h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId === which) { tries++; throw new Error('no'); } return send(input); }) as typeof h.chats.send; };
+  const nextStart = async () => { h.recordings.close(); h.recordings = h.make(); const found = await h.recordings.finishLeftOver(); await h.recordings.settled(); return found; };
+  refuse(id);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  for (let start = 0; start < 7; start++) await nextStart();
+  assert.equal(tries, 5);
+  assert.equal(await nextStart(), 0);
+  assert.deepEqual(h.left(), [id]);
+  assert.ok(existsSync(path.join(h.folder, id, 'sound.webm')), 'the sound is never thrown away');
+  assert.equal(h.posted().length, 0);
+  assert.ok(h.logger.entries.some((entry) => entry.level === 'warn' && entry.data?.folder === path.join(h.folder, id)), 'the log says where it is');
+
+  h.chats.send = send;
+  const next = await recorded(h);
+  refuse(next.id);
+  await h.recordings.stop(next.id, 'pc');
+  await h.recordings.settled();
+  await nextStart();
+  h.chats.send = send;
+  assert.equal(await nextStart(), 1, 'before that it is still tried');
+  assert.deepEqual(h.posted().map((message) => message.meta.recording), [{ id: next.id }]);
+  assert.deepEqual(h.left(), [id]);
+}));
+
+test('a turn\'s sound that is in use when its words are known goes with the next clean-up', () => within(async (h) => {
+  const files = h.s.files as unknown as { remove: (fileId: string) => Promise<boolean> };
+  const remove = files.remove.bind(files);
+  let busy = 0;
+  files.remove = async (fileId) => (busy++ ? remove(fileId) : false);
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.ok(busy > 0);
+  h.clock.advance(3_600_000);
+  await h.settleFiles();
+  assert.equal(h.files(), 2, 'the sound and the transcript, no single turn');
+}));
+
+test('a turn nothing could hear is marked, and with none heard there is the sound and a plain word about it', () => within(async (h) => {
+  const { id } = await recorded(h);
+  while (!h.heard.length) await new Promise((resolve) => { setImmediate(resolve); });
+  h.state.hear = () => { throw new WorkforceError('unavailable', 'no model'); };
+  await h.recordings.speech(id, 'pc', part(2, 'Ben', 60_000));
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /One spoken part could not be turned into text; the transcript marks it\./);
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Ben: \[not understood\]/);
+  const second = await recorded(h);
+  await h.recordings.stop(second.id, 'pc');
+  await h.recordings.settled();
+  const message = h.posted().find((one) => one.body.includes('no transcript and no summary'))!;
+  assert.equal(message.attachments.length, 1);
+  assert.ok(h.timers.waited.filter((ms) => ms > 1000).every((ms) => ms === 60_000), 'after the end nobody waits longer than for one more try');
+}));
+
+test('a summary that fails leaves the recording with a plain word instead', () => within(async (h) => {
+  h.state.summary = async () => { throw new WorkforceError('unavailable', 'no model'); };
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.match(h.posted()[0]!.body, /No summary could be written; the transcript holds everything that was said\.$/);
+}));
+
+test('only a streamed WebM without a length gets one; any other head stays as it is', () => {
+  const head = webm();
+  const patched = headWithDuration(head, 1234)!;
+  assert.equal(patched.length, head.length + 7 + 11);
+  assert.equal(headWithDuration(patched, 1234), undefined, 'it has one now');
+  assert.equal(headWithDuration(webm([0x44, 0x89, 0x84, 0, 0, 0, 0]), 1), undefined);
+  assert.equal(headWithDuration(new Uint8Array(0), 1), undefined);
+  assert.equal(headWithDuration(Uint8Array.from(Buffer.from('ID3 not a webm')), 1), undefined);
+  assert.equal(headWithDuration(head.subarray(0, 30), 1), undefined, 'a head cut off in its Info');
+});

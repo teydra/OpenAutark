@@ -4,7 +4,7 @@
 // Owns: these method shapes. Never: behaviour.
 
 import type { LocalSpeechModels, LocalSpeechPull } from '../model/local-speech-models.ts';
-import type { SpanMark } from '../voice/marks.ts';
+import type { SpanMark, Stamp } from '../voice/marks.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -22,7 +22,7 @@ declare module '../api/methods.ts' {
      * so `by` heard it instead. `fallback`: this PC's small model wrote a dictation because no better way could – nobody
      * chose it, the person is told once (all three absent from older PCs).
      */
-    'voice.transcribe': { params: { fileId: string; language?: string; chatId?: string; before?: string; live?: true }; result: { text: string; marks?: SpanMark[]; segments?: HeardSegment[]; words?: HeardWord[]; by?: HeardBy; planMissed?: true; fallback?: true } };
+    'voice.transcribe': { params: { fileId: string; language?: string; chatId?: string; before?: string; live?: true }; result: { text: string; marks?: SpanMark[]; stamps?: Stamp[]; segments?: HeardSegment[]; words?: HeardWord[]; by?: HeardBy; planMissed?: true; fallback?: true } };
     /** B-047 D14: this PC's local speech models (fitted to its memory and cores) and whether the local engine runs here. */
     'voice.localModels': { params: void; result: LocalSpeechModels };
     /** B-047 D14, owner: downloads a local speech model (sha256-checked) and chooses it; progress arrives as `voice.pull`. */
