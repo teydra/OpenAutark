@@ -109,7 +109,7 @@ function setup(t: TestContext) {
       if (rel === 'feed.json') feed.looks += 1;
       if (feed.away) throw new Error('getaddrinfo ENOTFOUND');
       const body = feed.files[rel];
-      return { ok: body !== undefined, status: body === undefined ? 404 : 200, arrayBuffer: async () => new TextEncoder().encode(body ?? '').buffer as ArrayBuffer };
+      return new Response(body ?? '', { status: body === undefined ? 404 : 200 });
     },
   });
   const templates = new PromptTemplates(() => path.join(RESOURCES, 'prompts'), () => undefined, { data: () => dir, standard: (rel) => texts.standard(rel)?.text });

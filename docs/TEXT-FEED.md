@@ -1,8 +1,9 @@
 # The text feed
 
-Every installed Autark takes its AI texts (`apps/desktop/resources/prompts`, `security`, `skills`, `tasks`) from GitHub,
-without an app update – but only texts a person released. This page is the setup and the daily way; how the app reads the feed
-is in the headers of `apps/desktop/src/runtime/texts/*.ts`.
+Every installed Autark takes its AI texts (`apps/desktop/resources/prompts`, `skills`, `tasks`) from GitHub, without an app
+update – but only texts a person released. The security texts (`resources/security`) are the exception: they come with a
+release and never through the feed. The scripts do not sign one, and an app passes over one that is in a signed list. This
+page is the setup and the daily way; how the app reads the feed is in the headers of `apps/desktop/src/runtime/texts/*.ts`.
 
 **State: off.** `apps/desktop/src/runtime/texts/feed-keys.ts` holds no key. Until it does, no app asks GitHub and every app
 uses the texts it was built with.
@@ -18,8 +19,15 @@ uses the texts it was built with.
    they hold, with a lower serial than theirs, or with a text whose bytes do not match. Without GitHub they keep the last
    texts they took from it.
 
-An app that lacks a tool or placeholder a text uses keeps the version it has. Where a text speaks of something else a version
-brought, its first comment names the window: `minApp: 0.3.70`.
+### Which apps a text reaches
+
+- An app that lacks a tool or placeholder a text uses keeps the version it has.
+- A changed **prompt** goes only to apps from the version main has at that moment, unless its first comment names a window:
+  `minApp: 0.3.30`, `maxApp: 0.3.69`. A **skill** or **task** goes to every app that has what it uses; one that speaks of
+  something else a version brought names its `minApp`.
+- A text that leans on code no release holds yet names the coming version itself: main's version is still the old one then.
+- **A fix for a bad text has to reach every app that took the bad one.** So it uses no new tool or placeholder, carries no
+  narrow window, and a prompt names a `minApp` as old as the bad text's. The summary prints the reach of every text.
 
 ## Setup, once, by the owner
 
@@ -27,7 +35,8 @@ The order matters: GitHub creates a missing environment without any rule when a 
 then, and it stays off until the last step.
 
 1. **A second GitHub account as reviewer**, with write access to the repository, two-factor on, and not signed in on a PC
-   where agents work. A reviewer whose login an agent can use is no second person.
+   where agents work. Its recovery mail and its second factor are out of the agents' reach too: a mailbox and a device no
+   agent can open. Approve only from there. A reviewer whose login an agent can use, or reset, is no second person.
 2. **The environment.** Settings → Environments → New environment → `texts-signing`:
    - Required reviewers: that account. Tick **Prevent self-review**.
    - Untick **Allow administrators to bypass configured protection rules**.
@@ -46,7 +55,14 @@ then, and it stays off until the last step.
 5. **The switch.** A pull request that puts the public line into `FEED_KEYS` in `feed-keys.ts` (and takes back the line in
    `test/unit/texts/feed-script.test.ts` that expects the list to be empty). From the next release on, apps read the feed;
    older apps do not.
-6. Run **Text feed** by hand once (Actions → Text feed → Run workflow, on main) and approve it.
+6. **The first run, before that release goes out.** Run **Text feed** by hand (Actions → Text feed → Run workflow, on main),
+   approve it and watch it through "Publish to texts-feed" to the end. The release with the key follows after that.
+7. **The branch.** The first run creates `texts-feed`. Settings → Rules → Rulesets → New branch ruleset for `texts-feed`:
+   tick **Restrict deletions** and **Block force pushes**. The newest serial is read from that branch's history.
+
+A release build reads the newest signed serial from `texts-feed` and puts it into the app, so a fresh install refuses a feed
+older than its own release. It also stops when main has newer texts than the tagged commit: tag last, after the last text
+merge.
 
 ## Before approving
 

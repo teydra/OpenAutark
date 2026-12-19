@@ -218,6 +218,19 @@ test('the environment must wait for a second person, on main only', () => {
   assert.match(script.unprotected({ ...rules, protection_rules: [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [] }] }, main).join(), /reviewer/);
 });
 
+test('the workflow starts only from this repository\'s own push to main, and every text workflow runs pinned code', () => {
+  const read = (name: string) => readFileSync(new URL(`../../../../../.github/workflows/${name}`, import.meta.url), 'utf8');
+  // `branches: [main]` of a workflow_run matches the main of a fork as well
+  const starts = /^ {4}if: (.*workflow_run.*)$/m.exec(read('texts-feed.yml'))?.[1] ?? '';
+  for (const asked of ["github.event.workflow_run.conclusion == 'success'", "github.event.workflow_run.event == 'push'",
+    'github.event.workflow_run.head_repository.full_name == github.repository', "github.ref == 'refs/heads/main'"]) assert.ok(starts.includes(asked), asked);
+  for (const name of ['texts-feed.yml', 'texts-manifest.yml']) {
+    const used = [...read(name).matchAll(/uses: (\S+)/g)].map((m) => m[1]);
+    assert.ok(used.length, name);
+    for (const action of used) assert.match(action, /@[0-9a-f]{40}$/, `${name}: ${action}`);
+  }
+});
+
 test('a release behind main\'s texts is named; one with newer texts of its own passes', () => {
   const one = { texts: { [HOW]: { v: 2 } }, tasks: {} };
   assert.deepEqual(script.newer(one, { texts: { [HOW]: { v: 3 }, 'prompts/new.md': { v: 1 } }, tasks: {} }), [HOW, 'prompts/new.md']);
