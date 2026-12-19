@@ -1,11 +1,13 @@
 // calendar.meeting on Autark's own entries (round 37): the place and the join link both stay, and a change that nothing
 // can deliver (invitations, a generated link, place or link outside the notes, a to-do's text) is refused, never "ok".
+// Agents see the join link an own entry's notes hold.
 // Owns: checks of the local path only. Never: a connected calendar, network or vault.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { agentEntry } from '../../../src/runtime/calendar/agent-view.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { at, world } from './fixture.ts';
 
@@ -33,6 +35,14 @@ test('a local entry keeps both its room and its join link', async () => {
   const notes = async (args: Record<string, unknown>) => w.calendar.repo.get(await w.create(args))!.notes;
   assert.equal(await notes({ where: 'Room 3', online: LINK, notes: 'Prep' }), `Room 3\n${LINK}\nPrep`);
   assert.equal(await notes({ where: LINK, online: LINK }), LINK, 'the same line once');
+});
+
+test('an agent sees the join link of an own entry, also one the person wrote into its form', async () => {
+  const w = setup();
+  const join = async (args: Record<string, unknown>) => agentEntry(w.calendar.repo.get(await w.create(args))!, undefined, 'Europe/Vienna').join;
+  assert.equal(await join({ where: 'Room 3', online: LINK }), LINK);
+  assert.equal(await join({ notes: `${LINK}\nPrep` }), LINK);
+  assert.equal(await join({ notes: 'See https://example.com' }), undefined);
 });
 
 test('a local change that cannot be delivered is refused and leaves the entry as it was', async () => {

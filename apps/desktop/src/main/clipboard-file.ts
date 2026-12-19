@@ -1,8 +1,8 @@
-// A text as a real file on the clipboard (the Context view's "Copy as file"), to paste into a folder, a mail or a chat.
+// A text as a real file on the clipboard (the Context view's "Copy as file" and "Copy as JSON"), to paste into a folder, a mail or a chat.
 // Electron's clipboard writes no file list, so Windows PowerShell 5.1 sets it (its Set-Clipboard takes a path). Other systems
 // answer false and the page downloads the file instead. The file stays in the temp folder, as the clipboard only points at it;
 // each copy has a folder of its own there, and a later copy removes those older than a day.
-// Owns: that file and the one hidden run. Never: takes a path from the page – only a plain .txt name.
+// Owns: that file and the one hidden run. Never: takes a path from the page – only a plain .txt or .json name.
 
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';

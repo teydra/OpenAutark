@@ -1,5 +1,5 @@
-// "Copy as file" (ContextView.tsx; CEO 18.12.2026: the whole context as a file he can copy): on the Windows desktop the .txt file
-// itself goes on the clipboard, to paste into a folder, a mail or a chat; a phone app saves it to Downloads; any other page
+// "Copy as file" and "Copy as JSON" (ContextView.tsx; CEO 18.12.2026: the whole context as a file he can copy; wish T14: also as
+// the pure JSON that went to the model): on the Windows desktop the file itself goes on the clipboard, to paste into a folder, a mail or a chat; a phone app saves it to Downloads; any other page
 // downloads it. The line afterwards says which one it was.
 // Owns: that choice and its line. Never: builds the text (shared/text/context-text.ts).
 
@@ -27,16 +27,19 @@ const PAGE: ContextFileDeps = {
   say: (title, body) => pushToast({ title, ...(body ? { body } : {}), tone: 'info' }, 4000),
 };
 
+const TYPES = { txt: 'text/plain;charset=utf-8', json: 'application/json' };
+export type ContextFileType = keyof typeof TYPES;
+
 /** "context-2026-12-18-1430.txt", in this device's time. */
-export function contextFileName(at: number): string {
+export function contextFileName(at: number, type: ContextFileType = 'txt'): string {
   const day = new Date(at), two = (value: number) => String(value).padStart(2, '0');
-  return `context-${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}-${two(day.getHours())}${two(day.getMinutes())}.txt`;
+  return `context-${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}-${two(day.getHours())}${two(day.getMinutes())}.${type}`;
 }
 
-export async function copyContextFile(text: string, at: number, deps: ContextFileDeps = PAGE): Promise<void> {
-  const name = contextFileName(at);
+export async function copyContextFile(text: string, at: number, type: ContextFileType = 'txt', deps: ContextFileDeps = PAGE): Promise<void> {
+  const name = contextFileName(at, type);
   if (await deps.toClipboard(name, text)) return deps.say('File copied', `Paste ${name} where you need it.`);
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const blob = new Blob([text], { type: TYPES[type] });
   if (await deps.toPhone(blob, name)) return deps.say('Saved to Downloads', name);
   if (!deps.blobs()) throw new Error('This version of the app cannot save files. Update it and try again.');
   deps.saveBlob(blob, name);
