@@ -19,7 +19,7 @@ import { cutText, deviceOf } from '../tools/outputs.ts';
 
 const NS = 'model_request';
 const LIMIT = 2_000_000; // leave room in a feed page for its preceding rows and JSON framing
-const LONG_TEXT = 20_000; // a single text's share once dropping older items was not enough
+const SHARES = [20_000, 5_000, 1_000, 200]; // a single text's share once dropping older items was not enough: the first that fits
 
 /**
  * What the app handed over besides the request: the offered tools and the engine's session; `resumed`: it has earlier turns;
@@ -47,17 +47,17 @@ function redacted(s: RuntimeServices, body: unknown): string {
 
 const isPrompt = (item: unknown): boolean => ['system', 'developer'].includes((item as { role?: string } | null)?.role ?? '');
 
-function shorten(value: unknown): unknown {
+function shorten(value: unknown, share: number): unknown {
   if (typeof value === 'string') {
-    return value.length <= LONG_TEXT ? value
-      : `${value.slice(0, LONG_TEXT / 2)}\n… [${(value.length - LONG_TEXT).toLocaleString('en')} characters left out here] …\n${value.slice(-LONG_TEXT / 2)}`;
+    return value.length <= share ? value
+      : `${value.slice(0, share / 2)}\n… [${(value.length - share).toLocaleString('en')} characters left out here] …\n${value.slice(-share / 2)}`;
   }
-  if (Array.isArray(value)) return value.map(shorten);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shorten(inner)]));
+  if (Array.isArray(value)) return value.map((inner) => shorten(inner, share));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shorten(inner, share)]));
   return value;
 }
 
-/** Too long for a row: the oldest turns or messages go first (counted in left_out), then the middle of very long texts; tools and prompt stay. */
+/** Too long for a row: the oldest turns or messages go first (counted in left_out), then the middle of the long texts; tools and prompt stay. It remains JSON ("Copy as JSON") unless even that is too much. */
 function fit(text: string): { text: string; cut?: true } {
   let size = bytes(text);
   if (size <= LIMIT) return { text };
@@ -75,7 +75,7 @@ function fit(text: string): { text: string; cut?: true } {
   }
   if (dropped) body.left_out = (typeof body.left_out === 'number' ? body.left_out : 0) + dropped;
   let short = JSON.stringify(body);
-  if (bytes(short) > LIMIT) short = JSON.stringify(shorten(body));
+  for (const share of SHARES) if (bytes(short) > LIMIT) short = JSON.stringify(shorten(body, share));
   return { text: bytes(short) > LIMIT ? text.slice(-LIMIT / 4) : short, cut: true };
 }
 

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bindModelRequest, finishModelRequest, modelRequest, modelRequestKind, recordModelRequest, type EngineOffer } from '../../../src/runtime/context/model-request.ts';
-import { contextBlocks, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextBlocks, contextJson, type EngineContext } from '../../../src/shared/text/context-text.ts';
 import { fixture } from './fixture.ts';
 
 const TOOLS = [{ name: 'chat.send', description: 'Sends a line', inputSchema: { type: 'object', properties: { text: { type: 'string' } } }, run: () => 'never stored' }];
@@ -179,4 +179,18 @@ test('a context too long to keep loses its oldest turns and says how many; tools
   assert.equal(row.earlier.length + row.left_out!, 4, 'kept and left out are all earlier turns');
   assert.match(row.input[0]!, /^Turn 5/);
   assert.deepEqual([row.tools.length, row.system], [1, 'I am Vic.']);
+});
+
+test('a request whose newest message alone is too long stays JSON: its many long texts lose their middle, none of them goes', () => {
+  const h = setup();
+  const parts = Array.from({ length: 150 }, (_, i) => ({ type: 'text', text: `Part ${i} ${'x'.repeat(19_000)} end ${i}` }));
+  const body = { system: 'I am Vic.', tools: [{ name: 'put' }], messages: [{ role: 'user', content: 'Older' }, { role: 'user', content: parts }] };
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'claude', model: 'm', at: 1, boundary: 'http', body });
+  const part = modelRequest(h.s, h.id)[0]!;
+  assert.ok(contextJson(part.text), 'Copy as JSON has something to copy');
+  assert.ok(Buffer.byteLength(JSON.stringify(part.text)) <= 2_000_000);
+  const row = JSON.parse(part.text) as { system: string; tools: unknown[]; left_out: number; messages: Array<{ content: Array<{ text: string }> }> };
+  assert.deepEqual([part.cut, row.system, row.tools, row.left_out, row.messages.length], [true, 'I am Vic.', body.tools, 1, 1]);
+  assert.equal(row.messages[0]!.content.length, 150);
+  row.messages[0]!.content.forEach(({ text }, i) => assert.match(text, new RegExp(`^Part ${i} x+\\n… \\[[\\d,]+ characters left out here\\] …\\nx+ end ${i}$`)));
 });
