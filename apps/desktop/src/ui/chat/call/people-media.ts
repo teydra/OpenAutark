@@ -41,10 +41,12 @@ export const VIDEO_CAPS: Record<CallShareKind, { width: number; height: number; 
   screen: { width: 1280, height: Infinity, fps: 8, bitrate: 1_500_000 },
 };
 
-/** How far a `kind` picture of this size is scaled down before it is sent (1: as it is). */
+/** How far a `kind` picture of this size is scaled down before it is sent (1: as it is). A phone's upright camera gets the same cap, turned. */
 export function scaleDown(kind: CallShareKind, size: { width?: number; height?: number }): number {
   const cap = VIDEO_CAPS[kind];
-  return Math.max(1, (size.width ?? 0) / cap.width, (size.height ?? 0) / cap.height);
+  const { width = 0, height = 0 } = size;
+  const upright = kind === 'camera' && height > width;
+  return Math.max(1, (upright ? height : width) / cap.width, (upright ? width : height) / cap.height);
 }
 
 export class PeerSlots {

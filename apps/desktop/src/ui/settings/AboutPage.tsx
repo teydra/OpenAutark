@@ -3,20 +3,23 @@
 // most things are set there, best by asking the AI), Back up and Restore (a backup folder → the row asks → system.restore;
 // Restart now applies it; afterwards its hint says what that start did), and the chat export. The owner's phone has the
 // same rows; it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
-// install did not land, that line is the hint beside the button.
+// install did not land, that line is the hint beside the button. Below it "Beta versions" (lib/beta.ts), the person's one
+// switch for all their companies and devices, where this device takes betas.
 // Owns: these rows. Never: claims a restore happened before the start that applied it.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
+import { isBeta } from '../../shared/model/autark-releases.ts';
+import { showsBetaSwitch } from '../lib/beta.ts';
 import { fileSize, time } from '../lib/format.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { conversations, systemInfo, updateState } from '../lib/store.ts';
+import { conversations, settings, systemInfo, updateSettings, updateState } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { aboutUpdateAction, autoDownloadApplies, installingText } from '../shell/update-control.ts';
-import { act, Group, Row, useAsync, useBusy, useInline } from './controls.tsx';
+import { act, Group, Row, Toggle, useAsync, useBusy, useInline } from './controls.tsx';
 import { plural } from './company-actions.ts';
 import { lastRestoreText } from './feedback-text.ts';
 import { openInData, openInTab, openPathHere } from './open-file.ts';
@@ -143,6 +146,17 @@ function ChatExportRow() {
   );
 }
 
+/** Off with a beta installed: it stays until a newer official version is out (no downgrade). */
+function BetaRow() {
+  const on = settings.value?.preferences.betaVersions === true;
+  const keeps = !on && isBeta(systemInfo.value?.version ?? '');
+  return (
+    <Row label="Beta versions" hint={keeps ? 'You keep this beta until the next official version is out.' : 'New versions first, in every company and on every device.'} reserve={bridge ? true : 2}>
+      <Toggle label="Beta versions" checked={on} onChange={(betaVersions) => void act(() => updateSettings({ preferences: { betaVersions } }), 'Could not save')} />
+    </Row>
+  );
+}
+
 export function AboutPage() {
   const update = updateState.value;
   const updates = bridge?.updates;
@@ -155,6 +169,7 @@ export function AboutPage() {
           <Button variant={action.primary ? 'primary' : 'secondary'} class="small" busy={update?.status === 'checking'} onClick={() => void act(async () => (action.check ? updates.check() : updates.apply()), 'Update failed')}>{action.label}</Button>
         )}
       </Row>
+      {showsBetaSwitch() && settings.value && <BetaRow />}
       {can('system.root') && <FolderRows />}
       {can('system.backup') && <BackupRows />}
       {can('chats.export') && <ChatExportRow />}

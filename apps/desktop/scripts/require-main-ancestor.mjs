@@ -2,7 +2,7 @@
 // commit of the release tag (an annotated tag is peeled to its commit) must be the commit that is checked out and an
 // ancestor of the remote's main (`git merge-base --is-ancestor`); main is the branch the repository protects (pull request,
 // checks, no force push), so a commit that only a tag or a side branch holds is refused.
-//   node scripts/require-main-ancestor.mjs --tag vX.Y.Z [--no-head-check] [--remote origin] [--main main]
+//   node scripts/require-main-ancestor.mjs --tag vX.Y.Z[-beta.N] [--no-head-check] [--remote origin] [--main main]
 //   node scripts/require-main-ancestor.mjs --package-version      (the tag is v + apps/desktop/package.json's version)
 // Prints tag_sha= and main_sha= on success; every other outcome exits 1 with the reason.
 // Never: trusts a local tag or a local main (both come fresh from the remote into refs/preflight/*), passes on a missing
@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const RELEASE_TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
+export const RELEASE_TAG = /^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$/;
 const REMOTE = /^[A-Za-z0-9._-]+$/;
 const BRANCH = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -61,7 +61,7 @@ function isAncestor(cwd, env, commit, of, what) {
  * main than the tag). Returns { tag, tagSha, mainSha, headSha, annotated }.
  */
 export function requireMainAncestor({ cwd = process.cwd(), tag, remote = 'origin', main = 'main', headMustBeTag = true, env = {} } = {}) {
-  if (typeof tag !== 'string' || !RELEASE_TAG.test(tag)) throw new ReleaseSourceError(`Release tag must look like vX.Y.Z, got ${JSON.stringify(tag)}`);
+  if (typeof tag !== 'string' || !RELEASE_TAG.test(tag)) throw new ReleaseSourceError(`Release tag must look like vX.Y.Z or vX.Y.Z-beta.N, got ${JSON.stringify(tag)}`);
   if (!REMOTE.test(remote) || remote.startsWith('-')) throw new ReleaseSourceError('Invalid remote name');
   if (!BRANCH.test(main) || main.startsWith('-')) throw new ReleaseSourceError('Invalid main branch name');
   const inside = git(cwd, env, ['rev-parse', '--is-inside-work-tree']);

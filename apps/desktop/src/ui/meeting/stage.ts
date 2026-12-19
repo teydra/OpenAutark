@@ -31,6 +31,9 @@ export function Video(props: { stream: MediaStream; mirrored?: boolean }): Compo
   return h('video', { ref: video, class: props.mirrored ? 'mirrored' : undefined, autoPlay: true, playsInline: true, muted: true });
 }
 
+/** A phone's back camera: what it sees is not mirrored. */
+const fromBack = (stream: MediaStream): boolean => stream.getVideoTracks()[0]?.getSettings?.().facingMode === 'environment';
+
 export interface TileProps<I extends string> { tile: StageTile; face: number; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }
 
 /** One person, agent or further shared screen. `onRemove`: the host's way to put a guest out. */
@@ -40,7 +43,7 @@ export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
   const badge = tile.kind === 'agent' ? 'AI' : tile.guest ? 'Guest' : '';
   const classes = ['meeting-tile', tile.kind, tile.speaking && 'speaking', tile.listening && 'listening', tile.stream && 'live', !!tile.doing && 'busy'].filter(Boolean).join(' ');
   return h('li', { class: classes, 'data-tile': tile.key, 'aria-label': [tile.name, badge, word, tile.muted ? 'muted' : '', tile.speaking ? 'speaking' : ''].filter(Boolean).join(', ') },
-    tile.stream ? h(Video, { stream: tile.stream, mirrored: tile.self && tile.kind === 'person' })
+    tile.stream ? h(Video, { stream: tile.stream, mirrored: tile.self && tile.kind === 'person' && !fromBack(tile.stream) })
       : h('span', { class: 'meeting-face' }, h(look.face, { tile, size: props.face })),
     tile.doing && h('span', { class: 'meeting-doing' }, tile.doing),
     h('span', { class: 'meeting-name' },

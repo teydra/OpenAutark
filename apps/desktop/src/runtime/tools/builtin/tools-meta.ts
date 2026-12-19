@@ -79,6 +79,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'call.say': 'call voice say speak tell correct live', // calls rebuilt (P2)
   'call.invite': 'call bring join add pull knock ring invite', // Calls rebuilt (P3)
   'call.leave': 'call leave background hang up step back', // Calls rebuilt (P3)
+  'call.outside': 'meeting google meet microsoft teams zoom link join guest share screen window area present leave',
   'ui.help': 'rich answer block chart table mini-app widget',
   'feedback.report': 'bug idea problem report maker developer feedback screen',
 };

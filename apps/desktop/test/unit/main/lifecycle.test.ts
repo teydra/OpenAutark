@@ -70,7 +70,7 @@ function updatesHarness(overrides: Partial<DesktopUpdatesDeps> = {}) {
   const deps: DesktopUpdatesDeps = {
     updater: inactiveUpdater(),
     packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0',
-    autoDownload: () => true,
+    autoDownload: () => true, beta: () => false,
     renderer: { rendererReady: true, prepareRestart: async () => { order.push('drafts'); return true; } },
     idleSeconds: () => 600,
     runtime: {

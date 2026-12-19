@@ -1,7 +1,7 @@
 // What this page shows in its call and who may see it (ui/chat/call/share-link.ts, call-view.ts lookFrames, Calls v3 point 4):
 // the PC is told when it starts and stops; a calls.look is answered only for this device and call, with the same grab a
-// spoken line takes and the marked cut-out; the share ends with this device's talking there and with the link; a phone has
-// no screen row.
+// spoken line takes and the marked cut-out; the share ends with this device's talking there and with the link; a phone
+// browser has no screen row (the Android app's: phone-screen.test.ts).
 // Owns: these assertions only. Never: a real screen, canvas, socket or runtime.
 
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import { LOOK_FRAME_CHARS } from '../../../src/shared/model/call-share.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import { putLive } from '../../../src/ui/calls/call-live-store.ts';
 import { shareStrip } from '../../../src/ui/calls/in-call-model.ts';
-import { callCut, callShare, canShare, lookFrames } from '../../../src/ui/chat/call/call-view.ts';
+import { callCut, callShare, canShare, lookFrames, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { lastLook, SHARE_GONE_MS, watchShare } from '../../../src/ui/chat/call/share-link.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -223,7 +223,7 @@ test('a state that never named this share ends nothing: not yet told, refused wi
   assert.ok(callShare.value);
 });
 
-test('a phone shows its camera, not its screen', (t) => {
+test('a phone browser shows its camera, not its screen', (t) => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
   t.after(() => { Object.defineProperty(globalThis, 'navigator', before); });
   const as = (userAgent: string) => Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent, mediaDevices: { getUserMedia: () => undefined, getDisplayMedia: () => undefined } } });
@@ -231,6 +231,42 @@ test('a phone shows its camera, not its screen', (t) => {
   assert.deepEqual([canShare('screen'), canShare('camera')], [true, true]);
   as('Mozilla/5.0 (Linux; Android 16; wv) Chrome/140 Mobile');
   assert.deepEqual([canShare('screen'), canShare('camera')], [false, true]);
+});
+
+test('a camera that opens after the hang-up is closed at once; another chat\'s hang-up leaves it alone', async (t) => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+  t.after(() => { Object.defineProperty(globalThis, 'navigator', before); callShare.value = null; });
+  let give: (made: unknown) => void = () => undefined;
+  let deny: (why: Error) => void = () => undefined;
+  const getUserMedia = () => new Promise((resolve, reject) => { give = resolve; deny = reject; });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Chrome/140', mediaDevices: { getUserMedia } } });
+  const made = () => { const one = stream(); Object.assign(one.track, { addEventListener() { /* never ends by itself */ } }); return one; };
+  const tap = async (stopped?: string) => { const opened = toggleShare(CHAT, 'camera'); await flush(); if (stopped) stopShare(stopped); return opened; };
+
+  const shown = () => callShare.value?.stream;
+
+  const late = made();
+  let opened = tap(CHAT);
+  await flush();
+  give(late);
+  await opened;
+  assert.equal(shown(), undefined);
+  assert.equal(late.track.stopped, true, 'the camera is off again');
+
+  const told = toasts.value.length;
+  opened = tap(CHAT);
+  await flush();
+  deny(new Error('no camera'));
+  await opened;
+  assert.equal(toasts.value.length, told, 'nobody waits for it any more');
+
+  const kept = made();
+  opened = tap('ch_elsewhere01');
+  await flush();
+  give(kept);
+  await opened;
+  assert.equal(shown(), kept as unknown as MediaStream);
+  assert.equal(kept.track.stopped, false);
 });
 
 test('the strip says what is shown and who looked when', () => {

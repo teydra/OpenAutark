@@ -149,7 +149,7 @@ export function notesLine(notes: string | undefined): string {
 /** The platforms the person saved an own meeting address for – names only, the addresses come with calendar.list ('' without any). */
 export function meetingsLine(offered: ReadonlySet<string>, addresses: readonly MeetingAddress[] | undefined): string {
   if (!addresses?.length || !offered.has('calendar.list')) return '';
-  return `The person's own meeting addresses are saved (${addresses.map((entry) => entry.name).join(', ')}): calendar.list gives them, for invitations or to open in a browser. I cannot speak or listen in those meetings.`;
+  return `The person's own meeting addresses are saved (${addresses.map((entry) => entry.name).join(', ')}): calendar.list gives them, for invitations; call.outside joins a Google Meet, Teams or Zoom link, where I speak and listen as a guest.`;
 }
 
 /** The stable "## My environment" (deterministic for the same agent, mode, engine and PC). `offered`: the mode's tool names. */

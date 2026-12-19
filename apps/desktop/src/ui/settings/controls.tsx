@@ -5,7 +5,7 @@
 // Owns: the visual grammar of the settings page (also reused by the agent view). Never: talks RPC itself.
 
 import type { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { DialogActions } from '../lib/dialog.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -213,7 +213,7 @@ export function TextField(props: {
   type?: 'text' | 'url' | 'time' | 'email'; maxLength?: number; wide?: boolean; disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(props.value);
-  useEffect(() => setDraft(props.value), [props.value]);
+  useLayoutEffect(() => setDraft(props.value), [props.value]); // before paint: a later effect would wipe what is typed as the field appears
   const commit = () => { if (draft !== props.value) props.onCommit(draft); };
   return (
     <input class={`set-input${props.wide ? ' wide' : ''}`} type={props.type ?? 'text'} aria-label={props.label} placeholder={props.placeholder}
@@ -230,7 +230,7 @@ export function TextField(props: {
 export function PxField(props: { value: number; min: number; max: number; label: string; onCommit: (value: number) => number; unit?: string }) {
   const unit = props.unit ?? 'px';
   const [draft, setDraft] = useState(String(props.value));
-  useEffect(() => setDraft(String(props.value)), [props.value]);
+  useLayoutEffect(() => setDraft(String(props.value)), [props.value]);
   const commit = (raw: unknown) => setDraft(String(props.onCommit(Number(String(raw).replace(',', '.')))));
   return (
     <div class="set-px" role="group" aria-label={props.label}>
