@@ -1,6 +1,6 @@
-// scripts/texts-manifest.mjs – which apps a changed text reaches (19.12.2026): no version window is set on its own, so older
-// apps get a text too; what the text leans on (`uses`) is counted, and an app that lacks it keeps its own text
-// (src/runtime/texts/standard.ts fits). A security text is the exception: it describes what the app itself enforces.
+// scripts/texts-manifest.mjs – which apps a changed text reaches (19.12.2026): a prompt or security text speaks of how the app
+// behaves, so it is for this version on unless its author names a window; a skill reaches older apps too. What a text leans
+// on (`uses`) is counted, and an app that lacks it keeps its own text (src/runtime/texts/standard.ts fits).
 // Owns: these assertions only. Never: writes the shipped manifest.
 
 import { test } from 'node:test';
@@ -31,22 +31,23 @@ function folder(t: { after(fn: () => void): void }) {
   };
 }
 
-test('a changed text names no oldest app by itself, so older apps get it too', (t) => {
+test('a changed skill names no oldest app by itself, so older apps get it too', (t) => {
   const f = folder(t);
-  f.put('prompts/standard.md', 'One.');
+  f.put('skills/desk/SKILL.md', 'One.');
   const first = f.at('0.3.60');
-  f.put('prompts/standard.md', 'Two.');
-  const second = f.at('0.3.70', first);
-  assert.equal(second.texts['prompts/standard.md']!.v, 2);
-  assert.equal(second.texts['prompts/standard.md']!.minApp, undefined);
+  f.put('skills/desk/SKILL.md', 'Two.');
+  const second = f.at('0.3.70', first).texts['skills/desk/SKILL.md']!;
+  assert.deepEqual([second.v, second.minApp], [2, undefined]);
 });
 
-test('a changed security text is for this app version on, unless its author names another', (t) => {
+test('a changed prompt or security text is for this app version on, unless its author names a window', (t) => {
   const f = folder(t);
-  f.put('security/trust.md', 'One.');
-  assert.equal(f.at('0.3.70').texts['security/trust.md']!.minApp, '0.3.70');
-  f.put('security/trust.md', '<!--\nminApp: 0.3.50\n-->\nTwo.');
-  assert.equal(f.at('0.3.70').texts['security/trust.md']!.minApp, '0.3.50');
+  for (const rel of ['prompts/standard.md', 'security/trust.md']) {
+    const window = (text: string) => { f.put(rel, text); const { minApp, maxApp } = f.at('0.3.70').texts[rel]!; return [minApp, maxApp]; };
+    assert.deepEqual(window('One.'), ['0.3.70', undefined]);
+    assert.deepEqual(window('<!--\nminApp: 0.3.50\n-->\nTwo.'), ['0.3.50', undefined]);
+    assert.deepEqual(window('<!--\nmaxApp: 0.3.40\n-->\nThree.'), [undefined, '0.3.40'], 'an end alone leaves no empty window');
+  }
 });
 
 test('the window an author names holds; an unchanged text keeps its version and window', (t) => {

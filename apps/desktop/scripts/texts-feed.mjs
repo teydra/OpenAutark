@@ -16,7 +16,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FEED_KEYS } from '../src/runtime/texts/feed-keys.ts';
-import { parseManifest, sha256 } from '../src/runtime/texts/manifest.ts';
+import { feedCarries, parseManifest, sha256 } from '../src/runtime/texts/manifest.ts';
 import { keyId, openFeed, publicOf, SIGNED_FILE, signFeed } from '../src/runtime/texts/signature.ts';
 import { build } from './texts-manifest.mjs';
 
@@ -44,13 +44,14 @@ const line = (cwd, args, options) => git(cwd, args, options).toString('utf8').tr
 
 // ── what is here, what is published ─────────────────────────────────────────────────────────────────────────────────
 
-/** The manifest of this checkout (with its commit) and each text's bytes by sha256. Throws when texts.json is not current. */
+/** What this checkout would sign: its manifest (with its commit) but for the security texts, and each text's bytes by sha256. Throws when texts.json is not current. */
 export function collect(repo = REPO) {
   const root = path.join(repo, ...RESOURCES.split('/'));
   const written = JSON.parse(readFileSync(path.join(root, 'texts.json'), 'utf8'));
   if (JSON.stringify(build(written, { root })) !== JSON.stringify(written)) throw new Error('resources/texts.json is not current: run `node scripts/texts-manifest.mjs`');
-  const files = new Map([...Object.entries(written.texts), ...Object.entries(written.tasks)].map(([rel, entry]) => [entry.sha256, readFileSync(path.join(root, ...rel.split('/')))]));
-  return { manifest: { format: written.format, commit: line(repo, ['rev-parse', 'HEAD']), texts: written.texts, tasks: written.tasks }, files };
+  const texts = Object.fromEntries(Object.entries(written.texts).filter(([rel]) => feedCarries(rel)));
+  const files = new Map([...Object.entries(texts), ...Object.entries(written.tasks)].map(([rel, entry]) => [entry.sha256, readFileSync(path.join(root, ...rel.split('/')))]));
+  return { manifest: { format: written.format, commit: line(repo, ['rev-parse', 'HEAD']), texts, tasks: written.tasks }, files };
 }
 
 /** A signed file as an app opens it: its manifest, the commit it was made from and the key that signed it. */
@@ -74,6 +75,18 @@ export function published(repo = REPO, { remote = 'origin', keys = FEED_KEYS } =
   try { return { head, feed: opened(git(repo, ['show', `${PUBLISHED}:${SIGNED_FILE}`]), keys) }; } catch { return { head }; }
 }
 
+/**
+ * The highest serial ever published under a key of this app (0: none). The release build puts it into the app, which then
+ * refuses an older feed even when it holds none yet. The whole history counts: an old feed pushed on top lowers nothing.
+ */
+export function floor(repo = REPO, { remote = 'origin', keys = FEED_KEYS } = {}) {
+  if (!keys.length || !published(repo, { remote, keys }).head) return 0;
+  const serials = line(repo, ['rev-list', PUBLISHED, '--', SIGNED_FILE]).split('\n').filter(Boolean).map((commit) => {
+    try { return opened(git(repo, ['show', `${commit}:${SIGNED_FILE}`]), keys).manifest.serial; } catch { return 0; }
+  });
+  return Math.max(0, ...serials);
+}
+
 // ── sign ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Writes feed.json and the texts it names into `out`. The key must be one the app trusts, else no app would take it. */
@@ -94,6 +107,7 @@ export function check(out, before, { keys = FEED_KEYS } = {}) {
   const feed = opened(readFileSync(path.join(out, SIGNED_FILE)), keys);
   for (const kind of ['texts', 'tasks']) {
     for (const [rel, entry] of Object.entries(feed.manifest[kind])) {
+      if (!feedCarries(rel)) throw new Error(`${rel}: a security text comes with an app update, never with the feed`);
       if (sha256(readFileSync(path.join(out, 'texts', `${entry.sha256}.md`))) !== entry.sha256) throw new Error(`${rel}: its bytes do not match the manifest`);
       const old = before?.manifest[kind][rel];
       if (old && (entry.v < old.v || (entry.v === old.v && entry.sha256 !== old.sha256))) throw new Error(`${rel}: version ${entry.v} does not follow the published ${old.v}`);
@@ -124,15 +138,18 @@ export function publish(out, { repo = REPO, remote = 'origin', keys = FEED_KEYS 
 
 // ── show ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** A text as it is, in a block it cannot close. */
+const block = (kind, text) => [`\`\`\`\`\`${kind}`, text.replaceAll('`````', '` ` ` ` `').trimEnd(), '`````', ''];
+
 /** What a person reads before approving: each changed text's lines, and first of all a change to the signing itself. */
 export function show({ repo = REPO, remote = 'origin', keys = FEED_KEYS, web = '' } = {}) {
-  const { manifest } = collect(repo);
+  const { manifest, files } = collect(repo);
   if (!keys.length) return { on: false, changed: false, text: '## Text feed: off\n\nThe app holds no key for it (`src/runtime/texts/feed-keys.ts`), so nothing is signed and every app uses its own texts. `docs/TEXT-FEED.md` has the steps.\n' };
   const last = published(repo, { remote, keys });
   const before = last.feed;
   const changed = [];
   const gone = [];
-  for (const kind of ['texts', 'tasks']) {
+  for (const kind of ['tasks', 'texts']) { // tasks first: every Manager carries one out
     for (const [rel, entry] of Object.entries(manifest[kind])) {
       const old = before?.manifest[kind][rel];
       if (JSON.stringify(old) !== JSON.stringify(entry)) changed.push({ rel, entry, old });
@@ -151,13 +168,14 @@ export function show({ repo = REPO, remote = 'origin', keys = FEED_KEYS, web = '
   if (!changed.length && !gone.length) out.push('Nothing changed since the last signature.');
   for (const rel of gone) out.push(`- ${rel}: taken back, each app's own text stands again`);
   for (const { rel, entry, old } of changed) {
-    const reach = [entry.minApp && `from ${entry.minApp}`, entry.maxApp && `up to ${entry.maxApp}`, entry.needs && `needs ${entry.needs.join(', ')}`].filter(Boolean).join(', ');
-    out.push(`### ${rel}`, '', `version ${old ? `${old.v} → ` : ''}${entry.v}${reach ? ` · apps ${reach}` : ''}`, '');
-    if (!old) { if (before) out.push('New.', ''); continue; }
+    const window = [entry.minApp && `from ${entry.minApp}`, entry.maxApp && `up to ${entry.maxApp}`].filter(Boolean).join(' ');
+    const reach = [window ? `apps ${window}` : 'every app, however old', entry.uses && 'if it has the tools and placeholders named', entry.needs && `needs ${entry.needs.join(', ')}`].filter(Boolean).join(', ');
+    out.push(`### ${rel}`, '', `version ${old ? `${old.v} → ` : ''}${entry.v} · reaches ${reach}`, '');
+    if (!old) { if (before) out.push('New:', '', ...block('markdown', files.get(entry.sha256).toString('utf8'))); continue; }
     if (old.sha256 === entry.sha256) { out.push('The same text for other apps.', ''); continue; }
     const diff = run(repo, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', `${PUBLISHED}:texts/${old.sha256}.md`, `HEAD:${RESOURCES}/${rel}`]).stdout.toString('utf8');
     const lines = diff.split('\n').slice(diff.split('\n').findIndex((row) => row.startsWith('@@')));
-    out.push('`````diff', lines.join('\n').replaceAll('`````', '` ` ` ` `').trimEnd(), '`````', '');
+    out.push(...block('diff', lines.join('\n')));
   }
   let text = `${out.join('\n')}\n`;
   if (Buffer.byteLength(text) > SUMMARY_MAX) text = `> [!CAUTION]\n> **This list is cut off: it is larger than GitHub shows.** Read the whole change by the compare link.\n\n${text.slice(0, SUMMARY_MAX / 4)}\n`;

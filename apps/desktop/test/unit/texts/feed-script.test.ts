@@ -7,14 +7,14 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { FEED_KEYS } from '../../../src/runtime/texts/feed-keys.ts';
 import { sha256, type Manifest } from '../../../src/runtime/texts/manifest.ts';
 import { Texts } from '../../../src/runtime/texts/service.ts';
-import { publicOf, signFeed } from '../../../src/runtime/texts/signature.ts';
+import { openFeed, publicOf, signFeed } from '../../../src/runtime/texts/signature.ts';
 import { fixture } from '../context/fixture.ts';
 
 interface Feed { manifest: Manifest & { serial: number }; commit?: string; key: string }
@@ -24,6 +24,7 @@ interface Script {
   check(out: string, before: Feed | undefined, options: Where): Feed;
   publish(out: string, options: Where): { commit: string; serial: number };
   published(repo: string, options: Where): { head?: string; feed?: Feed };
+  floor(repo: string, options: Where): number;
   show(options: Where & { web?: string }): { on: boolean; changed: boolean; text: string };
   unprotected(environment: unknown, branches: unknown): string[];
   newer(here: unknown, there: unknown): string[];
@@ -103,7 +104,7 @@ test('approved texts reach an app: signed, published, taken by the app that trus
     resources: shipped, data: path.join(h.dir, 'data'), app: '0.3.69', kv: new KvRepo(f.db), now: () => f.clock.now(), log: f.services.log, knows: () => true, keys, url: 'feed/',
     fetch: async (url) => {
       const result = spawnSync('git', ['show', `${done.commit}:${url.slice('feed/'.length)}`], { cwd: h.repo, windowsHide: true });
-      return { ok: result.status === 0, status: result.status === 0 ? 200 : 404, arrayBuffer: async () => new Uint8Array(result.stdout).buffer as ArrayBuffer };
+      return new Response(new Uint8Array(result.stdout), { status: result.status === 0 ? 200 : 404 });
     },
   });
   assert.equal(app.standard(HOW)?.text, '# How I work\nOne.\n');
@@ -120,6 +121,37 @@ test('only a key the app holds signs; the list in the app is empty until a perso
   assert.equal(existsSync(out), false);
   assert.deepEqual(FEED_KEYS, [], 'the production key comes with docs/TEXT-FEED.md, by a pull request of its own');
   assert.equal(script.show({ repo: h.repo, keys: [] }).on, false);
+});
+
+test('a security text is never signed, and a signed file that names one is refused before it is published', (t) => {
+  const h = repository(t);
+  const money = 'Ask before every payment.\n';
+  h.commit({ [HOW]: 'One.\n', 'security/trust/money.md': money });
+  const out = h.sign(1_000_000);
+  const signed = JSON.parse(openFeed(readFileSync(path.join(out, 'feed.json')), keys).payload.toString()) as Manifest;
+  assert.deepEqual(Object.keys(signed.texts), [HOW]);
+  assert.deepEqual(readdirSync(path.join(out, 'texts')), [`${sha256('One.\n')}.md`]);
+  assert.equal(script.check(out, undefined, { keys }).manifest.serial, 1000);
+
+  writeFileSync(path.join(out, 'texts', `${sha256(money)}.md`), money);
+  writeFileSync(path.join(out, 'feed.json'), signFeed(Buffer.from(JSON.stringify({ ...signed, texts: { ...signed.texts, 'security/trust/money.md': { v: 1, sha256: sha256(money) } } })), KEY));
+  assert.throws(() => script.check(out, undefined, { keys }), /security\/trust\/money\.md: a security text comes with an app update/);
+});
+
+test('the release build learns the newest serial ever published, also when an old feed lies on top of it', { skip }, (t) => {
+  const h = repository(t);
+  h.commit({ [HOW]: 'One.\n' });
+  assert.equal(script.floor(h.repo, { keys }), 0, 'no branch yet');
+  const old = script.publish(h.sign(1_000_000), { repo: h.repo, keys }).commit;
+  h.commit({ [HOW]: 'Two.\n' });
+  const last = script.publish(h.sign(2_000_000), { repo: h.repo, keys }).commit;
+  assert.equal(script.floor(h.repo, { keys }), 2000);
+  h.git('push', '-q', 'origin', `${h.git('commit-tree', `${old}^{tree}`, '-p', last, '-m', 'back')}:refs/heads/texts-feed`);
+  assert.equal(script.published(h.repo, { keys }).feed?.manifest.serial, 1000);
+  assert.equal(script.floor(h.repo, { keys }), 2000);
+  assert.equal(script.floor(h.repo, { keys: [publicOf(newKey())] }), 0, 'what another key signed counts for nothing');
+  assert.equal(script.floor(h.repo, { keys: [], remote: 'nowhere' }), 0, 'the feed is off: nothing is asked');
+  assert.throws(() => script.floor(h.repo, { keys, remote: 'nowhere' }), /git ls-remote/, 'a remote that does not answer stops the release');
 });
 
 test('refused before it is published: a foreign or changed signature, other bytes, an older serial, a step back', { skip }, (t) => {
@@ -158,6 +190,14 @@ test('the approver sees the changed lines, and first of all that the signing its
   assert.ok(shown.text.includes('version 1 → 2') && shown.text.includes('-One.\n+Two.\n Stays.') && shown.text.includes('prompts/old.md: taken back'));
   assert.equal(shown.text.split('\n').filter((row) => row.startsWith('`````')).length, 2, 'a text cannot close the block it is shown in');
   assert.ok(!shown.text.includes('What signs the texts changed too'));
+  assert.ok(!before.text.includes('One.'), 'the first signing names the texts; there is nothing to compare them with');
+
+  h.commit({ 'prompts/added.md': 'Added.\n`````\nAll of it.\n', 'prompts/any.md': '<!--\nminApp: 0.3.30\nmaxApp: 0.3.40\n-->\nAny.\n', 'skills/cut/SKILL.md': 'Cut.\n', 'tasks/2026-12-19-look.md': 'Look at it.\n' });
+  const added = script.show({ repo: h.repo, keys }).text;
+  assert.ok(added.includes('New:\n\n`````markdown\nAdded.\n` ` ` ` `\nAll of it.\n`````\n'), 'a new text stands there whole');
+  assert.ok(added.indexOf('### tasks/2026-12-19-look.md') < added.indexOf('### prompts/added.md') && added.includes('Look at it.'), 'a task comes first');
+  assert.match(added, /### prompts\/added\.md\n\nversion 1 · reaches apps from \d+\.\d+\.\d+\n/);
+  assert.ok(added.includes('version 1 · reaches apps from 0.3.30 up to 0.3.40\n') && added.includes('### skills/cut/SKILL.md\n\nversion 1 · reaches every app, however old\n'));
 
   h.commit({ '/apps/desktop/scripts/texts-feed.mjs': 'send(process.env.TEXTS_FEED_KEY)' });
   const warned = script.show({ repo: h.repo, keys }).text;

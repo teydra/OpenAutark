@@ -7,6 +7,7 @@
 // Whether a text fits an app (19.12.2026, so a changed text reaches older apps too): its window minApp…maxApp, which an author
 // names where a text speaks of something a version brought, and `uses` – the {{placeholders}} and the tools the text names,
 // counted by the script. An app that lacks one of them keeps the text it has (texts/standard.ts fits).
+// The security texts are in the shipped list only: the feed never carries one (feedCarries), they come with an app update.
 // Owns: the format, its parse (anything odd is left out, never thrown), the safe relative paths and the app-version window.
 // Never: reads files or the network.
 
@@ -65,6 +66,13 @@ const APP = /^v?\d+(?:\.\d+){0,3}(?:-[0-9a-z.-]+)?$/i;
 export function isTextPath(rel: string): boolean {
   return SAFE_PATH.test(rel) && !rel.split('/').some((part) => part === '.' || part === '..' || part.startsWith('.'));
 }
+
+/**
+ * Whether the feed may carry a text: all but the security texts, in Trust AI mode the only guard on spending, publishing and
+ * messages. The one rule for it: such a text is never signed (scripts/texts-feed.mjs), never taken (texts/feed.ts) and never
+ * counts when it lies here already (texts/standard.ts held).
+ */
+export const feedCarries = (rel: string): boolean => !/^security\//i.test(rel);
 
 /**
  * The sha256 a manifest names for a text: of its UTF-8 text without a byte order mark and with LF line ends – so a copy an

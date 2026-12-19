@@ -3,6 +3,11 @@
 // While the list is empty the feed is off: no look at GitHub, no copy from it is read, the app's own texts stand.
 // Two keys at once let a key be replaced: ship the new one beside the old, sign with the new, drop the old one a release
 // later. A key taken out takes everything it signed with it (texts/standard.ts held).
-// Owns: that list. Never: a private key, or a key used in a test.
+// Owns: that list, and the oldest feed this app takes. Never: a private key, or a key used in a test.
 
 export const FEED_KEYS: readonly string[] = [];
+
+declare const __TEXTS_FEED_FLOOR__: number | undefined;
+
+/** The newest serial published when this app was built (scripts/build.mjs --release; 0 in every other build): an older feed is refused. */
+export const FEED_FLOOR: number = typeof __TEXTS_FEED_FLOOR__ === 'number' ? __TEXTS_FEED_FLOOR__ : 0;

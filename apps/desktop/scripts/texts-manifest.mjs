@@ -1,11 +1,11 @@
 // Writes resources/texts.json (KI-Texte 02.12.2026): every AI text below resources/{prompts,security,skills,tasks} (*.md)
 // with its sha256 (of the UTF-8 text with LF line ends, no byte order mark) and a version `v` that grows by one whenever the text's bytes change – the manifest the app ships, and
 // what the signed text feed is built from (src/runtime/texts/manifest.ts, docs/TEXT-FEED.md).
-// Which apps a changed text reaches: every app that has what it uses. `uses` is counted here – the {{placeholders}} and the
-// tools the text names (test/unit/tools/tool-facts.table.json lists them) – and an app that lacks one keeps its own text.
-// Where a text speaks of something else a version brought, its author names the window in the text's first HTML comment with
-// lines "minApp: 0.3.21" / "maxApp: 0.3.40". A changed security text without such a line gets `minApp` = this package's
-// version: it describes what the app itself enforces, which no list of tools shows.
+// Which apps a changed text reaches: those in its window that have what it uses. `uses` is counted here – the {{placeholders}}
+// and the tools the text names (test/unit/tools/tool-facts.table.json lists them) – and an app that lacks one keeps its own
+// text. The window is the author's, in the text's first HTML comment with lines "minApp: 0.3.21" / "maxApp: 0.3.40". A changed
+// prompt or security text without one gets `minApp` = this package's version: it speaks of how the app behaves, which no list
+// of tools shows, and an older app does not behave so. One that leans on code not released yet names the coming version itself.
 // A task (tasks/YYYY-MM-DD-name.md) carries its day from its name, and from a line "needs: trust, feedback" in that comment
 // what must hold on a device for it to be given (`feedback` also makes the task ask for its outcome in one report –
 // texts/tasks.ts).
@@ -72,7 +72,7 @@ export function build(previous, { root = resources, app: current = version, tool
     const before = (task ? previous?.tasks : previous?.texts)?.[rel];
     const named = windowOf(bytes.toString('utf8'), rel.startsWith('skills/'));
     const same = before && before.sha256 === sha256;
-    const minApp = same ? before.minApp : named.minApp ?? (rel.startsWith('security/') ? current : undefined);
+    const minApp = same ? before.minApp : named.minApp ?? (!named.maxApp && /^(?:prompts|security)\//.test(rel) ? current : undefined);
     const maxApp = same ? before.maxApp : named.maxApp;
     const uses = usesOf(plain, tools, rel.startsWith('skills/'));
     const entry = { v: same ? before.v : (before?.v ?? 0) + 1, sha256, ...(minApp ? { minApp } : {}), ...(maxApp ? { maxApp } : {}), ...(uses.length ? { uses } : {}) };

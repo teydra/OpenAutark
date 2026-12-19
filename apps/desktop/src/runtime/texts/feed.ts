@@ -3,7 +3,8 @@
 // feed.json on the branch `texts-feed` – the manifest of the texts on GitHub main with a signature over it (texts/signature.ts;
 // .github/workflows/texts-feed.yml publishes it after a person approved it) – then one GET per text that is newer there than
 // here and fits this app, and per task. Nothing of feed.json counts before its signature holds, and one with a lower serial
-// than the one here is refused, so an old signed manifest put back brings nothing back. A text's file is named by its sha256
+// than the one here – or than the one this app was built with, for an app that holds none yet – is refused, so an old signed
+// manifest put back brings nothing back. A security text in it is passed over (manifest.ts feedCarries). A text's file is named by its sha256
 // and counts only when its bytes match it; it is written into <data>/feed/texts (kept on this device, never synced – each
 // device reads the feed itself) and recorded in the feed state. Anything else – no network, an odd answer, a deleted file, a
 // wrong sum – is logged and skipped: what is here stays in use. A text the signed manifest no longer names is taken back: the
@@ -13,7 +14,7 @@
 
 import type { Logger } from '../contracts.ts';
 import { writeWhole } from './feed-skills.ts';
-import { MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
+import { feedCarries, MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
 import { openFeed, SIGNED_FILE } from './signature.ts';
 import { FEED_OFF, type Held, type Standards, type StandardText } from './standard.ts';
 
@@ -22,7 +23,7 @@ export const FEED_URL = 'https://raw.githubusercontent.com/teydra/OpenAutark/tex
 const TIMEOUT_MS = 15_000;
 const AT_ONCE = 6;
 
-export type FeedFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<ArrayBuffer> }>;
+export type FeedFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<Pick<Response, 'ok' | 'status' | 'body'>>;
 
 export interface FeedDeps {
   standards: Standards;
@@ -42,15 +43,25 @@ export interface PullResult {
   tasks: string[];
 }
 
+/** An answer's bytes; what is larger than `max` is not read to its end. */
+async function bytesOf(body: Response['body'], max: number): Promise<Buffer> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of body ?? []) { // leaving the loop ends the download
+    size += part.byteLength;
+    if (size > max) throw new Error('answer too large');
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
 async function get(deps: FeedDeps, rel: string, max: number): Promise<Buffer> {
   // The feed's one GET – off without a trusted key (texts/standard.ts), whoever calls: pullFeed fails at the manifest, nothing is written.
   if (!deps.standards.on) throw new Error(FEED_OFF);
   const fetcher = deps.fetch ?? ((url, init) => fetch(url, init));
   const response = await fetcher(`${deps.url ?? FEED_URL}${rel}`, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'Cache-Control': 'no-cache' } });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > max) throw new Error('answer too large');
-  return bytes;
+  return bytesOf(response.body, max);
 }
 
 /** The signed manifest on GitHub and the id of the key that signed it (throws when it cannot be read or no trusted key signed it). */
@@ -98,12 +109,13 @@ export async function pullFeed(deps: FeedDeps): Promise<PullResult> {
   const { standards } = deps;
   const { manifest, key } = await remoteManifest(deps);
   const held = standards.held();
-  if (held.signed && manifest.serial < held.signed.serial) throw new Error('the signed texts on GitHub are older than the ones here – nothing taken');
+  if (manifest.serial < Math.max(standards.floor, held.signed?.serial ?? 0)) throw new Error('the signed texts on GitHub are older than the ones here – nothing taken');
   const next: Required<Held> = { texts: {}, tasks: {}, signed: { serial: manifest.serial, key } };
   const put = ({ kind, rel, entry }: Wanted): void => { if (kind === 'tasks') next.tasks[rel] = entry as TaskEntry; else next.texts[rel] = entry; };
   const wanted: Wanted[] = [];
   for (const kind of ['texts', 'tasks'] as const) {
     for (const [rel, entry] of Object.entries(manifest[kind])) {
+      if (!feedCarries(rel)) continue;
       if (entry.v <= (standards.manifest()[kind][rel]?.v ?? 0)) continue; // the app's own is as new
       const here = held[kind][rel];
       // the version here stands until the new one is – not one another key signed, which may be taken out of the app

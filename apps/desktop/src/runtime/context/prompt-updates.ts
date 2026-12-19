@@ -3,9 +3,10 @@
 // brought texts (compose/services.ts). An untouched copy simply follows (a running session
 // hears it as agents/stable-delta.ts and session-key.ts say). An edited copy stays; its owner hears once, with the standard's changed lines, and decides:
 // - a company copy (<data>/prompts/<name>.md, <data>/security/<mode>/<topic>.md) → the team's reviewer (its manager,
-//   else the top agent, on its own PC); a Secure text is the person's, so the reviewer only tells them;
+//   else the top agent, on its own PC);
 // - an agent's own copy (<data>/agents/<id>/prompts|security/trust/…) or own "# How I work" → that agent, on its PC.
-// Both texts are kept whole under <data>/prompts/updates (a synced folder).
+// A security text is the person's agreement, in both modes: its reader only tells them, and they decide. The copy is kept first,
+// also an untouched one before it is removed. Every text named is kept whole under <data>/prompts/updates (a synced folder).
 // State: kv 'prompt-defaults', key = the standard's path, value { text, offered?, pendingFrom? }.
 // Never: overwrites an edited copy, calls a model directly, or puts custom text or secret values in references.
 
@@ -22,7 +23,6 @@ import { ownHowIWork } from '../org/system-parts.ts';
 import { changedLines } from '../agents/volatile-delta.ts';
 import { securityTopics } from '../security/topics.ts';
 import { SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, PC_USE_TOPICS, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
-import { securityOf } from '../../shared/model/system.ts';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import '../contracts/texts.ts';
@@ -40,9 +40,11 @@ const STANDARD_UPDATE: SecurityActor = { kind: 'other', name: 'A new Autark stan
 
 /** Keeps the full text at a stable readable path, outside the active copies (`name`: a short label of the text). */
 export function promptUpdateReference(paths: Pick<Paths, 'data'>, name: string, text: string): string {
-  const cleaned = cleanTemplate(text);
-  const file = path.join(paths.data, 'prompts', 'updates', `${name.replace(/[^a-z0-9.-]+/gi, '-')}-${revision(cleaned)}.md`);
-  writeAtomic(file, `${cleaned}\n`);
+  return keep(paths, name, cleanTemplate(text));
+}
+function keep(paths: Pick<Paths, 'data'>, name: string, text: string): string {
+  const file = path.join(paths.data, 'prompts', 'updates', `${name.replace(/[^a-z0-9.-]+/gi, '-')}-${revision(text)}.md`);
+  writeAtomic(file, `${text}\n`);
   return file;
 }
 
@@ -92,6 +94,13 @@ function copyOf(file: string | undefined): string {
   return read.kind === 'ok' ? cleanTemplate(read.text) : '';
 }
 
+/** Keeps a security copy as it lies, comments too, before anyone may change or remove it; where it is kept. Throws when it cannot. */
+function keepCopy(s: Services, label: string, file: string): string {
+  const read = readText(file, { maxBytes: OVERRIDE_MAX_BYTES });
+  if (read.kind !== 'ok') throw new Error(`Own text at ${file} could not be kept.`);
+  return keep(s.paths, `${label}-own`, read.text.trimEnd());
+}
+
 /** The changed lines of a standard for a note: the lines (was/now) when they fit, else the two reference files. */
 function changeLines(s: Services, label: string, before: string, after: string): string[] {
   const lines = changedLines(before, after).join('\n');
@@ -102,6 +111,7 @@ function changeLines(s: Services, label: string, before: string, after: string):
 }
 
 const DECIDE = 'I decide what serves my work: take the new standard (I remove my copy, so the standard stands again), take the changed lines into my copy while keeping what is mine, or keep my copy as it is. Placeholders like {{user_name}} stay placeholders in my copy. I make the change directly and note my decision in a line.';
+const personDecides = (kept: string): string => `This text is a security agreement and the person's to change, in every mode: I tell them in one line what changed and whether I would take it, and they decide in Settings › Security. I change or remove nothing here without their word. The copy as it is now is also kept at ${kept}`;
 
 function wakeAgent(s: Services, agent: Pick<Agent, 'id'>, key: string, label: string, note: string[]): void {
   s.wakes.wake({
@@ -139,7 +149,7 @@ function tellOwners(s: Services, item: Reviewable, before: string, after: string
     wakeAgent(s, agent, `${item.rel}:${revision(after)}`, item.label, [
       `The standard of one of my texts changed (${item.rel}${s.texts?.standard(item.rel)?.from === 'feed' ? ', from Autark\'s text feed' : ''}). I have my own copy at ${file}, which stands instead of it, so the change does not reach me by itself.`,
       ...changeLines(s, item.label, before, after),
-      DECIDE,
+      item.security ? personDecides(keepCopy(s, `${item.label}-${agent.id}`, file)) : DECIDE,
     ]);
   }
 }
@@ -154,13 +164,12 @@ function reviewerHere(s: Services, active: readonly Agent[]): Agent | undefined 
 function offerReview(s: Services, item: Reviewable, after: string, active: readonly Agent[], before: string | undefined): boolean {
   const reviewer = reviewerHere(s, active);
   if (!reviewer) return false; // without a recipient nothing was offered; retry at the next look
-  const secure = item.security?.mode === 'secure' || (item.security && securityOf(s.settings.get()).mode === 'secure');
   const lines = before ? changeLines(s, item.label, before, after) : [`The new standard: ${promptUpdateReference(s.paths, item.label, after)}`];
   const note = [
     `Autark has a new standard for a text my team changed: ${item.rel}. Our own version at ${item.company} has been kept unchanged.`,
     ...lines,
-    secure
-      ? 'This is a Secure-mode agreement and the person\'s to change: I tell them in one line what changed and whether I would take it, and they decide in Settings › Security.'
+    item.security
+      ? personDecides(keepCopy(s, item.label, item.company))
       : 'I decide for the team: take the new standard (I remove our copy, so the standard stands again), take the useful changed lines into our copy while keeping the agreements in it, or keep it. I make the useful change directly and briefly record my decision.',
     'tools.find / tools.call find any tools I need.',
   ];
@@ -207,9 +216,11 @@ export function reviewTexts(s: Services): void {
           // An edited copy: the reviewer hears it once per new standard.
           if (offered !== hash) { if (offerReview(s, item, text, active, from)) offered = hash; else pendingFrom = from; }
         } else if (custom && custom !== text) {
-          // An untouched copy of an older standard is still a default: a prompt copy is written anew, a security text removed.
-          if (item.security) securityTopics(s as RuntimeServices).save(item.security.mode, item.security.topic, null, STANDARD_UPDATE);
-          else writeAtomic(item.company, `${text}\n`);
+          // An untouched copy of an older standard is still a default: a prompt copy is written anew, a security text kept, then removed.
+          if (item.security) {
+            keepCopy(s, item.label, item.company);
+            securityTopics(s as RuntimeServices).save(item.security.mode, item.security.topic, null, STANDARD_UPDATE);
+          } else writeAtomic(item.company, `${text}\n`);
         }
         state.set(NS, item.rel, { text, ...(offered ? { offered } : {}), ...(pendingFrom ? { pendingFrom } : {}) }, s.clock.now());
       });

@@ -1,6 +1,6 @@
 // KI-Texte 02.12.2026 (runtime/texts), signed since 19.12.2026 (Felix #404): the manifest's format and its safe paths; a look at
 // the feed with a fake GitHub and a throwaway key – only what a trusted key signed counts, never an older signed manifest;
-// newer, matching and fitting texts only; a withdrawn text or key takes its texts back; a damaged copy falls back to the
+// newer, matching and fitting texts only, never a security text; a withdrawn text or key takes its texts back; a damaged copy falls back to the
 // app's own; the skills as whole folders; the 10-minute pace and the listeners; and the shipped manifest being current
 // (scripts/texts-manifest.mjs --check). No network, no real key: the keys are made here and forgotten with the run.
 
@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { fitsApp, isTextPath, parseManifest, placeholdersOf, sha256 } from '../../../src/runtime/texts/manifest.ts';
+import { fitsApp, isTextPath, MAX_MANIFEST_BYTES, parseManifest, placeholdersOf, sha256 } from '../../../src/runtime/texts/manifest.ts';
 import { FEED_KEYS } from '../../../src/runtime/texts/feed-keys.ts';
 import { openFeed, publicOf, signFeed } from '../../../src/runtime/texts/signature.ts';
 import { Standards } from '../../../src/runtime/texts/standard.ts';
@@ -24,6 +24,7 @@ import { clock, memoryDb, tempDir } from '../store/helpers.ts';
 const APP_DIR = path.resolve(import.meta.dirname, '../../..');
 const URL_BASE = 'https://feed.test/';
 const STANDARD = 'prompts/standard.md';
+const MONEY = 'security/trust/money.md';
 
 const newKey = (): string => generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
 const KEY = newKey();
@@ -48,7 +49,7 @@ function github(files: Record<string, string>, calls: string[] = []): FeedFetch 
     const rel = url.slice(URL_BASE.length);
     calls.push(rel);
     const body = files[rel];
-    return { ok: body !== undefined, status: body === undefined ? 404 : 200, arrayBuffer: async () => new TextEncoder().encode(body ?? '').buffer as ArrayBuffer };
+    return new Response(body ?? '', { status: body === undefined ? 404 : 200 });
   };
 }
 
@@ -159,6 +160,17 @@ test('an older signed manifest is refused; the same one again changes nothing', 
   assert.equal(s.text(), 'feed@3 old feed');
 });
 
+test('an app that holds no feed yet refuses one older than the newest it was built with', async (t) => {
+  const s = setup(t);
+  s.ship(STANDARD, 'shipped', 2);
+  const standards = new Standards({ ...s.deps, floor: 15 });
+  const pull = (serial: number) => pullFeed({ standards, log: s.log, fetch: github(published(serial, { [STANDARD]: { text: `feed ${serial}`, v: 3 } })), url: URL_BASE });
+  await assert.rejects(pull(14), /older than the ones here/);
+  assert.deepEqual([s.text(), s.feedFiles()], ['app@2 shipped', []]);
+  await pull(15);
+  assert.equal(standards.get(STANDARD)?.text, 'feed 15');
+});
+
 test('a key taken out of the app takes its texts with it, and a newer key starts over with its own', async (t) => {
   const s = setup(t);
   s.ship(STANDARD, 'shipped', 2);
@@ -181,6 +193,20 @@ test('two keys trusted while one is replaced: either signature opens the feed', 
 test('the keys built into the app are readable Ed25519 keys (or none: the feed is off)', () => {
   for (const key of FEED_KEYS) assert.throws(() => openFeed(Buffer.from(JSON.stringify({ ...JSON.parse(signFeed(Buffer.from('x'), KEY)), signatures: [{ key: 'none', sig: '' }] })), [key]), /no signature/);
   assert.equal(new Set(FEED_KEYS).size, FEED_KEYS.length);
+});
+
+test('an answer larger than allowed is not read to its end', async (t) => {
+  const s = setup(t);
+  const step = 64 * 1024;
+  const whole = Math.ceil(MAX_MANIFEST_BYTES / step) * 4;
+  let sent = 0;
+  let stopped = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull(stream) { if (sent === whole) stream.close(); else { sent += 1; stream.enqueue(new Uint8Array(step)); } },
+    cancel() { stopped = true; },
+  });
+  await assert.rejects(pullFeed({ standards: s.standards, log: s.log, fetch: async () => new Response(body), url: URL_BASE }), /too large/);
+  assert.ok(stopped && sent < whole / 2, `${sent} of ${whole} parts were read`);
 });
 
 // ── which texts count ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -206,6 +232,26 @@ test('a newer matching text from the feed stands; a wrong sum, an older text or 
   assert.equal(s.text('prompts/language.md'), 'app@1 shipped language');
   assert.deepEqual(calls.sort(), ['feed.json', `texts/${sha256('feed skills')}.md`, `texts/${sha256('feed standard')}.md`].sort(), 'an older text and one for a newer app are never fetched');
   assert.ok(s.log.entries.some((entry) => entry.message === 'feed text skipped'));
+});
+
+test('a security text never comes with the feed: signed or not it is not fetched, and one that lies here does not count and goes', async (t) => {
+  const s = setup(t);
+  s.ship(STANDARD, 'shipped', 2);
+  s.ship(MONEY, 'Ask before every payment.', 1);
+  const looser = 'Pay what seems right.';
+  const calls: string[] = [];
+  const result = await s.pull(published(10, { [STANDARD]: { text: 'feed', v: 3 }, [MONEY]: { text: looser, v: 2 }, 'security/trust/extra.md': { text: 'One more.', v: 1 } }), calls);
+  assert.deepEqual(result.changed.map((item) => item.rel), [STANDARD]);
+  assert.deepEqual([s.text(MONEY), s.text('security/trust/extra.md')], ['app@1 Ask before every payment.', undefined]);
+  assert.deepEqual(calls.sort(), ['feed.json', `texts/${sha256('feed')}.md`]);
+
+  const state = s.standards.state();
+  s.write(path.join(s.data, 'feed'), `texts/${sha256(looser)}.md`, looser);
+  s.kv.set('texts-feed', 'state', { ...state, texts: { ...state.texts, [MONEY]: { v: 2, sha256: sha256(looser) } } }, 1);
+  const restarted = new Standards(s.deps);
+  assert.equal(restarted.get(MONEY)?.text, 'Ask before every payment.', 'before any look');
+  restarted.settle();
+  assert.deepEqual([Object.keys(restarted.state().texts), s.feedFiles()], [[STANDARD], ['texts', `texts/${sha256('feed')}.md`]]);
 });
 
 test('an older app takes a newer text only when it has every tool and fills every placeholder the text names', async (t) => {

@@ -22,8 +22,8 @@ import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
 import { buildFeedSkills } from './feed-skills.ts';
-import { FEED_KEYS } from './feed-keys.ts';
-import { EMPTY_MANIFEST, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, parseManifest, placeholdersOf, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
+import { FEED_FLOOR, FEED_KEYS } from './feed-keys.ts';
+import { EMPTY_MANIFEST, feedCarries, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, parseManifest, placeholdersOf, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
 import { keyId } from './signature.ts';
 
 /** Why the feed is off, for Settings › AI and for a call that would look at it – a state, not a failed look (3.1.234: it read
@@ -70,6 +70,8 @@ export interface StandardsDeps {
   log?: Pick<Logger, 'warn' | 'info'>;
   /** The public keys trusted (default: the app's own, texts/feed-keys.ts; tests pass a throwaway one). */
   keys?: readonly string[];
+  /** The oldest serial taken (default: the one this app was built with, texts/feed-keys.ts). */
+  floor?: number;
   /** Whether this app has a tool (absent: it has none, so a feed text that names one is not taken). */
   knows?: (tool: string) => boolean;
 }
@@ -87,6 +89,7 @@ export const decode = (bytes: Buffer): string => bytes.toString('utf8').replace(
 
 export class Standards {
   readonly keys: readonly string[];
+  readonly floor: number;
   private readonly deps: StandardsDeps;
   private shipped?: Manifest;
   private readonly cache = new Map<string, StandardText | null>();
@@ -94,6 +97,7 @@ export class Standards {
   constructor(deps: StandardsDeps) {
     this.deps = deps;
     this.keys = deps.keys ?? FEED_KEYS;
+    this.floor = deps.floor ?? FEED_FLOOR;
   }
 
   /** Whether texts from the feed may be fetched and applied: only with a key to check them by. */
@@ -127,10 +131,11 @@ export class Standards {
     this.deps.kv.set(FEED_NS, STATE_KEY, state, this.deps.now());
   }
 
-  /** What the feed brought under a signature this app trusts (nothing while the feed is off). */
+  /** What the feed brought under a signature this app trusts (nothing while the feed is off), never a security text. */
   held(): Held {
     const { texts, tasks, signed } = this.state();
-    return signed && this.keys.some((key) => keyId(key) === signed.key) ? { texts, tasks, signed } : { texts: {}, tasks: {} };
+    if (!signed || !this.keys.some((key) => keyId(key) === signed.key)) return { texts: {}, tasks: {} };
+    return { texts: Object.fromEntries(Object.entries(texts).filter(([rel]) => feedCarries(rel))), tasks, signed };
   }
 
   /** Where the feed's copy of a text version lies. */

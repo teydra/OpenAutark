@@ -2,7 +2,7 @@
 //   node scripts/build.mjs            all targets
 //   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
-//   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs
+//   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
 //   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
 
@@ -54,9 +54,12 @@ const googleClientSecret = process.env.AUTARK_GOOGLE_CLIENT_SECRET?.trim();
 if (args.includes('--release') && (!googleClientId || !googleClientSecret)) {
   throw new Error('Release build requires AUTARK_GOOGLE_CLIENT_ID and AUTARK_GOOGLE_CLIENT_SECRET.');
 }
+// The newest signed text feed there is: this app refuses an older one (src/runtime/texts/feed-keys.ts FEED_FLOOR).
+const feedFloor = args.includes('--release') ? (await import('./texts-feed.mjs')).floor() : 0;
 const calendarRuntime = {
   ...common, define: {
     ...common.define,
+    __TEXTS_FEED_FLOOR__: JSON.stringify(feedFloor),
     __AUTARK_GOOGLE_OAUTH__: JSON.stringify(googleClientId && googleClientSecret
       ? { clientId: googleClientId, clientSecret: googleClientSecret }
       : null),

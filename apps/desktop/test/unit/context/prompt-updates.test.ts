@@ -1,12 +1,12 @@
 // Owns: following each text's standard and one review per edited copy (context/prompt-updates.ts, KI-Texte 02.12.2026) –
 // untouched copies follow, an edited company copy goes to the reviewer once with the changed lines, an agent's own copy
-// and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, and the first
+// and its own "# How I work" reach that agent once, a security copy is the person's and kept before anything happens to it, a reviewer on another PC keeps the change waiting, and the first
 // look only records.
 // Never: calls live models or changes real user data.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -171,6 +171,52 @@ test('an agent\'s own copy of a text (agents/<id>/prompts/language.md) hears a c
   f.ship('I speak with them in {{language}}; the team too.', 'language'); reviewTexts(f.s); reviewTexts(f.s);
   assert.equal(f.queue.list('lena').length, 1);
   assert.equal(f.queue.list('manager').length, 0, 'no company copy, no reviewer');
+});
+
+/** The Trust AI money text: shipped, and as the company's or an agent's copy. */
+function money(f: ReturnType<typeof setup>) {
+  const write = (file: string, text: string) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); return file; };
+  const rel = ['security', 'trust', 'money.md'];
+  return {
+    ship: (text: string) => write(path.join(f.s.paths.resources, ...rel), text),
+    own: (text: string, ...owner: string[]) => write(path.join(f.data, ...owner, ...rel), text),
+  };
+}
+
+test('an edited Trust AI security text is the person\'s: the note asks for their word, the copy stays and is kept whole', (t) => {
+  const f = setup(); t.after(f.done);
+  const m = money(f);
+  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }] as Agent[]);
+  m.ship('Ask before each payment.'); reviewTexts(f.s);
+  const texts = { manager: '<!-- agreed on 3 December -->\nAsk above 50 euros.\n', lena: 'Never pay.\n' };
+  const files = { manager: m.own(texts.manager), lena: m.own(texts.lena, 'agents', 'lena') };
+  m.ship('Ask before each payment, small ones too.'); reviewTexts(f.s);
+  for (const id of ['manager', 'lena'] as const) {
+    const [wake, more] = f.queue.list(id);
+    assert.equal(more, undefined);
+    assert.match(wake.note!, /the person's to change.*they decide in Settings › Security/);
+    assert.doesNotMatch(wake.note!, /I decide|I remove/);
+    assert.equal(readFileSync(/also kept at (.+)$/m.exec(wake.note!)![1]!, 'utf8'), texts[id], 'comments too');
+    assert.equal(readFileSync(files[id], 'utf8'), texts[id]);
+  }
+});
+
+test('an untouched security copy is kept before it makes way for the new standard; one that cannot be kept stays', (t) => {
+  for (const blocked of [false, true]) {
+    const f = setup(); t.after(f.done);
+    const m = money(f);
+    m.ship('Ask before each payment.');
+    const copy = '<!-- as delivered, read by me -->\nAsk before each payment.\n';
+    const file = m.own(copy);
+    reviewTexts(f.s);
+    const updates = path.join(f.data, 'prompts', 'updates');
+    if (blocked) writeFileSync(updates, 'a file where the folder would be');
+    m.ship('Ask before each payment, small ones too.'); reviewTexts(f.s);
+    assert.equal(existsSync(file), blocked);
+    assert.equal(f.warnings.length, blocked ? 1 : 0);
+    if (!blocked) assert.deepEqual(readdirSync(updates).map((name) => readFileSync(path.join(updates, name), 'utf8')), [copy]);
+    assert.equal(f.queue.pending(), 0);
+  }
 });
 
 test('every overridable prompt has its own reference and review source', (t) => {

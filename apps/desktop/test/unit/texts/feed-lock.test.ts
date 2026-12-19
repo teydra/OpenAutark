@@ -87,7 +87,7 @@ function forgedFeed(): { fetch: FeedFetch; calls: string[] } {
   const fetch: FeedFetch = async (url) => {
     calls.push(url);
     const body = files[url.slice('https://feed.test/'.length)];
-    return { ok: body !== undefined, status: body === undefined ? 404 : 200, arrayBuffer: async () => new TextEncoder().encode(body ?? '').buffer as ArrayBuffer };
+    return new Response(body ?? '', { status: body === undefined ? 404 : 200 });
   };
   return { fetch, calls };
 }
