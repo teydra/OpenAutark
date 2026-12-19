@@ -30,6 +30,8 @@ export interface SelectProps<T extends string> {
   disabled?: boolean;
   class?: string;
   id?: string;
+  /** Choices seldom needed (a model's older versions): behind one last row that unfolds them in place. */
+  more?: { label: string; options: ReadonlyArray<SelectOption<T>> };
   /** Shown when the value is not among the options. */
   placeholder?: string;
   /** Render the browser's own <select> instead (only where a caller really needs it). */
@@ -46,7 +48,7 @@ function NativeSelect<T extends string>(props: SelectProps<T>) {
   return (
     <select id={props.id} class={props.class ?? 'select'} aria-label={props.label} value={props.value} disabled={props.disabled}
       onChange={(event) => props.onChange((event.currentTarget as HTMLSelectElement).value as T)}>
-      {props.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+      {[...props.options, ...props.more?.options ?? []].map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
     </select>
   );
 }
@@ -58,7 +60,11 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
   const [state, setState] = useState<ListState>(CLOSED);
   const baseId = useId();
   const listId = `${baseId}-list`;
-  const { options } = props;
+  // The rows: the options, then the fold row (no value) with the seldom needed ones under it. A chosen one shows itself.
+  const rare = props.more?.options ?? [];
+  const [unfolded, setUnfolded] = useState<boolean>();
+  const showRare = unfolded ?? rare.some((option) => option.value === props.value);
+  const options: Array<Omit<SelectOption<T>, 'value'> & { value?: T }> = rare.length ? [...props.options, { label: props.more!.label }, ...(showRare ? rare : [])] : [...props.options];
   const selected = options.findIndex((option) => option.value === props.value);
   const open = state.open && !props.disabled && options.length > 0;
   const optionId = (index: number) => `${baseId}-option-${index}`;
@@ -68,10 +74,16 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
     if (refocus) button.current?.focus({ preventScroll: true }); // B-044 §2: a pick never scrolls the dialog or page
   };
   const choose = (index: number, refocus = true) => {
-    close(refocus);
     const option = options[index];
-    if (option && !option.disabled && option.value !== props.value) props.onChange(option.value);
+    if (option && option.value === undefined && refocus) { // the fold row: the list stays open, its first choice in sight
+      setUnfolded(!showRare);
+      setState({ open: true, active: showRare ? index : index + 1 });
+      return;
+    }
+    close(refocus);
+    if (option?.value !== undefined && !option.disabled && option.value !== props.value) props.onChange(option.value);
   };
+  useEffect(() => { if (!open) setUnfolded(undefined); }, [open]);
 
   // Place the list next to the button (measured once per opening, before paint).
   useLayoutEffect(() => {
@@ -88,7 +100,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
     el.style.top = `${place.top}px`;
     el.style.maxHeight = `${place.maxHeight}px`;
     el.dataset.placement = place.above ? 'top' : 'bottom';
-  }, [open]);
+  }, [open, showRare]);
 
   // Keep the active option inside the list's scroll area.
   useLayoutEffect(() => {
@@ -97,7 +109,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
     if (!el || !item) return;
     if (item.offsetTop < el.scrollTop) el.scrollTop = item.offsetTop;
     else if (item.offsetTop + item.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = item.offsetTop + item.offsetHeight - el.clientHeight;
-  }, [open, state.active]);
+  }, [open, state.active, showRare]);
 
   // Outside press, page scroll, resize and window blur close the list.
   useEffect(() => {
@@ -146,7 +158,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
     else close(true);
   };
 
-  const current = selected >= 0 ? options[selected] : undefined;
+  const current = options[selected] ?? rare.find((option) => option.value === props.value);
   let popup: ComponentChildren = null;
   if (open) {
     popup = createPortal(
@@ -155,7 +167,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
         onMouseDown={(event) => event.preventDefault()}>
         {options.map((option, index) => (
           <div
-            key={option.value}
+            key={option.value ?? 'fold'}
             id={optionId(index)}
             role="option"
             aria-selected={index === selected}
@@ -169,6 +181,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
               {option.hint && <small>{option.hint}</small>}
             </span>
             {index === selected && <Icon name="check" size={16} class="select-check" />}
+            {option.value === undefined && <Icon name={showRare ? 'caret-down' : 'caret-right'} size={14} class="select-check" />}
           </div>
         ))}
       </div>,

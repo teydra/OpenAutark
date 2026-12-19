@@ -19,7 +19,7 @@ import { isProviderChoice, chosenFor } from '../../shared/model/models-uses.ts';
 import { servesModel } from '../../shared/model/providers.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { clampEffort } from '../models/efforts.ts';
-import { compareVersions, familyOf } from '../models/family.ts';
+import { compareVersions, familyOf } from '../../shared/model/family.ts';
 import { paidCause, paidOffError } from '../accounts/paid-lock.ts';
 import { companyPlansOnly } from './company-plans.ts';
 import { effectivePolicy } from './policies.ts';

@@ -1631,7 +1631,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   shows only the newest of each family; an older one by search or while chosen, under "Older versions"). New models
   arrive by themselves: a started catalog lists every account again every 30 min (cooling ones too – listing costs no
   quota), a version newer than every curated one takes its predecessor's prior without name and prices
-  (`Priors.forNewer`, family parse in `models/family.ts`), and Claude Code and Codex – which learn models only with new
+  (`Priors.forNewer`, family parse in `shared/model/family.ts`), and Claude Code and Codex – which learn models only with new
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).

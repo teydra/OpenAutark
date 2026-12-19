@@ -11,7 +11,7 @@ import { compareAccounts } from '../../shared/model/account-order.ts';
 import { ENGINE_PROVIDERS } from '../accounts/candidates.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
 import { runnableAccounts } from './pool.ts';
-import { familyOf } from '../models/family.ts';
+import { familyOf } from '../../shared/model/family.ts';
 
 /** "anthropic/claude-opus-5.5", "claude-opus-5-5" -> "claudeopus55": the maker's model, whichever connection lists it. */
 export const modelKey = (model: Pick<ModelInfo, 'model'>): string => model.model.slice(model.model.lastIndexOf('/') + 1).toLowerCase().replace(/[\s_.-]+/g, '');

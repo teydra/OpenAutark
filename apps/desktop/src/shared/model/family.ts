@@ -1,5 +1,6 @@
 // A model id's family and version ("anthropic/claude-opus-5.5" → claude-opus, [5, 5]), from the provider model id alone.
-// The catalog order (order.ts) and the priors (priors.ts: a new version inherits its predecessor's entry) read it.
+// The catalog order (runtime models/order.ts), the priors (a new version inherits its predecessor's entry), the router and the
+// model lists of the UI (ui/lib/model-fit.ts modelChoices) read it.
 // Owns: the family/version parse and the version comparison. Never: I/O.
 
 /** A model id's family key and version ("anthropic/claude-opus-5.5" → claude-opus, [5, 5]). */

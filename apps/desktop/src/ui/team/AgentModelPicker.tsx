@@ -11,7 +11,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import { Icon, Popover } from '../lib/ui.tsx';
 import { confirm } from '../lib/dialog.tsx';
 import { models, updateSettings } from '../lib/store.ts';
-import { biggerModels } from '../lib/model-fit.ts';
+import { biggerModels, modelChoices } from '../lib/model-fit.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -29,8 +29,10 @@ export function AgentModelPicker(props: { agent: Agent; label: string; className
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [runnable, setRunnable] = useState<Runnable>();
+  const [unfolded, setUnfolded] = useState(false);
   const show = (value: boolean) => {
     setOpen(value);
+    setUnfolded(false);
     if (value) { setRunnable('asking'); rpc.call('models.runnable').then(setRunnable, () => setRunnable(undefined)); }
   };
   const can = typeof runnable === 'object' ? runnable : undefined;
@@ -47,6 +49,16 @@ export function AgentModelPicker(props: { agent: Agent; label: string; className
   // Some local models don't report a limit. Keep them selectable, after models known to fit.
   const chat = biggerModels(models.value, required, rejected, can);
   chat.sort((a, b) => Number(a.caps.contextTokens === undefined) - Number(b.caps.contextTokens === undefined));
+  const { current, older } = modelChoices(chat, pin, paidOnly);
+  const item = (model: ModelInfo) => (
+    <button key={model.id} type="button" class="menu-item model-option" role="menuitemradio" aria-checked={pin === model.id} title={model.id} onClick={() => void apply(model)}>
+      <span class="menu-label">
+        <span>{model.name}</span>
+        {paidOnly(model.id) && <small class="model-option-details">{PAID_DETAIL}</small>}
+      </span>
+      {pin === model.id && <Icon name="check" size={16} class="menu-check" />}
+    </button>
+  );
   return (
     <>
       <button ref={anchor} type="button" class={props.className} aria-haspopup="menu" aria-expanded={open} onClick={() => show(!open)}>
@@ -63,17 +75,14 @@ export function AgentModelPicker(props: { agent: Agent; label: string; className
               </button>
             </>
           )}
-          {runnable !== 'asking' && chat.map((model) => (
-            <button key={model.id} type="button" class={`menu-item model-option${model.available ? '' : ' unavailable'}`} role="menuitemradio" aria-checked={pin === model.id}
-              title={model.id} onClick={() => void apply(model)}>
-              <span class="menu-label">
-                <span>{model.available ? model.name : `${model.name} (unavailable)`}</span>
-                {paidOnly(model.id) ? <small class="model-option-details">{PAID_DETAIL}</small>
-                  : model.newer && <small class="model-option-details">Older version</small>}
-              </span>
-              {pin === model.id && <Icon name="check" size={16} class="menu-check" />}
+          {runnable !== 'asking' && current.map(item)}
+          {runnable !== 'asking' && older.length > 0 && (
+            <button type="button" class="menu-item" role="menuitem" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
+              <span class="menu-label"><span>Older versions</span></span>
+              <Icon name={unfolded ? 'caret-down' : 'caret-right'} size={14} class="menu-check" />
             </button>
-          ))}
+          )}
+          {runnable !== 'asking' && unfolded && older.map(item)}
         </div>
       </Popover>
     </>

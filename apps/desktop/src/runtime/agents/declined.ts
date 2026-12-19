@@ -13,7 +13,7 @@
 // Owns: that rule, what counts as refusing words, "another model" and the person's lines. Never: routes, posts or reads state.
 
 import type { ModelInfo } from '../../shared/model/providers.ts';
-import { familyOf } from '../models/family.ts';
+import { familyOf } from '../../shared/model/family.ts';
 
 const GUARDED_CATEGORY = /^(cyber|bio)/i;
 const GUARDED_GATES: ReadonlySet<string> = new Set(['accounts', 'money']);
