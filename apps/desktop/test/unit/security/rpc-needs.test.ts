@@ -44,6 +44,9 @@ test('needs that depend on the call: a path, an export folder, my own agent, a c
 
 test('the person\'s own steps: the security setup in every mode; what hands out power in Secure mode', () => {
   for (const method of ['security.saveTopic', 'security.answer']) assert.deepEqual(methodNeed(method, {}), { kind: 'person', always: true }, method);
+  // CEO 19.12.2026: whose a profile or device is – and all else in the app but the security setup – an agent's in Trust AI mode
+  for (const method of ['profiles.save', 'profiles.join', 'profiles.createCompany', 'devices.give', 'devices.giveBack', 'devices.given', 'secrets.browserSources', 'secrets.browserImport', 'agents.context', 'repair.download', 'repair.startFresh', 'repair.exportData']) assert.deepEqual(methodNeed(method, {}), { kind: 'person' }, method);
+  assert.deepEqual(methodNeed('devices.commOnly', {}), { kind: 'person', always: true }, 'a device closed to agents: no agent opens it again');
   for (const method of ['secrets.export', 'companies.export', 'system.restore', 'remote.connect', 'remote.decide', 'remote.confirm']) assert.deepEqual(methodNeed(method, {}), { kind: 'person' }, method);
 });
 

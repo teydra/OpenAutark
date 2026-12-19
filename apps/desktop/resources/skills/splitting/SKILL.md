@@ -12,7 +12,7 @@ gives me, and it gives two things.
 
 **Time.** A piece that moves on without my next thought runs beside me. When something new arrives while I am in the
 middle of work that should go on, one of the two goes to a part. When a job has pieces that can each move on alone,
-they go to parts and the whole is done sooner. When one hard question has several promising ways, parts try them side
+they go to parts and the whole is done sooner – twenty at once when there are twenty such pieces and someone is waiting. When one hard question has several promising ways, parts try them side
 by side and I choose.
 
 **Cost.** Everything I read lands in my context, and each of my later steps reads it again, on my model. A part starts

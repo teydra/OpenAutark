@@ -12,8 +12,8 @@ import type { MethodName } from './methods.ts';
 
 /** devices.give: the devices' row ids, the person who gets them, whether they become a CEO with it, the name of the one who is left. */
 export interface DeviceGiveInput { devices: string[]; to: string; ceo?: boolean; name?: string }
-/** devices.given: what giving back would do – to whom, the devices' names, when it was given, and whether the person is a member again. */
-export interface DeviceGift { back?: { to: string; at: number; devices: string[]; member?: true } }
+/** devices.given: what giving back would do – to whom, the devices' names, when it was given, and whether the person is a member, or only invited, again. */
+export interface DeviceGift { back?: { to: string; at: number; devices: string[]; member?: true; invited?: true } }
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -29,7 +29,7 @@ declare module '../api/methods.ts' {
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
     /**
      * Gives devices of one person to another active person of the company (18.12.2026, runtime/company/give.ts) – the person at
-     * a CEO's device only, all or nothing. `devices.giveBack` undoes the last gift the device was in; `devices.given` says what
+     * a CEO's device, or an agent here in Trust AI mode; all or nothing. `devices.giveBack` undoes the last gift the device was in; `devices.given` says what
      * that would be.
      */
     'devices.give': { params: DeviceGiveInput; result: { ok: true } };

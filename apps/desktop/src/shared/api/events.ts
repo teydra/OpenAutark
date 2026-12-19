@@ -50,8 +50,8 @@ export interface EventMap {
   'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
-  /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices). */
-  'calendar.removed': { id: string; ownerId: string; taskId?: string };
+  /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
+  'calendar.removed': { id: string; ownerId: string; taskId?: string; sourceId?: string };
   /** B-041: a member's connected calendars changed – read them with calendar.sources (topic 'system', owner only). */
   'calendar.sources': { ownerId: string };
   /** A connector was added, changed (status, tools) or removed – read them with apps.list

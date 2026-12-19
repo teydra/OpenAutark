@@ -26,6 +26,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock, Logger, RuntimeServices, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { defaultAvatar } from '../org/avatar.ts';
+import { holdsDevice } from '../company/rules.ts';
 import { employerPeople } from '../devices/company-facts.ts';
 import { keepRights, memberRights } from '../devices/sync/kinds/assigned.ts';
 import { cleanAvatar, cleanName, cleanText } from '../org/validate.ts';
@@ -42,7 +43,7 @@ export interface PeopleDeps {
   log: Logger;
   settings: SettingsService;
   /** The runtime's services (chats, tasks, org; the owner's decision to-dos), handed over lazily. */
-  services(): Pick<RuntimeServices, 'db' | 'chats' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'notifications'>> | undefined;
+  services(): Pick<RuntimeServices, 'db' | 'chats' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'notifications' | 'numbers'>> | undefined;
 }
 
 export interface SaveInput { id?: string; name?: string; title?: string; avatar?: Avatar; managerId?: string | null; scopes?: PersonScopes; role?: PersonRole }
@@ -188,12 +189,14 @@ export class PeopleService {
   /**
    * F14: a person who never joined leaves the organisation for good – their reports move up, they leave their chats and
    * their open work goes back (offboard), then the row goes with its tokens and audit lines. Someone who joined
-   * keeps their row; their access ends with revoke.
+   * keeps their row; their access ends with revoke. So does someone a device was given to on another PC whose row has not
+   * come yet: a removal would take the person from under their device.
    */
   remove(id: string): void {
     const person = this.require(id);
     if (person.owner) throw new WorkforceError('bad_request', 'The owner cannot be removed.');
     if (hasJoined(person)) throw new WorkforceError('conflict', `${person.name} has joined already: remove their access instead.`);
+    if (holdsDevice(this.deps.services()?.numbers, id)) throw new WorkforceError('conflict', `${person.name} has a device in the company already: remove their access instead.`);
     const now = this.deps.clock.now();
     const reports = this.repo.reports(id).map((entry) => entry.id);
     this.tokens.revokeAll(id);
@@ -218,6 +221,15 @@ export class PeopleService {
     const now = this.deps.clock.now();
     this.repo.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
     this.record(id, HUMAN_ID, 'joined', { deviceId: device.id, device: device.name });
+    return this.emit(id);
+  }
+
+  /** An invited person is in (active, joined now), or only invited again: a part of a gift of devices, which writes the one audit line (company/give.ts). */
+  setJoined(id: string, joined: boolean): Person {
+    const person = this.repo.get(id);
+    if (!person || person.owner || person.status !== (joined ? 'invited' : 'active')) throw new WorkforceError('conflict', 'This person\'s access was changed meanwhile.');
+    const now = this.deps.clock.now();
+    this.repo.save({ ...person, status: joined ? 'active' : 'invited', joinedAt: joined ? person.joinedAt ?? now : undefined, updatedAt: now });
     return this.emit(id);
   }
 

@@ -74,6 +74,10 @@ const background = new Map<string, Running>();
 export function backgroundRunning(agentId: string, taskId?: string): boolean {
   return [...background.values()].some((run) => run.agentId === agentId && run.taskId === taskId);
 }
+/** Whether any background command of this agent runs, on whatever task. */
+export function anyBackground(agentId: string): boolean {
+  return [...background.values()].some((run) => run.agentId === agentId);
+}
 /** Ends one background command of this agent by its id; false when none such runs. It wakes nobody when it ends. */
 export function stopBackground(id: string, agentId: string): boolean {
   const run = background.get(id);

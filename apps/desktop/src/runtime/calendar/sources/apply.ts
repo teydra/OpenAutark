@@ -75,7 +75,7 @@ export class SourceRows {
   announce(source: SourceRecord, visible: boolean): void {
     for (const row of this.calendar.bySource(source.id)) {
       if (visible) this.s.bus.emit('calendar.upserted', row);
-      else this.s.bus.emit('calendar.removed', { id: row.id, ownerId: row.ownerId });
+      else this.s.bus.emit('calendar.removed', { id: row.id, ownerId: row.ownerId, sourceId: source.id });
     }
   }
 
@@ -96,7 +96,7 @@ export class SourceRows {
     if (visible) {
       for (const item of out) {
         if (item.kind === 'up') this.s.bus.emit('calendar.upserted', item.event);
-        else this.s.bus.emit('calendar.removed', { id: item.id, ownerId: item.ownerId });
+        else this.s.bus.emit('calendar.removed', { id: item.id, ownerId: item.ownerId, sourceId: source.id });
       }
     }
     return result;

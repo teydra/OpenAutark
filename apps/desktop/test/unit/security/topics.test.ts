@@ -84,7 +84,8 @@ test('the shipped texts: the bot check word for word, every shown topic present 
         assert.ok(text.length > 0, `${mode}/${topic} has a default`);
         assert.ok(!text.includes('{{name}}'), `${mode}/${topic}`);
         const sentences = text.split(/\n\s*\n/).flatMap((part) => part.split(/(?<=[.!?])\s+(?=[A-Z{])/)).filter((s) => s.trim());
-        assert.ok(sentences.length <= 3, `${mode}/${topic}: ${sentences.length} sentences`);
+        // CEO 19.12.2026: the general text also says how far I go on by myself and what makes me pause; the rest stays at 3.
+        assert.ok(sentences.length <= (topic === 'general' ? 8 : 3), `${mode}/${topic}: ${sentences.length} sentences`);
       }
     }
     assert.match(topics.text('trust', 'money'), /full price, including anything that repeats/, 'money: the full price, repeats included');

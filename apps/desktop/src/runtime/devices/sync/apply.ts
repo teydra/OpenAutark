@@ -119,7 +119,11 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
     return after(written, await readable());
   }
   return sync.s.db.tx(() => {
-    if (state === null) { if (existed) void kind.drop(id, ctx); keep(null); return 'applied' as const; }
+    if (state === null) {
+      if (existed && kind.drop(id, ctx) === 'kept') return after('kept', kind.read(id) as State | undefined);
+      keep(null);
+      return 'applied' as const;
+    }
     const written = kind.write(id, state, ctx, existed) as Written;
     if (k === 'messages' && !existed && (person || scoped)) queueDelivery(sync.s.db, id, scoped ? sync.s.clock.now() : undefined);
     return after(written, kind.read(id) as State | undefined);
