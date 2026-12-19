@@ -368,13 +368,14 @@
    ]
   },
   "skills/app-settings/SKILL.md": {
-   "v": 9,
-   "sha256": "80721d6f9eb0775fc9577306ef77b7098b92d11f8b9dba2fab62ecef9f1dcc95",
-   "minApp": "0.3.69",
+   "v": 10,
+   "sha256": "e9876484c84983576389dae01956286c7914ea41acf29dc714f32faa0b565420",
    "uses": [
     "app.status",
     "calendar.connect",
-    "devices.list"
+    "devices.list",
+    "settings.change",
+    "settings.open"
    ]
   },
   "skills/bookkeeping-basics/SKILL.md": {

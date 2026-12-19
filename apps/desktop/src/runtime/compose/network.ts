@@ -40,6 +40,7 @@ import { dropInstall, noteUpdate, readStartNotice } from '../system/install-reco
 import { posixShellInfo } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake this PC for scheduled work" says when Windows blocks it
 import { RestartPause } from './restart-pause.ts';
+import { settingsTools } from '../settings/pages-tool.ts';
 import { createPcCleanup } from './pc-cleanup.ts';
 import type { PcCleanup } from '../system/pc-cleanup.ts';
 
@@ -186,6 +187,7 @@ export function createNetwork(options: NetworkOptions): Network {
   };
 
   const rpc = new RpcServer({ services, extras: () => extras, log: s.log });
+  for (const tool of settingsTools(rpc)) s.tools.register(tool); // Settings for agents, over the same methods as the pages
   const http = new HttpServer({
     services, rpc, mcp: core.mcp, pwa: devices.pwa, pairing: devices.http, mesh: core.mesh,
     staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, log: s.log,

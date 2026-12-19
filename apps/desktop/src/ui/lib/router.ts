@@ -24,6 +24,7 @@ import { signal } from '@preact/signals';
 import { isId } from '../../shared/ids.ts';
 import { isStamp } from '../../shared/stamp.ts';
 import { isLocalDate } from '../../shared/model/calendar.ts';
+import { SETTINGS_PAGES, type SettingsPage } from '../../shared/model/settings-pages.ts';
 
 export type Route =
   | { view: 'chats' }
@@ -36,14 +37,8 @@ export type Route =
 
 export type RouteView = Route['view'];
 
-/** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = [
-  'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
-  'profile', 'calendar', 'meetings', // this user
-  'team', 'models', 'skills', 'secrets', 'apps', // this company
-  'about', // the app itself
-] as const;
-export type SettingsPage = (typeof SETTINGS_PAGES)[number];
+/** The Settings pages, in nav order (shared/model/settings-pages.ts says what each holds). */
+export { SETTINGS_PAGES, type SettingsPage };
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
 /** Other Settings names (older sections, the one-page groups) → the page that holds those rows now. */
