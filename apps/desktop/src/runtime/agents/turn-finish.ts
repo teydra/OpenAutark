@@ -74,6 +74,8 @@ import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
+import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
+import { inFullAutark } from '../security/full-autark.ts';
 import { threadEvent } from '../tasks/thread.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
@@ -175,6 +177,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   const ended = chatBlocks(result.text || attempt.streamed, { final: true });
   const said = ended.rest || ended.blocks[0]?.body || '';
   const member = conversationId !== undefined && isMember(services, conversationId, agentId);
+  const asked = askedByPerson(services, plan, request, had); // before the cursor moves over the line
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
@@ -318,6 +321,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
+  try { // Full Autark: a manager's next turn begins by itself (go-on.ts)
+    goOn(services, {
+      agentId, conversationId, stop, stopped: request.control.stopKind === 'human', idle: ended.idle, aside: !!plan.split || !!plan.callId,
+      effect: (attempt.tools ?? []).some(effectful), asked,
+    });
+  } catch (error) { services.log.warn('full autark: next turn not sent', { agentId, error: String(error) }); }
   // A busy or lost session can recover once. Other known errors without a wait need a person.
   const blocked = result.error && (result.error.code !== 'conflict' || result.error.details?.setup === true);
   return {
@@ -325,6 +334,14 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     ...(!wait && stop !== 'done' && (blocked || attempt.toolCalls || out?.posted.length || result.files?.length) ? { manual: true } : {}),
     ...(unanswered ? { unanswered } : {}),
   };
+}
+
+/** Full Autark: whether a person asked for this turn – their line, answer or resume (looked up only where the mode runs). */
+function askedByPerson(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, cursor: number): boolean {
+  try {
+    if (plan.split || !inFullAutark(services, plan.agent.id)) return false;
+    return request.reason === 'manual' || request.reason === 'answer' || personLine(services, plan, request, cursor) !== undefined;
+  } catch { return false; }
 }
 
 /** Einfach-Runde 2 point 3: an account outage – a usage limit, nothing reachable, no setup to change (errorOutcome) – is no failure of the work. */

@@ -154,7 +154,7 @@ test('the frame sweeps them at every start, in both layouts', () => {
   const shell = readFileSync(new URL('../../../src/ui/shell/Shell.tsx', import.meta.url), 'utf8');
   const frame = shell.slice(shell.indexOf('export function Shell()'));
   const sweep = frame.indexOf('useEffect(() => { void sweepTakes(); }, []);');
-  assert.ok(sweep > 0 && sweep < frame.indexOf('if (isMobile.value)'), 'before the phone layout takes its own way');
+  assert.ok(sweep > 0 && sweep < frame.indexOf('if (isMobile.value'), 'before the phone layout takes its own way');
 });
 
 // ------------------------------------------------------------------ recordTake (recorder.ts)
