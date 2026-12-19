@@ -1,6 +1,6 @@
 // Owns: what ends a shared phone screen and what does not, played through with the production classes (run.py; 19.12.2026): the
-// page's link and voice, the notice's buttons, the screen going off, Android's stop and its refusals. Every case runs, the failed ones are
-// named. Never: a device test – Android itself is a stand-in here, so what it really refuses shows only on a phone.
+// page's link and voice, the notice's buttons, the screen going off, Android's stop and its refusals, and a dictation take with the
+// phone's sound beside the share. Every case runs, the failed ones are named. Never: a device test – Android itself is a stand-in here, so what it really refuses shows only on a phone.
 package com.teydralab.autark.android;
 
 import android.app.Service;
@@ -9,10 +9,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.util.Log;
+import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.lang.reflect.Field;
@@ -65,7 +67,16 @@ public final class ShareEndsTest {
             port.screen().start(id);
             PhoneAudioAsk.answer(true);
             check(told("screen.started id " + id), id + " started");
-            return PhoneAudioAsk.given;
+            return MediaProjectionManager.given;
+        }
+
+        /** A dictation take with the phone's sound: its projection, which it lets go of when it ends (PhoneAudio). */
+        MediaProjection take() {
+            PhoneAudioAsk.ask(service, () -> {}, (projection, why) -> projection.registerCallback(new MediaProjection.Callback() {
+                @Override public void onStop() { PhoneAudio.release(service, projection); }
+            }, new Handler(null)));
+            PhoneAudioAsk.answer(true);
+            return MediaProjectionManager.given;
         }
 
         boolean told(String line) { return port.sent.contains(line); }
@@ -227,6 +238,20 @@ public final class ShareEndsTest {
             second.stop();
             over(phone, second, "two", "with Android's stop");
         });
+        in("a dictation take that the share ended leaves the share its type, and the other way round", (phone) -> {
+            MediaProjection take = phone.take(), share = phone.share("s");
+            Handler.pass(1_000); // the take hears that its projection went, and lets go
+            check(take.stopped, "Android ended the take's projection");
+            runs(phone, share, "after the take's end");
+            check((Service.types & SCREEN) != 0 && "Sharing your screen".equals(Service.notice.title), "the service keeps the projection type");
+            MediaProjection later = phone.take();
+            Handler.pass(1_000);
+            check(share.stopped && phone.told("screen.stopped id s") && heldEnd() == null, "a newer take ends the share");
+            check(!later.stopped && (Service.types & SCREEN) != 0, "and keeps the type for itself");
+            later.stop();
+            Handler.pass(0);
+            check((Service.types & SCREEN) == 0, "the last one's end gives the type back");
+        });
         in("a forgotten share keeps the screen lit for an hour at most", (phone) -> {
             phone.share("s");
             check(PowerManager.lit.ms == 3_600_000, "lit for " + PowerManager.lit.ms + " ms");
@@ -249,11 +274,11 @@ public final class ShareEndsTest {
             PowerManager.refusesLit = true;
             phone.port.screen().start("s");
             PhoneAudioAsk.answer(true);
-            check(phone.told("screen.started id s") && !PhoneAudioAsk.given.stopped, "the share runs");
+            check(phone.told("screen.started id s") && !MediaProjectionManager.given.stopped, "the share runs");
             check(Log.lines.contains("the screen is not kept lit"), "the log says why the screen may go dark");
             phone.port.screen().stop("s");
             Handler.pass(0);
-            check(PhoneAudioAsk.given.stopped, "and ends");
+            check(MediaProjectionManager.given.stopped, "and ends");
         });
         for (String line : failed) System.out.println("FAILED " + line);
         if (!failed.isEmpty()) { System.out.println("ShareEndsTest: " + failed.size() + " of " + cases + " cases failed"); System.exit(1); }

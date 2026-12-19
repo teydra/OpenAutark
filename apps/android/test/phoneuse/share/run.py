@@ -1,5 +1,6 @@
 """How a shared phone screen ends, run on the JVM: the production KeepAlive, ScreenShare, ShareWait and PageLink whole, and NativePort's
-page, link and voice parts, against small Android stand-ins with a clock of their own. Keeps them out of the regular test classpath."""
+page, link and voice parts, PhoneAudioAsk's answer and PhoneAudio's release, against small Android stand-ins with a clock of their own.
+Keeps them out of the regular test classpath."""
 from argparse import ArgumentParser
 from pathlib import Path
 from subprocess import PIPE, run
@@ -16,23 +17,33 @@ home = here.parents[2] / "app/src/main/java/com/teydralab/autark/android"
 app = Path(args.app) if args.app else home
 package = "com.teydralab.autark.android"
 port = (app / "NativePort.java").read_text(encoding="utf-8")
+ask = (app / "phoneuse/PhoneAudioAsk.java").read_text(encoding="utf-8")
+sound = (app / "phoneuse/PhoneAudio.java").read_text(encoding="utf-8")
 
 
-def cut(start: str, end: str, after: str = "") -> str:
+def cut(start: str, end: str, after: str = "", text: str = port) -> str:
     """The production text from `start` to before `end`; a missing boundary fails here."""
-    at = port.index(start)
-    return port[at:port.index(end, at)] + after
+    at = text.index(start)
+    return text[at:text.index(end, at)] + after
 
 
 held = cut("    private final ScreenShare screen;\n", "    /** The bubble's state to the page")
 made = cut("        this.screen = new ScreenShare(", "\n    }", "\n")
 methods = "\n".join(cut(start, "\n    }\n", "\n    }\n") for start in (
     "    void close() {", "    private void attachLink(WebMessagePort mine) {", "    private void sendText(", "    private void voice(boolean on,"))
+answer = cut("    static boolean newest(", "\n", "\n", ask) + "\n".join(cut(start, "\n    }\n", "\n    }\n", ask) for start in (
+    "    @Override protected void onActivityResult(", "    private void end("))
+release = cut("    public static void release(", "\n    }\n", "\n    }\n", sound)
 
 # name -> body; "X extends Y" names a parent. Only what the code above reaches for, with what Android does where a test needs it.
 stubs = {
     "android.Manifest": "public static class permission { public static final String WAKE_LOCK = \"WAKE_LOCK\"; }",
-    "android.app.Activity extends android.content.Context": "",
+    "android.app.Activity extends android.content.Context": """
+        public static final int RESULT_CANCELED = 0, RESULT_OK = -1;
+        protected void onActivityResult(int code, int result, android.content.Intent data) {}
+        public boolean isFinishing() { return false; }
+        public void finish() {}
+    """,
     "android.app.Notification": """
         public static final int VISIBILITY_SECRET = -1, VISIBILITY_PUBLIC = 1;
         public static final String CATEGORY_SERVICE = "service", CATEGORY_CALL = "call";
@@ -203,14 +214,27 @@ stubs = {
     "android.media.projection.MediaProjection": """
         public static class Callback { public void onStop() {} }
         private Callback callback;
+        private android.os.Handler handler;
         public android.hardware.display.VirtualDisplay display;
         public boolean stopped;
-        public void registerCallback(Callback to, android.os.Handler on) { callback = to; }
+        public void registerCallback(Callback to, android.os.Handler on) { callback = to; handler = on; }
         public void unregisterCallback(Callback gone) { callback = null; }
         public android.hardware.display.VirtualDisplay createVirtualDisplay(String name, int width, int height, int dpi, int flags, Object surface, Object to, android.os.Handler on) {
             return display = new android.hardware.display.VirtualDisplay();
         }
-        public void stop() { stopped = true; if (callback != null) callback.onStop(); }
+        public void stop() {
+            if (stopped) return;
+            stopped = true;
+            if (callback != null) handler.post(callback::onStop);
+        }
+    """,
+    # Android runs one projection at a time: a new one ends the one before.
+    "android.media.projection.MediaProjectionManager": """
+        public static MediaProjection given;
+        public MediaProjection getMediaProjection(int result, android.content.Intent data) {
+            if (given != null) given.stop();
+            return given = new MediaProjection();
+        }
     """,
     "android.os.Build": "public static class VERSION { public static int SDK_INT = 34; }",
     # One clock and one queue for all threads: time passes only when the test lets it (pass).
@@ -309,24 +333,26 @@ stubs = {
         public void down() { used = null; link.unlinked(); }
     """,
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
-    # The person's answer to Android's question, as PhoneAudioAsk.onActivityResult goes on with it.
-    package + ".phoneuse.PhoneAudioAsk": """
-        public interface Done { void got(android.media.projection.MediaProjection projection, String why); }
-        private static android.content.Context context;
-        private static Runnable end;
-        private static Done done;
-        public static android.media.projection.MediaProjection given;
-        static void ask(android.content.Context from, Runnable stop, Done to) { context = from; end = stop; done = to; }
+    package + ".phoneuse.PhoneAudio": release,
+    # The question itself is Android's; the person's answer goes through the production code.
+    package + ".phoneuse.PhoneAudioAsk extends android.app.Activity": """
+        public interface Done { void got(MediaProjection projection, String why); }
+        private static final int ASK = 71;
+        private static Done waiting;
+        private static Runnable waitingEnd;
+        private static MediaProjection newest;
+        private Done done;
+        private Runnable takeEnd;
+        public static void ask(Context from, Runnable end, Done to) { waiting = to; waitingEnd = end; }
         public static void answer(boolean yes) {
-            Done to = done;
-            done = null;
-            given = null;
-            if (!yes) { to.got(null, PhoneAudioText.REFUSED); return; }
-            if (!""" + package + """.KeepAlive.phoneAudio(context, end)) { to.got(null, PhoneAudioText.FAILED); return; }
-            given = new android.media.projection.MediaProjection();
-            to.got(given, null);
+            PhoneAudioAsk asked = new PhoneAudioAsk();
+            asked.done = waiting;
+            asked.takeEnd = waitingEnd;
+            waiting = null;
+            waitingEnd = null;
+            asked.onActivityResult(ASK, yes ? Activity.RESULT_OK : Activity.RESULT_CANCELED, yes ? new Intent() : null);
         }
-    """,
+""" + answer,
     package + ".NativePort": """
         interface Listener { void voiceLive(boolean on, String kind, boolean connected); default boolean inFront() { return true; } }
         static final class Quiet { void stop() {} void cancel() {} }
@@ -357,9 +383,12 @@ stubs = {
         ScreenShare screen() { return screen; }
 """ + methods,
 }
-imports = """import android.app.Activity; import android.os.Handler; import android.os.Looper; import android.os.SystemClock;
+takes = f"""import android.app.Activity; import android.content.Context; import android.content.Intent; import {package}.KeepAlive;
+import android.media.projection.MediaProjection; import android.media.projection.MediaProjectionManager;"""
+imports = {package + ".phoneuse.PhoneAudio": takes, package + ".phoneuse.PhoneAudioAsk": takes, package + ".NativePort": """
+import android.app.Activity; import android.os.Handler; import android.os.Looper; import android.os.SystemClock;
 import android.webkit.WebMessage; import android.webkit.WebMessagePort; import com.teydralab.autark.android.phoneuse.*;
-import com.teydralab.autark.android.relay.*; import java.util.function.Supplier;"""
+import com.teydralab.autark.android.relay.*; import java.util.function.Supplier;"""}
 
 with TemporaryDirectory() as out:
     sources = [here / "ShareEndsTest.java", app / "KeepAlive.java", app / "relay/Json.java", app / "relay/PageLink.java"]
@@ -371,7 +400,7 @@ with TemporaryDirectory() as out:
         source = Path(out) / (qualified + ".java").replace(".", "/", qualified.count("."))
         source.parent.mkdir(parents=True, exist_ok=True)
         parent = " extends " + base if base else ""
-        head = imports if qualified == package + ".NativePort" else ""
+        head = imports.get(qualified, "")
         source.write_text(f"package {namespace}; {head}\npublic class {cls}{parent} {{\n{body}\n}}", encoding="utf-8")
         sources.append(source)
     run([args.javac, "-encoding", "UTF-8", "-cp", out, "-d", out, *map(str, sources)], check=True)
