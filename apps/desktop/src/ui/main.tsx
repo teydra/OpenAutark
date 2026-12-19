@@ -27,6 +27,9 @@ import { startChatOutbox } from './chat/pending-sends.ts';
 import { startLineSync } from './tasks/line-sync.ts';
 import { App } from './App.tsx';
 import { reportAppOpened } from './lib/app-opened.ts';
+import { startScreenSettings } from './lib/screen-settings.ts';
+import { followTextSizes } from './lib/text-size.ts';
+import { isAndroidApp } from './pwa/native.ts';
 
 /** Keeps the browser/OS chrome color (PWA title bar, Android task switcher) on the theme. */
 function syncThemeColor(): void {
@@ -71,6 +74,8 @@ async function boot(): Promise<void> {
   const root = document.getElementById('app');
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
+  startScreenSettings(isAndroidApp()); // an agent reads and changes this screen's own settings
+  followTextSizes();
   startRepairWatch(); // desktop: repair.state on every connect – the repair screen while the runtime runs in repair mode
   applyThemeCss();
   rememberLastChat();

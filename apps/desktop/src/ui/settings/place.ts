@@ -12,6 +12,8 @@ export const PLACE: SettingsPlace = platform === 'desktop' ? 'pc' : 'away';
 
 /** The PC in a sentence, seen from here. */
 export const thePc = PLACE === 'pc' ? 'this PC' : 'your PC';
+/** Where the PC is, as one word seen from here: "here" in its own window, "there" on a phone or in a browser. */
+export const pcThere = PLACE === 'pc' ? 'here' : 'there';
 /** The PC as a title, seen from here: "This PC – Studio", on a phone "Your PC – Studio". */
 export const pcTitle = (name?: string): string => `${PLACE === 'pc' ? 'This' : 'Your'} PC${name ? ` – ${name}` : ''}`;
 /** The phone or browser Settings is open on, where it is not the PC. */

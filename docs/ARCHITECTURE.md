@@ -211,6 +211,17 @@ the file must strip the comments (`parseText(text).data`, never plain `JSON.pars
 the value, save) plus pointers to what is not in the file. The old `settings` table is no longer read (its move into
 the file ran up to 0.3.3; Quests-Runde 20.11.2026). Without a data folder (tests) settings live in memory.
 
+**Settings for agents** (2.1.35): `shared/model/settings-pages.ts` says once which page has which key and which RPC method;
+the Settings window takes title, scope and file from it, and the tools `settings.open` / `settings.change`
+(`settings/pages-tool.ts`) read and change by it. Both call the RPC methods of the pages as the calling agent, so
+`security/rpc-guard.ts` asks and refuses as everywhere; an agent of a linked PC or of another company on this PC is
+marked `guest` in its scope and never counts as this company's own. `device` runs the call on another PC
+(`tools/placement.ts`). What a screen keeps for itself (text sizes, phone audio, "Hey Autark":
+`shared/model/screen-settings.ts`) is asked of it: `screen.ask` goes out with a number only, the page of the screen meant
+takes it (`screen.take`), applies it and answers (`screen.answer`); a screen that is silent for 7 s gives a clear error
+(`settings/screens.ts`). A new key or a new method of the Settings UI without a page fails
+`test/unit/settings/settings-pages.test.ts`.
+
 **theme.css**: `root/theme.ts` emits `theme.updated` {css} on every change; `ui/main.tsx` puts it into
 `<style id="wf-theme-css">` as the last stylesheet and reloads it on reconnect; phones get it too (`theme.get`
 for every scope). The skill `app-look` explains it.
