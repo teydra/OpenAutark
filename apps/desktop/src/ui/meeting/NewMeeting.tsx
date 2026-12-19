@@ -16,13 +16,14 @@ export const newMeeting = signal(false);
 export function NewMeeting() {
   const [title, setTitle] = useState('');
   const [typed, setTyped] = useState('');
+  const [badLink, setBadLink] = useState(false);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const close = () => { newMeeting.value = false; };
   const create = async () => {
     if (!title.trim() || busy) return;
     const link = typed.trim() ? joinLink(typed) : undefined;
-    if (typed.trim() && !link) { setProblem(LINK_PROBLEM); return; }
+    if (typed.trim() && !link) { setBadLink(true); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -38,11 +39,12 @@ export function NewMeeting() {
   };
   return (
     <Panel open onClose={close} title="New meeting">
-      <form id="new-meeting" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+      <form id="new-meeting" class="new-meeting-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
         <label class="field-label" for="new-meeting-name">Meeting name</label>
         <input id="new-meeting-name" class="input" maxLength={120} autoFocus value={title} onInput={(event) => setTitle(event.currentTarget.value)} />
         <label class="field-label" for="new-meeting-link">Google Meet, Teams or Zoom link (optional)</label>
-        <input id="new-meeting-link" class="input" placeholder="Paste a link" value={typed} onInput={(event) => { setTyped(event.currentTarget.value); setProblem(''); }} />
+        <input id="new-meeting-link" class="input" placeholder="Paste a link" value={typed} aria-invalid={badLink} onInput={(event) => { setTyped(event.currentTarget.value); setBadLink(false); }} />
+        {badLink && <p class="new-meeting-problem" role="alert">{LINK_PROBLEM}</p>}
         <PanelActions message={problem}>
           <button type="button" class="button secondary" onClick={close}>Cancel</button>
           <button form="new-meeting" type="submit" class="button primary" disabled={!title.trim() || busy}>Create</button>
