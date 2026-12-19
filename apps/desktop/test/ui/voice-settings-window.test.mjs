@@ -1,7 +1,7 @@
 // Electron window check of the voice settings on Settings › Models (B-078 D17: the Voice page is a group of Models) with the
 // demo engine in an isolated test profile:
 //   * a reading voice picked in the window is kept on this device over a reload (no shared setting holds it);
-//   * #/settings/models: the Capabilities group (#settings-capabilities) holds "Reading voice" and "Learned words"; with no speech model on
+//   * #/settings/models: one group per area; Hearing holds "Learned words", Speaking "Reading voice"; with no speech model on
 //     this PC there is no speech models group;
 //   * a line said live is a line of this device's call: the chat shows the call as one bubble ("Call · <time> · running",
 //     open while it runs) holding the line and the answer, and with a duration once it ended;
@@ -62,11 +62,21 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await page.evaluate(() => { location.hash = '#/settings/models'; });
-  const group = page.locator('#settings-capabilities');
+  const group = page.locator('#settings-speaking');
   await group.waitFor({ timeout: 15_000 });
-  const labels = (await group.locator('.set-row-label').allTextContents()).map((text) => text.trim());
-  const voiceRows = labels.map((label) => label.replace(/ \(\d+\)$/, '')).filter((label) => label === 'Reading voice' || label === 'Learned words');
-  assert.deepEqual(voiceRows, ['Reading voice', 'Learned words'], 'Capabilities holds the reading voice and the learned words, once each');
+  // C17 (19.12.2026): what the AI can do, one group per area, each row in exactly one of them.
+  const areas = () => page.locator('.set-group[id^="settings-"]').evaluateAll((groups) => groups.map((item) => [
+    item.querySelector('h3')?.textContent.trim(), [...item.querySelectorAll('.set-row-label')].map((label) => label.textContent.trim().replace(/ \(\d+\)$/, '')),
+  ]));
+  await until(async () => (await page.locator('#settings-using .ability-row').count()) === 2 && (await page.locator('#settings-sounds .use-row').count()) === 2, 'the rows of every area');
+  assert.deepEqual((await areas()).filter(([title]) => !['Providers', 'Calling'].includes(title)), [
+    ['Hearing', ['Speech to text', 'Learned words', 'Hear sounds']],
+    ['Speaking', ['Text to speech', 'Voiceovers', 'Reading voice']],
+    ['Images', ['Images', 'See images']],
+    ['Video', ['Video', 'See video']],
+    ['Music and sounds', ['Music', 'Sound effects']],
+    ['Websites and this PC', ['Use websites', 'Use this PC']],
+  ]);
 
   // The reading voice is this device's own (08.12.2026, the only one since the local voice went 17.12.2026): a system voice
   // picked here is kept on this device, over a reload.
@@ -81,6 +91,16 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   assert.equal(await page.evaluate(() => localStorage.getItem('autark.readingVoice')), 'Test voice', 'kept on this device');
   assert.equal(await page.locator('#settings-speech-models').count(), 0, 'no speech model on this PC: no group');
   await shot('voice-settings-01-light');
+  const areaShots = async (kind) => {
+    for (const id of ['settings-hearing', 'settings-video']) {
+      await page.evaluate((target) => document.getElementById(target)?.scrollIntoView({ block: 'start' }), id);
+      await shot(`voice-settings-02-${id.slice(9)}-${kind}`);
+    }
+  };
+  await areaShots('light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await areaShots('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
 
   // A line said live in a chat with one agent, in the real composition: a call line the agent itself answers (the free talker
   // voice is gone, 8b5e9ae64, so nothing holds the line back quiet), with a line the device reads.
@@ -117,7 +137,7 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   for (const [width, height, name] of [[640, 480, 'voice-settings-04-640x480'], [420, 860, 'voice-settings-05-phone']]) {
     await size(width, height);
     await page.waitForTimeout(600);
-    await page.evaluate(() => document.getElementById('settings-capabilities')?.scrollIntoView({ block: 'start' }));
+    await page.evaluate(() => document.getElementById('settings-hearing')?.scrollIntoView({ block: 'start' }));
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width}×${height} (${overflow}px)`);
