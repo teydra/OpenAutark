@@ -12,21 +12,29 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, writeCallRow } from '../call-row.ts';
 import { isRoomChat } from './calls-chat.ts';
 
+/** The owner of this PC as a call row may name them. */
+export interface LegOwner { personId?: string; name?: string; pc?: string }
+
+/** Whether a leg is this PC's owner: by the proven person, else – an older row – by its name, and without one by its PC. */
+const ownLeg = (leg: CallJoin, me: LegOwner): boolean =>
+  leg.personId && me.personId ? leg.personId === me.personId : leg.person ? leg.person === me.name : !leg.pc || !me.pc || leg.pc === me.pc;
+
 /**
- * The people on a call row's legs: this PC owner's legs (their proven person, else – an older row – their profile name or
- * none) as HUMAN_ID, every other person by their name – each with their own devices, the holder's first. The owner without
+ * The people on a call row's legs: this PC owner's legs (ownLeg) as HUMAN_ID, every other person by their name, without
+ * one by their device's (as calls.peers names them) – each with their own devices, the holder's first. The owner without
  * a leg in it shows as 'left' (as before), so the screens and the Bridge always find them.
  */
-export function callPeople(record: CallRecord, fallbackName: string, me: { personId?: string; name?: string }): CallPersonState[] {
+export function callPeople(record: CallRecord, fallbackName: string, me: LegOwner): CallPersonState[] {
   const ended = record.endedAt !== undefined;
   const legs = ended ? callDevices({ ...record, holderOut: undefined }) : callDevices(record);
-  const own = (leg: CallJoin) => (leg.personId && me.personId ? leg.personId === me.personId : !leg.person || leg.person === me.name);
   const out: CallPersonState[] = [];
   for (const leg of legs) {
-    const id = own(leg) ? HUMAN_ID : `${LEG_PERSON}${leg.person}`;
+    const own = ownLeg(leg, me);
+    const name = leg.person || leg.name;
+    const id = own ? HUMAN_ID : `${LEG_PERSON}${name}`;
     const found = out.find((person) => person.id === id);
     if (found) found.devices.push(leg.name);
-    else out.push({ id, name: own(leg) ? fallbackName : leg.person!, state: ended ? 'left' : 'in', devices: [leg.name] });
+    else out.push({ id, name: own ? fallbackName : name, state: ended ? 'left' : 'in', devices: [leg.name] });
   }
   if (!out.some((person) => person.id === HUMAN_ID)) out.unshift({ id: HUMAN_ID, name: fallbackName, state: 'left', devices: [] });
   return out;
@@ -45,14 +53,16 @@ export function writePresent(s: RuntimeServices, state: { conversationId: string
 
 /**
  * The roster of a running call: the agents there – in, in a meeting also listening (`live`: this PC's hub entry; without
- * one – another PC holds the call – the row's `present` and `listening`) – and one entry per leg – the person's name (this PC's owner: `ownName`) and the device.
+ * one – another PC holds the call – the row's `present` and `listening`) – and one entry per leg – the person's name and the
+ * device. A leg without a person's name (a PC without a profile name) is `ownName` only when it is this PC's owner (`me`);
+ * another person's goes by its device, the name calls.peers gives it too: who is heard never hides behind "You".
  */
-export function callRoster(record: CallRecord, live: readonly CallAgentState[] | undefined, nameOf: (agentId: string) => string, ownName: string): CallMember[] {
+export function callRoster(record: CallRecord, live: readonly CallAgentState[] | undefined, nameOf: (agentId: string) => string, ownName: string, me: LegOwner = {}): CallMember[] {
   const there = (agent: CallAgentState) => agent.role === 'in' || (agent.role === 'listening' && record.listening?.includes(agent.agentId) === true);
   const agents = live ? live.filter(there).map((agent) => ({ id: agent.agentId, name: agent.name }))
     : [...(record.present ?? []), ...(record.listening ?? [])].map((id) => ({ id, name: nameOf(id) }));
   return [
     ...agents.map((agent) => ({ kind: 'agent' as const, id: agent.id, name: agent.name })),
-    ...callDevices(record).map((leg) => ({ kind: 'person' as const, name: leg.person || ownName, device: leg.name })),
+    ...callDevices(record).map((leg) => ({ kind: 'person' as const, name: leg.person || (ownLeg(leg, me) ? ownName : leg.name), device: leg.name })),
   ];
 }

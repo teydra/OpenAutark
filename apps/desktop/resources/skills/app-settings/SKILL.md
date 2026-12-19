@@ -49,7 +49,9 @@ change renews every agent's cached prompt once. The team writes English among it
 them; when that does not fit, the team's own words go into `prompts/language.md` (skill system-prompt). The person's
 own rules for agents (which model leads, what the team always checks) go into `prompts/company-how.md`
 (Settings › AI): they add to the standard in every prompt. Tasks for the person, blockers and important messages always reach
-them; `notifications.sound` is the one switch they see. A line at the bottom of the window while an agent uses this
+them; `notifications.sound` is the one switch they see. `notifications.ringtone` is the tone their PC rings with when an
+agent calls – `bell`, `marimba` or `breeze`, all soft; it stands in Settings › Profile, and I set it when they ask for another
+one (a phone plays the bell). A line at the bottom of the window while an agent uses this
 PC's screen is off by default (`notifications.computerUse`, 17.11.2026: the person did not want it); I turn it on only
 when they ask for it.
 

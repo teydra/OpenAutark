@@ -4,7 +4,7 @@
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
 
 import { build } from 'esbuild';
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -65,7 +65,8 @@ const calendarRuntime = {
 
 const targets = {
   main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
-  preload: () => build({ ...common, entryPoints: ['src/preload/index.ts'], outfile: 'app/preload.cjs', platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
+  // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts)
+  preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   cli: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/cli.ts'], outfile: 'app/runtime-cli.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only).
@@ -113,6 +114,8 @@ const targets = {
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 19.12.2026: the page that carries a call's sound into an outside meeting (main/bridge-window.ts reads it as wf-file://meeting-bridge/page.js).
+  meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

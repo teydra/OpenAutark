@@ -22,8 +22,8 @@
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
-   "v": 9,
-   "sha256": "87b5a67337e701e31078837d00dac6d045cf47a14631a4a5ab3d6651538b6ef8",
+   "v": 10,
+   "sha256": "2e389ed30d182948be903f29925df1586930ac2816680968269a56e4a4dc9f52",
    "minApp": "0.3.37"
   },
   "prompts/skills.md": {
@@ -182,9 +182,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 8,
-   "sha256": "8bf2f664dd8302c3239a7c826029c93dd6a32494388e29af0f1af16bde8b9342",
-   "minApp": "0.3.68"
+   "v": 9,
+   "sha256": "80721d6f9eb0775fc9577306ef77b7098b92d11f8b9dba2fab62ecef9f1dcc95",
+   "minApp": "0.3.69"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -409,9 +409,9 @@
  },
  "tasks": {
   "tasks/2026-12-17-github-star.md": {
-   "v": 1,
-   "sha256": "4bac3e9c333b5890359f07e8083c38b8dba3b71dc2e3c9707805924e258d4509",
-   "minApp": "0.3.65",
+   "v": 2,
+   "sha256": "962869e5e85856e98579038e4e7e6bf20cb7e2fdf45552b6a771f7dc803ef91a",
+   "minApp": "0.3.69",
    "date": "2026-12-17",
    "needs": [
     "reply"

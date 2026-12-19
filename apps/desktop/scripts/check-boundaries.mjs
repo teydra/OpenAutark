@@ -44,6 +44,7 @@ const forbiddenPackages = {
 export const ENTRIES = [
   'src/main/index.ts',
   'src/preload/index.ts',
+  'src/preload/meeting.ts', // 19.12.2026: the preload of an agent's meeting window (app/meeting.cjs, main/meeting-window.ts)
   'src/runtime/entry-electron.ts',
   'src/runtime/cli.ts',
   'src/runtime/engines/codex/release.ts', // release validation imported by scripts/codex-watch.mjs
@@ -54,6 +55,7 @@ export const ENTRIES = [
   'src/ui/lib/pcm-worklet.ts', // D13: the microphone's AudioWorklet module, bundled as its own file (app/ui/pcm-worklet.js)
   'src/ui/preview/page.ts', // 17.11.2026: the video preview window's page with mediabunny inside (app/media-preview-page.js, main/media-preview.ts)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
+  'src/ui/meeting/bridge-page.ts', // 19.12.2026: the page that carries a call's sound into an outside meeting (app/meeting-bridge-page.js, main/bridge-window.ts)
   'src/ui/meeting/guest-page.ts', // 18.12.2026: the guest's meeting page in a browser, shipped by apps/website (build.mjs /meet)
 ];
 

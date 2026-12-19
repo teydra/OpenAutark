@@ -31,6 +31,7 @@ export interface ConversationSettings {
   room?: true;
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   defaultRoom?: true;
+  outsideLink?: string; // this meeting's own https link on Google Meet, Teams, Zoom … (shared/model/meeting-addresses.ts outsideLinkOf)
   notifications?: NotificationLevel;
   sound?: boolean;
   mode?: string; // active mode for this chat (status line on change)
@@ -170,6 +171,8 @@ export interface SendMessageInput {
 /** A dictated or spoken message (meta.speech, with meta.via 'voice'); the transcription runs on an endpoint (a row from before 0.3.x may still say 'windows'; nothing reads it). */
 export interface SpeechMeta {
   source: 'endpoint';
+  /** On the way in only (messages.send): the line's file that holds these words said – a voice message; stored as meta.dictation. */
+  recording?: string;
 }
 
 export interface SendMessageInput {

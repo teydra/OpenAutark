@@ -2,11 +2,14 @@
 // speaks on EVERY route of its provider that a company uses – OpenAI: Live (gpt-live; codex-live speaks ChatGPT's voice of the same
 // tone, live-voices.ts), the Realtime API socket and the
 // speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (OpenAI's "cove" speaks only
-// in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file.
+// in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file;
+// an agent that has one keeps it on the routes that know it (routeVoice).
 // The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
 // voice's own, voiceOn gives the voice of the same tone there – the same name always the same one – so the agent still sounds like itself.
 // Every route asks speakAs which voice to open with – the one rule "its own name, else the same tone, else its default" lives only here.
 // Owns: the list, the company's providers and what is offered. Never: opens a session, reads a key or plays a sound.
+
+import type { VoiceEngineId } from './call-live.ts';
 
 /** The two providers whose voices a call speaks with. */
 export type VoiceProvider = 'openai' | 'google';
@@ -28,6 +31,21 @@ export const VOICE_CATALOG: readonly CatalogVoice[] = [
   voice('google', 'Charon', 'low'), voice('google', 'Fenrir', 'low'), voice('google', 'Orus', 'low'), voice('google', 'Puck', 'low'),
   voice('google', 'Kore', 'high'), voice('google', 'Aoede', 'high'), voice('google', 'Leda', 'high'), voice('google', 'Zephyr', 'high'),
 ];
+
+/** The ChatGPT voice the ChatGPT-plan route speaks for each Live voice: the same tone (low: male voices, high: female). Two names can share one. */
+export const CHATGPT_VOICES: Readonly<Record<string, string>> = {
+  cove: 'cove', cedar: 'spruce', ash: 'arbor', echo: 'ember', ballad: 'breeze', verse: 'cove',
+  marin: 'vale', coral: 'juniper', sage: 'sol', shimmer: 'maple', alloy: 'vale',
+};
+
+/** The voice only Live knows, and Live's default. */
+export const LIVE_ONLY_VOICES: readonly string[] = ['cove'];
+/** The three only OpenAI's speech model knows besides the catalog's (older settings keep them). */
+export const SPEECH_ONLY_VOICES: readonly string[] = ['fable', 'nova', 'onyx'];
+/** The 30 prebuilt voices of Gemini's speech model (speech-generation#voices), the catalog's among them. */
+export const GEMINI_SPEECH_VOICES: readonly string[] = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina',
+  'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia',
+  'Sadaltager', 'Sulafat'];
 
 /** The ids of one provider, in catalog order. */
 export function voiceIds(provider: VoiceProvider): string[] {
@@ -52,6 +70,12 @@ export function companyVoiceProviders(accounts: ReadonlyArray<{ provider: string
   const found = new Set(accounts.map(voiceProviderOf));
   const providers = (['openai', 'google'] as const).filter((provider) => found.has(provider));
   return providers.length ? providers : ['openai'];
+}
+
+/** The provider calls speak with now: the chosen call voice's, with none chosen the first route's; undefined while the company has no voice at all. */
+export function callVoiceProvider(engine: VoiceEngineId | undefined, accounts: ReadonlyArray<{ provider: string; enabled?: boolean }>): VoiceProvider | undefined {
+  if (engine) return engine === 'gemini-live' ? 'google' : 'openai';
+  return accounts.some((account) => voiceProviderOf(account)) ? companyVoiceProviders(accounts)[0] : undefined;
 }
 
 /** The voices offered to the company: those of its providers' routes. */
@@ -88,6 +112,17 @@ export function voiceOn(provider: VoiceProvider, name: string | undefined): stri
   const there = VOICE_CATALOG.filter((entry) => entry.provider === provider && entry.tone === own.tone);
   const here = VOICE_CATALOG.filter((entry) => entry.provider === own.provider && entry.tone === own.tone);
   return there[here.findIndex((entry) => entry.id === own.id) % there.length]?.id;
+}
+
+/** A name outside the catalog that some route of `provider` speaks all the same, as that route writes it, and where it is heard. */
+export function routeVoice(provider: VoiceProvider, name: string | undefined): { id: string; only: 'live' | 'speech' } | undefined {
+  const known = name?.trim().toLowerCase();
+  if (!known || catalogVoice(known)) return undefined;
+  const among = (ids: readonly string[]) => ids.find((id) => id.toLowerCase() === known);
+  const live = provider === 'openai' ? among(LIVE_ONLY_VOICES) : undefined;
+  if (live) return { id: live, only: 'live' };
+  const speech = among(provider === 'openai' ? SPEECH_ONLY_VOICES : GEMINI_SPEECH_VOICES);
+  return speech ? { id: speech, only: 'speech' } : undefined;
 }
 
 /**

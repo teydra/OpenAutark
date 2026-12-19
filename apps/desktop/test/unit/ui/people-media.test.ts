@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { callPeople, callRoster } from '../../../src/runtime/calls/live/call-people.ts';
 import { callSignal, type CallRecord, type CallSignal } from '../../../src/shared/model/call.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import { PeopleSeen, peopleSpeaking, peopleVideo, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
+import { peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleVideo, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
 import { PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
@@ -195,6 +195,7 @@ test('the page shares only into a room or group call, and only the share of that
 
 test('scaleDown fits a camera into 640×360 and a screen into 1280 wide, never up', () => {
   assert.equal(scaleDown('camera', { width: 1920, height: 1080 }), 3);
+  assert.equal(scaleDown('camera', { width: 720, height: 1280 }), 2, 'a phone held upright: 360×640');
   assert.equal(scaleDown('camera', { width: 320, height: 240 }), 1);
   assert.equal(scaleDown('screen', { width: 1280, height: 2000 }), 1);
   assert.equal(scaleDown('screen', {}), 1);
@@ -231,6 +232,45 @@ test('tileKey names a roster member as the call\'s state and the two signals do,
     assert.ok(keys.includes(`leg:${other}`));
   }
   assert.equal(tileKey({ kind: 'agent', id: 'ag_ava', name: 'Ava' }, 'Alex'), 'ag_ava');
+});
+
+test('a colleague whose PC has no profile name is nobody\'s "You": the roster names them by the device, as the sound that plays does', () => {
+  const legs = (proven: boolean) => ({
+    id: 'call_1', participant: 'device:pc', name: 'office', person: 'Alex', pc: 'pc_a', ...(proven ? { personId: 'user:1' } : {}), startedAt: 1, lines: [],
+    joined: [{ participant: 'device:pc', name: 'laptop', pc: 'pc_b', ...(proven ? { personId: 'user:2' } : {}) }],
+  }) as unknown as CallRecord;
+  for (const proven of [true, false]) { // false: a row of an older app
+    const onA = { pc: 'pc_a', ...(proven ? { personId: 'user:1' } : {}) };
+    const onB = { pc: 'pc_b', ...(proven ? { personId: 'user:2' } : {}) };
+    assert.deepEqual(callRoster(legs(proven), [], () => '', 'Alex', onA).map((one) => tileKey(one, 'Alex')), ['human', 'leg:laptop'], 'Alex sees who it is');
+    assert.deepEqual(callRoster(legs(proven), [], () => '', 'You', onB).map((one) => tileKey(one, 'You')), ['leg:Alex', 'human'], 'on their own PC it is "You"');
+    assert.deepEqual(callPeople(legs(proven), 'Alex', { ...onA, name: 'Alex' }).map(({ id, name }) => [id, name]), [['human', 'Alex'], ['leg:laptop', 'laptop']], 'and the live state says the same');
+  }
+});
+
+test('peopleHeard: everybody whose sound plays in this window, silent or not, until it ends', () => {
+  const seen = new PeopleSeen();
+  const cleo = { callId: 'call_1', conversationId: CHAT, personId: 'leg:Cleo', name: 'Cleo' };
+  const guest = { callId: 'call_1', conversationId: CHAT, personId: 'guest:7', name: 'Kim', guest: true as const };
+  seen.plays('call_1 a', cleo);
+  seen.plays('call_1 7', guest);
+  assert.deepEqual(peopleHeard.value, [cleo, guest]);
+  const before = peopleHeard.value;
+  seen.plays('call_1 a', { ...cleo });
+  seen.plays('call_1 nobody', null);
+  assert.equal(peopleHeard.value, before, 'nothing new: the screen is not drawn again');
+  seen.plays('call_1 a', null);
+  assert.deepEqual(peopleHeard.value, [guest]);
+  seen.plays('call_1 7', null);
+  assert.deepEqual(peopleHeard.value, []);
+});
+
+test('peerKey: another device of the own person is their own tile, everybody else leg:<name>', () => {
+  assert.equal(peerKey(A, { id: 'pc_a/device:phone_1', name: 'Alex' }, 'Alex'), 'human', 'the phone at this PC');
+  assert.equal(peerKey(A, { id: 'pc_a/device:phone_1', name: 'Galaxy S9' }, 'You'), 'human', 'a person without a name goes by the device');
+  assert.equal(peerKey(A, { id: 'pc_c/device:pc', name: 'Alex' }, 'Alex'), 'human', 'a second PC of theirs');
+  assert.equal(peerKey(A, { id: B, name: 'Sam' }, 'Alex'), 'leg:Sam');
+  assert.equal(peerKey('', { id: B, name: 'Sam' }, 'Alex'), 'leg:Sam');
 });
 
 test('the voice this device plays is one track, tapped per remote voice; a new session or close ends it', () => {

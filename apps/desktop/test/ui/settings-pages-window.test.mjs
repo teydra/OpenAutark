@@ -6,6 +6,7 @@
 //     a value; with a list taller than the view a lower row's Edit brings the form into view; a .env through Choose file… (its
 //     plain setting skipped) and a dropped file go in (the drop tints, nothing moves); no value is ever on the page; every
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
+//   * Profile: a ring tone is chosen in its row, sounds once and is kept (wish 18.12.2026);
 //   * Skills & memory: the library switch, and its change in the Security history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
 //   * Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
@@ -93,6 +94,23 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(150)) if (await check()) return;
     assert.fail(`timed out: ${what}`);
   };
+
+  // Profile: the ring tone of an agent's call – three soft ones in a row under Sound; the chosen one sounds once.
+  await open('profile');
+  await page.evaluate(() => { const Real = AudioContext; window.tones = 0; window.AudioContext = class extends Real { constructor() { super(); window.tones += 1; } }; });
+  const ringtone = page.getByRole('combobox', { name: 'Ringtone' });
+  assert.equal((await ringtone.textContent())?.trim(), 'Bell');
+  await expectStable(page, ['.settings-top', '.settings-content .set-row'], () => ringtone.click());
+  assert.deepEqual((await page.getByRole('option').allTextContents()).map((text) => text.trim()), ['Bell', 'Marimba', 'Breeze']);
+  await shot('settings-ringtone-light');
+  await page.getByRole('option', { name: 'Marimba', exact: true }).click();
+  await until(async () => (await rpc.call('settings.get', {})).notifications.ringtone === 'marimba', 'the chosen tone is kept');
+  assert.equal(await page.evaluate(() => window.tones), 1, 'it sounds once');
+  await rpc.call('settings.update', { preferences: { theme: 'dark' }, notifications: { ringtone: 'breeze' } }); // as the AI sets it
+  await until(async () => (await ringtone.textContent())?.trim() === 'Breeze', 'the row follows what the AI set');
+  await shot('settings-ringtone-dark');
+  assert.equal(await page.evaluate(() => window.tones), 1, 'what the AI sets makes no sound');
+  await rpc.call('settings.update', { preferences: { theme: 'system' } });
 
   // Secrets (owner 04.11.2026: no pop-up): the band above the catalog keeps its box whatever it shows, so the list never moves.
   await open('secrets');
@@ -343,6 +361,16 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await open('about');
   for (const label of ['Back up to…', 'Export to…']) assert.equal(await page.getByRole('button', { name: label, exact: true }).count(), 1, label);
   await shot('settings-about');
+  // Beta versions: off at first, one click makes it the person's setting; light and dark.
+  const beta = page.locator('#settings-about').getByRole('switch', { name: 'Beta versions', exact: true });
+  assert.equal(await beta.getAttribute('aria-checked'), 'false');
+  await beta.click();
+  await page.locator('#settings-about [role="switch"][aria-checked="true"]').waitFor({ timeout: 10_000 });
+  assert.equal((await rpc.call('settings.get')).preferences.betaVersions, true);
+  await shot('settings-about-beta');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('settings-about-beta-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
 
   // 640×480 and phone width: no horizontal scroll; the phone's settings list and a page with Back.
   await page.evaluate(() => { location.hash = '#/settings/models'; });
@@ -356,6 +384,11 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     for (const section of ['secrets', 'apps', 'devices', 'about']) {
       await open(section);
       await shot(`settings-${section}-${width}`);
+      if (section === 'about') {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await shot(`settings-about-${width}-dark`);
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
       const wide = await page.evaluate(() => { const body = document.querySelector('.settings-body'); return [document.documentElement.scrollWidth - document.documentElement.clientWidth, body ? body.scrollWidth - body.clientWidth : 0]; });
       assert.ok(Math.max(...wide) <= 1, `${section}: no horizontal scroll at ${width}×${height} (${wide.join(', ')})`);
     }

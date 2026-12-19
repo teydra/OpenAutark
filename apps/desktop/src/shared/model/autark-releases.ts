@@ -1,7 +1,14 @@
 // The one public desktop release repository and its stable artifact names.
-// Owns: The release repository and desktop asset names.
+// A beta is X.Y.Z-beta.N, published as a GitHub prerelease: `releases/latest` never names one, so only a person with
+// preferences.betaVersions hears of it. An official X.Y.Z ranks above its betas and reaches everyone.
+// Owns: The release repository and desktop asset names, what a beta is.
 export const RELEASE_REPOSITORY = 'teydra/OpenAutark';
 export const RELEASE_URL = `https://github.com/${RELEASE_REPOSITORY}/releases`;
+
+export const isBeta = (version: string | undefined): boolean => !!version?.includes('-');
+
+/** Apple devices get official versions only (owner 19.12.2026), so a Mac, an iPhone and an iPad have no beta switch. */
+export const offersBetas = (platform: string): boolean => platform === 'win32' || platform === 'linux' || platform === 'android';
 
 /**
  * Installs a downloaded .deb by hand: Ubuntu's App Center calls a newer file of an installed package "Installed" and does

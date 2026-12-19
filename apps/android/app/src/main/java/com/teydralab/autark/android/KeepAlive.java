@@ -25,7 +25,8 @@
 // phone's sound (phoneAudio(), from phoneuse/PhoneAudioAsk right after the person's yes, while it is in front) the
 // service is also of type mediaProjection – Android hands out a MediaProjection only to such a service – and of type
 // microphone, its notice "Recording" with End (the take's own end); the type goes with the take (PhoneAudio.stop). Below
-// Android 14 the manifest's types hold anyway. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
+// Android 14 the manifest's types hold anyway. 19.12.2026: the phone's screen shared in a call (phoneuse/ScreenShare) holds the
+// type the same way, and End ends it with the call. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
 // the Accept tap has the app on screen) makes the service a phone call at once: types phoneCall and microphone, its notice "Call
 // running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
 // (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
@@ -72,7 +73,7 @@ public final class KeepAlive extends Service {
      *  no service exists yet; the service follows it in apply(). */
     private static boolean pageVoice;
     private static String pageKind;
-    /** A take with the phone's sound runs (its End), or null. */
+    /** A take with the phone's sound or a shared screen runs (its End), or null. */
     private static Runnable phoneEnd;
     /** A call accepted from a ring runs (CallSession, calls rebuild P3): the service is also of type phoneCall, and a call. */
     private static boolean nativeCall;
@@ -147,6 +148,9 @@ public final class KeepAlive extends Service {
         created.apply();
         return false;
     }
+
+    /** The shared screen whose End is `end` is over: the type goes, unless a newer projection holds it by now. Main thread. */
+    public static void phoneAudioEnded(Context context, Runnable end) { if (phoneEnd == end) phoneAudio(context, null); }
 
     /**
      * A call accepted from a ring (CallSession.accepted, from the Accept tap that has the app on screen) runs or ended (main thread):
