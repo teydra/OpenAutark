@@ -6,12 +6,12 @@
 
 import { skipped, type Piece } from '../files/index.ts';
 
-/** The source's own folder in the root: its mark, parts and what was set aside. It never travels. */
+/** The source's own folder in the root: its mark, parts and what was set aside. It never travels, with a home project's mirror neither (files/roots.ts). */
 export const OWN = '.autark-sync';
 /** What the systems write into every folder they show; it would be in conflict all the time. */
 const CLUTTER: ReadonlySet<string> = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 /** Files and folders of these names stay on their device, unsaid (.git, node_modules and others: files/roots.ts). */
-export const staysHere = (name: string): boolean => skipped(name) || name === OWN || CLUTTER.has(name.toLowerCase());
+export const staysHere = (name: string): boolean => skipped(name) || CLUTTER.has(name.toLowerCase());
 
 /** A file as it lies there. `stamp` changes whenever the file does; '' = too fresh to tell, look again. */
 export interface Entry { size: number; at: number; stamp: string }

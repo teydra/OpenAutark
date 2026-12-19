@@ -1,0 +1,326 @@
+// The synced folders of this device (CEO 19.12.2026): which of them run here, what is said of them, and the three things one
+// can do – set one up, decide a conflict, end one. The records travel with the sync (sync/kinds/folders.ts); for every
+// member this device runs (its own folder, or a phone's it reaches) an engine keeps the files in step (engine.ts).
+// - A folder is set up while all its devices can be reached: each checks and makes its own place, then the records are
+//   written at once. Later a root is never made again: one that is missing rests, it is not an empty folder.
+// - A place is refused where a delete must not reach either (files/delete-zones.ts: company data, logins, the app, browser
+//   profiles, a whole disk), over another synced folder, and for an agent where it may not write.
+// - Setting up again, or at another path, makes a new member: nothing known of the old one counts. Ending leaves all files.
+// Owns: this service, one per runtime. Never: compares versions (core.ts), reads or writes a synced file.
+
+import { randomBytes } from 'node:crypto';
+import { mkdir, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { WorkforceError } from '../../../shared/errors.ts';
+import type { FolderConflict, FolderView } from '../../../shared/model/folders.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import { realExisting, refusalOf, samePath, within } from '../../files/delete-zones.ts';
+import { KvRepo } from '../../store/kv.ts';
+import { zonesFor } from '../../tools/builtin/files-delete.ts';
+import { SHA256, errorText } from '../basics.ts';
+import { commOnlyDevice } from '../comm-only.ts';
+import type { Piece } from '../files/index.ts';
+import { localAbsolute } from '../landing.ts';
+import { DevicesRepo } from '../repo.ts';
+import { selfId } from '../sync/home.ts';
+import type { Changed } from '../sync/kinds/kind.ts';
+import { heads, token } from './core.ts';
+import { diskSource } from './disk.ts';
+import { Engine, SAID } from './engine.ts';
+import { FolderStore, MEMBERS, type Member } from './store.ts';
+
+/** The folder is watched; this look finds what a watch missed. */
+const LOOK_MS = 5 * 60_000;
+const ASK_MS = 60_000;
+/** A decision may have to bring a big file first. */
+const DECIDE_MS = 10 * 60_000;
+const SHOWN = 100;
+const METHOD = 'sync.folder';
+/** The PCs that were asked for their records once (sync/kinds/folders.ts askFolders). */
+const ASKED = 'folders.again';
+
+export interface FolderOptions { everyMs?: number; settleMs?: number }
+/** Where a device's copy lies; `through`: the PC that reaches it (a phone's). */
+export interface Place { device: string; path: string; through?: string }
+
+const runnerOf = (member: Pick<Member, 'device' | 'through'>): string => member.through ?? member.device;
+const newId = (): string => randomBytes(8).toString('hex');
+const bad = (message: string) => new WorkforceError('bad_request', message);
+
+const services = new WeakMap<RuntimeServices, FolderSync>();
+export function foldersOf(s: RuntimeServices, options?: FolderOptions): FolderSync {
+  let one = services.get(s);
+  if (!one) services.set(s, (one = new FolderSync(s, options)));
+  return one;
+}
+
+export class FolderSync {
+  readonly store: FolderStore;
+  private readonly s: RuntimeServices;
+  private readonly kv: KvRepo;
+  private readonly options: FolderOptions;
+  /** "<folder>/<member>" → what keeps it in step. */
+  private readonly engines = new Map<string, Engine>();
+  private readonly asking = new Set<string>();
+  private turn: Promise<void> = Promise.resolve();
+  private on = false;
+
+  constructor(s: RuntimeServices, options: FolderOptions = {}) {
+    this.s = s;
+    this.options = options;
+    this.kv = new KvRepo(s.db);
+    this.store = new FolderStore(s.db, () => s.clock.now());
+  }
+
+  /** The sync runs: changes here go out, the folders of this device work. Returns the off switch. */
+  listen(changed: Changed): () => void {
+    this.store.changed = changed;
+    this.on = true;
+    const off = this.s.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') void this.reconcile(); });
+    void this.reconcile();
+    return () => { off(); this.on = false; void this.reconcile(); };
+  }
+
+  /** Whether this device runs that member. */
+  runs(folder: string, member: string): boolean {
+    const record = this.store.member(folder, member);
+    return record !== undefined && runnerOf(record) === selfId(this.s.db);
+  }
+
+  /** Other members' rows of a folder arrived. */
+  poke(folder: string): void { for (const [, engine] of this.here(folder)) engine.poke(); }
+
+  /** Starts and stops what the records ask for; one at a time, done when what had to stop has stopped. */
+  reconcile(): Promise<void> {
+    return (this.turn = this.turn.then(() => this.match()).catch((error) => { this.s.log.warn('synced folders not matched', { error: errorText(error) }); }));
+  }
+
+  /** Asks `peer` one thing once in this device's life; what failed is asked again the next time. */
+  async once(peer: string, ask: () => Promise<unknown>): Promise<void> {
+    if (this.kv.has(ASKED, peer) || this.asking.has(peer)) return;
+    this.asking.add(peer);
+    try { await ask(); this.kv.set(ASKED, peer, true, this.s.clock.now()); } catch { /* offline, or its app does not know synced folders yet */ } finally { this.asking.delete(peer); }
+  }
+
+  /** Sets a folder up, or with `folder` adds devices to it or gives one another path. Returns its id. */
+  async set(input: { folder?: string; name?: string; places: Place[]; agentId?: string }): Promise<string> {
+    const { places, agentId } = input;
+    const known = [...(input.folder ? this.store.members(input.folder) : [])];
+    if (input.folder && !known.length) throw new WorkforceError('not_found', 'There is no such synced folder.');
+    const name = known[0]?.[1].name ?? input.name?.trim();
+    if (!name || name.length > 200) throw bad('A synced folder needs a name.');
+    const devices = places.map((place) => place.device);
+    if (!devices.length || new Set(devices).size < devices.length) throw bad('Name each device once, with its path.');
+    if (new Set([...devices, ...known.map(([, member]) => member.device)]).size < 2) throw bad('A synced folder needs at least two devices.');
+    const folder = input.folder ?? newId();
+    const ask = (make: boolean) => Promise.all(places.map((place) => this.at(runnerOf(place), { op: 'root', folder, device: place.device, path: place.path, agentId, make }, ASK_MS))) as Promise<Array<{ path: string }>>;
+    await ask(false); // every place is looked at before the first one is made
+    const roots = await ask(true);
+    this.s.db.tx(() => {
+      for (const [id, member] of known) if (devices.includes(member.device)) this.leave(folder, id); // before the new one: its device never sees two
+      places.forEach(({ device, through }, index) => {
+        const id = newId();
+        this.store.setMember(folder, id, { name, device, path: roots[index].path, ...(through ? { through } : {}) });
+        this.store.changed(MEMBERS, `${folder}/${id}`);
+      });
+    });
+    await this.reconcile();
+    return folder;
+  }
+
+  /** Ends a folder, or only a device's part in it. With fewer than two devices left it ends whole. The files stay everywhere. */
+  async end(folder: string, device?: string): Promise<void> {
+    const members = [...this.store.members(folder)];
+    const named = members.filter(([, member]) => !device || member.device === device);
+    if (!named.length) throw new WorkforceError('not_found', members.length ? 'That device has no part in this folder.' : 'There is no such synced folder.');
+    const leaving = members.length - named.length < 2 ? members : named;
+    this.s.db.tx(() => { for (const [id] of leaving) this.leave(folder, id); });
+    await this.reconcile();
+  }
+
+  /**
+   * Decides a conflict as it was shown: `keep` a version (its member) or 'both'. Done on the device that has the kept version
+   * when it can be reached, else on one that is part of the folder and can bring it.
+   */
+  async settle(input: { folder: string; path: string; shown: string; keep: string }): Promise<void> {
+    const members = this.store.members(input.folder);
+    if (!members.size) throw new WorkforceError('not_found', 'There is no such synced folder.');
+    const kept = members.get(input.keep);
+    if (!kept && input.keep !== 'both') throw bad("keep is a version's id, or 'both'.");
+    const me = selfId(this.s.db);
+    const runners = [...new Set([...(kept ? [runnerOf(kept)] : []), me, ...[...members.values()].map(runnerOf)])]
+      .filter((id) => [...members.values()].some((member) => runnerOf(member) === id) && (id === me || this.s.devices.online(id)));
+    if (!runners.length) throw new WorkforceError('unavailable', 'No device of this folder can be reached now.');
+    await this.at(runners[0], { op: 'settle', ...input }, DECIDE_MS);
+  }
+
+  /** Every synced folder with its devices and what waits for a decision. */
+  list(): FolderView[] {
+    return [...this.store.folders()].map(([id, members]) => this.view(id, members));
+  }
+
+  /** What another device (or this one) asks of a folder here: a place, a piece of a file, a decision. */
+  async serve(ask: Record<string, unknown>, from: string): Promise<unknown> {
+    const { op, folder, member, path: given } = ask;
+    if (typeof folder !== 'string') throw bad('Unknown folder request.');
+    if (op === 'root' && typeof given === 'string') return { path: await this.root(given, folder, ask.make === true, typeof ask.agentId === 'string' ? ask.agentId : undefined) };
+    if (![...this.store.members(folder).values()].some((one) => runnerOf(one) === from)) throw new WorkforceError('forbidden', 'That device has no part in this folder.');
+    if (op === 'piece' && typeof member === 'string' && typeof ask.sha === 'string' && SHA256.test(ask.sha) && Number.isSafeInteger(ask.offset) && (ask.offset as number) >= 0) {
+      const piece = await this.engines.get(`${folder}/${member}`)?.piece(ask.sha, ask.offset as number);
+      if (!piece) throw new WorkforceError('not_found', 'That version is not here.');
+      return piece;
+    }
+    if (op === 'settle' && typeof given === 'string' && typeof ask.shown === 'string' && typeof ask.keep === 'string') {
+      const here = this.here(folder);
+      const engine = (here.find(([id]) => id === ask.keep) ?? here[0])?.[1];
+      const why = engine ? await engine.settle(given, ask.shown, ask.keep) : 'This folder does not run there now.';
+      if (why) throw new WorkforceError(why === SAID.anew ? 'conflict' : 'unavailable', why);
+      return { ok: true };
+    }
+    throw bad('Unknown folder request.');
+  }
+
+  private here(folder: string): Array<[string, Engine]> {
+    return [...this.engines].filter(([key]) => key.startsWith(`${folder}/`)).map(([key, engine]) => [key.slice(folder.length + 1), engine]);
+  }
+
+  /** Asks the device that runs a place or a member; this one answers itself. */
+  private async at(runner: string, ask: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+    if (runner === selfId(this.s.db)) return this.serve(ask, runner);
+    if (!this.s.devices.online(runner)) throw new WorkforceError('unavailable', `${this.nameOf(runner)} cannot be reached now.`);
+    try {
+      return await this.s.devices.call(runner, METHOD, ask, undefined, timeoutMs);
+    } catch (error) {
+      if (/unknown (peer )?method/i.test(errorText(error))) throw new WorkforceError('unavailable', `The Autark app on ${this.nameOf(runner)} does not know synced folders yet: update it first.`);
+      throw error;
+    }
+  }
+
+  private nameOf(device: string): string { return new DevicesRepo(this.s.db).get(device)?.name ?? 'a device not linked here'; }
+
+  /** A member goes: first every device hears it, then all that is known of it here. Inside a transaction. */
+  private leave(folder: string, member: string): void {
+    this.store.changed(MEMBERS, `${folder}/${member}`, true);
+    this.store.dropMember(folder, member);
+  }
+
+  /** The place for a folder on this device: checked, and made with `make`. */
+  private async root(given: string, folder: string, make: boolean, agentId?: string): Promise<string> {
+    const root = path.resolve(given);
+    const why = localAbsolute(given) ? this.refusal(root, folder) : `${given} is no whole path of a folder on ${this.nameOf(selfId(this.s.db))}.`;
+    if (why) throw bad(why);
+    if (agentId) {
+      let verdict = 'open';
+      try { if (this.s.security) verdict = this.s.security.check({ agentId, capability: 'write', path: root, fingerprint: '' }); } catch { verdict = 'ask'; }
+      if (verdict !== 'open' || commOnlyDevice(this.s.db)) throw new WorkforceError('forbidden', `Changing files in ${root} is closed to agents on ${this.nameOf(selfId(this.s.db))}.`);
+    }
+    const there = await stat(root).catch(() => undefined);
+    if (there && !there.isDirectory()) throw bad(`${root} is a file.`);
+    if (!there && !(await stat(path.dirname(root)).catch(() => undefined))?.isDirectory()) throw bad(`${path.dirname(root)} does not exist.`);
+    if (!there && make) await mkdir(root, { recursive: true }); // recursive: another set-up may make it at the same moment
+    return root;
+  }
+
+  /** Why `root` cannot hold `folder` on this device. */
+  private refusal(root: string, folder: string): string | undefined {
+    const closed = refusalOf(root, zonesFor({ services: this.s }));
+    if (closed) return `${closed}: it cannot be synced.`;
+    const { platform } = process;
+    const me = selfId(this.s.db);
+    const real = realExisting(root);
+    for (const [other, members] of this.store.folders()) {
+      for (const member of members.values()) {
+        if (other === folder || member.device !== me) continue;
+        const there = realExisting(member.path);
+        if (samePath(platform, real, there) || within(platform, real, there) || within(platform, there, real)) return `${root} overlaps with ${member.path}, which is synced already (${member.name}).`;
+      }
+    }
+    return undefined;
+  }
+
+  private async match(): Promise<void> {
+    const want = this.on ? this.wanted() : new Map<string, Member>();
+    const over = [...this.engines].filter(([key]) => !want.has(key));
+    for (const [key] of over) this.engines.delete(key);
+    await Promise.all(over.map(([, engine]) => engine.stop()));
+    for (const [key, member] of want) {
+      if (this.engines.has(key)) continue;
+      const [folder, id] = key.split('/');
+      const store = this.store.of(folder, id);
+      const why = this.refusal(member.path, folder);
+      if (why) { store.say({ hold: why, problems: 0 }); continue; }
+      this.engines.set(key, new Engine({
+        id: folder, store, source: diskSource(member.path),
+        fetch: (from, sha, offset) => this.piece(folder, from, sha, offset),
+        nameOf: (one) => this.nameOf(this.store.member(folder, one)?.device ?? ''),
+        everyMs: this.options.everyMs ?? LOOK_MS,
+        ...(this.options.settleMs !== undefined ? { settleMs: this.options.settleMs } : {}),
+        log: (message, data) => this.s.log.warn(message, { ...data, folder }),
+      }));
+    }
+  }
+
+  /** The members this device runs. What belongs to a device that was removed from the company goes first. */
+  private wanted(): Map<string, Member> {
+    const me = selfId(this.s.db);
+    const removed = new Set(new DevicesRepo(this.s.db).list({ includeRevoked: true })
+      .filter((record) => record.publicKey !== undefined && this.s.numbers?.deviceByKey(record.publicKey)?.removedAt !== undefined).map((record) => record.id));
+    const want = new Map<string, Member>();
+    for (const [folder, members] of this.store.folders()) {
+      if (removed.has(me)) { for (const id of members.keys()) this.store.dropMember(folder, id); continue; } // no part of it any more: nothing to say to the others
+      const mine = new Map<string, string[]>();
+      for (const [id, member] of members) {
+        if (removed.has(member.device) || removed.has(runnerOf(member))) this.s.db.tx(() => this.leave(folder, id));
+        else if (runnerOf(member) === me) mine.set(member.device, [...(mine.get(member.device) ?? []), id]);
+      }
+      // Two set-ups at once on two devices gave one device two members: the one that is linked stays, else the first.
+      for (const ids of mine.values()) {
+        const stays = ids.find((id) => this.store.linked(folder, id)) ?? ids.sort()[0];
+        for (const id of ids) if (id === stays) want.set(`${folder}/${id}`, members.get(id)!); else this.s.db.tx(() => this.leave(folder, id));
+      }
+    }
+    return want;
+  }
+
+  /** A piece of a content from the device that runs `member`; undefined: not from there, not now. */
+  private async piece(folder: string, member: string, sha: string, offset: number): Promise<Piece | undefined> {
+    const record = this.store.member(folder, member);
+    if (!record) return undefined;
+    try {
+      const piece = await this.at(runnerOf(record), { op: 'piece', folder, member, sha, offset }, ASK_MS) as Piece | undefined;
+      return typeof piece?.data === 'string' && Number.isSafeInteger(piece.size) ? piece : undefined;
+    } catch { return undefined; }
+  }
+
+  private view(id: string, members: Map<string, Member>): FolderView {
+    const me = selfId(this.s.db);
+    const conflicts: FolderConflict[] = [];
+    const waiting = new Map<string, number>();
+    let conflictCount = 0;
+    for (const rel of this.store.open(id)) {
+      const rows = this.store.rows(id, rel);
+      const versions = heads(rows);
+      if (versions.length < 2) {
+        for (const member of members.keys()) if ((rows.get(member)?.sha ?? '') !== (versions[0]?.sha ?? '')) waiting.set(member, (waiting.get(member) ?? 0) + 1);
+      } else if (++conflictCount <= SHOWN) {
+        conflicts.push({
+          path: rel, shown: token(rows),
+          versions: versions.map((head) => ({ keep: head.members[0], devices: head.members.map((one) => this.nameOf(members.get(one)!.device)), size: head.size, at: head.at, ...(head.sha ? {} : { deleted: true as const }) })),
+        });
+      }
+    }
+    return {
+      id, name: [...members.values()][0].name,
+      members: [...members].map(([member, record]) => {
+        const state = this.store.state(id, member);
+        return {
+          id: member, device: record.device, name: this.nameOf(record.device), path: record.path,
+          online: runnerOf(record) === me || this.s.devices.online(runnerOf(record)),
+          ...(state?.hold ? { hold: state.hold } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, problems: state?.problems ?? 0,
+        };
+      }),
+      conflicts, conflictCount,
+      problems: this.here(id).flatMap(([, engine]) => [...engine.problems()].map(([at, why]) => ({ path: at, why }))).slice(0, SHOWN),
+    };
+  }
+}

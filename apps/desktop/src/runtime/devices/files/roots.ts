@@ -72,7 +72,7 @@ function dataCarries(rel: string, above = false): boolean {
 }
 
 /** Folders of a home project that stay on their PC (each PC builds its own). */
-const SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules', '.venv', '__pycache__']);
+const SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.autark-sync']); // the last: a synced folder's own records (folders/source.ts)
 /** A pull grows beside its target under this ending; the mirror never looks at it. */
 const PART = '.autark-part';
 /** Names one of the systems cannot hold: its forbidden characters, a trailing dot or space, a device name. */

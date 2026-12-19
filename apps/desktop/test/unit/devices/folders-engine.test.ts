@@ -39,6 +39,7 @@ class Pc {
     this.name = name;
     migrate(this.db);
     this.store = new FolderStore(this.db, () => Date.now());
+    this.store.changed = () => {};
     this.root = mkdtempSync(path.join(tmpdir(), `folders-engine-${name}-`));
     this.source = diskSource(this.root, async () => this.free);
   }
@@ -88,7 +89,7 @@ class Net {
 
   constructor(t: TestContext, ...names: string[]) {
     for (const name of names) this.pcs.set(name, new Pc(this, name));
-    for (const pc of this.pcs.values()) for (const name of names) pc.store.setMember(F, name, { name: 'Test', path: this.pcs.get(name)!.root });
+    for (const pc of this.pcs.values()) for (const name of names) pc.store.setMember(F, name, { name: 'Test', device: name, path: this.pcs.get(name)!.root });
     t.after(async () => {
       for (const pc of this.pcs.values()) { await pc.engine?.stop(); pc.db.close(); rmSync(pc.root, { recursive: true, force: true }); }
     });

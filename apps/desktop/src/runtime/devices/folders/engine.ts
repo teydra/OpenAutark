@@ -167,7 +167,9 @@ export class Engine {
       this.lookAt = Math.min(this.lookAt, now() + RETRY_MS);
     }
     if (this.stopped) return;
-    this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), problems: this.problems().size });
+    try {
+      this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), problems: this.problems().size });
+    } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
     this.arm();
   }
 

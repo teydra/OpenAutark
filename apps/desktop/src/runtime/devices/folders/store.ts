@@ -12,8 +12,8 @@ import type { Row, Rows, Vv } from './core.ts';
 export const MEMBERS = 'folders';
 export const FILES = 'folder_files';
 
-/** One device's copy of a folder: where it lies; `through`: the PC that reaches it (a phone's). */
-export interface Member { name: string; path: string; through?: string }
+/** One device's copy of a folder: where it lies; `through`: the PC that reaches it (a phone's). Every set-up makes a member with an id of its own, so what was known of an earlier one never counts again. */
+export interface Member { name: string; device: string; path: string; through?: string }
 /** How a member's own device sees it: why it rests (`hold`), and how many paths cannot travel from there. */
 export interface MemberState { hold?: string; problems: number }
 /** A placement that has begun: the row it makes, what was there before and where that went. */
@@ -48,8 +48,8 @@ interface Line { member: string; sha: string; size: number; at: number; vv: stri
 const rowOf = (line: Line): Row => ({ sha: line.sha, size: Number(line.size), at: Number(line.at), vv: JSON.parse(line.vv) as Vv });
 
 export class FolderStore {
-  /** Tells the sync of a change here (its kinds hand it in while they listen). */
-  changed: Changed = () => {};
+  /** Tells the sync of a change here (its kinds hand it in). Before that nothing can be written: it would never be sent. */
+  changed: Changed = () => { throw new Error('No sync listens to the folder records yet.'); };
   private readonly db: Db;
   private readonly kv: KvRepo;
   private readonly now: () => number;
@@ -79,6 +79,12 @@ export class FolderStore {
   state(folder: string, member: string): MemberState | undefined { return this.kv.get<MemberState>('folders.state', `${folder}/${member}`); }
   setMember(folder: string, member: string, value: Member): void { this.kv.set('folders.member', `${folder}/${member}`, value, this.now()); }
   setState(folder: string, member: string, value: MemberState): void { this.kv.set('folders.state', `${folder}/${member}`, value, this.now()); }
+  /** Whether this device has linked the member's folder before. */
+  linked(folder: string, member: string): boolean { return this.kv.has('folders.link', `${folder}/${member}`); }
+  /** Whether a member was here and left: it never comes back, so nothing that still arrives of it counts. */
+  left(folder: string, member: string): boolean {
+    return Boolean(this.db.get<{ gone: number }>('SELECT gone FROM feed WHERE kind = ? AND id = ?', [MEMBERS, `${folder}/${member}`])?.gone);
+  }
   memberKeys(): string[] {
     return [...this.kv.list('folders.member').map(({ key }) => key), ...this.kv.list('folders.state').map(({ key }) => `${key}/state`)];
   }
@@ -91,7 +97,8 @@ export class FolderStore {
       for (const note of this.kv.list('folders.note', `${key}/`)) this.kv.delete('folders.note', note.key);
       this.db.run('DELETE FROM folder_files WHERE folder = ? AND member = ?', [folder, member]);
       // Every device forgets for itself, so nothing is sent. The newest line stays: a change takes the number after it.
-      this.db.run("DELETE FROM feed WHERE kind = ? AND id > ? AND id < ? AND seq < (SELECT MAX(seq) FROM feed)", [FILES, `${key}/`, `${key}0`]);
+      this.db.run(`DELETE FROM feed WHERE ((kind = ? AND id > ? AND id < ?) OR (kind = ? AND id = ?)) AND seq < (SELECT MAX(seq) FROM feed)`,
+        [FILES, `${key}/`, `${key}0`, MEMBERS, `${key}/state`]);
     });
   }
 
@@ -106,6 +113,10 @@ export class FolderStore {
        ON CONFLICT (folder, rel, member) DO UPDATE SET sha = excluded.sha, size = excluded.size, at = excluded.at, vv = excluded.vv, seen = excluded.seen`,
       [folder, member, rel, row.sha, Math.round(row.size), Math.round(row.at), JSON.stringify(row.vv), seen],
     );
+  }
+
+  dropRow(folder: string, member: string, rel: string): void {
+    this.db.run('DELETE FROM folder_files WHERE folder = ? AND rel = ? AND member = ?', [folder, rel, member]);
   }
 
   rowKeys(): string[] {
@@ -137,6 +148,11 @@ export class FolderStore {
   of(folder: string, me: string): MemberStore {
     const key = `${folder}/${me}`;
     const said = (rel: string, gone = false) => this.changed(FILES, `${key}/${rel}`, gone);
+    /** A member that left writes nothing any more, also when a placement was still under way. */
+    const write = <T>(fn: () => T): T => this.db.tx(() => {
+      if (!this.member(folder, me)) throw new Error('This folder is no longer synced here.');
+      return fn();
+    });
     return {
       me,
       tx: (fn) => this.db.tx(fn),
@@ -144,12 +160,12 @@ export class FolderStore {
       open: () => this.open(folder),
       mine: () => new Map(this.db.all<{ rel: string; sha: string; seen: string }>('SELECT rel, sha, seen FROM folder_files WHERE folder = ? AND member = ?', [folder, me])
         .map(({ rel, sha, seen }) => [rel, { sha, seen }])),
-      put: (rel, row, seen) => this.db.tx(() => { this.setRow(folder, me, rel, row, seen); said(rel); }),
+      put: (rel, row, seen) => write(() => { this.setRow(folder, me, rel, row, seen); said(rel); }),
       seen: (rel, stamp) => { this.db.run('UPDATE folder_files SET seen = ? WHERE folder = ? AND rel = ? AND member = ?', [stamp, folder, rel, me]); },
       holding: (sha) => this.db.all<{ rel: string }>("SELECT rel FROM folder_files WHERE folder = ? AND member = ? AND sha = ? AND seen <> ''", [folder, me, sha]).map(({ rel }) => rel),
       link: () => this.kv.get<Link>('folders.link', key),
-      setLink: (link) => this.kv.set('folders.link', key, link, this.now()),
-      relink: (link) => this.db.tx(() => {
+      setLink: (link) => write(() => this.kv.set('folders.link', key, link, this.now())),
+      relink: (link) => write(() => {
         const mine = this.db.all<{ rel: string }>('SELECT rel FROM folder_files WHERE folder = ? AND member = ?', [folder, me]);
         this.db.run('DELETE FROM folder_files WHERE folder = ? AND member = ?', [folder, me]);
         for (const { rel } of mine) said(rel, true);
@@ -157,8 +173,8 @@ export class FolderStore {
         this.kv.set('folders.link', key, link, this.now());
       }),
       notes: () => new Map(this.kv.list<Note>('folders.note', `${key}/`).map((note) => [note.key.slice(key.length + 1), note.value])),
-      note: (rel, note) => { if (note) this.kv.set('folders.note', `${key}/${rel}`, note, this.now()); else this.kv.delete('folders.note', `${key}/${rel}`); },
-      say: (state) => this.db.tx(() => {
+      note: (rel, note) => { if (note) write(() => this.kv.set('folders.note', `${key}/${rel}`, note, this.now())); else this.kv.delete('folders.note', `${key}/${rel}`); },
+      say: (state) => write(() => {
         if (JSON.stringify(this.state(folder, me)) === JSON.stringify(state)) return;
         this.setState(folder, me, state);
         this.changed(MEMBERS, `${key}/state`);
