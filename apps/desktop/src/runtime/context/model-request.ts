@@ -47,17 +47,27 @@ function redacted(s: RuntimeServices, body: unknown): string {
 
 const isPrompt = (item: unknown): boolean => ['system', 'developer'].includes((item as { role?: string } | null)?.role ?? '');
 
+const leftOut = (count: number): string => `\n… [${count.toLocaleString('en')} characters left out here] …\n`;
+const LEFT_OUT = /\n… \[([\d,]+) characters left out here\] …\n/g;
+const NOTE_ROOM = leftOut(10 ** 12).length;
+
+/** A text longer than its share keeps its start and end, note included within the share, so the same share cuts it only once;
+ *  a note in the part that goes adds what it left out to the new one. */
 function shorten(value: unknown, share: number): unknown {
   if (typeof value === 'string') {
-    return value.length <= share ? value
-      : `${value.slice(0, share / 2)}\n… [${(value.length - share).toLocaleString('en')} characters left out here] …\n${value.slice(-share / 2)}`;
+    if (value.length <= share) return value;
+    const half = Math.max(0, Math.floor((share - NOTE_ROOM) / 2));
+    const middle = value.slice(half, value.length - half);
+    let count = middle.length;
+    for (const earlier of middle.matchAll(LEFT_OUT)) count += Number(earlier[1]!.replaceAll(',', '')) - earlier[0].length;
+    return value.slice(0, half) + leftOut(count) + value.slice(value.length - half);
   }
   if (Array.isArray(value)) return value.map((inner) => shorten(inner, share));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shorten(inner, share)]));
   return value;
 }
 
-/** Too long for a row: the oldest turns or messages go first (counted in left_out), then the middle of the long texts; tools and prompt stay. It remains JSON ("Copy as JSON") unless even that is too much. */
+/** Too long for a row: the oldest turns or messages go first (counted in left_out), then the middle of every long text, the prompt's and the tools' too, each with a note how much is left out. It remains JSON ("Copy as JSON") unless even that is too much, as with many thousand texts in one message. */
 function fit(text: string): { text: string; cut?: true } {
   let size = bytes(text);
   if (size <= LIMIT) return { text };

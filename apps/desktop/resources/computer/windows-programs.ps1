@@ -184,6 +184,8 @@ namespace AutarkPrograms
                 if (!own.Contains(pid) || !IsWindowEnabled(window)) return "used";
                 if (!asked.Contains(pid)) asked.Add(pid);
             }
+            // Its windows went before the ask, e.g. beside the clock: whether one of its processes runs tells which.
+            if (asked.Count == 0) return own.Exists(Runs) ? "hidden" : "closed";
             foreach (long hwnd in windows) PostMessage(new IntPtr(hwnd), WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             bool left = true;
             for (int waited = 0; waited < 15000; waited += 250)

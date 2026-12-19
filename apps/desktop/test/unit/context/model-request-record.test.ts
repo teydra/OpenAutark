@@ -194,3 +194,19 @@ test('a request whose newest message alone is too long stays JSON: its many long
   assert.equal(row.messages[0]!.content.length, 150);
   row.messages[0]!.content.forEach(({ text }, i) => assert.match(text, new RegExp(`^Part ${i} x+\\n… \\[[\\d,]+ characters left out here\\] …\\nx+ end ${i}$`)));
 });
+
+test('a text shortened when the turn began and again when it ended still says how much of it is left out', () => {
+  const h = setup();
+  const texts = Array.from({ length: 90 }, (_, i) => `Part ${i} ${'x'.repeat(30_000)} end ${i}`);
+  h.begin('run_1', 'codex', { baseInstructions: 'I am Vic.', method: 'turn/start', params: { threadId: 'thr_1', input: texts.map((text) => ({ type: 'text', text })) } });
+  h.call('run_1', 'c1', 'chat.send', { text: 'Hi' }, 'Sent.');
+  h.finish('run_1', `Done ${'y'.repeat(300_000)}`);
+  const part = modelRequest(h.s, h.id)[0]!, row = h.read();
+  assert.ok(Buffer.byteLength(part.text) <= 2_000_000);
+  assert.equal(row.input.length, 90);
+  row.input.forEach((text, i) => {
+    const note = /\n… \[([\d,]+) characters left out here\] …\n/.exec(text);
+    assert.ok(note && text.startsWith(`Part ${i} `) && text.endsWith(` end ${i}`), `text ${i} keeps its start and end around one note`);
+    assert.equal(text.length - note[0].length + Number(note[1]!.replaceAll(',', '')), texts[i]!.length, `text ${i}: kept and left out add up`);
+  });
+});

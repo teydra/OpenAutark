@@ -57,4 +57,8 @@ test('Windows, real processes: closed means the program ended; one that only hid
   if (ended.result === 'error') return t.skip(`this PC does not say what is in use: ${ended.message}`); // e.g. one without a sound service
   assert.deepEqual([ended, hidden], [{ result: 'closed' }, { result: 'hidden' }]);
   assert.deepEqual([ends.child.exitCode, hides.child.exitCode], [0, null]);
+  // A window that is gone before the ask: the program it belonged to tells closed from hidden by whether it still runs.
+  const [gone, stays] = await Promise.all([close({ child: ends.child, hwnd: ends.hwnd }), close({ child: hides.child, hwnd: ends.hwnd })]);
+  assert.deepEqual([gone, stays], [{ result: 'closed' }, { result: 'hidden' }]);
+  assert.equal(hides.child.exitCode, null);
 });
