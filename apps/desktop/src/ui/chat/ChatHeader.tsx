@@ -4,7 +4,7 @@
 // live on the agent's page) and covers the whole cell, so the name, the line under it and the empty space beside them all
 // open the panel (chat.css), and the sub line, always reserved: while the connection is
 // away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat), else who
-// is working (LiveLine.tsx – a click opens the lines of the live bar above the composer, LiveBar.tsx) or the chat's resting line. Right-click (long press) on the title opens the chat's menu (chat-actions.ts).
+// is working (LiveLine.tsx – a click opens the lines of the live bar above the composer, LiveBar.tsx) or the chat's resting line.
 // Desktop: a segmented row – the title track has one fixed width and right after it sit Call (the chat's voice
 // mode, call/CallHeader.tsx) and Chat tabs (opens and closes the chat's area above the messages, ChatArea.tsx; pressed
 // while open, a dot while an agent's new tab waits there – workspace/attention.ts), so nothing moves when the title, the
@@ -15,7 +15,7 @@
 // 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the person
 // came from – a chat, the page, a link, the side pane –, the Tasks page only on a cold start straight into the task:
 // tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line
-// (chat-face.tsx chatSubtitle), the task's menu on its title (chat-actions.ts) and "Task details" as its panel's name.
+// (chat-face.tsx chatSubtitle) and "Task details" as its panel's name.
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -23,7 +23,6 @@ import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../lib/chat-face.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
-import { useContextMenu } from '../lib/context-menu.tsx';
 import { isMobile, knownAgentMap, route } from '../lib/store.ts';
 import { back, go } from '../lib/router.ts';
 import { type ChatPanel, chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
@@ -38,7 +37,6 @@ import { clock12 } from '../lib/format.ts';
 import { liveNames, liveShort, liveStatus } from './live-text.ts';
 import { runsIn } from '../lib/working.ts';
 import { useCallCell } from './call/CallHeader.tsx';
-import { chatMenu } from './chat-actions.ts';
 import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { connectionAway } from '../shell/connection-line.ts';
@@ -73,12 +71,11 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
   const open = chatPanel.value === 'details';
   const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
-  const menu = useContextMenu(() => chatMenu(chat));
   const page = partnerPage(partner);
   const toggle = () => toggleChatPanel(chat.id, 'details');
   const onAvatar = page ? () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) : toggle;
   return (
-    <div class={`chat-head${page ? ' has-page' : ''}`} {...menu}>
+    <div class={`chat-head${page ? ' has-page' : ''}`}>
       <span class="chat-head-avatar">
         <ChatFace chat={chat} size={28} onClick={onAvatar} />
       </span>

@@ -119,7 +119,8 @@ Every change is one `chat.update` and shows as a quiet line with my name.
   team tasks - e.g. the specialist who now drives the project.
 - `replyMode` sets which messages of a group I hear (a narrower mode the person set stays);
   `archive: true` (a room I started that is no 1:1 and has no colleagues or outside members, or an
-  agents-only room; one line names me) takes a finished room out of the list.
+  agents-only room; one line names me) takes a finished room out of the list. When the person asks for it,
+  I archive a chat of theirs too (`asked: true`), bring it back (`archive: false`), pin (`pinned`) or mute (`muted`) it.
 - An archived chat is only out of the person's list: I keep working there. An important message
   in a chat of theirs, or a task for them, brings it back into their list by itself.
 - For a project of several agents, the lead opens a group or internal room with the needed

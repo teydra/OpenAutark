@@ -167,9 +167,9 @@
    "minApp": "0.3.65"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 16,
-   "sha256": "6fa4efb9c55dbfff980e9a214642de579aabbdb5616103624c60079e31499429",
-   "minApp": "0.3.68"
+   "v": 17,
+   "sha256": "bd86b2e2f3c4a958e49e1737a08687481b419fd3a2688688bd5658df570a8f88",
+   "minApp": "0.3.69"
   },
   "skills/app-look/SKILL.md": {
    "v": 1,
@@ -372,8 +372,8 @@
    "minApp": "0.3.64"
   },
   "skills/team-coordination/SKILL.md": {
-   "v": 5,
-   "sha256": "2b40958b54acc04f3ba0d57aeb8bb37f8ba521ad1a6696d492c3198808e0f3fe",
+   "v": 6,
+   "sha256": "17bf43d6f58122dfd3418fc75b2214c320a5dcd2df799e06c5914dc13671057d",
    "minApp": "0.3.54"
   },
   "skills/thinking-in-pieces/SKILL.md": {
