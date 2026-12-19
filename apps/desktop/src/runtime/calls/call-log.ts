@@ -19,7 +19,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { CALL_LINES, OUTSIDE_LEG, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
-import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
+import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
 import { legOf, legsOfKey, liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
@@ -28,20 +28,14 @@ import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { applyNote, callRowId, deviceNote, followLines, handoffOf, lineOf, notedDevice, personHere, quiet, recordingNote, signsAs, soundToHolder, takenRow, thisPc, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, otherPerson } from './call-peer.ts';
+import { applyNote, callRowId, deviceNote, followLines, handoffOf, joinOf, lineOf, notedDevice, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
+import { noteByPeer, otherPerson, recordingToHolder } from './call-peer.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
 export interface RunningCall { callId: string; conversationId: string }
 
 export { callRowId, callRunning, callStartedAt, thisPc, writeCallRow } from './call-row.ts';
-export { attachKind, type AttachKind } from './call-attach.ts';
-
-/** What a take gave: the call, its holder now, whether it answered a ring, and the row as it reads now. */
-export interface Taken { callId: string; holder: string; answered: boolean; record: CallRecord }
-
-/** What attach() did: its kind, how the call names the device, and – answer or take – the take. */
-export interface Attached { kind: AttachKind; callId: string; holder: string; taken?: Taken }
+export { attachKind, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 
 export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
@@ -165,7 +159,7 @@ export class CallLog {
     }
     this.back(callId, device.key);
     const asked = handoffOf(record, device, handoff), entry = this.entry(device);
-    if (!callMember(record, me) || this.unsigned(record, device) || (asked && asked.from !== me)) this.note(conversationId, callId, entry, false, false, asked);
+    if (!callMember(record, me) || unsigned(record, entry) || (asked && asked.from !== me)) this.note(conversationId, callId, entry, false, false, asked);
     if (signal?.aborted) this.end(callId, device.key, true);
     return me;
   }
@@ -333,26 +327,16 @@ export class CallLog {
   }
 
   /** How the call row names a device of this PC (CallRecord.joined). */
-  private entry(device: CallDevice): CallJoin {
-    const pc = thisPc(this.s);
-    return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.key === OUTSIDE_LEG ? { person: device.name } : personHere(this.s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
-  }
+  private entry(device: CallDevice): CallJoin { return joinOf(this.s, device); }
 
   /** The app on `device` says that it shows when a meeting is recorded (calls.showsRecording, on every connection): its legs that stand without it say so from now on – of a person who updated or reloaded the page during the call. */
   showsRecording(device: CallDevice): void {
-    for (const call of [...this.calls.values(), ...this.guests.values()]) {
-      for (const member of legsOfKey(device.key, [call])) {
-        member.device = { ...member.device, signs: true };
-        const record = this.record(call.conversationId, call.id);
-        if (this.calls.has(call.id)) this.write(call.rowId, (row) => signsAs(row, this.who(device.key), true));
-        else if (record && this.unsigned(record, member.device)) this.note(call.conversationId, call.id, this.entry(member.device), false);
-      }
+    for (const call of [...this.calls.values(), ...this.guests.values()]) for (const member of legsOfKey(device.key, [call])) {
+      member.device = { ...member.device, signs: true };
+      const entry = this.entry(member.device);
+      if (this.calls.has(call.id)) this.write(call.rowId, (row) => signsAs(row, callHolder(entry), true));
+      else if (unsigned(this.record(call.conversationId, call.id), entry)) this.note(call.conversationId, call.id, entry, false);
     }
-  }
-
-  /** The row does not say yet that `device`, joined beside the holder, draws the sign. A holder PC with an older app would never write it, so it is not told again and again. */
-  private unsigned(record: CallRecord, device: CallDevice): boolean {
-    return device.signs === true && record.signs === callHolder(record) && record.joined?.some((leg) => callHolder(leg) === this.who(device.key) && !leg.signs) === true;
   }
 
   /** A device's join or leave as a quiet note of the call (call-row.ts deviceNote): the holder PC writes it into the row (noted). */
@@ -362,10 +346,7 @@ export class CallLog {
   }
 
   /** A device of this PC starts or stops recording its call (calls/recording.ts): the PC holding the call writes the sign into the row, which every screen reads. */
-  tellRecording(conversationId: string, callId: string, device: CallDevice, recording: RecordingNote): void {
-    const join = this.entry(device);
-    if (!noteByPeer(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, join, false, false, undefined, recording)) this.s.chats.send(recordingNote(conversationId, callId, join, recording));
-  }
+  tellRecording(conversationId: string, callId: string, device: CallDevice, recording: RecordingNote): void { recordingToHolder(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, this.entry(device), recording); }
 
   /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
   private noted(message: Message): void {
@@ -410,10 +391,9 @@ export class CallLog {
     const holder = guest.members.find((member) => this.who(member.device.key) === callHolder(record));
     if (callState(record, this.s.clock.now()) === 'running' && !holder) return;
     this.guests.delete(guest.id);
-    if (holder) {
-      if (holder.device.signs) this.write(guest.rowId, (row) => signsAs(row, callHolder(row), true)); // handed on by an older app, which does not say it
-      this.open({ id: guest.id, rowId: guest.rowId, conversationId: guest.conversationId, seq: guest.seq, holder, joined: guest.members.filter((member) => member !== holder) });
-    } else { release(guest.members); keepOpenRow(this.s, guest.rowId, false); }
+    if (holder?.device.signs) this.write(guest.rowId, (row) => signsAs(row, callHolder(row), true)); // handed on by an older app, which does not say it
+    if (holder) this.open({ id: guest.id, rowId: guest.rowId, conversationId: guest.conversationId, seq: guest.seq, holder, joined: guest.members.filter((member) => member !== holder) });
+    else { release(guest.members); keepOpenRow(this.s, guest.rowId, false); }
   }
 
   /** A final row of an open call's chat after its row joins its lines (once; edits come through follow). */

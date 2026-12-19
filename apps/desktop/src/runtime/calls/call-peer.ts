@@ -53,6 +53,11 @@ export function noteByPeer(s: RuntimeServices, pc: string | undefined, conversat
   return true;
 }
 
+/** A recording's start or stop on a device here goes to the PC holding the call: by the mesh, else as a note in the chat (synced). */
+export function recordingToHolder(s: RuntimeServices, pc: string | undefined, conversationId: string, callId: string, device: CallJoin, recording: RecordingNote): void {
+  if (!noteByPeer(s, pc, conversationId, callId, device, false, false, undefined, recording)) s.chats.send(recordingNote(conversationId, callId, device, recording));
+}
+
 /** A device leg that can hold a room peer connection (not the audio port: it never answers WebRTC). */
 const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant.startsWith('device:') && device.participant !== 'device:' && device.participant !== `device:${AUDIO_PORT_LEG}`;
 

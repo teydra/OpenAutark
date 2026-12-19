@@ -12,6 +12,12 @@ import { callHolder, type CallDevice, type CallJoin, type CallRecord, type CallS
 /** How a device comes into a call: it answers a ring, takes its person's own call, or joins beside the devices in it. */
 export type AttachKind = 'answer' | 'join' | 'take';
 
+/** What a take gave: the call, its holder now, whether it answered a ring, and the row as it reads now. */
+export interface Taken { callId: string; holder: string; answered: boolean; record: CallRecord }
+
+/** What attach() did: its kind, how the call names the device, and – answer or take – the take. */
+export interface Attached { kind: AttachKind; callId: string; holder: string; taken?: Taken }
+
 /**
  * Answer: the call rings – a ring is one agent calling the person (a 1:1 leg), so only a leg that is a proven person
  * answers it. Take: the call runs and the device's proven person is the holder's – a holder without one (an older row,

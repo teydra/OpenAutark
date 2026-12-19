@@ -5,7 +5,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { AUDIO_PORT_LEG, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINE_TEXT, OUTSIDE_LEG, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -56,6 +56,10 @@ export function signsAs(record: CallRecord, who: string, signs: true | undefined
   const told = (leg: CallJoin): CallJoin => { const next = { ...leg, signs }; if (!signs) delete next.signs; return next; };
   return { ...record, joined: record.joined.map((leg) => (callHolder(leg) === who ? told(leg) : leg)) };
 }
+
+/** The row does not say yet that `device`, joined beside the holder, draws the sign. A holder PC with an older app would never write it, so it is not told again and again. */
+export const unsigned = (record: CallRecord | undefined, device: CallJoin): boolean => device.signs === true && record !== undefined && record.signs === callHolder(record)
+  && record.joined?.some((leg) => callHolder(leg) === callHolder(device) && !leg.signs) === true;
 
 /** Writes into `built` whether its holder's app draws the sign. */
 export function holderSigns(built: CallRecord, signs: true | undefined): CallRecord {
@@ -179,6 +183,12 @@ export function lineOf(s: RuntimeServices, call: LineCall, message: Message): Ca
 
 /** The person on this PC's devices as a call names them (profile name; none without one). */
 export const personHere = (s: RuntimeServices): { person?: string } => { const name = quiet(() => s.settings.get().profile?.name?.trim().slice(0, 60), undefined); return name ? { person: name } : {}; };
+
+/** How the call row names a device of this PC (CallRecord.joined). */
+export function joinOf(s: RuntimeServices, device: CallDevice): CallJoin {
+  const pc = thisPc(s);
+  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.key === OUTSIDE_LEG ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
+}
 
 /** The person who owns this PC as an id that holds on every PC of the company: their user number, else this PC alone. Never a name or device label. */
 export function ownerPersonId(s: Pick<RuntimeServices, 'db'>): string {
