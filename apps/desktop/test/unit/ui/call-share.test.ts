@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOK_FRAME_CHARS } from '../../../src/shared/model/call-share.ts';
+import { DROP_GRACE_MS, LOOK_FRAME_CHARS } from '../../../src/shared/model/call-share.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import { putLive } from '../../../src/ui/calls/call-live-store.ts';
 import { shareStrip } from '../../../src/ui/calls/in-call-model.ts';
@@ -172,13 +172,23 @@ test('the share ends when this device stays out of the call, not during a change
   assert.equal(made.track.stopped, true, 'the screen is no longer captured');
 });
 
-test('the link to the PC dropping ends the share at once', async (t) => {
+test('a share outlives a short loss of the link to the PC, and ends when the PC lets the device go', async (t) => {
   page(t);
+  t.after(() => { rpc.status.value = 'open'; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const made = show();
   rpc.status.value = 'closed';
+  realtimeChat.value = null; // its voice needs the link too
+  t.mock.timers.tick(DROP_GRACE_MS - 1);
+  assert.ok(callShare.value);
+  rpc.status.value = 'open';
+  realtimeChat.value = CHAT;
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.ok(callShare.value, 'back in time: it goes on');
+  rpc.status.value = 'closed';
+  t.mock.timers.tick(DROP_GRACE_MS);
   assert.equal(callShare.value, null);
   assert.equal(made.track.stopped, true);
-  rpc.status.value = 'open';
 });
 
 test('a PC that refuses the share: the live voice stops showing (nobody could see it)', async (t) => {
