@@ -260,7 +260,12 @@ test('the voice this device plays is one track, tapped per remote voice; a new s
   assert.equal(voiceOut.value?.conversationId, 'ch_two', 'an old close leaves the new one');
   next.close();
   assert.equal(voiceOut.value, null);
-  assert.equal(openVoiceOut(CHAT, null), null);
+  const told: string[] = [];
+  assert.equal(openVoiceOut(CHAT, null, (state) => told.push(state)), null);
+  const broken = { createMediaStreamDestination: () => { throw new Error('not here'); } } as unknown as AudioContext;
+  assert.equal(openVoiceOut(CHAT, broken, (state) => told.push(state)), null);
+  assert.equal(openVoiceOut(CHAT, { createMediaStreamDestination: () => ({ stream: { getAudioTracks: () => [] } }) } as unknown as AudioContext, (state) => told.push(state)), null);
+  assert.deepEqual(told, ['no-context', 'no-mix', 'no-mix'], 'a voice that does not go on to the others says so');
 });
 
 test('a suspended context never silences the voice for the others: it is woken, and until it runs the voice itself goes out', async () => {
@@ -280,7 +285,9 @@ test('a suspended context never silences the voice for the others: it is woken, 
     createMediaStreamSource: node,
     createGain: () => ({ ...node(), gain: { value: 1 } }),
   };
-  const out = openVoiceOut(CHAT, context as unknown as AudioContext)!;
+  const told: string[] = [];
+  const out = openVoiceOut(CHAT, context as unknown as AudioContext, (state) => told.push(state))!;
+  assert.deepEqual(told, ['suspended'], 'the state at the start');
   const tap = out.tap(remote)!;
   await settle();
   assert.ok(asked > 0, 'it is asked to run');
@@ -296,6 +303,7 @@ test('a suspended context never silences the voice for the others: it is woken, 
   allowed = false;
   for (const tell of [...listeners]) tell();
   assert.equal(voiceOut.value?.track, copy);
+  assert.deepEqual(told, ['suspended', 'running', 'suspended'], 'each change once');
   tap.off();
   assert.equal(voiceOut.value?.track, sent, 'a gone voice goes out no longer');
   assert.equal((copy as unknown as { stopped: boolean }).stopped, true);
