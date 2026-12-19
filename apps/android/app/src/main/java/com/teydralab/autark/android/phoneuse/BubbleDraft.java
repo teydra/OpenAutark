@@ -34,8 +34,8 @@ final class BubbleDraft {
     }
 
     /** Whether a silent self-update waits for the bubble: while its panel is open, while it works (records, hears, asks,
-     *  sends), or while the draft holds shots or files – those live in memory only. Its words alone never hold an update:
-     *  they are on the disk and come back after it (12.12.2026: before, one forgotten draft held every update). */
+     *  sends), or while the draft holds shots or picked files – those live in memory only (TodoPost.unsaved). Its words and
+     *  recordings never hold an update: they are on the disk and come back after it (12.12.2026: before, one forgotten draft held every update). */
     static boolean holdsUpdate(boolean panelOpen, boolean working, boolean files) {
         return panelOpen || working || files;
     }

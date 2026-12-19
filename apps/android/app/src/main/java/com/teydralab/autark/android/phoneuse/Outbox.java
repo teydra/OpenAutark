@@ -142,6 +142,31 @@ final class Outbox {
         }
     }
 
+    /** put() for any number of files: Autark takes BubbleChat.FILES_MAX with one line, so more (hours of sound nobody heard)
+     *  go in entries of their own right behind it, each saying where it belongs. All of them stand, or none. */
+    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now) throws IOException {
+        List<Entry> out = new ArrayList<>();
+        int from = 0;
+        try {
+            do {
+                int to = Math.min(parts.size(), from + BubbleChat.FILES_MAX);
+                out.add(put(place, out.isEmpty() ? text : BubbleChat.MORE, parts.subList(from, to), now + out.size()));
+                from = to;
+            } while (from < parts.size());
+            return out;
+        } catch (IOException | RuntimeException error) {
+            int part = 0;
+            for (Entry entry : out) { // the draft gets its files back
+                for (Item item : entry.files) {
+                    File back = parts.get(part++).file;
+                    if (back != null) Files.move(new File(new File(folder, entry.id), item.stored).toPath(), back.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+                remove(entry);
+            }
+            throw error;
+        }
+    }
+
     /** The use bubble's line for the run `job` that held the phone: kept and sent again like a task, but it goes as one
      *  phoneUse.line (never a task). */
     synchronized Entry putLine(String place, String job, String words, long now) throws IOException {

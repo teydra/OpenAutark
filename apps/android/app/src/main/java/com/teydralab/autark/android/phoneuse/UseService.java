@@ -125,8 +125,11 @@ public final class UseService extends AccessibilityService {
     public static void forgetDraft(Context context, String origin) {
         UseService service = current;
         TodoButton button = service == null ? null : service.todo;
-        if (button != null) button.forgetDraft(origin);
-        else new Outbox(new File(context.getFilesDir(), Outbox.FOLDER)).forget(origin); // no bubble running: its entries on the disk go
+        if (button != null) { button.forgetDraft(origin); return; }
+        File files = context.getFilesDir(); // no bubble running: its entries, its takes and its recordings on the disk go
+        new Outbox(new File(files, Outbox.FOLDER)).forget(origin);
+        HeldAudio.wipe(new File(files, HeldAudio.FOLDER));
+        new BubbleSound(new File(files, BubbleSound.FOLDER)).wipe();
     }
 
     /** The AI's bubble or its question is on the screen (main thread). */

@@ -1,0 +1,189 @@
+// Owns: host checks of BubbleSound, the recordings of the bubble's draft on the disk (owner 19.12.2026: after a crash, a
+// close or a failed transcription the sound is still there): the folder is the list, also for the next start; a start
+// clears only what was half written; what nobody heard of a take becomes recordings of at most 19 minutes with a right WAV
+// head, in order, and a piece leaves the take only once its recording stands; a take a crash left comes back with both.
+// Never: a phone, a recognizer or the PC (the desktop's limit is read from its source).
+package com.teydralab.autark.android.phoneuse;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class BubbleSoundTest {
+    private static int assertions;
+    private static File temp;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    public static void main(String[] args) throws Exception {
+        temp = Files.createTempDirectory("bubble-sound-test").toFile();
+        try {
+            folder();
+            parts();
+            pack();
+            noRoom();
+            recover();
+        } finally { deleteAll(temp); }
+        System.out.println("BubbleSoundTest: " + assertions + " assertions passed");
+    }
+
+    private static void deleteAll(File file) {
+        File[] files = file.listFiles();
+        if (files != null) for (File child : files) deleteAll(child);
+        file.delete();
+    }
+
+    /** `ms` of sound whose samples all say `value`. */
+    private static short[] tone(int ms, int value) {
+        short[] pcm = new short[SpokenAudio.samples(ms)];
+        Arrays.fill(pcm, (short) value);
+        return pcm;
+    }
+
+    private static byte[] wav(int ms, int value) { short[] pcm = tone(ms, value); return SpokenAudio.wav(pcm, 0, pcm.length); }
+
+    /** The sounds as one WAV, the way SpokenAudio writes it. */
+    private static byte[] whole(short[]... sounds) {
+        int length = 0;
+        for (short[] sound : sounds) length += sound.length;
+        short[] all = new short[length];
+        int at = 0;
+        for (short[] sound : sounds) { System.arraycopy(sound, 0, all, at, sound.length); at += sound.length; }
+        return SpokenAudio.wav(all, 0, all.length);
+    }
+
+    private static File record(BubbleSound sound, int value) throws Exception {
+        File part = sound.fresh();
+        Files.write(part.toPath(), new byte[] { (byte) value });
+        return part;
+    }
+
+    private static void folder() throws Exception {
+        File folder = new File(temp, "folder");
+        BubbleSound sound = new BubbleSound(folder);
+        check(sound.list().isEmpty() && !folder.exists(), "nothing recorded: no list, no folder");
+        File running = record(sound, 9);
+        check(sound.list().isEmpty() && sound.holds(running), "what still records is not in the draft yet");
+        BubbleSound.Kept late = sound.keep(record(sound, 2), false, 61_000, 2_000);
+        BubbleSound.Kept first = sound.keep(record(sound, 1), true, 5_000, 1_000);
+        BubbleSound.Kept second = sound.keep(record(sound, 3), false, 7, 2_000);
+        check("audio/mp4".equals(late.mime()) && "audio/wav".equals(first.mime()), "a recording is m4a, a dictation wav");
+
+        List<BubbleSound.Kept> next = new BubbleSound(folder).list(); // the next start, over the same folder
+        check(next.size() == 3 && next.get(0).file.equals(first.file) && next.get(1).file.equals(late.file) && next.get(2).file.equals(second.file), "the next start finds them, oldest first");
+        check(next.get(0).dictated && next.get(0).ms == 5_000 && !next.get(1).dictated && next.get(1).ms == 61_000, "with what each is and how long");
+        check(sound.holds(first.file) && !sound.holds(new File(temp, first.file.getName())), "holds() is for this folder only");
+        TodoPost post = new TodoPost();
+        post.keep(new TodoPost.Item(TodoPost.Item.AUDIO, first.file.getPath(), "a.wav", "audio/wav", 1, 5_000));
+        check(!post.unsaved(sound) && !post.bare(), "a draft with recordings loses nothing in a restart");
+        post.keep(new TodoPost.Item(TodoPost.Item.FILE, new File(temp, "cache.pdf").getPath(), "cache.pdf", "application/pdf", 1, 0));
+        check(post.unsaved(sound), "one with a file from the cache does");
+        post.clear();
+        post.add(new byte[] { 1 });
+        check(post.unsaved(sound), "and one with a shot");
+        for (int i = 0; i < 2 * BubbleChat.FILES_MAX; i++) post.keep(new TodoPost.Item(TodoPost.Item.AUDIO, "r" + i, "r" + i, "audio/wav", 1, 1));
+        check(post.files().size() == 2 * BubbleChat.FILES_MAX, "a recording always finds its place in the draft");
+
+        new BubbleSound(folder).clean();
+        check(!running.exists() && sound.list().size() == 3, "a start clears only what was half written");
+        first.file.delete(); // removed, or moved away by the outbox
+        check(sound.list().size() == 2, "a recording that left is out of the draft");
+        sound.wipe();
+        check(!folder.exists() && sound.list().isEmpty(), "Forget: all go");
+        check(sound.keep(record(sound, 1), true, 1, 1).file.exists(), "and the next recording makes the folder again");
+    }
+
+    private static void parts() throws Exception {
+        HeldAudio take = new HeldAudio();
+        for (int ms : new int[] { 400, 600, 1, 1_500, 300 }) take.add(wav(ms, 1));
+        List<Integer> sizes = new ArrayList<>();
+        for (List<HeldAudio.Piece> part : BubbleSound.parts(take.pieces(), 1_000)) sizes.add(part.size());
+        check(sizes.equals(List.of(2, 1, 1, 1)), "as many together as fit, a longer one alone, in order: " + sizes);
+        check(BubbleSound.parts(List.of(), 1_000).isEmpty(), "nothing unheard, no recording");
+        String desktop = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "../desktop/src/shared/api/host-bridge.ts").normalize()), StandardCharsets.UTF_8);
+        Matcher limit = Pattern.compile("AUDIO_DECODE_LIMITS = \\{[^}]*maxMs: ([0-9_]+) \\* ([0-9_]+)").matcher(desktop);
+        check(limit.find(), "the desktop names how long one file may play");
+        long most = Long.parseLong(limit.group(1).replace("_", "")) * Long.parseLong(limit.group(2).replace("_", ""));
+        check(BubbleSound.PART_MS + 30_000L <= most, "one recording is never longer than the PC hears: " + most + " ms");
+    }
+
+    private static void pack() throws Exception {
+        File takes = new File(temp, "pack-takes");
+        BubbleSound sound = new BubbleSound(new File(temp, "pack"));
+        HeldAudio take = HeldAudio.take(takes, 1);
+        take.add(wav(400, 11)); take.add(wav(250, 22)); take.add(wav(90, 33));
+        take.hear((bytes, before) -> { if (bytes[SpokenAudio.WAV_HEAD] != 11) throw new HeldAudio.Unheard("down"); return "one"; }, "");
+        List<BubbleSound.Kept> made = sound.pack(take, 50);
+        check(made.size() == 1 && made.get(0).dictated && made.get(0).ms == 340, "what nobody heard is one recording");
+        check(Arrays.equals(Files.readAllBytes(made.get(0).file.toPath()), whole(tone(250, 22), tone(90, 33))), "a right WAV with the sound in order, without what was heard");
+        check(take.isEmpty() && Arrays.equals(new File(takes, "t1").list(), new String[] { "words.txt" }), "its pieces are gone, the words are not");
+        check(sound.list().size() == 1 && sound.list().get(0).file.equals(made.get(0).file), "it is in the draft");
+        check(sound.pack(take, 51).isEmpty(), "packing again makes nothing twice");
+        take.taken();
+
+        // twenty-five minutes nobody heard: two recordings, each one the PC can hear
+        HeldAudio hours = HeldAudio.take(takes, 2);
+        byte[] minute = wav(60_000, 5);
+        for (int i = 0; i < 25; i++) hours.add(minute);
+        List<BubbleSound.Kept> two = sound.pack(hours, 60);
+        check(two.size() == 2 && two.get(0).ms == BubbleSound.PART_MS && two.get(1).ms == 6 * 60_000, "25 minutes go in 19 and 6");
+        check(two.get(0).file.getName().compareTo(two.get(1).file.getName()) < 0, "in this order also after a restart");
+        hours.taken();
+        check(new File(takes, "t2").exists() == false, "nothing stays twice on the disk");
+    }
+
+    private static void noRoom() throws Exception {
+        File folder = new File(temp, "full"), takes = new File(temp, "full-takes");
+        Files.write(folder.toPath(), new byte[] { 1 }); // no recording can be written
+        BubbleSound sound = new BubbleSound(folder);
+        HeldAudio take = HeldAudio.take(takes, 1);
+        take.add(wav(10, 1)); take.add(wav(10, 2));
+        try { sound.pack(take, 1); check(false, "no room is said"); }
+        catch (IOException expected) { check(take.size() == 2, "no recording, no piece lost"); }
+        take.leave();
+        List<HeldAudio> found = sound.recover(takes, 2);
+        check(found.size() == 1 && found.get(0).size() == 2, "a start without room keeps the sound in the take");
+        found.get(0).taken();
+        folder.delete();
+        check(sound.recover(takes, 3).size() == 1 && sound.list().size() == 1 && sound.list().get(0).ms == 20, "the next one with room brings it");
+        // the disk fails in the middle of a recording: its half file goes, the take keeps every piece
+        File half = new File(temp, "half");
+        HeldAudio broken = HeldAudio.take(takes, 9);
+        broken.add(wav(10, 1)); broken.add(wav(10, 2));
+        File second = new File(new File(takes, "t9"), "p000002.wav");
+        check(second.delete() && second.mkdir(), "the second piece cannot be read");
+        try { new BubbleSound(half).pack(broken, 9); check(false, "a piece that cannot be read is said"); }
+        catch (IOException expected) { check(broken.size() == 2 && half.list().length == 0, "no half recording stays"); }
+        broken.drop();
+    }
+
+    private static void recover() throws Exception {
+        File takes = new File(temp, "recover-takes");
+        BubbleSound sound = new BubbleSound(new File(temp, "recover"));
+        check(sound.recover(takes, 1).isEmpty() && sound.list().isEmpty(), "nothing left, nothing recovered");
+        HeldAudio take = HeldAudio.take(takes, 1);
+        take.add(wav(100, 1)); take.add(wav(200, 2));
+        take.hear((bytes, before) -> { if (bytes[SpokenAudio.WAV_HEAD] == 2) throw new HeldAudio.Unheard("down"); return "Ruf Anna an"; }, "");
+        HeldAudio runs = HeldAudio.take(takes, 2);
+        runs.add(wav(100, 3));
+        take.leave();
+        List<HeldAudio> found = sound.recover(takes, 2);
+        check(found.size() == 1 && "Ruf Anna an".equals(found.get(0).words()), "the words of the lost take");
+        check(sound.list().size() == 1 && sound.list().get(0).ms == 200, "its sound is a recording of the draft");
+        check(runs.size() == 1, "a running take is left alone");
+        check(new File(takes, "t1").exists(), "until the draft has its words the take stays");
+        found.get(0).taken();
+        check(!new File(takes, "t1").exists() && sound.recover(takes, 3).isEmpty() && sound.list().size() == 1, "then it goes and comes back no second time");
+        runs.drop();
+    }
+}

@@ -52,7 +52,9 @@
 // touch): ScreenAwake says when – 15 s after the last touch or key, and while the finger holds the dot, a dictation take
 // records or an audio recording runs – and the window carries it as FLAG_KEEP_SCREEN_ON (keepAwake). The open panel can be
 // dragged (FCMWUW6A); pushed back onto the app's header icon the dot parks (bubble.park); the send button stays where it is
-// when the panel grows (keepSend). The panel's mic, a send and a call go on with the screen dark.
+// when the panel grows (keepSend). A long take holds the screen while its last word is at most two minutes old; a send and a call go on with the screen dark.
+// A take and a recording stand on the disk while they run (HeldAudio, BubbleSound): after a crash, a close or a hearing that failed they
+// come back into the draft (recoverTakes), and they go only with Forget or once the outbox has them.
 // A hold cut off without a lift (the screen went off anyway, Android took the touch, or the lift never came) sends nothing
 // and loses nothing (holdCut): its take goes on as the panel's take and the panel opens, so with the screen back the
 // person ends it with the mic (the words land in the field) or sends it.
@@ -116,6 +118,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -148,6 +151,8 @@ final class TodoButton {
     /** How long one upload or call may take before the panel says it failed. */
     private static final long CALL_MS = 60_000;
     private static final long DONE_MS = 900;
+    /** A take that comes back (recoverTakes) asks again this much later while something else records or sends. */
+    private static final long RECOVER_MS = 2_000;
     private static final int BG = Color.argb(235, 32, 36, 34);
     /** The panel is fully opaque (S9 check 27.11.2026: the home screen's icon showed through behind the buttons and the field). */
     private static final int PANEL_BG = Color.rgb(32, 36, 34);
@@ -252,8 +257,14 @@ final class TodoButton {
     private String holdWords;
     private String holdProblem;
     private FutureTask<TodoPost.Shot> holdShot;
-    /** The hold take's pieces nobody heard (they go along as one recording, or into the draft with the words). */
-    private HeldAudio holdHeld;
+    /** What nobody heard of the hold's take (its recordings go along, or into the draft with the words), and that take once it
+     *  is heard: it goes (taken) when its words are in the outbox or the draft. */
+    private List<BubbleSound.Kept> holdHeld = new ArrayList<>();
+    private Dictation holdEnded;
+    /** The draft's recordings on the disk, and where a dictation keeps all that was said while it runs (HeldAudio). */
+    private final BubbleSound sound;
+    private final File takes;
+    private final Runnable recover = this::recoverTakes;
     /**
      * Einfach-Runde 2 point 26 (30.11.2026; owner 29.11.: "geht nicht, nicht connected", the recording gone; 20.11.: six
      * recordings arrived after 14 hours): a Send is an entry in the durable outbox (Outbox, the app's own files) and the dot
@@ -296,7 +307,7 @@ final class TodoButton {
      *  words alone never hold it – they are kept on the disk and come back after it (BubbleDraft.holdsUpdate). */
     boolean updateBusy() {
         return BubbleDraft.holdsUpdate(look == Look.PANEL, shooting || recording != null || dictation != null
-                || transcribing || asking || hold.active() || holdTake != null || busy, !post.bare());
+                || transcribing || asking || hold.active() || holdTake != null || busy, post.unsaved(sound));
     }
     /** The panel's y before the keyboard moved it up (-1: not moved); whether the person types in it now (BubbleTyping). */
     private int yBeforeKeyboard = -1;
@@ -382,6 +393,8 @@ final class TodoButton {
         this.power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
         this.outbox = new Outbox(new File(service.getFilesDir(), Outbox.FOLDER));
         this.kept = new BubbleDraft(outbox, draftWork);
+        this.sound = new BubbleSound(new File(service.getFilesDir(), BubbleSound.FOLDER));
+        this.takes = new File(service.getFilesDir(), HeldAudio.FOLDER);
     }
 
     /** Shows while this phone is paired, from now on (the main thread). */
@@ -396,6 +409,8 @@ final class TodoButton {
             headDevice = before.device; // a draft keeps its recipient (BubbleTarget) – in its own company only (refreshHead)
             headId = before.recipient;
         }
+        sound.clean();
+        recoverTakes(); // and so does its sound: the recordings, and a take that was still running
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_USER_PRESENT);
@@ -425,7 +440,7 @@ final class TodoButton {
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
             main.removeCallbacks(wakeCheck); stopWake();
-            stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
+            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
         });
     }
 
@@ -633,13 +648,16 @@ final class TodoButton {
         main.removeCallbacks(awakeCheck);
         // main 0.3.24: a dictation take that records (not yet transcribing) and an audio recording hold it like a finger on the dot
         boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing) || recording != null;
+        // a long take: its last word holds it on beyond that (ScreenAwake.SPOKE_MS), so the lock does not end it
+        if (dictation != null) awake.spoke(dictation.spokeAt());
+        if (recording != null) awake.spoke(recording.spokeAt());
         boolean on = !closed && awake.on(SystemClock.elapsedRealtime(), holding);
         if (params != null && ((params.flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0) != on) {
             if (on) params.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
             else params.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
             update();
         }
-        if (on) main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS);
+        if (on || (!closed && holding)) main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS); // the next word turns it on again
     }
 
     // ------------------------------------------------------------------ the button hides in the open app (DotDodge)
@@ -1201,7 +1219,7 @@ final class TodoButton {
             } else {
                 Dictation[] mine = new Dictation[1];
                 // its end goes to the hold – or to the panel, once a cut hold handed the take over (holdCut)
-                mine[0] = new Dictation(service, link, language(),
+                mine[0] = new Dictation(service, link, language(), takes, sound,
                         (text, problem) -> { if (holdTake == mine[0]) holdHeard(text, problem); else dictated(mine[0], text, problem); },
                         () -> { if (holdTake == mine[0]) finishHoldTake(); else if (dictation == mine[0]) finishDictation(); });
                 Dictation take = mine[0];
@@ -1225,7 +1243,7 @@ final class TodoButton {
     /** Only a real lift takes the picture; if the recorder hit its limit, its words wait for the lift. */
     private void holdRelease() {
         hold.release(() -> {
-            if (holdTake != null || (holdWords != null && !holdWords.isEmpty()) || (holdHeld != null && !holdHeld.isEmpty())) holdShot = captureAtSend();
+            if (holdTake != null || (holdWords != null && !holdWords.isEmpty()) || !holdHeld.isEmpty()) holdShot = captureAtSend();
             if (holdTake != null) finishHoldTake();
             else holdDone();
         });
@@ -1239,7 +1257,8 @@ final class TodoButton {
 
     private void holdHeard(String text, String problem) {
         if (holdTake == null) return;
-        holdHeld = holdTake.held();
+        holdHeld = holdTake.kept();
+        holdEnded = holdTake;
         holdTake = null;
         keepAwake();
         holdWords = text.trim();
@@ -1259,8 +1278,10 @@ final class TodoButton {
         Dictation take = holdTake;
         String words = holdWords == null ? "" : holdWords;
         String problem = holdProblem;
-        HeldAudio voice = holdHeld;
-        holdTake = null; // the take goes on: dropHold must not cancel it
+        List<BubbleSound.Kept> voice = holdHeld;
+        Dictation ended = holdEnded;
+        holdTake = null; // the take goes on: dropHold must not end it
+        holdEnded = null;
         dropHold();
         if (take != null && root != null && dictation == null) {
             dictation = take;
@@ -1270,23 +1291,23 @@ final class TodoButton {
             say(transcribing ? "Transcribing …" : "Still recording. Tap the mic to stop, or send.");
             return;
         }
-        if (take != null) { voice = take.held(); take.cancel(); }
-        boolean kept = keepAudio(voice);
-        if (!kept && voice != null && !voice.isEmpty()) {
-            problem = "Recording not saved. Check phone storage.";
-            Toast.makeText(service, problem, Toast.LENGTH_LONG).show();
-        }
-        if (!words.isEmpty() || problem != null || kept) holdToPanel(words, problem != null ? problem : kept ? heldLine() : null);
+        if (take != null) take.leave(recover); // no place for it now: it comes back into the draft
+        attach(voice);
+        if (!words.isEmpty() || problem != null || !voice.isEmpty()) holdToPanel(words, problem != null ? problem : voice.isEmpty() ? null : heldLine());
+        if (ended != null) afterDraft(ended::taken);
     }
 
+    /** The hold is over; a take it still has is left, and what was said comes back into the draft (recoverTakes). */
     private void dropHold() {
-        if (holdTake != null) holdTake.cancel();
+        if (holdTake != null) holdTake.leave(recover);
+        if (holdEnded != null) holdEnded.leave(recover);
         if (holdShot != null) holdShot.cancel(true);
         holdTake = null;
         holdWords = null;
         holdProblem = null;
         holdShot = null;
-        holdHeld = null;
+        holdHeld = new ArrayList<>();
+        holdEnded = null;
         hold.reset();
         keepAwake();
         if (dotRound != null) dotRound.setStroke(0, Color.TRANSPARENT);
@@ -1299,16 +1320,16 @@ final class TodoButton {
         String text = holdWords == null ? "" : holdWords;
         String problem = holdProblem;
         FutureTask<TodoPost.Shot> picture = holdShot;
-        HeldAudio voice = holdHeld;
+        List<BubbleSound.Kept> voice = holdHeld; // what nobody heard goes along as a recording
+        Dictation ended = holdEnded;
         holdShot = null; // the send now owns the image
+        holdEnded = null; // and the words
         dropHold();
-        boolean waits = voice != null && !voice.isEmpty(); // nobody heard part of it: it goes along as one recording
-        if ((text.isEmpty() && !waits) || problem != null) {
+        if ((text.isEmpty() && voice.isEmpty()) || problem != null) {
             if (picture != null) picture.cancel(true);
-            recoverHold(text, voice, problem != null ? problem : "Nothing heard. Try again.", false);
+            recoverHold(text, voice, ended, problem != null ? problem : "Nothing heard. Try again.", false);
             return;
         }
-        List<byte[]> audio = waits ? voice.wavs() : new ArrayList<>();
         busy = true;
         int epoch = draftEpoch;
         boolean wasLocked = locked(); // as the finger lifted
@@ -1319,37 +1340,38 @@ final class TodoButton {
                 TodoPost.Shot page = requiredPicture(picture);
                 Outbox.Entry entry;
                 synchronized (outbox) {
-                    if (closed || epoch != draftEpoch) return;
-                    entry = put(company, text, new TodoPost(), page, audio, choice, wasLocked);
+                    if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }
+                    entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked);
                 }
+                if (ended != null) ended.taken();
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
                     busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox();
                 });
             } catch (Failed error) {
                 main.post(() -> {
-                    if (closed || epoch != draftEpoch) return;
-                    recoverHold(text, voice, error.getMessage(), error instanceof NoPicture);
+                    if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }
+                    recoverHold(text, voice, ended, error.getMessage(), error instanceof NoPicture);
                 });
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "to-do quick send failed: " + error.getClass().getName());
                 main.post(() -> {
-                    if (closed || epoch != draftEpoch) return;
-                    recoverHold(text, voice, "Not sent. Check phone storage.", false);
+                    if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }
+                    recoverHold(text, voice, ended, "Not sent. Check phone storage.", false);
                 });
             }
         });
     }
 
     /** The hold reserved the empty panel at press time. Never launch an editor from this callback. */
-    private void recoverHold(String text, HeldAudio voice, String note, boolean missing) {
+    private void recoverHold(String text, List<BubbleSound.Kept> voice, Dictation ended, String note, boolean missing) {
         busy = false;
-        boolean lost = voice != null && !voice.isEmpty() && !keepAudio(voice);
-        String message = lost ? "Not sent. Recording not saved. Check phone storage." : note;
+        attach(voice);
         if (!text.isEmpty()) setText(text);
-        if (root != null) say(message);
+        if (ended != null) afterDraft(ended::taken);
+        if (root != null) say(note);
         if (missing && !draftEmpty()) offerWithoutScreenshot(true);
-        Toast.makeText(service, message, Toast.LENGTH_LONG).show();
+        Toast.makeText(service, note, Toast.LENGTH_LONG).show();
     }
 
     private void holdSent() {
@@ -2115,11 +2137,10 @@ final class TodoButton {
             openApp(); // the app asks for the microphone where the person sees why
             return;
         }
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         if (dictation != null) finishDictation(); // one microphone at a time: the dictated words still come
         endTyping();
         stopWake();
-        AudioNote note = new AudioNote(service, () -> stopAudio(true));
+        AudioNote note = new AudioNote(service, sound, () -> stopAudio(true));
         if (!note.start()) { say("The microphone did not open."); return; }
         recording = note;
         keepAwake();
@@ -2137,6 +2158,7 @@ final class TodoButton {
             AudioNote note = recording;
             if (note == null) return;
             note.level();
+            if (recording != note) return; // it ended by itself
             say(("Recording audio ") + BubbleChat.clock(note.elapsed()) + (" – tap ■ to attach."));
             main.postDelayed(this, 250);
         }
@@ -2159,15 +2181,11 @@ final class TodoButton {
         AudioNote.Take take = note.stop();
         if (take == null) { say("Nothing recorded."); return false; }
         if (take.silent) {
-            take.file.delete();
+            for (BubbleSound.Kept part : take.parts) part.file.delete();
             say("Android gives the bubble no microphone right now – the recording was silent.");
             return false;
         }
-        TodoPost.Item item = new TodoPost.Item(TodoPost.Item.AUDIO, take.file.getPath(),
-                BubbleChat.audioName(take.ms, post.count(TodoPost.Item.AUDIO) + 1), "audio/mp4", take.file.length(), take.ms);
-        String refused = post.attach(item);
-        if (refused != null) { take.file.delete(); say(refusedLine(refused)); return false; }
-        if (strip != null) renderStrip();
+        attach(take.parts);
         say(null);
         return true;
     }
@@ -2498,7 +2516,7 @@ final class TodoButton {
         Dictation[] mine = new Dictation[1];
         MicSource source = projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
-        mine[0] = new Dictation(service, link, language(), (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
+        mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;
@@ -2532,9 +2550,9 @@ final class TodoButton {
             BubbleCaret.Edit put = BubbleCaret.insert(draft, draftStart, draftCaret, text);
             setText(put.text, put.start);
         }
-        boolean kept = keepAudio(take.held());
-        if (!kept && !take.held().isEmpty()) problem = "Recording not saved. Check phone storage.";
-        say(problem != null ? problem : kept ? heldLine() : text.isEmpty() ? "Didn't catch that." : null);
+        attach(take.kept());
+        afterDraft(take::taken);
+        say(problem != null ? problem : !take.kept().isEmpty() ? heldLine() : text.isEmpty() ? "Didn't catch that." : null);
         TodoPost.Page picture = sendAfter;
         sendAfter = null;
         if (picture == null) return;
@@ -2549,37 +2567,76 @@ final class TodoButton {
     }
 
     /**
-     * A take's pieces nobody heard (no plan login, no link) become one recording of the draft – a chip in the strip, a WAV in
-     * the app's cache – that goes along with the next Send as sound Autark hears (Einfach-Runde 2 point 26: no list in memory,
-     * no second hearing loop). True when one was kept.
+     * Recordings of the draft (BubbleSound: they stand on the disk) become chips in the strip and go along with the next Send
+     * as sound Autark hears: the attach menu's audio and what nobody heard of a dictation (no plan login, no link; Einfach-Runde
+     * 2 point 26: no second hearing loop). They are the person's words, so no limit of the attach menu refuses one. True when
+     * one is new.
      */
-    private boolean keepAudio(HeldAudio from) {
-        if (from == null || from.isEmpty()) return false;
-        byte[] wav = SpokenAudio.joinWav(from.wavs());
-        long ms = SpokenAudio.wavMs(wav);
-        File file = null;
-        try {
-            file = File.createTempFile("dictation-", ".wav", service.getCacheDir());
-            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) { out.write(wav); }
-        } catch (IOException | RuntimeException error) {
-            if (file != null) file.delete();
-            android.util.Log.w("autark", "dictation not kept: " + error.getClass().getName());
-            return false;
+    private boolean attach(List<BubbleSound.Kept> recordings) {
+        boolean added = false;
+        for (BubbleSound.Kept one : recordings) {
+            String path = one.file.getPath();
+            boolean there = false;
+            for (TodoPost.Item item : post.files()) there |= item.path.equals(path);
+            if (there) continue;
+            int number = post.count(TodoPost.Item.AUDIO) + 1;
+            post.keep(new TodoPost.Item(TodoPost.Item.AUDIO, path, one.dictated ? BubbleChat.dictationName(one.ms, number) : BubbleChat.audioName(one.ms, number),
+                    one.mime(), one.file.length(), one.ms));
+            added = true;
         }
-        TodoPost.Item item = new TodoPost.Item(TodoPost.Item.AUDIO, file.getPath(), BubbleChat.dictationName(ms, post.count(TodoPost.Item.AUDIO) + 1), "audio/wav", file.length(), ms);
-        String refused = post.attach(item);
-        if (refused != null) { file.delete(); say(refusedLine(refused)); return false; }
-        if (strip != null) renderStrip();
-        return true;
+        if (added && strip != null) renderStrip();
+        return added;
+    }
+
+    /** Runs once the draft as it is now is on the disk. */
+    private void afterDraft(Runnable job) {
+        try { draftWork.execute(job); } catch (RuntimeException shutDown) { /* the service went off: the take stays as it is */ }
+    }
+
+    /** Something of the bubble records, hears or sends: a take that comes back waits for it. */
+    private boolean takeRuns() {
+        return busy || asking || dictation != null || recording != null || hold.active() || holdTake != null || holdEnded != null;
+    }
+
+    /**
+     * 19.12.2026 (owner: after a crash, a close or a failed transcription the recording is still there): a take that lost its
+     * app, its window or its link comes back into the draft – its words at the caret, what nobody heard as a recording – and
+     * with it every recording of the draft from before. At the start, and after each take that was left (Dictation.leave).
+     */
+    private void recoverTakes() {
+        main.removeCallbacks(recover);
+        if (closed) return;
+        if (takeRuns()) { main.postDelayed(recover, RECOVER_MS); return; }
+        int epoch = draftEpoch;
+        afterDraft(() -> {
+            List<HeldAudio> left = sound.recover(takes, System.currentTimeMillis());
+            main.post(() -> {
+                if (closed || epoch != draftEpoch || takeRuns()) { // later; of a forgotten one nothing is left
+                    for (HeldAudio take : left) take.leave();
+                    recoverTakes();
+                    return;
+                }
+                String words = "";
+                for (HeldAudio take : left) words = SpokenAudio.join(words, take.words());
+                if (!words.isEmpty()) {
+                    int at = field != null ? field.getSelectionEnd() : draftCaret; // a selection stays
+                    BubbleCaret.Edit put = BubbleCaret.insert(currentText(), at, at, words);
+                    setText(put.text, put.start);
+                }
+                boolean sounds = attach(sound.list());
+                for (HeldAudio take : left) afterDraft(take::taken);
+                if (!words.isEmpty() || sounds) say("Your last recording is back in the draft.");
+            });
+        });
     }
 
     private String heldLine() {
         return "Recording kept. Autark hears it when you send.";
     }
 
-    /** The take is dropped (the window goes, the link went): nothing more is sent. */
+    /** The take is left (the window goes, the link went): nothing more is sent, and what was said comes back into the draft. */
     private void dropDictation() {
-        if (dictation != null) { keepAudio(dictation.held()); dictation.cancel(); } // what nobody heard yet stays with the draft
+        if (dictation != null) dictation.leave(recover);
         dictation = null;
         transcribing = false;
         keepAwake();
@@ -2676,22 +2733,23 @@ final class TodoButton {
     /**
      * The worker thread (Einfach-Runde 29.11.2026: the bubble sends tasks through tasks.addLine, the Tasks line's own door;
      * Einfach-Runde 2 point 26: through the durable outbox): one Outbox entry with the words, every shot of `from` (the page
-     * at Send last), every file of the attach menu (moved in) and the dictated audio nobody heard (`voice`, one recording Autark
-     * hears). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
+     * at Send last), every file of the attach menu (moved in) and the dictated audio nobody heard (`voice`, recordings Autark
+     * hears). Words too long for one line go whole as a file (BubbleChat.tooLong), files too many for one in entries behind it
+     * (Outbox.putAll). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
      * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
      */
-    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, String choice, boolean wasLocked) throws Failed, IOException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed("Not sent. The bubble is off on the lock screen.");
-        String body = BubbleLock.body(text, BubbleLock.noted(choice, wasLocked));
+        boolean whole = BubbleChat.tooLong(text);
+        String body = BubbleLock.body(whole ? BubbleChat.beginning(text) : text, BubbleLock.noted(choice, wasLocked));
         if (currentPage == null && Build.VERSION.SDK_INT < 30) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
         List<Outbox.Part> parts = new ArrayList<>();
         for (TodoPost.Shot shot : from.shotsWith(currentPage)) parts.add(new Outbox.Part(BubbleChat.shotName(parts.size() + 1), "image/jpeg", shot.jpeg));
+        if (whole) parts.add(new Outbox.Part(BubbleChat.WHOLE, "text/plain", text.getBytes(StandardCharsets.UTF_8)));
         for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));
-        if (!voice.isEmpty()) {
-            byte[] wav = SpokenAudio.joinWav(voice);
-            parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav));
-        }
-        return outbox.put(company, body, parts, System.currentTimeMillis());
+        int number = 0;
+        for (BubbleSound.Kept one : voice) parts.add(new Outbox.Part(BubbleChat.dictationName(one.ms, ++number), one.mime(), one.file));
+        return outbox.putAll(company, body, parts, System.currentTimeMillis()).get(0);
     }
 
     /** Whether words may go from the lock screen now (the person's choice, BubbleLock): the use bubble asks before its field. */
@@ -2879,16 +2937,19 @@ final class TodoButton {
     }
 
     /** task_7h78g0xj (main thread): the phone forgot the company at `origin` this draft was for – a running take or
-     *  recording ends unkept, the words, shots and files go (their copies too) and so do its outbox entries not taken yet,
+     *  recording ends unkept, the words, shots, files and everything recorded go (their copies too) and so do its outbox entries not taken yet,
      *  so nothing of it reaches a company paired later on that origin. */
     void forgetDraft(String origin) {
         synchronized (outbox) { draftEpoch++; }
         shooting = asking = false;
         outbox.forget(origin);
         showClock();
+        for (Dictation take : new Dictation[] { dictation, holdTake, holdEnded }) if (take != null) take.cancel();
         stopAudio(false);
         dropDictation();
         dropHold();
+        HeldAudio.wipe(takes);
+        sound.wipe();
         headId = null; // task_244tjyzf: that company's recipient goes with its draft
         headTitle = null;
         headDevice = null;

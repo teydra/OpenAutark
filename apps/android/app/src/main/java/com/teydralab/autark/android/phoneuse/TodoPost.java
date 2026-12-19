@@ -5,12 +5,13 @@
 // rebuild tasks P7) and the upload frames. Since the attach menu (owner 24.11.2026, task_r0y9wcex: "Foto
 // aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
-// phone's picker – each a file in the app's cache (BubblePick, AudioNote) with its name for the agent; they go up in
+// phone's picker – each a file in the app's cache (BubblePick; recordings: BubbleSound) with its name for the agent; they go up in
 // files.uploadChunk pieces of CHUNK bytes (a whole file never sits in memory or in one socket frame).
 // Pure, so a host test pins it.
 // Never: Android classes, or the person's text (that goes only in BubbleChat's tasks.addLine frame).
 package com.teydralab.autark.android.phoneuse;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -102,6 +103,9 @@ final class TodoPost {
         return null;
     }
 
+    /** A recording of the person's: it is there already and goes with the words, whatever the attach menu's limits say. */
+    synchronized void keep(Item item) { files.add(item); }
+
     synchronized void detach(Item item) { files.remove(item); }
 
     synchronized List<Item> files() { return Collections.unmodifiableList(new ArrayList<>(files)); }
@@ -115,6 +119,13 @@ final class TodoPost {
 
     /** Whether nothing goes with the words: no shot and no file. */
     synchronized boolean bare() { return shots.isEmpty() && files.isEmpty(); }
+
+    /** Whether a restart would lose something of the draft: a shot, or a file that is none of its recordings on the disk. */
+    synchronized boolean unsaved(BubbleSound sound) {
+        if (!shots.isEmpty()) return true;
+        for (Item file : files) if (!sound.holds(new File(file.path))) return true;
+        return false;
+    }
 
     /** Fresh Send image is not draft state: don't change the draft's retry id or show a stale automatic shot. */
     synchronized List<Shot> shotsWith(Shot currentPage) {

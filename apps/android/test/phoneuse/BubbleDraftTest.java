@@ -107,13 +107,13 @@ public final class BubbleDraftTest {
         check(!BubbleDraft.holdsUpdate(false, false, false), "kept draft, bubble closed: the update is not held");
         check(BubbleDraft.holdsUpdate(true, false, false), "bubble open: held");
         check(BubbleDraft.holdsUpdate(false, true, false), "recording, hearing or sending: held");
-        check(BubbleDraft.holdsUpdate(false, false, true), "shots or files in the draft (memory only): held");
+        check(BubbleDraft.holdsUpdate(false, false, true), "shots or picked files in the draft (memory or cache only): held");
         check("word ".repeat(8488).equals(new BubbleDraft(new Outbox(folder), Runnable::run).restore().text), "after the update the words are back");
     }
 
     private static void wiring(String button) {
         String busy = method(button, "boolean updateBusy()");
-        check(busy.contains("BubbleDraft.holdsUpdate(look == Look.PANEL,") && busy.contains("!post.bare()")
+        check(busy.contains("BubbleDraft.holdsUpdate(look == Look.PANEL,") && busy.contains("post.unsaved(sound)")
                 && !busy.contains("draft.isEmpty()") && !busy.contains("field.length()"), "updateBusy: the panel, the work and files hold an update, the kept words do not");
         String watcher = button.substring(button.indexOf("field.addTextChangedListener("), button.indexOf("editorSlot.addView(field"));
         check(watcher.contains("keepSend(); keepDraft();"), "every change of the field's text is kept");
