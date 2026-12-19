@@ -7,7 +7,7 @@
 
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import type { CacheTokens } from './types.ts';
+import type { CacheTokens, EarlierTurn } from './types.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
@@ -138,6 +138,9 @@ export function sameFolder(a: string, b: string): boolean {
 export function contextText(volatile: string | undefined): string {
   return volatile?.trim() ? `<live>\n${volatile}\n</live>` : '';
 }
+
+/** Earlier turns as one text, for a session that could not take them as turns (EngineTurnInput.earlier): mine say that they are mine. */
+export const earlierText = (turns: readonly EarlierTurn[]): string => turns.map(({ role, text }) => (role === 'assistant' ? `I wrote then:\n${text}` : text)).join('\n\n');
 
 /** A file of the turn's input as the line Claude Code and Codex read. */
 export const fileLine = (file: { name: string; mime: string; path: string; text?: string }): string => `[file: ${file.name} (${file.mime}) at ${file.path}]${file.text ? `\n${file.text}` : ''}`;

@@ -42,6 +42,8 @@
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
 // 18.12.2026 (bodies.ts): a turn that is recorded for the context view has the CLI write its request bodies into a temp folder of
 // its own; they are read while it runs and go with it.
+// 19.12.2026 (history.ts): a fresh session's earlier chat turns come in as a transcript of our own in the temp folder, forked into the
+// new session (`--resume <file> --fork-session`); a CLI that cannot read it gets the same turns as text in the first message.
 // 0.3.19 (managed-session.ts): a session resumes natively only while ManagedSessions trusts it – an own turn marks it pending at
 // its start and seals its transcript at its end (so does a fork's first turn); else it is renewed (details.rebase).
 // Never: reads CLAUDE_CONFIG_DIR files or tokens but the transcript of a session the app created (its size and tail hash, for the
@@ -61,7 +63,8 @@ import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, HUB_SERVER, contextText, fileLine, sameFolder, declinedError } from '../shared.ts';
+import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError } from '../shared.ts';
+import { claudeHistory } from './history.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
@@ -108,7 +111,7 @@ const failure = (s: ClaudeStreamParser['state']) => claudeDown(s.assistantError,
 
 export class ClaudeEngine implements Engine {
   readonly id: EngineId = 'claude';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true };
   private readonly deps: ClaudeEngineDeps;
   private readonly files: FileOps;
   private readonly now: () => number;
@@ -187,7 +190,9 @@ export class ClaudeEngine implements Engine {
     const base = path.join(this.deps.tempDir, `claude-${input.runId}-${this.uuid().slice(0, 8)}`);
     const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
     const mcpFile = `${base}.mcp.json`;
-    const temp = [promptFile, input.mcp ? mcpFile : undefined].filter((file): file is string => Boolean(file));
+    const { transcript, rest } = claudeHistory(resume ? [] : input.earlier ?? [], { cwd: input.cwd, uuid: this.uuid, now: this.now });
+    const historyFile = transcript ? `${base}.history.jsonl` : undefined;
+    const temp = [promptFile, historyFile, input.mcp ? mcpFile : undefined].filter((file): file is string => Boolean(file));
     const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
@@ -208,8 +213,10 @@ export class ClaudeEngine implements Engine {
         if (input.tools.length === 0 && !resume) args.push('--no-session-persistence');
       }
       if (input.outputSchema) args.push('--json-schema', JSON.stringify(input.outputSchema));
-      args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])] : ['--session-id', sessionId]));
-      const content = await this.content(input);
+      if (historyFile) await this.files.writeFile(historyFile, transcript!);
+      args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])]
+        : [...(historyFile ? ['--resume', historyFile, '--fork-session'] : []), '--session-id', sessionId]));
+      const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await this.content(input)];
       if (bodies) await this.files.mkdir(bodies.dir).catch(() => {});
       const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...(bodies ? bodiesEnv(bodies.dir) : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
       const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
@@ -222,6 +229,10 @@ export class ClaudeEngine implements Engine {
     }
     const { parser, broken, interrupted } = ran;
     const s = parser.state;
+    // No model call ran and the CLI could not take the transcript: the same turns as text, once, in a session of its own.
+    if (historyFile && !interrupted && !input.signal.aborted && s.modelCalls === 0 && !this.refused(parser) && (!ran.started || MISSING_SESSION.test(s.errorText ?? ''))) {
+      return this.runTurn({ ...input, earlier: [{ role: 'user', text: earlierText(input.earlier!) }] }, false);
+    }
     this.forks.settle(resume, s.sessionId, s.done && !broken); // B-057: a fork the CLI took is no longer pending
     this.cli.seen(s.version, () => runCli(this.deps.supervisor, exe, ['--help'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs: 30_000, owner: 'claude-help' }).then((help) => help.stdout));
     this.rememberWindows(input.account.id, s.contextWindows);

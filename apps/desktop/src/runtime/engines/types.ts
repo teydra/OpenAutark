@@ -15,7 +15,11 @@ export interface EngineCaps {
   structured: boolean; // supports output schemas for decisions
   ownTools: boolean; // brings its own shell/file/web tools (codex, claude, acp)
   fork?: boolean; // B-057: can fork a native session of the same account into a new one (Engine.fork – Codex thread/fork, Claude --fork-session)
+  history?: boolean; // starts a conversation from earlier turns (EngineTurnInput.earlier); without it they come as text in `input`
 }
+
+/** One turn from before a fresh start, with its role: what was said to the agent, or what it said itself. */
+export interface EarlierTurn { role: 'user' | 'assistant'; text: string }
 
 // ---- B-057: native fork of a session (a split starts as its parent with the context it had) ----
 
@@ -100,7 +104,10 @@ export interface EngineTurnInput {
    *  for this turn (all of it on a new session, what changed on a resumed one) – every engine sends it as the first
    *  block of this turn's input (shared.ts contextText), never in a system prompt or instructions. */
   system: { stable: string; volatile: string };
-  input: TurnInputItem[]; // only what is new for this turn (or the full projection for stateless engines)
+  /** A fresh start only (no `session`), oldest first: the conversation so far as real turns, before `system.volatile` and `input`.
+   *  Only for an engine with `caps.history`, which sends every one of them or fails the turn – none is dropped silently. */
+  earlier?: EarlierTurn[];
+  input: TurnInputItem[]; // only what is new for this turn
   tools: ToolSpec[]; // our workforce tools for this turn
   callTool: (name: string, args: unknown, callId: string) => Promise<ToolOutput>;
   mcp?: { url: string; token: string }; // our MCP hub for CLI engines

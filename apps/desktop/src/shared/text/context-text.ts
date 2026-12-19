@@ -154,9 +154,22 @@ export const isEngineContext = (body: unknown): body is EngineContext =>
 
 const INSTRUCTIONS = /^\s*<my-instructions>\n([\s\S]*?)\n<\/my-instructions>\s*/;
 
+/** The turns from before that a fresh session was given with their roles (runtime/engines/types.ts EarlierTurn), as the record's turns. */
+function givenTurns(value: unknown): ContextTurn[] {
+  const out: ContextTurn[] = [];
+  for (const turn of list(value)) {
+    if (!isRec(turn) || typeof turn.text !== 'string') continue;
+    if (turn.role !== 'assistant') { out.push({ input: [turn.text], work: [] }); continue; }
+    if (!out.length) out.push({ input: [], work: [] });
+    out[out.length - 1]!.work.push({ kind: 'answer', text: turn.text });
+  }
+  return out;
+}
+
 /** What an engine with its own session was handed for one turn: Claude Code's stdin line, Codex's turn/start, an ACP prompt,
- *  the demo engine's input. An ACP agent takes our system prompt inside the first prompt. Undefined: no engine input. */
-export function engineInput(body: unknown): { system?: string; input: string[]; builtIn?: string[] } | undefined {
+ *  the demo engine's input; `earlier`: the turns a fresh session was given before it. An ACP agent takes our system prompt
+ *  inside the first prompt. Undefined: no engine input. */
+export function engineInput(body: unknown): { system?: string; earlier: ContextTurn[]; input: string[]; builtIn?: string[] } | undefined {
   if (!isRec(body)) return undefined;
   const params = isRec(body.params) ? body.params : undefined;
   const line = isRec(body.stdin) && isRec(body.stdin.message) ? body.stdin.message.content : body.stdin;
@@ -171,7 +184,7 @@ export function engineInput(body: unknown): { system?: string; input: string[]; 
     return text.slice(inside[0].length);
   }).filter((text) => text.trim());
   const builtIn = list(body.builtIn).map(String);
-  return { ...(prompt ? { system: prompt } : {}), input, ...(builtIn.length ? { builtIn } : {}) };
+  return { ...(prompt ? { system: prompt } : {}), earlier: givenTurns(body.earlier), input, ...(builtIn.length ? { builtIn } : {}) };
 }
 
 const isPrompt = (item: unknown): boolean => isRec(item) && (item.role === 'system' || item.role === 'developer');
@@ -194,7 +207,7 @@ export function contextBlocks(raw: string): ContextBlock[] {
   }
   const engine = engineInput(body);
   if (engine) { // a snapshot from before the app recorded an engine's tools and earlier turns
-    return [...system(engine.system), ...tools, note("Recorded by an earlier version: the engine's tools and earlier turns show from this agent's next turn."), ...said(engine.input)];
+    return [...system(engine.system), ...tools, note("Recorded by an earlier version: the engine's tools and earlier turns show from this agent's next turn."), ...engine.earlier.flatMap(turnBlocks), ...said(engine.input)];
   }
   const items = list(body.messages ?? body.input);
   const first = items.findIndex((item) => !isPrompt(item));

@@ -30,6 +30,8 @@ export interface DeltaResult {
   text: string;
   images: Array<{ path: string; mime: string }>;
   lastSeq: number;
+  /** The messages whose line really is in `text` (not one cut for space): a fresh start leaves exactly these out of its turns. */
+  shown?: string[];
 }
 
 export function renderContext(services: RuntimeServices, agentId: string): RenderContext {
@@ -100,7 +102,9 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const asks = visible.some((message) => isHumanActor(message.authorId)) ? openAsksNote(services, agent.id, conversationId) : '';
   if (asks) newLines.push(asks);
 
-  return { text: budget(newLines, TOTAL_CHARS).join('\n'), images: freshLines.images, lastSeq };
+  const kept = budget(newLines, TOTAL_CHARS);
+  const inText = new Set(kept);
+  return { text: kept.join('\n'), images: freshLines.images, lastSeq, shown: freshLines.ids.filter((_, i) => inText.has(freshLines.lines[i])) };
 }
 
 /** Attachments of the new lines delta() would render – the same newest-60 window (for AttachmentTexts.prepare). */

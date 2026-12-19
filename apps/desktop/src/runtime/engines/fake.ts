@@ -40,7 +40,7 @@
 
 import type { Account, EngineId } from '../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult, EngineForkInput, EngineForkResult } from './types.ts';
-import { outputText } from './shared.ts';
+import { earlierText, outputText } from './shared.ts';
 import { HELD, OWN_LABEL, withoutHistory } from '../context/projection.ts';
 import { ASKED } from '../../shared/model/splits.ts';
 
@@ -67,7 +67,7 @@ function toVerify(text: string): Set<string> {
 
 export class FakeEngine implements Engine {
   readonly id: EngineId = 'fake';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: true, ownTools: false, fork: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: true, ownTools: false, fork: true, history: true };
   readonly fork = fakeFork();
   private readonly script?: FakeScript;
   private sessions = 0;
@@ -106,6 +106,7 @@ export class FakeEngine implements Engine {
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
     const session = input.session ?? { ref: `fake-session-${++this.sessions}`, generation: 1 };
     const text = input.input.filter((i) => i.type === 'text').map((i) => (i as { text: string }).text).join('\n');
+    const given = [earlierText(input.earlier ?? []), text].filter(Boolean).join('\n\n'); // directives run from this turn's own input only
     const key = `${input.agentId}\n${session.ref}`;
     const { fresh, held } = this.received.read(key, text);
     const stopped = (): EngineTurnResult => {
@@ -113,12 +114,12 @@ export class FakeEngine implements Engine {
       return { text: '', stop: 'interrupted', session };
     };
     if (input.signal.aborted) return stopped();
-    input.onRequest?.('engine', { system: input.system, input: input.input, tools: input.tools });
+    input.onRequest?.('engine', { system: input.system, ...(input.earlier?.length ? { earlier: input.earlier } : {}), input: input.input, tools: input.tools });
     if (fresh.includes('[[limit]]')) return { text: '', stop: 'limit', session, error: { code: 'rate_limited', message: 'The usage limit of this account was reached.', retryAfterMs: 60_000 } };
     if (fresh.includes('[[fail]]')) return { text: '', stop: 'error', session, error: { code: 'internal', message: 'The model could not complete this turn.' } };
     const parts: string[] = [];
     const hang = input.outputSchema ? null : HANG.exec(fresh); // a helper turn reads the person's words as data: they are no script for it
-    if (hang && toVerify(text).has(hang[1])) parts.push(`${hang[1]} not started again: its effect is unknown, so I verify first.`);
+    if (hang && toVerify(given).has(hang[1])) parts.push(`${hang[1]} not started again: its effect is unknown, so I verify first.`);
     else if (hang) {
       let args: unknown = {};
       try { args = hang[2] ? JSON.parse(hang[2]) : {}; } catch { args = {}; }
@@ -149,10 +150,10 @@ export class FakeEngine implements Engine {
     }
     const answer = parts.join('\n\n');
     for (const chunk of answer.match(/.{1,40}/gs) ?? []) emit({ type: 'text', delta: chunk });
-    emit({ type: 'usage', inputTokens: text.length, outputTokens: answer.length });
+    emit({ type: 'usage', inputTokens: given.length, outputTokens: answer.length });
     let structured: unknown;
     if (input.outputSchema) structured = scripted(fresh) ?? { ok: true };
-    return { text: answer, stop: 'done', session, usage: { inputTokens: text.length, outputTokens: answer.length }, structured };
+    return { text: answer, stop: 'done', session, usage: { inputTokens: given.length, outputTokens: answer.length }, structured };
   }
 
   async dispose(): Promise<void> {}

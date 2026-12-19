@@ -12,9 +12,8 @@ import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { finalizeOutput } from '../../../src/runtime/tools/outputs.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
+import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
-import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -48,7 +47,7 @@ function setup() {
   }
   const items = () => contextItems(services, AGENT, MAIN_THREAD);
   const fold = (change: Parameters<typeof applyFold>[3]) => applyFold(db, AGENT, MAIN_THREAD, change, items(), clock.now());
-  const fresh = () => freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }) ?? '';
+  const fresh = () => freshText(freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }));
   return { db, clock, services, items, fold, fresh };
 }
 
@@ -230,11 +229,11 @@ test('five compactions in a row: the person\'s latest lines stay word for word, 
   h.org.add(agent('ag_kon', 'Konrad'));
   const chat = h.chats.create({ agentIds: ['ag_kon'], createdBy: HUMAN_ID });
   const items = () => contextItems(h.services, 'ag_kon', MAIN_THREAD);
-  // What a new session reads: the live section of the person's words (context/orders.ts) and the look-back.
-  const fresh = () => `${freshStart(h.services, { agentId: 'ag_kon', thread: MAIN_THREAD }) ?? ''}\n\n${ordersSection(h.services, 'ag_kon')}`;
+  // What a new session reads: the turns it starts with, the person's open lines among them.
+  const fresh = () => freshText(freshStart(h.services, { agentId: 'ag_kon', thread: MAIN_THREAD }));
   const said: string[] = [];
   for (let round = 1; round <= 5; round++) {
-    // Round 3's line is long: the items clip it, the person's section brings it whole.
+    // Round 3's line is long: other lines are clipped, the person's open ones stand whole.
     const body = round === 3 ? `Round 3: ${'bitte alles ganz simpel bauen, '.repeat(80)}ENDE3` : `Round ${round}: mach das selbstfertig, Wort ${round}.`;
     said.push(body);
     const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
@@ -275,7 +274,7 @@ test('a kept item stays in the fresh start, however much came after it', async (
   const a = h.items()[0].id;
   await read(h.services, 'compact', { keep: [a] });
   later(h, 'run_long', 35);
-  assert.ok(h.fresh().includes(`${a} alpha {"q":"alpha"} → output of alpha`), 'past the character budget');
+  assert.ok(h.fresh().includes(`alpha {"q":"alpha"} → output of alpha`), 'past the character budget');
   assert.ok(h.fresh().length < 45_000, 'still bounded');
   // Past the item window too: 300 newer items, 60 newer runs.
   later(h, 'run_many', 305);

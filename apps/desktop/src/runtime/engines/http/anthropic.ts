@@ -81,7 +81,8 @@ export class AnthropicEngine extends HttpEngine {
       if (part.type === 'text') content.push({ type: 'text', text: part.text });
       else content.push({ type: 'image', source: { type: 'base64', media_type: part.mime, data: await this.image(part.path) } });
     }
-    const messages: Array<Record<string, unknown>> = [{ role: 'user', content: content.length ? content : [{ type: 'text', text: '(continue)' }] }];
+    const messages: Array<Record<string, unknown>> = (input.earlier ?? []).map(({ role, text }) => ({ role, content: [{ type: 'text', text }] }));
+    messages.push({ role: 'user', content: content.length ? content : [{ type: 'text', text: '(continue)' }] });
     const system: Array<Record<string, unknown>> = [];
     // 1h instead of the default 5 min: an agent woken by an event comes back minutes to an hour later, and a write
     // costs 2x against a read at 0.1x, so the second turn on the same prompt already pays for it.

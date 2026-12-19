@@ -1,7 +1,7 @@
 // The person's orders survive compaction word for word (CEO 15.12.2026 19:22: a kept line is "einfach nur User-Nachricht
 // mit einer ID so und so aus Chat so und so"): a rule given hours ago, a correction that replaces an order, an exact quote
 // and the next action – fresh, after a long stretch, after two compactions and after a restart – each with its chat and
-// message id, whatever the handover says. What a new session reads is its live sections plus the fresh-start record.
+// message id, whatever the handover says. What a new session reads is its live sections plus the turns it starts with.
 // Owns: these checks. Never: a real engine.
 
 import { test } from 'node:test';
@@ -12,11 +12,11 @@ import type { RunJournal } from '../../../src/runtime/contracts/safety.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
-import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
+import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
 import { originalItem } from '../../../src/runtime/context/items.ts';
 import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
-import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
+import { ORDERS_HELD, volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -41,10 +41,10 @@ function world(db?: Db, at?: number) {
   return h;
 }
 
-/** What a new session of the agent reads: its live sections, then the fresh-start record. */
+/** What a new session of the agent reads: its live sections, then the turns it starts with. */
 function reads(services: RuntimeServices): string {
   const live = volatileSections(services, { agent: agent(AGENT, 'Konrad'), thread: MAIN_THREAD, route: ROUTE }).map((section) => section.text);
-  return [...live, freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }) ?? ''].join('\n\n');
+  return [...live, freshText(freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }))].join('\n\n');
 }
 
 const compact = (services: RuntimeServices, args: Record<string, unknown>) =>
@@ -193,11 +193,12 @@ test('a line taken out stays out however many lines are settled after it; a chat
   assert.ok(!kept.includes(gone.id));
 });
 
-test('the person\'s lines go to a session once: a resumed one gets the turn\'s new line, not the section again', () => {
-  const first = volatileDelta([{ name: 'now', text: '## Now\n09:00' }, { name: 'orders', text: '## The person\'s words to me\nA' }], undefined);
-  assert.match(first.text, /\nA$/);
-  const next = volatileDelta([{ name: 'now', text: '## Now\n09:05' }, { name: 'orders', text: '## The person\'s words to me\nA\nB' }], first.sections);
+test('the person\'s lines go to a session once: the mark that it holds them stays, and is never said to be out of date', () => {
+  const first = volatileDelta([{ name: 'now', text: '## Now\n09:00' }], ORDERS_HELD);
+  assert.equal(first.text, '## Now\n09:00');
+  const next = volatileDelta([{ name: 'now', text: '## Now\n09:05' }], first.sections);
   assert.equal(next.text, '## Now\n09:05');
+  assert.deepEqual(next.sections.orders, ORDERS_HELD.orders);
 });
 
 /** A line of the person in `conversationId`, read by the agent, a second after the one before. */
@@ -240,7 +241,7 @@ test('the search for a turn never brings back a line a newer one replaced; chat 
   const by = said(h, chat.id, 'Wait for the review instead.');
   h.clock.advance(1_000);
   await compact(h.services, { handover: HANDOVER, replaced: [{ id: old.id, by: by.id }] });
-  const turn = () => freshStart(h.services, { agentId: AGENT, thread: MAIN_THREAD, focus: 'Orchidbudget' }) ?? '';
+  const turn = () => freshText(freshStart(h.services, { agentId: AGENT, thread: MAIN_THREAD, focus: 'Orchidbudget' }));
   const text = turn();
   assert.doesNotMatch(text, /ship Friday/, 'the replaced words do not come back by themselves');
   for (const line of others) assert.ok(text.includes(line.body), `all three places go to lines that still hold: ${line.body}`);
