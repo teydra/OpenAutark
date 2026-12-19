@@ -78,10 +78,15 @@ const PART = '.autark-part';
 /** Names one of the systems cannot hold: its forbidden characters, a trailing dot or space, a device name. */
 const UNPORTABLE = /[\\:*?"<>|\u0000-\u001f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
+/** Whether a file or folder of this name stays on its device. */
+export const skipped = (name: string): boolean => SKIP.has(name);
+/** Whether every system can hold a file of this name. */
+export const portable = (name: string): boolean => name !== '' && name !== '.' && name !== '..' && !UNPORTABLE.test(name);
+
 /** Whether `rel` (forward slashes, below a home project) is a path the mirror carries. */
 function homeCarries(rel: string): boolean {
   if (!rel || rel.length > 1024 || rel.endsWith(PART)) return false;
-  return rel.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && !SKIP.has(part) && !UNPORTABLE.test(part));
+  return rel.split('/').every((part) => portable(part) && !skipped(part));
 }
 
 const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
