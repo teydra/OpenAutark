@@ -309,7 +309,7 @@ watcher's ring and morning-pass timers §4.3).
   `<companies>/.memory` (`system/pc-memory.ts`): critical memory counts for the whole PC (another company's turns hold one of a
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
-  All of Autark has one memory budget (`ai.memoryGb`; 0 = half of the RAM; one value per PC, 3 GB at least).
+  All of Autark has one memory budget per PC: half of the RAM, 3 GB at least; it is automatic, there is no setting for it.
   Over it only further splits nobody waits for are held, ten minutes at most; a person's turn, an agent's own turn and an awaited
   split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
   trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute, and only while turns work and the PC uses more
@@ -1894,8 +1894,9 @@ About card and changed in Settings › Security. `settings.json` section `securi
 `securityOf(settings)`, defaults `securityDefaults(mode)`; schema `runtime/settings/security-keys.ts`). **Per PC since
 the Umzug round (21.11.2026):** the section is one of the local sections that never travel (`devices/sync/settings.ts`
 `LOCAL_SECTIONS`: devices, pwa, security; a PC before this version that still sends it is ignored), so each PC has its
-own mode – Settings › Security heads "This PC – <name>". An agent works under the rules of the PC its call runs on; a
-moved agent reads the new PC's line in its prompt. The topic texts below stay company-wide (they travel as files).
+own mode – Settings › Security heads "This PC – <name>" (away from the PC "Your PC – <name>"). An agent works under the
+rules of the PC its call runs on; a moved agent reads the new PC's line in its prompt. The topic texts below stay
+company-wide (they travel as files).
 **The device switch "Agents may work on this device"** (17.12.2026; replaces `security.otherPcs`, an old key is dropped as
 unknown): one switch per device, on by default, under the mode (`ui/settings/agents-here.tsx`). Off, no agent runs
 anything on or reaches into that device – no shell, screen, files or phone steps; the person still puts things in (chats,
@@ -3006,7 +3007,10 @@ area). On the phone, files open with the system app.
   (`team/TitleMenu.tsx`); on the phone a ⋯ button and long press.
 * **Fewer icons**: icons only where they carry meaning (rail, header cells); menus, settings rows and groups have none.
 * **Settings pages** (`ui/settings/Settings.tsx` with `SettingsNav.tsx`, `sections.ts`; `#/settings/<page>`), each a view
-  on a file the AI edits through a skill, with a cell that opens that file in the file tab: **General**, **Models**
+  on a file the AI edits through a skill, with a cell that opens that file in the file tab. `settings.json` lies on the PC, so a phone or browser lists a PC's values
+  under "Your PC" (pages **PC settings** and **Security**) and only what it keeps itself under "This phone" / "This browser";
+  in the PC's own window they are "This device" (`place.ts`, `sections.ts` `pagesAt`; the keys' scope: `settings-scope.ts`;
+  `settings-pages-scope.test.ts` fails when a page offers a key of the wrong scope). Pages: **General**, **Models**
   (`ModelSetup.tsx`, shared with the first run: plans found on this PC, connected accounts and one connection form;
   `ModelUses.tsx`: one row per use with a provider select and a separate model cell, "Other…" takes a free name, and
   only "Model choice" below them; both write the `providers` and `routing` sections of `settings.json`,
