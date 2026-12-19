@@ -168,10 +168,10 @@ function plain(brain: Model): Engine {
       const ref = input.session?.ref ?? `acp_${sessions.size + 1}`;
       const talk = sessions.get(ref) ?? [];
       sessions.set(ref, talk);
-      input.onEvent({ type: 'session', session: { ref, generation: 1 } });
+      input.onEvent({ type: 'session', ref, generation: 1 });
       talk.push({ role: 'user', text: [input.system.volatile, textOf(input.input)].filter(Boolean).join('\n\n') });
       brain.look(talk);
-      input.onEvent({ type: 'usage', usage: { inputTokens: 100, outputTokens: 10 } });
+      input.onEvent({ type: 'usage', inputTokens: 100, outputTokens: 10 });
       await brain.work();
       talk.push({ role: 'assistant', text: brain.answer });
       return { text: brain.answer, stop: 'done', session: { ref, generation: 1 } };

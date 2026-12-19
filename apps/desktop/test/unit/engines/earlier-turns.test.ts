@@ -192,7 +192,7 @@ test('codex: when nobody knows whether the items arrived the thread is not used:
   const result = await h.engine.run(input);
   assert.deepEqual([result.stop, result.session], ['error', undefined]);
   assert.equal(h.sent('turn/start').length, 0);
-  assert.equal(events.some((event) => event.type === 'session'), false);
+  assert.equal(events.some((event: any) => event.type === 'session'), false);
 });
 
 // ------------------------------------------------------------------ HTTP engines
