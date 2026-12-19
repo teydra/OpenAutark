@@ -31,6 +31,7 @@ import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { securityOf } from '../../shared/model/system.ts';
+import { inFullAutark } from '../security/full-autark.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agreementsSection } from '../security/agreements.ts';
 import type { Account } from '../../shared/model/providers.ts';
@@ -137,11 +138,12 @@ export function languageSection(templates: PromptTemplates, agent: Agent, values
 }
 
 /** "## What <name> and I agreed": the security mode, its switches and texts (security/agreements.ts; '' when they cannot be read). */
-export function securitySection(services: RuntimeServices, name: string, agentId?: string): string {
+export function securitySection(services: RuntimeServices, name: string, agentId?: string, split = false): string {
   return safe(() => {
     const topics = securityTopics(services);
     const text = (mode: SecurityMode, topic: SecurityTopic) => { const own = topics.text(mode, topic, agentId); return safe(() => services.secrets.redact(own), own); };
-    return agreementsSection({ security: securityOf(services.settings.get()), name, folder: (mode) => path.join(services.paths.data, SECURITY_DIR, mode), text });
+    return agreementsSection({ security: securityOf(services.settings.get()), name, folder: (mode) => path.join(services.paths.data, SECURITY_DIR, mode), text,
+      ...(agentId && !split && inFullAutark(services, agentId) ? { full: topics.fullText() } : {}) }); // a split part keeps the Trust AI text
   }, '');
 }
 
@@ -172,7 +174,7 @@ export function companyHow(templates: Pick<PromptTemplates, 'renderText'>, value
 export interface StableSection { name: string; text: string }
 
 /** The stable prompt's non-empty sections in reading order; joined by a blank line they are the system prompt (context/service.ts). */
-export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): StableSection[] {
+export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[]; split?: boolean }): StableSection[] {
   const { agent, mode, route } = input;
   const offered = offeredTools(services, agent, mode); // one offer for the skills line and the environment (the turn's own rule)
   const values = identityValues(services, agent);
@@ -185,7 +187,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'more-tools', text: moreToolsFor(services, input) },
     { name: 'rich-answers', text: blockLine(blockOptions(services, { agent, mode, route })) }, // one line; the quick reference is ui.help "blocks"
     { name: 'mode', text: modeSection(mode) },
-    { name: 'security', text: securitySection(services, values.user_name, agent.id) }, // owner 19.11.2026: Trust AI mode or Secure mode
+    { name: 'security', text: securitySection(services, values.user_name, agent.id, input.split) }, // owner 19.11.2026: Trust AI mode or Secure mode
     { name: 'language', text: languageSection(templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
   ];
   return sections.filter((section) => section.text.trim());
