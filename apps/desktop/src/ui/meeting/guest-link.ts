@@ -6,6 +6,8 @@
 //
 // Protocol 2 (0.3.68). Guest → host: { text } · { signal, to }. Host → guest: { wait, v } while it asks · { welcome, v, you }
 // when let in · { people } · { signal, from } · { from, name, text, guest? } · { gone: why } before it closes.
+// C38: { recording: name } while somebody records the meeting and { recording: '' } when it ended. A page that shows it says so
+// when it asks (`signs`); any other is told in a line of its chat, so no guest is recorded unseen.
 // Protocol 1 (0.3.65–0.3.67): the host's first frame is { welcome, voice }, then { name, text } both ways and sound with
 // the host alone. An old page with this host and this page with an old host chat; they have no sound or picture. An old
 // page gives up 25 s after it opened unless it was welcomed, and shows no wait of its own: it is welcomed at once and told
@@ -15,7 +17,7 @@ import { b64url, fromB64url, fromUtf8, random, readU32, same, utf8 } from '../..
 import { fingerprint, newDeviceKey, sign } from '../../shared/link/crypto.ts';
 import { boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, type CounterCipher } from '../../shared/link/seal.ts';
 import { Tunnel } from '../../shared/link/tunnel.ts';
-import { callSignal, type CallSignal } from '../../shared/model/call.ts';
+import { callSignal, recordingNotice, type CallSignal } from '../../shared/model/call.ts';
 import { DEFAULT_RELAY, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 
 const INFO = 'autark-guest-v1';
@@ -30,6 +32,7 @@ const MAX_PEOPLE = 60;
 const LAST_WORD_MS = 250;
 /** What an old page reads in its chat, the one place where it shows words of ours. */
 const oldPageLine = (text: string) => ({ name: 'Autark', text });
+const RECORDING_ENDED = 'The recording has ended.';
 const OLD_WAITS = oldPageLine('The host sees that you are here. Nobody reads what you write until they let you in.');
 const OLD_CHATS = oldPageLine('You are in. This page can only chat: nobody hears you, whatever its microphone button says. For sound and video, open the invitation link again.');
 
@@ -172,7 +175,7 @@ export interface HostEvents {
   ended(): void;
 }
 
-interface Peer extends HostedGuest { cipher: CounterCipher; wire?: Tunnel; gone?: true; mayWrite(): boolean; maySignal(): boolean }
+interface Peer extends HostedGuest { cipher: CounterCipher; wire?: Tunnel; gone?: true; /** Its page shows the recording sign. */ signs: boolean; mayWrite(): boolean; maySignal(): boolean }
 
 /** Opens a meeting to guests. Nobody is let in before `direct(true)` or `admit`. */
 export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
@@ -183,6 +186,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
   let people: readonly GuestPerson[] = [];
   let direct = false;
   let over = false;
+  let recorder = ''; // who records the meeting
 
   const tell = (peer: Peer, frame: object) => { if (!peer.gone) peer.wire?.send(JSON.stringify(frame)); };
   const inside = () => [...peers.values()].filter((peer) => peer.state === 'in' && !peer.gone && peer.wire);
@@ -196,11 +200,17 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     const all: GuestPerson[] = [...people, ...guests.map(({ id, name, media }) => ({ id, name, guest: true as const, ...(media ? { media: true as const } : {}) }))];
     for (const peer of guests) if (peer.media) tell(peer, { people: all.filter((one) => one.id !== peer.id).slice(0, MAX_PEOPLE) });
   }
+  /** Tells a guest that the meeting is recorded, or no longer is. */
+  function sign(peer: Peer): void {
+    const text = recorder ? `${recordingNotice(recorder)}.` : RECORDING_ENDED;
+    tell(peer, peer.signs ? { recording: recorder } : peer.media ? { from: '', ...oldPageLine(text) } : oldPageLine(text));
+  }
   function admit(id: string): void {
     const peer = find(id);
     if (!peer || over || peer.state === 'in' || !peer.wire) return;
     peer.state = 'in';
     tell(peer, peer.media ? { welcome: true, v: GUEST_PROTOCOL, you: peer.id } : OLD_CHATS);
+    if (recorder) sign(peer);
     changed();
     roster();
   }
@@ -283,13 +293,13 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       if (over || peers.size >= MAX_GUESTS || peers.has(from) || out.has(from) || !FP.test(from) || !KEY.test(e) || used.size >= 1024 || used.has(e)) return refuse();
       const cipher = await fromSender(net.box, e, INFO);
       if (!cipher || b64url(fromB64url(e)) !== e) return refuse();
-      const request = await openJson(cipher, String(f.c)) as { token?: unknown; name?: unknown; fp?: unknown; v?: unknown } | undefined;
+      const request = await openJson(cipher, String(f.c)) as { token?: unknown; name?: unknown; fp?: unknown; v?: unknown; signs?: unknown } | undefined;
       const name = cleanGuestName(request?.name);
       if (!name || request?.fp !== from || typeof request.token !== 'string' || !same(utf8(request.token), utf8(secret))) return refuse();
       // One admission per ephemeral key: never restart the cipher's counters for a replay.
       used.add(e);
       const media = typeof request.v === 'number' && request.v >= GUEST_PROTOCOL;
-      peers.set(from, { id: guestId(), name, state: 'asking', media, cipher, mayWrite: budget(20), maySignal: budget(150) });
+      peers.set(from, { id: guestId(), name, state: 'asking', media, signs: media && request.signs === true, cipher, mayWrite: budget(20), maySignal: budget(150) });
       net.send({ t: 'update', peers: [...peers.keys()] });
       net.send({ t: 'pairReply', ref: f.ref, c: 'ok' });
     },
@@ -307,6 +317,8 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     remove: (id: string) => dismiss(id, 'removed'),
     /** The others in the call, as guests may see them. */
     people(next: readonly GuestPerson[]): void { if (JSON.stringify(next) !== JSON.stringify(people)) { people = next; roster(); } },
+    /** Who records the meeting ('': nobody). */
+    recording(name: string): void { if (name !== recorder) { recorder = name; for (const peer of inside()) sign(peer); } },
     /** Somebody's signal for a guest. */
     signal(from: string, to: string, signal: CallSignal): boolean {
       const peer = find(to);
@@ -340,6 +352,8 @@ export interface GuestEvents {
   /** Let in. `legacy`: the host's app is older – chat only. */
   inside(session: { you: string; legacy: boolean }): void;
   people(people: GuestPerson[]): void;
+  /** Who records the meeting ('': nobody any more). */
+  recording(name: string): void;
   signal(from: string, signal: CallSignal): void;
   line(line: GuestLine): void;
   ended(why: GuestGone): void;
@@ -378,6 +392,7 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
       return;
     }
     if (frame.people !== undefined && !legacy) events.people(guestPeople(frame.people));
+    if (typeof frame.recording === 'string' && !legacy) events.recording(cleanGuestName(frame.recording) || (frame.recording ? 'Somebody' : ''));
     const signal = callSignal(frame.signal);
     if (signal && !legacy && typeof frame.from === 'string' && ID.test(frame.from)) events.signal(frame.from, signal);
     const text = cleanText(frame.text);
@@ -389,7 +404,7 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
     async ready() {
       const sealed = await toBox(boxKey, INFO);
       cipher = sealed.cipher;
-      net.send({ t: 'pair', ref: 1, to: host, e: sealed.e, c: await sealJson(cipher, { token, name, fp: net.me, v: GUEST_PROTOCOL }) });
+      net.send({ t: 'pair', ref: 1, to: host, e: sealed.e, c: await sealJson(cipher, { token, name, fp: net.me, v: GUEST_PROTOCOL, signs: true }) });
     },
     down() { if (state !== 'over') { state = 'over'; events.ended(why); } },
     frame(f) {

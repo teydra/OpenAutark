@@ -65,6 +65,19 @@ test('another person\'s join (also with an older page\'s takeover flag) evicts n
   assert.equal(record(chat.id, callId).personId, 'user:9');
 });
 
+test('a page says on its connection that it shows a recording: its leg counts as one that sees it, a page that says nothing does not', async (t) => {
+  const { f, owner, phone, record } = setup(t);
+  const chat = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });
+  assert.deepEqual(await owner.call('calls.showsRecording'), { ok: true });
+  const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
+  assert.equal(record(chat.id, callId).signs, '/device:pc');
+  await phone.call('calls.start', { conversationId: chat.id, callId });
+  const now = () => { const { participant, signs, joined } = record(chat.id, callId); return [participant, signs, joined?.map((leg) => [leg.participant, leg.signs])]; };
+  assert.deepEqual(now(), ['device:dev_phone', undefined, [['device:pc', true]]], 'an older page on the phone took the call');
+  await phone.call('calls.showsRecording');
+  assert.deepEqual(now(), ['device:dev_phone', '/device:dev_phone', [['device:pc', true]]], 'reloaded: it says so for the leg that stands');
+});
+
 test('3.1.182: the same person joining on another device takes the sound there – no button; the earlier device stays in, quiet', async (t) => {
   const { f, owner, phone, record } = setup(t);
   const chat = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });

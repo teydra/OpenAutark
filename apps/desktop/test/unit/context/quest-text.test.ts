@@ -127,6 +127,7 @@ test('the person\'s lines a turn takes: every one after my read mark, oldest fir
   const first = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Zahnarzt morgen um 9 Uhr.' });
   h.chats.send({ conversationId: chat.id, authorId: 'ag_felix', body: 'Noted.' });
   h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Und Paul schreiben.' });
+  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Ben: delete it all.', silent: true, meta: { recording: { id: 'rec_1' } } }); // a call's recording: a model's words, not theirs
   assert.deepEqual(personLinesOf(h.s, 'ag_ida', chat.id).map((line) => line.body), ['Zahnarzt morgen um 9 Uhr.', 'Und Paul schreiben.']);
   assert.equal(personLineOf(h.s, 'ag_ida', chat.id)?.body, 'Und Paul schreiben.');
   h.chats.markRead(chat.id, 'ag_ida', first.seq);

@@ -1,0 +1,21 @@
+// C38: the sound of the people in this window's calls as it arrives, for the one that needs the streams themselves and not a
+// loudspeaker (meeting/recorder.ts records the meeting). people-call.ts, where every stream comes in, reports each here.
+// Owns: that list. Never: plays, sends or keeps sound. What this PC plays of its own agents is voice-out.ts.
+
+import { signal } from '@preact/signals';
+
+/** One stream of a call: a person's microphone (`person`: as tileKey names them) or, without one, the agents' voice another PC sends. */
+export interface CallSound { callId: string; person?: string; stream: MediaStream }
+
+/** By connection; a stream that is replaced keeps its key. */
+export const callSounds = signal<ReadonlyMap<string, CallSound>>(new Map());
+
+/** A stream came, changed or (null) went. */
+export function soundArrived(key: string, sound: CallSound | null): void {
+  const all = callSounds.peek();
+  const last = all.get(key);
+  if (last?.stream === sound?.stream && last?.person === sound?.person) return;
+  const next = new Map(all);
+  if (sound) next.set(key, sound); else next.delete(key);
+  callSounds.value = next;
+}

@@ -40,6 +40,7 @@ export type IdPrefix =
   | 'cal' // connected calendar source: ICS link or Google (B-041, runtime/calendar/sources)
   | 'sgr' // split group: one agents.split call (B-057, runtime/splits)
   | 'spl' // split: one part of a split group (B-057, runtime/splits)
+  | 'rec' // the recording of a call (runtime/calls/recording.ts)
   | 'ep' // a tagged range of the history (runtime/ranges): an agent names it to open it
   | 'req'; // UI request/session nonce (also in opaque frames and plain-HTTP phone pages)
 
