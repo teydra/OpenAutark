@@ -117,11 +117,7 @@ function gotLines(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, r
   return { sections: given.sections, orders: [...new Set(orders)] };
 }
 
-function runStatus(stop: string): RunStatus {
-  if (stop === 'done') return 'done';
-  if (stop === 'interrupted') return 'interrupted';
-  return 'failed';
-}
+const runStatus = (stop: string): RunStatus => (stop === 'done' ? 'done' : stop === 'interrupted' ? 'interrupted' : 'failed');
 
 /** Sign-in/connection problems and stops: conditions of the account or engine, not of the model. */
 const OUTAGE: ReadonlySet<string> = new Set(['unavailable', 'cancelled']);
