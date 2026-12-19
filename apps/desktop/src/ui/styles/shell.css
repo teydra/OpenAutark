@@ -269,15 +269,11 @@
 .profile-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 4px; border-radius: 50%; }
 .profile-button:hover, .profile-button[aria-expanded=true] { background: var(--hover); }
 .profile-menu { padding: 6px; }
-.profile-head {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-width: 0;
-  margin-bottom: 4px; padding: 12px 12px 12px; border-bottom: 1px solid var(--line); border-radius: 9px 9px 0 0; text-align: left;
-}
-.profile-head:hover, .profile-head:focus-visible { background: var(--hover); }
-/* the head with the fixed '+' slot (add a company) beside it */
-.profile-head-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
-.profile-head-row .profile-head { flex: 1 1 auto; margin-bottom: 0; border-bottom: 0; }
-.profile-add { flex: none; margin: 6px 4px 0 0; }
+/* the own picture and name (a tap opens the own profile), beside them the pencil and on the PC the '+' (add a company) */
+.profile-head-row { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.profile-own { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; padding: 10px 8px 8px 10px; border-radius: 9px 9px 0 0; text-align: start; }
+.profile-own:hover, .profile-own:focus-visible { background: var(--hover); }
+.profile-add { flex: none; margin-right: 4px; }
 .profile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14px * var(--ui-text, 1)); font-weight: 500; }
 .profile-company { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .profile-menu .menu-item { padding: 10px 12px; }
