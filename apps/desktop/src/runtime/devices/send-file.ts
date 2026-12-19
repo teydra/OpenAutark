@@ -113,6 +113,7 @@ export const sendFile = defineTool<{ to: number; path: string; at?: string }>({
       to: { type: 'integer', minimum: 1, description: 'The PC it goes to, by its number in my device list.' },
       path: { type: 'string', minLength: 1, maxLength: 1024 },
       at: { type: 'string', minLength: 1, maxLength: 1024, description: 'An absolute folder there.' },
+      device: { description: 'The PC the file is on; default the one I work on.' },
     },
   },
   category: 'write_local', remote: true,

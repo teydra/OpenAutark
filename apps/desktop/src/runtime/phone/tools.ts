@@ -1,14 +1,16 @@
 // phone.* tools: operate an Android phone – B-078: the person's phone with the Autark app (phone use, no ADB: serial =
 // its device id, phone/drivers.ts) or one connected to a PC over ADB (USB or wireless debugging) – and connect an ADB
-// one: phone.pair with the 6-digit code from the phone's pairing dialog, phone.connect, phone.disconnect;
-// phone.devices also lists phones nearby. Remote-capable – the phone hangs off whichever PC it is paired with. The skills
-// phone-access (the app) and phone-adb (adb) say how each is set up. Every output of an action says to look again (no
-// blind chains); phone.type through the app shows what the field reads afterwards instead (masked like any readback).
+// one: phone.pair with the 6-digit code from the phone's pairing dialog, phone.connect (with off it ends the link);
+// phone.status also lists phones nearby. Remote-capable: `device` names the phone, and the call runs on the PC that holds
+// it (tools/placement.ts), which puts it into the arguments as `serial`. The skills phone-access (the app) and phone-adb
+// (adb) say how each is set up. phone.act (act-tool.ts) is the one tool that acts on the screen; phone.tap, swipe, type and
+// key do its work and stay callable, unlisted, like phone.disconnect. Every output of an action says to look again (no
+// blind chains); typing through the app shows what the field reads afterwards instead (masked like any readback).
 // Each step names the agent (`by`) for the app's bubble; phone.say (feedback 16.11.2026 F16) puts my
 // line or question (✓ / ✕, or my own buttons – owner 19.11.2026) there, so the person sees what I do without opening
 // the app and answers with one tap.
 // KI-Runde 17.11.2026: each description opens with what the prompt's one-line list must carry – phone.say the ask,
-// phone.key the app phone's keys with notifications (what just arrived, an SMS code), phone.ui_tree that it reads the screen.
+// phone.act the app phone's keys with notifications (what just arrived, an SMS code), phone.ui_tree that it reads the screen.
 // Each tool carries its facts: phone.pair hides its code from the journal, and every phone tool works only while a phone
 // is linked or adb is on this PC (phone/linked.ts PHONE_LINKED).
 // Owns: schemas, summaries, output formatting. Never: repeats a pairing code in a summary or an output.
@@ -17,7 +19,9 @@ import type { ToolContext, ToolDef } from '../tools/types.ts';
 import { failure, json, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { imageOutput } from '../computer/tools.ts';
-import { notConnected, pairThenConnect } from './connect.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { pairThenConnect } from './connect.ts';
+import { phoneList } from './list.ts';
 import { leavingKey, movingKey } from './adb-args.ts';
 import type { JobScope } from '../../shared/model/security-settings.ts';
 import { typedText } from '../secrets/handles.ts';
@@ -31,15 +35,15 @@ import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
-import { phone, phoneStep, SERIAL } from './step.ts';
+import { actTool } from './act-tool.ts';
+import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
-const BUBBLE = { type: 'boolean', description: 'true: the screen as the person sees it, with Autark’s bubble and to-do button over the app. Default: without them.' };
-const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
+const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
 const ADDRESS = { type: 'string', minLength: 3, maxLength: 260, description: 'host:port shown on the phone.' };
@@ -48,6 +52,8 @@ const short = (value: unknown) => String(value ?? '').slice(0, 80);
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
 
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
+/** A phone's number in the device list, also written as text; no ADB serial is that short. */
+const numbered = (value: number | string): number | undefined => (/^\d{1,4}$/.test(String(value).trim()) ? Number(value) : undefined);
 
 /** Autark's own app is no place a yes is kept for: its screen holds the person's asks and settings. */
 const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
@@ -67,18 +73,17 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const wait = defineTool<PhoneWait & { serial?: string }>({
     name: 'phone.wait',
-    description: 'Waits for the person to unlock their phone, an app to come to the front, or ordinary screen text to appear or disappear. Reports the condition, not screen contents. Does not tap, open apps or wake the screen.',
+    description: 'Waits until the person unlocks their phone, an app is in front, or a text shows or goes. It reports only whether that came, not what the screen shows, and it neither taps nor wakes the screen: the way to wait for the person on their own phone.',
     inputSchema: {
       type: 'object',
       properties: {
         for: { type: 'string', enum: [...WAIT_CONDITIONS] },
-        value: { type: 'string', minLength: 1, maxLength: 200, description: 'App package or name, or ordinary screen text.' },
+        value: { type: 'string', minLength: 1, maxLength: 200, description: "The app's package or name, or the text." },
         timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
-        serial: SERIAL,
       },
       required: ['for'], additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: 'look' },
     describe: (args, ctx) => phone(`Wait on the phone for ${args.for}`, ctx, true),
     async run(args, ctx) {
@@ -90,25 +95,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
     // `waitFor` text, gone and window (the app in front) after any phone step.
     watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => phoneProbe(adb, args.serial as string | undefined, { for: kind === 'window' ? 'app' : kind as 'text' | 'gone', value }, step(ctx)) },
-  });
-
-  const devices = defineTool<Record<string, never>>({
-    name: 'phone.devices',
-    description: "Lists the Android phones I can use from this PC, with their state. The person's phone with the Autark app, phones over ADB, and phones nearby offering pairing.",
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    category: 'device', remote: true,
-    needs: { gate: 'phone', job: 'look' },
-    describe: (_args, ctx) => phone('List connected phones', ctx, true),
-    async run() {
-      if (!(await adb.available())) return text("No phone is connected: the Autark app on the person's phone is not connected to this PC right now, and adb is not installed here (skill phone-access for the app; skill phone-adb: winget install Google.PlatformTools).");
-      const list = await adb.devices();
-      const nearby = notConnected(await adb.discover().catch(() => []), list);
-      const lines = list.map((d) => `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}`);
-      const near = nearby.map((n) => `- ${n.address} · ${n.service === 'pairing' ? 'pairing dialog open (phone.pair with the code shown there)' : 'paired phone ready to connect (phone.connect)'}`);
-      if (!lines.length && !near.length) return text("No phone is connected. The person's phone joins with the Autark app (skill phone-access); another one with wireless debugging (skill phone-adb, then phone.pair).");
-      const body = [lines.length ? lines.join('\n') : 'No phone is connected.', near.length ? `Nearby:\n${near.join('\n')}` : ''].filter(Boolean).join('\n');
-      return { ...text(body), structured: { devices: list, nearby } };
-    },
   });
 
   const pair = defineTool<{ address: string; code: string; connect?: string }>({
@@ -128,21 +114,53 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       ctx.status('pairing the phone');
       const result = await pairThenConnect(adb, args);
-      if (result.connected) return text(`Paired with ${result.paired} and connected to ${result.connected}. phone.devices shows the phone as "device" once it is ready.`);
+      if (result.connected) return text(`Paired with ${result.paired} and connected to ${result.connected}. phone.status shows the phone as "device" once it is ready.`);
       return text(`Paired with ${result.paired}, not connected yet: ${result.connectError ?? 'no connect port known'} Then call phone.connect.`);
     },
   });
 
-  const connect = defineTool<{ address: string }>({
+  /** Ends the wireless link of an ADB phone, and says whether it is really gone. */
+  async function endLink(serial: string) {
+    const result = await adb.disconnect(serial);
+    // adb's answer is not the truth for every serial (an mDNS-connected phone): the list is.
+    const listed = (await adb.devices().catch(() => undefined))?.some((device) => device.serial.replace(/\.$/, '') === result.serial.replace(/\.$/, ''));
+    if (listed) return text(`${result.serial} is still connected (adb did not disconnect it). The person can turn wireless debugging off on the phone.`);
+    return text(result.was ? `Disconnected ${result.serial}. The person can turn wireless debugging off on the phone.` : `${result.serial} was not connected.`);
+  }
+
+  const connect = defineTool<{ address?: string; off?: number | string }>({
     name: 'phone.connect',
-    description: 'Connects to an already paired phone over wireless debugging. Its address under Wireless debugging changes after a restart.',
-    inputSchema: { type: 'object', properties: { address: ADDRESS }, required: ['address'], additionalProperties: false },
+    description: 'Connects this PC to a paired phone over wireless debugging, or with off ends that link. The address under Wireless debugging changes after the phone restarts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        address: ADDRESS,
+        off: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string', minLength: 1, maxLength: 120 }], description: 'In place of address: the phone to disconnect, by its number or serial.' },
+      },
+      additionalProperties: false,
+    },
     category: 'device', remote: true,
     needs: { gate: 'phone' },
-    describe: (args, ctx) => phone(`Connect to the Android phone at ${short(args.address)} from ${where(ctx)}`, ctx, false), // any host:port
+    describe(args, ctx) {
+      if ((args.address === undefined) === (args.off === undefined)) throw new WorkforceError('bad_request', 'phone.connect takes either address, to connect, or off, the phone to disconnect.');
+      if (args.off !== undefined) return phone(`Disconnect the Android phone ${short(args.off)} from ${where(ctx)}`, ctx, true);
+      return phone(`Connect to the Android phone at ${short(args.address)} from ${where(ctx)}`, ctx, false); // any host:port
+    },
+    // an older PC ends a link by its serial; it reads no number
+    wire: (args) => (args.off === undefined || numbered(args.off) !== undefined
+      ? { name: 'phone.connect', args: { ...args }, ...(args.off === undefined ? {} : { since: '0.3.70' }) }
+      : { name: 'phone.disconnect', args: { serial: args.off } }),
     async run(args, ctx) {
+      if (args.off !== undefined) {
+        const n = numbered(args.off);
+        if (n === undefined) return endLink(String(args.off));
+        const listed = ctx.services.devices.list().find((device) => device.n === n);
+        if (listed?.kind !== 'phone') return failure(`${n} is no phone in my device list: phone.status lists the phones.`);
+        const serial = await adb.adbOf?.(listed.id);
+        return serial ? endLink(serial) : failure(`${n} ${listed.name} has no wireless debugging link here that is surely this phone. The link of its Autark app stays; a phone on ADB goes by its serial from phone.status.`);
+      }
       ctx.status('connecting to the phone');
-      const result = await adb.connect(args.address);
+      const result = await adb.connect(args.address!);
       const state = (await adb.devices().catch(() => [])).find((device) => device.serial === result.address)?.state;
       const hint = state === 'unauthorized' ? ' The phone waits for the person to unlock it and allow this PC.' : state && state !== 'device' ? ' Reconnect or pair again.' : '';
       return text(`${result.already ? 'Already connected to' : 'Connected to'} ${result.address}${state ? ` (state: ${state})` : ''}.${hint}`);
@@ -152,24 +170,18 @@ export function phoneTools(adb: Phone): ToolDef[] {
   const disconnect = defineTool<{ serial: string }>({
     name: 'phone.disconnect',
     description: 'Disconnects a phone on wireless debugging.',
-    inputSchema: { type: 'object', properties: { serial: { ...SERIAL, minLength: 3, description: 'From phone.devices.' } }, required: ['serial'], additionalProperties: false },
-    category: 'device', remote: true,
+    inputSchema: { type: 'object', properties: { serial: { type: 'string', minLength: 3, maxLength: 120, description: 'From phone.status.' } }, required: ['serial'], additionalProperties: false },
+    category: 'device', remote: true, hidden: 'phone.connect',
     needs: { gate: 'phone' },
     describe: (args, ctx) => phone(`Disconnect the Android phone ${short(args.serial)} from ${where(ctx)}`, ctx, true),
-    async run(args) {
-      const result = await adb.disconnect(args.serial);
-      // adb's answer is not the truth for every serial (an mDNS-connected phone): the list is.
-      const listed = (await adb.devices().catch(() => undefined))?.some((device) => device.serial.replace(/\.$/, '') === result.serial.replace(/\.$/, ''));
-      if (listed) return text(`${result.serial} is still connected (adb did not disconnect it). The person can turn wireless debugging off on the phone.`);
-      return text(result.was ? `Disconnected ${result.serial}. The person can turn wireless debugging off on the phone.` : `${result.serial} was not connected.`);
-    },
+    run: (args) => endLink(args.serial),
   });
 
   const screenshot = defineTool<{ serial?: string; bubble?: boolean }>({
     name: 'phone.screenshot',
-    description: 'Takes a screenshot of the phone screen; the text gives the factor to phone pixels. Elements I find with phone.ui_tree.',
-    inputSchema: { type: 'object', properties: { serial: SERIAL, bubble: BUBBLE }, additionalProperties: false },
-    category: 'device', remote: true,
+    description: "Takes a picture of the phone's screen, for what only the look tells. The answer gives the factor to phone pixels. Elements and their points come from phone.ui_tree.",
+    inputSchema: { type: 'object', properties: { bubble: BUBBLE }, additionalProperties: false },
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('Screenshot of the phone', ctx, true),
     async run(args, ctx) {
@@ -181,9 +193,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const uiTree = defineTool<{ serial?: string; bubble?: boolean }>({
     name: 'phone.ui_tree',
-    description: 'Reads the phone screen: every element with its text and the point to tap it.',
-    inputSchema: { type: 'object', properties: { serial: SERIAL, bubble: BUBBLE }, additionalProperties: false },
-    category: 'device', remote: true,
+    description: "Reads the phone's screen: every element with its text and its point @x,y for phone.act.",
+    inputSchema: { type: 'object', properties: { bubble: BUBBLE }, additionalProperties: false },
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
@@ -203,12 +215,12 @@ export function phoneTools(adb: Phone): ToolDef[] {
     inputSchema: {
       type: 'object',
       properties: {
-        x: { type: 'number' }, y: { type: 'number' }, serial: SERIAL,
+        x: { type: 'number' }, y: { type: 'number' },
         bubble: { type: 'boolean', description: 'true: Autark’s to-do button or its panel takes the tap; without it the tap passes through to the app. The AI’s own bubble never takes one.' },
       },
       required: ['x', 'y'], additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     // bubble: true taps Autark's own overlay (to-dos, the person's asks): never under a kept yes.
     needs: { gate: 'phone', job: 'use', scope: async (args, ctx) => (args.bubble ? undefined : inFront(args, ctx)) }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Tap the phone at ${args.x},${args.y}`, ctx, false),
@@ -224,11 +236,11 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: 'Swipes on the phone from one point to another, e.g. upwards to scroll; with via one unlifted finger passes more points (a lock pattern).',
     inputSchema: {
       type: 'object',
-      properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' }, via: { type: 'array', maxItems: 16, items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'], additionalProperties: false }, description: 'Points between start and end, in order, straight from one to the next (Autark app 0.3.21+; an older app swipes straight from start to end).' }, durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: '300–500 ms scrolls a list.' }, serial: SERIAL },
+      properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' }, via: { type: 'array', maxItems: 16, items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'], additionalProperties: false }, description: 'Points between start and end, in order, straight from one to the next (Autark app 0.3.21+; an older app swipes straight from start to end).' }, durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: '300–500 ms scrolls a list.' } },
       required: ['x1', 'y1', 'x2', 'y2'],
       additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone', job: 'use', scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Swipe on the phone from ${args.x1},${args.y1} to ${args.x2},${args.y2}`, ctx, false), // swipe-to-delete, swipe-to-confirm
     async run(args, ctx) {
@@ -240,8 +252,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
   const type = defineTool<{ text: string; serial?: string }>({
     name: 'phone.type',
     description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app any text.',
-    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' }, serial: SERIAL }, required: ['text'], additionalProperties: false },
-    category: 'device', remote: true,
+    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' } }, required: ['text'], additionalProperties: false },
+    category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Type ${args.text.length} characters on the phone`, ctx, false),
     async run(args, ctx) {
@@ -258,8 +270,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
   const key = defineTool<{ key: string; serial?: string }>({
     name: 'phone.key',
     description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wakeup (turns a dark screen on, the lock stays; app 0.3.21+), back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
-    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wakeup, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down or wakeup.' }, serial: SERIAL }, required: ['key'], additionalProperties: false },
-    category: 'device', remote: true,
+    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wakeup, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down or wakeup.' } }, required: ['key'], additionalProperties: false },
+    category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone', job: (args) => (leavingKey(String(args.key)) ? 'look' : movingKey(String(args.key)) ? 'use' : undefined), scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Press ${short(args.key)} on the phone`, ctx, movingKey(args.key)),
     async run(args, ctx) {
@@ -268,20 +280,21 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
+  const act = actTool({ tap, swipe, type, key });
+
   const open = defineTool<{ url?: string; package?: string; app?: string; serial?: string }>({
     name: 'phone.open',
-    description: 'Opens a link or an installed app on the phone – an app by the name under its icon (app) or by its package. A tel: link only fills the dialer with the number or code; the person taps Call.',
+    description: "Opens a link or an installed app on the phone. The app goes by the name under its icon or by its package. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.48+). A private link as its secret:// handle works.' },
+        url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.48+); a private link works as its secret:// handle.' },
         app: { type: 'string', maxLength: 100, description: 'The name under the icon, e.g. WhatsApp (Autark app).' },
         package: { type: 'string', maxLength: 200, description: 'e.g. com.whatsapp.' },
-        serial: SERIAL,
       },
       additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true,
     // an open is a use in the app it opens
     needs: { gate: 'phone', job: (args) => (args.url === undefined ? 'use' : undefined), scope: async (args, ctx) => {
       const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
@@ -302,19 +315,18 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string }>({
     name: 'phone.say',
-    description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task; when asking, waitFor runs only after ✓.",
+    description: "Asks the person on their phone, or shows them a line there, in the Autark app's bubble. ask: true asks for ✓ or ✕, buttons adds answers of my own (✕ stays); I get their answer, or none after 60 s. ✓ gives me the phone for this task, so this is how I ask for it when they are using it; with ask, waitFor runs only after ✓.",
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', minLength: 1, maxLength: PHONE_SAY_MAX, description: 'Keywords or one short sentence.' },
         ask: { type: 'boolean' },
-        buttons: { type: 'array', maxItems: PHONE_SAY_BUTTONS_MAX, items: { type: 'string', minLength: 1, maxLength: PHONE_BUTTON_MAX }, description: 'My answers to tap, a word or a few each ("✓", "Later", "Send the invoice first").' },
-        serial: SERIAL,
+        buttons: { type: 'array', maxItems: PHONE_SAY_BUTTONS_MAX, items: { type: 'string', minLength: 1, maxLength: PHONE_BUTTON_MAX }, description: 'Answers to tap, a word or a few each ("✓", "Later", "Send the invoice first").' },
       },
       required: ['text'],
       additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone' }, waitsOn: 'phone',
     // A line in the bubble changes nothing on the phone; my next line or the job's end replaces it.
     describe: (args, ctx) => phone(asks(args) ? `Ask on the phone: "${short(args.text)}"` : `Show "${short(args.text)}" on the phone`, ctx, true),
@@ -336,15 +348,14 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const files = defineTool<PhoneFileArgs>({
     name: 'phone.files',
-    description: 'List and copy shared files on a linked Android phone with the Autark website app. If files are off, ask the person to approve on the phone (notification or Settings › Devices › Shared files); never approve for them.',
+    description: "Lists and copies shared files on a linked Android phone with the Autark app. Sharing files is the person's consent: when it is off, they turn it on at the phone (its notification, or Settings › Devices › Shared files), and I ask and wait instead of tapping it for them.",
     inputSchema: { type: 'object', additionalProperties: false, required: ['action', 'path'], properties: {
       action: { type: 'string', enum: ['list', 'pull', 'push'] },
-      path: { type: 'string', maxLength: 1024, description: 'Phone path relative to primary shared storage, like DCIM/Camera. Use "." for its root.' },
-      local: { type: 'string', minLength: 1, maxLength: 1024, description: 'Required for pull/push: the full filename inside the workspace on the selected PC. No overwrite.' },
-      after: { type: 'string', maxLength: 1024, description: 'For list only: pass the previous result’s next value to continue listing.' },
-      serial: SERIAL,
+      path: { type: 'string', maxLength: 1024, description: 'A path on the phone relative to its shared storage, like DCIM/Camera; "." is the root.' },
+      local: { type: 'string', minLength: 1, maxLength: 1024, description: 'For pull and push: the full file name inside the workspace on the PC; nothing is overwritten.' },
+      after: { type: 'string', maxLength: 1024, description: "For list: the earlier answer's next value, to go on." },
     } },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone', job: (args) => (args.action === 'list' ? 'look' : undefined), more: (args) => typeof args.local === 'string' && (args.action === 'push' || args.action === 'pull')
       ? [{ capability: args.action === 'push' ? 'read' : 'write', path: args.local }] : [] },
     describe: (args, ctx) => phone('Phone files: ' + args.action + ' ' + short(args.path), ctx, args.action !== 'push'),
@@ -367,8 +378,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
   });
 
   return [
-    ...maintenanceTools(adb),
+    ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

@@ -99,7 +99,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),
           };
         }),
-        ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: without serial on the Autark app phone, another one with its serial; a phone on a PC other than ${self.name} with device: that PC.` } : {}),
+        ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: device takes one by its number or ADB serial, also one on a PC other than ${self.name}; without it, the Autark app phone.` } : {}),
       });
     },
   });

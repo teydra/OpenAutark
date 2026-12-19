@@ -1,6 +1,6 @@
 // The one way Autark waits (CEO 06.12.2026: a wait is a value any command can carry, not four loops): every `waitFor`
-// (step.ts) and the wait tools phone.wait, computer.wait and (its old name) browser.wait end here. A probe only says whether it is
-// there – read again every `everyMs` (`check`), or heard of by itself (`until`).
+// (step.ts) and the wait tools (phone.wait, and under their old names computer.wait and browser.wait) end here. A probe only
+// says whether it is there – read again every `everyMs` (`check`), or heard of by itself (`until`).
 // Owns: the deadline – one signal per wait, handed to every probe; an answer that comes after it is "not in time" –,
 // cancellation by the call's signal, a read that timed out (read again) and the answer line.
 // Never: reads a screen, a file or a chat itself, or acts.

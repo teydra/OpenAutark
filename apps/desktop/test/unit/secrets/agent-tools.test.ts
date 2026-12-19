@@ -79,7 +79,7 @@ test('secrets.list shows every secret and never a value – like a skill index w
   assert.match(result.secrets[1].handle, /^secret:\/\/sec_/);
   assert.ok(result.secrets.every((entry) => entry.domains === undefined), 'owner 29.10.2026: no site restriction is listed – there is none');
   assert.match(result.note, /any length – any site, any command, any host, cards and CVCs included/);
-  assert.match(result.note, /computer\.type, computer\.act set_value, phone\.type/, 'B-080: typing on screen is a sink too');
+  assert.match(result.note, /browser\.act, computer\.act, phone\.act, shell\.exec env/, 'B-080: typing on screen is a sink too (step 5b: the act tools type)');
   const saved = await t.vault.save({ label: 'Forum password', kind: 'password', value: 'pw-forum-list', source: 'forum.example', tags: ['for the web at forum.example'] });
   const listed = ((await tool('secrets.list').run({ query: 'forum.example' }, t.ctx())).structured as { secrets: Array<{ id: string; tags?: string[]; savedFrom?: string }> }).secrets;
   assert.deepEqual(listed.map((entry) => [entry.id, entry.tags, entry.savedFrom]), [[saved.id, ['for the web at forum.example'], 'forum.example']], 'found by the site it was saved from');

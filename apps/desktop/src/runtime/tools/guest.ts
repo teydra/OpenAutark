@@ -28,7 +28,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { ActionDescription, Guest, GuestCall, ToolContext, ToolDef, ToolOutput } from './types.ts';
 import { DEVICE_ARG } from './types.ts';
 import { META_TOOLS } from './core-sets.ts';
-import { resolveDevice, safeSelfId } from './placement.ts';
+import { placePhone, resolveDevice, safeSelfId } from './placement.ts';
 import { gateForwarded } from '../security/tool-gate.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 
@@ -79,6 +79,11 @@ export function admit(services: RuntimeServices, tool: ToolDef | undefined, call
   if (META_TOOLS.includes(tool.name)) return { error: `Name the tool to run in this company, not ${tool.name}.` };
   const { [DEVICE_ARG]: device, ...args } = call.args;
   if (device === undefined) return { args };
+  if (tool.onPhone) { // the phone it names may hang off this PC only
+    const at = placePhone(services, call.args, { deviceId: safeSelfId(services) });
+    if ('error' in at) return at;
+    if (!at.target) return { args: at.input };
+  }
   const pc = tool.remote ? resolveDevice(services, device) : undefined; // identity-sync P4: a PC's number (tools/placement.ts)
   if (!pc || 'error' in pc || !pc.self) return { error: 'A call from another PC or company runs on this PC, so it takes no other device.' };
   return { args };

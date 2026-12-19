@@ -262,7 +262,7 @@ const MAX_PHONES = 3;
 /**
  * "Linked phones: samsung SM-S918B (the person's, Autark app, phone use on) – phone.* works on a phone whose phone use is
  * on (an ADB phone always); phone.say with ask: true asks the person for a moment of theirs." – '' without a linked phone
- * or where phone.* is not offered. A phone attached to another PC of mine names that PC: phone.* reaches it with `device`.
+ * or where phone.* is not offered. A phone attached to another PC of mine names that PC; phone.* reaches it by its number or serial in `device`.
  */
 export function phonesLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
   const phones = offered.has('phone.ui_tree') ? safe(() => linkedPhones(services), []) : [];
@@ -274,7 +274,7 @@ export function phonesLine(services: RuntimeServices, offered: ReadonlySet<strin
   });
   const more = phones.length > MAX_PHONES ? ` +${phones.length - MAX_PHONES} more` : '';
   const ask = phones.some((phone) => phone.via === 'app') ? '; phone.say with ask: true asks the person for a moment of theirs' : '';
-  const elsewhere = phones.some((phone) => phone.pc) ? '; one on another PC with device: that PC' : '';
+  const elsewhere = phones.some((phone) => phone.pc) ? '; device reaches one on another PC by its number or ADB serial' : '';
   return `Linked phones: ${names.join(', ')}${more} – phone.* works on a phone whose phone use is on (an ADB phone always)${elsewhere}${ask}.`;
 }
 

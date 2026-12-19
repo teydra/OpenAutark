@@ -15,13 +15,13 @@ export function phoneLate(ms: number, dropped: boolean, acts = true): string {
     ? `The phone did not answer within ${s} s: its connection to this PC dropped while the step waited.`
     : `The phone did not answer within ${s} s: its connection may have dropped, or the system closed the app, or the screen is locked.`;
   return acts
-    ? `${why} ${MAY_HAVE_RUN} phone.devices shows whether it is connected.`
-    : `${why} phone.devices shows whether it is connected; then I read it again.`;
+    ? `${why} ${MAY_HAVE_RUN} phone.status shows whether it is connected.`
+    : `${why} phone.status shows whether it is connected; then I read it again.`;
 }
 
 /** What I read when the phone's last socket ended while a step of it waited (task_cjh2j9p3). */
 export function phoneGone(acts = true): string {
   return acts
-    ? `The phone went offline before it answered this step. ${MAY_HAVE_RUN} phone.devices shows when it is back.`
-    : 'The phone went offline before it answered this step. phone.devices shows when it is back; then I read it again.';
+    ? `The phone went offline before it answered this step. ${MAY_HAVE_RUN} phone.status shows when it is back.`
+    : 'The phone went offline before it answered this step. phone.status shows when it is back; then I read it again.';
 }

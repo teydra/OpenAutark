@@ -6,6 +6,9 @@
 // devices/sync/home.ts) – else the call runs on this PC: a removed, half-paired or unknown home, or a PC this PC
 // joined as an employee (that PC turns an employee's calls away), leaves "default = this PC" true for every agent
 // whose turns run here.
+// A phone tool (`onPhone`) takes the phone in the same argument, by its number or its ADB serial: the call runs on the PC
+// that holds it (phone/linked.ts holdingPc) and carries it as `serial`. `device` with a PC's number, and `serial` with or
+// without a PC beside it, mean what they always did.
 // B-075 (owner 04.11.2026: an agent could not reach "Company 2"): any call may carry `company` – another company on this
 // PC by its name or folder from companies.list (tools.call declares it beside the target's arguments; no tool schema
 // grows) – and then runs in that company's runtime (registry.ts forwards it, its effect journaled as external; it refuses
@@ -16,21 +19,36 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Device } from '../../shared/model/devices.ts';
-import type { ActionDescription, ToolContext, ToolDef } from './types.ts';
-import { DEVICE_ARG, DEVICE_PROPERTY } from './types.ts';
+import type { ActionDescription, JsonSchema, ToolContext, ToolDef } from './types.ts';
+import { DEVICE_ARG, DEVICE_PROPERTY, PHONE_PROPERTY } from './types.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { toolRefusal } from '../devices/comm-only.ts';
+import { relayPhone } from '../devices/rendezvous/phone.ts';
+import { holdingPc } from '../phone/linked.ts';
 
 /** A PC a call runs on. `id` is undefined only for this PC while its own id is unknown. */
 export interface DeviceTarget { id?: string; name: string; self: boolean }
 
-/** Remote tools get the optional `device` argument; returns a copy, the definition stays unchanged. */
+/** Where a call runs, with the arguments its tool sees; `target` only for another PC. */
+type Placed = { input: Record<string, unknown>; target?: DeviceTarget } | { error: string };
+
+/** Remote tools get the optional `device` argument; returns a copy, the definition stays unchanged. A tool may word its
+ *  own (phone.status: without a phone it lists them), never shape it. */
 export function withDeviceArg(tool: ToolDef): ToolDef {
   if (!tool.remote) return tool;
   const properties = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
-  if (Object.hasOwn(properties, DEVICE_ARG)) throw new Error(`Remote tool ${tool.name} must not define its own "${DEVICE_ARG}" argument.`);
-  return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, [DEVICE_ARG]: { ...DEVICE_PROPERTY } } } };
+  const own = properties[DEVICE_ARG];
+  if (own !== undefined && !(isRecord(own) && Object.keys(own).join() === 'description')) throw new Error(`Remote tool ${tool.name} must not define its own "${DEVICE_ARG}" argument.`);
+  const device = { ...(tool.onPhone ? PHONE_PROPERTY : DEVICE_PROPERTY), ...(own as object | undefined) };
+  return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, [DEVICE_ARG]: device } } };
+}
+
+/** What a call may give: a phone tool also takes the phone as `serial` (its field until 0.3.70) or `phone`; no schema shows them. */
+export function takenSchema(tool: ToolDef): JsonSchema {
+  if (!tool.onPhone) return tool.inputSchema;
+  const properties = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
+  return { ...tool.inputSchema, properties: { ...properties, serial: PHONE_PROPERTY, phone: PHONE_PROPERTY } };
 }
 
 /**
@@ -50,7 +68,7 @@ export function resolveDevice(services: RuntimeServices, value: unknown): Device
     return { error: `${device?.name ?? listed?.name} (${value}) was removed, so it cannot run tools any more. Pick another PC from devices.list, or connect it again (Settings › Devices).` };
   }
   if (!device) return { error: `No device has the number ${value}.${which}` };
-  if (device.kind !== 'pc') return { error: `${value} ${device.name} is a ${device.kind}, not a PC: device tools run on PCs (phone.* reaches Android phones over ADB from a PC).` };
+  if (device.kind !== 'pc') return { error: `${value} ${device.name} is a ${device.kind}, not a PC: this tool runs on PCs${device.kind === 'phone' ? ' (the phone.* tools take a phone’s number)' : ''}.` };
   return { id: device.id, name: device.name, self: device.self || device.id === self?.id };
 }
 
@@ -59,16 +77,65 @@ export function resolveDevice(services: RuntimeServices, value: unknown): Device
  * (the agent's home device); every other tool here. Sets ctx.deviceId; `target` is set only for another PC. Refused
  * when that device – another PC or this one – has agents off (devices/comm-only.ts names it).
  */
-export function place(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): { input: Record<string, unknown>; target?: DeviceTarget } | { error: string } {
+export function place(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): Placed {
   const placed = placeOn(services, tool, args, ctx);
   if ('error' in placed) return placed;
   const refused = toolRefusal(services.db, placed.target?.id); // no target: this device
   return refused ? { error: refused } : placed;
 }
 
-function placeOn(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): { input: Record<string, unknown>; target?: DeviceTarget } | { error: string } {
+function placeOn(services: RuntimeServices, tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext): Placed {
   if (!tool.remote) return { input: args };
+  if (tool.onPhone) return placePhone(services, args, ctx);
   const { [DEVICE_ARG]: wanted, ...input } = args;
+  return placeOnPc(services, wanted, input, ctx);
+}
+
+type Home = Pick<ToolContext, 'deviceId'>;
+
+/**
+ * A phone tool's call: the phone it names goes to the tool as `serial`, and the call runs on the PC that holds that phone.
+ * A PC's number as `device`, or beside `serial`, picks the PC; `serial` alone stays on the agent's home PC – both as before.
+ */
+export function placePhone(services: RuntimeServices, args: Record<string, unknown>, ctx: Home): Placed {
+  const { [DEVICE_ARG]: device, serial, phone, ...input } = args;
+  if (serial !== undefined && phone !== undefined) return { error: `Name the phone once, as ${DEVICE_ARG}.` };
+  const beside = serial ?? phone;
+  const named = beside ?? device;
+  const pc = beside === undefined ? undefined : device;
+  if (named === undefined) return placeOnPc(services, undefined, input, ctx);
+  const n = numberOf(named);
+  if (n === undefined) {
+    const withPhone = { ...input, serial: named };
+    const holder = pc === undefined && serial === undefined ? holdingPc(services, String(named), homeOf(services, ctx)) : undefined;
+    return holder ? placeAt(holder, withPhone, ctx) : placeOnPc(services, pc, withPhone, ctx);
+  }
+  const listed = safe(() => services.devices.list())?.find((entry) => entry.n === n);
+  if (beside !== undefined && listed?.kind === 'pc') return { error: `${n} ${listed.name} is a PC, not a phone: phone.status lists the phones.` };
+  if (listed?.kind !== 'phone' || listed.status === 'revoked') return placeOnPc(services, n, input, ctx); // a PC's number, or why it names none
+  const withPhone = { ...input, serial: listed.id };
+  if (pc !== undefined) return placeOnPc(services, pc, withPhone, ctx);
+  const holder = holdingPc(services, listed.id, homeOf(services, ctx));
+  if (holder) return placeAt(holder, withPhone, ctx);
+  const linked = relayPhone(safe(() => new DevicesRepo(services.db).get(listed.id)));
+  const why = linked ? 'is not connected: the Autark app there holds no link to a PC right now' : 'is not linked for phone use: the person links it with the Autark app';
+  return { error: `${n} ${listed.name} ${why} (skill phone-access). A phone on ADB goes by its serial from phone.status.` };
+}
+
+/** A device's number, also written as text ("4"); no ADB serial is that short. */
+const numberOf = (value: unknown): number | undefined =>
+  (typeof value === 'number' ? value : typeof value === 'string' && /^\d{1,4}$/.test(value.trim()) ? Number(value) : undefined);
+
+/** The PC a call without a `device` runs on: the agent's home while this PC forwards to it, else this one. */
+const homeOf = (services: RuntimeServices, ctx: Home): string | undefined =>
+  (ctx.deviceId && ctx.deviceId !== safeSelfId(services) ? forwardedHome(services, ctx.deviceId)?.id : undefined) ?? safeSelfId(services);
+
+function placeAt(pc: DeviceTarget, input: Record<string, unknown>, ctx: Home): Placed {
+  ctx.deviceId = pc.id;
+  return pc.self ? { input } : { input, target: pc };
+}
+
+function placeOnPc(services: RuntimeServices, wanted: unknown, input: Record<string, unknown>, ctx: Home): Placed {
   if (wanted !== undefined) {
     const target = resolveDevice(services, wanted);
     if ('error' in target) return target;

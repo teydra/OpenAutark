@@ -70,7 +70,7 @@ function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<s
     return { make: () => early, early };
   }
   const surface = kind === 'window' && on !== 'phone' ? 'screen' : on as WaitSurface;
-  if (surface === 'page' && args.where === 'chrome') throw new WorkforceError('unavailable', `The person's own Chrome is read on the screen: ${WAIT_ARG}.window, or computer.wait.`);
+  if (surface === 'page' && args.where === 'chrome') throw new WorkforceError('unavailable', `The person's own Chrome is read on the screen: ${WAIT_ARG}.window, or computer.ui_tree with ${WAIT_ARG}.`);
   const watch = watcher(surface);
   if (!watch) throw new WorkforceError('unavailable', `Nothing here reads the ${surface}, so ${WAIT_ARG}.${kind} cannot work.`);
   return { make: (output) => watch.probe({ kind, value }, { args, output }, ctx) };

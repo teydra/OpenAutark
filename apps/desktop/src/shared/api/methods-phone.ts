@@ -99,7 +99,7 @@ export interface PhonePc {
 }
 
 export interface PhoneUseAttach {
-  /** "Pixel 8" – shown in phone.devices. */
+  /** "Pixel 8" – shown in phone.status. */
   model?: string;
   /** Screen size in pixels. */
   screen?: { width: number; height: number };

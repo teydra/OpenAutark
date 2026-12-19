@@ -98,7 +98,9 @@ function phone(answer?: string) {
 test('phone.tap waitFor.text: back the moment the phone shows it', BOUNDED, async () => {
   const r = phone();
   const out = await r.call('phone.tap', { x: 1, y: 2, waitFor: { text: 'gespeichert', timeoutMs: 5_000 } });
-  assert.match(out, /^Tapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/);
+  assert.match(out, /^phone\.tap is now phone\.act\.\nTapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/);
+  const now = await r.call('phone.act', { action: 'tap', x: 1, y: 2, waitFor: { text: 'gespeichert', timeoutMs: 5_000 } });
+  assert.match(now, /^Tapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/, 'the new form waits the same');
 });
 
 test('phone.say waits like any step: text, and window as the app in front of the phone', BOUNDED, async () => {

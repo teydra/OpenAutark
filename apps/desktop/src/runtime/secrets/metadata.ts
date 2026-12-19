@@ -20,7 +20,7 @@ import { stem } from '../../shared/text/normalize.ts';
 import { QUERY_WORDS, WordIndex, type WordDoc } from '../knowledge/words.ts';
 
 /** Where a handle becomes its value – secrets.list's description and note, and an opened catalog entry. */
-export const SECRET_WHERE = 'A handle "secret://<id>" stands for the value: the app fills it in where it is used (browser.act, computer.type, computer.act set_value, phone.type, shell.exec env, web.fetch headers, connector files), so the value reaches no chat, file or log. My engine\'s own shell does not know handles and passes one on as plain text.';
+export const SECRET_WHERE = 'A handle "secret://<id>" stands for the value: the app fills it in where it is used (browser.act, computer.act, phone.act, shell.exec env, web.fetch headers, connector files), so the value reaches no chat, file or log. My engine\'s own shell does not know handles and passes one on as plain text.';
 
 /**
  * One catalog entry as a line (like a skill index line): a single secret's handle, a login's or card's id with each field's

@@ -46,7 +46,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'computer.': 'screen desktop window mouse keyboard click app gui',
   'phone.': 'phone android mobile adb smartphone', // 17.11.2026: phone questions found mail tools
   // A code or a notification is read off the screen, so these words rank the two reading tools, not the ADB setup ones.
-  'phone.key': 'notification notifications sms code authenticator 2fa otp quick settings back home recents',
+  'phone.act': 'tap swipe type press key click notification notifications sms code authenticator 2fa otp quick settings back home recents',
   'phone.status': 'adb get-state wait-for-device dumpsys display power battery charging network storage model android version autark app link',
   'phone.install': 'adb install apk Android sideload',
   'phone.setting': 'adb shell settings get put Android system secure global',

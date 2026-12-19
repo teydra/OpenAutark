@@ -40,7 +40,7 @@ import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
-import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
+import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { callCompany } from '../root/companies.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
@@ -249,8 +249,9 @@ export class Registry implements ToolRegistry {
     const placedIn = guest ? { input: args } : placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
     if ('error' in placedIn) return refuse(placedIn.error);
     if (tool.localAgentOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
-    const given = coerce(placedIn.input, tool.inputSchema); // B-080: "2" where a number fits, an enum value in another case
-    const errors = validate(given, tool.inputSchema);
+    const takes = takenSchema(tool);
+    const given = coerce(placedIn.input, takes); // B-080: "2" where a number fits, an enum value in another case
+    const errors = validate(given, takes);
     if (errors.length) {
       const stray = !tool.remote && isRecord(given) && Object.hasOwn(given, DEVICE_ARG) && errors.some((line) => line.startsWith(`${DEVICE_ARG}:`));
       return refuse(stray ? `${name} always runs on this PC, so it takes no "${DEVICE_ARG}".` : `Invalid arguments for ${name}:\n${errors.join('\n')}`, true);
@@ -410,7 +411,7 @@ export class Registry implements ToolRegistry {
       if (!nothingRan(error)) throw error;
       // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.
       if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
-        return failure(`PC ${pcName} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.snapshot with ${WAIT_ARG}.`);
+        return failure(`PC ${pcName} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it and look afterwards (phone.ui_tree, computer.ui_tree, browser.snapshot), or update that PC.`);
       }
       return failure(error.message + backLater(ctx, error, ctx.deviceId));
     }

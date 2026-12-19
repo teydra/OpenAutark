@@ -48,7 +48,7 @@ export function meetingLink(text: string): MeetingLink | null {
 /** Where a seat stands. 'waiting': in the lobby, the host must let it in; 'robot': the service tests for a human – the seat stops there. */
 export type MeetingPhase = 'joining' | 'waiting' | 'in' | 'refused' | 'ended' | 'signin' | 'passcode' | 'robot';
 
-/** What an agent shows: one whole screen (its number), one app's window (words of its title) or an area in the pixels computer.click takes. */
+/** What an agent shows: one whole screen (its number), one app's window (words of its title) or an area in the pixels computer.act takes. */
 export interface MeetingPicture { screen?: number; window?: string; area?: ScreenRect }
 export interface MeetingSound { pc: boolean; mic: boolean }
 

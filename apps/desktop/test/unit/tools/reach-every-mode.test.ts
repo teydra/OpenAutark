@@ -177,7 +177,7 @@ test('"My environment now" names the linked phone, its phone use and the PC it h
 
   // The phone's app is attached to my other PC: the line names that PC and how a call reaches it.
   services.devices = { ...services.devices, list: () => [{ id: 'dev_pc2', name: 'Laptop', kind: 'pc', status: 'online', self: false, caps: { appPhones: ['dev_phone'] } }] } as unknown as RuntimeServices['devices'];
-  assert.match(line(), /samsung SM-S918B \(the person's, Autark app, on Laptop\).*one on another PC with device: that PC/);
+  assert.match(line(), /samsung SM-S918B \(the person's, Autark app, on Laptop\).*device reaches one on another PC by its number or ADB serial/);
   // An offline PC's last caps say nothing: its app phone is away, its ADB phone no longer counts.
   const devicesBefore = services.devices;
   services.devices = { ...services.devices, list: () => [{ id: 'dev_pc2', name: 'Laptop', kind: 'pc', status: 'offline', self: false, caps: { appPhones: ['dev_phone'], adbPhones: ['R9OLD'] } }] } as unknown as RuntimeServices['devices'];

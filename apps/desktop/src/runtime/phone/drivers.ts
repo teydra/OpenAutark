@@ -1,5 +1,5 @@
 // B-078: the phone.* tools' one driver over both ways to a phone – ADB (USB or wireless debugging, adb.ts) and the
-// Autark Android app's phone use (app-driver.ts, serial = the phone's device id). phone.devices lists both; a step with
+// Autark Android app's phone use (app-driver.ts, serial = the phone's device id). phone.status lists both; a step with
 // a serial goes to the phone that carries it; without one it goes to the app phone whenever one is attached (the
 // person's own link, owner 10.11.2026: "Mach das über das Remote-System"), and to ADB only when no app phone is there.
 // say follows the same rule (only the app has a bubble).
@@ -12,7 +12,8 @@
 // 17.12.2026: an app phone whose device switch "Agents may work on this device" is off takes no step, over the app (app-driver.ts ask)
 // or over ADB (appsFor) – also while its app is not attached (AppPhones.offModels), with or without a serial.
 // Wireless pairing (pair, connect, disconnect, discover) stays ADB's. Maintenance (phone.status, phone.logcat …) asks an app phone
-// named or implied for status and Autark's own log over the link; the rest needs an ADB serial (app-maintenance.ts).
+// named or implied for status and Autark's own log over the link; the rest goes to the ADB phone that is certainly the same one
+// (adbOf: the one rule read backwards), and without one it is refused (app-maintenance.ts).
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
 // my other PCs (devices/tools.ts localCaps), so every PC's prompt names the PC a phone is attached to.
 // Notifications and their actions (3.1.216 Messages, notifications.ts) work through the Autark app only: an ADB-only phone is refused.
@@ -25,11 +26,12 @@ import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
 import { pickAdbDevice, type AdbPhone } from './adb.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
-import { appMaintenance } from './app-maintenance.ts';
+import { appMaintenance, overLink } from './app-maintenance.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
 
-export interface MaintenancePhone { maintenance?: MaintainPhone; emulator?: ManageEmulator }
+/** `adbOf`: the ADB serial of an app phone (its device id), when exactly one ADB phone here is certainly that phone. */
+export interface MaintenancePhone { maintenance?: MaintainPhone; emulator?: ManageEmulator; adbOf?(appSerial: string): Promise<string | undefined> }
 
 type Adb = PhoneDriver & PhoneWireless;
 
@@ -45,7 +47,7 @@ const sameModel = (a: string, b: string): boolean => Boolean(a && b) && (a.endsW
 const mayMatch = (appKey: string, adbKey: string): boolean => !appKey || !adbKey || sameModel(appKey, adbKey);
 
 /** The refusal of the one rule; `on`: connected app phones of that model that do have phone use on. */
-const useOff = (on: readonly string[]): string => `Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone.${on.length ? ` ${on.join(', ')} ${on.length > 1 ? 'have' : 'has'} it on: pass that serial if it is the phone you mean.` : ''} No command was sent.`;
+const useOff = (on: readonly string[]): string => `Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone.${on.length ? ` ${on.join(', ')} ${on.length > 1 ? 'have' : 'has'} it on: pass that one as device if it is the phone you mean.` : ''} No command was sent.`;
 const AGENTS_OFF = 'A matching Autark app phone has agents off: its switch "Agents may work on this device" is off. No command was sent.';
 const UNMATCHED = 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.';
 
@@ -98,9 +100,18 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     }
     return { driver: adb, serial };
   };
+  const adbOf = async (appSerial: string): Promise<string | undefined> => {
+    if (!app.has(appSerial) || !(await adb.available().catch(() => false))) return undefined;
+    const listed = await adb.devices().catch(() => [] as PhoneDevice[]);
+    const same: string[] = [];
+    // a phone with phone use or agents off throws here: it has no twin, so nothing reaches it this way
+    for (const device of listed) if (device.state === 'device' && await appOf(device, listed, 'step').catch(() => null) === appSerial) same.push(device.serial);
+    return same.length === 1 ? same[0] : undefined;
+  };
   // One route decision for a maintenance call (quest 3.1.31 step 2): a phone named by its app device id, or any app phone when none is
-  // named, answers over the Autark link what the app can – phone.status and phone.logcat (Autark's own log), app-maintenance.ts – and says
-  // for every other tool that it works over ADB, not yet over the link. An ADB serial goes to ADB; nothing falls back from the app to ADB.
+  // named, answers over the Autark link what the app can – phone.status and phone.logcat (Autark's own log), app-maintenance.ts. Every
+  // other tool works over ADB only: it goes to that phone's own ADB link when there certainly is one (adbOf), else it says so. An ADB
+  // serial goes to ADB; what the link can answer never falls back to ADB.
   const link = app.maintainStep ? { devices: () => app.devices(), maintainStep: app.maintainStep.bind(app) } : undefined;
   const checkMaintenance: CheckPhone = async (_serial, device) => {
     if (device && (await appsFor(device)).some(({ key }) => !key)) throw new WorkforceError('unavailable', UNMATCHED);
@@ -108,10 +119,16 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
 
   return {
     maintenance: adb.runMaintenance || link ? async (serial, op, signal, job) => {
-      if (link && viaApp(serial)) return appMaintenance(link, serial, op, signal, job);
+      if (link && viaApp(serial)) {
+        const named = serial ?? (app.serials().length === 1 ? app.serials()[0] : undefined);
+        const twin = !overLink(op.kind) && adb.runMaintenance && named !== undefined ? await adbOf(named) : undefined;
+        if (twin !== undefined) return adb.runMaintenance!(twin, op, signal, checkMaintenance);
+        return appMaintenance(link, serial, op, signal, job);
+      }
       if (!adb.runMaintenance) throw new WorkforceError('unavailable', 'ADB maintenance is not set up on this PC.');
       return adb.runMaintenance(serial, op, signal, checkMaintenance);
     } : undefined,
+    adbOf,
     emulator: adb.emulator?.bind(adb),
     available: async () => (await app.available()) || adb.available().catch(() => false),
     devices: async () => {

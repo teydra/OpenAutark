@@ -20,7 +20,7 @@ import type { Probe } from '../waits/engine.ts';
 export type JsonSchema = Record<string, unknown>;
 
 export interface ToolSpec {
-  name: string; // dotted lowercase, e.g. "tasks.add", "computer.click"
+  name: string; // dotted lowercase, e.g. "tasks.add", "computer.act"
   description: string; // first sentence verb-first, standing alone (≤ 90 chars, the More tools line); then first person
   inputSchema: JsonSchema;
 }
@@ -45,6 +45,11 @@ export const DEVICE_ARG = 'device';
 export const DEVICE_PROPERTY: JsonSchema = Object.freeze({
   type: 'integer', minimum: 1,
   description: 'The PC it runs on, by its number in my device list; default the one I work on.',
+});
+/** The same argument on a phone tool (`onPhone`): it names the phone, and the call runs on the PC that holds it. */
+export const PHONE_PROPERTY: JsonSchema = Object.freeze({
+  anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string', minLength: 1, maxLength: 120 }],
+  description: 'The phone, by its number in my device list or the ADB serial phone.status shows; needed only when several are linked.',
 });
 
 /** Shared argument schemas: one text per meaning, used by every tool that takes that argument. */
@@ -178,7 +183,7 @@ export interface WorksWhen {
   named?: true;
 }
 
-/** How one surface is watched, said once by one tool of that surface (phone.wait, computer.wait, browser.wait): the
+/** How one surface is watched, said once by one tool of that surface (phone.wait, and the hidden computer.wait and browser.wait): the
  *  probe for a `waitFor` after `step` on that surface. */
 export interface SurfaceWatch {
   surface: WaitSurface;
@@ -201,6 +206,9 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   modes?: string[];
   /** Can run on a linked PC (forwarded by DeviceService); the registry adds the `device` argument. */
   remote?: boolean;
+  /** Its `device` names a phone, not a PC: the registry finds the PC that holds it, and the tool reads the phone as
+   *  `serial` (placement.ts) – the field every older PC and every older call knows. */
+  onPhone?: true;
   /** Old names of this tool: a call under one runs here, its arguments through the function first where their shape changed,
    *  and its answer starts with the current name (old-names.ts). */
   replaces?: Readonly<Record<string, true | ((args: Record<string, unknown>) => Record<string, unknown>)>>;

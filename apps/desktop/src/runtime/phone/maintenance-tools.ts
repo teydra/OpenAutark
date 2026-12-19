@@ -3,7 +3,7 @@
 import { stat } from 'node:fs/promises';
 import { defineTool } from '../tools/builtin/util.ts';
 import { realInside } from '../tools/builtin/files.ts';
-import { json, failure, type ToolContext, type ToolDef } from '../tools/types.ts';
+import { json, failure, type ToolContext, type ToolDef, type ToolOutput } from '../tools/types.ts';
 import { PHONE_LINKED } from './linked.ts';
 import { phone } from './step.ts';
 import type { MaintenancePhone } from './drivers.ts';
@@ -15,28 +15,36 @@ type Schema = Record<string, unknown>;
 const string = (maxLength: number, description?: string) => ({ type: 'string', maxLength, ...(description ? { description } : {}) });
 const enumOf = (...values: string[]) => ({ type: 'string', enum: values });
 const schema = (properties: Schema, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
-const serial = string(120, 'From phone.devices: an Autark app phone (device ID) for phone.status and phone.logcat over the link, an ADB serial for everything else; required if several phones are attached.');
 const common = { category: 'device', remote: true, needs: { gate: 'phone' } } as const;
 const label = (value: string | undefined) => (value ?? '').slice(0, 100);
 
-export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
-  const adb = { ...common, worksWhen: PHONE_LINKED };
+/** `list`: every phone this PC can use (list.ts), what phone.status shows when the call names none. */
+export function maintenanceTools(driver: MaintenancePhone, list?: (ctx: ToolContext) => Promise<ToolOutput>): ToolDef[] {
+  const pc = { ...common, worksWhen: PHONE_LINKED };
+  const adb = { ...pc, onPhone: true } as const;
+  /** A call without a phone, and without the wait for one, asks for the list. */
+  const listed = (args: Args<'status'>) => args.serial === undefined && args.waitS === undefined;
   const run = async (target: string | undefined, op: Maintenance, ctx: ToolContext) => driver.maintenance
     ? json(await driver.maintenance(target, op, ctx.signal, ctx.runId))
     : failure('ADB maintenance is not set up on this PC.');
   return [
     defineTool<Args<'status'>>({
       ...adb, name: 'phone.status', needs: { gate: 'phone', job: 'look' },
-      description: 'Shows a phone’s connection, display, battery, Android version and model. Over ADB it adds power state, free storage with what takes the most space (kinds and the biggest apps), and can wait for it to come online; over the Autark link (an app phone with Phone use on) it adds charging, screen lock, network, free storage and the app version.',
-      inputSchema: schema({ serial, waitS: { type: 'integer', minimum: 0, maximum: 60, description: 'Seconds to wait for ADB online; default 0.' } }),
-      describe: (args, ctx) => phone('Read Android status ' + label(args.serial), ctx, true),
-      run: ({ serial, ...args }, ctx) => run(serial, { kind: 'status', ...args }, ctx),
+      description: 'Shows the phones I can use from here and their state. They are the person\'s phone with the Autark app, phones over ADB, and phones nearby that offer pairing. With device one phone comes in detail: connection, display, battery, Android version and model; over ADB also power state and free storage with what takes the most space; over the Autark app charging, screen lock, network, free storage and the app version.',
+      inputSchema: schema({
+        device: { description: 'The phone, by its number in my device list or the ADB serial phone.status shows; needed only when several are linked. Without it: the list.' },
+        waitS: { type: 'integer', minimum: 0, maximum: 60, description: 'Over ADB: seconds to wait for the phone to come online; default 0.' },
+      }),
+      replaces: { 'phone.devices': true },
+      describe: (args, ctx) => phone(listed(args) ? 'List connected phones' : 'Read Android status ' + label(args.serial), ctx, true),
+      wire: (args) => (listed(args) ? { name: 'phone.devices', args: {} } : { name: 'phone.status', args: { ...args } }),
+      run: ({ serial, ...args }, ctx) => (list && listed({ serial, ...args }) ? list(ctx) : run(serial, { kind: 'status', ...args }, ctx)),
     }),
     defineTool<Args<'install'>>({
       ...adb, name: 'phone.install',
       needs: { gate: 'phone', more: (args) => typeof args.apk === 'string' ? [{ capability: 'read', path: args.apk }] : [] },
-      description: 'Installs one APK from the workspace onto a phone over ADB (not yet over the Autark link) and reports its package and version; requires Android SDK Build-Tools.',
-      inputSchema: schema({ serial, apk: string(1024, 'APK path inside the workspace on the selected PC.') }, ['apk']),
+      description: 'Installs one APK from the workspace onto a phone and reports its package and version. It works over ADB (not yet over the Autark app). It needs the Android SDK Build-Tools on the PC.',
+      inputSchema: schema({ apk: string(1024, "The APK's path inside the workspace on the PC the phone hangs on.") }, ['apk']),
       describe: (args, ctx) => phone('Install APK ' + label(args.apk) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, false),
       async run({ serial, apk }, ctx) {
         if (!/\.apk$/i.test(apk)) return failure('Pass an .apk file in the workspace.');
@@ -47,26 +55,26 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
     }),
     defineTool<Args<'setting'>>({
       ...adb, name: 'phone.setting', needs: { gate: 'phone', job: (args) => (args.action === 'get' && args.value === undefined ? 'look' : undefined) },
-      description: 'Reads or writes one system, secure or global Android setting on a phone over ADB (not yet over the Autark link).',
+      description: 'Reads or writes one system, secure or global Android setting on a phone. It works over ADB (not yet over the Autark app).',
       hideArgs: ['value'],
-      inputSchema: schema({ serial, action: enumOf('get', 'put'), namespace: enumOf(...SETTING_SPACES), key: string(128), value: string(2048, 'Required for put; omitted for get.') }, ['action', 'namespace', 'key']),
+      inputSchema: schema({ action: enumOf('get', 'put'), namespace: enumOf(...SETTING_SPACES), key: string(128), value: string(2048, 'For put.') }, ['action', 'namespace', 'key']),
       describe: (args, ctx) => phone((args.action === 'get' ? 'Read ' : 'Change ') + label(args.namespace) + ' Android setting ' + label(args.key) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, args.action === 'get'),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'setting', ...args }, ctx),
     }),
     defineTool<Args<'apps'>>({
       ...adb, name: 'phone.apps', needs: { gate: 'phone', job: (args) => (args.action === 'list' ? 'look' : undefined) }, // uninstall, clear …: their own ask
-      description: 'Lists apps or enables, disables, force-stops, uninstalls or clears one Android package on a phone over ADB (not yet over the Autark link). Uninstall and clear cannot be undone: first confirm the serial (its model shows in phone.status) and the exact package name.',
-      inputSchema: schema({ serial, action: enumOf(...APP_ACTIONS), package: string(255, 'Required except for list.'), filter: string(255, 'Case-insensitive package search, for list only.'), thirdParty: { type: 'boolean', description: 'For list only: omit system apps.' } }, ['action']),
+      description: 'Lists the apps on a phone, or enables, disables, stops, uninstalls or clears one package. It works on Android packages over ADB (not yet over the Autark app); stopping is a force-stop. Uninstall and clear cannot be undone, so I check the phone (its model shows in phone.status) and the exact package name first.',
+      inputSchema: schema({ action: enumOf(...APP_ACTIONS), package: string(255, 'The package; not needed for list.'), filter: string(255, 'For list: words of the package name, in any case.'), thirdParty: { type: 'boolean', description: 'For list: true leaves the system apps out.' } }, ['action']),
       describe: (args, ctx) => phone('Android apps: ' + label(args.action) + ' ' + label(args.package) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, ['list', 'enable', 'disable'].includes(args.action)),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'apps', ...args }, ctx),
     }),
     defineTool<Args<'logcat'>>({
       ...adb, name: 'phone.logcat', needs: { gate: 'phone', job: 'look' },
-      description: 'Reads a capped tail of recent Android logs from a phone over ADB, optionally filtered by tag, priority, running main app process or time. Over the Autark link (an app phone with Phone use on) it reads Autark’s own log only, redacted, with no package filter.',
+      description: "Reads the tail of a phone's Android log, filtered by tag, priority, package or time. It works over ADB. Over the Autark app (Phone use on) it reads Autark's own log only, redacted, without a package filter.",
       inputSchema: schema({
-        serial, count: { type: 'integer', minimum: 1, maximum: LOG_LINES_MAX, description: 'Default 100; large results are also capped by size.' },
-        tag: string(80), package: string(255, 'Exact package name; logs for its currently running main process only.'),
-        priority: enumOf(...PRIORITIES), since: string(40, 'ISO timestamp with a time zone.'),
+        count: { type: 'integer', minimum: 1, maximum: LOG_LINES_MAX, description: 'Default 100; a large answer is also capped by size.' },
+        tag: string(80), package: string(255, 'The exact package name: the log of its running main process.'),
+        priority: enumOf(...PRIORITIES), since: string(40, 'An ISO time with a time zone.'),
       }),
       describe: (args, ctx) => phone('Read Android logs ' + label(args.package ?? args.tag), ctx, true),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'logcat', ...args }, ctx),
@@ -74,7 +82,7 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
     defineTool<EmulatorArgs>({
       // Offered like every phone.* tool: where adb is installed on this PC or an app phone is linked
       // (an SDK with the emulator brings its platform-tools adb), so a PC without phones offers no phone tool.
-      ...adb, name: 'phone.emulator',
+      ...pc, name: 'phone.emulator',
       description: 'Lists the Android virtual devices on a PC, boots one or stops one that Autark started. It boots with or without a window and also shows the emulators that are online.',
       inputSchema: schema({ action: enumOf(...EMULATOR_ACTIONS), avd: string(120, "The virtual device's name from list; for boot and stop."), headless: { type: 'boolean', description: 'For boot: default true, without window or sound.' } }, ['action']),
       describe: (args, ctx) => phone('Android emulator: ' + label(args.action) + ' ' + label(args.avd), ctx, args.action === 'list' || args.action === 'status'),
