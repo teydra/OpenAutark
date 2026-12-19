@@ -115,7 +115,7 @@ test('no join text names one device "the PC" or "your PC"', () => {
 test('device hints: this PC, a phone, the CEO\'s PC and an employee\'s PC', () => {
   const base: Device = { id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
   const time = () => '14:02';
-  assert.equal(deviceHint({ ...base, self: true }, () => undefined, time), 'This PC');
+  assert.equal(deviceHint({ ...base, self: true }, () => undefined, time), 'Your PC', 'these tests run as the phone (settings/place.ts)');
   assert.equal(deviceHint({ ...base, kind: 'phone', lastSeenAt: 1 }, () => undefined, time), 'Phone · Last used 14:02');
   assert.equal(deviceHint(base, () => undefined, time), 'PC · Online');
   // a row from before the numbers: an employee's PC by its person
@@ -127,7 +127,7 @@ test('device hints name the user a device belongs to (Device.userName), before t
   const base: Device = { id: 'dev_a', n: 3, user: 2, userName: 'Anna', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
   const time = () => '09:12';
   assert.equal(deviceHint({ ...base, lastSeenAt: 1 }, () => undefined, time), 'Phone · Anna · Last used 09:12');
-  assert.equal(deviceHint({ ...base, kind: 'pc', self: true, userName: 'Noah' }, () => undefined, time), 'This PC · Noah');
+  assert.equal(deviceHint({ ...base, kind: 'pc', self: true, userName: 'Noah' }, () => undefined, time), 'Your PC · Noah');
   assert.equal(deviceHint({ ...base, kind: 'pc', personId: 'per_old' }, () => 'Old name', time), 'PC · Anna · Online', 'the numbers win over the old person link');
   assert.equal(deviceHint({ ...base, kind: 'pc', status: 'offline', away: { reason: 'quit', at: 1 } }, () => undefined, time, 2), 'PC · Anna · App closed · 09:12');
 });

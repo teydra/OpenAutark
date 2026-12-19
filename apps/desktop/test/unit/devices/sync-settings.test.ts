@@ -236,8 +236,7 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.equal(shared['preferences.sidebarWidth'], undefined, 'the window layout stays on each PC');
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.relistCodexOnQuickRestart': true }), {});
   for (const key of ['calls.audioPort', 'calls.audioPortNumber', 'calls.phone']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
-  assert.equal(shared['ai.memoryGb'], undefined, 'the memory Autark may use is a number of one PC');
-  assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'ai.memoryGb': 4 }), {});
+  assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'ai.memoryGb': 4 }), {}, '19.12.2026: a setting that is gone is not taken from an older PC');
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { feedback: { includeDiagnostics: false } }), {}, 'the section an older PC still sends changes nothing here');
   const units: string[] = [];

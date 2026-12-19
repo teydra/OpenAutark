@@ -176,7 +176,7 @@ export function validateSettings(s: Settings): void {
   boolean(s.feedback.receive, 'feedback.receive');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
-  if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.partsAtOnce !== undefined) intIn(s.ai.partsAtOnce, 'ai.partsAtOnce'); if (s.ai.taskSpendUsd !== undefined) intIn(s.ai.taskSpendUsd, 'ai.taskSpendUsd'); if (s.ai.memoryGb !== undefined) intIn(s.ai.memoryGb, 'ai.memoryGb'); } // KI-Texte 02.12.2026; owner 07.12.2026
+  if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.partsAtOnce !== undefined) intIn(s.ai.partsAtOnce, 'ai.partsAtOnce'); if (s.ai.taskSpendUsd !== undefined) intIn(s.ai.taskSpendUsd, 'ai.taskSpendUsd'); } // KI-Texte 02.12.2026; owner 07.12.2026
   if (s.security !== undefined) validateSecurity(s.security, bad); // owner 19.11.2026: the mode and its switches (security-keys.ts)
   oneOf(s.pwa.bind, 'pwa.bind');
   oneOf(s.devices.peer, 'devices.peer');
