@@ -27,7 +27,8 @@
 // microphone, its notice "Recording" with End (the take's own end); the type goes with the take (PhoneAudio.stop). Below
 // Android 14 the manifest's types hold anyway. 19.12.2026: the phone's screen shared in a call (phoneuse/ScreenShare) holds the
 // type the same way; meanwhile the call's notice says "Sharing your screen" with "Stop sharing" beside End, which ends both. A share
-// counts as the call while its voice is away for a moment, and touches neither wake lock, audio focus nor route. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
+// counts as the call while its voice is away for a moment, and touches neither wake lock, audio focus nor route. When it ends from the
+// background and Android refuses the call's smaller set of types, the service stays as it was and the call keeps its microphone. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
 // the Accept tap has the app on screen) makes the service a phone call at once: types phoneCall and microphone, its notice "Call
 // running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
 // (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
@@ -54,10 +55,12 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import java.util.Locale;
 import java.util.Objects;
 
 public final class KeepAlive extends Service {
+    private static final String TAG = "AutarkKeepAlive";
     private static final String CHANNEL = "background";
     private static final String VOICE_CHANNEL = "voice";
     private static final int ID = 4121;
@@ -157,8 +160,12 @@ public final class KeepAlive extends Service {
     /** `end` is a shared screen's, not a take's (ScreenShare, before Android's question): the notice then says so. Main thread. */
     public static void shares(Runnable end) { screenEnd = end; }
 
-    /** The shared screen whose End is `end` is over: the type goes, unless a newer projection holds it by now. Main thread. */
-    public static void phoneAudioEnded(Context context, Runnable end) { if (phoneEnd == end) phoneAudio(context, null); }
+    /** The shared screen whose End is `end` is over, or never began: the type goes, unless a newer projection holds it by now, and
+     *  nothing here holds the share (and its activity) any longer. Main thread. */
+    public static void phoneAudioEnded(Context context, Runnable end) {
+        if (phoneEnd == end) phoneAudio(context, null);
+        if (screenEnd == end) screenEnd = null;
+    }
 
     /**
      * A call accepted from a ring (CallSession.accepted, from the Accept tap that has the app on screen) runs or ended (main thread):
@@ -244,37 +251,44 @@ public final class KeepAlive extends Service {
         foreground();
     }
 
-    /** Into the foreground with the notice and types of now; a refused mediaProjection or microphone type keeps the plainer ones. */
+    /** Into the foreground with the notice and types of now; a refused mediaProjection or microphone type keeps the plainer ones. A voice
+     *  that has the microphone never loses it to a refusal: the service then stays as it was, with the new notice. */
     private void foreground() {
         Notification notice = live || listening ? voiceNotice() : notification(this);
-        projecting = false;
-        phoneCall = false;
-        micHeld = false;
         if (Build.VERSION.SDK_INT < 34) {
-            try { startForeground(ID, notice); running = true; micHeld = mic; projecting = projection; phoneCall = phoneCallWanted; } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
-            catch (RuntimeException refused) { if (!running) stopSelf(); }
+            try { startForeground(ID, notice); held(mic, projection, phoneCallWanted); } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
+            catch (RuntimeException refused) { Log.w(TAG, "Android refused the foreground", refused); if (!running) stopSelf(); }
             return;
         }
         // Android 14+ refuses mediaProjection without the person's yes just before, the microphone type without the microphone
         // permission or from the background, phoneCall without a Telecom call it belongs to: each refused type goes, in this order.
         boolean project = projection, call = phoneCallWanted, microphone = mic;
+        boolean hearing = running && live && micHeld;
         while (true) {
             try {
                 startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (microphone ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
                         | (project ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0) | (call ? ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL : 0));
-                running = true;
-                micHeld = microphone;
-                projecting = project;
-                phoneCall = call;
+                held(microphone, project, call);
                 return;
             } catch (RuntimeException refused) {
+                Log.w(TAG, "Android refused the foreground types: microphone " + microphone + ", mediaProjection " + project + ", phoneCall " + call, refused);
                 if (project) project = false;
                 else if (call) call = false;
-                else if (microphone) microphone = false;
+                else if (microphone && !hearing) microphone = false;
                 else break;
             }
         }
-        if (!running) stopSelf();
+        if (!running) { stopSelf(); return; }
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(ID, notice); // the types Android gave before stay; what the notice says is of now
+    }
+
+    /** The foreground runs with these types now. */
+    private void held(boolean microphone, boolean project, boolean call) {
+        running = true;
+        micHeld = microphone;
+        projecting = project;
+        phoneCall = call;
     }
 
     /** While voice is live: the CPU stays awake, and a call has the audio focus (other sound pauses). */

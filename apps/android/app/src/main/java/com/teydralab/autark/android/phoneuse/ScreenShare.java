@@ -4,9 +4,10 @@
 // mediaProjection type), then the whole screen through a VirtualDisplay as JPEGs of at most ScreenSize.SHORT px on the short
 // side. One picture goes for each 'screen.next', at most one every FRAME_MS, and only when the screen changed; a turned
 // phone gives turned pictures. It ends with the page's 'screen.stop', Android's own stop, the notice's "Stop sharing" or End, the
-// screen going off (a locked phone shows nobody anything), and the call or the page that goes (NativePort); the projection and
-// KeepAlive's type go with it. Until then the screen stays lit, so a pause in the talk does not end it. start, next and stop: main
-// thread; the pictures are made on a thread of their own.
+// screen going off (a locked phone shows nobody anything), and the call or the page that goes (NativePort, ShareWait); the projection and
+// KeepAlive's type go with it. Until then the screen stays lit, so a pause in the talk does not end it – for LIT_MAX_MS at most, then
+// the phone's own time-out counts again, and a forgotten share ends with it. start, next and stop: main thread; the pictures are made on
+// a thread of their own.
 // Never: captures without the person's yes for this share, keeps a picture, or takes sound.
 package com.teydralab.autark.android.phoneuse;
 
@@ -41,8 +42,8 @@ public final class ScreenShare {
     private static final String TAG = "AutarkScreen";
     private static final int FRAME_MS = 125;
     private static final int QUALITY = 70;
-    /** The lit screen lets go by itself after this long, as KeepAlive's hold does. */
-    private static final long LIT_MAX_MS = 4 * 60 * 60_000L;
+    /** The lit screen lets go by itself after this long: a phone left lying shows itself to the call no longer than that. */
+    private static final long LIT_MAX_MS = 60 * 60_000L;
 
     private final Activity activity;
     private final Send send;
@@ -70,7 +71,7 @@ public final class ScreenShare {
             Capture capture = projection == null ? null : new Capture(asked, projection, end);
             if (capture == null || !capture.open()) {
                 id = null;
-                if (capture != null) capture.close();
+                if (capture != null) capture.close(); else release(null, end);
                 send.to("screen.failed", asked, "problem", PhoneAudioText.REFUSED.equals(why) ? "Screen sharing was not allowed." : "The phone did not share its screen.");
                 return;
             }
@@ -102,9 +103,9 @@ public final class ScreenShare {
         if (asked.equals(id)) stop(null);
     }
 
+    /** `projection` null: Android gave none; KeepAlive lets go of the share all the same. */
     private void release(MediaProjection projection, Runnable end) {
-        if (projection == null) return;
-        try { projection.stop(); } catch (RuntimeException ignored) { /* already stopped */ }
+        if (projection != null) try { projection.stop(); } catch (RuntimeException ignored) { /* already stopped */ }
         KeepAlive.phoneAudioEnded(activity, end);
     }
 
@@ -153,12 +154,12 @@ public final class ScreenShare {
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, work);
                 if (display == null) return false;
                 activity.registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); // a system broadcast only: no export flag needed
-                lit.acquire(LIT_MAX_MS);
-                return true;
             } catch (RuntimeException refused) {
                 Log.w(TAG, "no display", refused);
                 return false;
             }
+            try { lit.acquire(LIT_MAX_MS); } catch (RuntimeException refused) { Log.w(TAG, "the screen is not kept lit", refused); } // the share runs all the same
+            return true;
         }
 
         /** Main thread, once. */
