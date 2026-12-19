@@ -153,6 +153,9 @@ test('the dictation prompt asks for the likeliest word with bracketed alternativ
   const live = rig('auto', { listener: 'Hallo' });
   await live.transcriber.hearFile(FILE_ID, { ...DICTATION, live: true });
   assert.doesNotMatch(live.prompts[0].system, /\[oder: /, 'a spoken conversation line is never marked');
+  const meeting = rig('auto', { listener: 'Hallo' });
+  await meeting.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true });
+  assert.doesNotMatch(meeting.prompts[0].system, /\[oder: |⟦/, 'a meeting\'s transcript holds the words only');
   const file = rig('auto', { listener: 'Hallo' });
   await file.transcriber.hearFile(FILE_ID, FILE);
   assert.doesNotMatch(file.prompts[0].system, /\[oder: |likeliest|square brackets/);
