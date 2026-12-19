@@ -2,6 +2,7 @@
 // isolated test profile: everything is edited where it stands – no dialog, no edit button; the list has no field to add
 //   an agent or a person by name (its "+" opens the small window of settings-team-window.test.mjs).
 //   * an agent is renamed in place, put under another one, its "System prompt" and "Context" open;
+//   * its voice is chosen among those of the provider calls speak with; its speed stays;
 //   * the page title is the agent's menu; Archive moves its reports up, "Archived (n)" offers Restore;
 //   * a person's permissions are ticked on their page;
 //   * both pages fit at 390 px; screenshots light, dark and phone; no renderer errors.
@@ -100,6 +101,34 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await shot('team-05-activity-context');
   await go(`#/team/${lena.id}`);
   await view.getByLabel('Name', { exact: true }).waitFor();
+
+  // Its voice: only the provider's in use, saved at once with the speed kept; on another provider the one of the same tone.
+  const voice = view.getByRole('combobox', { name: 'Voice' });
+  await voice.waitFor({ timeout: 10_000 }); // the demo engine is an OpenAI-compatible account, which can speak; no account, no row: profile-model.test.ts
+  await rpc.call('settings.update', { voice: { engine: 'codex-live' } });
+  await rpc.call('agents.update', { id: ravi.id, patch: { voice: { name: 'alloy' } } });
+  await rpc.call('agents.update', { id: lena.id, patch: { voice: { name: 'cedar', speed: 1.1 } } });
+  await until(async () => (await voice.textContent()).includes('Cedar'), 'the voice it has now is shown');
+  await voice.click();
+  const voices = (await page.getByRole('option').allTextContents()).map((text) => text.trim());
+  assert.equal(voices.length, 10, voices.join(' | '));
+  assert.ok(!voices.some((text) => /Charon|Kore|Puck/.test(text)), 'no voice of the other provider');
+  assert.ok(voices.some((text) => /Marin.*Vale in ChatGPT.*Ravi/.test(text)), `Marin sounds like Ravi's Alloy on the plan: ${voices.join(' | ')}`);
+  await shot('team-voice-list');
+  await page.getByRole('option', { name: /^Coral/ }).click();
+  await until(async () => (await get(lena.id)).voice?.name === 'coral', 'the voice is saved');
+  assert.equal((await get(lena.id)).voice.speed, 1.1, 'its speed stays');
+  for (const theme of ['light', 'dark']) {
+    await rpc.call('settings.update', { preferences: { theme } });
+    await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === theme, `${theme} is on`);
+    await voice.click();
+    await shot(`team-voice-${theme}`);
+    await page.keyboard.press('Escape');
+  }
+  await rpc.call('settings.update', { preferences: { theme: 'system' } });
+  await rpc.call('settings.update', { voice: { engine: 'gemini-live' } });
+  await until(async () => (await voice.textContent()).includes('Aoede'), 'on Gemini it shows the voice of the same tone');
+  assert.equal((await get(lena.id)).voice.name, 'coral', 'the choice itself stays');
 
   // Whom it reports to.
   await view.getByRole('combobox', { name: 'Reports to' }).click();

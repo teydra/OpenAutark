@@ -24,6 +24,7 @@ import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
 import { startChatOutbox } from './chat/pending-sends.ts';
+import { startLineSync } from './tasks/line-sync.ts';
 import { App } from './App.tsx';
 import { reportAppOpened } from './lib/app-opened.ts';
 
@@ -59,6 +60,7 @@ async function boot(): Promise<void> {
   startRouter();
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
+  startLineSync(); // the unsent task line: kept here, the same on the PC and the phone (before held recordings look for their place)
   if (platform === 'pwa') {
     void restoreDeviceCopy(); // 19.11.2026: the whole app with its last data until the PC answers; 29.11.2026: each chat opens with its newest lines at once – one restore (pwa/device-copy.ts)
     await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current

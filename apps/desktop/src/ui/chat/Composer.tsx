@@ -3,8 +3,10 @@
 // waveform sits in the action row's spacer) and one primary button: Send, disabled without content – a take that records or
 // is transcribed counts (feedback FCMWNZ0H 20.11.2026: Send stops it, waits for its words and sends them, an empty field too);
 // while it runs the + is an × that cancels it (composer/PlusCancel.tsx), the mic cell only shows its state.
-// Action row, fixed cells: [+] [spacer] [Mic] [Send] – nothing in it moves on a click (B-083: no Ultra cell –
-// the agent splits itself when it pays, owner 08.11.).
+// Action row: [+] [spacer] [Mic] [Send] (B-083: no Ultra cell – the agent splits itself when it pays, owner 08.11.). Wish
+// 18.12.2026, like WhatsApp: with nothing to send the mic stands in Send's place; words, a file or a running take bring Send back
+// and the mic slides aside – a take then shows Stop (the words come into the field) beside Send (it goes out; with another
+// person in the chat as a voice message).
 // 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame and "+" menu; "+ › Task" there
 // makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
 // How a message goes out: /important, or the Plus menu's and the Send button's right-click menu's "Send as important"
@@ -38,7 +40,7 @@ import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { isTaskRoom } from './threads.ts';
-import { draftFor, flushDraft, setReply, updateDraft, type SendLevel } from './composer/draft.ts';
+import { draftFor, flushDraft, isBlank, setReply, updateDraft, type SendLevel } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, isTranscribing, removePending } from './pending-sends.ts';
 import { joinPieces } from '../lib/take-pieces.ts';
@@ -54,6 +56,7 @@ import { clearDraftSpeech } from './composer/draft-speech.ts';
 import { dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { Wave, WAVE_FIELD, waveState } from '../lib/field/Wave.tsx';
 import { mentionsIn } from './composer/target.ts';
@@ -202,7 +205,7 @@ export function Composer(props: { chat: ConversationSummary }) {
       // recording, failed or was cancelled leaves the draft: the person sees it (and the toast) first.
       if (!(await settleTake(chat.id))) return;
       const body = draft.value.text;
-      if (!body.trim() && !draft.value.attachments.length && !draft.value.secrets?.length) return;
+      if (isBlank(draft.value)) return;
       const slash = sentLevel ? null : parseSlash(body);
       if (slash) {
         let sent = false;
@@ -258,7 +261,8 @@ export function Composer(props: { chat: ConversationSummary }) {
     level, setLevel: (next: SendLevel) => updateDraft(chat.id, { level: next }),
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
-  const primary = <button type="button" class="send-button" aria-label="Send" {...sendMenu}
+  const micOnly = !sendable && !uploading.length && !record.held && !iosStoreTextOnly(); // nothing to send: the mic stands in Send's place
+  const primary = <button type="button" class={`send-button${micOnly ? ' away' : ''}`} aria-label="Send" {...sendMenu}
     disabled={!sendable || sending || uploading.length > 0 || record.held}
     onClick={() => void send()}><Icon name="arrow-up" size={19} /></button>;
 
@@ -310,7 +314,7 @@ export function Composer(props: { chat: ConversationSummary }) {
             ...sendActions,
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
-          <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} />
+          <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} inSendPlace={micOnly} />
           {primary}
         </div>
       </div>

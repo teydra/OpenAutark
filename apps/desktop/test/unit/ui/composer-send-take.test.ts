@@ -1,14 +1,16 @@
 // Feedback FCMWNZ0H / FCMWNSOZ (20.11.2026, phone and PC, three times): Send while a take records – with an empty field
 // too – stops it, waits for its words and sends them; Send while a stopped take is still transcribed waits for it; a take
 // cancelled by the + turned × (voice.ts takeCancel) sends nothing. The composer's Send cell is live during both, and the
-// model chip loses its stuck hover box on touch.
+// model chip loses its stuck hover box on touch. 18./19.12.2026: such a take goes out as a voice message where another
+// person is in the chat, as plain words where only agents are.
 // Owns: these assertions only. Never: a real microphone, runtime or rendering (lib/dictation.ts's take is faked).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
-import { dictation } from '../../../src/ui/lib/dictation.ts';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { dictation, type TakeFile } from '../../../src/ui/lib/dictation.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 
@@ -19,20 +21,36 @@ session.value = { kind: 'owner', allowedMethods: [], capabilities: [] } as unkno
 (rpc as unknown as { call: unknown }).call = async () => ({ ok: true }); // the draft's save: no connection (and no reconnect timer) here
 
 /** The take: start opens nothing, finish answers when the test lets it (`hear`), cancel is counted. */
-let answer: (text: string) => void = () => undefined;
+let answer: (text: string, sound?: TakeFile) => void = () => undefined;
+let askedSound: unknown;
 let cancels = 0;
 const fake = dictation as unknown as Record<string, unknown>;
 fake.start = async () => undefined;
-fake.finish = () => new Promise<{ text: string }>((resolve) => { answer = (text) => resolve({ text }); });
+fake.finish = (_language: string, options: { sound?: boolean }) => {
+  askedSound = options.sound;
+  return new Promise<{ text: string; sound?: TakeFile }>((resolve) => { answer = (text, sound) => resolve({ text, ...(options.sound && sound ? { sound } : {}) }); });
+};
 fake.cancel = () => { cancels += 1; };
 let heardAgain: (text: string) => void = () => undefined;
 fake.hear = () => new Promise<{ text: string }>((resolve) => { heardAgain = (text) => resolve({ text }); });
-const hear = async (text: string) => { await new Promise((resolve) => setTimeout(resolve, 0)); answer(text); };
+const hear = async (text: string, sound?: TakeFile) => { await new Promise((resolve) => setTimeout(resolve, 0)); answer(text, sound); };
+const take: TakeFile = { blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), name: 'Dictation.wav' };
 
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const voice = await import('../../../src/ui/chat/composer/voice.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { takeFieldWords } = await import('../../../src/ui/chat/composer/field-words.ts');
+const { takeDraftSpeech } = await import('../../../src/ui/chat/composer/draft-speech.ts');
+const { takeStore } = await import('../../../src/ui/lib/take-store.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+
+/** Puts a chat of the caller, an agent and `others` into the list. */
+const inChat = (id: string, ...others: Array<{ kind: string; memberId: string; leftAt?: number }>) => {
+  const members = [{ kind: 'human', memberId: 'human' }, { kind: 'agent', memberId: 'ag_mara' }, ...others];
+  conversations.value = [...conversations.peek(), { id, title: id, members } as unknown as ConversationSummary];
+  return id;
+};
+const tom = { kind: 'human', memberId: 'per_tom' };
 
 test('Send while recording with an empty field: the take stops, its words are in the draft, then it may go out', async () => {
   const chat = 'ch_rec_empty';
@@ -46,6 +64,53 @@ test('Send while recording with an empty field: the take stops, its words are in
   assert.equal(await settled, true);
   assert.equal(draftFor(chat).peek().text, 'Wie geht es dir?');
   assert.equal(voice.takeCancel(chat), undefined, 'back to the plus');
+});
+
+test('wish 18.12.2026: with another person in the chat, Send on a take alone in the draft makes it a voice message – its recording goes along and is named', async () => {
+  const chat = inChat('ch_voice_message', tom);
+  await voice.startDictation(chat);
+  const settled = voice.settleTake(chat);
+  void hear('Bin gleich da', take);
+  assert.equal(await settled, true);
+  assert.equal(askedSound, true);
+  const { text, attachments } = draftFor(chat).peek();
+  assert.deepEqual([text, attachments.map((file) => file.name)], ['Bin gleich da', ['Dictation.wav']]);
+  assert.equal(takeDraftSpeech(chat, attachments)?.recording, attachments[0]!.fileId, 'the line says which file holds its words');
+  for (const piece of await takeStore.list()) await takeStore.drop(piece.key);
+});
+
+test('19.12.2026: no voice message where only agents are (a person who left, an external guest and an unknown chat too): the words go out, no sound is asked for or stored', async () => {
+  const chats = [inChat('ch_agents'), inChat('ch_left', { ...tom, leftAt: 1 }), inChat('ch_guest', { kind: 'external', memberId: 'ext_1' }), 'ch_not_listed'];
+  for (const chat of chats) {
+    await voice.startDictation(chat);
+    const settled = voice.settleTake(chat);
+    void hear('Bau das bitte', take);
+    assert.equal(await settled, true);
+    const { text, attachments } = draftFor(chat).peek();
+    assert.deepEqual([chat, askedSound, text, attachments], [chat, false, 'Bau das bitte', []]);
+    const speech = takeDraftSpeech(chat, attachments);
+    assert.deepEqual([!!speech, speech?.recording], [true, undefined], 'dictated words, as before');
+  }
+  assert.deepEqual(await takeStore.list(), []);
+});
+
+test('no voice message: the mic\'s own Stop gives text to read first, and a take beside other words stays text', async () => {
+  const chat = inChat('ch_only_words', tom);
+  await voice.startDictation(chat);
+  const stopped = voice.dictateIntoDraft();
+  void hear('erst lesen', take);
+  await stopped;
+  assert.deepEqual([draftFor(chat).peek().text, draftFor(chat).peek().attachments.length], ['Erst lesen', 0]);
+  const late = inChat('ch_typed_meanwhile', tom);
+  await voice.startDictation(late);
+  const settled = voice.settleTake(late);
+  updateDraft(late, { text: 'Kurz:' }); // typed while the take is heard
+  void hear('alles gut', take);
+  await settled;
+  assert.equal(askedSound, true, 'alone in the draft when Send was pressed');
+  assert.deepEqual([draftFor(late).peek().text.includes('alles gut'), draftFor(late).peek().attachments.length], [true, 0]);
+  assert.equal(takeDraftSpeech(late, [])?.recording, undefined);
+  assert.deepEqual(await takeStore.list(), [], 'and nothing of it stays on this device');
 });
 
 test('Send while recording with text in the field: the words join the typed text', async () => {

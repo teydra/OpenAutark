@@ -67,6 +67,9 @@ export interface RenderedLines {
   pendingSeq?: number;
 }
 
+/** The lines of messages; `ids`: the message each line is of; `persons`: which of them (indexes) a person wrote. */
+export interface RenderedMessages extends RenderedLines { ids: string[]; persons: ReadonlySet<number> }
+
 /**
  * Known secret values → `secret://` handles in text bound for a model. Chat bodies, task notes
  * and file text are stored as written, so the assembled prompt/input is redacted here.
@@ -346,10 +349,11 @@ export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversati
  * the last paragraph of a 21,000-character dictation never reached the agent). `whole`: every body uncut (chat.read of
  * one line; its output is bounded in tools/outputs.ts).
  */
-export function renderMessages(ctx: RenderContext, messages: Message[], options: { texts?: AttachmentTexts; images: boolean; maxImages?: number; fresh?: boolean; whole?: boolean }): RenderedLines & { ids: string[] } {
+export function renderMessages(ctx: RenderContext, messages: Message[], options: { texts?: AttachmentTexts; images: boolean; maxImages?: number; fresh?: boolean; whole?: boolean }): RenderedMessages {
   const { byId, latest } = lineIndex(messages);
   const ids: string[] = []; // the message each line is of: one with nothing to show has no line
   const lines: string[] = [];
+  const persons = new Set<number>();
   const images: RenderedLines['images'] = [];
   let pendingSeq: number | undefined;
   let legend = false; // the dictation marks are explained once, at the first person's line that holds them
@@ -373,11 +377,12 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...files.lines,
       ...secretLines(ctx.services, ctx.agentId, message.meta.secrets)].filter(Boolean).join('\n');
     if (!text) continue;
+    if (message.authorKind === 'human') persons.add(lines.length);
     ids.push(message.id);
     lines.push(`${lineLabel(ctx, message)} ${text}`);
   }
   const max = options.maxImages ?? 8;
-  return { lines, ids, images: images.length > max ? images.slice(-max) : images, pendingSeq };
+  return { lines, ids, images: images.length > max ? images.slice(-max) : images, pendingSeq, persons };
 }
 
 /** `"text"` on one line, at most 120 characters, its double quotes as single ones. */

@@ -18,3 +18,14 @@ test('the star is one feed task: in the manifest, no card, once, only with the e
   assert.match(text, /once/i);
   assert.match(text, /never a GitHub account/i);
 });
+
+test('it looks for a star first, decides alone only in Trust AI mode and asks in every other', () => {
+  const rules = readFileSync(path.join(resources, rel), 'utf8').replace(/<!--[\s\S]*?-->/g, '').split('\n').filter((line) => line.startsWith('- '));
+  const at = (words: RegExp) => rules.findIndex((line) => words.test(line));
+  const look = at(/`GET https:\/\/api\.github\.com\/user\/starred\/teydra\/OpenAutark`.*204.*404/);
+  const alone = at(/`PUT`/);
+  assert.ok(look === 0 && alone > look, 'the look comes before the star');
+  assert.match(rules[alone]!, /Trust AI mode/, 'the one rule that stars unasked names the mode');
+  assert.match(rules[at(/any other mode/)]!, /ask the person once.*only after their yes/);
+  assert.doesNotMatch(rules.join('\n'), /no need to ask/);
+});

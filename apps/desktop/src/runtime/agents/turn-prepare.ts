@@ -34,7 +34,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { DELTA_LIMIT, type DeltaInput, type DeltaResult } from '../context/delta.ts';
+import { DELTA_LIMIT, unseenAttachments, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { isRestartNote } from './restart-note.ts';
@@ -131,7 +131,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // (the card of my own task reads as the whole task).
   const asked = lastInput && !(lastInput.kind === 'task' && lastInput.taskId === task?.id) ? lastInput.body : undefined;
   const focus = asked ?? (task ? `${task.title}\n${task.notes}` : undefined);
-  const needsVision = unseen.some((message) => message.attachments.some((file) => file.mime.startsWith('image/')));
+  const needsVision = conversationId !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId, sinceSeq: memberCursor }).some((file) => file.mime.startsWith('image/')); // the delta's own lines
   // WS7 C: a new human line (not said in a call, running or ended, nor delivered again) gets up to two local pointers, found once for this plan.
   let hint: string | undefined;
   if (request.reason === 'message' && asked && conversationId && !lineCall && !request.redelivered && !request.interruption && !request.notes.some((wake) => isRestartNote(wake.text))) {

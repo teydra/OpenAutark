@@ -1,5 +1,5 @@
 // Owns: where the to-do button sits (TodoButton) as plain numbers in screen pixels – a drag beyond the touch slop moves
-// it, a drop with the finger at a side edge turns it into the slim tab on that side, the dot and the panel stay whole on
+// it, a drop over the app's header icon is its way home, a drop with the finger at a side edge turns it into the slim tab on that side, the dot and the panel stay whole on
 // the screen, the panel keeps above the keyboard while the person types, and a screenshot's size (longest side at
 // most SHOT_MAX). Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
@@ -40,10 +40,18 @@ final class TodoPlace {
         return bottom + size <= room ? bottom : HIDDEN;
     }
 
+    /** The dragged dot is back over the app's header icon: the finger or the dot's own middle lies within `reach` of the
+     *  icon's middle (Stanislaus: dropped roughly over its place it goes back – a finger that took the dot at its edge is up
+     *  to half a dot away from its middle). homeX or homeY < 0: the icon is not shown. */
+    static boolean home(int fingerX, int fingerY, int dotX, int dotY, int homeX, int homeY, int reach) {
+        if (homeX < 0 || homeY < 0) return false;
+        return !dragged(fingerX - homeX, fingerY - homeY, reach) || !dragged(dotX - homeX, dotY - homeY, reach);
+    }
+
     /** The finger let go within `edge` px of the left or right side: the dot becomes the tab there. */
     static boolean droppedAtEdge(float fingerX, int screenWidth, int edge) { return fingerX <= edge || fingerX >= screenWidth - edge; }
 
-    /** The tab's side: the side the dot's middle is nearer to. */
+    /** The tab's side, and the side of the open panel's x: the side the dot's middle is nearer to. */
     static boolean left(int x, int width, int screenWidth) { return x + width / 2 < screenWidth / 2; }
 
     /** The x of a box of `width` glued to the side. */

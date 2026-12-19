@@ -1,7 +1,7 @@
 // The Tasks page's view state: list or calendar where there is room for one only, the calendar's view, day and chips, the
 // entry in the form, "Done today" open or closed, the to-do
-// whose chat opens on its "Can't do" reason line, and each page's one input line (its text and files survive a switch to
-// another view). Where the page is drawn: the main zone or the side pane.
+// whose chat opens on its "Can't do" reason line, and the one unsent input line (main zone and side pane show the same; it
+// survives a switch to another view, a restart and a lost link: line-sync.ts). Where the page is drawn: the main zone or the side pane.
 // Owns: these signals. Never: data, renders or decides lists.
 
 import { signal, type Signal } from '@preact/signals';
@@ -24,18 +24,23 @@ export const editing = signal<Draft | null>(null);
 /** The to-do whose chat shows the "Can't do" reason line (the menu's "Can't do…" opens it so). */
 export const declining = signal<string | null>(null);
 
-/** The one input line of a page: its text, what the person did with its time phrases, the files added for the new task. */
+/** The one unsent line: its text, what the person did with its time phrases, the files and recordings for the new task. `field`: where this page shows it. */
 export interface Line {
   text: Signal<string>;
   choice: Signal<PhraseChoice>;
   field: { current: HTMLTextAreaElement | null };
   files: Signal<Attachment[]>;
+  /** It is on its way to become a task: nothing else gives it or changes it meanwhile. */
+  giving: Signal<boolean>;
 }
 
-const newLine = (): Line => ({ text: signal(''), choice: signal(NO_CHOICE), field: { current: null }, files: signal([]) });
-const lines: Record<PageScope, Line> = { main: newLine(), pane: newLine() };
+const shared = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
+const lines: Record<PageScope, Line> = { main: { ...shared, field: { current: null } }, pane: { ...shared, field: { current: null } } };
 
 export function lineOf(scope: PageScope): Line { return lines[scope]; }
+
+/** The key of this page's microphone (chat/composer/voice.ts). */
+export const micKey = (scope: PageScope): string => `tasks:${scope}`;
 
 /** After a line was added: empty again, its choices gone. */
 export function clearLine(line: Line): void {

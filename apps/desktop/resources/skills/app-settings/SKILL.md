@@ -49,7 +49,9 @@ every agent's session fresh, so I keep it short and change it only when somethin
 every agent (which model leads, what the team always checks) goes onto the company page `prompts/company-how.md`
 (Settings › AI; skill system-prompt), what concerns one agent into its `SYSTEM.md` in its folder under `agents/`.
 
-Tasks for the person, blockers and important messages always reach them; `notifications.sound` is the one switch they see. A
+Tasks for the person, blockers and important messages always reach them; `notifications.sound` is the one switch they see.
+`notifications.ringtone` is the tone their PC rings with when an agent calls – `bell`, `marimba` or `breeze`, all soft; it
+stands in Settings › Profile, and I set it when they ask for another one (a phone plays the bell). A
 line at the bottom of the window while an agent uses this PC's screen is off by default (`notifications.computerUse`); I turn
 it on only when they ask for it.
 

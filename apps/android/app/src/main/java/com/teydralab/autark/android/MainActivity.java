@@ -25,7 +25,8 @@
 // The page loads with every PC off; its data paths go through the PC it is on (one PC per page; the app is linked to
 // every PC of the company and no PC outranks another).
 // Volume up + down together is the quick way into feedback (VolumePair, FeedbackKeys; NativePort.feedback), one key alone the
-// volume. On a pairing screen (18.12.2026) the current company's page takes it while the pairing is parked: its levels and a
+// volume. Where no page can take it – the first pairing, the entrance screen, a Forget, a crash report without a company – the
+// app's own form does (feedback/FeedbackForm, straight to Firebase). Adding a company (18.12.2026), the current company's page takes it while the pairing is parked: its levels and a
 // running pairing live on out of sight, closing the feedback form shows them again, and a pairing that finished meanwhile
 // opens its company then.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
@@ -53,6 +54,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
+import com.teydralab.autark.android.feedback.FeedbackForm;
+import com.teydralab.autark.android.feedback.FeedbackSend;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
 import com.teydralab.autark.android.phoneuse.Hotword;
@@ -114,10 +117,17 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onCreate(state);
         String crash = CrashReport.last(this); // the last start's crash comes first, before anything that could crash again
         if (crash != null) {
-            CrashReport.show(this, crash, () -> { start(state); resumed(); }, () -> { start(state); resumed(); port.crash(crash); });
+            CrashReport.show(this, crash, () -> { start(state); resumed(); }, () -> { start(state); resumed(); reportCrash(crash); });
             return;
         }
         start(state);
+    }
+
+    /** The person's Report: into the feedback form of the company's page, or the app's own without a company. */
+    private void reportCrash(String crash) {
+        if (companies.current() != null) { port.crash(crash); return; }
+        openForm("Autark crashed:\n" + crash, null);
+        CrashReport.clear(this); // the form's draft has it
     }
 
     /** The app itself; until it ran (port == null) the lifecycle methods below leave everything alone. */
@@ -139,6 +149,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         setContentView(root); // first: the window's decor exists before SystemBars asks it for the insets controller
         optional(() -> { SystemBars.install(this, root, content); PairScreens.bars(SystemBars::apply); });
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
+        PairScreens.feedback(() -> feedbackKeys(true));
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         pendingRoute = state == null ? null : PhoneRoutes.place(state.getString("route"));
@@ -216,18 +227,19 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** Show the first file request in the open app even when Android notifications are blocked. */
-    public static void offerSharedFiles(String device) {
-        on(shown -> shown.showSharedFilesPrompt(device));
+    public static void offerSharedFiles(String device, String what) {
+        on(shown -> shown.showSharedFilesPrompt(device, what));
     }
 
-    private void showSharedFilesPrompt(String device) {
+    private void showSharedFilesPrompt(String device, String what) {
         PhoneConnection.Paired paired = companies.current();
-        if (!inFront() || setup || paired == null || !device.equals(paired.deviceId) || device.equals(sharedFilesOffered)
+        if (!inFront() || setup || paired == null || !device.equals(paired.deviceId) || (device + what).equals(sharedFilesOffered)
                 || !(content.getParent() instanceof LinearLayout)) return;
         LinearLayout root = (LinearLayout) content.getParent();
-        sharedFilesOffered = device;
+        hideSharedFilesPrompt();
+        sharedFilesOffered = device + what;
         LinearLayout row = new LinearLayout(this);
-        Button review = new Button(this); review.setText("Review AI access to shared files");
+        Button review = new Button(this); review.setText(what);
         review.setOnClickListener(v -> sharedFiles());
         row.addView(review, new LinearLayout.LayoutParams(0, -2, 1));
         Button dismiss = new Button(this); dismiss.setText("Not now");
@@ -338,6 +350,19 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             if (setup) { parked = true; PairScreens.park(); loadPage(); }
             port.openFeedback(image);
         });
+    }
+
+    /** Feedback on a native screen without a page to take it: a picture of the screen, then the app's own form over it; a pairing goes on below. */
+    private void feedbackNative() {
+        port.picture((image) -> {
+            if (!inFront()) return;
+            if (setup) openForm(null, image); else port.openFeedback(null); // the page came up meanwhile
+        });
+    }
+
+    private void openForm(String report, String image) {
+        PairScreens.park();
+        FeedbackForm.open(this, report, image, UpdateCheck.installedName(this), PhoneWeb.device(), PairScreens::unpark);
     }
 
     /** The current company's link is open, so its page can load. */
@@ -739,7 +764,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The Activity has really left the screen, not just lost focus to a dialog. Main thread only. */
     boolean updateIdleNow(long now) {
-        return !isFinishing() && !isDestroyed() && UpdateIdle.quiet(stoppedAt, now) && !voiceLive && pairing == null && !parked
+        return !isFinishing() && !isDestroyed() && UpdateIdle.quiet(stoppedAt, now) && !voiceLive && pairing == null && !parked && !FeedbackForm.shown()
                 && pendingShare == null && (chrome == null || !chrome.updateBusy())
                 && (setup ? PairScreens.updateIdle(this) : pageUp && web != null && web.getProgress() == 100);
     }
@@ -786,6 +811,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override protected void onResume() {
         super.onResume();
         optional(() -> UsageCount.resumed(this)); // owner 25.11.2026: the app in front is "in use" – the anonymous usage count (usage/UsageCount)
+        optional(() -> FeedbackSend.resumed(this)); // a report the app's own form could not send yet
         if (port != null) resumed();
     }
     private void resumed() {
@@ -807,7 +833,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
@@ -816,7 +842,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode(), action = event.getAction();
         if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
-        if (port == null || feedbackTo() == FeedbackKeys.To.ANDROID) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }
+        if (port == null) return super.dispatchKeyEvent(event); // the crash report's screen
         VolumePair.Step step = volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,
                 action == KeyEvent.ACTION_DOWN, event.getRepeatCount(), event.getEventTime());
         volumeStep(step);
@@ -832,7 +858,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         else if (!down) return;
         else if (to == FeedbackKeys.To.WHEN_LOADED) port.openFeedback(null);
         else if (to == FeedbackKeys.To.BEHIND_PAIRING) feedbackWhilePairing();
-        else if (to == FeedbackKeys.To.NO_COMPANY) Toast.makeText(this, FeedbackKeys.NO_COMPANY_TEXT, Toast.LENGTH_LONG).show();
+        else feedbackNative();
     }
 
     /** What the keys came to: the volume Android would change now (a call's, else the media's), the feedback, the wait. */
@@ -856,6 +882,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.removeCallbacksAndMessages(null);
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again
         PhoneUseCard.close();
+        FeedbackForm.close(this);
         PairScreens.stop();
         if (port != null) port.dispose();
         if (chrome != null) chrome.dispose();

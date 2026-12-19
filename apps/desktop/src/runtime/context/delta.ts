@@ -1,6 +1,10 @@
 // delta(): the chat lines an agent has not seen yet, read straight from the message store. Up to 60 new lines within
 // CHAT_DAYS before the newest (older ones are named with their range; chat.read finds them), each under its label
 // (render.ts lineLabel); the agent's own messages, its streaming draft and a colleague's silent live row are skipped.
+// A person's unseen line is never among the ones left out (19.12.2026, 2.1.34: the cursor passes every line here and the
+// person's ticks then say "read"; a resumed session gets no second chance at it): the ones that window leaves out – before
+// it, or synced in late with an old time – come too, at most DELTA_LIMIT, from the agent's joining on (owedLines), and the
+// size budget goes to people's lines first.
 // What its live voice said in a call always shows ("(my live voice said: …)", the newest MAX_VOICE_LINES). The new
 // lines carry image inputs (at most 8); an image seen earlier is never attached again. A chat's history for a turn
 // without a session is context/fresh-start.ts.
@@ -15,6 +19,8 @@ import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
+import type { Row } from '../db/database.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 
 
@@ -40,19 +46,46 @@ export function renderContext(services: RuntimeServices, agentId: string): Rende
   return { services, agentId, humanName: humanLabel(services), zone: displayZone(zone), now: services.clock.now() };
 }
 
-/** Keeps the newest lines within the character budget; says how many were left out. */
-function budget(lines: string[], max: number): string[] {
+/** Keeps people's lines (`persons`: their indexes), then the others, each newest first within the character budget and the newest of each always; says how many were left out. */
+function budget(lines: string[], max: number, persons: ReadonlySet<number>): string[] {
   let used = 0;
-  const kept: string[] = [];
-  for (let index = lines.length - 1; index >= 0; index--) {
-    used += lines[index].length + 1;
-    if (used > max && kept.length) {
-      kept.unshift(`(${index + 1} older line${index === 0 ? '' : 's'} left out for space; chat.read has them)`);
-      break;
+  const kept = new Set<number>();
+  for (const people of [true, false]) {
+    let any = false;
+    for (let index = lines.length - 1; index >= 0; index--) {
+      if (persons.has(index) !== people) continue;
+      const size = lines[index].length + 1;
+      if (used + size > max && any) break; // a line that does not fit takes no space from the others
+      used += size;
+      kept.add(index);
+      any = true;
     }
-    kept.unshift(lines[index]);
   }
-  return kept;
+  const left = lines.length - kept.size;
+  return [...(left ? [`(${left} line${left === 1 ? '' : 's'} left out for space; chat.read has them)`] : []), ...lines.filter((_, index) => kept.has(index))];
+}
+
+/** People's unseen lines written since the agent joined that `fresh` (the window) leaves out, oldest first, the newest DELTA_LIMIT. */
+function owedLines(services: RuntimeServices, agentId: string, conversationId: string, sinceSeq: number, fresh: readonly Message[]): Message[] {
+  const beforeSeq = fresh.at(-1)?.seq ?? 0; // the newest unseen line is always in the window
+  if (beforeSeq - sinceSeq <= fresh.length) return []; // the window holds every line since the cursor
+  const joinedAt = services.chats.members(conversationId).find((member) => member.memberId === agentId)?.joinedAt;
+  if (joinedAt === undefined) return [];
+  const inWindow = new Set(fresh.map((message) => message.id));
+  return services.db.all<Row>(
+    `SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND seq < ? AND author_kind = 'human' AND kind IN ('text', 'answer')
+       AND state <> 'streaming' AND created_at >= ? ORDER BY seq DESC LIMIT ${DELTA_LIMIT * 2}`,
+    [conversationId, sinceSeq, beforeSeq, joinedAt],
+  ).map(toMessage).filter((message) => !inWindow.has(message.id)).slice(0, DELTA_LIMIT).reverse();
+}
+
+/** The newest unseen lines within the window and the reach. */
+function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: number): { newest: Message[]; unseen: Message[]; fresh: Message[] } {
+  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT });
+  const unseen = newest.filter((message) => message.seq > sinceSeq);
+  // The reach: lines older than CHAT_DAYS before the newest unseen one stay out (named below, read by date when they matter).
+  const reach = (unseen.at(-1)?.createdAt ?? 0) - CHAT_DAYS * DAY_MS;
+  return { newest, unseen, fresh: unseen.filter((message) => message.createdAt >= reach) };
 }
 
 export interface DeltaInput {
@@ -64,11 +97,8 @@ export interface DeltaInput {
 export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, input: DeltaInput): DeltaResult {
   const { agent, conversationId, sinceSeq } = input;
   const ctx = renderContext(services, agent.id);
-  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT });
-  const unseen = newest.filter((message) => message.seq > sinceSeq);
-  // The reach: lines older than CHAT_DAYS before the newest unseen one stay out (named below, read by date when they matter).
-  const reach = (unseen.at(-1)?.createdAt ?? 0) - CHAT_DAYS * DAY_MS;
-  const fresh = unseen.filter((message) => message.createdAt >= reach);
+  const { newest, unseen, fresh } = windowOf(services, conversationId, sinceSeq);
+  const owed = owedLines(services, agent.id, conversationId, sinceSeq, fresh);
   let lastSeq = sinceSeq;
   for (const message of fresh) lastSeq = Math.max(lastSeq, message.seq);
   // A colleague's message that is still streaming is shown as it stands, but the cursor stops
@@ -81,8 +111,9 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   let skippedNote: string | undefined;
   if (fresh.length) {
     const first = unseen.length < newest.length ? unseen[0] : services.chats.messages(conversationId, { afterSeq: sinceSeq, limit: 1 })[0];
-    if (first && first.seq < fresh[0].seq) {
-      skippedNote = `(Older unseen messages #${first.seq}–#${fresh[0].seq - 1} are not shown – more than the newest ${DELTA_LIMIT} or older than ${CHAT_DAYS} days before the newest; if they matter, I read them with chat.read.)`;
+    const older = owed.filter((message) => message.seq < fresh[0].seq).length;
+    if (first && fresh[0].seq - first.seq > older) {
+      skippedNote = `(Older unseen messages #${first.seq}–#${fresh[0].seq - 1} are not shown${older ? `, except ${older} from people` : ''} – more than the newest ${DELTA_LIMIT} or older than ${CHAT_DAYS} days before the newest; if they matter, I read them with chat.read.)`;
     }
   }
 
@@ -92,25 +123,26 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const settled = fresh.filter((message) => !(message.state === 'streaming' && (own(message) || message.silent)));
   // D15: the own lines the agent's live voice said in a call (the newest few) – what the person was told.
   const voiced = new Set(settled.filter((message) => own(message) && liveVoiceLine(message)).slice(-MAX_VOICE_LINES));
-  const visible = settled.filter((message) => !own(message) || voiced.has(message));
+  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))].sort((a, b) => a.seq - b.seq);
   const freshLines = renderMessages(ctx, visible, { texts, images: true, fresh: true }); // the person's new lines arrive whole
   // Same for a message whose attached file text is still being extracted: the next delta
   // shows it again with the text (a native session would otherwise never receive it).
   if (freshLines.pendingSeq !== undefined) lastSeq = Math.min(lastSeq, freshLines.pendingSeq - 1);
-  const newLines = skippedNote ? [skippedNote, ...freshLines.lines] : freshLines.lines;
   // a person's new line may answer an open question of mine here without being a reply to it (openAsksNote)
   const asks = visible.some((message) => isHumanActor(message.authorId)) ? openAsksNote(services, agent.id, conversationId) : '';
-  if (asks) newLines.push(asks);
 
-  const kept = budget(newLines, TOTAL_CHARS);
+  const kept = budget(freshLines.lines, TOTAL_CHARS, freshLines.persons);
   const inText = new Set(kept);
-  return { text: kept.join('\n'), images: freshLines.images, lastSeq, shown: freshLines.ids.filter((_, i) => inText.has(freshLines.lines[i])) };
+  return {
+    text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq,
+    shown: freshLines.ids.filter((_, i) => inText.has(freshLines.lines[i])),
+  };
 }
 
-/** Attachments of the new lines delta() would render – the same newest-60 window (for AttachmentTexts.prepare). */
+/** Attachments of the new lines delta() would render: the window and people's lines it leaves out (for AttachmentTexts.prepare, and whether the turn needs vision). */
 export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number }): Message['attachments'] {
-  return services.chats.messages(input.conversationId, { limit: DELTA_LIMIT })
-    .filter((message) => message.seq > input.sinceSeq && message.authorId !== input.agentId)
+  const { fresh } = windowOf(services, input.conversationId, input.sinceSeq);
+  return [...owedLines(services, input.agentId, input.conversationId, input.sinceSeq, fresh), ...fresh.filter((message) => message.authorId !== input.agentId)]
     .flatMap((message) => message.attachments);
 }
 

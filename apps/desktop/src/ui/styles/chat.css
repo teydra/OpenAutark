@@ -253,6 +253,12 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .receipt.pending svg { stroke-width: 1.4; opacity: .8; }
 .receipt.seen { color: var(--text); }
 .receipt.seen svg { stroke-width: 2.8; } /* two bold ticks: the agent had the line in a model call */
+/* 19.12.2026 (2.1.34): on a phone the two pairs are 13 px tall and their inks only 2:1 apart in dark, so a colour step alone
+   is easy to miss. There the read pair also gets the own bubble's grey as its ground, a larger and heavier stroke, and the
+   delivered pair a thinner one – shape and weight part them, not colour alone. The window's look (above) stays as it was. */
+.mobile-shell .receipt.delivered svg { stroke-width: 1.3; }
+.mobile-shell .receipt.seen { padding: 2px 6px; border-radius: 10px; background: var(--hover); }
+.mobile-shell .receipt.seen svg { width: 18px; height: 14px; stroke-width: 3; }
 /* the person's unsent line (PendingMessages.tsx): the own bubble as it will stand, its words plain until stored */
 .pending-line .pending-text { white-space: pre-wrap; }
 .pending-line.state-transcribing .pending-text { opacity: .7; }
@@ -303,6 +309,13 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* ---------------------------------------------------------------- attachments */
 .attachments { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .message-content > .attachments:first-child { margin-top: 0; }
+/* a voice message: its words below the recording, folded to one line (VoiceWords.tsx) */
+.attachments + .md, .spoken-words { margin-top: 6px; }
+.spoken-words { width: 100%; max-width: 360px; } /* as wide as the player: unfolding moves nothing above it */
+.spoken-words-fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
+.spoken-words-fold:hover { color: var(--text); }
+.spoken-words-fold > .icon { flex: none; }
+.spoken-words-fold > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-images { display: flex; flex-wrap: wrap; gap: 6px; }
 .attachment-image {
   display: grid; place-items: center; width: 160px; height: 120px; overflow: hidden;

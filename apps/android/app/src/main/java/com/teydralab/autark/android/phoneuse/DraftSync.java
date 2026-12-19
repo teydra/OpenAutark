@@ -1,0 +1,377 @@
+// Owns: the agreement between the bubble's unsent line and the Tasks page's line on the PC (T123, 19.12.2026: "one shared store
+// for text and audio") – the phone's twin of apps/desktop/src/ui/tasks/line-sync.ts. round() reads the PC's line when it may have
+// changed (tasks.draft), brings both together from what they last agreed on (DraftMerge), saves what is new here
+// (tasks.saveDraft) and then uploads the recordings one by one: words first, so an hour of sound never holds them back, and
+// newer words go between its pieces. A save whose answer got lost is known by its id. The agreement is kept per company in the
+// same draft.json as the words (state/restore): one company's line never goes to another's PC, and a line sent here while
+// another company was linked leaves the first one's PC when that links again.
+// Photos, picked files and screenshots of the draft stay on this phone: they live in its memory and cache only.
+// All state belongs to the main thread (Main); the calls run on the caller's thread. Pure, so a host test pins it.
+// Never: Android classes, a send, the words in a log, or a word or recording taken from the line that the PC did not have.
+package com.teydralab.autark.android.phoneuse;
+
+import com.teydralab.autark.android.phoneuse.DraftMerge.Body;
+import com.teydralab.autark.android.relay.Json;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+
+final class DraftSync {
+    /** The bubble's line (the main thread). */
+    interface Line {
+        String text();
+        List<TodoPost.Item> files();
+        /** Nothing is shown in it or saved from it now: it is being sent, or the phone is locked. */
+        boolean held();
+        void show(String text, List<TodoPost.Item> came, List<TodoPost.Item> went);
+        /** The line and state() go to the phone's disk. */
+        void keep();
+        /** So many files the PC no longer has left the line. */
+        void gone(int files);
+    }
+
+    /** Runs a job on the main thread and returns once it ran. */
+    interface Main { void run(Runnable job) throws InterruptedException; }
+
+    /** The PC's limits (runtime/rpc/handlers/task-center.ts); a longer line stays on the phone until it is sent. */
+    static final int TEXT_MAX = 400_000, FILES_MAX = 100, NAME_MAX = 200;
+    private static final int SENT_MAX = 5;
+
+    /** What one company's PC and this line last agreed on, and the saves whose answer has not come. */
+    private static final class Side {
+        String store = "";
+        long rev;
+        Body base = Body.EMPTY;
+        final List<Save> sent = new ArrayList<>();
+    }
+
+    private static final class Save {
+        final String id;
+        final Body body;
+        Save(String id, Body body) { this.id = id; this.body = body; }
+    }
+
+    /** The phone forgot its company while a call ran: its answer means nothing any more. */
+    private static final class Left extends RuntimeException { private static final long serialVersionUID = 1L; }
+
+    /** This recording's upload ends: it left the line, or the PC does not take it. */
+    private static final class Stop extends RuntimeException { private static final long serialVersionUID = 1L; }
+
+    private final Line line;
+    private final Main main;
+    private final Map<String, Side> sides = new LinkedHashMap<>();
+    /** The company the line belongs to; read from a send's thread, too. */
+    private volatile String place;
+    /** The PC's line may be another one than the agreed one. */
+    private boolean stale = true;
+    /** The PC has no such line (an older one). */
+    private boolean off;
+    private long generation;
+    /** Recordings this link does not take; they stay in the line and go with its Send. */
+    private final Set<TodoPost.Item> stay = new HashSet<>();
+    /** Uploaded recordings of before by their sound's file name, until they are back in the line (known, back). */
+    private final Map<String, Map<String, Object>> awaited = new LinkedHashMap<>();
+    private boolean back;
+
+    DraftSync(Line line, Main main) { this.line = line; this.main = main; }
+
+    // ------------------------------------------------------------------ the main thread
+
+    /** The link is there (null) or the PC's line changed (its event): whether a round is due – not for a change of this phone's own. */
+    boolean news(Map<String, Object> event) {
+        off = false;
+        if (event == null) stay.clear();
+        else if (place != null) {
+            Side side = side();
+            for (Save save : side.sent) if (save.id.equals(Json.str(event, "save"))) return false;
+            if (side.store.equals(Json.str(event, "store")) && Json.num(event, "rev", 0) <= side.rev) return false;
+        }
+        stale = true;
+        return true;
+    }
+
+    /** Whether the line has something the PC does not know yet. */
+    boolean dirty() { return !off && (!mine().same(place == null ? Body.EMPTY : side().base) || next() != null); }
+
+    /** Whether the files' ids of this line are the ones of `company`'s PC (any thread). */
+    boolean isFor(String company) { return company != null && company.equals(place); }
+
+    /** The PC's file of a recording that comes back from the disk, or null when it was never uploaded. */
+    Map<String, Object> known(String fileName) { return awaited.remove(fileName); }
+
+    /** The recordings of before are back in the line; what this phone lost of them still stands on the PC. */
+    void back() {
+        if (back) return;
+        back = true;
+        List<TodoPost.Item> came = new ArrayList<>();
+        for (Map<String, Object> file : awaited.values()) came.add(TodoPost.Item.onPc(file));
+        awaited.clear();
+        if (!came.isEmpty()) { line.show(line.text(), came, Collections.emptyList()); line.keep(); }
+    }
+
+    /** The phone forgot a company: every agreement goes, so the line it clears now clears none on a PC. */
+    void forget() {
+        generation++;
+        sides.clear();
+        awaited.clear();
+        stay.clear();
+        place = null;
+        stale = true;
+    }
+
+    /** What a restart needs besides the words (draft.json), or null when there is nothing. */
+    Map<String, Object> state() {
+        Map<String, Object> known = new LinkedHashMap<>(), up = new LinkedHashMap<>(awaited);
+        List<Object> here = new ArrayList<>();
+        for (Map.Entry<String, Side> one : sides.entrySet()) {
+            Side side = one.getValue();
+            if (side.base.same(Body.EMPTY) && side.sent.isEmpty()) continue;
+            List<Object> sent = new ArrayList<>();
+            for (Save save : side.sent) sent.add(write(save.body, "id", save.id));
+            Map<String, Object> entry = write(side.base, "store", side.store);
+            entry.put("rev", side.rev);
+            entry.put("sent", sent);
+            known.put(one.getKey(), entry);
+        }
+        for (TodoPost.Item item : line.files()) {
+            if (item.pc == null) continue;
+            if (item.here()) up.put(new File(item.path).getName(), item.pc); else here.add(item.pc);
+        }
+        if (known.isEmpty() && up.isEmpty() && here.isEmpty() && (place == null || line.text().isEmpty())) return null;
+        Map<String, Object> state = Json.map("sides", known, "up", up, "here", here);
+        if (place != null) state.put("place", place);
+        return state;
+    }
+
+    /** state() of before the restart (may be null): the files that are on the PC only, for the line. */
+    List<TodoPost.Item> restore(Map<String, Object> state) {
+        List<TodoPost.Item> here = new ArrayList<>();
+        if (state == null) return here;
+        place = Json.str(state, "place");
+        for (Map.Entry<String, Object> one : object(state.get("sides")).entrySet()) {
+            Map<String, Object> entry = object(one.getValue());
+            Side side = new Side();
+            side.store = String.valueOf(Json.str(entry, "store"));
+            side.rev = Json.num(entry, "rev", 0);
+            side.base = read(entry, "files");
+            for (Map<String, Object> save : objects(entry.get("sent"))) side.sent.add(new Save(String.valueOf(Json.str(save, "id")), read(save, "files")));
+            sides.put(one.getKey(), side);
+        }
+        for (Map.Entry<String, Object> one : object(state.get("up")).entrySet()) awaited.put(one.getKey(), object(one.getValue()));
+        for (Map<String, Object> file : objects(state.get("here"))) here.add(TodoPost.Item.onPc(file));
+        return here;
+    }
+
+    private Side side() { return sides.computeIfAbsent(place, at -> new Side()); }
+
+    /** The line as the PC can have it: its words, and its files there. */
+    private Body mine() {
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (TodoPost.Item item : line.files()) { Map<String, Object> pc = item.pc; if (pc != null) files.add(pc); }
+        return new Body(line.text(), files);
+    }
+
+    /** The next recording that is on this phone only, or null. */
+    private TodoPost.Item next() {
+        for (TodoPost.Item item : line.files())
+            if (TodoPost.Item.AUDIO.equals(item.kind) && item.here() && item.pc == null && !stay.contains(item)) return item;
+        return null;
+    }
+
+    /** Whether the line may meet the PC at `at` now. A line with another company's words waits for that one, unless its own PC has it whole. */
+    private boolean ready(String at) {
+        if (off || !back || line.held()) return false;
+        if (at.equals(place)) return true;
+        List<TodoPost.Item> files = line.files();
+        if (place != null && (!line.text().isEmpty() || !files.isEmpty())) {
+            Body now = mine();
+            if (now.files.size() != files.size() || !now.same(side().base) || !side().sent.isEmpty()) return false;
+            sides.remove(place); // it stands there and comes back from there: its absence here must not clear it
+            line.show("", Collections.emptyList(), files);
+        }
+        place = at;
+        stale = true;
+        return true;
+    }
+
+    private void take(Map<String, Object> theirs) {
+        Side side = side();
+        String store = String.valueOf(Json.str(theirs, "store")), save = Json.str(theirs, "save");
+        long rev = Json.num(theirs, "rev", 0);
+        Body shared = store.equals(side.store) && rev >= side.rev ? side.base : Body.EMPTY; // another store knows nothing of what was agreed
+        for (Save own : side.sent) if (own.id.equals(save)) shared = own.body; // its answer got lost: agreed after all
+        Body there = read(theirs, "attachments");
+        Body merged = DraftMerge.merge(shared, mine(), there);
+        agree(side, store, rev, there);
+        List<TodoPost.Item> came = new ArrayList<>(), went = new ArrayList<>();
+        Set<String> stand = new HashSet<>();
+        for (TodoPost.Item item : line.files()) {
+            if (item.pc == null) continue;
+            if (merged.has(DraftMerge.id(item.pc))) stand.add(DraftMerge.id(item.pc)); else went.add(item);
+        }
+        for (Map<String, Object> file : merged.files) if (stand.add(DraftMerge.id(file))) came.add(TodoPost.Item.onPc(file));
+        if (!merged.text.equals(line.text()) || !came.isEmpty() || !went.isEmpty()) line.show(merged.text, came, went);
+        line.keep();
+    }
+
+    /** The PC has `body`, but for the files it names as missing: recordings of this phone go up again. False when it missed one. */
+    private boolean agreed(Map<String, Object> answer, Body body) {
+        Set<Object> missing = new HashSet<>(answer.get("missing") instanceof List ? (List<?>) answer.get("missing") : Collections.emptyList());
+        List<Map<String, Object>> there = new ArrayList<>();
+        for (Map<String, Object> file : body.files) if (!missing.contains(DraftMerge.id(file))) there.add(file);
+        agree(side(), String.valueOf(Json.str(answer, "store")), Json.num(answer, "rev", 0), new Body(body.text, there));
+        List<TodoPost.Item> lost = new ArrayList<>();
+        for (TodoPost.Item item : line.files()) {
+            if (item.pc == null || !missing.contains(DraftMerge.id(item.pc))) continue;
+            if (item.here()) item.pc = null; else lost.add(item);
+        }
+        if (!lost.isEmpty()) { line.show(line.text(), Collections.emptyList(), lost); line.gone(lost.size()); }
+        line.keep();
+        return missing.isEmpty();
+    }
+
+    private static void agree(Side side, String store, long rev, Body base) {
+        side.store = store;
+        side.rev = rev;
+        side.base = base;
+        side.sent.clear();
+    }
+
+    // ------------------------------------------------------------------ the round (a worker thread)
+
+    /** Reads, saves and uploads over the link of the company at `at` until both sides agree; true: not through, again later. */
+    boolean round(Outbox.Wire wire, String at) throws InterruptedException {
+        AtomicReference<Long> begun = new AtomicReference<>();
+        main.run(() -> begun.set(generation));
+        Round round = new Round(wire, at, begun.get());
+        try {
+            while (round.step()) { /* until nothing is left */ }
+            return false;
+        } catch (Left forgotten) {
+            return false;
+        } catch (Outbox.Refused older) {
+            main.run(() -> { if (generation == round.begun) off = true; });
+            return false;
+        } catch (Outbox.Waiting | RuntimeException waits) {
+            main.run(() -> stale = true); // a save may have arrived all the same
+            return true;
+        }
+    }
+
+    private final class Round {
+        private final Outbox.Wire wire;
+        private final String at;
+        private final long begun;
+        private int misses;
+
+        Round(Outbox.Wire wire, String at, long begun) { this.wire = wire; this.at = at; this.begun = begun; }
+
+        /** One step towards the PC; false when nothing is left to do. */
+        boolean step() throws Outbox.Waiting, Outbox.Refused, InterruptedException {
+            if (words()) return true;
+            TodoPost.Item sound = on(() -> ready(at) && mine().files.size() < FILES_MAX ? next() : null);
+            if (sound == null) return false;
+            upload(sound);
+            return true;
+        }
+
+        /** The PC's line when it may be another one, then this one's words and uploaded files; whether something was saved. */
+        private boolean words() throws Outbox.Waiting, Outbox.Refused, InterruptedException {
+            boolean read = on(() -> { boolean due = ready(at) && stale; if (due) stale = false; return due; }); // an event from now on makes it stale again
+            if (read) {
+                Map<String, Object> theirs = object(wire.call("tasks.draft", Json.map()));
+                on(() -> { if (ready(at)) take(theirs); else stale = true; return true; });
+            }
+            AtomicReference<Body> body = new AtomicReference<>();
+            Map<String, Object> params = on(() -> {
+                Body now = mine();
+                if (!ready(at) || now.same(side().base) || now.text.length() > TEXT_MAX || now.files.size() > FILES_MAX) return null;
+                Save save = new Save(TodoPost.uploadId(), now);
+                Side side = side();
+                side.sent.add(save);
+                if (side.sent.size() > SENT_MAX) side.sent.remove(0);
+                line.keep(); // the app may end before the answer
+                body.set(now);
+                return Json.map("store", side.store, "rev", side.rev, "save", save.id, "text", now.text, "attachments", refs(now.files));
+            });
+            if (params == null) return false;
+            Map<String, Object> answer = object(wire.call("tasks.saveDraft", params));
+            boolean whole = on(() -> {
+                if (Boolean.TRUE.equals(answer.get("saved"))) return agreed(answer, body.get());
+                if (ready(at)) take(answer); else stale = true;
+                return true;
+            });
+            if (!whole && ++misses > 2) throw new Outbox.Waiting(); // a PC that loses what it just took
+            return true;
+        }
+
+        private void upload(TodoPost.Item item) throws Outbox.Waiting, Outbox.Refused, InterruptedException {
+            File file = new File(item.path);
+            String id = null;
+            try (InputStream in = new FileInputStream(file)) {
+                id = Outbox.store((method, piece) -> {
+                    words();
+                    if (!on(() -> line.files().contains(item))) throw new Stop();
+                    try { return wire.call(method, piece); }
+                    catch (Outbox.Refused refused) { throw new Stop(); }
+                }, in, file.length(), item.name, item.mime);
+            } catch (Stop | IOException unsent) { /* it stays as it is */ }
+            String fileId = id;
+            on(() -> {
+                if (fileId == null) { stay.add(item); return true; }
+                Map<String, Object> pc = Json.map("fileId", fileId, "name", item.name, "mime", item.mime, "size", item.bytes);
+                if (item.durationMs > 0) pc.put("durationMs", item.durationMs);
+                item.pc = pc;
+                line.keep();
+                return true;
+            });
+        }
+
+        /** `job` on the main thread; Left when the phone forgot its company since the round began. */
+        private <T> T on(Supplier<T> job) throws InterruptedException {
+            AtomicReference<T> out = new AtomicReference<>();
+            AtomicReference<Boolean> left = new AtomicReference<>(false);
+            main.run(() -> { if (generation != begun) left.set(true); else out.set(job.get()); });
+            if (left.get()) throw new Left();
+            return out.get();
+        }
+    }
+
+    // ------------------------------------------------------------------ the frames
+
+    private static List<Object> refs(List<Map<String, Object>> files) {
+        List<Object> out = new ArrayList<>();
+        for (Map<String, Object> file : files) {
+            Map<String, Object> ref = Json.map("fileId", DraftMerge.id(file));
+            String name = Json.str(file, "name");
+            name = name == null ? "" : name.replaceAll("\\s+", " ").trim();
+            if (!name.isEmpty()) ref.put("name", name.substring(0, Math.min(NAME_MAX, name.length())));
+            if (file.get("durationMs") instanceof Number) ref.put("durationMs", file.get("durationMs"));
+            out.add(ref);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> write(Body body, String key, String value) { return Json.map(key, value, "text", body.text, "files", body.files); }
+
+    private static Body read(Map<String, Object> json, String files) { return new Body(Json.str(json, "text"), objects(json.get(files))); }
+
+    @SuppressWarnings("unchecked") // Json's objects have text keys
+    private static Map<String, Object> object(Object value) { return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>(); }
+
+    private static List<Map<String, Object>> objects(Object value) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (value instanceof List) for (Object one : (List<?>) value) if (one instanceof Map) out.add(object(one));
+        return out;
+    }
+}

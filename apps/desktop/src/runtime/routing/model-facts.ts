@@ -21,7 +21,7 @@ import { EFFORT_ORDER, effortRank } from '../models/efforts.ts';
 import { CATEGORIES } from '../models/priors.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
-import { familyOf } from '../models/family.ts';
+import { familyOf } from '../../shared/model/family.ts';
 import type { PoolEntry } from './pool.ts';
 
 /** The kinds of agent work a prior rates (the specialist ones are not work agents do). */

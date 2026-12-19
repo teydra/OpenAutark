@@ -11,7 +11,7 @@ import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
 import { AUDIO_MAX_BPS, PeopleAudio, RETRIES, tunedOpus } from '../../../src/ui/chat/call/people-audio.ts';
 import { FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 
-function rig(options: { mic?: boolean } = {}) {
+function rig(options: { mic?: boolean; lost?: () => boolean } = {}) {
   const peers: FakePeer[] = [];
   const sent: Array<[string, CallSignal]> = [];
   const played: Array<[string, boolean]> = [];
@@ -21,7 +21,7 @@ function rig(options: { mic?: boolean } = {}) {
     peer: () => { const peer = new FakePeer(); peers.push(peer); return peer; },
     mic: async () => { if (options.mic === false) throw new Error('denied'); return stream; },
     play: (id, media) => played.push([id, media !== null]),
-    send: async (to, data) => { sent.push([to, data]); return true; },
+    send: async (to, data) => { sent.push([to, data]); return !options.lost?.(); },
     wait: async () => undefined,
   });
   const settle = async () => { for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
@@ -84,6 +84,56 @@ test('a hello makes the smaller offer anew; a peer gone from the list is closed 
   assert.equal(peers.length, 2 + RETRIES, `offered again ${RETRIES} times, then it stops`);
   audio.update('pc_a/device:pc', []);
   assert.deepEqual([peers.at(-1)!.closed, sent.at(-1)], [true, ['pc_b/device:pc', { op: 'bye' }]]);
+});
+
+const A = 'pc_a/device:pc';
+const B = 'pc_b/device:pc';
+const state = (peer: FakePeer, to: string) => { peer.connectionState = to; peer.onconnectionstatechange?.(); };
+
+test('a connection that stood starts its tries over: a call with many short breaks keeps coming back', async () => {
+  const { audio, peers, settle } = rig();
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  for (let round = 1; round <= RETRIES + 2; round++) {
+    state(peers.at(-1)!, 'connected');
+    state(peers.at(-1)!, 'failed');
+    await settle();
+    assert.equal(peers.length, 1 + round);
+  }
+});
+
+test('a signal that did not go out is sent again, a few times, and no longer once the peer is gone', async () => {
+  let left = 2;
+  const offers = rig({ lost: () => left-- > 0 });
+  offers.audio.update(A, [{ id: B, name: 'Momo' }]);
+  await offers.settle();
+  assert.deepEqual([offers.sent.map(([, data]) => data.op), offers.peers.length], [['offer', 'offer', 'offer'], 1]);
+  const down = rig({ lost: () => true });
+  down.audio.update(B, [{ id: A, name: 'Dominik' }]);
+  await down.settle();
+  assert.equal(down.sent.length, 1 + RETRIES);
+  const gone = rig({ lost: () => true });
+  gone.audio.update(B, [{ id: A, name: 'Dominik' }]);
+  gone.audio.update(B, []);
+  await gone.settle();
+  assert.equal(gone.sent.length, 1);
+});
+
+test('the own link is back: who is not connected is greeted anew, a standing connection stays', async () => {
+  const peer = [{ id: B, name: 'Momo' }];
+  const a = rig();
+  a.audio.update(A, peer);
+  await a.settle();
+  a.audio.update(A, peer);
+  await a.settle();
+  assert.equal(a.peers.length, 1, 'a change of the call alone starts nothing over');
+  a.audio.update(A, peer, true);
+  await a.settle();
+  assert.deepEqual([a.peers.length, a.peers[0].closed], [2, true]);
+  state(a.peers[1], 'connected');
+  a.audio.update(A, peer, true);
+  await a.settle();
+  assert.equal(a.peers.length, 2);
 });
 
 test('mute disables the microphone track; leaving closes the connections and stops it; no microphone: receive only', async () => {
