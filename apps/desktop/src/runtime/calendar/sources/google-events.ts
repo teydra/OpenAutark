@@ -10,7 +10,7 @@
 // Owns: these pure mappings. Never: I/O, or task text beyond the title of the to-do a block belongs to.
 
 import { createHash } from 'node:crypto';
-import { MEETING_LIMITS, type CalendarEvent, type MeetingInfo, type MeetingResponse } from '../../../shared/model/calendar.ts';
+import { COMPANY_CALENDAR, MEETING_LIMITS, type CalendarEvent, type MeetingInfo, type MeetingResponse } from '../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from './apply.ts';
 import { firstMeetingUrl } from './ics.ts';
 import { clip, ICS_TEXT_LIMITS } from './ics-parse.ts';
@@ -117,14 +117,14 @@ export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence
   };
 }
 
-/** Whether a local row is mirrored to Google: the app's own rows of the owner (to-do blocks and events), not mirrored ones. */
+/** Whether a local row is mirrored to Google: the app's own rows (to-do blocks and events), not mirrored ones. */
 export function mirrored(row: Pick<CalendarEvent, 'sourceId' | 'readOnly'>): boolean {
   return row.sourceId === 'local' && !row.readOnly;
 }
 
 /**
  * The mirror's body: `title` is the to-do's title for a block (undefined: it was removed), the row's own title for an
- * event.
+ * event. A company entry takes nobody's time (CalendarService.busy), so Google shows it as free.
  */
 export function mirrorBody(row: CalendarEvent, input: { title?: string; zone: string }): GoogleEventBody {
   const base = row.kind === 'todo' ? input.title?.trim() || 'To-do' : row.title?.trim() || 'Busy';
@@ -135,7 +135,7 @@ export function mirrorBody(row: CalendarEvent, input: { title?: string; zone: st
   const end: GoogleTime = row.allDay ? { date: endDate! > start.date! ? endDate! : addDays(start.date!, 1) } : { dateTime: new Date(Math.max(row.endAt, row.startAt)).toISOString(), timeZone: tz };
   const props: Record<string, string> = { eventId: row.id, autark: '1' };
   if (row.taskId) props.taskId = row.taskId;
-  return { summary, start, end, extendedProperties: { private: props }, transparency: 'opaque' };
+  return { summary, start, end, extendedProperties: { private: props }, transparency: row.ownerId === COMPANY_CALENDAR ? 'transparent' : 'opaque' };
 }
 
 /** Whether the remote event already shows what `body` says (same title and times). */
