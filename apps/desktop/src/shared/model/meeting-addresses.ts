@@ -54,7 +54,7 @@ export function meetingLink(entry: MeetingAddress): string | undefined {
 }
 
 export const OUTSIDE_LINK_MAX = 2000;
-export const OUTSIDE_LINK_HELP = 'Paste the meeting link, a Google Meet code like abc-defg-hij, or a Zoom number.';
+export const OUTSIDE_LINK_HELP = 'Paste a Google Meet, Microsoft Teams or Zoom link, a Meet code like abc-defg-hij, or a Zoom number.';
 
 /** A host name right after https:// – no login before it. */
 const WEB_LINK = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]\S*)?$/i;

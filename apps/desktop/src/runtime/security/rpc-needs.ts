@@ -8,8 +8,8 @@
 //   person token; 'person-secure': the person's own step in Secure mode – what hands out power (the secrets' values, a
 //   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call;
 // - a function: a need that depends on the call – a file method's path (filePath), chats.export into a folder
-//   (exportNeed), a change of my own agent (ownAgent), a company's removal (crossCompany), the security part of
-//   settings.update (settingsNeed).
+//   (exportNeed), the outside link of a chat's meeting (chatNeed), a change of my own agent (ownAgent), a company's
+//   removal (crossCompany), the security part of settings.update (settingsNeed).
 // Owns: the vocabulary and resolveNeed. Never: decides open/ask (policy.ts), asks or refuses (rpc-guard.ts).
 
 import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
@@ -39,6 +39,9 @@ export const filePath = (capability: 'read' | 'write'): RpcNeed => (params) => (
 
 /** chats.export: into a folder it names, the write switch for that folder; else the company's own exports folder. */
 export const exportNeed: RpcNeed = (params) => (typeof params.dir === 'string' ? { kind: 'switch', capability: 'write', path: params.dir } : OPEN);
+
+/** chats.update: an outside link takes the chat's whole call into that meeting (calls/outside/bridge.ts) – the switch call.outside joins by; all else is the team's own. */
+export const chatNeed: RpcNeed = (params) => ((params.settings as { outsideLink?: unknown } | null | undefined)?.outsideLink ? { kind: 'switch', capability: 'message' } : OPEN);
 
 /** A method on one agent: open when it is the calling agent itself (its own instructions, home), else `other`. */
 export const ownAgent = (other: SecuritySwitch): RpcNeed => (params, agentId) => (agentId && (params.id ?? params.agentId) === agentId ? OPEN : { kind: 'switch', capability: other });
