@@ -10,7 +10,8 @@
 // [photo: the camera app through BubblePick; the panel folds to the dot meanwhile and comes back with it] [attach] … [mic: dictate]
 // [send] – and one short status line. Attach opens a small menu above the composer: Audio (AudioNote records the sound as a file – sent
 // as audio, never transcribed; the paperclip turns into a red stop, which attaches it), File (Android's picker through BubblePick,
-// several at once) and Paste. A shot that does not come says why and what helps (ShotFail, also in phone.log shot.failed). Icons are the
+// several at once) and Paste. Each picture of the page flashes shortly (ShotFlash), and Send shows the page it took in the strip
+// until the panel folds (SentPage). A shot that does not come says why and what helps (ShotFail, also in phone.log shot.failed). Icons are the
 // app's own (Phosphor, res/drawable/ic_todo_*). Opening does not capture the screen;
 // Send captures the current screen (UseService.capture hides the overlay) before any task can go out. Paste (task_zz5dc291)
 // attaches the clipboard's picture like a photo (BubblePick.clipboard). 28.11.2026 (task_ce8270pp, "Include phone audio": a
@@ -196,6 +197,11 @@ final class TodoButton {
     private boolean onHome;
     /** A manual screenshot is on its way. */
     private boolean shooting;
+    private final ShotFlash flash;
+    /** The page the last Send from the panel took, until the panel folds; which Send that was. */
+    private final SentPage<Bitmap> sentPage = new SentPage<>();
+    private int sendTurn;
+    private final Runnable pageOver = this::dropSentPage;
     /** DotDodge: the app is in front; the resting dot or tab is hidden now (stored place untouched); the person pulled it
      *  out with the header icon, so it stays out until the app has been left. */
     private boolean appFront;
@@ -365,6 +371,7 @@ final class TodoButton {
         this.service = service;
         this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
         this.place = service.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
+        this.flash = new ShotFlash(service, windows, main);
         this.density = service.getResources().getDisplayMetrics().density;
         this.profileLanguage = SpeechLang.valid(place.getString("speech_lang", null));
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
@@ -438,6 +445,7 @@ final class TodoButton {
     // ------------------------------------------------------------------ screenshot frame (a worker thread)
 
     void prepareShot(ShotHide hide) {
+        flash.end();
         BubbleCapture.Shot shot = hide.shot;
         capture.begin(shot, look == Look.PANEL || activity != null);
         if ((look == Look.PANEL) != (activity != null)) { shot.cancel(); return; }
@@ -450,6 +458,7 @@ final class TodoButton {
     boolean hideForShot() throws InterruptedException {
         CountDownLatch hidden = new CountDownLatch(1);
         main.post(() -> {
+            flash.end();
             capture.hide(true);
             if (root == null) { hidden.countDown(); return; }
             ShotHide.afterFrame(surface(), main, hidden::countDown); // the frame without it has reached the screen (ShotHide)
@@ -688,7 +697,7 @@ final class TodoButton {
     }
 
     /** A window laid out in screen coordinates: the status bar, the navigation bar and a cutout move nothing. */
-    private static void inScreen(WindowManager.LayoutParams at) {
+    static void inScreen(WindowManager.LayoutParams at) {
         at.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
         if (Build.VERSION.SDK_INT >= 30) {
             at.setFitInsetsTypes(0);
@@ -703,8 +712,10 @@ final class TodoButton {
         stopAudio(true); // a recording whose window goes stays in the draft
         dropHold(); // a hold whose window went records nothing more
         dotDragged = false;
+        flash.end();
         if (root == null) return;
         look = Look.DOT;
+        dropSentPage();
         BubbleTyping.end(host);
         try { windows.removeView(root); } catch (RuntimeException ignored) { /* already gone */ }
         capture.bind();
@@ -732,6 +743,7 @@ final class TodoButton {
             endTyping();
             BubbleTyping.end(host);
             wakeTake = false;
+            dropSentPage();
         }
         root.setVisibility(next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
@@ -2224,9 +2236,15 @@ final class TodoButton {
     /** The service validates the actual attachment size. A later editor session invalidates this exact request. */
     private Bitmap shot(BubbleCapture.Session session, byte[][] jpeg) throws InterruptedException, ShotFail {
         Bitmap full = service.capture(session, Long.MAX_VALUE, false);
+        pageTaken();
         jpeg[0] = shotJpeg(full);
         if (jpeg[0] == null) throw ShotFail.of(ShotFail.Why.EMPTY, "jpeg");
         if (session != BubbleTyping.session()) throw ShotFail.of(ShotFail.Why.CHANGED);
+        return small(full);
+    }
+
+    /** A page's picture as the strip shows it. */
+    private Bitmap small(Bitmap full) {
         int thumbHeight = dp(THUMB_DP);
         return Bitmap.createScaledBitmap(full, Math.max(1, Math.round(full.getWidth() * thumbHeight / (float) full.getHeight())), thumbHeight, true);
     }
@@ -2244,12 +2262,16 @@ final class TodoButton {
         long deadline = ShotWait.deadline(SystemClock.elapsedRealtime(), keyboardWasOurs);
         endTyping();
         BubbleCapture.Session session = BubbleTyping.session();
+        boolean fromPanel = look == Look.PANEL;
+        int turn = ++sendTurn;
         FutureTask<TodoPost.Shot> picture = new FutureTask<>(() -> {
             Bitmap full = service.capture(session, deadline, keyboardWasOurs);
+            pageTaken();
             byte[] jpeg = shotJpeg(full);
             if (jpeg == null) throw ShotFail.of(ShotFail.Why.EMPTY, "jpeg");
             if (session != BubbleTyping.session()) throw ShotFail.of(ShotFail.Why.CHANGED);
             if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);
+            if (fromPanel) showPage(turn, full);
             return new TodoPost.Shot(jpeg);
         });
         sendCapture.execute(picture);
@@ -2280,10 +2302,31 @@ final class TodoButton {
         NoPicture(ShotFail why) { super(why.atSend()); }
     }
 
+    /** A picture of the page was taken for the person (a worker thread): after finishShot, so the bubble is back when it flashes. */
+    private void pageTaken() { main.post(() -> { if (!closed && root != null) flash.show(); }); }
+
+    /** The page the panel's Send took, beside what goes along (a worker thread). Posted before the picture is handed on, so it
+     *  shows before the draft is cleared; a picture that cannot be made small only goes unseen. */
+    private void showPage(int turn, Bitmap full) {
+        Bitmap small;
+        try { small = small(full); } catch (RuntimeException error) { return; }
+        main.post(() -> {
+            if (closed || turn != sendTurn || !busy || look != Look.PANEL) return; // that Send ended meanwhile
+            sentPage.take(small, SystemClock.elapsedRealtime());
+            renderStrip();
+        });
+    }
+
+    private void dropSentPage() {
+        main.removeCallbacks(pageOver);
+        if (sentPage.drop() && strip != null) renderStrip();
+    }
+
     /** The thumbnails, in the order of post.shots(). */
     private final List<Bitmap> thumbs = new ArrayList<>();
 
     private void renderStrip() {
+        if (!busy && !draftEmpty()) sentPage.drop(); // a new draft began: the sent page is not part of it
         strip.removeAllViews();
         List<TodoPost.Shot> shots = post.shots();
         for (int i = 0; i < shots.size() && i < thumbs.size(); i++) {
@@ -2345,8 +2388,17 @@ final class TodoButton {
             at.setMarginEnd(dp(4));
             strip.addView(view, at);
         }
+        Bitmap page = sentPage.shown();
+        if (page != null) { // the last of what goes along, as in the entry (put); it went already, so a tap does nothing
+            ImageView seen = new ImageView(service);
+            seen.setImageBitmap(page);
+            seen.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            seen.setContentDescription("Screenshot of this page, sent along");
+            strip.addView(seen, new LinearLayout.LayoutParams(dp(THUMB_DP * 2 / 3), dp(THUMB_DP)));
+            stripScroll.post(() -> stripScroll.scrollTo(strip.getWidth(), 0)); // in sight also after several shots
+        }
         if (post.missingPage() && draftEmpty()) offerWithoutScreenshot(false);
-        stripScroll.setVisibility(post.bare() ? View.GONE : View.VISIBLE);
+        stripScroll.setVisibility(post.bare() && page == null ? View.GONE : View.VISIBLE);
         keepWhole();
     }
 
@@ -2414,6 +2466,7 @@ final class TodoButton {
     /** Records a take: the microphone alone, or with the phone's sound over `projection`; `why`: why it is alone although wanted. */
     private void startDictation(UseLink link, MediaProjection projection, String why) {
         stopWake(); // one microphone at a time
+        dropSentPage();
         Dictation[] mine = new Dictation[1];
         MicSource source = projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
@@ -2461,6 +2514,7 @@ final class TodoButton {
         if (problem != null || (words.isEmpty() && post.bare())) {
             picture.cancel();
             setBusy(false);
+            dropSentPage();
             return;
         }
         submit(words, picture);
@@ -2501,7 +2555,7 @@ final class TodoButton {
         dictation = null;
         transcribing = false;
         keepAwake();
-        if (sendAfter != null) { sendAfter.cancel(); setBusy(false); }
+        if (sendAfter != null) { sendAfter.cancel(); setBusy(false); dropSentPage(); }
         sendAfter = null;
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
     }
@@ -2542,6 +2596,7 @@ final class TodoButton {
         }
         if (!omitPage) offerWithoutScreenshot(false);
         setBusy(true);
+        dropSentPage(); // an earlier Send's
         TodoPost.Page picture = omitPage ? explicit : TodoPost.Page.required(captureAtSend());
         if (dictation != null) {
             sendAfter = picture;
@@ -2574,6 +2629,7 @@ final class TodoButton {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
                     setBusy(false);
+                    dropSentPage();
                     say(error.getMessage());
                     if (error instanceof NoPicture) offerWithoutScreenshot(true);
                 });
@@ -2582,6 +2638,7 @@ final class TodoButton {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
                     setBusy(false);
+                    dropSentPage();
                     say("Not sent. Check phone storage.");
                 });
             }
@@ -2703,13 +2760,16 @@ final class TodoButton {
                 if (lost != null) lost.run();
             }
             if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
-            if (round.refused.get(i).id.equals(awaiting)) awaiting = null;
+            if (round.refused.get(i).id.equals(awaiting)) { awaiting = null; dropSentPage(); }
             holdToPanel(round.refused.get(i).text, "Not sent. " + round.why.get(i));
         }
         if (round.waiting) {
             outboxTries++;
             main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));
-            if (awaiting != null && !awaitingHold && look == Look.PANEL && field != null && field.getText().length() == 0) say(clockLine());
+            if (awaiting != null && !awaitingHold && look == Look.PANEL && field != null && field.getText().length() == 0) {
+                say(clockLine());
+                main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime())); // the panel stays open here: seen, then gone
+            }
         } else {
             outboxTries = 0;
             if (roundAgain) sendOutbox(); // put while the round ran: it goes now
@@ -2783,7 +2843,8 @@ final class TodoButton {
         if (busy) return; // a prior receipt never unlocks a newer Send
         say("✓");
         main.postDelayed(() -> {
-            if (busy || dictation != null || recording != null || !draftEmpty()) return;
+            if (busy) return;
+            if (dictation != null || recording != null || !draftEmpty()) { dropSentPage(); return; }
             say(null);
             if (look == Look.PANEL) collapse();
         }, DONE_MS);
@@ -2804,6 +2865,7 @@ final class TodoButton {
         headTitle = null;
         headDevice = null;
         setBusy(false);
+        dropSentPage();
         draftSent();
     }
 
@@ -2830,6 +2892,7 @@ final class TodoButton {
         String text = field != null ? field.getText().toString() : draft;
         int caret = field != null ? field.getSelectionEnd() : draftCaret;
         if (post.missingPage() && text.isEmpty() && post.bare()) offerWithoutScreenshot(false);
+        if (!busy && !draftEmpty()) dropSentPage(); // the next words are a new draft
         kept.changed(text, caret, headDevice, headId);
     }
 
