@@ -155,7 +155,7 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
     source.connect(tap.node);
     tap.node.connect(mute);
     mute.connect(context.destination);
-    await context.resume();
+    void context.resume().catch(() => undefined); // not awaited: one that never answers would hold the caller on "starting"
     return {
       stream,
       close: () => {

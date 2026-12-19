@@ -1,0 +1,80 @@
+// A dictation's microphone that stays live (owner 19.12.2026: on the phone every now and then a take shows no waves and
+// transcribes nothing, the next one works): one that opened but delivers no blocks – from the start or later – is closed and
+// opened again by itself, in the same take. In the Android app only exact zeros since it opened count as dead, too (another
+// recorder still holds the microphone); on a computer they do not: a headset that mutes pauses gives real zeros. Zeros after
+// something was heard are left alone everywhere. The wait doubles with every try in a row and the tries end, so a microphone
+// that is switched off is not asked for ever. Quiet is counted in checks, not read off a clock: a page that was busy gets its
+// waiting blocks between two checks, so it never takes its own delay for a dead microphone. The bubble's own microphone does
+// the same in the app (apps/android phoneuse/LiveMic.java).
+// Owns: the watch and the reopening. Never: opens a microphone itself (`open` does), changes blocks, or leaves one open after close().
+
+import { isAndroidApp } from '../pwa/native.ts';
+import type { Microphone, SampleListener } from './microphone.ts';
+
+type Source = Pick<Microphone, 'close'>;
+
+const CHECK_MS = 100;
+/** Checks without a sign of life until the first reopening (doubled with every try in a row). */
+const QUIET_CHECKS = 7;
+const TRIES = 4;
+
+/** Opens a microphone through `open` and keeps it live until close(). The first opening's error is the caller's. */
+export async function liveMicrophone(onSamples: SampleListener, open: (onSamples: SampleListener) => Promise<Source>): Promise<Source> {
+  const android = isAndroidApp();
+  let source: Source | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let ended = false;
+  let opening = 0;
+  let quiet = 0;
+  let tries = 0;
+
+  /** The listener of the next opening; blocks of an earlier one are dropped from here on. */
+  const listener = (): SampleListener => {
+    const mine = ++opening;
+    let heard = false;
+    return (samples, sampleRate) => {
+      if (ended || mine !== opening) return;
+      heard ||= !android || samples.some((value) => value !== 0);
+      if (heard) { quiet = 0; tries = 0; }
+      onSamples(samples, sampleRate);
+    };
+  };
+
+  const watch = (): void => {
+    timer = setTimeout(() => {
+      // A browser may stop a hidden page's audio on purpose; the Android app records on.
+      if (android || typeof document === 'undefined' || !document.hidden) quiet += 1;
+      if (tries < TRIES && quiet >= (QUIET_CHECKS << tries)) void reopen();
+      else watch();
+    }, CHECK_MS);
+  };
+
+  const reopen = async (): Promise<void> => {
+    tries += 1;
+    console.warn(`[workforce] the microphone gave no sound: opened again (${tries}/${TRIES})`);
+    source?.close(); // first: the phone gives the sound to one recorder only
+    source = null;
+    try {
+      const next = await open(listener());
+      if (ended) { next.close(); return; }
+      source = next;
+    } catch (error) {
+      console.warn('[workforce] the microphone did not open again', error);
+      if (ended) return;
+    }
+    quiet = 0;
+    watch();
+  };
+
+  source = await open(listener());
+  quiet = 0;
+  watch();
+  return {
+    close: () => {
+      ended = true;
+      clearTimeout(timer);
+      source?.close();
+      source = null;
+    },
+  };
+}

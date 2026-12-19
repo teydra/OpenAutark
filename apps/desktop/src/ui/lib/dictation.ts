@@ -45,6 +45,7 @@ import { pullPercent, running } from '../settings/speech-models-text.ts';
 import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
 import { uploadRef } from './files.ts';
+import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone, SampleListener } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
@@ -415,10 +416,10 @@ export function dictationNote(): string | undefined {
   return blockedNote('voice.transcribe') ?? blockedNote('files.upload') ?? recordingProblem() ?? downloadNote();
 }
 
-/** This page's dictation: the browser's microphone, the app's rpc, held pieces in this page's IndexedDB. */
+/** This page's dictation: the browser's microphone (kept live: live-microphone.ts), the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
   problem: recordingProblem,
-  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true })),
+  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true }))),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),
