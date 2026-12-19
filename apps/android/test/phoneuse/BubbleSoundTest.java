@@ -29,6 +29,7 @@ public final class BubbleSoundTest {
         temp = Files.createTempDirectory("bubble-sound-test").toFile();
         try {
             folder();
+            names();
             parts();
             pack();
             noRoom();
@@ -101,6 +102,30 @@ public final class BubbleSoundTest {
         sound.wipe();
         check(!folder.exists() && sound.list().isEmpty(), "Forget: all go");
         check(sound.keep(record(sound, 1), true, 1, 1).file.exists(), "and the next recording makes the folder again");
+    }
+
+    /** A recording that gets no name at first is not lost at the next start (clean). */
+    private static void names() throws Exception {
+        File folder = new File(temp, "names");
+        BubbleSound sound = new BubbleSound(folder);
+        File half = record(sound, 9);
+        File[] taken = new File[4];
+        for (int i = 0; i < taken.length; i++) {
+            taken[i] = new File(folder, "0000000005000-000" + (i + 1) + "-audio-70.m4a");
+            check(i == 1 || taken[i].mkdir(), "a name is taken");
+        }
+        BubbleSound.Kept kept = sound.keep(record(sound, 1), false, 70, 5_000);
+        check(kept.file.equals(taken[1]), "a taken name makes way for the next one");
+
+        BubbleSound restarted = new BubbleSound(folder); // counts from the first name again: all it tries are taken
+        File part = record(restarted, 2);
+        boolean unnamed = false;
+        try { restarted.keep(part, false, 70, 5_000); } catch (IOException none) { unnamed = true; }
+        check(unnamed && part.exists(), "no name: it fails, and the sound is still there");
+        List<BubbleSound.Kept> take = restarted.named(List.of(kept, new BubbleSound.Kept(part, false, 70)), 5_000);
+        check(take.size() == 2 && take.get(0) == kept && !part.exists(), "the end of the take names it, and leaves the named one");
+        new BubbleSound(folder).clean();
+        check(!half.exists() && kept.file.exists() && Arrays.equals(Files.readAllBytes(take.get(1).file.toPath()), new byte[] { 2 }), "the next start keeps both and clears what was half written");
     }
 
     private static void parts() throws Exception {

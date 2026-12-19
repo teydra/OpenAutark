@@ -85,12 +85,12 @@ public final class FeedbackOutboxTest {
         firebase.bodies.clear();
         FeedbackOutbox restarted = new FeedbackOutbox(folder);
         is(restarted.waiting().size(), 2, "both wait after a restart");
-        is(restarted.round(firebase), true, "a dead connection: again soon");
+        is(restarted.round(firebase, 2000000000000L), true, "a dead connection: again soon");
         is(firebase.bodies.toString(), "[earlier]", "and it ends the round");
         String id = firebase.ids.get(0);
         firebase.dead = null;
         firebase.status = 409;
-        is(restarted.round(firebase), false, "nothing left to try");
+        is(restarted.round(firebase, 2000000000000L), false, "nothing left to try");
         is(firebase.bodies.toString(), "[earlier, earlier, later]", "oldest first, whole");
         is(firebase.ids.get(1), id, "a retry keeps its id, so it makes no second report");
         is(restarted.waiting().size(), 0, "409: an earlier try had arrived");
@@ -102,12 +102,32 @@ public final class FeedbackOutboxTest {
         firebase.status = 503;
         is(outbox.submit(1000000000000L, "bad", firebase).error, "Firebase answered 503", "busy");
         outbox.submit(1000000000001L, "good", firebase);
-        is(outbox.round(firebase), true, "a busy Firebase: again soon");
+        is(outbox.round(firebase, 1000000000002L), true, "a busy Firebase: again soon");
         firebase.status = 200;
         firebase.refuses = "bad";
-        is(outbox.round(firebase), false, "a refusal for good is not repeated every minute");
-        is(outbox.waiting().toString().startsWith("[1000000000000-"), true, "it stays, the next one still went");
+        long gone = 1000000000000L + FeedbackOutbox.REFUSED_KEPT_MS;
+        is(outbox.round(firebase, gone - 1), false, "a refusal for good is not repeated every minute");
+        is(outbox.waiting().toString().startsWith("[1000000000000-"), true, "it stays for now, the next one still went");
         is(outbox.waiting().size(), 1, "only the refused one");
+        firebase.refuses = null;
+        for (int busy : new int[] { 408, 429, 503 }) {
+            firebase.status = busy;
+            is(outbox.round(firebase, 2 * gone), true, busy + ": again soon");
+        }
+        firebase.dead = new IOException("reset");
+        is(outbox.round(firebase, 2 * gone), true, "a dead connection: again soon");
+        is(outbox.waiting().size(), 1, "what Firebase only could not take now stays, however old");
+        firebase.dead = null;
+        firebase.status = 200;
+        firebase.refuses = "bad";
+        is(outbox.round(firebase, gone), false, "still refused after three days");
+        is(outbox.waiting().size(), 0, "then it goes and is not sent for ever");
+
+        firebase.answer = "{\"error\":{\"message\":\"Missing or insufficient permissions.\"}}";
+        FeedbackOutbox.Sent sent = outbox.submit(1000000000003L, "bad", firebase);
+        is(sent.error, "Firebase answered 400: Missing or insufficient permissions.", "a new one refused for good says why");
+        is(sent.safe, false, "its text stays in the form");
+        is(outbox.waiting().size(), 0, "and it is not kept beside it");
     }
 
     /** A file where the folder belongs: nothing can be kept. */
