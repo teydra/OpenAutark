@@ -1,7 +1,7 @@
 // Owns: following each text's standard (the app's own or a newer one from the feed, texts/service.ts) and one review
 // request per edited copy when the standard under it changed. Runs at the runtime's start and after every feed look that
-// brought texts (compose/services.ts). An untouched copy simply follows (agents/volatile-delta.ts carries the changed
-// lines). An edited copy stays; its owner hears once, with the standard's changed lines, and decides:
+// brought texts (compose/services.ts). An untouched copy simply follows (a running session
+// hears it as agents/stable-delta.ts and session-key.ts say). An edited copy stays; its owner hears once, with the standard's changed lines, and decides:
 // - a company copy (<data>/prompts/<name>.md, <data>/security/<mode>/<topic>.md) → the team's reviewer (its manager,
 //   else the top agent, on its own PC); a Secure text is the person's, so the reviewer only tells them;
 // - an agent's own copy (<data>/agents/<id>/prompts|security/trust/…) or own "# How I work" → that agent, on its PC.
