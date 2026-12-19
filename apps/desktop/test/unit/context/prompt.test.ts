@@ -89,15 +89,16 @@ test('the shipped standard\'s "# How I work" of my kind follows my own text (own
   assert.ok(f.context.prompt({ agent: bare, mode: VIDEO_MODE, route: route() }).stable.includes('# How I work\nI work for Alex like a capable colleague'), 'an empty SYSTEM.md still reads the standard');
 });
 
-test('WS7 A: the delivered prompt carries the new thinking and briefing lines in the system-md section, which keys a resumed session; an own "# How I work" still wins', () => {
+test('WS7 A: the delivered prompt carries the new thinking and briefing lines in the system-md section, as the app\'s part of it; an own "# How I work" still wins', () => {
   const f = setup();
   const lines = ['Before I choose a method, I check what success means', 'When an unfamiliar detail could change the result, I pause there', 'For myself or a part, a brief gives Alex\'s goal'];
   for (const agent of [f.org.add({ ...f.vid, instructions: '## My role\nVideo editor.' }), f.org.add({ ...f.manager, instructions: '## My role\nManager.' })]) {
     const prompt = f.context.prompt({ agent, conversationId: f.chat.id, mode: VIDEO_MODE, route: route() });
     const systemMd = prompt.stableSections?.find((section) => section.name === 'system-md')?.text ?? '';
     for (const line of lines) assert.ok(systemMd.includes(line) && prompt.stable.includes(line), `${agent.name}: ${line}`);
-    const old = { ...prompt, stableSections: prompt.stableSections?.map((section) => (section.name === 'system-md' ? { ...section, text: section.text.replace(lines[0], 'I check assumptions') } : section)) };
-    assert.notEqual(promptKey(prompt), promptKey(old), 'a changed standard starts a resumed session fresh (session-key.ts), so it reads the new lines');
+    const part = prompt.stableSections?.find((section) => section.name === 'system-md');
+    assert.ok(part?.standard?.startsWith('# How I work\n') && lines.every((line) => part.standard?.includes(line)) && !part.standard.includes('## My role'), 'the app\'s part: a running session hears its changed lines (agents/stable-delta.ts)');
+    assert.ok(part?.own?.includes('## My role') && lines.every((line) => !part.own?.includes(line)), 'mine: a change begins a new session (agents/session-key.ts)');
   }
   const own = f.org.add({ ...f.vid, instructions: '# How I work\nMy own way.\n\n## My role\nVideo editor.' });
   const stable = f.context.prompt({ agent: own, mode: VIDEO_MODE, route: route() }).stable;

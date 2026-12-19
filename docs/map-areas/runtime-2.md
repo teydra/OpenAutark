@@ -12,7 +12,7 @@
 - `runtime/numbers` - Users and devices by number, lists merged from other devices (identity-sync)
 - `runtime/contracts` - TypeScript interfaces of runtime services (models, safety, splits, voice), shapes only | worth a look: contracts.ts:1 re-exports contracts/*.ts and also holds interfaces itself; two homes for one contract
 - `runtime/git` - Git calls for split worktrees: runner, create worktree, commit/merge operations
-- `runtime/texts` - Editable AI texts as one list, their shipped standard, tasks made from them
+- `runtime/texts` - Editable AI texts as one list, their standard (the app's own or the signed one from GitHub), tasks made from them
 - `runtime/store` - SQL repositories for runs, run items, split groups and run-initiator snapshots
 - `runtime/library` - Public skill/note library: local catalogue, hub ends, publishing own entries
 - `runtime/old-data` - Takes over data of an earlier profile: consent, read-only old database, takeover

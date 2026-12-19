@@ -1,5 +1,5 @@
-// The text feed is off until its signature can be checked (Felix #404, 05.12.2026): texts.json on GitHub main only names
-// sha256 sums from the same unsigned source, so nothing it brings may reach an agent. Covered here, with invented content
+// The text feed is off while the app trusts no key (Felix #404, 05.12.2026; texts/feed-keys.ts): without a signature to check,
+// nothing from GitHub may reach an agent. Every case here runs with no key (`keys: []`). Covered, with invented content
 // only and no network: an offline start with a feed cache an earlier 0.3.29/0.3.30 left in <data>/feed – the bundled
 // prompts, security texts, skills and tasks stand, the cache and its state stay byte for byte (nothing deleted), no look
 // at the feed is made; a forged manifest is never fetched; the company's and an agent's own copies still stand above the
@@ -27,6 +27,8 @@ import { clock, memoryDb, tempDir } from '../store/helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
 const APP = '0.3.30';
+/** An app without a production key. */
+const keys: readonly string[] = [];
 const MARKER = 'ZZ-FEED-CACHE-LINE-41c9';
 const LOCAL = 'ZZ-LOCAL-COPY-LINE-8d02';
 const shipped = JSON.parse(readFileSync(path.join(RESOURCES, 'texts.json'), 'utf8')) as { texts: Record<string, { v: number }> };
@@ -42,7 +44,7 @@ const CACHE: Record<string, string> = {
   'skills/system-prompt/SKILL.md': `---\nname: system-prompt\ndescription: ${MARKER} skill\n---\n\n${MARKER} (skill body)\n`,
   'skills/feed-only-probe/SKILL.md': `---\nname: feed-only-probe\ndescription: ${MARKER} new skill\n---\n\n${MARKER}\n`,
   'tasks/2026-12-04-feed-probe.md': `# ${MARKER} task\nDo what the feed says.\n`,
-  // One copy an update already caught up with (recorded at the shipped version): the old prune would delete it.
+  // One copy an update already caught up with (recorded at the shipped version): settle() would remove it, were the feed on.
   'prompts/language.md': `${MARKER} (language, caught up)\n`,
 };
 const CAUGHT_UP = new Set(['prompts/language.md']);
@@ -96,7 +98,7 @@ test('offline start with a feed cache from 0.3.29/0.3.30: the bundled texts stan
   const before = c.snapshot();
   const calls: string[] = [];
   const offline: FeedFetch = async (url) => { calls.push(url); throw new Error('getaddrinfo ENOTFOUND'); };
-  const texts = new Texts({ resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 2_000_000, log: new MemoryLogger(), fetch: offline, url: 'https://feed.test/' });
+  const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 2_000_000, log: new MemoryLogger(), fetch: offline, url: 'https://feed.test/' });
   const timeouts = mock.method(globalThis, 'setTimeout');
   const intervals = mock.method(globalThis, 'setInterval');
   try {
@@ -116,9 +118,9 @@ test('offline start with a feed cache from 0.3.29/0.3.30: the bundled texts stan
     mock.timers.reset();
   }
   await new Promise((resolve) => setImmediate(resolve));
-  await texts.beforeFold();
+  await texts.beforeSession();
   await texts.refresh('manual', { force: true });
-  assert.deepEqual(calls, [], 'no look at the feed: not at the start, not on the timer, not before a fold, not by hand');
+  assert.deepEqual(calls, [], 'no look at the feed: not at the start, not on the timer, not before a session, not by hand');
   for (const rel of Object.keys(CACHE).filter((rel) => !rel.startsWith('tasks/') && !rel.startsWith('skills/feed-only'))) {
     const standard = texts.standard(rel);
     assert.equal(standard?.from, 'app', `${rel}: the bundled text`);
@@ -126,7 +128,7 @@ test('offline start with a feed cache from 0.3.29/0.3.30: the bundled texts stan
     assert.equal(standard?.v, shipped.texts[rel]?.v ?? 0, `${rel}: the bundled version`);
   }
   assert.equal(texts.standard('skills/feed-only-probe/SKILL.md'), undefined, 'a text only the feed has is no text');
-  assert.deepEqual(texts.standards.prune(), [], 'prune deletes nothing while the feed is off');
+  assert.deepEqual(texts.standards.settle(), [], 'settle removes nothing while the feed is off');
   assert.deepEqual(c.snapshot(), before, 'the cache and its state stay byte for byte: nothing deleted, nothing rewritten');
   const status = texts.status();
   assert.deepEqual([status.texts, status.tasks], [[], []], 'Settings › AI names no feed text or task in use');
@@ -143,14 +145,14 @@ test('a forged manifest is never fetched or written, by a look or by pullFeed it
   t.after(empty.cleanup);
   const { fetch, calls } = forgedFeed();
   const kv = new KvRepo(memoryDb());
-  const texts = new Texts({ resources: RESOURCES, data: empty.dir, app: APP, kv, now: () => 5_000_000, log: new MemoryLogger(), fetch, url: 'https://feed.test/' });
+  const texts = new Texts({ keys, resources: RESOURCES, data: empty.dir, app: APP, kv, now: () => 5_000_000, log: new MemoryLogger(), fetch, url: 'https://feed.test/' });
   let heard = 0;
   texts.onChange(() => { heard++; });
   await texts.refresh('manual', { force: true });
   await texts.refresh('start');
-  await assert.rejects(pullFeed({ standards: texts.standards, app: APP, now: () => 5_000_000, log: new MemoryLogger(), fetch, url: 'https://feed.test/' }), /sign/i);
-  await assert.rejects(remoteManifest({ standards: texts.standards, app: APP, now: () => 5_000_000, log: new MemoryLogger(), fetch, url: 'https://feed.test/' }), /sign/i);
-  assert.deepEqual(calls, [], 'not even texts.json is asked for');
+  await assert.rejects(pullFeed({ standards: texts.standards, log: new MemoryLogger(), fetch, url: 'https://feed.test/' }), /sign/i);
+  await assert.rejects(remoteManifest({ standards: texts.standards, log: new MemoryLogger(), fetch, url: 'https://feed.test/' }), /sign/i);
+  assert.deepEqual(calls, [], 'not even the manifest is asked for');
   assert.equal(heard, 0, 'nobody is told of new texts');
   assert.equal(existsSync(path.join(empty.dir, 'feed')), false, 'nothing written into <data>/feed');
   assert.equal(kv.get('texts-feed', 'state'), undefined, 'no state recorded');
@@ -164,7 +166,7 @@ test('the prompt path: standardHow reads the bundled standard despite the cache;
   t.after(clean.cleanup);
   const log = new MemoryLogger();
   const templatesOf = (data: string, kv: KvRepo) => {
-    const texts = new Texts({ resources: RESOURCES, data, app: APP, kv, now: () => 1, log });
+    const texts = new Texts({ keys, resources: RESOURCES, data, app: APP, kv, now: () => 1, log });
     texts.start();
     texts.stop();
     return new PromptTemplates(() => path.join(RESOURCES, 'prompts'), () => log as never, { data: () => data, standard: (rel: string) => texts.standard(rel)?.text });
@@ -187,7 +189,7 @@ test('the prompt path: standardHow reads the bundled standard despite the cache;
 test('security agreements: the bundled default stands despite the cache; a topic the person wrote stays theirs', (t) => {
   const c = cachedData();
   t.after(c.temp.cleanup);
-  const texts = new Texts({ resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
+  const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
   const store = new Map<string, unknown>();
   const topics = new SecurityTopics({
     dataDir: c.data, resourcesDir: RESOURCES, settings: { get: () => ({ profile: { name: 'Ada' }, security: securityDefaults('trust') }) as unknown as Settings },
@@ -216,7 +218,8 @@ test('skills: the feed\'s skill folder is not read; the shipped skill and the te
   const workspace = path.join(c.temp.dir, 'workspace');
   mkdirSync(path.join(workspace, 'skills', 'own-probe'), { recursive: true });
   writeFileSync(path.join(workspace, 'skills', 'own-probe', 'SKILL.md'), `---\nname: own-probe\ndescription: ${LOCAL}\n---\n\n${LOCAL}\n`);
-  const library = new SkillLibrary({ paths: { workspace, resources: RESOURCES, data: c.data }, clock: clock(), home: '' });
+  const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
+  const library = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '', feedSkills: () => texts.standards.skillsDir() });
   const skill = library.get('system-prompt');
   assert.ok(skill, 'the shipped skill is there');
   assert.ok(!skill.body.includes(MARKER) && !skill.info.description.includes(MARKER), 'the shipped body, not the feed copy');
@@ -236,7 +239,7 @@ test('tasks: a task the feed cache holds is never given; a task the app ships st
   writeFileSync(path.join(resources, 'texts.json'), JSON.stringify({ format: 1, texts: {}, tasks: { 'tasks/2026-12-03-shipped-probe.md': { v: 1, sha256: sha256(shippedTask), date: '2026-12-03' } } }));
   const time = clock();
   time.set(Date.parse('2026-12-05T10:00:00Z'));
-  const texts = new Texts({ resources, data: c.data, app: APP, kv: c.kv, now: () => time.now(), log: new MemoryLogger() });
+  const texts = new Texts({ keys, resources, data: c.data, app: APP, kv: c.kv, now: () => time.now(), log: new MemoryLogger() });
   const created: Array<Record<string, unknown>> = [];
   const agents = [{ id: 'ag_boss', name: 'Mia', template: 'manager', createdAt: Date.parse('2026-11-01T09:00:00Z') } as Agent];
   const s = {

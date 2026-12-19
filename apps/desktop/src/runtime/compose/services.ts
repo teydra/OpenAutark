@@ -219,8 +219,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const supervisor = new Supervisor({ log });
   const finder = new ExecutableFinder();
   s.agy = agyCli({ supervisor, finder, temp: paths.temp, log, redact: (text) => secrets.redact(text) });
-  // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the feed on GitHub (texts/service.ts).
-  const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log });
+  // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the signed feed on GitHub (texts/service.ts).
+  const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log, knows: (tool) => s.tools?.get(tool) !== undefined }); // late-bound: the tools are built after
   s.texts = texts;
   // Task 3.1.152: one GitHub sign-in for the whole app – its token is the catalog entry sec_github-signin (github/signin.ts).
   s.github = new GitHubSignInService(s);
@@ -269,7 +269,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // Retention of tool traces and the provider histories (compose/data-lifecycle.ts).
   createDataLifecycle(s);
   // Skills are plain folders with a SKILL.md (shipped, the workspace library, agents' own and Main Skills).
-  const skillLibrary = new SkillLibrary({ paths, clock, log, ...mainSkillOptions(s) });
+  const skillLibrary = new SkillLibrary({ paths, clock, log, feedSkills: () => texts.standards.skillsDir(), ...mainSkillOptions(s) });
   s.skills = skillLibrary;
   // Wave 3: <data>/agents/<id>/SYSTEM.md is each agent's instructions (the row keeps the last good text), skills/ its Main Skills.
   createAgentCore(s, org, skillLibrary);

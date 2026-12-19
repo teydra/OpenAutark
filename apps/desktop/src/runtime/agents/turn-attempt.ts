@@ -33,6 +33,7 @@ import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { boundKey } from './session-key.ts';
+import { recordBegin } from './stable-delta.ts';
 import { compactNudge } from './compact.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
@@ -255,6 +256,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id, accountId: turn.account.id, ref: event.ref, generation: event.generation,
             cursorSeq: plan.memberCursor, model: turn.route.modelId, updatedAt: services.clock.now(), promptKey: boundKey(turn, event.ref), mode: plan.mode.key,
           });
+          recordBegin(services.db, { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id }, turn, event.ref, services.clock.now());
           break;
         }
         case 'model': { // B-080: the engine runs this turn on my model.set now – the run's route, cost and the activity row take the new model

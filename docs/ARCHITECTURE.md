@@ -865,8 +865,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   and stands on top of the agent's own text in "# My SYSTEM.md", unless the file begins with an own "# How I work" – then
   that stands instead and no release changes it (Einfach-Runde 2: such an agent hears once that its kind's standard
   changed, with both texts in `prompts/updates/` – `context/prompt-updates.ts tellOwnWays`). A new release therefore
-  reaches every agent with its next turn (the changed lines reach a resumed session as the stable prompt's was / now
-  delta), a changed kind (a first report, the last one gone) the same way, and nothing rewrites anyone. In its first turn the hire makes the file its own (skill
+  reaches every agent with its next turn (a resumed session gets the changed lines as was / now, `agents/stable-delta.ts`; a
+  changed kind – a first report, the last one gone – starts it fresh), and nothing rewrites anyone. In its first turn the hire makes the file its own (skill
   `system-prompt`); the creator's first line is the brief for that. Files from before (each ended in one comment
   `<!-- Autark standard: <kind> · <rev8>` holding the standard) need no migration: every HTML comment is dropped from what a
   model reads (`agent-core/prompt.ts coreInstructions`), their old "# How I work" copy stays the agent's own text, and the
@@ -1054,22 +1054,28 @@ rewords every scheduled message – an agent's too, still posted under its name 
   – the tool `app.status` (`tools/builtin/app-status.ts`, "## App status (live)"; named `setup.status` until G1, the name
   matched "einrichten") still returns all of it on demand. A resumed native session gets only the delta
   (`agents/volatile-delta.ts`), and chat lines the agent has not seen (`context/delta.ts`, `render.ts`).
-* **A session keeps the prompt and tools it started with** (KI-Runde 17.11.2026, B-092; measured 15.–17.11.: 172 renewals
+* **A session keeps the prompt it started with** (KI-Runde 17.11.2026, B-092; measured 15.–17.11.: 172 renewals
   for a changed prompt key in 2.5 days, 142 on a warm cache, about 0.3M tokens re-written each, 68 only because one line
   differed by model tier). Both engines hold their start anyway (Claude Code replays a session's first system prompt on
   resume, a Codex thread keeps its base instructions and dynamic tools), and a new prompt in front of the history would make
-  the model read the whole context again. So a changed prompt key no longer rebuilds or renews: the **start record**
-  (`agents/session-key.ts`, kv `session-start`, key `<agentId>|<thread>|<engine>`: the prompt key, the tool names offered
-  natively and through the MCP hub, the text of each stable section) is written where the binding is saved
-  (`turn-finish.ts`, and `turn-attempt.ts` when the engine names a new session mid-turn); a resumed turn passes the session's
-  own system text and offers its own tool names (those still registered – the hub's lease gets the same list); a stable
-  section that changed since reaches it once as its changed lines, "was:" / "now:" under the section's own name in front of
-  the live sections (`volatile-delta.ts stableDelta`, recorded only after a done turn; a part longer than `CHANGED_MAX`
-  6,000 characters comes whole or names its file). A mode change is told by "My mode is now Y (was X)"; its new core tools
-  are reachable through `tools.call` until the session starts anew. The session adopts the current prompt and offer when it
-  starts anew (a rebuild, a renewal, no session). A Codex revert keeps the thread, its key and its record; a native fork
-  part starts from its parent session's record; a session bound before the record existed, whose key differs from today's,
-  gets every current section once, and its start is recorded only when a turn of it ran through.
+  the model read the whole context again. So only what is the agent's own starts a session fresh: its SYSTEM.md, its kind, a
+  company copy of the standard, the mode (`agents/session-key.ts promptKey`, `agents/session-choice.ts`). A text of Autark's
+  own that changed – from GitHub or with a new app version – does not (owner 19.12.2026: a running agent gets the news in its
+  context, and after its next compaction the new text stands instead of the old): the **start record**
+  (`agents/stable-delta.ts`, kv `standing-start`, key `<agentId>|<thread>|<engine>`; the texts once each in `standing-text`)
+  holds what the session began with, written where the binding is saved (`turn-finish.ts`, and `turn-attempt.ts` when the
+  engine names a new session mid-turn), and the next turn brings the changed lines, was / now under the part's own name, in
+  front of the live sections – always the whole difference to the start, once per version, recorded only after a done turn (a
+  part whose lines pass `CHANGED_MAX`, 6,000 characters, comes whole). A session that starts anew, after a fold too, reads the
+  current text and hears nothing of the old one. A native fork part takes over its parent session's record; a session without
+  a record hears nothing until it starts anew.
+* **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
+  `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
+  text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one
+  it holds; `FEED_KEYS` is empty until the owner sets the key up, and then nothing is asked or applied. It looks 30 s after the
+  start, every 6 hours, and before a session begins or after a fold (`texts/service.ts`; a turn waits at most 5 s). Without
+  GitHub the last texts it took stay in use, not the app's older own. `.github/workflows/texts-feed.yml` signs with
+  `scripts/texts-feed.mjs` after a person approved the job; a release build refuses a tag whose texts are older than main's.
 * **Compaction** (`context/compact.ts`, `agents/compaction-policy.ts`, `context/ledger/window.ts`): B-080 (owner 08.11.:
   "keine Verdichtung bei 150k oder 128k … das muss komplett dynamisch sein") – no working set. A native session lives on like
   a plain Codex or Claude Code session; what stays in it is decided item by item (the subconscious condenses and hides what
@@ -3240,8 +3246,8 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   `accounts.transfer`, the Supervisor's home permits and `withClaudeHome`) – one shared logins folder per PC instead
   (§6); the isolated mail turn (`agents/mail-turn.ts`, `AUTARK_MAIL_ORIGIN_ISOLATION`, `mailScopeRefusal`, sender-only
   reply) – a mail-woken run is a full turn (§7.2); the feedback menu popover and its "Paint over" dialog
-  (`PaintEditor.tsx`) – the snapshot overlay (§9); a seeded HUMAN.md for each hire (`seedHuman`) – "For every agent"
-  (§5); `giveFullAccess` (`setPcAccess`); the separate secrets append of `knowledge.find` (`findSecrets` – kind
+  (`PaintEditor.tsx`) – the snapshot overlay (§9); a seeded HUMAN.md for each hire (`seedHuman`) – an agent's
+  text is `SYSTEM.md` alone (§5); `giveFullAccess` (`setPcAccess`); the separate secrets append of `knowledge.find` (`findSecrets` – kind
   `secret`, §5.2); the activity log on the agent's profile (its Work page, §4.1); the chat header's second Stop (the
   live bar's per agent, §11); the "Updates install from the first company" rule (§3).
 * **Removed in the KI-Runde (B-092, 17./18.11.2026)**: the weighing of warm rebuilds for savings (`pays`, `shrinks`,
@@ -3372,10 +3378,11 @@ All paths below `code/apps/desktop/src` unless stated.
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
-| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
+| Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (what starts a session fresh), `agents/stable-delta.ts` (start record, changed standard texts), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskChat.tsx`, `TaskFacts.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
+| AI texts and their feed | `runtime/texts/*`, `resources/texts.json`, `scripts/texts-{manifest,feed}.mjs`, `.github/workflows/texts-{manifest,feed}.yml`, `docs/TEXT-FEED.md` |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |

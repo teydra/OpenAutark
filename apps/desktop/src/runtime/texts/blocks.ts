@@ -5,7 +5,8 @@
 // the language agreement, the Trust AI agreements (only in Trust AI mode). Each with its
 // level (standard, company, agent), the text as stored (placeholders unfilled) and the standard a "back to the standard"
 // brings. Writes go to the same files the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md), so
-// a running agent gets the change as changed lines in its next turn (agents/volatile-delta.ts).
+// a running agent has the change in its next turn: as changed lines (agents/stable-delta.ts), or in a fresh session when its
+// SYSTEM.md or "How I work" changed (agents/session-key.ts).
 // Owns: these lists and the writes behind them. Never: decides who may call (rpc/handlers/texts.ts) or renders the prompt.
 
 import { mkdirSync, rmSync } from 'node:fs';
