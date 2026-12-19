@@ -224,14 +224,16 @@ export const COMM_ONLY_OFF = 'Let agents work here';
 export const BELONGS_TO = 'Belongs to…';
 const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
-/** "Tower and Galaxy will belong to Anna, who becomes a CEO. The person who is left will be called Kim." */
-export function giveText(gift: { devices: string[]; to: string; ceo: boolean; name?: string }): string {
-  return `${listed(gift.devices)} will belong to ${gift.to}${gift.ceo ? ', who becomes a CEO' : ''}.${gift.name ? ` The person who is left will be called ${gift.name}.` : ''}`;
+/** "Tower and Galaxy will belong to Anna, who becomes a CEO. The person who is left will be called Kim." An invited person joins with it. */
+export function giveText(gift: { devices: string[]; to: string; ceo: boolean; joins?: boolean; name?: string }): string {
+  const becomes = [gift.joins ? 'joins the company' : '', gift.ceo ? 'becomes a CEO' : ''].filter(Boolean).join(' and ');
+  return `${listed(gift.devices)} will belong to ${gift.to}${becomes && `, who ${becomes}`}.${gift.name ? ` The person who is left will be called ${gift.name}.` : ''}`;
 }
 
 /** "Given 14:02. Tower and Galaxy go back to Kim; Anna is a member again." */
 export function giveBackText(back: NonNullable<DeviceGift['back']>, holder: string, time: (at: number) => string): string {
-  return `Given ${time(back.at)}. ${listed(back.devices)} ${back.devices.length === 1 ? 'goes' : 'go'} back to ${back.to}${back.member ? `; ${holder} is a member again` : ''}.`;
+  const again = back.member ? `a member again${back.invited ? ' and no longer joined' : ''}` : back.invited ? 'only invited again' : '';
+  return `Given ${time(back.at)}. ${listed(back.devices)} ${back.devices.length === 1 ? 'goes' : 'go'} back to ${back.to}${again && `; ${holder} is ${again}`}.`;
 }
 
 /**
