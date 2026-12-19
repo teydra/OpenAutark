@@ -4,24 +4,23 @@
 // Owns: the profile's layout. Never: chooses a chat scope or key.
 import type { ComponentChildren } from 'preact';
 import type { Agent } from '../../shared/model/org.ts';
-import type { ModelInfo } from '../../shared/model/providers.ts';
 import type { ParamsOf } from '../../shared/api/methods.ts';
+import { isHealthy } from '../../shared/model/account-order.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { AgentAvatar, Icon, Select } from '../lib/ui.tsx';
 import { accounts, agentName, agents, allAgents, conversations, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
 import { isPersonSession, people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
-import { presenceOfAgent } from '../lib/working.ts';
+import { ownRun, presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
-import { choiceLabel, isChatModel, modelChoices } from '../lib/model-fit.ts';
-import { AUTO } from '../lib/route-preview.ts';
+import { useRoutePreview } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openContext, openDirect } from '../chat/direct.ts';
-import { switchRequest } from './agent-model.ts';
+import { modelRow, runningModel, switchRequest } from './agent-model.ts';
 import { useModelRequest } from './use-model-request.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
@@ -119,22 +118,24 @@ function AgentState({ agent }: { agent: Agent }) {
   return line ? <div class="profile-row profile-state"><span class={`profile-dot status-${presence.key}`} aria-hidden="true" />{line}</div> : null;
 }
 
+/** One row: the model the agent runs on right now (agent-model.ts runningModel); a pick is asked of the agent and shows once it runs. */
 function Model(props: { agent: Agent; editable: boolean }) {
   const { agent } = props;
+  const pin = agent.modelPolicy?.pin;
+  const now = ownRun(agent.id);
   const last = useModelRequest(agent.id, true)?.part;
-  const pin = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
-  const { current, older } = modelChoices(models.value.filter((model) => model.id === pin || (model.available && isChatModel(model))), pin);
-  const option = (model: ModelInfo) => ({ value: model.id, label: choiceLabel(model, [...current, ...older]) });
-  const options = [{ value: '', label: AUTO }, ...current.map(option)];
-  const more = { label: 'Older versions', options: older.map(option) };
+  const ready = accounts.value.filter((account) => isHealthy(account, Date.now(), pin)).map((account) => account.id).join(); // a used-up plan stays in models.value
+  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value, ready])?.modelId;
+  const running = runningModel({ now: now?.model, pin, last: last?.model, next });
+  const { value, options, more } = modelRow(models.value, running, [now, last].find((run) => run?.model === running)?.modelName);
   const save = (model: string) => {
     void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model)).catch((error) => toastError(error, 'Could not save the model'));
   };
   return (
     <div class="profile-row profile-divider profile-field">
-      <span>Start model{last && <small class="muted"> · Last used: {last.modelName || last.model}</small>}</span>
-      {props.editable ? <Select class="set-select" label="Model" value={pin} options={options} more={more} onChange={save} />
-        : <span>{[...options, ...more.options].find((entry) => entry.value === pin)?.label ?? pin}</span>}
+      <span>Model</span>
+      {props.editable ? <Select class="set-select" label="Model" value={value} options={options} more={more} placeholder="–" onChange={save} />
+        : <span>{[...options, ...more.options].find((entry) => entry.value === value)?.label ?? '–'}</span>}
     </div>
   );
 }

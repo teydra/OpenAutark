@@ -40,8 +40,11 @@ export const filePath = (capability: 'read' | 'write'): RpcNeed => (params) => (
 /** chats.export: into a folder it names, the write switch for that folder; else the company's own exports folder. */
 export const exportNeed: RpcNeed = (params) => (typeof params.dir === 'string' ? { kind: 'switch', capability: 'write', path: params.dir } : OPEN);
 
-/** chats.update: an outside link takes the chat's whole call into that meeting (calls/outside/bridge.ts) – the switch call.outside joins by; all else is the team's own. */
-export const chatNeed: RpcNeed = (params) => ((params.settings as { outsideLink?: unknown } | null | undefined)?.outsideLink ? { kind: 'switch', capability: 'message' } : OPEN);
+/** chats.create and chats.update: an outside link takes the chat's whole call into that meeting (calls/outside/bridge.ts) – the switch call.outside joins by; all else is the team's own. */
+export const chatNeed: RpcNeed = (params) => {
+  const settings = params.settings as { outsideLink?: unknown } | null | undefined;
+  return params.outsideLink || settings?.outsideLink ? { kind: 'switch', capability: 'message' } : OPEN;
+};
 
 /** A method on one agent: open when it is the calling agent itself (its own instructions, home), else `other`. */
 export const ownAgent = (other: SecuritySwitch): RpcNeed => (params, agentId) => (agentId && (params.id ?? params.agentId) === agentId ? OPEN : { kind: 'switch', capability: other });

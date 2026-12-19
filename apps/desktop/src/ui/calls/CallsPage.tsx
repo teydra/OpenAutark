@@ -1,5 +1,5 @@
 // Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
-// A room opens its meeting. A history entry opens its chat at the newest call.
+// A room opens its meeting, or the outside link it has. A history entry opens its chat at the newest call.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -7,10 +7,9 @@ import type { LiveCall } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
-import { rpc } from '../lib/rpc.ts';
-import { AgentAvatar, askText, Avatar, Icon, IconButton } from '../lib/ui.tsx';
+import { AgentAvatar, Avatar, Icon, IconButton } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
-import { conversationMap, conversations, isMobile, route, upsertChat } from '../lib/store.ts';
+import { conversationMap, conversations, isMobile, route } from '../lib/store.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
@@ -21,6 +20,8 @@ import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
 import { MeetingSettings } from '../meeting/MeetingSettings.tsx';
+import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
+import { OutsideLink } from '../meeting/OutsideLink.tsx';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
 import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
@@ -157,24 +158,12 @@ function Room(props: { chat: ConversationSummary }) {
       </button>
       <IconButton icon="gear-six" label={`Settings for ${title}`} class="meeting-card-settings" onClick={() => navigate({ view: 'calls', settings: chat.id })} />
       <span class="meeting-card-actions">
+        <OutsideLink chat={chat} short />
         {canInvite() && chat.settings.guests !== 'off' && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
         <button type="button" class="calls-pill join" aria-label={`${joined ? 'Open' : 'Join'} ${title}`} onClick={() => openMeeting(chat.id, { join: !joined })}>{joined ? 'Open' : 'Join'}</button>
       </span>
     </li>
   );
-}
-
-async function createRoom(): Promise<void> {
-  const title = await askText({ title: 'New meeting', label: 'Meeting name', confirmLabel: 'Create' });
-  if (!title) return;
-  try {
-    // room is accepted by the runtime's chats.create; keep the existing chat as its one data home.
-    const params = { title, agentIds: [] as string[], room: true };
-    const chat = await rpc.call('chats.create', params);
-    const summary = await rpc.call('chats.get', { id: chat.id }).catch(() => null);
-    if (summary) upsertChat(summary);
-    openMeeting(chat.id);
-  } catch (error) { toastError(error, 'Meeting could not be created'); }
 }
 
 /** The list beside this empty pane already has New meeting. */
@@ -209,7 +198,7 @@ export function CallsPage() {
       <div class="calls-scroll">
         {calls === null ? <p class="muted calls-note">Loading…</p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
         <section class="calls-section meetings" aria-label="Meetings">
-          <h3 class="calls-day">Meetings <button type="button" class="meeting-new" onClick={() => { void createRoom(); }}>+ New meeting</button></h3>
+          <h3 class="calls-day">Meetings <button type="button" class="meeting-new" onClick={() => { newMeeting.value = true; }}>+ New meeting</button></h3>
           <ul class="calls-list">{rooms.map((chat) => <Room key={chat.id} chat={chat} />)}</ul>
         </section>
         {empty && (query ? <p class="muted calls-note">No calls with “{query}”</p> : (
@@ -233,6 +222,7 @@ export function CallsPage() {
         )}
       </div>
       {current.view === 'calls' && current.settings && <MeetingSettings key={current.settings} conversationId={current.settings} />}
+      {newMeeting.value && <NewMeeting />}
       <CallSheet open={newCall.value} onClose={() => { newCall.value = false; }} wholeSystem />
     </div>
   );

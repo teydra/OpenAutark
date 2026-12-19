@@ -8,7 +8,8 @@
 import { isOnlineUrl, MEETING_LIMITS, type MeetingInfo, type MeetingInput, type MeetingResponse } from '../../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../../shared/text/when.ts';
 import type { SourceOccurrence } from '../apply.ts';
-import { firstMeetingUrl, withJoinLink } from '../ics.ts';
+import { withJoinLink } from '../ics.ts';
+import { firstMeetingUrl } from '../../../../shared/model/meeting-addresses.ts';
 import { clip, ICS_TEXT_LIMITS } from '../ics-parse.ts';
 
 export interface GraphTime { dateTime?: string; timeZone?: string }

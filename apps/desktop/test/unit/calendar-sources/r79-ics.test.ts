@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstMeetingUrl, readIcs } from '../../../src/runtime/calendar/sources/ics.ts';
+import { readIcs } from '../../../src/runtime/calendar/sources/ics.ts';
+import { firstMeetingUrl } from '../../../src/shared/model/meeting-addresses.ts';
 
 const FROM = Date.parse('2026-12-01T00:00Z');
 const TO = Date.parse('2027-01-01T00:00Z');

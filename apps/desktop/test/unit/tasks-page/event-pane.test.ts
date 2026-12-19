@@ -9,14 +9,15 @@ import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import { COMPANY_CALENDAR, LOCAL_SOURCE_ID } from '../../../src/shared/model/calendar.ts';
+import { firstMeetingUrl, joinLink, splitNotes, withNotesLink } from '../../../src/shared/model/meeting-addresses.ts';
 import { hhmm, minuteOf } from '../../../src/ui/tasks/calendar-model.ts';
 
 const src = readFileSync(fileURLToPath(new URL('../../../src/ui/tasks/EventPane.tsx', import.meta.url)), 'utf8').replaceAll('\r', '');
 const jsx = src.slice(src.indexOf('  return (\n    <form'), src.indexOf('/** The open form'));
 const body = src.slice(src.indexOf('const DAY_MS'), src.indexOf('  return (\n    <form')).replace(/^export /gm, '');
 const factory = new Function('useState', 'wallOf', 'wallTime', 'addDays', 'COMPANY_CALENDAR', 'LOCAL_SOURCE_ID', 'hhmm', 'minuteOf',
-  'sources', 'addEntry', 'moveRow', 'removeRow', 'editing',
-  `${stripTypeScriptTypes(`${body}return {span,save,busy,readOnly,close}\n}`)}\nreturn Form`);
+  'sources', 'addEntry', 'moveRow', 'removeRow', 'editing', 'firstMeetingUrl', 'joinLink', 'splitNotes', 'withNotesLink',
+  `${stripTypeScriptTypes(`${body}return {span,save,busy,readOnly,close,notes,link,badLink,linked,join}\n}`)}\nreturn Form`);
 
 const zone = 'Europe/Vienna';
 const at = (date: string, minutes: number) => wallTime(date, minutes, zone);
@@ -38,9 +39,9 @@ function open(row: ReturnType<typeof entry>) {
     const i = index++;
     if (!(i in slots)) slots[i] = initial;
     return [slots[i], (v: unknown) => { slots[i] = typeof v === 'function' ? (v as (x: unknown) => unknown)(slots[i]) : v; }];
-  }, wallOf, wallTime, addDays, COMPANY_CALENDAR, LOCAL_SOURCE_ID, hhmm, minuteOf, { value: [] }, async () => true, moveRow, async () => true, editing);
+  }, wallOf, wallTime, addDays, COMPANY_CALENDAR, LOCAL_SOURCE_ID, hhmm, minuteOf, { value: [] }, async () => true, moveRow, async () => true, editing, firstMeetingUrl, joinLink, splitNotes, withNotesLink);
   const show = () => { index = 0; return form({ draft: editing.value, zone }); };
-  /** Sets the n-th state slot (title 0, notes 1, date 2, from 3, to 4, allDay 5) like a typed edit would. */
+  /** Sets the n-th state slot (title 0, notes 1, date 2, from 3, to 4, allDay 5, link 9) like a typed edit would. */
   const set = (slot: number, value: unknown) => { slots[slot] = value; };
   return { show, set, calls, editing, finish: async (done: boolean) => { answer(done); await new Promise((r) => setImmediate(r)); } };
 }
@@ -112,4 +113,35 @@ test('B: the form that is still the open one closes on success; the same row ope
   again.editing.value = reopened;
   await again.finish(true);
   assert.equal(again.editing.value, reopened);
+});
+
+const MEET = 'https://meet.google.com/abc-defg-hij';
+const save = (page: ReturnType<typeof open>) => { void page.show().save({ preventDefault() {} }); };
+
+test('C35: the link of one appointment has its own field and stays a line of its notes', () => {
+  const row = entry(at('2026-03-26', 540), at('2026-03-26', 600), { notes: `Room 3\n${MEET}\nPrep` });
+  const page = open(row);
+  const form = page.show();
+  assert.deepEqual([form.link, form.notes, form.join], [MEET, 'Room 3\nPrep', MEET]);
+  page.set(0, 'New title');
+  save(page);
+  assert.equal(page.calls[0]!.patch.notes, `Room 3\n${MEET}\nPrep`, 'untouched, the notes keep their lines');
+});
+
+test('C35: a link is added, changed and taken out; one that opens no meeting is not saved', () => {
+  const times = [at('2026-03-26', 540), at('2026-03-26', 600)] as const;
+  const saved = (notes: string | undefined, typed: string) => { const page = open(entry(...times, { notes })); page.set(9, typed); save(page); return page; };
+  assert.equal(saved('Prep', 'meet.google.com/abc-defg-hij').calls[0]!.patch.notes, `${MEET}\nPrep`);
+  assert.equal(saved(`${MEET}\nPrep`, 'Join: https://zoom.us/j/123456789 .').calls[0]!.patch.notes, 'https://zoom.us/j/123456789\nPrep');
+  assert.equal(saved(`${MEET}\nPrep`, ' ').calls[0]!.patch.notes, 'Prep');
+  const refused = saved('Prep', 'https://example.com/room');
+  assert.deepEqual([refused.calls.length, refused.show().badLink], [0, true]);
+});
+
+test('C35: a connected calendar\'s entry and a to-do have no link field; their notes stay as they are', () => {
+  const times = [at('2026-03-26', 540), at('2026-03-26', 600)] as const;
+  const connected = open(entry(...times, { sourceId: 'src_google', notes: MEET, meeting: { joinUrl: 'https://zoom.us/j/1' } })).show();
+  assert.deepEqual([connected.linked, connected.notes, connected.join], [false, MEET, 'https://zoom.us/j/1']);
+  const todo = open(entry(...times, { kind: 'todo', notes: MEET })).show();
+  assert.deepEqual([todo.linked, todo.notes], [false, MEET]);
 });

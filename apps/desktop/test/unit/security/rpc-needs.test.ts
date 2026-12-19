@@ -34,6 +34,8 @@ test('needs that depend on the call: a path, an export folder, my own agent, a c
   assert.deepEqual(methodNeed('chats.export', { dir: 'C:\\out' }), { kind: 'switch', capability: 'write', path: 'C:\\out' });
   assert.deepEqual(methodNeed('chats.export', {}), { kind: 'open' });
   assert.deepEqual(methodNeed('chats.update', { id: 'c', settings: { outsideLink: 'https://meet.google.com/abc-defg-hij' } }), { kind: 'switch', capability: 'message' }, 'the whole call would join that meeting');
+  assert.deepEqual(methodNeed('chats.create', { title: 'x', room: true, outsideLink: 'https://meet.google.com/abc-defg-hij' }), { kind: 'switch', capability: 'message' }, 'a meeting made with its link joins it just the same');
+  for (const outsideLink of [undefined, null, '']) assert.deepEqual(methodNeed('chats.create', { title: 'x', room: true, outsideLink }), { kind: 'open' });
   for (const settings of [undefined, null, { outsideLink: null }, { outsideLink: '' }, { sound: true }]) assert.deepEqual(methodNeed('chats.update', { id: 'c', title: 'x', settings }), { kind: 'open' });
   assert.deepEqual(methodNeed('agents.update', { id: 'ag_tom' }, 'ag_tom'), { kind: 'open' }, 'my own instructions');
   assert.deepEqual(methodNeed('agents.update', { id: 'ag_ida' }, 'ag_tom'), { kind: 'switch', capability: 'setup' });

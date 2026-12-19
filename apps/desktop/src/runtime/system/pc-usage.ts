@@ -3,7 +3,7 @@
 // what they started; no single process shows it, so the list of all processes is read once and summed along the trees.
 // - Windows: the private bytes (commit) of each process – what the PC runs out of; elsewhere the resident memory (ps).
 // - A company is its main process and everything below it. The person's browsers stay out, also one an agent opened
-//   (supervisor.ts treeWithoutBrowsers): they are not Autark's memory, and closing them is the person's decision.
+//   (supervisor.ts treeWithoutBrowsers): they are not Autark's memory.
 // - What may be a command (commandsOf): a direct child of a runtime, or a shell some program below that child started – an
 //   engine's shell, the shell below the app's broker (tools/builtin/files.ts). The list shows no more than that: an App's
 //   server behind `cmd /c` looks the same. Which of them is a turn's command only the company they belong to knows
