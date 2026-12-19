@@ -353,6 +353,10 @@ final class TodoButton {
     private boolean wakeTake;
     /** Not before this (elapsedRealtime): the microphone could not be had. */
     private long wakeNot;
+    /** Times in a row the listener lost its microphone: the pause before the next try grows (Hotword.again). */
+    private int wakeLosses;
+    /** How the bubble looked before the words opened the panel: a wrong reaction folds back to it. */
+    private Look wakeFrom = Look.PANEL;
     private final Runnable wakeLate = this::stopWake;
     private final Runnable wakeCheck = this::followWake;
 
@@ -740,9 +744,10 @@ final class TodoButton {
     private void keepAwake() {
         main.removeCallbacks(awakeCheck);
         // main 0.3.24: a dictation take that records (not yet transcribing) and an audio recording hold it like a finger on the dot
-        boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing) || recording != null;
+        // a take from "Hey Autark" only once its first seconds held the words (WakeCheck): a wrong reaction holds nothing
+        boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null;
         // a long take: its last word holds it on beyond that (ScreenAwake.SPOKE_MS), so the lock does not end it
-        if (dictation != null) awake.spoke(dictation.spokeAt());
+        if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());
         if (recording != null) awake.spoke(recording.spokeAt());
         boolean on = !closed && awake.on(SystemClock.elapsedRealtime(), holding);
         if (params != null && ((params.flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0) != on) {
@@ -2841,7 +2846,7 @@ final class TodoButton {
     private void followWake() {
         main.removeCallbacks(wakeCheck);
         if (closed || !Hotword.on(service)) { stopWake(); return; }
-        if (root == null || locked()) stopWake();
+        if (root == null || locked()) { stopWake(); wakeLosses = 0; wakeNot = 0; } // a new screen-on tries at once
         else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
             if (appFront || micBusy()) stopWake();
             else if (wake == null && SystemClock.elapsedRealtime() >= wakeNot) listen();
@@ -2853,14 +2858,20 @@ final class TodoButton {
         Hotword.follow(service); // the service may have lost the microphone type meanwhile (a new process)
         WakeWord listener = Hotword.listener(service);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
-        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) wakeLost(); }))) wake = listener;
-        else wakeLost();
+        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) wakeLost(listener); }))) wake = listener;
+        else wakeLost(listener);
     }
 
-    /** The microphone went or could not be had: asked for again later, so its green dot does not go on and off. */
-    private void wakeLost() {
+    /** The microphone went, could not be had or gave only silence: one line in the phone's log says which (review of PR 837:
+     *  a deaf listener said nothing), and it is asked for again later, each time after a longer pause, so its green dot does
+     *  not go on and off. */
+    private void wakeLost(WakeWord listener) {
+        String why = listener.why();
         stopWake();
-        wakeNot = SystemClock.elapsedRealtime() + Hotword.AGAIN_MS;
+        long pause = Hotword.again(wakeLosses++);
+        android.util.Log.w("autark", "Hey Autark: the microphone " + (why != null ? why : "went") + " (service holds microphone: " + KeepAlive.micTypeHeld()
+                + "); again in " + pause / 1000 + " s");
+        wakeNot = SystemClock.elapsedRealtime() + pause;
     }
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
@@ -2884,6 +2895,8 @@ final class TodoButton {
         if (closed || root == null || micBusy()) { stopWake(); return; }
         glow.show(look == Look.PANEL ? mic : look == Look.TAB ? tab : dot);
         wakeTake = true;
+        wakeLosses = 0;
+        wakeFrom = look;
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
         else if (field != null) wakeDictate();
@@ -2897,6 +2910,19 @@ final class TodoButton {
         stopWake();
         dictate(said);
         if (said != null && dictation == null) said.stop(); // no take came of it (no link, no microphone)
+    }
+
+    /** The take's first seconds held no "Hey Autark" (WakeCheck): a wrong reaction. The take goes with all it holds, the
+     *  bubble looks as before the words – unless the person took the panel meanwhile – and the listener goes on (followWake). */
+    private void wakeWrong(Dictation take) {
+        if (dictation != take || transcribing) return; // finished or replaced meanwhile: the person's
+        take.cancel();
+        dictation = null;
+        keepAwake();
+        if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
+        say(null);
+        android.util.Log.i("autark", "Hey Autark: no words in the take's first seconds, folded away");
+        if (look == Look.PANEL && wakeFrom != Look.PANEL && !typing) show(wakeFrom);
     }
 
     // ------------------------------------------------------------------ dictation
@@ -2945,7 +2971,7 @@ final class TodoButton {
         MicSource source = said != null ? said : projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
         mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
-        if (said != null) mine[0].called();
+        if (said != null) mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]));
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;
@@ -3555,6 +3581,7 @@ final class TodoButton {
         if (route == null) { say("This chat cannot be called."); callFailure(link.origin(), headId, "route-refused"); return; }
         dropDictation();
         stopAudio(true);
+        stopWake(); // the call needs the microphone now, not at the next followWake
         collapse();
         Intent intent = new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route);
         callChat = headId;

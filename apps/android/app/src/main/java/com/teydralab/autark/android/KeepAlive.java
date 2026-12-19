@@ -122,6 +122,9 @@ public final class KeepAlive extends Service {
     /** The running foreground holds the microphone: the page's voice goes on behind other apps (main thread). */
     public static boolean holdsMicrophone() { return service != null && service.micHeld && service.live; }
 
+    /** The running foreground has the microphone type at all (for the page's voice or "Hey Autark"): the log of a deaf listener. */
+    public static boolean micTypeHeld() { return service != null && service.micHeld; }
+
     /** "Hey Autark" is on and may listen, or not (main thread; on: from the app in front). */
     public static void hotword(Context context, boolean on) {
         hotword = on;

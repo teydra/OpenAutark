@@ -41,6 +41,8 @@ final class WakeEar implements WakeWord {
         return false;
     }
 
+    @Override public String why() { return mic.why(); }
+
     /** The microphone's thread. */
     private void sound(short[] block, int count, Runnable heard) {
         MicSource.Sink to;

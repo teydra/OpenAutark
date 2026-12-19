@@ -17,6 +17,8 @@
 // next look (HeldAudio.left); only a Forget cancels.
 // 28.11.2026 (task_ce8270pp): a take may record from MixedMic instead – the microphone with the phone's sound – the rest
 // is the same.
+// 19.12.2026 (review of PR 837): a take that "Hey Autark" started (called) has its first seconds heard once more on their
+// own – no words in them, and its owner cancels it as a wrong reaction – and it ends by itself on quiet (WakeCheck).
 // Never: loses what was said, sends a piece twice, or answers twice.
 package com.teydralab.autark.android.phoneuse;
 
@@ -60,6 +62,13 @@ final class Dictation {
     private volatile float level;
     /** The take began with "Hey Autark": the words are in its sound, not in its text. */
     private boolean called;
+    /** A take from the words: its first seconds are heard once more on their own, and it ends on quiet (WakeCheck). */
+    private final WakeCheck check = new WakeCheck();
+    private Runnable sure, wrong;
+    /** Its first seconds held the words. */
+    private volatile boolean confirmed;
+    private volatile long began;
+    private final HeldAudio.Hearer checker;
     private final HeldAudio held;
     private final BubbleSound sound;
     private final HeldAudio.Hearer hearer;
@@ -88,6 +97,7 @@ final class Dictation {
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language, () -> smallModel = true);
+        this.checker = hearer(link, language, () -> { }); // the check's words never reach the person
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -102,8 +112,17 @@ final class Dictation {
     /** How loud it is now, 0 to 1 (the recording's waves). */
     float level() { return level; }
 
-    /** The take begins with the words that started it (before start()). */
-    void called() { called = true; }
+    /** The take begins with the words that started it (before start()). Once its first seconds were heard (WakeCheck, main
+     *  thread, at most one of them): `sure` when they hold the words, `wrong` when they do not – a wrong reaction, the owner
+     *  cancels the take. Nobody could hear them: neither, and the take goes on. */
+    void called(Runnable sure, Runnable wrong) {
+        called = true;
+        this.sure = sure;
+        this.wrong = wrong;
+    }
+
+    /** Whether somebody meant this take: any but one from the words, and that one once its first seconds held them. */
+    boolean sure() { return !called || confirmed; }
 
     /**
      * The one hearing of a bubble piece (a worker thread): the person's plan from this phone first, then the PC (upload and
@@ -129,6 +148,7 @@ final class Dictation {
 
     /** Starts recording (main thread); false when the microphone could not be opened. */
     boolean start() {
+        began = SystemClock.elapsedRealtime();
         if (mic.start(this::heard, this::end)) return true; // the microphone went: the owner finishes with what was heard
         take.drop();
         held.drop();
@@ -202,8 +222,21 @@ final class Dictation {
         for (int i = 0; i < count; i++) sum += (long) block[i] * block[i];
         double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);
         level = (float) (loud / 32768);
-        if (loud >= SpokenAudio.THRESHOLD) spokeAt = SystemClock.elapsedRealtime();
+        long now = SystemClock.elapsedRealtime();
+        if (loud >= SpokenAudio.THRESHOLD) spokeAt = now;
         if (take.heard(block, count)) end();
+        if (!called) return;
+        short[] first = check.heard(block, count);
+        if (first != null) run(() -> checked(WakeCheck.words(first, checker)));
+        if (WakeCheck.quiet(now, began, spokeAt)) end(); // nobody speaks any more: the owner finishes it the usual way
+    }
+
+    /** The worker: what the take's first seconds held (WakeCheck.words). */
+    private void checked(Boolean words) {
+        if (words == null || cancelled) return; // nobody could hear them now: on, unchecked
+        if (words) confirmed = true;
+        Runnable say = words ? sure : wrong;
+        main.post(() -> { if (!cancelled) say.run(); });
     }
 
     /** The worker: everything that waits is heard, oldest first; a finished take's last job does it itself. */

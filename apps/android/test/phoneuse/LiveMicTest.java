@@ -38,6 +38,8 @@ public final class LiveMicTest {
         int stopAtOpen;
         boolean heardAfterStop;
         private boolean stopped;
+        /** "Hey Autark"'s listener, not a take. */
+        boolean listener;
         LiveMic mic;
 
         Take(long end, Kind... kinds) { this.end = end; this.kinds = List.of(kinds); }
@@ -87,7 +89,7 @@ public final class LiveMicTest {
                     now += ms;
                     if (now >= end) mic.stop();
                 }
-            });
+            }, listener);
             mic.run(open());
             return this;
         }
@@ -98,6 +100,7 @@ public final class LiveMicTest {
         deadAtStart();
         later();
         givesUp();
+        deafListener();
         stopped();
         wiring();
         System.out.println("LiveMicTest: " + assertions + " assertions passed");
@@ -140,6 +143,26 @@ public final class LiveMicTest {
         }
         Take refused = new Take(120_000, Kind.ZEROS, Kind.REFUSED).run();
         check(refused.opens == 1 + LiveMic.TRIES && refused.lost == 1 && refused.open == 0, "no recorder any more: the take ends once");
+        check(refused.mic.why().equals("could not be opened") && zeros.mic.why() == null, "the reason is kept for the log; a take on silence has none");
+    }
+
+    /** Review of PR 837: Android hands a service that may not have the microphone digital silence. The listener heard
+     *  nothing then and stayed open, deaf, saying nothing – now it is lost after the tries, with its reason, closed. */
+    private static void deafListener() {
+        Take ear = new Take(120_000, Kind.ZEROS);
+        ear.listener = true;
+        ear.run();
+        check(ear.opens == 1 + LiveMic.TRIES && ear.lost == 1 && ear.open == 0, "a listener on silence: " + ear.opens + " recorders, lost " + ear.lost);
+        check("gave only silence".equals(ear.mic.why()), "its reason: " + ear.mic.why());
+        check(ear.now < 30_000, "given up within the tries, not at the end: " + ear.now);
+        Take heard = new Take(60_000, Kind.SOUND);
+        heard.listener = true;
+        heard.run();
+        check(heard.opens == 1 && heard.lost == 0 && heard.mic.why() == null, "a listener that hears is left alone");
+        Take quietRoom = new Take(60_000, Kind.FALLS_SILENT);
+        quietRoom.listener = true;
+        quietRoom.run();
+        check(quietRoom.opens == 1 && quietRoom.lost == 0, "a quiet room after sound is not a deaf microphone");
     }
 
     private static void stopped() {

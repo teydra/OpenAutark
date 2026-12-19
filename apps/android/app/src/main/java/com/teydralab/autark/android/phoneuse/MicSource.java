@@ -10,4 +10,7 @@ public interface MicSource {
     /** False when it could not start (no microphone right, no microphone). */
     boolean start(Sink sink, Runnable lost);
     void stop();
+
+    /** Why it could not start or was lost, a few words for the log; null: not known. */
+    default String why() { return null; }
 }

@@ -43,11 +43,28 @@ public final class WakeWordTest {
         after("Hey Autark, \"quote\" this", "\"quote\" this");
         after("Hey Autark. Über den Bericht.", "Über den Bericht.");
         for (String other : new String[] { "", "Schreib mir eine Mail", "Hey, are you there", "The car is parked", "Das Auto parkt hier" }) after(other, other);
+        // the take begins a moment before the words, so what was said just before them goes too (review of PR 837, finding 3)
+        after("Okay. Hey Autark, schreib Mama", "Schreib Mama");
+        after("Ähm, hey Autark schreib Mama", "Schreib Mama");
+        after("So. Hey Autark, schreib Mama", "Schreib Mama");
+        after("Und dann hey Autark schreib Mama", "Schreib Mama");
+        after("Ja genau. Hey Autark. Schreib Mama.", "Schreib Mama.");
+        after("Also gut, okay, hey Autark, wie spät ist es?", "Wie spät ist es?");
+        after("Mama sagt Autark schreib", "Mama sagt Autark schreib"); // a name alone only as the first word
+        after("Eins zwei drei vier fünf sechs hey Autark", "Eins zwei drei vier fünf sechs hey Autark"); // too far in
+        // the text check of a take's first seconds: a wrong reaction holds no words
+        for (String called : new String[] { "Hey Autark", "Okay. Hey Autark, schreib", "Hei Autak.", "Autark, wie wird das Wetter", "ähm hey otark" }) {
+            check(WakeWord.heard(called), "“" + called + "” holds the words");
+        }
+        for (String other : new String[] { "", "Schreib mir eine Mail", "Hey, are you there", "The car is parked", "Das Auto parkt hier",
+                "He told me about it", "Ich habe heute keine Zeit", "Er hat ein Auto gekauft", "Und dann sagte er, ja" }) {
+            check(!WakeWord.heard(other), "“" + other + "” holds no words");
+        }
 
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context), new WordEar("), "the app's own ear on one open microphone");
+        check(hotword.contains("new WakeEar(new Mic(context, true), new WordEar("), "the app's own ear on one open microphone");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
                 "no recognizer of the phone: it opened and closed the microphone for every utterance and was deaf in between");
@@ -66,15 +83,28 @@ public final class WakeWordTest {
         String follow = part(button, "    private void followWake() {", "    private void listen() {");
         check(follow.contains("if (closed || !Hotword.on(service)) { stopWake(); return; }") && follow.indexOf("Hotword.on(service)") < follow.indexOf("listen();"),
                 "switched off the microphone is not opened");
-        check(follow.contains("if (root == null || locked()) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
-                "no listening without the bubble, in the app, locked or with the microphone busy");
+        check(follow.contains("if (root == null || locked()) { stopWake(); wakeLosses = 0; wakeNot = 0; }") && follow.contains("if (appFront || micBusy()) stopWake();"),
+                "no listening without the bubble, in the app, locked or with the microphone busy; a new screen-on tries at once");
+        // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
+        String lost = part(button, "    private void wakeLost(", "    private void stopWake() {");
+        check(lost.contains("listener.why()") && lost.contains("Hotword.again(wakeLosses++)") && lost.contains("KeepAlive.micTypeHeld()"),
+                "the reason, the microphone type and the pause are logged");
+        check(hotword.contains("static long again(int losses) { return losses <= 0 ? AGAIN_MS : losses == 1 ? 60_000 : 300_000; }"), "the pause grows");
+        check(hotword.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q") && hotword.contains("hasMicrophone(context)"),
+                "only where Android lets a service keep the microphone (10+) and there is one");
+        check(hotword.contains("similar words can set it off"), "the setting says it can react to similar words");
+        String call = part(button, "    private void call() {", "    private boolean seeking;");
+        check(call.indexOf("stopWake();") >= 0 && call.indexOf("stopWake();") < call.indexOf("DotCall.PHONE.ask("), "a call: the listener lets go first");
+        String wrong = part(button, "    private void wakeWrong(", "    private ");
+        check(wrong.contains("take.cancel();") && wrong.contains("if (dictation != take || transcribing) return;"),
+                "a take whose first seconds hold no words ends unsent; one the person already sent stays");
         String woke = part(button, "    private void woke() {", "    // ----");
         check(woke.contains("glow.show(") && woke.indexOf("glow.show(") < woke.indexOf("open();"), "the words are answered on the screen at once");
         check(woke.contains("wake.take()") && woke.contains("dictate(said);"), "the take gets the listener's microphone");
         check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");
         check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
-        check(start.contains("said != null ? said :") && start.contains("mine[0].called();") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
+        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]));") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
         String hold = button.substring(0, button.indexOf("holdTake = take;"));
         check(hold.lastIndexOf("stopWake();") > hold.lastIndexOf("mine[0] = new Dictation("), "the dot's hold: the listener lets go before it records");
         String record = part(button, "    private void recordAudio() {", "note.start()");

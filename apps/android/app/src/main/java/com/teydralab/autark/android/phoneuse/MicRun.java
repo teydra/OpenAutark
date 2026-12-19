@@ -11,21 +11,35 @@ final class MicRun implements MicSource {
     private final LiveMic.Opener first;
     private final LiveMic.Opener again;
     private final LiveMic.Clock clock;
+    private final boolean listener;
     private LiveMic live;
+    /** The last recording, for why() after it was lost. */
+    private volatile LiveMic last;
     private Thread reader;
 
-    MicRun(LiveMic.Opener first, LiveMic.Opener again, LiveMic.Clock clock) {
+    MicRun(LiveMic.Opener first, LiveMic.Opener again, LiveMic.Clock clock) { this(first, again, clock, false); }
+
+    /** `listener`: "Hey Autark"'s, which loses a microphone that stays silent (LiveMic). */
+    MicRun(LiveMic.Opener first, LiveMic.Opener again, LiveMic.Clock clock, boolean listener) {
         this.first = first;
         this.again = again;
         this.clock = clock;
+        this.listener = listener;
+    }
+
+    @Override public String why() {
+        LiveMic mine = last;
+        return mine == null ? "could not be opened" : mine.why();
     }
 
     @Override public synchronized boolean start(Sink sink, Runnable lost) {
         if (live != null) return true;
+        last = null;
         LiveMic.Recorder recorder = first.open();
         if (recorder == null) return false;
-        LiveMic mine = new LiveMic(again, sink::heard, lost, clock);
+        LiveMic mine = new LiveMic(again, sink::heard, lost, clock, listener);
         live = mine;
+        last = mine;
         reader = new Thread(() -> mine.run(recorder), "autark-mic");
         reader.setDaemon(true);
         reader.start();
