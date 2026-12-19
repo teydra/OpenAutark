@@ -39,7 +39,8 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
-import { askModel, dropAsk } from '../../agents/model-ask.ts';
+import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
+import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
@@ -116,15 +117,30 @@ function policyScope(o: Obj): { agentId?: string } {
 /**
  * B-083: an agent's start model keeps its origin. 16.12.2026: a changed pin is no command – the stored policy keeps the
  * agent's own model and the person's pick goes to the agent as an ask (agents/model-ask.ts); it decides itself.
+ * 19.12.2026: an agent whose model cannot run now would never hear the ask (agents/dispatch-gate.ts starts no turn of it) –
+ * the pick is set at once, in the person's name.
  */
 function withOrigin(ctx: HandlerContext, agentId: string, policy: ModelPolicy, text?: string): ModelPolicy {
   const agent = policy.pin && policy.pin !== 'auto' ? ctx.services.org.get(agentId) : undefined;
   if (!agent) return policy; // no pin ('auto' is none), or no such agent (the store refuses it)
   const before = agent.modelPolicy;
+  if (before?.pin !== policy.pin && cannotHear(ctx, agentId)) return picked(ctx, agentId, policy);
   const { pin: _pin, pinBy: _by, ...rest } = policy;
   const kept: ModelPolicy = { ...rest, ...(before?.pin ? { pin: before.pin } : {}), ...(before?.pinBy ? { pinBy: before.pinBy } : {}) };
   if (before?.pin !== policy.pin) askModel(ctx.services, agentId, { modelId: policy.pin!, by: personName(ctx.services, HUMAN_ID) ?? 'the person', ...(text ? { text } : {}) });
   return kept;
+}
+
+/** No turn of the agent runs here, and none can start: routing finds no model for it now. */
+function cannotHear({ services }: HandlerContext, agentId: string): boolean {
+  if (services.dispatcher.accountsUsable?.(agentId) !== false || homeElsewhere(services, agentId)) return false;
+  return !services.dispatcher.activity().some((run) => run.agentId === agentId && !run.split);
+}
+
+/** The person's pick as the agent's pin, set without asking it; an older ask must not switch it back. */
+function picked(ctx: HandlerContext, agentId: string, policy: ModelPolicy): ModelPolicy {
+  withdrawAsk(ctx.services, agentId);
+  return { ...policy, pinBy: { name: personName(ctx.services, HUMAN_ID) ?? 'the person', at: ctx.services.clock.now() } };
 }
 
 /** The agent's own answer that failed because its model was too small for the turn (the card the pick was made on). */
@@ -391,10 +407,8 @@ export function register(table: HandlerTable): void {
     const failed = optId(o, 'failed');
     if (scope.agentId && failed && policy.pin && tooSmall(ctx, scope.agentId, failed)) {
       // 16.12.2026: on a "too small" card the agent cannot decide – its model cannot hold the turn. The person's pick there is
-      // set now, in their name (no ask: its turn could end first and drop it), and the card's Retry runs on it.
-      const pinBy = { name: personName(ctx.services, HUMAN_ID) ?? 'the person', at: ctx.services.clock.now() };
-      dropAsk(ctx.services, scope.agentId);
-      ctx.extras.policies.set(scope, { ...policy, pinBy });
+      // set now, in their name, and the card's Retry runs on it.
+      ctx.extras.policies.set(scope, picked(ctx, scope.agentId, policy));
       return { ok: true };
     }
     ctx.extras.policies.set(scope, scope.agentId ? withOrigin(ctx, scope.agentId, policy, said) : policy);
@@ -402,7 +416,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('routing.preview', { agent: 'open', params: {
     type: 'object',
-    description: 'like a turn, the chat\'s last done run is the previous choice; `ignorePin` = as on the agent page\'s "nothing chosen" option: without a chat the agent\'s own pin does not answer…',
+    description: 'like a turn, the chat\'s last done run is the previous choice; `ignorePin`: without a chat the agent\'s own pin does not answer…',
     properties: {
       agentId: { type: ['string', 'null'], maxLength: 128 },
       conversationId: { type: ['string', 'null'], maxLength: 128 },
@@ -416,7 +430,7 @@ export function register(table: HandlerTable): void {
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
     const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
     const conversationId = optId(o, 'conversationId');
-    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin` = what the agent page's "nothing chosen" option would run: without a chat the
+    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin`: without a chat the
     // agent's own model does not answer. The answer is for the PC this connection is to – its accounts, its limits, its
     // cooling-down plans; a turn that runs on another PC routes with that PC's own.
     const ignorePin = optBool(o, 'ignorePin');
