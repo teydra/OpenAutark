@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { buildTable, chooseAnswers, costScales, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, tableText } from '../../../../../scripts/model-priors/table.mts';
+import { buildTable, chooseAnswers, costScales, currentRows, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, tableText } from '../../../../../scripts/model-priors/table.mts';
 import type { Got, Row, Table, Used } from '../../../../../scripts/model-priors/table.mts';
 import { FETCH, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
 import type { Answer, Answers, Figure, Matched, SourceId } from '../../../../../scripts/model-priors/sources.mts';
@@ -53,10 +53,13 @@ test('one command builds the table from recorded answers without network', () =>
     const offline = 'data:text/javascript,globalThis.fetch=()=>{console.error("NETWORK");process.exit(9)}';
     const run = spawnSync(process.execPath, ['--import', offline, SCRIPT, '--recorded', FIXTURE, '--out', dir], { encoding: 'utf8', env: { ...process.env, ARTIFICIAL_ANALYSIS_API_KEY: '' } });
     assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(readdirSync(dir).sort(), ['lines.md', 'report.md', 'table-without-aa.md', 'table.json', 'table.md']);
+    assert.deepEqual(readdirSync(dir).sort(), ['lines.md', 'report.md', 'table-all.md', 'table-without-aa.md', 'table.json', 'table.md']);
     const text = readFileSync(path.join(dir, 'table.md'), 'utf8');
     assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\) \| \d+ \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual \|$/m);
-    assert.match(text, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 1 \(Epoch only\) \| – \| LLMBenchmark \$2\.17 \| – \|  \|$/m, 'what nobody measured stays empty');
+    assert.doesNotMatch(text, /^\| Claude Opus 4\.8 \|/m, 'one test and no cost: not in the short table');
+    const all = readFileSync(path.join(dir, 'table-all.md'), 'utf8');
+    assert.match(text, new RegExp(`^The ${text.match(/^\| .* \(.*, .*\) \|/gm)?.length} best of ${all.match(/^\| .* \((?:.*, .*|.* only)\) \|/gm)?.length} models `, 'm'));
+    assert.match(all, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 1 \(Epoch only\) \| – \| LLMBenchmark \$2\.17 \| – \|  \|$/m, 'what nobody measured stays empty');
     assert.match(readFileSync(path.join(dir, 'lines.md'), 'utf8'), /usual for twice the cost: \d+ points in Arena/);
     const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
     assert.match(report, /^- Only in Arena: DeepSeek-V4\.1-Flash-20261214, MiMo-V2\.6-Flash$/m);
@@ -278,7 +281,17 @@ test("scores are on AA's scale, with and without AA; a single source says so", (
   assert.match(text, /^\| Nova 11 \| 41 \| 41 \| 3 \(AA, Epoch, Arena\) \|/m);
 
   const guide = guideText(table, used);
-  for (const part of ['Arena', 'Epoch', 'Artificial Analysis', '2026-12-17 (last good answer)', 'demanding work', 'simple jobs', 'your experience counts', 'not a forecast']) assert.ok(guide.includes(part), part);
+  for (const part of ['without SWE-rebench or DeepSWE among them it says nothing about coding', 'Arena', 'Epoch', 'Artificial Analysis', '2026-12-17 (last good answer)', 'demanding work', 'simple jobs', 'your experience counts', 'not a forecast']) assert.ok(guide.includes(part), part);
+});
+
+test('the short table keeps the newest version of each line that has two tests and a measured cost', () => {
+  const entry = (name: string, sources: SourceId[] = ['epoch', 'arena'], from: SourceId = 'arena'): Row => ({ key: name, name, overall: 40, intelligence: 0, sources, costs: [{ dollars: 1, from: [from] }], solved: [] }) as Row;
+  const rows = [
+    entry('GPT-6.3 Astra'), entry('GPT-6 Astra'), entry('GPT-6.9 Sol'), entry('GPT-6.10 Sol'), entry('Claude Opus 5'), entry('Claude Opus 5.5'), entry('Claude 6 Opus', ['arena']),
+    entry('Kimi K3'), entry('Kimi K3.1', undefined, 'deepswe'), entry('Flash V4.1 1017'), entry('Flash V4.1-20261214'), entry('Flash V4'),
+  ];
+  assert.deepEqual(currentRows(rows).map((row) => row.name), ['GPT-6.3 Astra', 'GPT-6.10 Sol', 'Claude Opus 5.5', 'Kimi K3', 'Flash V4.1 1017', 'Flash V4.1-20261214'], 'a newer one without a second test or a measured cost pushes nobody out');
+  assert.match(tableText(rows.slice(0, 1), usedOf({})), /^\| GPT-6\.3 Astra \| 40 \| ≤0 \|/m, "cut at the end of the scale, not measured as 0");
 });
 
 test('each skill has one vote; the surer source weighs more, none more than twice the middle one', () => {

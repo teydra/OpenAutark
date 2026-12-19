@@ -5,8 +5,9 @@
 //                                                                    ARTIFICIAL_ANALYSIS_API_KEY, or --aa <recorded file>
 //   node scripts/model-priors/table.mts --recorded <dir> --out <dir> no network: the files of RECORDED and aa.json in <dir>
 //   --last <table.json>  the table of the run before (default: the one in --out)
-// It writes table.json (figures, and each source's answer for the next run), table.md, table-without-aa.md, lines.md (what
-// the AI reads beside the table) and report.md (fits, misses, names without a match).
+// It writes table.json (figures, and each source's answer for the next run), table.md (the short table, see currentRows),
+// table-all.md, table-without-aa.md, lines.md (what the AI reads beside the table) and report.md (fits, misses, names
+// without a match).
 //
 // Scale: each source is put on AA's by the straight line that gives it the mean and the spread of the other sources on the
 // models they share, all lines fitted in turns until they stand still. Overall: each skill (general, agentic, coding) one
@@ -46,6 +47,8 @@ const MIN_RATIO = 1.1;
 /** A model only Epoch knows stands in the table when it came out this many days before Epoch's newest one, or later. */
 const RECENT_DAYS = 365;
 const ROUNDS = 25;
+/** The short table has at most this many rows. */
+const SHORT_ROWS = 25;
 /** The sources with a vote in the overall score, and the tests that name a cost (Arena's dollars are the scale of the others). */
 const RATING = SOURCE_IDS.filter((id) => SOURCES[id].skill);
 const SKILLS = [...new Set(RATING.map((id) => SOURCES[id].skill))];
@@ -368,6 +371,23 @@ export function rowsWithoutAa(rows: readonly Row[]): Row[] {
   }).sort(byOverall);
 }
 
+const NUMBER = /\d+/g;
+/** "GPT-6.3 Astra" and "GPT-6 Astra" are two versions of one line; the date of a snapshot is no version. */
+function lineOf(name: string): { line: string; version: number[] } {
+  const plain = name.toLowerCase().replace(/[- ](?:20\d{6}|\d{4})$/, '');
+  return { line: plain.replace(NUMBER, ' ').split(/[^a-z]+/).filter((word) => word && word !== 'v').sort().join(' '), version: (plain.match(NUMBER) ?? []).map(Number) };
+}
+function newer(a: readonly number[], b: readonly number[]): boolean {
+  const at = a.findIndex((part, index) => part !== b[index]);
+  return at >= 0 && a[at] > (b[at] ?? -1);
+}
+
+/** The rows to choose from today: two tests or more, a cost measured in Arena, and no newer version of the same line among them. */
+export function currentRows(rows: readonly Row[]): Row[] {
+  const measured = rows.filter((row) => row.sources.length > 1 && row.costs.some((cost) => cost.from.includes('arena'))).map((row) => ({ row, ...lineOf(row.name) }));
+  return measured.filter((own) => !measured.some((other) => other.line === own.line && newer(other.version, own.version))).map(({ row }) => row);
+}
+
 /** What a run got from one source: its answer, or why there is none. */
 export type Got = { answer: Answer } | { error: string };
 /** The answer a run uses, and whether it is the one of an earlier run. */
@@ -408,16 +428,17 @@ const votesText = ({ votes }: Row) => (votes ? `${votes.rating}${votes.effort ? 
 const listed = (used: Record<SourceId, Used>) => SOURCE_IDS.filter((id) => used[id].answer);
 const dated = (id: SourceId, used: Record<SourceId, Used>) => `${used[id].answer?.date}${used[id].lastGood ? ' (last good answer)' : ''}`;
 
-/** The table as Markdown; `rows` are the table's, or the ones without AA. */
-export function tableText(rows: readonly Row[], used: Record<SourceId, Used>): string {
+/** The table as Markdown; `rows` are the table's, the ones without AA, or the short table's out of `all`. */
+export function tableText(rows: readonly Row[], used: Record<SourceId, Used>, all?: number): string {
   const lines = rows.map((row) => `| ${[
     cell(row.name),
     `${row.extended?.some((id) => row.sources.includes(id)) ? '~' : ''}${row.overall.toFixed(0)}${row.effort ? ` (${row.effort})` : ''}`,
-    row.intelligence?.toFixed(0) ?? '–', sourcesText(row), costText(row), solvedText(row), votesText(row), row.note ?? '',
+    row.intelligence === 0 ? '≤0' : row.intelligence?.toFixed(0) ?? '–', sourcesText(row), costText(row), solvedText(row), votesText(row), row.note ?? '',
   ].join(' | ')} |`);
   return [
     '# Model table', '',
-    "Overall: agent work, coding and general tests, each skill one vote, on Artificial Analysis' scale, at the effort in brackets. Intelligence: general tests with exact answers alone. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not; ~ there: worked out from DeepSWE alone. Cost per solved task: compare only inside one test. Votes: the rating people's votes give an answer. –: not measured.", '',
+    ...(all === undefined ? [] : [`The ${rows.length} best of ${all} models that have two tests or more and a measured cost, each in its newest version. All: table-all.md.`, '']),
+    "Overall: the tests named beside it, each skill (agent work, coding, general) one vote, on Artificial Analysis' scale, at the effort in brackets; without SWE-rebench or DeepSWE it says nothing about coding. Intelligence: general tests with exact answers alone. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not; ~ there: worked out from DeepSWE alone. Cost per solved task: compare only inside one test. Votes: the rating people's votes give an answer. –: not measured.", '',
     '| Model | Overall | Intelligence | Tests | Cost per task by effort | Cost per solved task | Votes | Effort note |', '|---|---|---|---|---|---|---|---|', ...lines, '',
     'Sources, rescaled and averaged:', '', ...listed(used).map((id) => `- ${short(id)}: ${SOURCES[id].credit}, ${dated(id, used)} – licence: ${SOURCES[id].licence}`), '',
   ].join('\n');
@@ -428,7 +449,7 @@ export function guideText(table: Table, used: Record<SourceId, Used>): string {
   const usual = COST_TESTS.flatMap((test) => (table.usual[test] !== undefined ? [`${table.usual[test].toFixed(0)} points in ${short(test)}`] : []));
   return [
     `Model table from ${listed(used).map((id) => `${SOURCES[id].name} ${dated(id, used)}`).join(', ')}.`,
-    `Overall: agent work, coding and general tests together, 0–100, at the effort in brackets.${table.misses.all ? ` Off by about ${table.misses.all.toFixed(0)} points, so a smaller gap is no difference;` : ''} with a single test it is less sure. Intelligence: the general tests alone.`,
+    `Overall: the tests named beside it together, 0–100, at the effort in brackets; without SWE-rebench or DeepSWE among them it says nothing about coding.${table.misses.all ? ` Off by about ${table.misses.all.toFixed(0)} points, so a smaller gap is no difference;` : ''} with a single test it is less sure. Intelligence: the general tests alone.`,
     "Good for what: Arena measures real agent sessions and their price, so it says most about agent work; Artificial Analysis and Epoch about exact answers, SWE-rebench and DeepSWE about coding. People's votes show which answers people like, and can reward style and length.",
     'For easy jobs look at the cost per task (solved or not), for hard ones at the cost per solved task, and compare that only inside the same test. Both are comparison figures, not a forecast for your job.',
     `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}. No note: nothing unusual measured, or nothing measured.`,
@@ -539,7 +560,8 @@ export async function main(args: readonly string[], env: Record<string, string |
   const table = buildTable(answers);
   const files = {
     'table.json': `${JSON.stringify({ $source: `${listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`).join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: answers })}\n`,
-    'table.md': tableText(table.rows, used),
+    'table.md': tableText(currentRows(table.rows).slice(0, SHORT_ROWS), used, table.rows.length),
+    'table-all.md': tableText(table.rows, used),
     'table-without-aa.md': tableText(rowsWithoutAa(table.rows), { ...used, aa: { lastGood: false } }),
     'lines.md': guideText(table, used),
     'report.md': reportText(table, used),
