@@ -5,23 +5,26 @@
 // - a company copy (<data>/prompts/<name>.md, <data>/security/<mode>/<topic>.md) → the team's reviewer (its manager,
 //   else the top agent, on its own PC); a Secure text is the person's, so the reviewer only tells them;
 // - an agent's own copy (<data>/agents/<id>/prompts|security/trust/…) or own "# How I work" → that agent, on its PC.
+// A text Autark no longer ships (19.12.2026: language, skills, the security texts) leaves no standard: a copy that only
+// repeats the old one goes, an edited one stays as the company's or the agent's own (context/company-page.ts shows it).
 // Both texts are kept whole under <data>/prompts/updates (a synced folder).
 // State: kv 'prompt-defaults', key = the standard's path, value { text, offered?, pendingFrom? }.
 // Never: overwrites an edited copy, calls a model directly, or puts custom text or secret values in references.
 
 import { createHash } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Paths, RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
-import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, AGENT_LEVEL, standardFile } from './templates.ts';
+import { cleanTemplate, joinedHow, OVERRIDABLE, OVERRIDE_MAX_BYTES, AGENT_LEVEL, standardFile } from './templates.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { changedLines } from '../agents/volatile-delta.ts';
 import { securityTopics } from '../security/topics.ts';
-import { SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, PC_USE_TOPICS, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
@@ -37,6 +40,9 @@ const NOTE_LINES_MAX = 8_000;
 const revision = (text: string): string => createHash('sha256').update(text).digest('hex');
 /** Who removed an untouched security copy, as Settings › Security's log names it. */
 const STANDARD_UPDATE: SecurityActor = { kind: 'other', name: 'A new Autark standard (the copy said what the old one said)' };
+
+/** Until 19.12.2026 these topics had a second standard, for a PC only the team uses. */
+const TEAM_PC_TOPICS: readonly string[] = ['computer', 'write'];
 
 /** Keeps the full text at a stable readable path, outside the active copies (`name`: a short label of the text). */
 export function promptUpdateReference(paths: Pick<Paths, 'data'>, name: string, text: string): string {
@@ -55,7 +61,7 @@ interface Reviewable {
   security?: { mode: SecurityMode; topic: SecurityTopic };
 }
 
-/** Every text the review follows: each prompt and each security text (and its variants). */
+/** Every text the review follows: each prompt, and each security text Autark shipped until 19.12.2026 (standardGone). */
 function reviewables(s: Services): Reviewable[] {
   const out: Reviewable[] = [];
   const agentAt = (rel: string) => (agentId: string) => (isCoreFolderName(agentId) ? path.join(agentFolder(s.paths.data, agentId), ...rel.split('/')) : undefined);
@@ -65,7 +71,7 @@ function reviewables(s: Services): Reviewable[] {
   }
   for (const mode of SECURITY_MODES) {
     for (const topic of SECURITY_TOPICS) {
-      for (const variant of [undefined, ...(PC_USE_TOPICS.includes(topic) ? ['team'] : [])]) {
+      for (const variant of [undefined, ...(TEAM_PC_TOPICS.includes(topic) ? ['team'] : [])]) {
         const own = `${SECURITY_DIR}/${mode}/${topic}.md`;
         out.push({
           rel: `${SECURITY_DIR}/${mode}/${topic}${variant ? `.${variant}` : ''}.md`, label: `security-${mode}-${topic}${variant ? `.${variant}` : ''}`,
@@ -79,6 +85,7 @@ function reviewables(s: Services): Reviewable[] {
 
 /** The standard of `rel` as the review compares it ('' when there is none). */
 function standardOf(s: Services, rel: string): string {
+  if (rel === 'prompts/standard.md') return joinedHow((name) => standardOf(s, `prompts/${standardFile(name)}`)); // the six areas as one text
   if (s.texts) return cleanTemplate(s.texts.standard(rel)?.text ?? '');
   const read = readText(path.join(s.paths.resources, ...rel.split('/')), { maxBytes: OVERRIDE_MAX_BYTES });
   return read.kind === 'ok' ? cleanTemplate(read.text) : '';
@@ -101,7 +108,7 @@ function changeLines(s: Services, label: string, before: string, after: string):
   return [...head, `The whole standard before: ${was}`, `And now: ${now}`];
 }
 
-const DECIDE = 'I decide what serves my work: take the new standard (I remove my copy, so the standard stands again), take the changed lines into my copy while keeping what is mine, or keep my copy as it is. Placeholders like {{user_name}} stay placeholders in my copy. I make the change directly and note my decision in a line.';
+const DECIDE = 'I decide what serves my work: take the new standard (I remove my copy, so the standard stands again), take the changed lines into my copy while keeping what is mine, or keep my copy as it is. What holds for everyone here stands on the company page (prompts/company-how.md in the data folder), below every standard, and needs no copy. Placeholders like {{user_name}} stay placeholders in my copy. I make the change directly and note my decision in a line.';
 
 function wakeAgent(s: Services, agent: Pick<Agent, 'id'>, key: string, label: string, note: string[]): void {
   s.wakes.wake({
@@ -161,7 +168,7 @@ function offerReview(s: Services, item: Reviewable, after: string, active: reado
     ...lines,
     secure
       ? 'This is a Secure-mode agreement and the person\'s to change: I tell them in one line what changed and whether I would take it, and they decide in Settings › Security.'
-      : 'I decide for the team: take the new standard (I remove our copy, so the standard stands again), take the useful changed lines into our copy while keeping the agreements in it, or keep it. I make the useful change directly and briefly record my decision.',
+      : 'I decide for the team: take the new standard (I remove our copy, so the standard stands again), take the useful changed lines into our copy while keeping the agreements in it, or keep it. What is ours alone can stand on the company page (prompts/company-how.md in the data folder), below the standard, and then needs no copy. I make the useful change directly and briefly record my decision.',
     'tools.find / tools.call find any tools I need.',
   ];
   s.wakes.wake({
@@ -169,6 +176,21 @@ function offerReview(s: Services, item: Reviewable, after: string, active: reado
     origin: { source: `system-prompt:${item.label}`, label: `System prompt update: ${item.label}` },
   });
   return true;
+}
+
+function removeCompanyCopy(s: Services, item: Reviewable): void {
+  if (item.security) securityTopics(s as RuntimeServices).save(item.security.mode, item.security.topic, null, STANDARD_UPDATE);
+  else rmSync(item.company, { force: true });
+}
+
+/** Autark ships this text no more: the copies that only repeat the last standard go, the edited ones stay. */
+function standardGone(s: Services, item: Reviewable, before: string, active: readonly Agent[]): void {
+  if (copyOf(item.company) === before) removeCompanyCopy(s, item);
+  for (const { agent, file, text } of ownersOf(s, item, active)) {
+    if (text !== before) continue;
+    if (item.security) securityTopics(s as RuntimeServices).saveAgent(item.security.topic, agent.id, null);
+    else rmSync(file, { force: true });
+  }
 }
 
 /** The standard last seen of a text: its record; before KI-Texte a prompt's record had its bare name ("identity"). */
@@ -180,7 +202,7 @@ function previousOf(state: KvRepo, rel: string): DefaultState | undefined {
 /**
  * Runtime start and after the feed brought texts: every text whose standard changed since it was last seen – each agent
  * with its own copy hears it once, an edited company copy goes to the reviewer once (if the reviewer is on another PC,
- * that PC offers it, and the change waits in `pendingFrom` until it does), an untouched company copy follows. The first
+ * that PC offers it, and the change waits in `pendingFrom` until it does), an untouched company copy goes. The first
  * look at a text only records it: an edit made against what is here now is intentional.
  */
 export function reviewTexts(s: Services): void {
@@ -189,8 +211,13 @@ export function reviewTexts(s: Services): void {
   for (const item of reviewables(s)) {
     try {
       const text = standardOf(s, item.rel);
-      if (!text) continue;
       const previous = previousOf(state, item.rel);
+      if (!text) {
+        if (!previous?.text) continue;
+        standardGone(s, item, previous.text, active);
+        state.set(NS, item.rel, { text: '' }, s.clock.now());
+        continue;
+      }
       const changed = previous !== undefined && previous.text !== text;
       if (!changed && !previous?.pendingFrom) {
         if (previous?.text !== text) state.set(NS, item.rel, { text }, s.clock.now());
@@ -207,9 +234,8 @@ export function reviewTexts(s: Services): void {
           // An edited copy: the reviewer hears it once per new standard.
           if (offered !== hash) { if (offerReview(s, item, text, active, from)) offered = hash; else pendingFrom = from; }
         } else if (custom && custom !== text) {
-          // An untouched copy of an older standard is still a default: a prompt copy is written anew, a security text removed.
-          if (item.security) securityTopics(s as RuntimeServices).save(item.security.mode, item.security.topic, null, STANDARD_UPDATE);
-          else writeAtomic(item.company, `${text}\n`);
+          // An untouched copy of an older standard is no text of the company's own: it goes, and the new standard stands.
+          removeCompanyCopy(s, item);
         }
         state.set(NS, item.rel, { text, ...(offered ? { offered } : {}), ...(pendingFrom ? { pendingFrom } : {}) }, s.clock.now());
       });

@@ -1,9 +1,9 @@
 // Model facts for agents (RT4): compact texts of what the catalog knows about one model – where it runs (plan, API key,
 // local, endpoint), its efforts, prior strength per category, its list price and smarts (B-078) – and which models are
-// specialists that cannot run an agent (agents.update pins). B-078 (D16): the one models line every agent carries in
-// its prompt (factsLine – context/setup-facts.ts modelsFactsLine; B-089: the volatile section 'models'): at most
+// specialists that cannot run an agent (agents.update pins). B-078 (D16): the one model table every agent carries in
+// its prompt (factsTable – context/setup-facts.ts modelsTable; B-089: the volatile section 'models'): at most
 // FACTS_MODELS work models that can run now, newest version per family, plan and API key as one model, the most used first,
-// each with price, AA index and how a turn on it is paid (08.12.2026, factsLine) – the same
+// each with price, AA index and how a turn on it is paid (08.12.2026) – the same
 // text while the connections and the order of use stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
 // (Account.credits) is paid like a plan, as routing and booking treat it. B-083 (live 09.11.): a model whose engine sends a
 // temperature carries one tag (temperatureTag, engines/http/temperature.ts) in this line and in models.list, so the agent
@@ -106,12 +106,12 @@ export function aaText({ efforts, aaIndex, aaByEffort, aaCostByEffort, aaTaskCos
   return ['AA', aaIndex, measured.length ? `(${measured.join(', ')})` : undefined].filter((value) => value !== undefined).join(' ');
 }
 
-/** Models named in the facts line. */
+/** Models named in the table. */
 export const FACTS_MODELS = 8;
 
 const SOURCES = ['plan', 'local', 'endpoint', 'API key'] as const;
 
-/** One model of the prompt line with the routes to it. Only that line groups: models.list and routing keep every route,
+/** One model of the prompt table with the routes to it. Only that table groups: models.list and routing keep every route,
  *  since a pin, an effort or a retry can need the other one. */
 function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries: readonly T[]): Array<{ first: T; variants: T[] }> {
   const groups = new Map<string, { first: T; variants: T[] }>();
@@ -134,34 +134,57 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
   return [...groups.values()];
 }
 
-/** The live shortlist: the most used first (`recent`), and while it has to leave models out, its last place goes to the
- *  best-rated one with no use there, so a new release shows up. AA is the feed's index, never compared with our
- *  separate internal capability estimate. */
-export function factsLine(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = []): string {
+const NOT_MEASURED = '–';
+
+/** The figures' source and how to read them, then the columns. */
+const TABLE_HEAD = [
+  'Figures from Artificial Analysis (artificialanalysis.ai), unaltered: their intelligence index, and the average cost of one task in their own test. Our tasks cost differently, so it compares models rather than predicting our price. "–" means not measured, never zero. Plan: included up to quota. The notes are Autark\'s.',
+  "model | intelligence | $ per 1M tokens in / out | cost per task | paid by | Autark's note",
+];
+
+/** "4 / 20" */
+const rates = (price: ModelInfo['price']): string => (price ? `${dollars(price.inputPerM)} / ${dollars(price.outputPerM)}` : NOT_MEASURED);
+
+/** The benchmark's cost per task: the one without a named effort, else per measured effort the model takes ("0.12 (low), 0.51 (high)"). */
+function taskCost({ aaTaskCost, aaCostByEffort }: Ratings, efforts: readonly Effort[]): string {
+  if (aaTaskCost !== undefined) return taskPrice(aaTaskCost);
+  const costs = EFFORT_ORDER.flatMap((level) => {
+    const cost = aaCostByEffort?.[level];
+    return cost === undefined || (efforts.length && !efforts.includes(level)) ? [] : [`${taskPrice(cost)} (${level})`];
+  });
+  return costs.join(', ') || NOT_MEASURED;
+}
+
+/**
+ * The live table under "# Models", most able first: the models that can run now, each once. It holds the most used ones
+ * (`recent`), and while it has to leave models out, its last place goes to the best-rated one with no use there, so a new
+ * release shows up. The index is the feed's, never our separate internal capability estimate.
+ */
+export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = []): string {
   if (!entries.length) return '';
   const counts = new Map(recent.map(({ model, count }) => [model, count]));
   const options = entries.slice().sort((a, b) => a.model.id.localeCompare(b.model.id))
     .map(({ model, accounts }) => ({ model, account: accounts[0], accounts }));
   const ranked = groupRoutes(options).map(({ first, variants }) => ({
     model: first.model,
-    price: priceText(first.model) ?? variants.map(({ model }) => priceText(model)).find(Boolean),
+    price: first.model.price ?? variants.find(({ model }) => model.price)?.model.price,
+    note: first.model.note ?? variants.find(({ model }) => model.note)?.model.note,
     aaIndex: first.model.aaIndex ?? variants.find(({ model }) => model.aaIndex !== undefined)?.model.aaIndex,
-    aaByEffort: first.model.aaByEffort ?? variants.find(({ model }) => model.aaByEffort)?.model.aaByEffort,
     aaCostByEffort: first.model.aaCostByEffort ?? variants.find(({ model }) => model.aaCostByEffort)?.model.aaCostByEffort,
     aaTaskCost: first.model.aaTaskCost ?? variants.find(({ model }) => model.aaTaskCost !== undefined)?.model.aaTaskCost,
     sources: new Set(variants.flatMap(({ model, accounts }) => accounts.map((account) => sourceOf(model, account)))),
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
-  })).sort((a, b) => b.uses - a.uses || (b.aaIndex ?? -1) - (a.aaIndex ?? -1)
-    || (b.model.smarts ?? -1) - (a.model.smarts ?? -1) || a.model.name.localeCompare(b.model.name));
+  }));
+  type Ranked = (typeof ranked)[number];
+  const ablest = (a: Ranked, b: Ranked): number => (b.aaIndex ?? -1) - (a.aaIndex ?? -1) || (b.model.smarts ?? -1) - (a.model.smarts ?? -1) || a.model.name.localeCompare(b.model.name);
+  ranked.sort((a, b) => b.uses - a.uses || ablest(a, b));
   const shown = ranked.slice(0, FACTS_MODELS);
   // ranked puts the unused ones by AA index, so the first rated one of them is the best
   const unused = ranked.find(({ uses, aaIndex }) => !uses && aaIndex !== undefined);
   if (unused && !shown.includes(unused)) shown.splice(-1, 1, unused);
-  const items = shown.map((entry) => {
-    const { model, price, sources } = entry;
-    const ways = SOURCES.filter((source) => sources.has(source)).join(' or ');
-    return [`${model.name}${price ? ` ${price}` : ''}`, aaText({ ...entry, efforts: model.efforts }), effortRange(model.efforts), ways, temperatureTag(model)].filter(Boolean).join(' · ');
-  });
-  const more = ranked.length > items.length ? ` (+${ranked.length - items.length} more in models.list)` : '';
-  return `Models I can use (${modelLegend(shown)} · effort on preferred route): ${items.join('; ')}${more}. Plan: included up to quota; API key: metered; local: no token charge.`;
+  const rows = shown.sort(ablest).map(({ model, price, note, sources, ...ratings }) => [
+    model.name, ratings.aaIndex ?? NOT_MEASURED, rates(price), taskCost(ratings, model.efforts), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED, note ?? NOT_MEASURED,
+  ].join(' | '));
+  const more = ranked.length - rows.length;
+  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : [])].join('\n');
 }

@@ -1,7 +1,7 @@
 // <data>/STATUS.md – the one generated page that says, per part of the app, whether it runs (ok), runs on a stand-in
 // (fallback), waits and goes on by itself (waits) or needs the person (needs you), plus the last problems from the log.
 // "Die KI muss genau wissen, was im System passiert, ohne überladen zu sein": every agent's prompt carries ONE line about
-// it (environmentNow: "System: all parts ok" or the first part that is not, + how many more), the skill system-doctor
+// it ("System: …", the first part that is not ok and how many more), the skill system-doctor
 // tells how to read and repair from it. Built like the README writer (root/readme.ts): a pure text builder, written
 // only when the text changed, as the app's own write, gathered for GATHER_MS after a bus event or a new log problem.
 // Einfach-Runde 29.11.2026: one facts function (statusFacts) feeds both the page and the prompt line – never a second check.
@@ -367,7 +367,7 @@ export class StatusMap {
   /** The page's text now. */
   text(): string { return statusText(this.facts()); }
 
-  /** "System: …" for "## My environment now" (context/environment.ts); '' when nothing could be read. */
+  /** "System: …" for "# Where I am" (context/environment.ts); '' when nothing could be read. */
   line(): string {
     return systemLine(this.facts(), this.file);
   }

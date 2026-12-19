@@ -166,7 +166,7 @@ its own company. The uninstaller removes the other companies' launcher tasks too
 | `STATUS.md` | How the system is now: one line per part (`ok` / `fallback` / `waits` / `needs you`) and the last 20 warnings and errors; written by the app, an edit is overwritten (§13) | `root/status.ts` |
 | `agents/<id>/` | `SYSTEM.md` (the agent's instructions – authoritative), `skills/<name>/SKILL.md` (its Main Skills), `agent.json`, `avatar.png/jpg` copy; `agents/README.md` says who is who | `agent-core/*` |
 | `memory/` | **The memory tree** (§5.2): one Markdown file per entry in folders by who it is for – `company/`, `branches/<space>/`, `agents/<id>/`, `references/<person>/`, `chats/<chat>/` and any topic subfolder (`_folder.md` describes a folder). The files are the truth; anyone may edit them; writing or changing one makes it findable with `knowledge.find` (by words; where a person chose an embedding model, meaning re-ranks them, §5.3) | `knowledge/memory-*.ts`, `tools/builtin/memory.ts` |
-| `prompts/` | Own versions of the shipped prompts (`identity`, `rules`, `skills`, `compaction`, `onboarding`, `agent-default`, `subconscious`) – a file here replaces the shipped one | `context/templates.ts` |
+| `prompts/` | Own versions of the shipped prompts (the names in `context/templates.ts`) and the company's page `company-how.md` – a file here replaces the shipped one | `context/templates.ts` |
 | `modes/` | Own modes (`<key>.md`), replacing a shipped mode of the same key | `modes/service.ts` |
 | `secrets/` | The secrets catalog: one `<route>.md` per route listing entries (id, name, kind, tags, description) – never a value | `secrets/files.ts` |
 | `connectors/` | `mcp.json` (MCP servers, the usual `mcpServers` map), `mail.json` (mailboxes), `status.json` (written by the app) | `apps/connectors.ts`, `apps/service.ts` |
@@ -668,8 +668,7 @@ have no next note. The watcher never completes, blocks or escalates a task by it
 
 An agent can split itself into parallel parts and stay one being ("Ultra", `runtime/splits`, `contracts/splits.ts`;
 B-083: the agent's own ability – the composer switch is gone, an older message's `meta.ultra` keeps its marker and a
-short context note). The environment's Splitting line carries the principle (`context/environment.ts` ULTRA_LINE: a piece
-goes to a part when it moves on without my next thought and takes more doing than explaining). `agents.split` (since
+short context note). The standing text carries the principle (`resources/prompts/work-handing-over.md`). `agents.split` (since
 B-092 in the base core set beside `agents.split_tell`; 1–12 parts with title, brief – for whom and why, what good looks
 like, what is known, how they check it, at most 12,000 characters –, optional `after`, and model, effort, temperature per
 part: the model the hardest step of the piece needs; unset, a part runs on the origin's model, a fresh part on the strong
@@ -851,29 +850,26 @@ rewords every scheduled message – an agent's too, still posted under its name 
   and the prompt-update reviewer. The one exception is `devices/sync/apply.ts retireSeed`: it retires this PC's own
   first-run Manager, defined by the seed's template, not by a kind.
 * **Hiring** (`org/hire.ts`, tool `agents.create`, up to six at once): **any agent may hire** into any team; the new
-  agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole
-  own standing text; the team's standard is not in it** (owner 14.11., `.local/offen-einfach-20261114/`; since 29.11.2026
-  the standard no longer sits in the file as a comment): a hire starts from the role and "What I have here" parts of the
-  team's standard – `prompts/standard.md`, its `{{#leads}}` parts for a manager or head, kept current from GitHub (`runtime/texts`) –
-  rendered with the person's name and the hire's role: "## My role" (role line, the line "I start from the team's
-  standard text … skill system-prompt", the template's or creator's text) and "## What I have here" (the fields the person
-  and the agent change as plain lines: this PC, money "the way my skill money does", what goes out under the person's name,
-  agreements with their day; nothing in code reads them). Since the KI-Runde (texts v1,
-  `.local/ki-runde-20261117/texts/v1/CHANGES.md`) the lead's text is its own frame with "## Leading" first, not the
-  agent's plus a section. **The standard's "# How I work" is read at prompt time** (`context/prompt-stable.ts systemMdText`
-  → `org/standard.ts standardHow`: the shipped file or the person's own in `<data>/prompts`, rendered, of the agent's kind)
-  and stands on top of the agent's own text in "# My SYSTEM.md", unless the file begins with an own "# How I work" – then
-  that stands instead and no release changes it (Einfach-Runde 2: such an agent hears once that its kind's standard
-  changed, with both texts in `prompts/updates/` – `context/prompt-updates.ts tellOwnWays`). A new release therefore
-  reaches every agent with its next turn (the changed lines reach a resumed session as the stable prompt's was / now
-  delta), a changed kind (a first report, the last one gone) the same way, and nothing rewrites anyone. In its first turn the hire makes the file its own (skill
-  `system-prompt`); the creator's first line is the brief for that. Files from before (each ended in one comment
-  `<!-- Autark standard: <kind> · <rev8>` holding the standard) need no migration: every HTML comment is dropped from what a
-  model reads (`agent-core/prompt.ts coreInstructions`), their old "# How I work" copy stays the agent's own text, and the
-  next write of the text drops the comment block (`org/standard.ts withoutOldStandard`, in `org/service.ts` update and
-  create). A text of nothing but that comment is not written at all, so a file holding only a comment can never become the
-  newer one for the file sync and replace the real text on a linked PC.
-  `agents.create` returns the hire's own part (from "## My role" on) and the line on how the creator starts it; since
+  agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole own
+  standing text, and it is small** (owner 19.12.2026): `resources/prompts/system.md` filled in by `org/me.ts meText` – "# Me",
+  name and role, one of two sentences (an agent that leads, every other one), "My job: " with the creator's or the template's
+  text (`resources/agents/*.md`). From then on the file is the agent's; after a new name or role its first line follows while it
+  still stands as written (`renamedMe`). The main skills are read from the agent's folder and stand below it in the prompt
+  (`agent-core/prompt.ts mainSkillsLine`).
+  **"# How I work" is Autark's own text** in six shipped areas (`resources/prompts/work*.md`, joined by `context/templates.ts
+  joinedHow`, `org/standard.ts`), the same for every agent, renewed with the app or from GitHub (`runtime/texts`). Nobody makes a
+  copy of it any more (`texts/blocks.ts` `SHIPPED`); what a company wants differently stands on its own page,
+  `prompts/company-how.md` ("# What we settled here", `context/company-page.ts`).
+  **What was written before stays in force, on disk as its owner left it**: an own "# How I work" on top of a SYSTEM.md stands in
+  place of the areas (such an agent hears once when they change, with both texts in `prompts/updates/` –
+  `context/prompt-updates.ts tellOwnWays`); "## My role" and "## What I have here" are read below the "# Me" head the prompt puts
+  above them (`withMe`), without Autark's own old template lines; an edited company copy of `prompts/standard.md` or
+  `language.md` still counts, an untouched one of an older standard is removed so the shipped text stands. The older still
+  `<!-- Autark standard: <kind> · <rev8>` comment is dropped with every HTML comment from what a model reads
+  (`agent-core/prompt.ts coreInstructions`) and from the file at its next write (`org/standard.ts withoutOldStandard`). A text of
+  nothing but that comment is not written at all, so a file holding only a comment can never become the newer one for the file
+  sync and replace the real text on a linked PC.
+  `agents.create` returns the hire's own part and the line on how the creator starts it; since
   B-092 it takes an optional `model` and `effort` (the colleague's start model with the creator's name on it), its
   `instructions` say who the colleague is and for whom, and the first piece of work is a task. Nothing
   enforces any of it in Trust AI mode; Secure mode closes money for good (§7.6). The CAPTCHA line the owner wanted ("ich
@@ -881,8 +877,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the default of `profile.forEveryAgent`): the shipped texts say Autark's browser first, the person's own Chrome where
   it falls short, and `feedback.report` to tell the makers what it lacked.
 * **Editing**: any agent may update any agent, itself included (`agents.update`: role, instructions, mode, model pin,
-  manager – a hand-over –, space, avatar, voice, home project, home device). B-076: `instructions` without "# How I work"
-  replace the agent's own part from "## My role" on and the team's standard above stays (`withOwnPart`); a text with
+  manager – a hand-over –, space, avatar, voice, home project, home device). `instructions` without "# How I work"
+  replace the agent's own part and an own "# How I work" above stays (`withOwnPart`); a text with
   "# How I work" replaces the whole file (up to 20,000 characters). Cycles in the chain are refused.
 * **Archiving** (`agents.archive`): any agent, itself included. With `successorId` the successor takes over the
   archived agent's role, mode, manager, space, team, reports and open tasks (`tasks/owners.ts` hands them over);
@@ -938,72 +934,23 @@ rewords every scheduled message – an agent's too, still posted under its name 
 
 ### 5.1 The prompt and the context
 
-* **Order of the system prompt** (B-076, `context/prompt-stable.ts`): "# Who I am" (facts only: name, role, company,
-  who I report to, team, time zone – no language rule; with a co-CEO the line "CEO beside <owner>: <name> (per_…) – I
-  work for each CEO alike", `identity.md` `{{ceos}}`), then the agent's SYSTEM.md as it stands (the main part, §5),
-  then the rich-answer line, the mode, "My folder", "My environment" (this PC – "… the Autark system on it, whose language is set to <language>." is a
-  fact, the agent writes in the language people write to it in –, workspace, web, screen, tools), skills; then the volatile
-  part (now, environment now, my chats, team and models, pinned notes, my quests and the turn's own work) and the publishing line. The heading of
-  the always set (always-skills such as `money` and the pinned notes, B-078 – so in practice every turn) names where
-  agreements live (B-077, owner 05.11.: the open system brings itself to its best state – an agent that reads an older
-  pinned agreement there moves it itself; no extra call, no marker): with "What I have here" in the SYSTEM.md it adds
-  "– what <name> and I settle stands in my SYSTEM.md under "What I have here"", without it "– I keep what <name> and I
-  settle in my SYSTEM.md under "What I have here"; I add that section when missing and move older agreements there,
-  keeping facts in memory" (Restkorrektur 05.11.). A SYSTEM.md
-  without "# How I work" (hired before B-076 with an edited head, or an own text) reads `rules.md` live above it under
-  "## My instructions" until its prompt update.
-* **Prompts** (`resources/prompts`): `identity`, `rules` (how every agent works), `skills`, `compaction`,
-  `onboarding`, `agent-default` (the standard SYSTEM.md of a hire, §5; B-079: rules.md puts the person's newest word
-  first in the authority list, keeps "What I have here" in their words with the day – their newer word replaces the
-  older line, my own caution or a file's rule is no agreement of theirs – and sends a site that turns the agent browser
-  away to their own Chrome) and `subconscious` (the system prompt of the
-  subconscious's asked run, §5.4). Since B-075 (owner 04.11., Nachricht 3: the AI's own will, never what it may) they
-  speak as the AI itself – "# How I work", "# Who I am", "This is my SYSTEM.md" – and so do the code-side sections
-  ("## My instructions", "## My folder", "## My main skills", "## My environment", "## My quests",
-  "## My parts" …), the tool texts and the shipped skills ("I read this when …"); `onboarding.md`'s start line
-  stays the person's own. Every one, `rules.md` included, can be replaced by a file in `<data>/prompts`. The only rule about
-  irreversible steps is one self-check line: "Before something I cannot undo (deleting, paying, sending to outsiders,
-  publishing under their name), I check target, amount and recipient myself (I list them), then I do it; when what I
-  find reaches further than <name> likely sees (a linked PC follows a deletion), I say so in one line with what I
-  found." Beside it, secrets travel as handles, and a password export or `.env`/JSON file goes in by `secrets.import`
-  with its path, unread.
-* **The stance is general, never a recipe** (owner 01.11.: "vom ganz Grundsätzlichen", not special knowledge for "set
-  everything up"). `rules.md` "Judgment" holds principles of a capable senior person: a request starts work, not a
-  conversation; start from the person (their files, sites, accounts and public profiles are theirs); find out instead of
-  asking – a loose or dictated request is read for its likeliest sense, names matched to the companies, PCs, agents and
-  entries that can be listed ("two companies, I am in one: the other is meant"), then acted on (B-075); decide instead of
-  asking (goals, topics, audience, priorities and taste follow from what was found; "I ask them for what only they can
-  give", bundled, while the rest goes on); a question about doing something is answered with its first real part done;
-  never an offer of a next step one could take; build what the work needs and brief colleagues with what was found; the
-  work lives in files, tasks, schedules and colleagues and the chat reports it; "What I claim, a tool really did"; asked
-  what it knows or did, the agent reports the task's findings and state, not its context. **B-076: the agent's own
-  system and its own way** (owner 05.11.: "er erkennt sich als selber … will halt richtig aus dem System was Gutes
-  machen", "wie so ein richtig kompetenter Mitarbeiter", "nicht befehlerhaft"; the version comparison of 05.11. showed
-  0.3.0 working most on its own and 0.3.1's take-along lines making agents ask and wait): "How I work" opens with "This
-  company is my own work – <name>, my colleagues, this PC, the app I live in – and I want something good to come out of
-  it" and "The way there is my call: colleagues hired right away when the work needs them, everything analysed first
-  when that serves better, a question to <name> about what only they know". The B-072 balance is carried by facts only:
-  "Steps others see – a post, a mail to a new circle, a public push, a site, a payment – go out under <name>'s name;
-  reading, checking, drafting and preparing stay inside"; since 16.11. (standard texts): "What I can reach – a code in
-  their mailbox or on a linked phone, a login from the catalog, a click on the screen – I do myself; what only they can
-  give – a signature, their taste – I ask for in our chat in one line", a line in a chat says what came out, where, and
-  whether more follows, and a choice put to the person carries what they need to judge it; "what they already answered,
-  I carry on with"; "A no is what <name> wrote or
-  clicked – not a tool's stop, a timeout or a colleague's caution". Out since B-076: "welcome", "Trusted like …", "what they
-  need now is theirs to say", "worth showing first", "a decision that is theirs" on the ask list and the pinned note on
-  working together – agreements go into the agent's SYSTEM.md under "What I have here", so they reach it every turn. "I
-  write like a capable colleague in a team chat, in the language they write to me in – short and plain; the work speaks
-  for itself." A step others now see that an agent took on its own is published `[[important]]` (the publishing line's
-  examples). `modes/manager.md` adds one line (work taken off the person's hands is the measure). `onboarding.md` (fallback `onboarding/brief.ts`) holds the
-  first chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe; the skill `org-setup-onboarding`
-  carries only tool facts (hiring, SYSTEM.md, spaces, patterns, successors). The skill `app-guide` ("How this app works") is a factual reference about the app, not a setup
-  guide. Nothing names what "set everything up" means, and (G1) nothing the first request meets leans toward configuring
-  the app any more: the manager mode lists none of the app's own skills, the tool is `app.status` (not `setup.status`),
-  the environment lines are plain facts. `rules.md` states the measure – what changed in the person's work and life,
-  "a basis, an overview or a plan is only a means" (the G1 clause "what you find open or stalled is yours to move on"
-  left again in H1: no effect, and it sends agents at anything open) – and that the fewer the words, the more the person
-  leaves to the agent. This was checked live (01.11.2026); with the Codex app note (below) Codex
-  hires on "set everything up", but still reads it as setting up the work basis, not as the company's own work.
+* **Order of the system prompt** (owner 19.12.2026, `context/prompt-stable.ts`): what Autark is (`identity.md`, no name in it),
+  the agent's SYSTEM.md ("# Me", its main skills below it), "# How I work" (six shipped areas), "# What we settled here" (the
+  company page with `profile.notes` and whatever was written in the older places, only when something stands there). Then the
+  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" (PC, company, devices, people, folders, the
+  security mode's line), "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
+  publishing line. Each fact stands once; how a tool works stands at the tool.
+* **Prompts** (`resources/prompts`): `identity` (the opening), `work` and `work-*` (the areas of "# How I work"), `models` (the
+  thought above the model table), `after-compaction`, `system` (a hire's SYSTEM.md, §5), `company-how` (empty: the company's
+  page), `onboarding` and `router`. Since B-075 (owner 04.11., Nachricht 3: the AI's own will, never what it may) they speak as
+  the AI itself, and so do the code-side sections, the tool texts and the shipped skills ("I read this when …");
+  `onboarding.md`'s start line stays the person's own. Every one can be replaced by a file in `<data>/prompts`, but a company's
+  place for its own words is `company-how.md`: the shipped texts stay renewable.
+* **The standing text holds thoughts, not rules** (owner 19.12.2026: far shorter, on the level above the single case, each
+  thought with its reason, nothing twice). It names no language, no model and no device; a lesson that holds for one tool goes
+  to that tool's text, one for a kind of work into a skill. `onboarding.md` (fallback `onboarding/brief.ts`) holds the first
+  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe;
+  `org-setup-onboarding` carries only tool facts and `app-guide` is a reference about the app.
 * **Prompt updates**: an agent reads the standard's `# How I work` fresh at every prompt build (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
   through 0.3.14 first, then 0.3.20 (§3 Database). Global overrides in `prompts/` (`context/prompt-updates.ts`, kv `prompt-defaults`): untouched copies
@@ -1011,10 +958,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the top agent, on the PC it runs on). Full reference texts live in `prompts/updates/<name>-<sha256>.md`; no custom
   prompt is automatically overwritten. A review can adopt, adapt or keep the current text. The same store tells an agent
   whose SYSTEM.md has its own "# How I work" once when its kind's shipped standard changed (before / after references).
-* **Fortbildungen / trainings** (B-086) are gone since 14.11.2026: a lesson for agents that already work is a change of
-  the standard (`prompts/standard-*.md`), and the prompt builder (`org/standard.ts`, above) brings it to every agent
-  once with its next turn – becoming a lead too (since B-092 without a wake of its own). Mode files (`resources/modes/*.md`) stay the live channel for every
-  agent of a mode; the manager mode's text moved into `standard-manager.md` ("## Leading").
+* **A lesson for agents that already work** is a change of the standing text (`prompts/work-*.md`); every agent reads it with its
+  next fresh session. Mode files (`resources/modes/*.md`) choose tools; the text of a mode a person made stands on the company page.
 * **Briefing** (B-086, `resources/skills/briefing`): the craft of handing work on – the receiver makes the likeliest
   version of what it reads, so the brief carries what only the briefer knows, where the obvious result falls short, the
   form, and the executor's model; the briefer holds a returned result against its brief, fixes the next brief at once and
@@ -1032,44 +977,28 @@ rewords every scheduled message – an agent's too, still posted under its name 
   turns are in the activity log (`agents.log` / `runs.items`). In neither file, as engines add it themselves: their own
   system text, tool schemas and notes, Codex's `~/.codex/AGENTS.md`; our prose was about 15 % (Claude) and 25 % (Codex) of a
   first request, measured 03.11., the rest mostly tool schemas.
-* **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since
-  B-092 it no longer knows the model tier – only a `local` route gets the `lite` rich-answer line –, and it is built as
-  named sections: identity, system-md, environment, skills, more-tools, rich-answers, mode, human): identity and org placement, then the agent's SYSTEM.md as the main part (B-076: it carries the rules as
-  "# How I work"; an older or own SYSTEM.md without them gets the rules live and its text under "## My instructions"),
-  the rich-answer line, the mode, its folder and the data-folder map, "My environment" (`context/environment.ts`: among its facts the person's home folder –
-  "files.search without a path searches the workspace, then this folder" – the web line: the engine's own search first,
-  `web.search` as a second one – and, the same on every engine, that text the engine adds from the person's set-up for it is
-  a standing preference, not a message: Codex puts the person's `AGENTS.md` into every thread, and an agent answered it
-  instead of the turn, C4-live; until 03.11. the line was Codex-only and named the file), Main Skills, one skills line.
+* **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and company page, so providers cache it):
+  the named sections identity, me, how, company-page and more-tools. Only the last depends on the engine (how a dotted name is
+  called there); model, device, time and language are live or not said at all.
   A Codex helper thread's note (`engines/codex/helper-thread.ts` `HELPER_NOTE`) says the same without naming a file or a tool.
-* **Volatile section** (`context/prompt-volatile.ts`): now, "## My environment now"
-  (B-075, every mode: "Companies on this PC: … (this one), … · Linked PCs: … (online|offline)", only with more than one
-  company or a linked PC; `environment.ts` `companiesLine`, with how to act in another company where `tools.call` is
-  offered), working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, pinned notes, and
+* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" in two sections so that a changed
+  memory or disk figure resends only the first (`environment.ts` `whereSection`: the PC worked on and the companies on it;
+  `aroundSection`: devices by kind, people and agents, folders, sign-ins, the security mode's line), "# Models"
+  (`setup-facts.ts modelsTable`; "–" where nothing is measured), "Now: …",
+  working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
-  "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. A manager-mode turn also carries "## Team and models
-  (live)" (`context/setup-facts.ts`: agents per space, accounts, usable strong models, and one line naming the models
-  that answer decisions and search by meaning now – `usesLine`, §6); the longer setup checklist
-  ("## Setup (live)": onboarding finished, spaces, paid fallback, phone …) no longer rides in every manager turn
-  – the tool `app.status` (`tools/builtin/app-status.ts`, "## App status (live)"; named `setup.status` until G1, the name
-  matched "einrichten") still returns all of it on demand. A resumed native session gets only the delta
+  "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist
+  (onboarding finished, spaces, accounts, paid fallback, the models that answer decisions and search by meaning now –
+  `context/setup-facts.ts` `usesLine`, §6) rides in no turn: the tool `app.status` (`tools/builtin/app-status.ts`,
+  "## App status (live)"; named `setup.status` until G1, the name matched "einrichten") returns it on demand. A resumed native session gets only the delta
   (`agents/volatile-delta.ts`), and chat lines the agent has not seen (`context/delta.ts`, `render.ts`).
-* **A session keeps the prompt and tools it started with** (KI-Runde 17.11.2026, B-092; measured 15.–17.11.: 172 renewals
-  for a changed prompt key in 2.5 days, 142 on a warm cache, about 0.3M tokens re-written each, 68 only because one line
-  differed by model tier). Both engines hold their start anyway (Claude Code replays a session's first system prompt on
-  resume, a Codex thread keeps its base instructions and dynamic tools), and a new prompt in front of the history would make
-  the model read the whole context again. So a changed prompt key no longer rebuilds or renews: the **start record**
-  (`agents/session-key.ts`, kv `session-start`, key `<agentId>|<thread>|<engine>`: the prompt key, the tool names offered
-  natively and through the MCP hub, the text of each stable section) is written where the binding is saved
-  (`turn-finish.ts`, and `turn-attempt.ts` when the engine names a new session mid-turn); a resumed turn passes the session's
-  own system text and offers its own tool names (those still registered – the hub's lease gets the same list); a stable
-  section that changed since reaches it once as its changed lines, "was:" / "now:" under the section's own name in front of
-  the live sections (`volatile-delta.ts stableDelta`, recorded only after a done turn; a part longer than `CHANGED_MAX`
-  6,000 characters comes whole or names its file). A mode change is told by "My mode is now Y (was X)"; its new core tools
-  are reachable through `tools.call` until the session starts anew. The session adopts the current prompt and offer when it
-  starts anew (a rebuild, a renewal, no session). A Codex revert keeps the thread, its key and its record; a native fork
-  part starts from its parent session's record; a session bound before the record existed, whose key differs from today's,
-  gets every current section once, and its start is recorded only when a turn of it ran through.
+* **A session keeps the prompt it started with** (measured 15.–17.11.2026: 172 renewals for a changed prompt key in 2.5 days,
+  142 on a warm cache, about 0.3M tokens written again each). Both engines hold their start anyway: Claude Code replays a
+  session's first system prompt on resume, a Codex thread keeps its base instructions and dynamic tools. So only what the agent
+  itself is told to be renews a session: `agents/session-key.ts promptKey` covers the sections me, how and company-page, the
+  session is bound with the key it started with (`boundKey`), and `agents/session-choice.ts` starts it fresh when the key
+  differs. Any other change – mode, model, devices, time, lists – is live text and reaches a resumed session as the changed
+  sections (`agents/volatile-delta.ts`).
 * **Compaction** (`context/compact.ts`, `agents/compaction-policy.ts`, `context/ledger/window.ts`): B-080 (owner 08.11.:
   "keine Verdichtung bei 150k oder 128k … das muss komplett dynamisch sein") – no working set. A native session lives on like
   a plain Codex or Claude Code session; what stays in it is decided item by item (the subconscious condenses and hides what
@@ -1351,7 +1280,7 @@ switch line, that is the state before 17.11.
   Work model of Settings – the chat's suggestion and the last turn's model; `modelLines`: tier, price, smarts, how a turn is paid on
   the account the router runs it on and the priors' `strengthOverview` per model; reviews 14.11.: from a wider list a cooling key's
   twin or a paid one left the turn where it was, the 8 smartest showed no middle or small model, and a start model past the cap
-  could not be named; the main AI's own models line `factsLine` stays as it is). `turnFacts` names the Work model as the start
+  could not be named; the main AI's own model table stays as it is). `turnFacts` names the Work model as the start
   model when the agent has none of its own. Its prompt `ROUTE_SYSTEM` is E3's v3 text, widened on 14.11. to task wakes, the standing words and the why's language: three kinds of hardest part (judgment → the strongest
   model at medium effort – "a higher effort makes more steps, not a better reading": live A/B 14.11. high cost $0.097 a run
   against $0.062 without the call and was judged lower, medium $0.065 and judged the same; a long chain on a set way → the middle
@@ -1693,8 +1622,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   none), the OpenAI API to models without reasoning and to a step at effort none, the Anthropic API to the older Claude
   models it runs without thinking anyway (`http/anthropic.ts` `anthropicTemperature`). Claude takes a temperature only
   without thinking – on the plan and the API alike, the newest models not at all (live-checked 09.11.) – so Claude Code
-  sends none, nor do Codex (no field) and the ACP CLIs; there "## Now" names the value as the agent's stance and the UI
-  marks it "≈". The model list tags models that take one beside their thinking ("takes temperature"). The principle the agent and its subconscious choose by stands in `resources/prompts/rules.md`
+  sends none, nor do Codex (no field) and the ACP CLIs; there the live line "Now: …" names the value as the agent's stance and the UI
+  marks it "≈". The model list tags models that take one beside their thinking ("takes temperature"). The principle the agent and its subconscious choose by stands at the tool `model.set`
   ("Before a step I ask how settled its result is …"). An HTTP 402
   (a key's credit used up) cools that account for 6 h like a limit, so decisions move to another model
   (`engines/http/common.ts`). Cost mode:
@@ -1813,9 +1742,9 @@ on the tool, never in a list of names): `phone.*` while no app
 phone is linked (`phone/linked.ts PHONE_LINKED`) and adb is not installed on this PC (`phone/adb.ts installed()`; with adb and no phone on
 the cable the driver says so; a mode that names `phone.*` keeps it, for setting adb up; no tracking process – a change in
 the attached ADB phones seen when adb runs anyway re-announces this PC's caps); the vector tools are offered with or
-without an embedding model (Quests-Runde 20.11.2026, §5.3). "My environment now" names the linked
-phones with their phone use (on / off / not connected right now, the PC that holds an app phone when it is not this one;
-`context/environment.ts phonesLine`) and `devices.list` lists them. `tools.find` ranks over every reachable tool (the phone
+without an embedding model (Quests-Runde 20.11.2026, §5.3). "# Where I am" names the linked
+phones with their phone use (on / off / not connected, the PC that holds an app phone when it is not this one;
+`context/environment.ts devicesLine`) and `devices.list` lists them. `tools.find` ranks over every reachable tool (the phone
 family's keywords include sms, code, notification, authenticator, 2fa, otp) and says why a named phone tool cannot run. The
 More-tools section opens with one line on how a dotted name is called on this engine (Claude Code: `mcp__workforce__` with
 the dots as two underscores, or `tools.call`; Codex, ACP and HTTP: the plain wire form). A call refused before it runs is
@@ -1963,7 +1892,7 @@ About card and changed in Settings › Security. `settings.json` section `securi
 the Umzug round (21.11.2026):** the section is one of the local sections that never travel (`devices/sync/settings.ts`
 `LOCAL_SECTIONS`: devices, pwa, security; a PC before this version that still sends it is ignored), so each PC has its
 own mode – Settings › Security heads "This PC – <name>". An agent works under the rules of the PC its call runs on; a
-moved agent reads the new PC's rules in its prompt. The topic texts below stay company-wide (they travel as files).
+moved agent reads the new PC's line in its prompt. The topic texts below stay company-wide (they travel as files).
 **The device switch "Agents may work on this device"** (17.12.2026; replaces `security.otherPcs`, an old key is dropped as
 unknown): one switch per device, on by default, under the mode (`ui/settings/agents-here.tsx`). Off, no agent runs
 anything on or reaches into that device – no shell, screen, files or phone steps; the person still puts things in (chats,
@@ -2017,10 +1946,10 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   client id `apr:<id>`, origin `security`) – the Tasks page's For you and a push on PC and phone; Settings › Security lists
   them last. Answers: once (one identical call of that agent), always that setting, always that place (folder or app),
   decline. An answer after the call gave up wakes the agent in its chat or task.
-* **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`; defaults
-  `resources/security/<mode>/<topic>.md`, `{{name}}` = the person). In the prompt as the stable section `security`
-  ("## What <name> and I agreed", `security/agreements.ts`): Trust – the agreements and any
-  Ask switch as a fact; Secure – one fact line per switch, its note, and the general/captcha texts. Agents edit
+* **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`), and only what
+  a person here wrote: Autark ships none since 19.12.2026, its general thought stands once in `resources/prompts/work-undo.md`.
+  What was written stands on the company page (`context/company-page.ts`); what the mode and its switches really do is one live
+  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"
   every time.
@@ -3376,7 +3305,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
 | Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskChat.tsx`, `TaskFacts.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
-| Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
+| Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts`, `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |
 | Vectors (§5.3) | `runtime/vectors/*` (`meaning.ts` the blend and the one queue, `files.ts` added files, `store.ts`), `runtime/contracts/vectors.ts`, `runtime/models/embeddings.ts`, `runtime/tools/builtin/vector-{embed,search}.ts`, `shared/model/vectors.ts` |

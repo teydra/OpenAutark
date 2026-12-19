@@ -2,8 +2,7 @@
 // - statusText names every state word (ok, fallback, waits, needs you), the empty case and the recent problems;
 // - the writer writes once per gather and only when the text changed, follows the watched bus events (a run only when
 //   it failed), the log ring, and never throws (a failure logs one warn that does not wake it again);
-// - environmentNow opens with "System: all parts ok (details: …)" or the first part that is not (+N more) – from the
-//   same facts.
+// - "# Where I am" carries the line of the first part that is not ok (+N more), from the same facts; all ok is no line.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -12,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { STATUS_GATHER_MS, StatusMap, statusFacts, statusLines, statusText, systemLine, type StatusFacts } from '../../../src/runtime/root/status.ts';
 import { ProblemRing } from '../../../src/runtime/system/log.ts';
-import { environmentNow } from '../../../src/runtime/context/environment.ts';
+import { aroundSection } from '../../../src/runtime/context/environment.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { recordingBus, tempDir } from '../store/helpers.ts';
@@ -213,21 +212,18 @@ test('a write that fails logs one warn, never throws, and does not wake itself',
 
 const agent = { id: 'ag_a', name: 'Ada' } as Agent;
 
-test('environmentNow: "System: all parts ok" and, with one problem, the first not-ok line', (t) => {
+test('aroundSection: nothing while all parts are ok and, with one problem, the first not-ok line', (t) => {
   const temp = tempDir('wf-status-env-');
   t.after(temp.cleanup);
   const accounts = [{ label: 'Main', state: 'ok' }];
   const services = fakeServices(temp.dir, accounts);
   services.status = new StatusMap({ services: () => services, bus: recordingBus().bus, log: log(), ring: new ProblemRing(), sources: { disk: () => undefined } });
-  const file = path.join(temp.dir, 'STATUS.md');
-  const now = () => environmentNow(services, { agent }).split('\n');
-  assert.deepEqual(now(), ['## My environment now', `System: all parts ok (details: ${file})`, 'Engines connected in this Autark system: Claude Code.']);
+  const system = () => aroundSection(services, { agent }).split('\n').filter((line) => line.startsWith('System:'));
+  assert.deepEqual(system(), []);
   accounts[0].state = 'needs_login';
-  const lines = now();
-  assert.equal(lines[1], `System: needs you – Engines & accounts: Main: sign-in lapsed – accounts.sign_in starts it, the person finishes it (details: ${file})`);
+  assert.deepEqual(system(), [`System: needs you – Engines & accounts: Main: sign-in lapsed – accounts.sign_in starts it, the person finishes it (details: ${path.join(temp.dir, 'STATUS.md')})`]);
   // The same facts as the page: its first not-ok line is that line.
   assert.ok(services.status.text().includes('needs you – Engines & accounts: Main: sign-in lapsed'));
-  // Without the status map (fakes) the section is as before.
   delete services.status;
-  assert.ok(!now().some((entry) => entry.startsWith('System:')));
+  assert.deepEqual(system(), [], 'without the status map there is no line');
 });

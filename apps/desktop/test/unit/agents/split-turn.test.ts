@@ -170,15 +170,15 @@ test('the volatile split section is there; the agent\'s own turn has none', asyn
   const h = setup();
   await h.runSplit('run_s2');
   const volatile = h.inputs[0].system.volatile;
-  // B-083: design/principle.md "Ultra PART" with the name, piece and whole filled in – no bans.
-  assert.match(volatile, /## My part #2 of 3\nI am Vic – this part of me takes “Middle section” all the way \(the whole: Cut the launch video\), while my origin and my other parts carry the rest\./);
-  assert.match(volatile, /I tell it as soon as I see it \(agents\.split_tell – to my origin, a part, or all\); agents\.split_results \{steps\} shows what my other parts do\. When I end, my last words and what I did on the way go back to my origin on their own and merge into it; what a chat should see now, I post there myself\./);
+  // B-083: design/principle.md "Ultra PART" with the piece and the whole filled in – no bans.
+  assert.match(volatile, /## My part #2 of 3\nThis turn is a part of me that owns .?Middle section.? \(the whole: Cut the launch video\); my origin and my other parts carry the rest\./);
+  assert.match(volatile, /I tell them as soon as I see it \(`agents\.split_tell`\)\. My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing\. What a chat should see now I post there myself\./);
   assert.match(volatile, /My other parts: #1 Intro; #3 Outro\./);
   assert.doesNotMatch(volatile, /I post nothing in chats|main self|Splitting again/);
-  assert.match(volatile, /I keep to the files of my part/);
+  assert.match(volatile, /so I keep to the files of my part/);
   assert.doesNotMatch(volatile, /## Ultra/);
   await h.runOwn('run_own');
-  assert.doesNotMatch(h.inputs[1].system.volatile, /this part of me/);
+  assert.doesNotMatch(h.inputs[1].system.volatile, /## My part #/);
 });
 
 test('owner 07.12.2026: a part runs on its agent\'s whole system prompt – the same stable text as its own turn, How I work included – and its part section says that holds', async () => {
@@ -188,9 +188,9 @@ test('owner 07.12.2026: a part runs on its agent\'s whole system prompt – the 
   const [part, own] = h.inputs;
   assert.ok(part.system.stable.length > 1000, 'a part has our stable prompt, not an empty one (an empty one would leave the engine on its own default prompt)');
   assert.equal(part.system.stable, own.system.stable, 'byte for byte the stable prompt of the agent\'s own turn');
-  for (const section of ['# Who I am', '# My SYSTEM.md', '# How I work', '## Getting it done', '## My environment']) assert.ok(part.system.stable.includes(section), section);
+  for (const section of ['# Autark', '# Me', '# How I work', '## Getting it done', '## What cannot be undone']) assert.ok(part.system.stable.includes(section), section);
   assert.ok(part.system.volatile.includes(PART_STANDS), 'the part section says my standing text holds here whole');
-  assert.match(PART_STANDS, /How I work, what the person and I agreed, my mode: I act on it myself .* not as a careful assistant who asks first/);
+  assert.match(PART_STANDS, /^All of my standing text holds here as in my own turns/);
   assert.ok(!own.system.volatile.includes(PART_STANDS), 'the agent\'s own turn has no part section');
 });
 

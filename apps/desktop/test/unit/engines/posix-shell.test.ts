@@ -1,6 +1,6 @@
 // task_ss5jx8n6 (teydra-server 02.12.2026: Smart App Control blocks PortableGit's sh.exe/bash.exe, exit 0xC0E90002): which
 // bash works on a Windows PC (engines/posix-shell.ts) – the block told apart from a failed command, WSL's bash where it
-// has a distribution, else none (PowerShell only); one probe per process; the agents' shell line and Settings' one line.
+// has a distribution, else none (PowerShell only); one probe per process; the sentence agents read and Settings' one line.
 // Owns: these assertions only. Never: starts a real Git Bash or wsl.exe – every program run here is a fake.
 
 import { test } from 'node:test';
@@ -9,7 +9,6 @@ import {
   bashSentence, CODE_INTEGRITY_BLOCK, gitBashPath, isCodeIntegrityBlock, posixShell, posixShellInfo, probePosixShell,
   resetPosixShell, startPosixShellProbe, wslDistros, type ProbeRun,
 } from '../../../src/runtime/engines/posix-shell.ts';
-import { windowsShellLine } from '../../../src/runtime/context/environment.ts';
 import { bashRowView } from '../../../src/ui/settings/bash-view.ts';
 
 const GIT = 'C:\\Tools\\PortableGit';
@@ -47,11 +46,10 @@ test('task_ss5jx8n6: a Git Bash blocked by Smart App Control falls back to WSL\'
   assert.deepEqual(pc.calls, [{ file: BASH, args: ['-c', 'exit 0'] }, { file: WSL, args: ['-l', '-q'] }], 'Git Bash started once, then WSL listed');
   const sentence = bashSentence(shell);
   assert.equal(sentence, 'Git Bash is blocked here by Smart App Control (exit 0xC0E90002); bash runs in WSL instead – `wsl.exe -d Ubuntu-24.04 -e bash -c \'…\'`, where C:\\ is /mnt/c.');
-  assert.ok(windowsShellLine('win32', { ProgramFiles: 'C:\\nowhere' }, true, shell).endsWith(` ${sentence}`), 'the agents\' shell line ends with it');
   assert.equal(bashRowView({ platform: 'win32', posixShell: { kind: 'wsl', gitBash: 'blocked', distro: 'Ubuntu-24.04' } }), undefined, 'bash runs: no Settings line');
 });
 
-test('task_ss5jx8n6: blocked Git Bash and no WSL distribution – PowerShell only, said in the shell line and in Settings', async () => {
+test('task_ss5jx8n6: blocked Git Bash and no WSL distribution – PowerShell only, said to agents and in Settings', async () => {
   const noDistro = fakePc([BASH, `${GIT}\\cmd\\git.exe`, WSL], { [BASH]: { status: 3236495362 }, [WSL]: { status: 4294967295, stdout: utf16('Windows Subsystem for Linux has no installed distributions.\r\n') } });
   const shell = await probePosixShell(noDistro.deps);
   assert.deepEqual(shell, { kind: 'none', gitBash: 'blocked' });
@@ -60,7 +58,6 @@ test('task_ss5jx8n6: blocked Git Bash and no WSL distribution – PowerShell onl
   assert.deepEqual(noWsl.calls.map((call) => call.file), [BASH], 'no wsl.exe: not run');
   const sentence = bashSentence(shell);
   assert.equal(sentence, 'Git Bash is blocked here by Smart App Control (exit 0xC0E90002) and WSL has no Linux distribution, so no bash runs on this PC – my commands are PowerShell.');
-  assert.ok(windowsShellLine('win32', { ProgramFiles: 'C:\\nowhere' }, false, shell).endsWith(` ${sentence}`));
   assert.doesNotMatch(sentence, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
   assert.deepEqual(bashRowView({ platform: 'win32', posixShell: { kind: 'none', gitBash: 'blocked' } }),
     { label: 'No bash on this PC', hint: 'Smart App Control blocks Git Bash and WSL has no Linux – agents use PowerShell' });
@@ -69,14 +66,12 @@ test('task_ss5jx8n6: blocked Git Bash and no WSL distribution – PowerShell onl
   assert.equal(bashRowView(null), undefined, 'not probed yet: nothing');
 });
 
-test('task_ss5jx8n6: a working Git Bash, and a PC without one, keep the shell line as it was', async () => {
+test('task_ss5jx8n6: a working Git Bash, and a PC without one, say nothing', async () => {
   const ok = fakePc([BASH, `${GIT}\\cmd\\git.exe`, WSL], { [BASH]: { status: 0 } });
   const shell = await probePosixShell(ok.deps);
   assert.deepEqual(shell, { kind: 'git-bash', gitBash: 'ok', command: [BASH] });
   assert.deepEqual(ok.calls.map((call) => call.file), [BASH], 'Git Bash works: WSL is not asked');
   assert.equal(bashSentence(shell), '');
-  const plain = windowsShellLine('win32', { ProgramFiles: 'C:\\nowhere' }, true, undefined);
-  assert.equal(windowsShellLine('win32', { ProgramFiles: 'C:\\nowhere' }, true, shell), plain);
   const none = fakePc([WSL], { [WSL]: { status: 0, stdout: utf16('Ubuntu\r\n') } });
   const missing = await probePosixShell(none.deps);
   assert.deepEqual(missing, { kind: 'wsl', gitBash: 'missing', distro: 'Ubuntu', command: [WSL, '-d', 'Ubuntu', '-e', 'bash'] });
@@ -98,7 +93,6 @@ test('task_ss5jx8n6: one probe per process – later callers get its answer, Sys
   assert.equal(pc.calls.length, 1, 'Git Bash started once for all callers');
   assert.deepEqual(posixShell(), { kind: 'none', gitBash: 'blocked' });
   assert.deepEqual(posixShellInfo(), { posixShell: { kind: 'none', gitBash: 'blocked' } });
-  assert.ok(windowsShellLine('win32', { ProgramFiles: 'C:\\nowhere' }).includes('Smart App Control'), 'the default reads this process\'s answer');
 });
 
 test('task_ss5jx8n6: Git Bash is looked for where Claude Code looks – its variable, the git on PATH, Program Files – never system32', () => {

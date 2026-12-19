@@ -265,7 +265,9 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
     answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   }));
-  if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
+  // Only a compaction not yet taken up is the reason for this fresh start; any other one says so (projection.ts).
+  const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
+  if (record) lines.unshift(head, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   const volatile = shown ? shown.text : prompt.volatile;

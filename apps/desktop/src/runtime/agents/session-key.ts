@@ -1,5 +1,5 @@
 // The tools a turn offers, and the key of the standing text a session started with. Claude Code and Codex replay a
-// session's first system prompt on every resume, so a change to the agent's own standing text or mode starts it fresh
+// session's first system prompt on every resume, so a change to who the agent is, how it works or what the company settled starts it fresh
 // (session-choice.ts); everything else in the prompt reaches it with the next fresh start.
 // Owns: the offer (native dynamic tools and the MCP hub's list) and the key. Never: reads or writes session rows.
 
@@ -11,7 +11,7 @@ import type { RoutedTurn, TurnPlan } from './turn-types.ts';
 import { engineOffer } from '../tools/core-sets.ts';
 
 /** The prompt sections whose change starts a session fresh. */
-const OWN_SECTIONS = new Set(['system-md', 'mode']);
+const OWN_SECTIONS = new Set(['me', 'how', 'company-page']);
 
 export interface ToolOffer {
   /** Passed to engine.run as dynamic tools (engines with caps.dynamicTools). */
@@ -29,7 +29,7 @@ export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'ag
   return { native, hub, names: [...new Set([...native.map((tool) => tool.name), ...hub])].sort() };
 }
 
-/** sha256 over the agent's own standing text and mode (the whole stable prompt where it has no sections). */
+/** sha256 over the agent's own standing text and the company page (the whole stable prompt where it has no sections). */
 export function promptKey(prompt: { stable: string; stableSections?: ReadonlyArray<{ name: string; text: string }> }): string {
   const own = prompt.stableSections?.filter((section) => OWN_SECTIONS.has(section.name)).map((section) => section.text).join('\u0000');
   return createHash('sha256').update(own ?? prompt.stable).digest('hex');

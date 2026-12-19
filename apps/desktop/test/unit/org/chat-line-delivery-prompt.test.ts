@@ -8,20 +8,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
+import { shippedHow } from '../context/standard-file.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 
-for (const kind of ['agent', 'manager'] as const) {
-  test(`the standard for one who ${kind === 'manager' ? 'leads' : 'does not lead'}: a line to someone exists only as a <chat> block in the answer text`, async () => {
-    const text = standardFile(kind);
-    // CEO 14.12.2026 (the short standard): one sentence says it; the chats skill carries the look back.
-    assert.match(text, /A line reaches someone only as a `<chat to="ID">text<\/chat>` block \(ID as shown\)/);
-    assert.match(text, /Everything else I write is my run log\./);
-    assert.doesNotMatch(text, /What I write is my thinking and stays in my run log/);
-  });
-}
+test('How I work: a line reaches a chat as a <chat> block, everything else is my working log', () => {
+  // CEO 14.12.2026 (the short standard): one sentence says it; the chats skill carries the look back.
+  assert.match(shippedHow(), /A line reaches a chat as `<chat to="ID">text<\/chat>`/);
+  assert.match(shippedHow(), /Everything else I write is my working log\./);
+});
 
 test('skill chats: the look back comes first in its paragraph, and thinking is named as not sent', async () => {
   const skill = await read('resources/skills/chats/SKILL.md');

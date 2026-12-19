@@ -4,17 +4,17 @@
 // - the gate's texts start with BLOCKED and say never to report it as done (security/service.ts);
 // - Claude Code: the deny message is that text (engines/claude/permissions.ts), also when the gate fails;
 // - Codex: its decline carries no words of ours, so the text is steered into the running turn (codex/turn.ts, approvals.ts);
-// - ACP: the protocol's reject carries no text either – the chat line and the prompt's rule carry it (agreements.ts);
+// - ACP: the protocol's reject carries no text either – the chat line and the standing text carry it (resources/prompts/work-undo.md);
 // - a declined or closed step leaves a quiet "Blocked: …" line in the chat it was asked from.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { BLOCKED, declinedText, Security } from '../../../src/runtime/security/service.ts';
-import { agreementsSection, blockedRule } from '../../../src/runtime/security/agreements.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { hostRequests, secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
@@ -162,9 +162,7 @@ test('acp: a declined step is rejected (the protocol carries no text – the cha
   assert.deepEqual(permissionOutcome(options, allowed ? 'allow' : 'deny'), { outcome: { outcome: 'selected', optionId: 'r' } });
 });
 
-test('prompt: the agreements say a blocked step is never reported as done (Secure; Trust when a switch asks)', () => {
-  const input = (security: SecuritySettings) => ({ security, name: 'Mia', folder: () => 'C:\\Data\\security', text: () => '' });
-  assert.ok(agreementsSection(input(securityDefaults('secure'))).includes(blockedRule('Mia')));
-  assert.ok(agreementsSection(input({ ...securityDefaults('trust'), money: 'ask' })).includes(`- ${blockedRule('Mia')}`));
-  assert.ok(!agreementsSection(input(securityDefaults('trust'))).includes(blockedRule('Mia')), 'an all-open Trust mode keeps its text as before');
+test('prompt: the standing text says that what was held or declined has not happened', () => {
+  const text = readFileSync(path.resolve(import.meta.dirname, '../../../resources/prompts/work-undo.md'), 'utf8');
+  assert.match(text, /What was held or declined has not happened, and I say so/);
 });
