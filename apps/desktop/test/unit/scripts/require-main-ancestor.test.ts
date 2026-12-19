@@ -142,7 +142,7 @@ scenario('a tag moved after the checkout is refused', () => withWorld((w) => {
 
 scenario('a name that is not a release tag never reaches git', () => withWorld((w) => {
   const checkout = w.clone('names', w.shas.b);
-  for (const tag of ['main', 'v1.0', 'v1.0.0-rc.1', '--upload-pack=x', 'v1.0.0 ', '', undefined]) {
+  for (const tag of ['main', 'v1.0', 'v1.0.0-rc.1', 'v1.0.0-beta', '--upload-pack=x', 'v1.0.0 ', '', undefined]) {
     assert.throws(() => gate(checkout, tag as string), refused(/Release tag must look like/), String(tag));
   }
   assert.throws(() => gate(checkout, 'v1.0.0', { remote: '--upload-pack=x' }), refused(/Invalid remote/));

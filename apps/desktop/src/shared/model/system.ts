@@ -45,6 +45,8 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
+  /** 19.12.2026: this person gets beta versions too, on every PC and phone of theirs but Apple's (shared/model/autark-releases.ts). Absent = off. */
+  betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**

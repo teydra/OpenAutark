@@ -1,6 +1,7 @@
 // The person's own meeting addresses (owner 18.12.2026: "dass ich die IDs oder die Adressen von allen möglichen Plattformen
 // da anfügen kann, dass die KI damit …"): Teams, Zoom, Google Meet and any other by name, in settings.meetings.addresses.
-// Owns: their shape, limits, the one way to change the list, and the join link an ID stands for.
+// One meeting's own link is that meeting's setting (owner 19.12.2026: only per meeting; chat.settings.outsideLink).
+// Owns: their shape, limits, the one way to change the list, and the join link an ID or a pasted text stands for.
 // Never: joins a meeting, or holds a password (those live in Secrets).
 
 export interface MeetingAddress { name: string; address: string }
@@ -50,4 +51,17 @@ export function meetingLink(entry: MeetingAddress): string | undefined {
   if (sameName(entry.name, 'Zoom') && /^\d{9,11}$/.test(digits)) return `https://zoom.us/j/${digits}`;
   if (sameName(entry.name, 'Google Meet') && /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/i.test(address)) return `https://meet.google.com/${address.toLowerCase()}`;
   return undefined;
+}
+
+export const OUTSIDE_LINK_MAX = 2000;
+export const OUTSIDE_LINK_HELP = 'Paste the meeting link, a Google Meet code like abc-defg-hij, or a Zoom number.';
+
+/** A host name right after https:// – no login before it. */
+const WEB_LINK = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]\S*)?$/i;
+
+/** The https link of one meeting from what a person pastes – a link with or without https://, a Meet code or a Zoom number; undefined for anything else. */
+export function outsideLinkOf(pasted: string): string | undefined {
+  const address = pasted.trim();
+  const link = meetingLink({ name: 'Google Meet', address }) ?? meetingLink({ name: 'Zoom', address });
+  return link && link.length <= OUTSIDE_LINK_MAX && WEB_LINK.test(link) ? link.replace(/^https/i, 'https') : undefined;
 }

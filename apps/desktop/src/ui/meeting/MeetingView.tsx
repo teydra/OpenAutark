@@ -33,6 +33,7 @@ import { ChatView } from '../chat/ChatView.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { ChatFace } from '../lib/chat-face.tsx';
+import { messagesFor } from '../lib/chat-lines.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
 import { navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -40,7 +41,7 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { meetingScene, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
+import { meetingScene, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
@@ -80,7 +81,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const order = useRef<string[]>([]);
   order.current = trackShares(order.current, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
   const scene = meetingScene<MediaStream>({
-    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, cameras: !phone, shareOrder: order.current,
+    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, shareOrder: order.current,
     speakingPeople: !joined ? NOBODY : demo ? DEMO_SPEAKING : peopleSpeaking.value, selfSpeaking, selfMuted: muted,
     mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [],
   });
@@ -125,6 +126,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
   // not joined: Join, and the chat to read or write before
   const joinRow = joined ? null : (
     <div class="meeting-join-row">
@@ -156,6 +158,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
             </div>
           )}
 
+          {outside && <p class="meeting-notice outside" role="status">{outside}</p>}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
               {chat && <ChatFace chat={chat} size={72} />}

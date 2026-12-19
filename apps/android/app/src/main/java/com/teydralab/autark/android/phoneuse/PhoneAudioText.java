@@ -12,7 +12,7 @@ public final class PhoneAudioText {
     public static final int MIN_SDK = 29;
     public static final String MIN_ANDROID = "10";
     /** Why a take hears the microphone alone. */
-    public static final String REFUSED = "refused", FAILED = "failed", STOPPED = "stopped", UNAVAILABLE = "unavailable";
+    public static final String REFUSED = "refused", FAILED = "failed", STOPPED = "stopped";
 
     public static String title() { return "Include phone audio"; }
 
@@ -36,7 +36,6 @@ public final class PhoneAudioText {
         if (REFUSED.equals(why)) return "Phone audio not allowed – recording the microphone only.";
         if (FAILED.equals(why)) return "Phone audio did not start – recording the microphone only.";
         if (STOPPED.equals(why)) return "Phone audio stopped – the microphone records on.";
-        if (UNAVAILABLE.equals(why)) return unavailable();
         return null;
     }
 

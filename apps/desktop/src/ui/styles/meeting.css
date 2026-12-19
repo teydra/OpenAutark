@@ -12,6 +12,7 @@
 }
 .meeting-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: none; min-height: 32px; }
 .meeting-notice { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
 
 /* ---------------------------------------------------------------- the grid and its tiles */
 .meeting-grid-box { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
@@ -105,9 +106,13 @@
 .meeting-mute > .call-audio-line:hover { background: var(--meeting-menu); filter: brightness(1.2); }
 .meeting-mute > .call-audio-line > .icon:first-child { display: none; } /* the speaker: the caret alone */
 .meeting-view.phone .meeting-stage { padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); }
-.meeting-view.phone .meeting-controls { gap: 8px; }
+/* up to seven share the width equally, so none is cut at 360 px; a longer word runs over its share, centred */
+.meeting-view.phone .meeting-controls { gap: 0; }
+.meeting-view.phone .meeting-control { flex: 1 1 0; min-width: 0; max-width: 64px; }
+.meeting-view.phone .meeting-control > small { font-size: calc(11px * var(--ui-text, 1)); }
 .meeting-view.phone .meeting-button { width: 44px; height: 44px; border-radius: 22px; }
-.meeting-view.phone .meeting-button.leave { width: auto; padding: 0 16px; }
+.meeting-view.phone .meeting-button.leave { padding: 0; }
+.meeting-view.phone .meeting-leave-word { display: none; }
 .meeting-view.phone .meeting-mute > .call-audio-line { top: 27px; left: 29px; }
 
 /* ---------------------------------------------------------------- the chat beside it (PC) */

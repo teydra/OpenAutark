@@ -4,7 +4,7 @@
      opens the app), foreground media permissions, network-change wake-ups (ACCESS_NETWORK_STATE), light haptics (VIBRATE),
      the small foreground service while paired (KeepAlive, type remoteMessaging; microphone while voice is live, phoneCall while a
      call accepted from a ring runs,
-     mediaProjection while a dictation take hears the phone's sound – PhoneAudioAsk asks the person each take), the camera app's files for a capture the
+     mediaProjection while a dictation take hears the phone's sound or a call shows the phone's screen – PhoneAudioAsk asks the person each time), the camera app's files for a capture the
      page asked for (CaptureFiles, not exported, a one-time grant per file), the phone's text-to-speech engines
      (PhoneSpeech), the phone-use AccessibilityService (reads
      nothing until the PC asks; phoneuse/UseService – it also carries the person's to-do button, phoneuse/TodoButton, whose
@@ -34,7 +34,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- "Include phone audio" (28.11.2026): a dictation take hears other apps' sound through a MediaProjection the person
-         allows for that take (phoneuse/PhoneAudioAsk); KeepAlive holds the mediaProjection type meanwhile. -->
+         allows for that take (phoneuse/PhoneAudioAsk), and so does a screen shared in a call (phoneuse/ScreenShare);
+         KeepAlive holds the mediaProjection type meanwhile. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -118,8 +119,8 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize" />
-        <!-- Android's question for one take with phone audio (phoneuse/PhoneAudioAsk), asked by the app's page and the
-             bubble alike: invisible like BubblePick. -->
+        <!-- Android's question for one take with phone audio or one shared screen (phoneuse/PhoneAudioAsk), asked by the
+             app's page and the bubble alike: invisible like BubblePick. -->
         <activity android:name=".phoneuse.PhoneAudioAsk" android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="" android:excludeFromRecents="true"
