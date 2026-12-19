@@ -1,8 +1,7 @@
-# Owns: keeping apps/desktop/resources/texts.json current on main (KI-Texte 02.12.2026). Every installed Autark reads that
-# manifest from main (the text feed, apps/desktop/src/runtime/texts/feed.ts) and takes a text only when its version there
-# is higher and its sha256 matches – so a text edited on main (in the web editor, by an agent, in a pull request) reaches
-# every app only once the manifest names its new sum and version. This job writes it with the same script the unit test
-# checks (apps/desktop/scripts/texts-manifest.mjs) and commits it when it changed.
+# Owns: keeping apps/desktop/resources/texts.json current on main (KI-Texte 02.12.2026), also for a text edited in the web
+# editor: this job writes it with the same script the unit test checks (apps/desktop/scripts/texts-manifest.mjs) and commits
+# it when it changed. "Text feed" (texts-feed.yml) starts when this ends and asks a person to sign what is new; no app reads
+# a text from main itself.
 # Never: changes a text, or runs on anything but a push to main that touched an AI text.
 name: Text manifest
 
@@ -14,6 +13,7 @@ on:
       - 'apps/desktop/resources/security/**'
       - 'apps/desktop/resources/skills/**'
       - 'apps/desktop/resources/tasks/**'
+      - 'apps/desktop/resources/texts.json'
   workflow_dispatch:
 
 permissions:
