@@ -1713,7 +1713,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   tokens, stripped as far as it goes 2,324, this request 58. The endpoint is undocumented, so it is only a preferred way:
   the task router's picks (purpose `route`) take it first while the Decisions use is on `auto` and a plan has quota left
   (`routing/helper-default.ts` `helperPlans`); otherwise, and after any failure, the decision model answers the same
-  question. Never an API key.
+  question, with the same files (19.12.2026, `media/question-files.ts`: at most 4 pictures and 4 documents, 16,000
+  characters together; a model without eyes gets the pictures' names, and one that refuses them is asked once more without).
+  Never an API key.
 * **One model system – providers, keys, models, ten uses** (`shared/model/models-uses.ts`, `routing/uses-settings.ts`,
   `shared/model/providers-connect.ts`; owner 01.11.: provider, then API key, then the models to choose, in one simple
   system). A connection is a provider plus a key (or a plan found on this PC, or a local server); every connection lists
