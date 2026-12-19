@@ -141,7 +141,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.folder', // B-044 (SECRETS): the metadata files' state
     'secrets.import', // 29.10.2026: a password export into the catalog
     'secrets.export', // B-075 (owner 04.11.2026): the chosen entries into one CSV file
-    'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and the person's own Import click (secrets/browser-import.test.ts)
+    'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and their import, Trust AI mode only (secrets/browser-import.test.ts)
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'secrets.inputLog', 'secrets.inputApprove', // 06.12.2026: an input recording's log and the person's OK for one more try (phone/input-tools.test.ts)
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'folders.list', 'folders.settle', 'folders.end', // P5: communication only; 19.11.2026: the goodbye (main) and Wake

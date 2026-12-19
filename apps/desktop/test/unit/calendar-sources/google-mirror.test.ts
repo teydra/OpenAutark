@@ -1,18 +1,20 @@
 // B-041 track G (Quests round 20.11.2026): the Tasks page's own rows mirrored into the person's "Workforce" Google
 // calendar – a to-do with a time (its row read from the task: given a time, moved, done ✓, removed), an "Only me" to-do by its title like any other, an event made in the app with its title; the app's event id
 // and extendedProperties.private {eventId, taskId, autark} (the id belongs to the row, not to a PC); only the confirmed writer PC writes (calendar-writer.test.ts), and only with the
-// app-calendar scope; a sync repairs writes that failed, deletes mirrors of rows that went and makes a deleted
-// Workforce calendar again.
+// app-calendar scope; a sync repairs writes that failed and deletes mirrors of rows that went. The company calendar's
+// entries (19.12.2026) go there too, made here or arrived from another PC; an event's mirror is deleted only when the
+// change list says its row was removed, and nobody else's rows are ever written.
 // Owns: checks of runtime/calendar/sources/google-mirror.ts (with google-events.ts mirrorBody / mirrorId).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { GoogleMirror } from '../../../src/runtime/calendar/sources/google-mirror.ts';
 import { SourcesRepo } from '../../../src/runtime/calendar/sources/repo.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
 import { tick } from './fixture.ts';
 import { BOTH_SCOPES } from './google-fake.ts';
-import { setup, until } from './google-world.ts';
+import { setup, timed, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
 const iso = (date: string, hhmm: string) => new Date(vienna(date, hhmm)).toISOString();
@@ -86,7 +88,7 @@ test('a sync repairs failed writes, deletes the mirrors of to-do blocks that wen
   });
   google.calendars.get(calendarId)!.set('other-pc-event', {
     id: 'other-pc-event', status: 'confirmed', summary: 'Lunch', start: { dateTime: iso(DAY, '12:00') }, end: { dateTime: iso(DAY, '13:00') },
-    extendedProperties: { private: { eventId: 'cev_other', autark: '1' }  /* an event another PC made: not a row here, not this sync's to judge */ },
+    extendedProperties: { private: { eventId: 'cev_other', autark: '1' }  /* an event another PC made whose row has not arrived here: not this sync's to judge */ },
   });
   w.clock.advance(60_000);
   const [repaired] = await w.sources.sync(source.id);
@@ -142,4 +144,95 @@ test('confirmed create stores the id and clears its crash journal (kept per Goog
   assert.throws(() => repo.finishMirrorCreate(original, key, 'late-id'), /connection changed/);
   assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
   assert.equal(repo.mirrorCreateAt(key), w.s.clock.now());
+});
+
+/** A row as another PC's sync leaves it here (devices/sync/tables.ts): stored, then told on the bus. */
+function arrive(w: World, id: string, ownerId: string, hhmm: string) {
+  const startAt = vienna(DAY, hhmm);
+  const row = {
+    id, ownerId, kind: 'event' as const, title: id, startAt, endAt: startAt + 3_600_000, sourceId: 'local', setBy: 'person' as const, state: 'planned' as const,
+    createdBy: ownerId, rev: 0, createdAt: startAt, updatedAt: startAt,
+  };
+  w.calendar.repo.insert(row);
+  w.s.bus.emit('calendar.upserted', row);
+  return row;
+}
+const settled = async () => { for (let i = 0; i < 20; i++) await tick(); };
+const rowIds = (google: Awaited<ReturnType<typeof setup>>['google']) => google.mirrors().map((mirror) => mirror.extendedProperties!.private!.eventId).sort();
+
+test('a company entry goes to Google by itself, as free time, follows its move and its removal, and shows once in the app', async () => {
+  const { google, w, connect } = await setup();
+  const { source } = await connect();
+  const { event } = await w.calendar.add({ text: 'Trade fair', startAt: vienna(DAY, '12:00'), endAt: vienna(DAY, '13:00'), kind: 'event', company: true }, 'human');
+  assert.equal(event.ownerId, 'company');
+  await until(() => google.mirrors().length === 1);
+  const [first] = google.mirrors();
+  assert.deepEqual([first.id, first.summary, first.start!.dateTime, first.transparency], [mirrorId(event.id), event.title, iso(DAY, '12:00'), 'transparent']);
+  w.calendar.move(event.id, vienna(DAY, '15:00'), vienna(DAY, '16:00'), event.rev, 'human');
+  await until(() => google.mirrors()[0].start!.dateTime === iso(DAY, '15:00'));
+  await settled();
+  const writes = () => google.apiCalls().filter((call) => /^(PUT|POST|DELETE) .*\/events/.test(call)).length;
+  const before = writes();
+  w.clock.advance(60_000);
+  await w.sources.sync(source.id);
+  assert.equal(writes(), before, 'a sync finds it as it should be and writes nothing');
+  assert.deepEqual(w.calendar.list('human', vienna(DAY, '00:00'), vienna(DAY, '23:59')).events.map((row) => row.id), [event.id], 'it does not come back from Google as a second row');
+  assert.equal(google.primary.size, 0, 'never in the main calendar');
+  w.calendar.remove(event.id, 'human');
+  await until(() => google.mirrors().length === 0);
+});
+
+test('rows another PC made: a company entry and my own reach Google when they arrive, a colleague\'s never; what arrived offline comes at the next sync', async () => {
+  const { google, w, connect } = await setup();
+  const { source } = await connect();
+  arrive(w, 'cev_company', 'company', '10:00');
+  arrive(w, 'cev_mine', 'human', '11:00');
+  arrive(w, 'cev_anna', 'per_anna00000000', '12:00');
+  await until(() => google.mirrors().length === 2);
+  google.down = true;
+  arrive(w, 'cev_late', 'company', '13:00');
+  await settled();
+  google.down = false;
+  w.clock.advance(60_000);
+  await w.sources.sync(source.id);
+  assert.deepEqual(rowIds(google), ['cev_company', 'cev_late', 'cev_mine'], 'nobody\'s Google gets a row they cannot see in the app');
+});
+
+test('removed while nothing could be written: the next sync deletes the event when the change list says so, and leaves one it knows nothing about', async () => {
+  const { google, w, connect } = await setup();
+  const { source } = await connect();
+  const off = new Feed(w.db, () => w.clock.now()).watch();
+  const gone = arrive(w, 'cev_gone', 'company', '10:00');
+  const mine = arrive(w, 'cev_mine', 'human', '11:00');
+  const later = arrive(w, 'cev_later', 'company', '12:00');
+  await until(() => google.mirrors().length === 3);
+  const events = [...google.calendars.values()][0];
+  const unknown = { ...events.get(mirrorId(gone.id))!, id: mirrorId('cev_unknown'), extendedProperties: { private: { eventId: 'cev_unknown', autark: '1' } } };
+  events.set(unknown.id, unknown); // its row has not arrived here yet
+  google.down = true;
+  w.calendar.remove(gone.id, 'human');
+  w.calendar.remove(mine.id, 'human');
+  const far = later.startAt + 90 * 86_400_000; // out of the window a sync looks at
+  w.calendar.move(later.id, far, far + 3_600_000, later.rev, 'human');
+  await settled();
+  google.down = false;
+  assert.equal(google.mirrors().length, 4, 'nothing reached Google');
+  w.clock.advance(60_000);
+  await w.sources.sync(source.id);
+  assert.deepEqual(rowIds(google), ['cev_later', 'cev_unknown'], 'the removed ones went, the unknown one stays');
+  assert.equal(Date.parse(events.get(mirrorId(later.id))!.start!.dateTime!), far, 'and the moved one shows its new day');
+  off();
+});
+
+test('an event the person deletes in their main calendar goes from the app without any delete sent to Google', async () => {
+  const { google, w, connect } = await setup();
+  google.put(timed('g1', DAY, '10:00', '11:00'));
+  const { source } = await connect();
+  assert.equal(w.eventRows(source.id).length, 1);
+  google.cancel('g1');
+  w.clock.advance(60_000);
+  await w.sources.sync(source.id);
+  await settled();
+  assert.equal(w.eventRows(source.id).length, 0);
+  assert.deepEqual(google.apiCalls().filter((call) => call.startsWith('DELETE')), []);
 });

@@ -4,7 +4,7 @@
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
 // Also JoinProfileForm: this company goes to another profile of the same person here (Settings › Profile).
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CompanyEntry, LocalProfile } from '../../shared/model/companies.ts';
+import { companyMenuName, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
@@ -64,11 +64,15 @@ export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
   return own ? Array.from(namedProfiles(entries).values()).filter((profile) => profile.id !== own.id) : [];
 }
 
-function ProfilePick({ profiles, selected, pick }: { profiles: LocalProfile[]; selected: string; pick: (id: string) => void }) {
+/** The companies here that use a profile: what tells two profiles of one name apart (CEO 19.12.2026: no id behind the name). */
+export const companiesOf = (entries: CompanyEntry[], id: string): string =>
+  entries.filter((entry) => entry.profile?.id === id).map((entry) => companyMenuName(entry.label, entry.folder)).join(', ');
+
+function ProfilePick({ entries, profiles, selected, pick }: { entries: CompanyEntry[]; profiles: LocalProfile[]; selected: string; pick: (id: string) => void }) {
   return <div class="user-pick" role="radiogroup" aria-label="Users on this PC">
     {profiles.map((account) => <button key={account.id} type="button" role="radio" aria-checked={selected === account.id}
       class={`user-pick-row${selected === account.id ? ' chosen' : ''}`} onClick={() => pick(account.id)}>
-      <Badge name={account.name} photo={account.photo} size={36} /><span><b>{account.name}</b><small>@{account.username}</small></span>
+      <Badge name={account.name} photo={account.photo} size={36} /><span><b>{account.name}</b><small>{companiesOf(entries, account.id)}</small></span>
     </button>)}
   </div>;
 }
@@ -91,7 +95,7 @@ export function JoinProfileForm({ entries, close }: { entries: CompanyEntry[]; c
   return <Dialog open onClose={close} title="Join another profile" width={420}>
     <form id="join-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void join(); }}>
       <p class="dialog-text">This company then takes that profile’s name and shares its calendar, phones and plan sign-ins. Its own accounts stay. Join only if that profile is yours too.</p>
-      <ProfilePick profiles={otherProfiles(entries)} selected={selected} pick={select} />
+      <ProfilePick entries={entries} profiles={otherProfiles(entries)} selected={selected} pick={select} />
       <p class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
       <DialogActions>
         <button type="button" class="button secondary" onClick={close}>Cancel</button>
@@ -137,7 +141,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
     } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
   const fields = <>
-    <ProfilePick profiles={Array.from(profiles.values())} selected={selected} pick={(id) => { select(id); rename(''); }} />
+    <ProfilePick entries={entries} profiles={Array.from(profiles.values())} selected={selected} pick={(id) => { select(id); rename(''); }} />
     <label class="first-run-field">New user<input class="input" required={!existing} maxLength={120} placeholder="Name of a new user" value={name}
       onInput={(e) => { rename(e.currentTarget.value); select(''); }} /></label>
     {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>

@@ -6,7 +6,7 @@
 // Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
-// devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window only, no phone of theirs (atThisDevice).
+// devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window, and a local agent in Trust AI mode; no phone of theirs (atThisDevice).
 // folders.list/settle/end (19.12.2026): the synced folders as the person sees and decides them; setting one up is the AI's tool.
 // Everything else (pwa.state/enable, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
 // Never: implements mesh/PWA behaviour.
@@ -25,7 +25,7 @@ import { foldersOf } from '../../devices/folders/service.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
 import { fromMain } from './security.ts';
-import { isPersonScope } from '../../security/rpc-guard.ts';
+import { atThisPc, isPersonScope } from '../../security/rpc-guard.ts';
 
 const BINDS: readonly Settings['pwa']['bind'][] = ['localhost', 'lan', 'tailscale'];
 
@@ -75,10 +75,9 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
   return { ok: true, sleeper: reason === 'quit' && written };
 }
 
-/** Whose a device is, is the app's own window alone: no agent, no person of the company, no phone of the owner's, nor the person's token over http (a command line, a browser). */
+/** Whose a device is, is the app's own window's, and a named local agent's in Trust AI mode (rpc-guard.ts atThisPc): no person of the company, no phone of the owner's, nor the person's token over http (a command line, a browser). */
 function atThisDevice(ctx: HandlerContext): void {
-  const { scope } = ctx;
-  if (scope?.kind !== 'owner' || scope.desktop !== true || !isPersonScope(scope)) throw new WorkforceError('forbidden', 'Only you, in the app window on this device, change whose a device is.');
+  if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Only you, in the app window on this device, change whose a device is.');
 }
 
 export function register(table: HandlerTable): void {
@@ -118,7 +117,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.commOnly', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The device switch "Agents may work on this device", the person\'s alone (17.12.2026). on: true switches agents off there – no agent runs anything on it (no commands, screen, files or phone control); the person still chats and adds things.',
+    description: 'The device switch "Agents may work on this device", the person\'s alone in every mode: it is their way to keep agents off a device. on: true switches agents off there – no agent runs anything on it (no commands, screen, files or phone control); the person still chats and adds things.',
     properties: { id: { type: 'string', maxLength: 128 }, on: { type: 'boolean' } },
     required: ['id', 'on'],
     additionalProperties: false,
@@ -127,9 +126,9 @@ export function register(table: HandlerTable): void {
     ctx.extras.company.setCommOnly(id(o), optBool(o, 'on') ?? bad('on', 'true or false'));
     return { ok: true };
   });
-  table.add('devices.give', { agent: 'person', secure: true, params: {
+  table.add('devices.give', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Gives devices of one person to another active person of the company, the person\'s alone at a CEO\'s device (18.12.2026). ceo: true makes them a CEO in the same step; name: the name of the person who is left. All of it or nothing.',
+    description: 'Gives devices of one person to another person of the company, at a CEO\'s device; from an agent only in Trust AI mode, when the person asked for exactly these devices and this person. ceo: true makes them a CEO in the same step; name: the name of the person who is left. All of it or nothing.',
     properties: {
       devices: { type: 'array', items: { type: 'string', maxLength: 128 }, minItems: 1, maxItems: 100 }, to: { type: 'string', maxLength: 128 },
       ceo: { type: 'boolean' }, name: { type: 'string', maxLength: 80 },
@@ -147,9 +146,9 @@ export function register(table: HandlerTable): void {
     ctx.extras.company.give({ devices: devices as string[], to: text(o, 'to', { max: 128 }), ...(ceo !== undefined ? { ceo } : {}), ...(name !== undefined ? { name } : {}) });
     return { ok: true };
   });
-  table.add('devices.giveBack', { agent: 'person', secure: true, params: {
+  table.add('devices.giveBack', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'The reverse of the last devices.give this device was in, the person\'s alone at a CEO\'s device: its devices, the name and the role it changed.',
+    description: 'The reverse of the last devices.give this device was in, at a CEO\'s device, from an agent only in Trust AI mode: its devices, the name and the role it changed.',
     properties: { id: { type: 'string', maxLength: 128 } },
     required: ['id'],
     additionalProperties: false,
@@ -158,7 +157,7 @@ export function register(table: HandlerTable): void {
     ctx.extras.company.giveBack(id(input(params)));
     return { ok: true };
   });
-  table.add('devices.given', { agent: 'person', secure: true, params: {
+  table.add('devices.given', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'What devices.giveBack would do for this device; empty when there is nothing to give back.',
     properties: { id: { type: 'string', maxLength: 128 } },

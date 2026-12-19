@@ -16,7 +16,7 @@ const ids = (text: string): string[] => searchSections(text).map((section) => se
 
 /** A component of a file: from its declaration to the closing brace at the line start. */
 function part(source: string, name: string): string {
-  const start = source.indexOf(`export function ${name}(`);
+  const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0, name);
   return source.slice(start, source.indexOf('\n}', start));
 }
@@ -39,7 +39,7 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
     holds: ['ai.memoryGb', 'calls.audioPort', 'notifications.computerUse', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
   },
   profile: {
-    source: part(read('settings/ProfilePage.tsx'), 'ProfilePage'),
+    source: part(read('settings/ProfilePage.tsx'), 'OwnRows') + part(read('settings/ProfilePage.tsx'), 'ProfilePage'),
     holds: ['notifications.sound', 'preferences.enterSends', 'preferences.theme', 'profile.avatarFileId', 'profile.name', 'usage.count'],
   },
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },

@@ -6,7 +6,7 @@
 //   modes … → setup, secrets/accounts/apps → accounts, browser → web, …);
 // - 'person': the person's own step in every mode – the security setup, its answers and the links that mint a device or
 //   person token; 'person-secure': the person's own step in Secure mode – what hands out power (the secrets' values, a
-//   linked PC, a restore of old data) –, an agent's `wf` in Trust AI mode as any other call;
+//   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call;
 // - a function: a need that depends on the call – a file method's path (filePath), chats.export into a folder
 //   (exportNeed), a change of my own agent (ownAgent), a company's removal (crossCompany), the security part of
 //   settings.update (settingsNeed).

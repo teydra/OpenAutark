@@ -12,7 +12,8 @@
 // one "Delete from this device" (settings/company-actions.ts) – one question, then companies.remove: its folder here goes
 // to the recycle bin once it has stopped, other devices keep it. Export… writes it into a picked folder (companies.export:
 // a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
-// Owns: the bubble and menu. Never: edits the profile itself (the AI or Settings does), opens or switches a company
+// CEO 19.12.2026: the own picture stands in the head on the PC too, with a pencil for the own name and picture (OwnProfilePanel).
+// Owns: the bubble and menu. Never: saves the profile itself (settings/ProfilePage.tsx does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
 import { Badge, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
@@ -24,6 +25,7 @@ import { HumanAvatar, IconButton, Menu } from '../lib/ui.tsx';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { isMobile, settings } from '../lib/store.ts';
+import { canEditOwnerSettings } from '../lib/session.ts';
 import { go } from '../lib/router.ts';
 import { shortcutHint } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
@@ -31,6 +33,7 @@ import { rpc } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { confirm } from '../lib/dialog.tsx';
 import { act } from '../settings/controls.tsx';
+import { OwnProfilePanel } from '../settings/ProfilePage.tsx';
 import { companyLine, companyMenu, plural } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
@@ -137,6 +140,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [open, setOpen] = useState(false);
   const [form, showForm] = useState<'new' | 'join'>();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
@@ -148,21 +152,28 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const headCompany = desktopCompany ? companyMenuName(desktopCompany.label, desktopCompany.folder) : companyMenuName(profile?.company);
   companyList.use(platform === 'desktop'); // a phone or browser belongs to the company it is paired with
   const openOwnProfile = () => { setOpen(false); go.person(HUMAN_ID); };
+  const pencil = canEditOwnerSettings() && <IconButton icon="pencil-simple" label="Edit your name and picture" class="profile-add" onClick={() => { setOpen(false); setEditing(true); }} />;
   const head = phone ? (
-    <button type="button" class="profile-head-row phone-head" onClick={openOwnProfile}>
-      <HumanAvatar size={40} />
-      <div class="profile-head-text">
-        <span class="profile-name">{name}</span>
-        <span class="profile-status">{statusLine(companyMenuName(current?.name ?? profile?.company), phoneStatus.value)}</span>
-      </div>
-    </button>
+    <div class="profile-head-row">
+      <button type="button" class="profile-own" onClick={openOwnProfile}>
+        <HumanAvatar size={40} />
+        <div class="profile-head-text">
+          <span class="profile-name">{name}</span>
+          <span class="profile-status">{statusLine(companyMenuName(current?.name ?? profile?.company), phoneStatus.value)}</span>
+        </div>
+      </button>
+      {pencil}
+    </div>
   ) : (
     <div class="profile-head-row">
-      <button type="button" class="profile-head" onClick={openOwnProfile}>
-        <span class="profile-name">{name}</span>
-        {headCompany && <span class="profile-company"><CompanyLogo size={16} /> {headCompany}</span>}
+      <button type="button" class="profile-own" onClick={openOwnProfile}>
+        <OwnFace size={40} />
+        <div class="profile-head-text">
+          <span class="profile-name">{name}</span>
+          {headCompany && <span class="profile-company"><CompanyLogo size={16} /> {headCompany}</span>}
+        </div>
       </button>
-      {desktopCompany?.profile && <button class="button ghost small" onClick={() => { setOpen(false); go.settings('profile'); }}>Edit profile</button>}
+      {pencil}
       {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
     </div>
   );
@@ -190,6 +201,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
+      <OwnProfilePanel open={editing} onClose={() => setEditing(false)} />
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={300} label="Add a company" sections={[{ title: 'Add a company', items: addItems(showForm) }]} />
     </>

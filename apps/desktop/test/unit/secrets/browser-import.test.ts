@@ -2,8 +2,8 @@
 // as technically possible"): finding browsers and their profiles (browser-scan), counting their logins without
 // decrypting (browser-count), the Linux/Mac/Windows keys and the two decrypt schemes (browser-keys), reading a
 // profile's logins into the one import shape (browser-read, browser-import), and the two RPCs that wire it to the
-// catalog (rpc/handlers/security.ts secrets.browserSources/secrets.browserImport) – declared `person` (never an
-// agent's own `wf`, in any mode) and Trust-gated on top.
+// catalog (rpc/handlers/security.ts secrets.browserSources/secrets.browserImport) – an agent's only in
+// Trust AI mode (CEO 19.12.2026), and Trust-gated for everyone.
 // Every fixture below is invented: a Login Data of our own making, never the real one on this PC. The Windows key test
 // wraps and unwraps a made-up 32-byte key with this PC's own DPAPI (the same call the app makes for a real key) –
 // never a real browser's key or a real password.
@@ -256,13 +256,13 @@ test('LOCKED_REASON names the browser and admits the keyring may differ; APP_BOU
   assert.match(APP_BOUND_REASON('Chrome'), /only Chrome itself can unlock/);
 });
 
-// ---------------------------------------------------------------- the RPCs: never an agent's own call, Trust-gated
+// ---------------------------------------------------------------- the RPCs: Trust-gated
 
 const WINDOW: ClientScope = { kind: 'owner', person: true };
 
-test('secrets.browserSources and secrets.browserImport are declared `person` – the one call an agent\'s own wf must never make, in any mode', () => {
-  assert.equal(declaredNeed('secrets.browserSources'), 'person');
-  assert.equal(declaredNeed('secrets.browserImport'), 'person');
+test('secrets.browserSources and secrets.browserImport are the person\'s in Secure mode and an agent\'s too in Trust AI mode', () => {
+  assert.equal(declaredNeed('secrets.browserSources'), 'person-secure');
+  assert.equal(declaredNeed('secrets.browserImport'), 'person-secure');
 });
 
 function vaultServices() {
@@ -277,7 +277,7 @@ function vaultServices() {
   return { db, clock, vault };
 }
 
-test('the handlers are Trust-gated on top of the person-only call rule: Secure mode refuses with an honest reason before anything is scanned', () =>
+test('the handlers are Trust-gated on top of the caller rule: Secure mode refuses with an honest reason before anything is scanned', () =>
   withTmp(async (tmp) => {
     const { vault } = vaultServices();
     const table = new HandlerTable();

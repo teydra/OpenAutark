@@ -1,7 +1,7 @@
 // "Belongs to…" of a device row (DevicesGroup.tsx, 18.12.2026): the device – and others of the same person – goes to another
 // person of the company, and back (devices.give / giveBack; the runtime checks and does all of it or nothing).
 // This device stays a CEO's, so a member who gets it becomes one; and once it leaves the company's first person their name is
-// no longer the one in the profile here, so the form asks for it.
+// no longer the one in the profile here, so the form asks for it. An invited person can get one too: they join with it.
 // Owns: this form. Never: decides what is allowed (runtime/company/give.ts).
 
 import { useState } from 'preact/hooks';
@@ -29,7 +29,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
   const given = useAsync(() => rpc.call('devices.given', { id: device.id }), [device.id]);
   const owner = ownerOf(device);
   const others = deviceList.use().filter((entry) => entry.id !== device.id && entry.user === device.user && entry.status !== 'revoked' && entry.kind !== 'browser');
-  const choices = people.value.filter((person) => person.status === 'active' && !person.fromEmployer && person.id !== owner?.id);
+  const choices = people.value.filter((person) => person.status !== 'revoked' && !person.fromEmployer && person.id !== owner?.id);
   const target = choices.find((person) => person.id === to);
   const chosen = [device, ...others.filter((entry) => also.includes(entry.id))];
   const here = chosen.some((entry) => entry.self);
@@ -46,7 +46,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
   });
   const giveBack = () => void form.submit(async () => { await rpc.call('devices.giveBack', { id: device.id }); props.onClose(); });
   const note = none ? `${left || 'This person'} needs a device that stays theirs`
-    : target ? giveText({ devices: chosen.map((entry) => entry.name), to: target.name, ceo, ...(asksName && name.trim() ? { name: name.trim() } : {}) }) : undefined;
+    : target ? giveText({ devices: chosen.map((entry) => entry.name), to: target.name, ceo, joins: target.status === 'invited', ...(asksName && name.trim() ? { name: name.trim() } : {}) }) : undefined;
   return (
     <>
       {back && (
@@ -55,7 +55,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
         </Row>
       )}
       <Row label="Person">
-        <Select label="Person" value={to} onChange={setTo} options={[{ value: '', label: 'Choose a person' }, ...choices.map((person) => ({ value: person.id, label: person.name }))]} />
+        <Select label="Person" value={to} onChange={setTo} options={[{ value: '', label: 'Choose a person' }, ...choices.map((person) => ({ value: person.id, label: person.status === 'invited' ? `${person.name} (invited)` : person.name }))]} />
       </Row>
       {others.map((entry) => (
         <Row key={entry.id} label={alsoLabel(entry)}>

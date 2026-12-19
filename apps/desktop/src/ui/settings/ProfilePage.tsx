@@ -6,13 +6,14 @@
 // too; colleagues and plain-LAN devices see them locked. On the PC the name is the account's (profiles.save): all its
 // companies here take it, and a company that runs under another profile of the same person joins it here. PictureRow also
 // sets the company logo (CompanyHead.tsx).
-// Owns: these rows and the picture upload. Never: the company's name or logo rows (CompanyHead.tsx).
+// Owns: these rows, the panel with the first two (the pencil in shell/ProfileMenu.tsx) and the picture upload. Never: the company's name or logo rows (CompanyHead.tsx).
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { JoinProfileForm, otherProfiles, OwnFace } from '../shell/LocalProfile.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
+import { Panel } from '../lib/panel.tsx';
 import { bridge, platform } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -50,6 +51,28 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
 
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 
+/** The person's own picture and name: Settings › Profile and the pencil in the profile menu (CEO 19.12.2026) show the same two rows. */
+function OwnRows() {
+  const locked = !canEditOwnerSettings();
+  const account = companyList.items.value.find((entry) => entry.current)?.profile;
+  const rename = (name: string) => act(async () => {
+    if (!account) { await updateSettings({ profile: { name } }); return; }
+    await rpc.call('profiles.save', { name });
+    companyList.reload();
+  }, 'Could not save');
+  return <>
+    <PictureRow label="Your picture" field="avatarFileId" face={<OwnFace size={36} />} />
+    <Row label="Your name">
+      <TextField label="Your name" value={settings.value?.profile.name ?? ''} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
+    </Row>
+  </>;
+}
+
+/** The pencil beside the own picture in the profile menu (shell/ProfileMenu.tsx), on the PC and the phone. */
+export function OwnProfilePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return <Panel open={open} onClose={onClose} title="Your profile"><OwnRows /></Panel>;
+}
+
 export function ProfilePage() {
   const value = settings.value;
   companyList.use(platform === 'desktop');
@@ -58,17 +81,10 @@ export function ProfilePage() {
   const prefs = value.preferences;
   const locked = !canEditOwnerSettings();
   const save = (patch: Parameters<typeof updateSettings>[0]) => act(() => updateSettings(patch), 'Could not save');
-  const account = companyList.items.value.find((entry) => entry.current)?.profile;
-  const rename = (name: string) => account
-    ? act(async () => { await rpc.call('profiles.save', { name }); companyList.reload(); }, 'Could not save')
-    : save({ profile: { name } });
   return (
     <>
       <Group title="You" hint={locked ? settingsLockNote() : undefined}>
-        <PictureRow label="Your picture" field="avatarFileId" face={<OwnFace size={36} />} />
-        <Row label="Your name">
-          <TextField label="Your name" value={value.profile.name} disabled={locked} onCommit={(name) => { if (name.trim()) void rename(name.trim()); }} />
-        </Row>
+        <OwnRows />
         {platform === 'desktop' && !locked && otherProfiles(companyList.items.value).length > 0 && <Row label="Another profile on this PC is yours too" hint="This company joins it: one name, calendar and plan sign-ins">
           <button type="button" class="button secondary small" onClick={() => setJoining(true)}>Join…</button>
         </Row>}
