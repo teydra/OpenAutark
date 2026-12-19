@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { floatPage } from '../../../src/main/float-bar-page.ts';
+import { TAKE_MS, floatPage } from '../../../src/main/float-bar-page.ts';
 
 const SCRIPT = /<script>([\s\S]*)<\/script>/.exec(floatPage())![1]!;
 const NO_ANSWER = /No answer/;
@@ -149,6 +149,36 @@ test('a dictation that is heard stands in the field', async () => {
   await p.tap('mic');
   await p.tap('mic');
   assert.equal(p.$('text').value, 'typed heard words');
+});
+
+test('a take ends by itself at the longest one that is heard whole, and its words come', async () => {
+  const p = await page();
+  await p.tap('mic');
+  await p.pass(TAKE_MS - 1000);
+  assert.equal(p.acts('hear').length, 0);
+  await p.pass(2000);
+  assert.equal(p.acts('hear').length, 1);
+  assert.equal(p.$('text').value, 'heard words');
+  assert.equal(p.inHand(), false);
+  await p.tap('mic');
+  await p.tap('mic');
+  await p.tap('mic'); // a new take soon after: the ended one's limit is not its own
+  await p.pass(TAKE_MS - 1000);
+  assert.equal(p.acts('hear').length, 2);
+  await p.tap('close');
+  await p.pass(TAKE_MS);
+  assert.equal(p.acts('hear').length, 2, 'a cancelled take is not heard');
+});
+
+test('a hold that long is sent once; its release does nothing more', async () => {
+  const p = await page();
+  await p.point('dot', 'pointerdown');
+  await p.pass(TAKE_MS + 1000);
+  assert.equal(p.acts('quick').length, 1);
+  await p.point('dot', 'pointerup');
+  assert.equal(p.acts('quick').length, 1);
+  assert.equal(p.acts('open').length, 0);
+  assert.equal(p.inHand(), false);
 });
 
 test('the page says that it has a take until main has the recording, and no longer', async () => {

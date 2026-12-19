@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { BubbleCall } from '../shared/api/desktop.ts';
+import { newId } from '../shared/ids.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import type { FloatAction, FloatDeps, FloatShot, FloatView, FloatWindow } from './float-bar-types.ts';
@@ -24,6 +25,8 @@ export const MAX_SHOTS = 6;
 export const CALL_START_MS = 45_000;
 /** The longest wait for a screenshot: a capture that never answers holds up neither the panel nor a hold's words. */
 export const SHOT_MS = 10_000;
+const UPLOAD_MS = 60_000; // one file, all of its pieces
+const PIECE = 4 * 1024 * 1024; // files.uploadChunk takes no more at once; files.upload ends at 25 MB
 const SLACK = 2; // DIP a scaled window may report beside the place it was given
 
 /** The timer of FloatDeps.after when none is given. */
@@ -355,8 +358,17 @@ export class FloatBar {
   }
 
   private async upload(name: string, mime: string, data: Uint8Array): Promise<string> {
-    const ref = await this.deps.rpc.call('files.upload', { name, mime, dataBase64: Buffer.from(data).toString('base64') }, 60_000);
-    return ref.id;
+    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    if (bytes.length <= PIECE) return (await this.deps.rpc.call('files.upload', { name, mime, dataBase64: bytes.toString('base64') }, UPLOAD_MS)).id;
+    const uploadId = newId('up'), end = Date.now() + UPLOAD_MS;
+    for (let index = 0; ; index++) {
+      const final = (index + 1) * PIECE >= bytes.length;
+      const dataBase64 = bytes.subarray(index * PIECE, (index + 1) * PIECE).toString('base64');
+      const { file } = await this.deps.rpc.call('files.uploadChunk', { uploadId, index, dataBase64, final, name, mime }, Math.max(1, end - Date.now()));
+      if (!final) continue;
+      if (!file) throw new Error('the upload did not finish.');
+      return file.id;
+    }
   }
 
   private async transcribe(data: Uint8Array): Promise<string> {
