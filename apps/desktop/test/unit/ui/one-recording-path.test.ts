@@ -2,7 +2,8 @@
 // The floating button's page records through the shared capture (shared/voice/capture.ts, carried into its script) and the
 // shared WAV writer – run here in a vm with a fake audio graph; the record widget's audio take (blocks/ui/pcm-recorder.ts) is
 // the app's capture's blocks as one 16 kHz WAV; and a scan of the sources says where audio may be opened and which files are
-// written by hand: nowhere but the shared capture, the shared writer and the video branch of recorder.ts.
+// written by hand: nowhere but the shared capture, the shared writer, the video branch of recorder.ts and the mix of a
+// recorded meeting (C38, meeting/recorder.ts: hours of sound as small Opus; its microphone is the shared capture too).
 // Owns: these assertions only. Never: a real microphone, window or recorder.
 
 import { test } from 'node:test';
@@ -158,12 +159,13 @@ test('a take stopped before the graph opened closes it; a graph that cannot open
 
 // ------------------------------------------------------------------ where audio is opened and files are written
 
-test('audio is opened in one place: the shared capture (microphone.ts is its door); getUserMedia and MediaRecorder elsewhere are video', () => {
+test('audio is opened in one place: the shared capture (microphone.ts is its door); getUserMedia and MediaRecorder elsewhere are video or a recorded meeting\'s mix', () => {
   const files = [...sources(path.join(SRC, 'ui')), ...sources(path.join(SRC, 'main')), ...sources(path.join(SRC, 'shared'))];
   const where = (pattern: RegExp) => files.filter((file) => pattern.test(code(file))).map(rel).sort();
   assert.deepEqual(where(/getUserMedia\s*\(/), ['shared/voice/capture.ts', 'ui/blocks/ui/recorder.ts', 'ui/chat/call/call-view.ts', 'ui/meeting/guest-room.ts'], 'recorder.ts (video branch), call-view.ts and guest-room.ts (camera) are the others');
   assert.deepEqual(code(path.join(SRC, 'ui/meeting/guest-room.ts')).match(/getUserMedia\s*\(\{\s*\w+/g), ['getUserMedia({ video'], 'the guest page asks for its camera only; its microphone is the shared capture');
-  assert.deepEqual(where(/new MediaRecorder\(/), ['ui/blocks/ui/recorder.ts']);
+  assert.deepEqual(where(/new MediaRecorder\(/), ['ui/blocks/ui/recorder.ts', 'ui/meeting/recorder.ts']);
+  assert.deepEqual(code(path.join(SRC, 'ui/meeting/recorder.ts')).match(/new MediaRecorder\([^,]+/g), ['new MediaRecorder(this.out.stream'], 'a meeting\'s recorder writes its own mix, never a microphone');
   assert.match(code(path.join(SRC, 'ui/blocks/ui/recorder.ts')), /mode === 'audio' \? new PcmRecorder\(current\) : new MediaRecorder\(/, 'the audio branch of the recorder is the PCM path');
   assert.deepEqual(where(/createScriptProcessor\(/), ['shared/voice/capture.ts'], 'one audio graph');
   assert.deepEqual(where(/new (?:scope\.)?AudioWorkletNode\(/), ['shared/voice/capture.ts']);

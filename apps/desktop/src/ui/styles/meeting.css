@@ -13,6 +13,8 @@
 .meeting-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: none; min-height: 32px; }
 .meeting-notice { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
+.meeting-notice.recording { display: flex; align-items: center; gap: 8px; flex: none; color: inherit; white-space: normal; }
+.meeting-notice.recording::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--call-danger); }
 
 /* ---------------------------------------------------------------- the grid and its tiles */
 .meeting-grid-box { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
@@ -175,6 +177,8 @@
 .guest-sheet { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
 .guest-sheet > .call-sheet-note { padding: 0; }
 .guest-sheet-link { display: flex; gap: 8px; }
+.record-wish { display: flex; flex-direction: column; gap: 6px; font-size: calc(13px * var(--ui-text, 1)); }
+.record-wish > textarea { min-height: 72px; resize: vertical; }
 .guest-sheet-link > input { flex: 1; min-width: 0; }
 .live-chat { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .live-chat-log { display: flex; flex-direction: column; flex: 1 1 0; gap: 4px; min-height: 0; padding: 12px 16px; overflow-y: auto; font-size: calc(14px * var(--ui-text, 1)); }

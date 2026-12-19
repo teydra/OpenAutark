@@ -1,4 +1,4 @@
-// 3.1.184: a meeting's buttons – Mute · Camera · (a phone's Flip) · Share · (the Android app's sound button) · Chat · Leave, each with its word under it.
+// 3.1.184: a meeting's buttons – Mute · Camera · (a phone's Flip) · Share · (the Android app's sound button) · (a PC's Record) · Chat · Leave, each with its word under it.
 // Owns: the buttons' markup and what each one calls. Never: the call's state (call-live-store.ts, chat/call/call-view.ts).
 
 import type { VNode } from 'preact';
@@ -14,7 +14,7 @@ export function Control(props: ButtonProps<IconName>): VNode {
   return <RoundButton {...props} look={look} />;
 }
 
-export function Controls(props: { conversationId: string; phone: boolean; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {
+export function Controls(props: { conversationId: string; phone: boolean; record?: VNode | false; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {
   const { conversationId, muted } = props;
   const share = callShare.value?.conversationId === conversationId ? callShare.value.kind : undefined;
   const routes = phoneRoutes.value;
@@ -39,6 +39,7 @@ export function Controls(props: { conversationId: string; phone: boolean; muted:
         />
       )}
       {next && <Control icon={routes?.current === 'speaker' ? 'speaker-high' : 'phone'} label={routeToggleHint(routes)} word={audioControlLabel(routes)} on={routes?.current === 'speaker'} onClick={() => setPhoneRoute(next)} />}
+      {props.record}
       <Control icon="chat-circle" label="Chat" on={props.chatOpen} pressed={props.chatOpen} dot={props.unread > 0 && !props.chatOpen} onClick={props.onChat} />
       <Control icon="phone-disconnect" label="Leave" tone="leave" onClick={props.onLeave} />
     </div>

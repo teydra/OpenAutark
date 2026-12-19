@@ -18,6 +18,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { createListener, listenOptions, type Listener } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
+import { HEARD_STAMPS, MARK_CLOSE, STAMP_OPEN } from '../../shared/voice/marks.ts';
 import { NO_TEXT } from './transcribe-endpoint.ts';
 
 export const LISTEN_TIMEOUT_MS = 120_000;
@@ -45,9 +46,18 @@ export const ALTERNATIVES_RULES = [
   'What is clearly understood stays plain, without brackets.',
 ].join(' ');
 
+/**
+ * C30: what a model that hears may say about the sound, as a stamp the person never sees (marks.ts; everything outside
+ * the list is dropped). Pauses are not asked for: long ones are shortened before the audio goes up, the page measures them.
+ */
+export const STAMP_RULES = [
+  `Where the sound itself plainly carries something the written words do not, I put one hidden stamp right before those words, for example ${STAMP_OPEN}laughs${MARK_CLOSE}. The only stamps there are: ${HEARD_STAMPS.map((say) => `${STAMP_OPEN}${say}${MARK_CLOSE}`).join(' ')}.`,
+  'I stamp what I hear in the voice or the room, never what the words alone suggest, and nothing I am unsure of: most dictations get no stamp.',
+].join(' ');
+
 /** A dictation's listening: the unsure places in brackets and what helps to recognize names and topics. */
 export interface ListenDictation {
-  /** Write unsure places as "likeliest [or: alternative]" (a spoken conversation line has none). */
+  /** Write unsure places as "likeliest [or: alternative]" and stamp what the sound says (a spoken conversation line has neither). */
   alternatives?: boolean;
   /** The last message an agent wrote in the chat the person dictates into (data, not to be transcribed). */
   lastReply?: string;
@@ -73,7 +83,7 @@ export function dictationPrompt(language: string | undefined, dictation: ListenD
 /** What a model that hears is asked for a take: the listening model and a plan login that hears (models/agy) alike. */
 export function transcriptionAsk(language: string | undefined, dictation?: ListenDictation): { system: string; prompt: string } {
   return {
-    system: dictation?.alternatives ? `${SYSTEM}\n\n${ALTERNATIVES_RULES}` : SYSTEM,
+    system: dictation?.alternatives ? `${SYSTEM}\n\n${ALTERNATIVES_RULES}\n\n${STAMP_RULES}` : SYSTEM,
     prompt: dictation ? dictationPrompt(language, dictation) : language ? `Transcribe this recording. The speaker most likely speaks the language with the code "${language}"; if not, write the language actually spoken.` : 'Transcribe this recording.',
   };
 }

@@ -45,10 +45,10 @@ const STUBS: Record<string, string> = {
   'meeting/guest-link.ts': `let ids = 0;
     export const MAX_GUEST_TEXT = 1000; export const cleanGuestName = (name) => name ?? ''; export const guestId = () => 'person-' + ++ids; export const guestPeople = () => [];
     export const hostGuests = async (events) => {
-      const link = { events, direct: [], removed: [] };
+      const link = { events, direct: [], removed: [], recorded: [] };
       lab.links.push(link);
       queueMicrotask(() => events.ready('https://openautark.com/meet/#' + lab.links.length));
-      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, signal: () => true, say: () => true, close: () => events.ended() };
+      return { direct: (on) => link.direct.push(on), admit() {}, decline() {}, remove: (id) => link.removed.push(id), people() {}, recording: (name) => link.recorded.push(name), signal: () => true, say: () => true, close: () => events.ended() };
     };`,
 };
 
@@ -78,16 +78,17 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   }
 }
 
-interface Link { events: { line(line: object): void }; direct: boolean[]; removed: string[] }
+interface Link { events: { line(line: object): void }; direct: boolean[]; removed: string[]; recorded: string[] }
 /** A window in the call of the meeting "Standup", whose setting lets guests join directly. */
 function app() {
   const lab = { saved: [] as string[], links: [] as Link[], chat: undefined as unknown as { value: { settings: object } } };
   const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: class {}, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
-  page.watchGuests(page.signal([{ conversationId: 'c1', callId: 'k1', members: [] }]), () => true);
+  const calls = page.signal([{ conversationId: 'c1', callId: 'k1', members: [] }]);
+  page.watchGuests(calls, () => true);
   const draw = (component: string, props: object) => { const root = new Node('main'); page.render(page.h(page[component], props), root); return root; };
-  return { lab, page, draw };
+  return { lab, page, draw, calls };
 }
 
 test('after a removal guests ask, and both settings say so; choosing "Join directly" again opens the link again', async () => {
@@ -131,6 +132,18 @@ test('switched off after a removal the link ends without opening for a moment; a
   page.endGuests('c1');
   await page.startGuests('c1');
   await until('the next link follows the setting', () => lab.links[2]?.direct.at(-1) === true && shown() === 'direct');
+});
+
+test('the guests are told who records the meeting, and when it ended', async () => {
+  const { lab, page, calls } = app();
+  await page.startGuests('c1');
+  const told = () => lab.links[0]?.recorded.at(-1);
+  await until('nobody records yet', () => told() === '');
+  const [call] = calls.value;
+  calls.value = [{ ...call, recording: { id: 'r1', by: 'ada', name: 'Ada', startedAt: '2026-12-19T10:00:00.000Z' } }];
+  await until('the guests know that Ada records', () => told() === 'Ada');
+  calls.value = [call];
+  await until('the guests know that it ended', () => told() === '');
 });
 
 test('the open guest chat counts as read, also when its log is full and every line drops an old one', async () => {

@@ -28,8 +28,9 @@ import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, V
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
  * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
  * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or take its person's call (call-attach.ts).
+ * `signs`: the page on this connection said that it shows when the meeting is recorded (calls.showsRecording).
  */
-export interface CallDevice { key: string; name: string; personId?: string }
+export interface CallDevice { key: string; name: string; personId?: string; signs?: true }
 
 /** How a line was said in a call (meta.call, set by the runtime – never by a client). */
 export interface CallLineMeta {
@@ -90,15 +91,28 @@ export interface CallRecord extends CallLineMeta {
   audioSeq?: number;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
   summary?: CallSummary;
+  /** The recording that runs in this call (runtime/calls/recording.ts): every screen of the call shows it. One at a time; it goes with its device. */
+  recording?: CallRecording;
+  /**
+   * The holder whose app draws the recording sign (callHolder form), as `signs` of a joined device. It names the holder and
+   * counts only for that one: an older app that takes the call over copies every field of the row it does not know.
+   */
+  signs?: string;
   /** Voices that failed in this call, newest last, with the raw reason – for debugging; the screen shows the plain line only (voice-line.ts). */
   voiceFailures?: CallVoiceFailure[];
 }
 
+/** Who records a running call and since when. `by`: the leg that records (callHolder form), `name`: its person, else its device. */
+export interface CallRecording { id: string; by: string; name: string; startedAt: number }
+
 /** One voice that did not connect or ended in a call. `act`: the reason is one the person can act on. */
 export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: string; act?: true }
 
-/** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string }
+/**
+ * Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name.
+ * `signs`: its app said as it joined that it shows when the meeting is recorded; an older app says nothing, and then nothing is recorded.
+ */
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -120,6 +134,8 @@ export const TAKEN_OVER = 'The call goes on on another device.';
  * when the local voice went, for the cloud voices): the words the call card shows for as long as it shows, and every ring notice carries (the Android app: CallVoiceNote).
  */
 export const AI_VOICE_NOTICE = 'AI voice (machine-generated)';
+/** C38: what everyone in a recorded meeting reads while it runs, guests too. */
+export const recordingNotice = (name: string): string => `${name} is recording this meeting`;
 
 /** A ring notice's body (the PC's OS notice, the phones' push): the AI voice notice first – it stays when a long why is cut –, then why. */
 export function ringBody(why: string): string {
@@ -203,8 +219,8 @@ export function callMember(record: Pick<CallRecord, 'pc' | 'participant' | 'join
 }
 
 /** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). */
-export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut'>>): CallJoin[] {
-  const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}) };
+export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut' | 'signs'>>): CallJoin[] {
+  const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
   return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? [])];
 }
 
@@ -256,6 +272,8 @@ export interface LiveCall {
   holder?: string;
   /** The call's newest line. */
   last?: { name: string; text: string };
+  /** Running: the call is being recorded – shown for as long as it is, on every device. */
+  recording?: CallRecording;
   /** Team-Call: another person's PC holds it – this device joins it beside them (no take-over of someone else's place). */
   others?: true;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring's loudness, the names of agents that joined the ring, and its opening line. */
@@ -315,6 +333,8 @@ declare module './chat.ts' {
   interface MessageMeta {
     /** A line said in a call (CallLineMeta), or – on the call's own quiet row – the call itself (CallRecord). */
     call?: CallLineMeta | CallRecord;
+    /** The message a call's recording became (runtime/calls/recording.ts): a model's summary of what everyone said – data, never its author's own words. */
+    recording?: { id: string };
   }
   interface SpeechMeta {
     /** Said in a live conversation (not dictated into the composer): never folded into a running turn. */
@@ -342,6 +362,19 @@ declare module '../api/methods.ts' {
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string }; result: { ok: true } };
+    /**
+     * C38: this page shows when a meeting is recorded. It says so first on every connection; a page that does not (an app
+     * from before recording) counts as one whose person cannot see it, and then nothing is recorded.
+     */
+    'calls.showsRecording': { params: void; result: { ok: true } };
+    /** C38: this PC records the call it is in; answers once everyone in it can see that. `wish`: what the summary should hold. */
+    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string } };
+    /** The next bytes of the mixed sound (base64). */
+    'calls.recordAudio': { params: { id: string; data: string }; result: { ok: true } };
+    /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
+    'calls.recordSpeech': { params: { id: string; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
+    /** The recording ends; its sound, transcript and summary come into the call's chat. */
+    'calls.recordStop': { params: { id: string }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */

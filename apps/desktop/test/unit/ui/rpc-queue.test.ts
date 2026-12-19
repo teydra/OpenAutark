@@ -111,3 +111,19 @@ test('a call made while connecting goes out when the socket opens within the lim
   await flush();
   assert.deepEqual(socket.sent.filter((frame) => frame.method === 'chats.list').length, 1);
 });
+
+test('what a page says as a connection opens goes out before the calls that waited, on every connection', async (t) => {
+  const mod = await phonePage(t);
+  mod.rpc.onOpening(() => { void mod.rpc.call('calls.showsRecording').catch(() => undefined); });
+  void mod.rpc.call('calls.start', { conversationId: 'conv_1' }).catch(() => undefined);
+  const sent = () => FakeSocket.all.at(-1)!.sent.map((frame) => frame.method).filter((method) => method?.startsWith('calls.'));
+  FakeSocket.all[0]!.onopen!();
+  await flush();
+  assert.deepEqual(sent(), ['calls.showsRecording', 'calls.start'], 'the PC knows it before the call starts');
+  FakeSocket.all[0]!.onclose!({ code: 1006 });
+  mock.timers.tick(2_000);
+  assert.equal(FakeSocket.all.length, 2);
+  FakeSocket.all[1]!.onopen!();
+  await flush();
+  assert.equal(sent()[0], 'calls.showsRecording', 'again on the next one');
+});
