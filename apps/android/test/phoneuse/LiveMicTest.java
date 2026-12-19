@@ -153,9 +153,13 @@ public final class LiveMicTest {
 
     /** The phone's microphone runs this loop, and never waits inside a read. */
     private static void wiring() throws Exception {
-        String mic = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"),
-                "app/src/main/java/com/teydralab/autark/android/phoneuse/Mic.java")), StandardCharsets.UTF_8);
-        check(mic.contains("new LiveMic("), "Mic reads through LiveMic");
+        String mic = source("Mic");
+        check(mic.contains("new MicRun(this::open, this::openAgain") && source("MicRun").contains("new LiveMic("), "Mic reads through LiveMic");
         check(mic.contains("AudioRecord.READ_NON_BLOCKING"), "a read that hangs could never be noticed");
+    }
+
+    private static String source(String name) throws Exception {
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"),
+                "app/src/main/java/com/teydralab/autark/android/phoneuse/" + name + ".java")), StandardCharsets.UTF_8);
     }
 }

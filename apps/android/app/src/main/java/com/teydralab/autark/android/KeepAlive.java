@@ -216,7 +216,8 @@ public final class KeepAlive extends Service {
         boolean phone = nativeCall;
         boolean listen = hotword && !on;
         boolean voiceSame = on == live && Objects.equals(what, kind) && project == projection && phone == phoneCallWanted;
-        if (voiceSame && (on || hotword) == mic && listen == listening) return;
+        // a microphone type Android refused (from the background) is asked for again: without it the listener hears only silence
+        if (voiceSame && (on || hotword) == mic && listen == listening && micHeld == mic) return;
         if (on && !live) since = System.currentTimeMillis();
         live = on;
         kind = what;

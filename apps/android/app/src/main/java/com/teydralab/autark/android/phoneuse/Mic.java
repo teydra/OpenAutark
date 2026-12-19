@@ -15,16 +15,12 @@ import android.os.SystemClock;
 import android.util.Log;
 
 public final class Mic implements MicSource { // 28.11.2026: MicSource – or MixedMic, with the phone's sound
-    /** Gets every block the microphone heard (the Mic's own thread). */
-    public interface Sink { void heard(short[] block, int count); }
-
     private static final LiveMic.Clock CLOCK = new LiveMic.Clock() {
         @Override public long now() { return SystemClock.elapsedRealtime(); }
         @Override public void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
     };
     private final Context context;
-    private LiveMic live;
-    private Thread reader;
+    private final MicRun run = new MicRun(this::open, this::openAgain, CLOCK);
 
     Mic(Context context) { this.context = context; }
 
@@ -35,19 +31,14 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
 
     /** Starts recording into `sink`; false when the microphone cannot be opened (no right, taken by another app).
      *  `lost` runs once on the Mic's thread when the microphone stops answering while it records and stays gone. */
-    @Override public synchronized boolean start(Sink sink, Runnable lost) {
-        if (live != null) return true;
-        LiveMic.Recorder first = open();
-        if (first == null) return false;
-        LiveMic mine = new LiveMic(() -> {
-            Log.w("autark", "the microphone gave no sound: opened again");
-            return open();
-        }, sink::heard, lost, CLOCK);
-        live = mine;
-        reader = new Thread(() -> mine.run(first), "autark-mic");
-        reader.setDaemon(true);
-        reader.start();
-        return true;
+    @Override public boolean start(Sink sink, Runnable lost) { return run.start(sink, lost); }
+
+    /** Stops recording; returns once the last block was handed on and the recorder is released (MicRun). */
+    @Override public void stop() { run.stop(); }
+
+    private LiveMic.Recorder openAgain() {
+        Log.w("autark", "the microphone gave no sound: opened again");
+        return open();
     }
 
     /** One recorder, recording; null when the microphone cannot be had. */
@@ -77,18 +68,5 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
                 mine.release();
             }
         };
-    }
-
-    /** Stops recording; returns once the last block was handed on (at most a moment). */
-    @Override public void stop() {
-        Thread thread;
-        synchronized (this) {
-            if (live != null) live.stop();
-            live = null;
-            thread = reader;
-            reader = null;
-        }
-        if (thread == null || thread == Thread.currentThread()) return;
-        try { thread.join(500); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
     }
 }

@@ -4,7 +4,10 @@
 package com.teydralab.autark.android.phoneuse;
 
 public interface MicSource {
+    /** Gets every block the microphone heard (the microphone's own thread). */
+    interface Sink { void heard(short[] block, int count); }
+
     /** False when it could not start (no microphone right, no microphone). */
-    boolean start(Mic.Sink sink, Runnable lost);
+    boolean start(Sink sink, Runnable lost);
     void stop();
 }

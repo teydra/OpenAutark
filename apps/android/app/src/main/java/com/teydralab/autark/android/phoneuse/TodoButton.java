@@ -78,7 +78,9 @@
 // opening asks once in the panel, never while locked; while locked the quick area shows only how many important lines
 // wait, and nothing changes the choice.
 // "Hey Autark" (task 2.1.29, 16.12.2026; Hotword): with the phone's switch on, a WakeWord listens while the bubble shows on a lit
-// screen outside the app and nothing else uses the microphone (followWake); the phrase opens the panel and starts the mic's take.
+// screen outside the app and nothing else uses the microphone (followWake); at the words light runs out from the bubble (WakeGlow),
+// the panel opens and the listener's own open microphone becomes the mic's take (wakeDictate), so what is said right after them
+// is in it. One recorder at a time: whoever opens another calls stopWake first, which returns once the listener's is released.
 // Never: keeps the person's text or shots anywhere but this panel, its outbox entry (the app's own files) and the RPC, or
 // shows in the AI's screenshot.
 package com.teydralab.autark.android.phoneuse;
@@ -154,6 +156,8 @@ final class TodoButton {
     private static final int TAB_BAR_H_DP = 48;
     private static final int PANEL_DP = 264;
     private static final int ICON_DP = 36;
+    /** The panel has this long to open after "Hey Autark"; then the listener's microphone closes. */
+    private static final long WAKE_MS = 5_000;
     private static final int THUMB_DP = 34;
     /** A drop with the finger this close to a side edge makes the tab. */
     private static final int EDGE_DP = 14;
@@ -241,6 +245,8 @@ final class TodoButton {
     /** A manual screenshot is on its way. */
     private boolean shooting;
     private final ShotFlash flash;
+    /** The light at "Hey Autark". */
+    private final WakeGlow glow;
     /** The page the last Send from the panel took, until the panel folds; which Send that was. */
     private final SentPage<Bitmap> sentPage = new SentPage<>();
     private int sendTurn;
@@ -340,9 +346,14 @@ final class TodoButton {
     /** The draft on the phone's disk as it changes (12.12.2026: a long dictation died with the app); read back at start(). */
     private final BubbleDraft kept;
     private boolean closed;
-    /** "Hey Autark" (Hotword): the listener running now, or null; whether the phrase opened the panel and its editor starts a take. */
+    private TakeWaves waves;
+    /** "Hey Autark" (Hotword): the listener running now, or null. */
     private WakeWord wake;
+    /** The words were heard: the panel is opening and takes over the listener's microphone (only with `wake`). */
     private boolean wakeTake;
+    /** Not before this (elapsedRealtime): the microphone could not be had. */
+    private long wakeNot;
+    private final Runnable wakeLate = this::stopWake;
     private final Runnable wakeCheck = this::followWake;
 
     /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden; the draft's
@@ -457,6 +468,7 @@ final class TodoButton {
         this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
         this.place = service.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
         this.flash = new ShotFlash(service, windows, main);
+        this.glow = new WakeGlow(service, windows, main, ORANGE);
         this.density = service.getResources().getDisplayMetrics().density;
         this.profileLanguage = SpeechLang.valid(place.getString("speech_lang", null));
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
@@ -540,6 +552,7 @@ final class TodoButton {
 
     void prepareShot(ShotHide hide) {
         flash.end();
+        glow.end();
         BubbleCapture.Shot shot = hide.shot;
         capture.begin(shot, look == Look.PANEL || activity != null);
         if ((look == Look.PANEL) != (activity != null)) { shot.cancel(); return; }
@@ -553,6 +566,7 @@ final class TodoButton {
         CountDownLatch hidden = new CountDownLatch(1);
         main.post(() -> {
             flash.end();
+            glow.end();
             capture.hide(true);
             if (root == null) { hidden.countDown(); return; }
             ShotHide.afterFrame(surface(), main, hidden::countDown); // the frame without it has reached the screen (ShotHide)
@@ -814,6 +828,7 @@ final class TodoButton {
         dropHold(); // a hold whose window went records nothing more
         dotDragged = false;
         flash.end();
+        glow.end();
         if (root == null) return;
         look = Look.DOT;
         dropRow();
@@ -844,7 +859,7 @@ final class TodoButton {
         if (next != Look.PANEL) {
             endTyping();
             BubbleTyping.end(host);
-            wakeTake = false;
+            if (wakeTake) stopWake();
             dropSentPage();
         }
         root.setVisibility(next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
@@ -912,7 +927,7 @@ final class TodoButton {
             field.setSelection(restored.start, restored.end);
             resizePanel();
             window.grow(closeIcon);
-            if (wakeTake) { wakeTake = false; dictate(); } // "Hey Autark" opened the panel: it listens, as after a tap on its mic
+            if (wakeTake) wakeDictate(); // "Hey Autark" opened the panel: it listens, as after a tap on its mic
         }
 
         @Override public void resized() { resizePanel(); }
@@ -1366,7 +1381,7 @@ final class TodoButton {
             dictation = take;
             transcribing = take.finished(); // already ended by itself: its words are on their way
             show(Look.PANEL);
-            if (transcribing) { mic.clearColorFilter(); mic.setAlpha(0.4f); } else mic.setColorFilter(ORANGE);
+            if (transcribing) { mic.clearColorFilter(); mic.setAlpha(0.4f); } else { mic.setColorFilter(ORANGE); showWaves(take); }
             say(transcribing ? "Transcribing …" : "Still recording. Tap the mic to stop, or send.");
             return;
         }
@@ -1619,7 +1634,8 @@ final class TodoButton {
         input.addView(icon(R.id.autark_action_photo, R.drawable.ic_todo_camera, "Take a photo", () -> { if (!busy && recording == null) { showMenu(false); takePhoto(); } }));
         attach = icon(R.id.autark_action_attach, R.drawable.ic_todo_attach, "Attach", this::attachTapped);
         input.addView(attach);
-        input.addView(new View(service), new LinearLayout.LayoutParams(0, 1, 1));
+        waves = new TakeWaves(service, ORANGE);
+        input.addView(waves, new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
         mic = icon(R.id.autark_action_dictate, R.drawable.ic_todo_mic, "Dictate", this::dictate);
         input.addView(mic);
         sendIcon = icon(R.id.autark_action_send_task, R.drawable.ic_todo_send, "Send task", () -> { if (!aiTap()) submit(); });
@@ -2825,9 +2841,26 @@ final class TodoButton {
     private void followWake() {
         main.removeCallbacks(wakeCheck);
         if (closed || !Hotword.on(service)) { stopWake(); return; }
-        if (root == null || appFront || locked() || micBusy() || wakeTake) stopWake();
-        else if (wake == null) { WakeWord listener = Hotword.listener(service); if (listener.start(this::woke)) wake = listener; }
+        if (root == null || locked()) stopWake();
+        else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
+            if (appFront || micBusy()) stopWake();
+            else if (wake == null && SystemClock.elapsedRealtime() >= wakeNot) listen();
+        }
         main.postDelayed(wakeCheck, Hotword.CHECK_MS);
+    }
+
+    private void listen() {
+        Hotword.follow(service); // the service may have lost the microphone type meanwhile (a new process)
+        WakeWord listener = Hotword.listener(service);
+        // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
+        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) wakeLost(); }))) wake = listener;
+        else wakeLost();
+    }
+
+    /** The microphone went or could not be had: asked for again later, so its green dot does not go on and off. */
+    private void wakeLost() {
+        stopWake();
+        wakeNot = SystemClock.elapsedRealtime() + Hotword.AGAIN_MS;
     }
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
@@ -2836,20 +2869,44 @@ final class TodoButton {
                 || DotCall.PHONE.active() || KeepAlive.holdsMicrophone();
     }
 
-    private void stopWake() { if (wake != null) { wake.stop(); wake = null; } }
-
-    /** The phrase was heard (the listener stopped itself): what a tap on the mic does, in the open panel. */
-    private void woke() {
+    /** The listener ends; its microphone is released when this returns (WakeEar.stop). One a take took over stays the take's. */
+    private void stopWake() {
+        main.removeCallbacks(wakeLate);
+        wakeTake = false;
+        WakeWord listener = wake;
         wake = null;
-        if (closed || root == null || micBusy()) { followWake(); return; }
-        if (look == Look.PANEL && field != null) dictate();
-        else { wakeTake = true; open(); wakeTake = look == Look.PANEL && field == null; }
+        if (listener != null) listener.stop();
+    }
+
+    /** The words were heard and the listener keeps what is said since: the light, the panel, then wakeDictate. */
+    private void woke() {
+        if (wakeTake) return;
+        if (closed || root == null || micBusy()) { stopWake(); return; }
+        glow.show(look == Look.PANEL ? mic : look == Look.TAB ? tab : dot);
+        wakeTake = true;
+        main.postDelayed(wakeLate, WAKE_MS);
+        if (look != Look.PANEL) open(); // its window says when the field is there (attach)
+        else if (field != null) wakeDictate();
+    }
+
+    /** The panel is there: the listener's running microphone becomes the take, with all that was said since the words. */
+    private void wakeDictate() {
+        if (micBusy()) { stopWake(); return; }
+        MicSource said = wake == null ? null : wake.take();
+        if (said != null) wake = null; // the take's from now on; without one the mic opens its own
+        stopWake();
+        dictate(said);
+        if (said != null && dictation == null) said.stop(); // no take came of it (no link, no microphone)
     }
 
     // ------------------------------------------------------------------ dictation
 
     /** The mic: a tap records (the mic orange), the next tap hands the take to the PC; its words replace the selection or go at the caret. */
-    private void dictate() {
+    private void dictate() { dictate(null); }
+
+    /** `said`: the microphone "Hey Autark" left open, which is the take's then, at once and alone – Android's question for the
+     *  phone's sound would come between the words and the take. */
+    private void dictate(MicSource said) {
         if (busy || asking || field == null) return;
         if (dictation != null) { finishDictation(); return; } // a second tap ends the take
         stopAudio(true); // one microphone at a time: a running recording is attached first
@@ -2863,7 +2920,7 @@ final class TodoButton {
         // Detaching a native editor can end selection action mode. Snapshot before hiding the IME.
         int start = field.getSelectionStart(), end = field.getSelectionEnd();
         endTyping();
-        if (!PhoneAudio.on(service)) { startDictation(link, null, null); return; }
+        if (said != null || !PhoneAudio.on(service)) { startDictation(link, null, null, said); return; }
         // 28.11.2026 "Include phone audio": Android asks for this take first (the panel folds to the dot meanwhile, as for a photo)
         collapse();
         draftStart = start;
@@ -2875,25 +2932,32 @@ final class TodoButton {
             asking = false;
             if (root == null || closed || dictation != null || UseLink.linked() != link) { PhoneAudio.release(service, projection); return; }
             if (look != Look.PANEL) show(Look.PANEL);
-            startDictation(link, projection, why);
+            startDictation(link, projection, why, null);
         });
     }
 
-    /** Records a take: the microphone alone, or with the phone's sound over `projection`; `why`: why it is alone although wanted. */
-    private void startDictation(UseLink link, MediaProjection projection, String why) {
-        stopWake(); // one microphone at a time
+    /** Records a take: the microphone alone, or with the phone's sound over `projection`; `why`: why it is alone although wanted;
+     *  `said`: the microphone of "Hey Autark", still open. */
+    private void startDictation(UseLink link, MediaProjection projection, String why, MicSource said) {
+        stopWake(); // one microphone at a time: released before the next one opens
         dropSentPage();
         Dictation[] mine = new Dictation[1];
-        MicSource source = projection == null ? new Mic(service)
+        MicSource source = said != null ? said : projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
         mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
+        if (said != null) mine[0].called();
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;
         keepAwake();
         if (mic != null) mic.setColorFilter(ORANGE); // Autark orange while it records
+        showWaves(mine[0]);
         String alone = PhoneAudioText.line(why);
         say(alone != null ? alone : "Listening … tap again to finish.");
+    }
+
+    private void showWaves(Dictation take) {
+        if (waves != null) waves.follow(() -> dictation == take && !transcribing ? take.level() : -1);
     }
 
     /** The take goes to the PC (a second mic tap, Collapse, Send); the mic is dimmed until the words are there. */

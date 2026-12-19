@@ -1,7 +1,9 @@
-// Owns: host checks of "Hey Autark" (task 2.1.29) – the phrase in the spellings recognizers write, no wake on everyday words,
-// and the wiring: the switch is the phone's own (Hotword, the bubble's preferences, off by default), the page sets and hears
-// it (NativePort 'hotword'), the service holds the microphone for it (KeepAlive.hotword), the bubble stops listening before its
-// own takes and starts the mic's take on the phrase (TodoButton). Never: a device test (recognizer, microphone, battery).
+// Owns: host checks of "Hey Autark" around its listener (task 2.1.29, 19.12.2026) – the words leave the take's text in the
+// spellings recognizers write, and nothing else does – and the wiring: the switch is the phone's own (Hotword, the bubble's
+// preferences, off by default), the page sets and hears it (NativePort 'hotword'), the service holds the microphone for it
+// (KeepAlive.hotword), no recognizer of the phone is in it, and the bubble hands the listener's microphone to the take, answers
+// on the screen and lets go of it before it opens another (TodoButton). WakeEarTest has the handover itself, WordEarTest the
+// hearing. Never: a device test (microphone, battery).
 package com.teydralab.autark.android.phoneuse;
 
 public final class WakeWordTest {
@@ -12,37 +14,71 @@ public final class WakeWordTest {
         if (!ok) throw new AssertionError(what);
     }
 
+    private static void after(String said, String rest) {
+        String got = WakeWord.after(said);
+        check(rest.equals(got), "“" + said + "” gives “" + got + "”, not “" + rest + "”");
+    }
+
     private static String source(String path) throws java.io.IOException {
         return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    private static String part(String source, String from, String to) {
+        int at = source.indexOf(from);
+        check(at >= 0, "there is " + from);
+        return source.substring(at, source.indexOf(to, at + from.length()));
+    }
+
     public static void main(String[] args) throws Exception {
-        for (String said : new String[] { "Hey Autark", "hey autark", "Hey, Autark!", "hey Autark schreib mir was", "ok so hey autark",
-                "Hey Autarch", "hey auto ark", "hey out arc", "Hi Autark", "Hej autark", "heyautark", "Hey Autarq", "hey Autárk" }) {
-            check(WakeWord.heard(said), "wakes: " + said);
+        for (String words : new String[] { "Hey Autark", "hey autark,", "Hey, Autark!", "Hey Autarch", "hey auto ark", "Hi Autark.", "Hej autark", "heyautark",
+                "Hey Autarq", "hey Autárk", "Hey OTAK", "Hey, Otalk.", "Hey Otark –", "Hey out arc", "Hey Mark", "Autark,", "Hallo Autark" }) {
+            after(words, "");
+            after(words + " schreib mir eine Mail", "Schreib mir eine Mail");
         }
-        for (String said : new String[] { null, "", "autark", "Autark ist toll", "hey", "hey auto", "hey, are you there", "heater park",
-                "hey Mark", "hey otto", "das Auto parkt", "the house is autark", "hey alter", "hey what are you" }) {
-            check(!WakeWord.heard(said), "stays asleep: " + said);
+        // what the PC's German recognizer (fastconformer-de) wrote for the words in 13 made-up voices
+        for (String words : new String[] { "Hei Autak.", "Hei au Tag,", "Hei au Tark.", "Hei Authak.", "Ei autak,", "Ei autok,", "Hei Autac,", "Hei AU Tag,",
+                "Hei Autra,", "Ei Autag,", "Hei audac,", "Hey autag,", "Herr Auta,", "Herr Autaki" }) {
+            after(words + " wie wird das Wetter morgen?", "Wie wird das Wetter morgen?");
         }
+        after("Hey Autark, \"quote\" this", "\"quote\" this");
+        after("Hey Autark. Über den Bericht.", "Über den Bericht.");
+        for (String other : new String[] { "", "Schreib mir eine Mail", "Hey, are you there", "The car is parked", "Das Auto parkt hier" }) after(other, other);
 
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("createOnDeviceSpeechRecognizer") && hotword.contains("EXTRA_PREFER_OFFLINE"), "recognised on the phone where it can be");
-        check(hotword.contains("implements WakeWord"), "today's listener sits behind the one seam");
-        check(!hotword.contains("http"), "no cloud of its own");
+        check(hotword.contains("new WakeEar(new Mic(context), new WordEar("), "the app's own ear on one open microphone");
+        String manifest = source("app/src/main/AndroidManifest.xml");
+        check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
+                "no recognizer of the phone: it opened and closed the microphone for every utterance and was deaf in between");
+        for (String file : new String[] { "Hotword", "WakeEar", "WordEar", "MicRun" }) {
+            String code = source("app/src/main/java/com/teydralab/autark/android/phoneuse/" + file + ".java");
+            check(!code.contains("http") && !code.contains("UseLink") && !code.contains("FileOutputStream"), file + ": nothing goes out or is kept before the words");
+        }
         String port = source("app/src/main/java/com/teydralab/autark/android/NativePort.java");
         check(port.contains("case \"hotword\": if (in.has(\"on\")) Hotword.set(activity, in.optBoolean(\"on\")); sendHotword();"), "the page sets the switch and hears the answer");
         String keep = source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java");
         check(keep.contains("mic = on || hotword;"), "the service holds the microphone while it listens");
+        check(keep.contains("listen == listening && micHeld == mic) return;"), "a microphone type Android refused is asked for again");
         check(keep.contains("service.micHeld && service.live"), "the bubble's call logic still sees only the page's voice");
+
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
-        check(button.contains("String why) {\n        stopWake();"), "the mic's take stops the listener first");
-        check(button.contains("if (wakeTake) { wakeTake = false; dictate(); }"), "the phrase starts what the mic button starts");
-        check(button.contains("root == null || appFront || locked() || micBusy() || wakeTake"), "no listening without the bubble, in the app, locked or with the microphone busy");
-        String manifest = source("app/src/main/AndroidManifest.xml");
-        check(manifest.contains("android.speech.RecognitionService"), "Android 11+ lets the app bind the recognizer");
+        String follow = part(button, "    private void followWake() {", "    private void listen() {");
+        check(follow.contains("if (closed || !Hotword.on(service)) { stopWake(); return; }") && follow.indexOf("Hotword.on(service)") < follow.indexOf("listen();"),
+                "switched off the microphone is not opened");
+        check(follow.contains("if (root == null || locked()) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
+                "no listening without the bubble, in the app, locked or with the microphone busy");
+        String woke = part(button, "    private void woke() {", "    // ----");
+        check(woke.contains("glow.show(") && woke.indexOf("glow.show(") < woke.indexOf("open();"), "the words are answered on the screen at once");
+        check(woke.contains("wake.take()") && woke.contains("dictate(said);"), "the take gets the listener's microphone");
+        check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
+        String start = part(button, "    private void startDictation(", "    private void showWaves(");
+        check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
+        check(start.contains("said != null ? said :") && start.contains("mine[0].called();") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
+        String hold = button.substring(0, button.indexOf("holdTake = take;"));
+        check(hold.lastIndexOf("stopWake();") > hold.lastIndexOf("mine[0] = new Dictation("), "the dot's hold: the listener lets go before it records");
+        String record = part(button, "    private void recordAudio() {", "note.start()");
+        check(record.contains("stopWake();"), "an audio recording: the listener lets go first");
         System.out.println("WakeWordTest: " + assertions + " assertions passed");
     }
 }
