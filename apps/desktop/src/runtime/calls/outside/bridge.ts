@@ -189,7 +189,7 @@ export class Bridges {
     bridge.told = bridge.phase;
     const text = bridgeText(MEETING_NAMES[bridge.meeting.service], bridge.phase, bridge.words, bridge.why);
     try {
-      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId } } } });
+      this.s.chats.send({ conversationId: bridge.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: bridge.callId, outside: bridge.phase } } } });
     } catch (error) { this.deps.warn('outside bridge: not told', { callId: bridge.callId, error: reason(error) }); }
   }
 

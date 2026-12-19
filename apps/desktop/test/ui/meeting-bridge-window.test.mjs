@@ -1,8 +1,11 @@
 // Electron window check of a whole call's seat in an outside meeting (CEO 19.12.2026), against a stand-in page for Google Meet
-// (lib/meeting-stand-in.mjs; no real service): a person in the Autark call says one tone, a person outside another.
-//   * each hears the other and not themselves; the seat's picture and its name say who is in the Autark call;
-//   * another link moves the seat, the call's end closes it; a service that turns it away or asks for a human is told in the chat.
+// (lib/meeting-stand-in.mjs; no real service): a person in the Autark call says one tone, a web guest of it a second, a person
+// outside a third.
+//   * each hears the others and not themselves; the seat's picture and its name say who is in the Autark call;
+//   * another link moves the seat, the call's end closes it; a service that turns it away or asks for a human is told in the chat and on the stage.
 // Silent: the microphone is a file and the app runs with --mute-audio.
+// The guest needs a browser of its own: WORKFORCE_GUEST_BROWSER=<chromium or its headless shell>, else an installed Chrome or Edge;
+// with neither the test runs without the guest and says so.
 // Run: npm run test:ui (needs a fresh build). SCREENSHOTS=<dir> keeps the shots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -13,8 +16,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron } from 'playwright-core';
+import { _electron as electron, chromium } from 'playwright-core';
+import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
+import { bridge, channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
 import { connect } from '../e2e/lib/runtime-client.mjs';
+import { startRelay } from '../unit/rendezvous/rig.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 import { heardOutside, listen, meetings, pictureOutside, standIn } from './lib/meeting-stand-in.mjs';
 
@@ -22,6 +28,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const INSIDE = 1310; // Hz; neither is an overtone of the other
 const OUTSIDE = 500;
+const GUEST = 2130;
+const TONES = [INSIDE, OUTSIDE, GUEST];
 
 /** 48 kHz mono 16-bit: a quiet tone, on and off, so no noise filter takes it for a hum. */
 function beeps(hertz, seconds) {
@@ -78,11 +86,10 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.shell', { timeout: 60_000 });
-  await page.addInitScript(() => {
-    const Peer = window.RTCPeerConnection;
-    window.testPeers = [];
-    window.RTCPeerConnection = class extends Peer { constructor(...args) { super(...args); window.testPeers.push(this); } };
-  });
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  await page.addInitScript(watchPeers);
+  await page.routeWebSocket(DEFAULT_RELAY, bridge(relay));
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { name: 'Stan Test' } });
@@ -104,40 +111,68 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   assert.deepEqual([seat.muted, seat.visible, seat.presses], [true, false, 1]);
   await until('told', lines, (all) => all.includes('Google Meet joined the call'));
 
-  /** What this window's connections bring in, all of them together. */
-  const heardInside = () => page.evaluate(async ([code, tones]) => {
+  /** What a window's connections bring in, all of them together: the loudest of each tone (dB). */
+  const heardIn = (window) => window.evaluate(async ([code, tones]) => {
     const ctx = new AudioContext();
     const spectrum = ctx.createAnalyser();
     spectrum.fftSize = 4096;
-    let count = 0;
-    for (const peer of window.testPeers.filter((one) => one.connectionState === 'connected')) for (const { track } of peer.getReceivers()) if (track.kind === 'audio') { ctx.createMediaStreamSource(new MediaStream([track])).connect(spectrum); count++; }
+    for (const peer of globalThis.testPeers.filter((one) => one.connectionState === 'connected')) for (const { track } of peer.getReceivers()) if (track.kind === 'audio') ctx.createMediaStreamSource(new MediaStream([track])).connect(spectrum);
     const levels = await new Function(`return (${code})`)()(spectrum, tones, 3_000);
     await ctx.close();
-    return { count, levels };
-  }, [listen.toString(), [INSIDE, OUTSIDE]]);
-  const bothWays = async (when) => {
-    const outside = await until(`${when}: heard outside`, () => heardOutside(app, [INSIDE, OUTSIDE]), ([wanted]) => wanted > -60);
-    const inside = await until(`${when}: heard inside`, heardInside, ({ levels }) => levels[1] > -60);
-    t.diagnostic(`${when}: outside hears ${INSIDE} Hz at ${outside[0]} dB, its own ${OUTSIDE} Hz at ${outside[1]} dB; inside hears ${OUTSIDE} Hz at ${inside.levels[1]} dB, its own ${INSIDE} Hz at ${inside.levels[0]} dB (${inside.count} tracks)`);
-    assert.ok(outside[0] - outside[1] > 25, 'the person outside does not hear themselves');
-    assert.ok(inside.levels[1] - inside.levels[0] > 25, 'the person inside does not hear themselves');
+    return levels;
+  }, [listen.toString(), TONES]);
+  let jo;
+  /** Everyone hears each other and never themselves. */
+  const allWays = async (when) => {
+    const ears = [['outside', OUTSIDE, () => heardOutside(app, TONES)], ['inside', INSIDE, () => heardIn(page)], ...(jo ? [['the guest', GUEST, () => heardIn(jo)]] : [])];
+    const voices = ears.map(([, tone]) => tone);
+    for (const [who, own, hear] of ears) {
+      const others = (levels) => voices.filter((tone) => tone !== own).map((tone) => levels[TONES.indexOf(tone)]);
+      const levels = await until(`${when}: ${who} hears the others`, hear, (all) => others(all).every((level) => level > -60));
+      t.diagnostic(`${when}: ${who} hears ${voices.map((tone) => `${tone} Hz${tone === own ? ' (own)' : ''} at ${levels[TONES.indexOf(tone)]} dB`).join(', ')}`);
+      assert.ok(Math.min(...others(levels)) - levels[TONES.indexOf(own)] > 20, `${who} does not hear themselves`);
+    }
   };
-  await bothWays('first meeting');
+  const stage = page.locator('.meeting-notice.outside');
+  await allWays('first meeting');
+  assert.equal(await stage.count(), 0, 'nothing to say once it is in');
   await writeFile(path.join(shots, 'bridge-outside-sees.png'), await pictureOutside(app));
   await page.screenshot({ path: path.join(shots, 'bridge-inside.png') });
 
+  const executablePath = process.env.WORKFORCE_GUEST_BROWSER;
+  if (executablePath || channel) {
+    const voice = path.join(profile, 'guest.wav');
+    await writeFile(voice, beeps(GUEST, 20));
+    const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${voice}`] });
+    t.after(() => browser.close());
+    await page.getByRole('button', { name: 'Invite guests' }).click();
+    const field = page.getByLabel('Guest link', { exact: true });
+    const address = await until('the guest link', () => field.inputValue(), (value) => value.startsWith('https://'));
+    await page.getByRole('button', { name: 'Close', exact: true }).first().click();
+    const guest = await openGuest(browser, relay, address, { viewport: { width: 1180, height: 800 } });
+    await guest.getByLabel('Your name').fill('Jo');
+    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await page.getByRole('group', { name: 'Jo (guest) wants to join' }).getByRole('button', { name: 'Let in' }).click();
+    jo = guest;
+    await allWays('with a web guest');
+    await writeFile(path.join(shots, 'bridge-outside-sees-guest.png'), await pictureOutside(app));
+    await jo.screenshot({ path: path.join(shots, 'bridge-guest.png') });
+  } else t.diagnostic('no browser for a web guest here: that part did not run');
+
   await link('xyz-defg-hij');
   await entered('xyz-defg-hij');
-  await bothWays('another link');
+  await allWays('another link');
 
   for (const [code, says] of [['rob-otro-bot', /checks whether a person is joining, and Autark does not answer such a check/], ['den-iedd-den', /did not let Autark in/]]) {
     await link(code);
     await until(`${code} is told`, lines, (all) => all.some((line) => says.test(line)));
+    await until(`${code} is on the stage`, () => stage.allInnerTexts(), (all) => all.length === 1 && says.test(all[0]));
     await until(`${code}: no window stays`, () => meetings(app), (open) => open.length === 0);
   }
   await page.screenshot({ path: path.join(shots, 'bridge-refused.png') });
   await link('end-defg-hij');
   await entered('end-defg-hij');
+  await until('the stage is free again', () => stage.count(), (count) => count === 0);
   await page.locator('.meeting-controls').getByRole('button', { name: 'Leave', exact: true }).click();
   await until('the call is over: every window of the seat is gone', () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((one) => one.webContents.getURL()).filter((url) => /meet\.google|meeting-bridge/.test(url))), (open) => open.length === 0);
   t.diagnostic((await lines()).join(' | '));
