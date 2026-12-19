@@ -100,6 +100,29 @@ test('a guest link reaches just its meeting, never another one, and dies with th
   await refused(a.fragment);
 });
 
+test('the link stays the same when the host loses the connection: the guest joins again with it', { timeout: 20_000 }, async (t) => {
+  const sockets: WebSocket[] = [];
+  const Real = globalThis.WebSocket;
+  globalThis.WebSocket = class extends Real { constructor(url: string | URL) { super(url); sockets.push(this); } };
+  t.after(() => { globalThis.WebSocket = Real; });
+  const net = await rig(t);
+  const { host, seen, fragment, named } = await net.host();
+  host.direct(true);
+  const guest = await net.guest(fragment, 'Jo');
+  await until('in', () => !!guest.seen.inside);
+  sockets[0]!.close();
+  await until('lost', () => guest.seen.gone !== undefined && !named('Jo'));
+  await until('back', () => sockets.length === 3 && sockets[2]!.readyState === 1);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const again = await net.guest(fragment, 'Jo');
+  await until('in again', () => !!again.seen.inside);
+  assert.ok(again.session.say('Hello'));
+  await until('heard', () => seen.lines.length === 1);
+  assert.equal(seen.ended, 0);
+  host.close();
+  await until('ended', () => again.seen.gone === 'ended');
+});
+
 test('before Let in a guest gets "wait" and nothing else, and nothing of theirs gets through', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { host, seen, fragment, named } = await net.host();
