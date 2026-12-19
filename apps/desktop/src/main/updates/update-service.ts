@@ -14,12 +14,14 @@
 // call runs), and the log keeps only news: an update found, the first failed check of a streak and its recovery, a
 // download/restart failure, the install steps, and checks a person asked for. A failed download tries again by itself with
 // a growing gap, and a pressed Update (`wanted`) holds through it up to the install; on a full disk it waits for the next
-// click, and only the slow background check tries again by itself.
+// click, and only the slow background check tries again by itself. With beta() on, a check also sees GitHub prereleases
+// (X.Y.Z-beta.N); turned off, a beta on its way is let go and an installed one stays until a newer official version.
 // Owns: UpdateState, check/download/install/apply/defer, when to check, the automatic-restart countdown.
 // Never: an import of electron or electron-updater (both are injected), a relaunch before prepareInstall() drained the app.
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
+import { isBeta } from '../../shared/model/autark-releases.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
 import { diskFull, failureText, MESSAGES, type UpdaterCall } from './failures.ts';
 import { openManualDownload } from './manual-download.ts';
@@ -41,6 +43,8 @@ export interface UpdateServiceOptions extends TimerHooks {
   /** A Linux .deb install (host/package-format.ts): installs only through an updater with authorizeInstall, else it is a download for the person. */
   deb?: boolean;
   autoDownload(): boolean;
+  /** The person gets beta versions here (asked before every check). */
+  beta(): boolean;
   /** Collects the live facts for the restart gate (renderer, idle, runtime). */
   facts(): Promise<GateFacts>;
   /** Drains the app before the installer starts; throws to abort. B-080: `to` – the version being installed (the next start answers it). */
@@ -102,7 +106,7 @@ export class UpdateService {
       version: options.version,
       percent: 0,
       automaticInstall: options.deb ? !!updater.authorizeInstall : options.platform !== 'darwin' || updater.installsItself === true, // macOS builds are ad hoc signed: self-update or manual download
-      downloadURL: downloadURL(options.platform, options.arch, options.deb) ?? undefined,
+      downloadURL: this.link(),
       ...(options.deb && updater.authorizeInstall ? { needsPassword: true } : {}),
     };
     updater.autoDownload = false;
@@ -162,12 +166,28 @@ export class UpdateService {
   /** A check a person asked for (the update control's retry, another device's Update button): runs now, says its result in the log. */
   check(): Promise<UpdateState> { return this.run('person'); }
 
+  /** The beta switch changed: a beta on its way is let go when it is off now, then the check runs. While a call runs, that call comes back here. */
+  async channelChanged(): Promise<UpdateState> {
+    if (this.busy) return this.state;
+    if (this.unwantedBeta) {
+      this.wanted = false;
+      this.timers.clear('restart');
+      this.emit({ status: 'idle', availableVersion: undefined, downloadURL: this.link(), percent: 0, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
+    }
+    return this.run('person');
+  }
+
+  private get unwantedBeta(): boolean { return isBeta(this.value.availableVersion) && !this.options.beta(); }
+
+  private link(version?: string): string | undefined { return downloadURL(this.options.platform, this.options.arch, this.options.deb, version) ?? undefined; }
+
   private async run(by: CheckBy): Promise<UpdateState> {
     if (!this.active || this.busy || ['downloading', 'downloaded', 'installing'].includes(this.value.status)) return this.state;
     this.busy = true;
     this.running = 'check';
     this.lastCheck = this.timers.now();
     let ok = true;
+    this.updater.allowPrerelease = this.options.beta();
     try { await this.updater.checkForUpdates(); } catch (error) { ok = false; this.failed('check', error, by); } finally { this.busy = false; this.running = undefined; }
     if (ok && this.failures > 0) this.options.log?.(`update check works again after ${this.failures} failed`);
     if (ok) this.failures = 0;
@@ -175,6 +195,7 @@ export class UpdateService {
     this.armCheck(this.next());
     const download = this.pendingDownload || (this.wanted && this.value.automaticInstall);
     this.pendingDownload = false;
+    if (this.updater.allowPrerelease !== this.options.beta()) return this.channelChanged(); // switched while it checked
     if (download) await this.download();
     return this.state;
   }
@@ -186,6 +207,7 @@ export class UpdateService {
     this.running = 'download';
     this.emit({ status: 'downloading', percent: 0, message: undefined, failure: undefined });
     try { await this.updater.downloadUpdate(); this.brokenDownloads = 0; } catch (error) { this.failed('download', error); } finally { this.busy = false; this.running = undefined; }
+    if (this.unwantedBeta) return this.channelChanged(); // switched off while it loaded
     if (this.state.status !== 'downloaded') return this.state;
     if (this.wanted) await this.install(false).catch((error: unknown) => { if (clicked) throw error; });
     else void this.evaluateRestart(); // 'update-downloaded' came while busy
@@ -322,10 +344,10 @@ export class UpdateService {
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {
       if (info.version !== this.value.availableVersion) this.options.log?.(`update available: ${info.version ?? 'unknown version'}`);
-      this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, availableVersion: info.version });
+      this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, availableVersion: info.version, downloadURL: this.link(info.version) });
       if (this.options.autoDownload() && this.value.automaticInstall && this.automaticFor(info.version)) this.pendingDownload = true;
     }
-    if (event === 'update-not-available') { this.wanted = false; this.emit({ status: 'current', availableVersion: undefined, percent: 0, message: undefined, failure: undefined }); }
+    if (event === 'update-not-available') { this.wanted = false; this.emit({ status: 'current', availableVersion: undefined, downloadURL: this.link(), percent: 0, message: undefined, failure: undefined }); }
     if (event === 'download-progress') this.emit({ status: 'downloading', percent: Math.max(0, Math.min(100, Math.round(info.percent ?? 0))) });
     if (event === 'update-downloaded') {
       this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });

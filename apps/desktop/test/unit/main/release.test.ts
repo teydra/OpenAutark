@@ -19,6 +19,8 @@ test('the stable latest-download links point at OpenAutark', () => {
   assert.equal(downloadURL('linux', 'x64'), `${LATEST}autark-linux-x64.AppImage`);
   assert.equal(downloadName('linux', 'arm64'), null);
   assert.equal(downloadURL('win32', 'arm64'), null);
+  assert.equal(downloadURL('linux', 'x64', true, '0.3.70'), `${LATEST}autark-linux-x64.deb`);
+  assert.equal(downloadURL('linux', 'x64', true, '0.3.70-beta.2'), `${RELEASE_URL}/download/v0.3.70-beta.2/autark-linux-x64.deb`, 'a beta is never the latest release');
 });
 
 test('the packaged feed and the push contact name the same repository; the appId stays', () => {
