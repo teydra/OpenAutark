@@ -126,6 +126,7 @@ public final class DraftSyncTest {
         final List<TodoPost.Item> files = new ArrayList<>(), went = new ArrayList<>();
         boolean held, again;
         int gone;
+        final List<String> tooBig = new ArrayList<>();
         final DraftSync sync = new DraftSync(this, Runnable::run);
 
         /** The app starts (again) with what `disk` and the recordings of before hold. */
@@ -160,6 +161,7 @@ public final class DraftSyncTest {
             disk = Json.write(draft);
         }
         @Override public void gone(int count) { gone += count; }
+        @Override public void tooBig(boolean files) { tooBig.add(files ? "files" : "words"); }
 
         void hears(Pc pc) { if (sync.news(pc.event())) again = true; }
 
@@ -541,6 +543,16 @@ public final class DraftSyncTest {
         phone.text = "w".repeat(DraftSync.TEXT_MAX + 1);
         phone.meet(pc, A);
         check(pc.count("tasks.saveDraft") == 0 && phone.text.length() > DraftSync.TEXT_MAX, "a line longer than the PC takes stays whole on the phone");
+        phone.text += "w";
+        phone.meet(pc, A);
+        equal(Arrays.asList("words"), phone.tooBig, "and the person hears it, once");
+        phone.text = "w".repeat(DraftSync.TEXT_MAX);
+        phone.meet(pc, A);
+        equal(DraftSync.TEXT_MAX, pc.text.length(), "short enough again, it goes across");
+        phone.text += "w";
+        phone.meet(pc, A);
+        equal(Arrays.asList("words", "words"), phone.tooBig, "too long again: said again");
+        phone.tooBig.clear();
         phone.text = "";
         TodoPost.Item odd = phone.record(3);
         odd.pc = Json.map("fileId", "fi_odd", "name", " a\n b" + "c".repeat(400));
@@ -557,6 +569,12 @@ public final class DraftSyncTest {
         over.pc = Json.map("fileId", "fi_over"); // from a merge of two full lines
         phone.meet(pc, A);
         equal(writes + 1, pc.count("tasks.saveDraft"), "nor is a line with too many files sent to be refused");
+        equal(Arrays.asList("files"), phone.tooBig, "the recording that stays here is said once, not with every round");
+        phone.files.remove(over);
+        phone.meet(pc, A);
+        phone.record(3);
+        phone.meet(pc, A);
+        equal(Arrays.asList("files", "files"), phone.tooBig, "one too many again: said again");
     }
 
     private static void caret() {

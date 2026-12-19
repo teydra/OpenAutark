@@ -213,6 +213,7 @@ final class TodoButton {
         }
         @Override public void keep() { keepDraft(); }
         @Override public void gone(int files) { say(files == 1 ? "One file is no longer in Autark." : files + " files are no longer in Autark."); }
+        @Override public void tooBig(boolean files) { say("Not saved in Autark: more than " + (files ? "100 files." : "400,000 characters.")); }
     }, this::onMain);
     /** Typing reaches the PC this often, not per key. */
     private static final long SYNC_MS = 1_000;

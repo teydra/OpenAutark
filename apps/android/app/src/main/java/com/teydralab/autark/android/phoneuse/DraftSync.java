@@ -38,6 +38,8 @@ final class DraftSync {
         void keep();
         /** So many files the PC no longer has left the line. */
         void gone(int files);
+        /** The PC does not take the line as long as it is: too many `files`, or else too many words. Once, until it fits again. */
+        void tooBig(boolean files);
     }
 
     /** Runs a job on the main thread and returns once it ran. */
@@ -82,6 +84,8 @@ final class DraftSync {
     /** Uploaded recordings of before by their sound's file name, until they are back in the line (known, back). */
     private final Map<String, Map<String, Object>> awaited = new LinkedHashMap<>();
     private boolean back;
+    /** The line is longer than the PC takes, and the person heard it. */
+    private boolean over;
 
     DraftSync(Line line, Main main) { this.line = line; this.main = main; }
 
@@ -127,6 +131,7 @@ final class DraftSync {
         stay.clear();
         place = null;
         stale = true;
+        over = false;
     }
 
     /** What a restart needs besides the words (draft.json), or null when there is nothing. */
@@ -187,6 +192,14 @@ final class DraftSync {
         for (TodoPost.Item item : line.files())
             if (TodoPost.Item.AUDIO.equals(item.kind) && item.here() && item.pc == null && !stay.contains(item)) return item;
         return null;
+    }
+
+    /** What the PC does not take stays here without a save; the person hears it once, and again after the line had fitted. */
+    private void measure() {
+        int files = mine().files.size();
+        boolean tooMany = files > FILES_MAX || files == FILES_MAX && next() != null, was = over;
+        over = tooMany || line.text().length() > TEXT_MAX;
+        if (over && !was) line.tooBig(tooMany);
     }
 
     /** Whether the line may meet the PC at `at` now. A line with another company's words waits for that one, unless its own PC has it whole. */
@@ -283,7 +296,7 @@ final class DraftSync {
         boolean step() throws Outbox.Waiting, Outbox.Refused, InterruptedException {
             if (words()) return true;
             TodoPost.Item sound = on(() -> ready(at) && mine().files.size() < FILES_MAX ? next() : null);
-            if (sound == null) return false;
+            if (sound == null) { on(() -> { if (ready(at)) measure(); return null; }); return false; }
             upload(sound);
             return true;
         }
