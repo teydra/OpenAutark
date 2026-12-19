@@ -227,15 +227,15 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
     side: { open: (peerId, send) => memberLines?.open(line(peerId), send), message: (peerId, text) => memberLines?.message(line(peerId), text) },
   });
   const off = rpc.on('calls.signal', (event) => { if (event.callId === callId && event.conversationId === conversationId) audio.receive(event.from, event.data); });
-  const refresh = () => {
+  const refresh = (relinked = false) => {
     if (!can('calls.peers')) return;
     rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
       own = me;
       for (const peer of peers) names.set(peer.id, peer.name);
-      audio.update(me, peers);
+      audio.update(me, peers, relinked);
     }, () => undefined);
   };
-  const reopened = rpc.onOpen(refresh);
+  const reopened = rpc.onOpen(() => refresh(true));
   refresh();
   return { refresh, stop: () => { off(); reopened(); stop(); } };
 }
