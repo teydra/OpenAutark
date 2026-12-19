@@ -62,6 +62,42 @@ test('the owner makes a person CEO: top of the org, every space, and their devic
   assert.equal(isCeo(r.db, anna.person.id), false);
 });
 
+test('a CEO made a member with the role alone has what they had as a member, never a CEO\'s rights', async (t) => {
+  const r = peopleRig();
+  t.after(() => r.cleanup());
+  const { id } = (await r.join('Anna Berg')).person;
+  const save = (patch: Record<string, unknown>) => r.owner.call<Person>('people.save', { id, ...patch });
+  const scopes = { spaces: ['sp_company'], startChats: false, assignAgents: false };
+  await save({ scopes, managerId: 'ag_manager' });
+  await save({ role: 'ceo', managerId: null });
+  const member = await save({ role: 'member' });
+  assert.equal(member.role, 'member');
+  assert.deepEqual(member.scopes, scopes);
+  assert.equal(member.managerId, 'ag_manager');
+  // What was said in the same step, or while she was a CEO, holds.
+  await save({ role: 'ceo', managerId: null });
+  assert.equal((await save({ role: 'member', managerId: null })).managerId, undefined);
+  await save({ managerId: 'ag_manager' });
+  await save({ role: 'ceo', managerId: 'ag_research' });
+  assert.equal((await save({ role: 'member' })).managerId, 'ag_research');
+  // A space or manager gone since is left out, and does not stand in the way.
+  await save({ managerId: 'ag_manager' });
+  await save({ role: 'ceo', managerId: null });
+  r.org.spaceList = r.org.spaceList.filter((space) => space.id !== 'sp_company');
+  r.org.update('ag_manager', { archivedAt: 1 } as never);
+  const left = await save({ role: 'member' });
+  assert.deepEqual(left.scopes, { ...scopes, spaces: [] });
+  assert.equal(left.managerId, undefined);
+});
+
+test('a CEO from the start, made a member, has what a new person gets', async (t) => {
+  const r = peopleRig();
+  t.after(() => r.cleanup());
+  const fresh = await r.owner.call<Person>('people.save', { name: 'Ben Vogt' });
+  const cara = await r.owner.call<Person>('people.save', { name: 'Cara Diaz', role: 'ceo' });
+  assert.deepEqual((await r.owner.call<Person>('people.save', { id: cara.id, role: 'member' })).scopes, fresh.scopes);
+});
+
 test('session.info: a CEO gets exactly the CEO methods more than a member – never accounts, keys, secrets or Settings', async (t) => {
   const { r, ceo, ben } = await withCeo();
   t.after(() => r.cleanup());

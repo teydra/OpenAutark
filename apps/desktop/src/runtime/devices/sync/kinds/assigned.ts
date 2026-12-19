@@ -11,7 +11,7 @@
 import type { RuntimeServices } from '../../../contracts.ts';
 import { HUMAN_ID } from '../../../../shared/ids.ts';
 import { cleanScopes } from '../../../../shared/model/from-row.ts';
-import { CEO_SCOPES, type PersonScopes } from '../../../../shared/model/people.ts';
+import { CEO_SCOPES, NEW_PERSON_SCOPES, type PersonScopes } from '../../../../shared/model/people.ts';
 import { json, type Db } from '../../../db/database.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { KvRepo } from '../../../store/kv.ts';
@@ -65,10 +65,11 @@ const ofCeo = (row: PersonRow): boolean => json<State>(row.scopes, {}).role === 
 export interface MemberRights { rights: PersonScopes; manager: string | null }
 const stored = (row: PersonRow): MemberRights => ({ rights: cleanScopes(json(row.scopes, {})), manager: row.manager_id ?? null });
 const noted = (db: Db, ref: string) => new KvRepo(db).get<MemberRights>(ASSIGNED, rightsKey(ref));
-/** A member's are in their row, a CEO's in the note; without one (a CEO from the start) it is what their row says. */
+/** A member's are in their row, a CEO's in the note; without one (a CEO from the start) they are a new person's. */
 export function memberRights(db: Db, ref: string): MemberRights | undefined {
   const row = personRow(db, ref);
-  return row && ((ofCeo(row) ? noted(db, ref) : undefined) ?? stored(row));
+  if (!row || !ofCeo(row)) return row && stored(row);
+  return noted(db, ref) ?? { ...stored(row), rights: { ...NEW_PERSON_SCOPES } };
 }
 /** Written before a member becomes a CEO: from then on their row holds a CEO's rights. */
 export function keepRights(db: Db, ref: string, at: number): void {
@@ -113,6 +114,7 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
   };
   const writeRights = (user: UserEntry, state: State, at: number): void => {
     const row = personRow(s.db, user.ref);
+    if (!row && feed.get('people', user.ref)?.gone) return; // removed here: nothing to write, and asking again brings nothing
     if (!row) throw new Error('the record of that person is not here yet');
     const member: MemberRights = { rights: cleanScopes(state.rights), manager: typeof state.manager === 'string' ? state.manager : null };
     if (ofCeo(row)) new KvRepo(s.db).set(ASSIGNED, rightsKey(user.ref), member, at); else setRow(user.ref, member.rights, member.manager, at);

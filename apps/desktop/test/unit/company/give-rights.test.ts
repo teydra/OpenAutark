@@ -45,6 +45,24 @@ test('every device of a CEO knows what a new CEO had as a member, also one that 
   }
 });
 
+test('a role taken back alone gives the rights and manager back on every PC', async (t) => {
+  const { world, pcs } = await linked(t, [first, second]);
+  const [tower] = pcs;
+  edit(tower, { startChats: false, assignAgents: false });
+  const before = rights(tower);
+  const reports = manager(tower);
+  assert.ok(reports);
+  tower.deps.people.save({ id: ANNA, role: 'ceo' }, 'human');
+  await quiet(world);
+  tower.deps.people.save({ id: ANNA, role: 'member' }, 'human');
+  await quiet(world);
+  for (const pc of pcs) {
+    assert.equal(role(pc), 'member', pc.id);
+    assert.deepEqual(rights(pc), before, pc.id);
+    assert.equal(manager(pc), reports, pc.id);
+  }
+});
+
 for (const asked of [false, true]) {
   const who = asked ? 'the other PC asks first' : 'it asks first';
 
@@ -126,6 +144,27 @@ for (const asked of [false, true]) {
       assert.equal(pc.numbers.userOf(cara)?.role, 'member', pc.id);
       assert.deepEqual(pc.deps.people.require(cara).scopes, narrow, pc.id);
     }
+  });
+
+  test(`rights edited elsewhere of a person removed here count as taken, and nobody asks for them again (${who})`, async (t) => {
+    const { world, pcs } = await linked(t, [first, second]);
+    const [tower, notebook] = pcs;
+    const cara = tower.deps.people.save({ name: 'Cara' }, 'human').id;
+    await quiet(world);
+    const { scopes } = notebook.deps.people.require(cara);
+    const refused: unknown[] = [];
+    for (const pc of pcs) pc.h.services.log.warn = (line: string, data?: unknown) => { if (line === 'synced thing not applied') refused.push({ pc: pc.id, data }); };
+    off(world, notebook);
+    notebook.deps.people.save({ id: cara, scopes: { ...scopes, startChats: !scopes.startChats } }, 'human');
+    tower.h.clock.set(T + 5_000_000); // the removal is the later change
+    tower.deps.people.forget(cara); // what remove() ends with; the rig has no chats or tasks to hand over
+    on(world, notebook, asked);
+    await quiet(world);
+    assert.deepEqual(refused, []);
+    const line = (pc: Pc) => pc.h.db.get<{ l: number; at: number; h: string }>('SELECT l, at, h FROM feed WHERE kind = ? AND id = ?', [ASSIGNED, `rights:${cara}`]);
+    assert.ok(line(notebook));
+    assert.deepEqual(line(tower), line(notebook));
+    for (const pc of pcs) assert.equal(pc.deps.people.get(cara), undefined, pc.id);
   });
 
   test(`a device given holds against a PC that changed it later, before it had decisions (${who})`, async (t) => {

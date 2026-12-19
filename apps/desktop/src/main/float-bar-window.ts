@@ -23,7 +23,7 @@ import { PageWatch } from './float-bar-watch.ts';
 
 export const FLOAT_PARTITION = 'wf-float';
 export const FLOAT_ORIGIN = 'wf-file://float';
-const MAX_BODY = 16 * 1024 * 1024; // a two-minute dictation as base64 WAV is about 5 MB
+export const MAX_BODY = 64 * 1024 * 1024; // the page's longest take (TAKE_MS) is about 49 MB as base64 WAV
 const SCREENS = ['display-added', 'display-removed', 'display-metrics-changed'] as const;
 const SCREENS_MS = 300; // one change of the screens comes as several events
 

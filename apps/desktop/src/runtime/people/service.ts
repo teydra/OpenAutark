@@ -21,13 +21,13 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { Avatar } from '../../shared/model/org.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { CEO_SCOPES, hasJoined, isPersonId, OWNER_ALIAS, type Person, type PersonAudit, type PersonRole, type PersonScopes } from '../../shared/model/people.ts';
+import { CEO_SCOPES, hasJoined, isPersonId, NEW_PERSON_SCOPES, OWNER_ALIAS, type Person, type PersonAudit, type PersonRole, type PersonScopes } from '../../shared/model/people.ts';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, RuntimeServices, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { defaultAvatar } from '../org/avatar.ts';
 import { employerPeople } from '../devices/company-facts.ts';
-import { keepRights } from '../devices/sync/kinds/assigned.ts';
+import { keepRights, memberRights } from '../devices/sync/kinds/assigned.ts';
 import { cleanAvatar, cleanName, cleanText } from '../org/validate.ts';
 import { checkPersonManager } from './manager.ts';
 import { offboard } from './offboard.ts';
@@ -119,7 +119,7 @@ export class PeopleService {
     if (!name && id !== HUMAN_ID) throw new WorkforceError('bad_request', 'Enter a name.', { details: { field: 'name' } });
     const next: Person = current ? { ...current } : {
       id, name: name ?? '', title: '', avatar: defaultAvatar(id, name ?? ''), status: 'invited', owner: false, role: 'member',
-      scopes: { ...cleanScopes({}), spaces: 'all' }, createdAt: now, updatedAt: now,
+      scopes: { ...NEW_PERSON_SCOPES }, createdAt: now, updatedAt: now,
     };
     if (id !== HUMAN_ID && name) {
       if (current?.avatar.kind === 'initials' && input.avatar === undefined && name !== current.name) next.avatar = defaultAvatar(id, name);
@@ -134,6 +134,7 @@ export class PeopleService {
       next.role = role;
     }
     if (next.role === 'ceo' && id !== HUMAN_ID) next.scopes = { ...CEO_SCOPES };
+    else if (current?.role === 'ceo' && id !== HUMAN_ID) this.memberAgain(next, input);
     if (input.managerId !== undefined) next.managerId = checkPersonManager(this.repo, this.deps.services()?.org, id, input.managerId ?? undefined);
     next.updatedAt = now;
     this.deps.db.tx(() => {
@@ -159,7 +160,7 @@ export class PeopleService {
     const name = cleanName(user.name);
     const person: Person = {
       id: user.ref, name, title: (user.title ?? '').slice(0, 80), avatar: defaultAvatar(user.ref, name), status: 'active', owner: false, role: 'member',
-      scopes: { ...cleanScopes({}), spaces: 'all' }, createdAt: user.addedAt || now, updatedAt: now, joinedAt: user.addedAt || now,
+      scopes: { ...NEW_PERSON_SCOPES }, createdAt: user.addedAt || now, updatedAt: now, joinedAt: user.addedAt || now,
     };
     this.deps.db.tx(() => {
       this.repo.save(person);
@@ -277,6 +278,21 @@ export class PeopleService {
   label(person: Pick<Person, 'name' | 'title'>): string { return person.title ? `${person.name} · ${person.title}` : person.name; }
 
   // ------------------------------------------------------------------ internals
+
+  /** A CEO becomes a member: what is not said in the same step is as they had it as one (the manager named meanwhile stays).
+   *  A space or manager that is gone since is left out, never widened. */
+  private memberAgain(next: Person, input: SaveInput): void {
+    const { rights, manager } = memberRights(this.deps.db, next.id)!;
+    const org = this.deps.services()?.org;
+    if (input.scopes === undefined) {
+      const known = new Set(org?.spaces().map((space) => space.id) ?? []);
+      next.scopes = { ...rights, spaces: rights.spaces === 'all' ? 'all' : rights.spaces.filter((space) => known.has(space)) };
+    }
+    if (input.managerId !== undefined || next.managerId !== undefined || manager === null) return;
+    try { next.managerId = checkPersonManager(this.repo, org, next.id, manager); } catch (error) {
+      if (!(error instanceof WorkforceError)) throw error;
+    }
+  }
 
   private checkScopes(scopes: PersonScopes): PersonScopes {
     const clean = cleanScopes(scopes);

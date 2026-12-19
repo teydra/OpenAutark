@@ -16,9 +16,11 @@ import { KEPT_NOTE } from '../../../src/main/float-held.ts';
 import { CALL_START_MS, FloatBar, SHOT_MS } from '../../../src/main/float-bar.ts';
 import type { FloatDeps, FloatPlace } from '../../../src/main/float-bar-types.ts';
 import { CALL_W, DOT, PANEL_H, PANEL_W, TAB_W, inside, panelAt, tabAt, type FloatLook, type Rect } from '../../../src/main/float-bar-place.ts';
-import { readAction } from '../../../src/main/float-bar-window.ts';
+import { MAX_BODY, readAction } from '../../../src/main/float-bar-window.ts';
 import { trayMenu } from '../../../src/main/tray.ts';
-import { floatPage } from '../../../src/main/float-bar-page.ts';
+import { TAKE_MS, floatPage } from '../../../src/main/float-bar-page.ts';
+import { isId } from '../../../src/shared/ids.ts';
+import { AUDIO_DECODE_LIMITS } from '../../../src/shared/api/host-bridge.ts';
 import { readFileSync } from 'node:fs';
 import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
@@ -44,6 +46,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
       call: (async (method: string, params: any) => {
         calls.push({ method, params });
         if (method === 'files.upload') return { id: `f${calls.length}`, name: params.name, mime: params.mime, size: 1, createdAt: 0 };
+        if (method === 'files.uploadChunk') return { received: params.index + 1, ...(params.final ? { file: { id: `f${calls.length}`, name: params.name, mime: params.mime, size: 1, createdAt: 0 } } : {}) };
         if (method === 'voice.transcribe') {
           if (deaf-- > 0) throw new Error('no ears');
           return { text: options.heard ?? 'fix the header' };
@@ -504,6 +507,30 @@ test('the rail icon: a pull near the screen edge stays inside the work area', ()
   r.setCursor(5000, -40);
   r.bar.handle('pull');
   assert.ok(r.bounds().x + DOT <= AREA.width && r.bounds().y >= 0);
+});
+
+// 19.12.2026: a long dictation was lost: the window refused it above 16 MB, files.upload above 25 MB.
+test('a long take goes up in pieces of at most 4 MB, whole and in order, and is heard', async () => {
+  const r = rig();
+  const long = Buffer.alloc(30 * 1024 * 1024 + 7, 'abcdefghijklm');
+  const view = await r.bar.act({ act: 'hear', wav: long.toString('base64') });
+  assert.equal(view.text, 'fix the header');
+  assert.equal(r.calls.filter((call) => call.method === 'files.upload').length, 0);
+  const pieces = r.calls.filter((call) => call.method === 'files.uploadChunk').map((call) => call.params);
+  const bytes = pieces.map((piece) => Buffer.from(piece.dataBase64, 'base64'));
+  assert.ok(bytes.every((piece) => piece.length <= 4 * 1024 * 1024));
+  assert.ok(Buffer.concat(bytes).equals(long));
+  assert.deepEqual(pieces.map((piece) => piece.index), pieces.map((_, index) => index));
+  assert.deepEqual(pieces.map((piece) => piece.final === true), pieces.map((_, index) => index === pieces.length - 1));
+  assert.ok(isId(pieces[0].uploadId, 'up') && pieces.every((piece) => piece.uploadId === pieces[0].uploadId));
+  const heard = r.calls.findIndex((call) => call.method === 'voice.transcribe');
+  assert.equal(r.calls[heard]!.params.fileId, `f${heard}`, 'the file of the last piece');
+});
+
+test('the longest take the page records passes the window and is heard to its end', () => {
+  const wav = TAKE_MS / 1000 * AUDIO_DECODE_LIMITS.rate * 2 + 44;
+  assert.ok(Math.ceil(wav / 3) * 4 + 1000 < MAX_BODY);
+  assert.ok(TAKE_MS < AUDIO_DECODE_LIMITS.maxMs);
 });
 
 // Einfach-Runde 29.11.2026: a recording nobody could hear is kept.

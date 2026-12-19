@@ -24,6 +24,9 @@ import { pcm16Bytes, pcm16Wav, resample } from '../shared/voice/wav.ts';
 import { BUBBLE_BG, markSvg } from '../shared/brand/autark-mark.ts';
 import { QUICK_WORDS } from './float-quick.ts';
 
+/** The longest take: hearing decodes 20 minutes of a file (AUDIO_DECODE_LIMITS.maxMs); the page ends one before that. */
+export const TAKE_MS = 19 * 60_000;
+
 /** The dot is the Autark mark on the phone's round colour, as on the phone (owner 15.12.2026: no box with a tick). */
 const MARK = markSvg(22).replace('<svg ', '<svg class="mark" ');
 
@@ -206,6 +209,11 @@ function openMic() { // one that does not open in time is given up, and closed a
   mic.then((take) => { clearTimeout(timer); if (late) take.stop().catch(() => {}); }, () => clearTimeout(timer));
   return Promise.race([mic, new Promise((_, fail) => { timer = setTimeout(() => { late = true; fail(new Error('no microphone')); }, MIC_MS); })]).catch((error) => { inHand(-1); throw error; });
 }
+const TAKE_MS = ${TAKE_MS};
+function limited(take, end) { // the take ends by itself at TAKE_MS, as with a tap or a release
+  const timer = setTimeout(end, TAKE_MS);
+  return { stop: () => { clearTimeout(timer); return take.stop(); } };
+}
 let rec = null, hearing = null, takes = 0; // hearing: the stopped take's words on their way ({ n, done })
 function takeState() { // while a take runs the × cancels it
   const on = !!rec || !!hearing, close = $('close');
@@ -227,7 +235,7 @@ async function micToggle() {
     done();
     return;
   }
-  try { rec = await openMic(); $('mic').classList.add('on'); takeState(); } catch { say('No microphone.'); }
+  try { rec = limited(await openMic(), micToggle); $('mic').classList.add('on'); takeState(); } catch { say('No microphone.'); }
 }
 /** Throws the running take away, or drops the words still being heard; true when there was one. */
 function cancelTake() {
@@ -252,11 +260,12 @@ let taking = null, shooting = null; // promises: the release may come before the
 function holdDown() {
   $('dot').classList.add('rec');
   shooting = act({ act: 'hold' });
-  taking = openMic().catch(() => null); // at once, beside the shot: the first words count
+  taking = openMic().then((take) => limited(take, holdUp)).catch(() => null); // at once, beside the shot: the first words count
 }
 async function holdUp() {
   const pending = taking; taking = null;
-  const take = pending ? await pending : null;
+  if (!pending) return; // it ended at TAKE_MS
+  const take = await pending;
   await shooting;
   $('dot').classList.remove('rec');
   if (!take) { act({ act: 'open' }); return; }
