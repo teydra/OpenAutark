@@ -11,10 +11,10 @@ import { ctxFor, setup, tool } from '../tools/helpers.ts';
 
 const BOUNDED = { timeout: 15_000 };
 const textOf = (out: ToolOutput) => out.content.filter((part) => part.type === 'text').map((part) => (part as { text: string }).text).join('\n');
-const ONE = { tool: 'page.act', properties: { action: { type: 'string', enum: ['click', 'fill'] }, n: { type: 'integer' } }, required: ['action'], on: 'page' as const };
-interface Press { action: string; n?: number }
+const ONE = { tool: 'page.act', properties: { action: { type: 'string', enum: ['click', 'fill'] }, n: { type: 'integer' }, submit: { type: 'boolean' } }, required: ['action'], on: 'page' as const };
+interface Press { action: string; n?: number; submit?: boolean }
 
-/** A registry with a tool that takes steps; `shown` is the page, `on` what a step does to it. */
+/** A registry with a tool that takes steps; `shown` is the page, `on` what a step does to it. A step sends unless it says submit: false. */
 function rig(on: (step: Press) => Partial<ToolOutput> | void = () => {}) {
   const h = setup();
   const registry = new Registry({ services: () => h.services });
@@ -26,11 +26,11 @@ function rig(on: (step: Press) => Partial<ToolOutput> | void = () => {}) {
     inputSchema: { type: 'object', properties: { tab: { type: 'string' }, steps: { type: 'array', items: { type: 'object' } } }, additionalProperties: false },
     waitsOn: 'page', needs: {},
     describe: (args) => ({ summary: `${steps(args).length} steps`, external: true }),
-    run: (args, ctx) => runWithWaits(steps(args), ctx, { tab: args.tab }, async (part, before) => {
+    run: (args, ctx) => runWithWaits(steps(args), ctx, { place: { tab: args.tab }, sends: (step) => step.submit !== false }, async (part, before) => {
       let done = 0;
       let answer: Partial<ToolOutput> | void;
       for (const step of part) { ran.push(`${before + done + 1}:${step.action}${step.n ?? ''}${'waitFor' in step ? '!' : ''}`); answer = on(step); if (answer?.isError) break; done += 1; }
-      return { content: [{ type: 'text', text: `did ${done} of ${part.length}` }], structured: { done, total: part.length, tab: 't' }, effect: { status: answer?.isError ? 'failed' : 'confirmed' }, ...(answer?.isError && !done ? { isError: true } : {}) };
+      return { content: [{ type: 'text', text: `did ${done} of ${part.length}` }], structured: { done, total: part.length, tab: 't' }, ...(part.some((step) => step.submit !== false) ? { effect: { status: answer?.isError ? 'failed' as const : 'confirmed' as const } } : {}), ...(answer?.isError && !done ? { isError: true } : {}) };
     }),
   }));
   let calls = 0;
@@ -44,6 +44,16 @@ test('a step waits before the next one runs; steps without a wait run together',
   assert.match(text, /^did 2 of 2\nWaited \d+(\.\d)? s: it came\.\ndid 2 of 2$/);
   assert.deepEqual(r.ran, ['1:fill1', '2:click', '3:fill2', '4:fill3'], 'read like single calls ("1" fits a number), and no step sees its waitFor');
   assert.deepEqual([out.structured, out.isError, out.effect], [{ done: 4, total: 4, tab: 't' }, undefined, { status: 'confirmed' }]);
+});
+
+test('the effect is that of the whole run: nothing went out before the sending step, and it is open once one ran', BOUNDED, async () => {
+  const wait = { text: 'never', timeoutMs: 100 };
+  const status = async (steps: Array<Record<string, unknown>>, on?: (step: Press) => Partial<ToolOutput> | void) => (await rig(on).call('page.act', { steps })).out.effect?.status;
+  assert.equal(await status([{ action: 'fill', submit: false, waitFor: wait }, { action: 'click' }]), 'failed', 'stopped before the step that sends');
+  assert.equal(await status([{ action: 'click', waitFor: wait }, { action: 'fill', submit: false }]), 'unknown', 'it sent, then the run stopped');
+  assert.equal(await status([{ action: 'click', waitFor: { timeoutMs: 100 } }, { action: 'click', n: 2 }], (step) => (step.n === 2 ? { isError: true } : undefined)), 'unknown', 'the first went out, the second failed');
+  assert.equal(await status([{ action: 'click', waitFor: { timeoutMs: 100 } }, { action: 'fill', submit: false }]), 'confirmed');
+  assert.equal(await status([{ action: 'fill', submit: false, waitFor: wait }, { action: 'fill', submit: false }]), undefined, 'no step sends: no outside effect');
 });
 
 test('a wait that does not come ends the run, says what did not run, and the call\'s own wait does not start', BOUNDED, async () => {
@@ -74,7 +84,7 @@ test('a wrong step is named with its field, and none runs', BOUNDED, async () =>
   const wrong = async (...steps: unknown[]) => (await r.call('page.act', { steps })).text;
   assert.match(await wrong({ action: 'click' }, { action: 'jump' }), /steps\[1\]\.action: /);
   assert.match(await wrong({ n: 1 }), /steps\[0\]\.action: required/);
-  assert.match(await wrong({ action: 'click', colour: 'red' }), /steps\[0\]\.colour: unknown property – a step takes action, n, waitFor/);
+  assert.match(await wrong({ action: 'click', colour: 'red' }), /steps\[0\]\.colour: unknown property – a step takes action, n, submit, waitFor/);
   assert.match(await wrong({ action: 'click' }, { action: 'click', waitFor: { text: 'a', gone: 'b' } }), /steps\[1\]: waitFor takes one condition, not text and gone\./);
   assert.match(await wrong({ action: 'click', waitFor: { file: 'out.txt' } }), /steps\[0\]: waitFor\.file needs a full path\./);
   assert.deepEqual(r.ran, []);

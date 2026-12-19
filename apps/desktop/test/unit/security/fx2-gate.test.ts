@@ -164,7 +164,8 @@ test('files the map did not know: send_file and secrets.import read, secrets.exp
   const url = pathToFileURL(file).href;
   assert.deepEqual(caps(needsOf(realTool('browser.open'), { url }, action(), ctx())), [['web', null], ['read', file]]);
   assert.deepEqual(caps(needsOf(realTool('web.fetch'), { url }, action(), ctx())), [['web', null], ['read', file]]);
-  assert.deepEqual(caps(needsOf(realTool('browser.batch'), { steps: [{ action: 'open', url }] }, action(), ctx())), [['web', null], ['read', file]], 'nested too');
+  assert.deepEqual(caps(needsOf(realTool('browser.act'), { steps: [{ action: 'fill', ref: 'e1', value: url }] }, action(), ctx())), [['web', null], ['read', file]], 'nested too');
+  assert.deepEqual(caps(needsOf(realTool('browser.act'), { steps: [{ action: 'click', ref: 'e1' }, { action: 'upload', ref: 'e2', files: [file, url] }] }, action(), ctx())), [['web', null], ['read', file]], 'an upload among several steps reads the file as well');
   assert.deepEqual(caps(needsOf(realTool('browser.act'), { files: [file] }, action(), ctx())), [['web', null], ['read', file]], 'an upload reads the file');
   assert.deepEqual(caps(needsOf(realTool('media.view'), { path: file }, action(), ctx())), [['read', file]]);
   assert.deepEqual(caps(needsOf({ category: 'write_local' }, { path: file }, action(), ctx())), [['write', file]]);

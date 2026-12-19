@@ -22,7 +22,7 @@ export const BASE_CORE: readonly string[] = [
   'web.fetch', 'shell.exec',
 ];
 
-const BROWSER = ['browser.open', 'browser.snapshot', 'browser.act', 'browser.extract', 'browser.screenshot'];
+const BROWSER = ['browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot'];
 const COMPUTER = ['computer.windows', 'computer.ui_tree', 'computer.act', 'computer.screenshot', 'computer.type', 'computer.key'];
 const MEDIA = ['media.look', 'media.listen', 'media.transcribe', 'media.search', 'media.view'];
 

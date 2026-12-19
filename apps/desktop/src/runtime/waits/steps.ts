@@ -36,8 +36,9 @@ export function notRun(from: number, total: number): string {
 const EFFECTS = ['confirmed', 'failed', 'unknown'] as const;
 
 /** Runs the steps in order, as many together as no wait parts: `run` gets them without `waitFor` and how many ran before
- *  them, and answers with `done` and `total` of its part. `place`: what the call says for every step (tab, where). */
-export async function runWithWaits<S extends object>(steps: ReadonlyArray<WithWait<S>>, ctx: ToolContext, place: Record<string, unknown>, run: (part: S[], before: number) => Promise<ToolOutput>): Promise<ToolOutput> {
+ *  them, and answers with `done` and `total` of its part. `place`: what the call says for every step (tab, where).
+ *  `sends`: whether a step has an outside effect – a run that stopped after one is open, one that stopped before it sent nothing. */
+export async function runWithWaits<S extends object>(steps: ReadonlyArray<WithWait<S>>, ctx: ToolContext, { place, sends }: { place: Record<string, unknown>; sends(step: S): boolean }, run: (part: S[], before: number) => Promise<ToolOutput>): Promise<ToolOutput> {
   if (!ctx.stepWait && steps.some((step) => step.waitFor)) throw new WorkforceError('unavailable', `Nothing here can wait between steps: one call per step, each with its ${WAIT_ARG}.`);
   const parts: ToolOutput[] = [];
   const say = (line: string) => { if (line) parts.push({ content: [{ type: 'text', text: line }] }); };
@@ -71,12 +72,15 @@ export async function runWithWaits<S extends object>(steps: ReadonlyArray<WithWa
     before = end;
   }
   const last = parts.findLast((part) => part.structured !== undefined);
-  const effect = EFFECTS.findLast((status) => parts.some((part) => part.effect?.status === status));
+  const worst = EFFECTS.findLast((status) => parts.some((part) => part.effect?.status === status));
+  const effect = !steps.some(sends) ? undefined
+    : worst === 'unknown' || done === steps.length ? worst
+      : steps.slice(0, done).some(sends) ? 'unknown' : 'failed';
   return {
     content: parts.flatMap((part) => part.content),
     structured: { ...(last?.structured as object | undefined), done, total: steps.length },
     ...(done === 0 && parts.some((part) => part.isError) ? { isError: true } : {}),
-    ...(effect ? { effect: { ...parts.findLast((part) => part.effect?.status === effect)!.effect, status: effect } } : {}),
+    ...(effect ? { effect: { ...parts.findLast((part) => part.effect?.status === effect)?.effect, status: effect } } : {}),
   };
 }
 

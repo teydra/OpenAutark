@@ -48,9 +48,9 @@ test('round 2 (Mika, 30.11.2026): what the Secure row says about sites, messages
   const places = { data: '/autark-data', workspace: '/autark-data/workspace', resources: '/autark-resources', temp: ['/autark-data/tmp'] };
   const verdict = (need: { capability: 'web' | 'message' | 'publish' | 'money' | 'team'; web?: 'search' | 'tab'; site?: string }) => decide(secure, places, { agentId: 'ag_test', ...need }).verdict;
   // "On a website you have allowed ... not before other clicks": for the tool gate a step in an open tab is web 'tab', open
-  for (const name of ['browser.act', 'browser.batch']) {
-    const needs = needsOf(realTool(name), { action: 'click', submit: true }, { summary: name, external: true }, { agentId: 'ag_test' });
-    assert.deepEqual(needs, [{ capability: 'web', web: 'tab' }], `${name}: only the tab's web need, no message or publish`);
+  for (const args of [{ action: 'click', submit: true }, { steps: [{ action: 'click', submit: true }] }]) {
+    const needs = needsOf(realTool('browser.act'), args, { summary: 'browser.act', external: true }, { agentId: 'ag_test' });
+    assert.deepEqual(needs, [{ capability: 'web', web: 'tab' }], "one action or steps: only the tab's web need, no message or publish");
     assert.equal(verdict(needs[0] as { capability: 'web'; web: 'tab' }), 'open');
   }
   // "... the app still asks before a send or post button it recognises": the commit gate inside the step (browser/commit-gate.ts)

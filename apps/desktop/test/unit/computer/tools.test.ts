@@ -31,8 +31,8 @@ const ctx = { agent: agent('ag_1', 'Mira'), runId: 'run_1', mode: 'computer', de
 test('every device tool exists with the right category, remote flag and visibility', () => {
   const expected = [
     'computer.screenshot', 'computer.windows', 'computer.ui_tree', 'computer.act', 'computer.click', 'computer.type', 'computer.key',
-    'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot', 'browser.extract',
-    'browser.tabs', 'browser.batch', 'browser.find', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
+    'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot',
+    'browser.tabs', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.devices', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key',
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
     'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
@@ -45,14 +45,14 @@ test('every device tool exists with the right category, remote flag and visibili
   for (const tool of tools) {
     assert.match(tool.name, /^[a-z][a-z0-9_.-]{0,63}$/);
     assert.equal(tool.inputSchema.type, 'object', tool.name);
-    assert.ok(tool.description.length > 20 && tool.description.length < 600, tool.name); // browser.open says whose browser each place is
+    assert.ok(tool.description.length > 20 && tool.description.length < 650, tool.name); // browser.act says what took two tools before: one action, or several as steps
     if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
     if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret') assert.equal(tool.remote, true, tool.name);
   }
   // files.send is offered in every mode (no tool.modes, tools/registry.ts).
   assert.equal(byName.get('files.send')!.modes, undefined);
-  for (const name of ['browser.open', 'browser.snapshot', 'browser.screenshot', 'browser.extract', 'browser.tabs', 'browser.find', 'browser.console', 'browser.network', 'browser.wait']) assert.equal(byName.get(name)!.category, 'read');
-  for (const name of ['browser.act', 'browser.batch', 'browser.eval']) assert.equal(byName.get(name)!.category, 'device', name);
+  for (const name of ['browser.open', 'browser.snapshot', 'browser.screenshot', 'browser.tabs', 'browser.console', 'browser.network', 'browser.wait']) assert.equal(byName.get(name)!.category, 'read');
+  for (const name of ['browser.act', 'browser.eval']) assert.equal(byName.get(name)!.category, 'device', name);
   assert.equal(byName.get('browser.save_secret')!.category, 'write_local');
   assert.equal(byName.get('browser.save_secret')!.remote, undefined, 'it reads the browser of this PC only');
   assert.equal(byName.get('devices.list')!.category, 'read');

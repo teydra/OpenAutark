@@ -72,7 +72,7 @@ test('the whole way: main stops the batch, the runtime tells the agent how many 
   // the host bridge carries the answer as a message (JSON), the person's setting brings the Slow pace
   const t = toolCtx({ side: async (call: SideBrowserCall) => JSON.parse(JSON.stringify(await driver.call(call))) as SideBrowserResult });
   (t.services as unknown as { settings: unknown }).settings = { get: () => ({ pointer: { pace: 1.5 } }) };
-  const batch = tools.find((entry) => entry.name === 'browser.batch')!;
+  const batch = tools.find((entry) => entry.name === 'browser.act')!;
   const out = await batch.run({ where: 'global', steps: twenty }, t.ctx);
   const call = t.sideCalls.at(-1)!;
   assert.equal(call.pace, 1.5, 'the setting reached the side browser');
@@ -82,7 +82,7 @@ test('the whole way: main stops the batch, the runtime tells the agent how many 
   assert.notEqual(out.isError, true, 'steps ran: no error for the whole call');
   const head = textOf(out).split('\n')[0]!;
   const summary = done % 2 ? 'click element s20' : 'click element s24';
-  assert.equal(head, `Batch: ${done} of 20 steps done – stopped before step ${done + 1} (${summary}) because one call's time was up: steps ${done + 1}–20 did not run. Steps 1–${done} ran and must not be sent again; send only steps ${done + 1}–20 as a new batch.`);
+  assert.equal(head, `Batch: ${done} of 20 steps done – stopped before step ${done + 1} (${summary}) because one call's time was up: steps ${done + 1}–20 did not run. Steps 1–${done} ran and must not be sent again; send only steps ${done + 1}–20 in a new call.`);
   assert.doesNotMatch(textOf(out), /failed/, 'nothing failed: the rest never started');
   // a sending step among those that ran leaves the outside effect open; one among those that never started did not happen
   const sentFirst = await batch.run({ where: 'global', steps: twenty.map((step, i) => (i === 0 ? { ...step, submit: true } : step)) }, t.ctx);
