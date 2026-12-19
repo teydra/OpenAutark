@@ -27,7 +27,7 @@ export function createPcCleanup(s: RuntimeServices, computer: ComputerService): 
       const now = computer.activity.current();
       return now.active || s.clock.now() - now.at < AGENT_REST_MS || computer.lease.current() !== undefined;
     },
-    room: () => roomOf(s),
+    room: () => roomOf(s, computer),
     programs: (signal) => otherPrograms(s, computer, signal),
     judge: async (program, signal) => {
       const answer = await s.decisions.decide({ ...judgement(program, redact), signal }).catch(() => undefined);

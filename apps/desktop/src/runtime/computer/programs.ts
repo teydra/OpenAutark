@@ -69,9 +69,9 @@ export class PcPrograms {
 }
 
 /** What this PC has left now; Windows' commit is read fresh, the device line's may be minutes old. */
-export async function roomOf(s: Pick<RuntimeServices, 'deviceInfo' | 'host'>): Promise<PcRoom> {
+export async function roomOf(s: Pick<RuntimeServices, 'deviceInfo' | 'host'>, computer: Pick<ComputerService, 'platform'>): Promise<PcRoom> {
   const room = s.deviceInfo?.read() ?? { ram: { free: freemem(), total: totalmem() } };
-  const info = room.commit === undefined && process.platform !== 'win32' ? undefined : await s.host.memory?.info().catch(() => undefined);
+  const info = room.commit === undefined && computer.platform !== 'win32' ? undefined : await s.host.memory?.info().catch(() => undefined);
   return { ...room, ...(info?.swapFreeKb ? { commit: info.swapFreeKb * 1024 } : {}) };
 }
 

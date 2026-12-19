@@ -35,7 +35,7 @@ export function memoryTool(computer: ComputerService): ToolDef {
     async run(args, ctx) {
       const s = ctx.services;
       ctx.status(args.program ? `closing ${args.program}` : 'reading the memory');
-      const room = await roomOf(s);
+      const room = await roomOf(s, computer);
       const programs = await otherPrograms(s, computer, ctx.signal);
       const free = `Free: ${gbOf(room.ram.free)} of ${gbOf(room.ram.total)} RAM${room.commit === undefined ? '' : `, ${gbOf(room.commit)} Windows can still give to programs`}${room.disk === undefined ? '' : `, ${gbOf(room.disk.free)} on ${room.disk.name === 'disk' ? 'the disk' : room.disk.name}`}.`;
       if (!programs) throw new WorkforceError('unavailable', `${free} The programs could not be read just now (another reading may be running). I try again in a minute.`);
@@ -53,7 +53,7 @@ export function memoryTool(computer: ComputerService): ToolDef {
       if (holder && holder.id !== callerOf(ctx).id) throw new WorkforceError('conflict', `${holder.name} is working at this PC, so ${program.name} stays open for now.`);
       const result = await computer.programs().close(program, ctx.signal);
       if (result === 'closed' || result === 'open') noteClosing(path.join(s.paths.logs, 'pc-cleanup.md'), { at: s.clock.now(), by: ctx.agent.name, program, result }, redact);
-      if (result === 'closed') return text(`${program.name} is closed; it held ${gbOf(program.bytes)}. Free now: ${gbOf((await roomOf(s)).ram.free)} RAM.`);
+      if (result === 'closed') return text(`${program.name} is closed; it held ${gbOf(program.bytes)}. Free now: ${gbOf((await roomOf(s, computer)).ram.free)} RAM.`);
       if (result === 'open') return text(`${program.name} was asked to close and is still open: it may ask about unsaved work. I leave it to the person and do not ask it again.`);
       throw new WorkforceError('conflict', result === 'used' ? `${program.name} came into use meanwhile. Nothing was closed.` : `Windows gave no answer about ${program.name}. Whether it closed, the list shows (computer.memory).`);
     },

@@ -75,7 +75,7 @@ test('WS7 A: what success means before a method, briefs with settled decisions a
 test('what I learn about people is saved unasked, a password or code never', () => {
   for (const [kind, text] of BOTH) {
     const line = text.split('\n').find((row) => row.includes('`memory.write`')) ?? '';
-    for (const needle of ['Unasked, I save', 'about people', 'a mail address', 'what later turns need', 'never a password or code']) assert.ok(line.includes(needle), `${kind}: ${needle}`);
+    for (const needle of ['Unasked, I save', 'about people', 'a mail address', 'what later turns need', 'no password or code']) assert.ok(line.includes(needle), `${kind}: ${needle}`);
   }
 });
 
