@@ -4,6 +4,9 @@
 // (security/rpc-guard.ts). `device` names another PC (tools/placement.ts), `screen` a phone or browser of it.
 // The sources: which page has what – shared/model/settings-pages.ts; a key – schema.ts; a screen's own value –
 // shared/model/screen-settings.ts; a command – the RPC table (rpc.methods).
+// Reading is open, as settings.get is: an agent of a linked PC or of another company on this PC (a guest) reads this
+// company's settings.json values too, also in Secure mode, where files.read of that file would ask. It holds no secret's text
+// (provider keys are handles); changing and running stay gated for a guest as for anyone.
 // Owns: the two tools and their words. Never: a setting's meaning, a permission, a value, or a secret's text: raw secrets
 // are refused before the journal sees them and masked in what comes back.
 
@@ -141,7 +144,7 @@ function keyLines(page: SettingsPage, settings: Settings): string[] {
     const value = (settings as unknown as Plain)[section.key];
     const values = isPlain(value) ? value : {};
     if (section.free && pageOfKey(section.key) === page) {
-      out.push(`${section.key}.<id>: ${[section.title, ...(section.notes ?? [])].join('. ')}`, ...Object.entries(values).map(([id, entry]) => `${section.key}.${id} = ${oneLine(masked(entry))}`));
+      out.push(`${section.key}.<id>: ${[section.title, ...(section.notes ?? [])].join('. ')}`, ...Object.entries(values).map(([id, entry]) => `${section.key}.${id} = ${oneLine(masked(entry, `${section.key}.${id}`))}`));
     }
     for (const def of section.keys) {
       const path = `${section.key}.${def.key}`;
@@ -251,20 +254,29 @@ function put(patch: Plain, path: string, value: unknown): void {
   at[last] = value;
 }
 
+/** The one rule for both ways (refuseRaw in, masked out): the field at this path holds a secret's text unless it is a handle.
+ *  By its name: a secret word at its end, an environment name ending in _KEY (STRIPE_KEY), or a provider's key. */
+function rawSecret(path: string, value: unknown): boolean {
+  const name = path.slice(path.lastIndexOf('.') + 1);
+  const secret = SECRET_NAME.test(name) || /_KEY$/.test(name) || (name === 'key' && path.startsWith('providers.'));
+  return secret && typeof value === 'string' && value !== '' && !HANDLE.test(value);
+}
+
 /** Throws when a field that holds a secret has its text instead of its handle. */
 function refuseRaw(value: unknown, path: string): void {
-  const name = path.slice(path.lastIndexOf('.') + 1);
-  const secret = SECRET_NAME.test(name) || (name === 'key' && path.startsWith('providers.'));
-  if (secret && typeof value === 'string' && value && !HANDLE.test(value)) throw bad(`${name} takes a secret:// handle, never the secret itself: the tool secrets.save keeps it and gives the handle.`);
+  if (rawSecret(path, value)) throw bad(`${path.slice(path.lastIndexOf('.') + 1)} takes a secret:// handle, never the secret itself: the tool secrets.save keeps it and gives the handle.`);
   if (Array.isArray(value)) value.forEach((item) => refuseRaw(item, path));
   else if (isPlain(value)) for (const [key, item] of Object.entries(value)) refuseRaw(item, path ? `${path}.${key}` : key);
 }
 
 /** An answer without the text of a secret. */
-function masked(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(masked);
+function masked(value: unknown, path = ''): unknown {
+  if (Array.isArray(value)) return value.map((item) => masked(item, path));
   if (!isPlain(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET_NAME.test(key) && typeof item === 'string' && item && !HANDLE.test(item) ? '(hidden)' : masked(item)]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    const at = path ? `${path}.${key}` : key;
+    return [key, rawSecret(at, item) ? '(hidden)' : masked(item, at)];
+  }));
 }
 
 /** The value at a key now, its default when nothing is set. */
@@ -277,6 +289,6 @@ function valueOf(settings: Settings, path: string): unknown {
 }
 
 function changedLine(path: string, asked: unknown, now: unknown): string {
-  const value = oneLine(masked(now) ?? null);
+  const value = oneLine(masked(now, path) ?? null);
   return asked === null ? `${path} = ${value} (the default)` : `${path} = ${value}${isPlain(asked) || value === oneLine(asked) ? '' : ` (asked for ${oneLine(asked)})`}`;
 }

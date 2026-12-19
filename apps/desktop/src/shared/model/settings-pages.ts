@@ -46,7 +46,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
-    title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, closing programs nobody uses, speech models on the PC, Audio Port, window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
+    title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, closing programs nobody uses, speech models on the PC, Audio Port (the key calls.audioPort turns it on or off; the command of the same name gives its address and token and stays the person\'s), window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
     file: SETTINGS_FILE,
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
@@ -56,10 +56,10 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
   },
   security: {
-    title: 'Security', scope: 'pc', about: 'Trust AI or Secure mode, its switches and agreements, requests, history',
+    title: 'Security', scope: 'pc', about: 'Trust AI or Secure mode, its switches and agreements, requests, history (in Trust AI an agent changes an agreement with security.saveTrustAgreement; the mode, the switches, the answers and Full Autark stay the person\'s in every mode)',
     file: SETTINGS_FILE, keys: ['security'],
     methods: [
-      'security.topics', 'security.saveTopic', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
+      'security.topics', 'security.saveTopic', 'security.saveTrustAgreement', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
       'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark',
     ],
   },

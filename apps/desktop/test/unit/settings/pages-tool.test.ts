@@ -214,6 +214,15 @@ test('an agent of a linked PC or another company is never taken for this company
   await assert.rejects(runCompanyTool(h.services, { ...guest, from: 'Side Shop' } as never, new AbortController().signal));
   await h.call('settings.change', { call: { method: 'security.requests' } });
   assert.deepEqual(scopes.map((scope) => (scope.kind === 'owner' ? scope.guest : 'other')), [true, true, undefined]);
+  // review of PR 838, finding 1: Trust AI opens the person's Secure-mode steps to this company's own agents only
+  const decide = { method: 'remote.decide', params: { id: 'req_none', accept: true } };
+  for (const call of [decide, { method: 'system.restore', params: { path: path.resolve('no-such-backup-838.zip') } }]) {
+    const far = { ...guest, args: { call }, callId: `c_${call.method}` }; // a call id of its own: a repeated one gets the earlier answer
+    await assert.rejects(runRemoteTool(h.services, far as never, 'dev_note', new AbortController().signal), /own step/, `${call.method} from a linked PC`);
+    await assert.rejects(runCompanyTool(h.services, { ...far, from: 'Side Shop' } as never, new AbortController().signal), /own step/, `${call.method} from another company`);
+  }
+  const own = await h.call('settings.change', { call: decide }).then(textOf, (error: Error) => error.message);
+  assert.doesNotMatch(own, /own step/, 'this company\'s own agent passes the guard in Trust AI (the request itself is unknown)');
 });
 
 test('a raw secret is refused, names the tool for it and is in no journal', async (t) => {
@@ -221,7 +230,8 @@ test('a raw secret is refused, names the tool for it and is in no journal', asyn
   const raw = 'hunter2-not-a-handle';
   for (const args of [
     { call: { method: 'accounts.add', params: { provider: 'openai', apiKey: raw } } }, { call: { method: 'secrets.save', params: { kind: 'password', value: raw } } },
-    { call: { method: 'apps.add', params: { name: 'X', env: { X_TOKEN: raw } } } }, { set: { 'providers.mine': { key: raw } } }, { set: { 'providers.mine.key': raw } },
+    { call: { method: 'apps.add', params: { name: 'X', env: { X_TOKEN: raw } } } },
+    { call: { method: 'apps.add', params: { name: 'Y', env: { STRIPE_KEY: raw } } } }, { set: { 'providers.mine': { key: raw } } }, { set: { 'providers.mine.key': raw } },
   ]) {
     const output = await h.call('settings.change', args);
     assert.ok(output.isError, JSON.stringify(args));

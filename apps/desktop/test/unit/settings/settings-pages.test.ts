@@ -1,5 +1,7 @@
 // Every setting and every command of the Settings UI belongs to a page (shared/model/settings-pages.ts), so settings.open shows
 // it to an agent: a new key in schema.ts or a new RPC call in src/ui/settings without a page fails here.
+// Its limit: it reads the method names written as string literals in src/ui/settings only; a call made from ui/lib or built
+// from a variable passes unseen, and NOT_A_COMMAND here and OTHER_TOOL (runtime/settings/pages-tool.ts) are kept by hand.
 // Owns: these assertions only. Never: what a page's values are.
 
 import { test } from 'node:test';
@@ -37,4 +39,5 @@ test('what the pages name exists, each command and key on one page', () => {
   assert.deepEqual(keys.filter((key) => !(key.includes('.') ? keyDef(key) : sectionDef(key))), []);
   assert.deepEqual([new Set(commands).size, new Set(keys).size], [commands.length, keys.length]);
   assert.equal(pageOfKey('preferences.keepPcAwake'), 'pc', 'the longer name wins');
+  assert.equal(pageOfMethod('security.saveTrustAgreement'), 'security', 'the one thing an agent changes on Security (review of PR 838)');
 });

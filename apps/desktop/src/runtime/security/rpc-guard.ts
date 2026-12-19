@@ -90,7 +90,8 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   const security = (ctx.services as Partial<Pick<HandlerContext['services'], 'security'>> | undefined)?.security;
   // Trust AI mode stays the open system (owner 19.11.2026): only the security setup itself, the answers to its requests and
   // the links that mint a person's session are the person's there; exports, restore and linked PCs are theirs in Secure mode.
-  if (need.kind === 'person' && (need.always || modeOf(security) !== 'trust')) throw new WorkforceError('forbidden', personOnlyText(method, name));
+  // A guest (an agent of a linked PC or of another company, settings.change) never takes them: Trust AI opens this company's own agents.
+  if (need.kind === 'person' && (need.always || ctx.scope.guest || modeOf(security) !== 'trust')) throw new WorkforceError('forbidden', personOnlyText(method, name));
   if (need.kind === 'person') return;
   if (!security) return; // a runtime without the security service (narrow test rigs): nothing to gate by
   const summary = method === 'settings.update' ? `Change settings: ${Object.keys(p).join(', ') || 'none'}` : `wf ${method}${need.path ? ` ${need.path}` : ''}`;
