@@ -40,6 +40,7 @@
 // stopped row keeps the delta's note. They move no cursor and count in no `lines`.
 // 19.12.2026 (2.1.34): a person's new line comes whole, as in the delta (context/render.ts bodyText, WHOLE_CHARS) – cut at
 // MAX_BODY, the end of a long dictation never reached the agent, yet its tick said "read"; a colleague's is still cut there.
+// A fold still carries at most MAX_CHARS: the line that would pass it waits for the next turn (held), the first always goes.
 // Each steered line elides a mini-app to `[mini-app "title"]` and notes a failed or stopped row, as the delta does.
 // B-083 (owner 08.11.2026: Ultra is one being): steerNote hands a note between the agent's own turns – a part to its
 // origin, the origin to a part, a part to another – into the running turn as it is (the frame names who speaks); like a
@@ -74,6 +75,7 @@ import { appendContext } from '../context/context-file.ts';
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
+const MAX_CHARS = MAX_LINES * MAX_BODY;
 /** The earlier lines a fold of another chat carries (see the header): how many, each body's cap, the whole block's cap. */
 const EARLIER_LINES = 3;
 const EARLIER_BODY = 500;
@@ -88,7 +90,7 @@ export interface SteerInput {
   /** Highest seq covered; becomes control.steeredSeq after a successful steer. */
   lastSeq: number;
   lines: number;
-  /** A line after lastSeq waits for the next turn (a recording, live speech): the turn does not have every line. */
+  /** A line after lastSeq waits for the next turn (a recording, live speech, no space left): the turn does not have every line. */
   held?: boolean;
 }
 
@@ -136,6 +138,7 @@ export function steerInput(
   let marked = false; // B-082: MARKS_LEGEND once when a person's line has unsure places
   let firstShown: number | undefined; // the earlier lines end just before it
   const lines: string[] = [];
+  let chars = 0;
   for (const message of messages) {
     const own = message.authorId === agentId;
     if (!own && message.state === 'streaming') { // no final text yet: with a line after it, its answer takes a new seq at the end (B-080: a visible row too)
@@ -143,12 +146,15 @@ export function steerInput(
       continue;
     }
     if (!own && message.kind !== 'status' && heldBack(message)) { held = true; break; } // the next turn brings it in full
+    const line = own || message.kind === 'status' ? undefined : render(ctx, message, byId);
+    if (line !== undefined && chars && chars + line.length > MAX_CHARS) { held = true; break; }
     lastSeq = message.seq;
     const notice = message.kind === 'status' ? changeNotice(ctx, message, byId, latest) : undefined;
     if (notice) { firstShown ??= message.seq; lines.push(`· ${notice}`); continue; } // C6: an edit/delete notice, as in the delta
-    if (own || message.kind === 'status') continue;
+    if (line === undefined) continue;
     firstShown ??= message.seq;
-    lines.push(render(ctx, message, byId));
+    chars += line.length;
+    lines.push(line);
     marked ||= message.authorKind === 'human' && hasMarks(agentBody(message));
   }
   if (lastSeq === afterSeq && !held) return undefined;

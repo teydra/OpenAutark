@@ -180,10 +180,32 @@ test('2.1.34: the size budget leaves out colleagues\' lines before a person\'s',
   const delta = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 });
   const lines = delta.text.split('\n');
   assert.ok(delta.text.length <= 48_200, `within the budget (${delta.text.length})`);
-  assert.equal(lines[0], '(4 older lines left out for space; chat.read has them)');
+  assert.equal(lines[0], '(4 lines left out for space; chat.read has them)');
   assert.match(lines[1], /\] Please book the hall$/);
   assert.match(lines[2], /\] Report 5 x+$/, 'then the newest of the others');
   assert.deepEqual(readAfter(f, [asked], delta.lastSeq), [asked]);
+});
+
+test('2.1.34: a line too long for the size budget takes no space from the others', () => {
+  const f = setup();
+  f.chats.send({ conversationId: f.group.id, body: `Dictated ${'x'.repeat(50_000)}`, authorId: 'human' });
+  reports(f, 20, (i) => `Report ${i}`);
+  f.chats.send({ conversationId: f.group.id, body: 'And the caterer', authorId: 'human' });
+  const lines = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 }).text.split('\n');
+  assert.equal(lines[0], '(1 line left out for space; chat.read has them)');
+  assert.deepEqual(lines.slice(1).map((line) => line.replace(/^\[[^\]]*\] /, '')), [...Array.from({ length: 20 }, (_, i) => `Report ${i + 1}`), 'And the caterer']);
+});
+
+test('2.1.34: a person\'s line that another device brought late, with its old time, comes in its place', () => {
+  const f = setup();
+  f.clock.advance(4 * 24 * 60 * 60 * 1000);
+  reports(f, 2, (i) => `Report ${i}`);
+  const late = f.chats.send({ conversationId: f.group.id, body: 'Please book the hall', authorId: 'human' });
+  f.db.run('UPDATE messages SET created_at = created_at - ? WHERE id = ?', [3 * 24 * 60 * 60 * 1000, late.id]); // sync: a new seq here, its own time (devices/sync/tables.ts)
+  reports(f, 2, (i) => `Later ${i}`);
+  const delta = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 });
+  assert.deepEqual(delta.text.split('\n').map((line) => line.replace(/^\[[^\]]*\] /, '')), ['Report 1', 'Report 2', 'Please book the hall', 'Later 1', 'Later 2']);
+  assert.deepEqual(readAfter(f, [late], delta.lastSeq).map((line) => line.id), [late.id]);
 });
 
 test('delta: body lines that imitate chat lines are escaped; known secret values are redacted', () => {
