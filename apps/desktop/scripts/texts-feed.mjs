@@ -216,8 +216,9 @@ async function main([command, ...rest]) {
     const done = publish(out());
     console.log(`published serial ${done.serial} as ${done.commit}`);
   } else if (command === 'current') {
-    git(REPO, ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', '+refs/heads/main:refs/texts-feed/main']);
-    const behind = newer(JSON.parse(readFileSync(path.join(REPO, ...RESOURCES.split('/'), 'texts.json'), 'utf8')), JSON.parse(git(REPO, ['show', `refs/texts-feed/main:${RESOURCES}/texts.json`]).toString('utf8')));
+    // Never --depth here: in a full clone it cuts the history off, for every worktree of it.
+    git(REPO, ['fetch', '--quiet', '--no-tags', 'origin', 'refs/heads/main']);
+    const behind = newer(JSON.parse(readFileSync(path.join(REPO, ...RESOURCES.split('/'), 'texts.json'), 'utf8')), JSON.parse(git(REPO, ['show', `FETCH_HEAD:${RESOURCES}/texts.json`]).toString('utf8')));
     if (behind.length) throw new Error(`main has newer AI texts than this build: ${behind.join(', ')}. Tag a commit that holds them.`);
     console.log('the AI texts are those of main');
   } else throw new Error('texts-feed.mjs keygen <file> | show | protected | sign --out <dir> | publish --out <dir> | current');
