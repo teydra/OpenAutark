@@ -13,7 +13,7 @@ import type { HandlerTable } from '../table.ts';
 export function register(table: HandlerTable): void {
   table.add('sync.receipts', { agent: 'open', params: {
     type: 'object',
-    description: 'Per line of a chat: the other devices that hold it and the chat\'s members whose device holds it.',
+    description: 'Per line of a chat: the other devices that hold it, the chat\'s members whose device holds it and the agents here that had it in a model call.',
     properties: {
       conversationId: { type: 'string', maxLength: 128 },
       ids: { type: 'array', items: { type: 'string' }, maxItems: MAX_LINES },
