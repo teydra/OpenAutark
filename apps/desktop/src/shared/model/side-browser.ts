@@ -20,7 +20,7 @@ export const SIDE_ACT_BUDGET_MS = 35_000;
 /**
  * How long the runtime waits for one side-browser call (host-electron.ts): an act's budget plus its last step – a hand
  * move ≤ 8 s, a drag's way there and held path ≤ 8 s each, a navigation it starts ≤ 10 s – and the look afterwards,
- * with room for a slow page; a browser.wait (SIDE_WAIT_MAX_MS) fits too.
+ * with room for a slow page; a wait for the page (SIDE_WAIT_MAX_MS) fits too.
  */
 export const SIDE_CALL_MAX_MS = 120_000;
 

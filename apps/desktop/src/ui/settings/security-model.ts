@@ -25,7 +25,7 @@ import { isStamp } from '../../shared/stamp.ts';
  * Round 2 (Mika's wording check, 30.11.2026): both rows start with what happens without asking. Secure says only what the
  * gate holds today: `team` is hiring, changing and archiving (tool-gate.ts TEAM_TOOLS, agents.update of another agent);
  * a step in a tab already open needs only web 'tab', open under 'chosen' (tool-gate.ts webNeed IN_TAB, policy.ts
- * decide() case 'web'), but inside browser.act and browser.batch the commit gate (browser/commit-gate.ts) looks at each
+ * decide() case 'web'), but inside browser.act the commit gate (browser/commit-gate.ts) looks at each
  * step that could send, post or pay (commit-classify.ts): a send or post it recognises asks as `message` or `publish`
  * says, a pay or order it recognises is refused, any other click runs. Money is closed for stored card data too
  * (policy.ts decide(), vaultRefusal), not for a payment the app cannot see. Messages that ask besides: connected apps (apps/tools.ts app://).

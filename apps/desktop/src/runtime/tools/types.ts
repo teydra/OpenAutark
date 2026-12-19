@@ -178,7 +178,7 @@ export interface WorksWhen {
   named?: true;
 }
 
-/** How one surface is watched, said once by the tool that waits on it (phone.wait, computer.wait, browser.wait): the
+/** How one surface is watched, said once by one tool of that surface (phone.wait, computer.wait, browser.wait): the
  *  probe for a `waitFor` after `step` on that surface. */
 export interface SurfaceWatch {
   surface: WaitSurface;

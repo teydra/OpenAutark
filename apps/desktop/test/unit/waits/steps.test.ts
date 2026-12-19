@@ -28,7 +28,7 @@ function rig(on: (step: Press) => Partial<ToolOutput> | void = () => {}) {
     describe: (args) => ({ summary: `${steps(args).length} steps`, external: true }),
     run: (args, ctx) => runWithWaits(steps(args), ctx, { place: { tab: args.tab }, sends: (step) => step.submit !== false }, async (part, before) => {
       let done = 0;
-      let answer: Partial<ToolOutput> | void;
+      let answer: Partial<ToolOutput> | void = undefined;
       for (const step of part) { ran.push(`${before + done + 1}:${step.action}${step.n ?? ''}${'waitFor' in step ? '!' : ''}`); answer = on(step); if (answer?.isError) break; done += 1; }
       return { content: [{ type: 'text', text: `did ${done} of ${part.length}` }], structured: { done, total: part.length, tab: 't' }, ...(part.some((step) => step.submit !== false) ? { effect: { status: answer?.isError ? 'failed' as const : 'confirmed' as const } } : {}), ...(answer?.isError && !done ? { isError: true } : {}) };
     }),

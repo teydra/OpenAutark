@@ -35,7 +35,7 @@ import { POINTER_ACTIONS } from './motion.ts';
 import { commitAsks, ownBefore } from './commit-gate.ts';
 import { sideActAsking } from './side-commit.ts';
 import { SECRET, sideCall, sidePage, sideStep, type StepArgs } from './side.ts';
-import { maskSetupKeys, pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
+import { pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
 import { openInOwnChrome, type OwnChromeOptions } from './own-chrome.ts';
 import { typedText } from '../secrets/handles.ts'; // a stored link (secret://<id>) in browser.open's url
 import { pathsIn } from '../security/tool-gate.ts';
@@ -89,7 +89,7 @@ type ActCall = On & Partial<ActArgs> & { steps?: unknown[]; motion?: MotionStyle
 type Act = WithWait<ActArgs>;
 
 /** The steps of a call, each read like a single action. */
-const stepsOf = (args: ActCall): Act[] => readSteps<ActArgs>(args.steps, { tool: 'browser.act', properties: STEP_PROPS, required: ['action'], on: 'page' });
+const stepsOf = (steps: readonly unknown[]): Act[] => readSteps<ActArgs>(steps, { tool: 'browser.act', properties: STEP_PROPS, required: ['action'], on: 'page' });
 
 /** What a call does: its one action, or its steps. */
 function actsOf(args: ActCall): Act[] {
@@ -99,16 +99,16 @@ function actsOf(args: ActCall): Act[] {
     return [args as Act];
   }
   if (one.length) throw new WorkforceError('bad_request', `browser.act takes one action or steps: with steps, ${one.join(', ')} goes into a step.`);
-  return stepsOf(args);
+  return stepsOf(args.steps);
 }
 
 /** What the steps need from the gate beyond the web, as for one action: the files they upload and what their waits read.
  *  A step that cannot be read needs nothing: with one, the call runs none of them (actsOf). */
 function stepNeeds(args: ActCall): Need[] {
   if (!args.steps) return []; // the files of one action are declared (needs.files), its wait's needs come with waitsOn
-  const acts = args.steps.flatMap((step) => { try { return stepsOf({ steps: [step] }); } catch { return []; } });
+  const acts = args.steps.flatMap((step) => { try { return stepsOf([step]); } catch { return []; } });
   const paths = new Set(acts.flatMap((act) => pathsIn(act.files)));
-  return [...[...paths].map((path): Need => ({ capability: 'read', path })), ...acts.flatMap((act) => waitNeeds(act, 'web', 'page'))];
+  return [...[...paths].map((path): Need => ({ capability: 'read', path })), ...acts.flatMap((act) => waitNeeds({ ...act }, 'web', 'page'))];
 }
 
 const hostOf = (url: string) => { try { return new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).hostname || undefined; } catch { return undefined; } };
