@@ -105,17 +105,13 @@ is `0.4.0` or higher, not `0.3.71`.
 **Apple:** official versions only (Stanislaus Hees, 19.12.2026); Mac, iPhone and iPad show no switch. Betas do not belong on
 the App Store but in TestFlight ([App Review Guidelines 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing)).
 
-**Microsoft Store** (Autark is not listed there; Microsoft's docs as of December 2026):
-- List the signed `.exe` installer (Win32 app). The Store then leaves updates to the app
-  ([choose a distribution path](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/choose-distribution-path)),
-  so the switch works there as in a website install and nobody has to be enrolled. It needs a versioned HTTPS address whose
-  file never changes, a silent offline installer, and a signature from a CA of the Microsoft Trusted Root Program on the
-  installer and every program file in it
-  ([package requirements](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements)).
-- An MSIX listing is updated by the Store, so the switch could do nothing there: we would add each tester's Microsoft account
-  to a known user group in Partner Center, and every beta and official version would need its own certified submission to
-  that group's flight ([package flights](https://learn.microsoft.com/en-us/windows/apps/publish/package-flights)). Package
-  flights exist for MSIX listings only, not for `.exe` ones.
+**Microsoft Store:** official versions only (Stanislaus Hees, 19.12.2026), submitted as our own signed `.exe` installer. The
+Store never updates such an app on a PC that has it; it lets the app update itself
+([Microsoft, updates of MSI/EXE apps](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/publish-update-to-your-app-on-store)).
+So a Store install is like a website install: the switch shows and works there, and nobody has to be enrolled. Submit each
+official version there too, for new customers. The installer needs a versioned HTTPS address whose file never changes, a silent
+offline install, and a signature from a CA of the Microsoft Trusted Root Program on it and on every program file in it
+([package requirements](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements)).
 
 ## Mac staging provenance policy (not a signing gate)
 
