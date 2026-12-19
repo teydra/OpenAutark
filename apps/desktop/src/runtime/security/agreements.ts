@@ -22,6 +22,8 @@ export interface AgreementsInput {
   folder: (mode: SecurityMode) => string;
   /** A topic's text as the team reads it ('' = none). */
   text: (mode: SecurityMode, topic: SecurityTopic) => string;
+  /** Full Autark's general text, for a manager working in it: it stands in place of the Trust AI one. */
+  full?: string;
 }
 
 const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -105,7 +107,7 @@ export function agreementsSection(input: AgreementsInput): string {
     if (feedback === 'ask') lines.push(`- ${SECURITY_LABELS.feedback}: the app asks ${name} before ${EACH.feedback}.`);
     if (feedback === 'no') lines.push(`- ${SECURITY_LABELS.feedback}: off – nothing goes to Autark's maker from here, by no other way either.`);
     for (const topic of TRUST_TOPICS) {
-      const text = input.text('trust', topic).trim();
+      const text = ((topic === 'general' && input.full) || input.text('trust', topic)).trim();
       if (text) lines.push('', heading('trust', topic, name), text);
     }
     return lines.join('\n');

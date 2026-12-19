@@ -21,6 +21,7 @@ import { AttachmentTexts } from './attachments.ts';
 import { redactText } from './render.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
+import { isSplitThread } from '../../shared/model/splits.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { goalChain } from './task-text.ts';
@@ -52,7 +53,7 @@ export class Context implements ContextService {
   // Everything returned to the engine passes the secret redactor (known values → secret://).
   prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): PromptParts {
     const services = this.deps.services();
-    const stable = stableSections(services, this.templates, { agent: input.agent, mode: input.mode, route: input.route, ...(input.direct ? { direct: input.direct } : {}) })
+    const stable = stableSections(services, this.templates, { agent: input.agent, mode: input.mode, route: input.route, ...(input.direct ? { direct: input.direct } : {}), split: !!input.thread && isSplitThread(input.thread) })
       .map((section) => ({ ...section, text: redactText(services, section.text) }));
     // B-049 F6: the volatile part also by section (built once – some sections show once), each redacted.
     const sections = volatileSections(services, { agent: input.agent, conversationId: input.conversationId, taskId: input.taskId, thread: input.thread, mode: input.mode, route: input.route })
