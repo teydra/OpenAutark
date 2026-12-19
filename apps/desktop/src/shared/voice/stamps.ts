@@ -52,6 +52,16 @@ export class QuietGauge {
   }
 }
 
+/** RMS (0..1) of PCM16 LE bytes. */
+export function pcmLevel(bytes: Uint8Array): number {
+  const count = bytes.byteLength >> 1;
+  if (!count) return 0;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, count * 2);
+  let sum = 0;
+  for (let index = 0; index < count; index++) { const value = view.getInt16(index * 2, true) / 32768; sum += value * value; }
+  return Math.sqrt(sum / count);
+}
+
 export interface SoundBlock { ms: number; level: number; quiet: boolean }
 /** What one recording's samples say: pauses (`at`: where in the audio as it is heard, `ms`: their real length) and phrases. */
 export interface TakeSound { pauses: Array<{ at: number; ms: number }>; phrases: Array<{ at: number; ms: number; level: number }> }

@@ -18,7 +18,7 @@ import { openMicrophone } from '../../lib/microphone.ts';
 import { PCM_RATE } from '../../lib/pcm.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { settings } from '../../lib/store.ts';
-import { pcmLevel } from '../../lib/take-pieces.ts';
+import { pcmLevel } from '../../../shared/voice/stamps.ts';
 import type { Piece } from '../../lib/take-pieces.ts';
 import { wordsPerMinute } from './prompter.ts';
 

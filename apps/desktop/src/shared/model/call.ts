@@ -344,6 +344,14 @@ declare module '../api/methods.ts' {
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string }; result: { ok: true } };
+    /** C38: this PC records the call it is in; answers once everyone in it can see that. `wish`: what the summary should hold. */
+    'calls.record.start': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string } };
+    /** The next bytes of the mixed sound (base64). */
+    'calls.record.audio': { params: { id: string; data: string }; result: { ok: true } };
+    /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
+    'calls.record.speech': { params: { id: string; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
+    /** The recording ends; its sound, transcript and summary come into the call's chat. */
+    'calls.record.stop': { params: { id: string }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */

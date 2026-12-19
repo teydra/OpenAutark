@@ -37,12 +37,13 @@ import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
 import { voiceOffer } from '../../calls/voice/wiring.ts';
-import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
+import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { liveForDevice } from '../ring-device.ts';
 import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
+import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
@@ -98,6 +99,17 @@ function callLog(ctx: Pick<HandlerContext, 'services'>) {
   if (!log) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
   return log;
 }
+
+/** C38: the recordings, for this PC's own window – it has every voice of the call and stays when a phone sleeps. */
+function recordings(ctx: Pick<HandlerContext, 'scope' | 'services'>) {
+  const device = callDevice(ctx);
+  if (device.key !== 'pc') throw new WorkforceError('forbidden', 'A call is recorded on a PC that is in it.');
+  const found = recordingsOf(ctx.services);
+  if (!found) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
+  return { device, found };
+}
+/** One piece of a recording's sound: a few seconds, so this is far more than one ever holds. */
+const SOUND_PIECE = base64Length(2 * 1024 * 1024);
 
 function rings(ctx: Pick<HandlerContext, 'services'>) {
   const found = ringsOf(ctx.services);
@@ -189,6 +201,59 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     callLog(ctx).end(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
+    return { ok: true };
+  });
+  table.add('calls.record.start', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Records the call this PC is in, once everyone in it can see that; wish: what the summary should hold.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, wish: { type: ['string', 'null'], maxLength: 2000 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const { device, found } = recordings(ctx);
+    return found.start(id(o, 'conversationId'), text(o, 'callId', { max: 64 }), device, optText(o, 'wish', { max: 2000, multiline: true }));
+  });
+  table.add('calls.record.audio', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The next bytes of a recording\'s mixed sound, in order.',
+    properties: { id: { type: ['string', 'null'], maxLength: 64 }, data: { type: ['string', 'null'], maxLength: SOUND_PIECE } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const { device, found } = recordings(ctx);
+    await found.audio(text(o, 'id', { max: 64 }), device.key, decodeBase64(text(o, 'data', { max: SOUND_PIECE }), 'data'));
+    return { ok: true };
+  });
+  table.add('calls.record.speech', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The next sound of one person\'s turn in a recording (16 kHz PCM16), at ms into it; done closes the turn.',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 64 },
+      turn: { type: ['number', 'null'] },
+      name: { type: ['string', 'null'], maxLength: 120 },
+      at: { type: ['number', 'null'] },
+      data: { type: ['string', 'null'], maxLength: SOUND_PIECE },
+      done: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const { device, found } = recordings(ctx);
+    const data = optText(o, 'data', { max: SOUND_PIECE });
+    await found.speech(text(o, 'id', { max: 64 }), device.key, {
+      turn: num(o, 'turn', { min: 1, max: 1_000_000 }), name: text(o, 'name', { max: 120 }), at: num(o, 'at', { min: 0, max: 86_400_000 }),
+      data: data ? decodeBase64(data, 'data') : new Uint8Array(0), done: optBool(o, 'done') === true,
+    });
+    return { ok: true };
+  });
+  table.add('calls.record.stop', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Ends a recording; its sound, transcript and summary come into the call\'s chat.',
+    properties: { id: { type: ['string', 'null'], maxLength: 64 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const { device, found } = recordings(ctx);
+    await found.stop(text(input(params), 'id', { max: 64 }), device.key);
     return { ok: true };
   });
   table.add('calls.decline', { agent: 'open', params: {

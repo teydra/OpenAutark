@@ -13,7 +13,7 @@
 // Owns: these pure rules (16 kHz PCM16 mono bytes in, pieces out). Never: the microphone, uploads or text hearing.
 
 import { someMarks, type MarkedText, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
-import { QuietGauge, soundOf, type SoundBlock, type TakeSound } from '../../shared/voice/stamps.ts';
+import { pcmLevel, QuietGauge, soundOf, type SoundBlock, type TakeSound } from '../../shared/voice/stamps.ts';
 
 export const PIECE_MIN_MS = 25_000;
 export const CUT_PAUSE_MS = 600;
@@ -28,16 +28,6 @@ const BYTES_PER_MS = 32; // 16 kHz × 2 bytes
 export interface Piece { pcm: Uint8Array[]; ms: number; sound?: TakeSound }
 
 interface Block extends SoundBlock { pcm: Uint8Array }
-
-/** RMS (0..1) of PCM16 LE bytes. */
-export function pcmLevel(bytes: Uint8Array): number {
-  const count = bytes.byteLength >> 1;
-  if (!count) return 0;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, count * 2);
-  let sum = 0;
-  for (let index = 0; index < count; index++) { const value = view.getInt16(index * 2, true) / 32768; sum += value * value; }
-  return Math.sqrt(sum / count);
-}
 
 /** Cuts a running take into pieces; push() every encoded block, flush() at Stop. */
 export class PieceCutter {

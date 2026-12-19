@@ -2,18 +2,21 @@
 // sessions over `ws`, an agent's rings (ring.ts), the lookups the RPC handlers and chat.call use (callLogOf, realtimeOf,
 // ringsOf) and the mesh method between people's PCs (call-peer.ts). createCalls hands its objects (CallParts) to the live,
 // gate, voice and audio-port wirings; stopCalls stops them first.
-// Shutdown: stopCalls; start-up: endCallsLeftOpen (after the sync listens).
+// Shutdown: stopCalls; start-up: endCallsLeftOpen and finishRecordings (after the sync listens).
 // Owns: that wiring. Never: provider protocol.
 
 import WebSocket from 'ws';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { createChatOpener, type ChatOpener } from '../decision/engine-runner.ts';
 import type { PushFetch } from '../pwa/push.ts';
+import { diskFree } from '../voice/local/download.ts';
 import { CallLog } from './call-log.ts';
 import { registerCallPeer } from './call-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
+import { Recordings } from './recording.ts';
 import { Rings } from './ring.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
 import { stopPhone, wirePhone } from './phone-wiring.ts';
@@ -27,6 +30,7 @@ export const wsConnect: SocketFactory = (url, headers) => new WebSocket(url, { h
 const logs = new WeakMap<object, CallLog>();
 const realtimes = new WeakMap<object, RealtimeCalls>();
 const rings = new WeakMap<object, Rings>();
+const recordings = new WeakMap<object, Recordings>();
 
 /** The call objects of one runtime that the live, gate, voice and audio-port wirings plug into. */
 export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings }
@@ -40,6 +44,8 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   logs.set(services, log);
   realtimes.set(services, realtime);
   rings.set(services, ring);
+  let opener: ChatOpener | undefined;
+  recordings.set(services, new Recordings({ services: () => services, log, timers: options.timers ?? realTimers, free: diskFree, open: (request) => (opener ??= createChatOpener(services))(request) }));
   const parts: CallParts = { log, realtime, rings: ring };
   wireLive(services, parts);
   wireGate(services, parts);
@@ -55,6 +61,12 @@ export const callLogOf = (services: object): CallLog | undefined => logs.get(ser
 /** The runtime's rings (chat.call, calls.decline/live), or undefined (tests, headless setups). */
 export const ringsOf = (services: object): Rings | undefined => rings.get(services);
 
+/** The recordings of this runtime's calls (calls.record.*), or undefined (tests, headless setups). */
+export const recordingsOf = (services: object): Recordings | undefined => recordings.get(services);
+
+/** Start-up: a recording a crash or stop cut off comes into its chat with what was kept. Returns how many. */
+export const finishRecordings = async (services: object): Promise<number> => (await recordings.get(services)?.finishLeftOver()) ?? 0;
+
 /** Start-up reconciliation: the calls this PC left open end now, so their end travels to the other PCs. Returns how many. */
 export function endCallsLeftOpen(services: object): number {
   return logs.get(services)?.endLeftOpen() ?? 0;
@@ -68,6 +80,8 @@ export function realtimeOf(services: object): RealtimeCalls {
 
 /** Shutdown: realtime sessions close, open calls end at the next start. */
 export function stopCalls(services: object): void {
+  recordings.get(services)?.close();
+  recordings.delete(services);
   stopPhone(services);
   stopAudioPort(services);
   stopVoice(services);
