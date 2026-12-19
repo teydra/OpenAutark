@@ -12,7 +12,7 @@ import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts
 import type { ModelPolicy } from '../../shared/model/providers.ts';
 import type { ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
-import type { SpanMark } from '../../shared/voice/marks.ts';
+import type { SpanMark, Stamp } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
@@ -76,7 +76,7 @@ export interface ComputerPreviewApi {
 
 export interface VoiceApi {
   /** The plain text with its unsure places as spans (B-082; a local model also gives segment and word times). `before`: context, `live`: a conversation line. */
-  transcribe(input: { fileId: string; language?: string; chatId?: string; before?: string; live?: boolean }): Promise<{ text: string; marks?: SpanMark[]; segments?: HeardSegment[]; words?: HeardWord[] }>;
+  transcribe(input: { fileId: string; language?: string; chatId?: string; before?: string; live?: boolean }): Promise<{ text: string; marks?: SpanMark[]; stamps?: Stamp[]; segments?: HeardSegment[]; words?: HeardWord[] }>;
   /** Local speech (voice/local/service.ts through the Transcriber). */
   localModels(): LocalSpeechModels;
   pullLocal(id: string): Promise<{ ok: true }>;
