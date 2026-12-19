@@ -13,7 +13,7 @@ import { loadSnapshots, OPEN_STATUSES, SCOPED_SNAPSHOTS } from '../../../src/ui/
 import type { LoadCall, OptionalSnapshot } from '../../../src/ui/lib/load.ts';
 import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
-import { accounts, activity, conversations, loadAll, loadError, loaded, models, tasks, todos, usage } from '../../../src/ui/lib/store.ts';
+import { accounts, activity, conversations, loadAll, loadError, loaded, models, receiveSettings, settings, tasks, todos, updateSettings, usage } from '../../../src/ui/lib/store.ts';
 import { replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 
@@ -188,6 +188,33 @@ test('store.loadAll: the model catalog comes with every (re)connect where this c
   assert.deepEqual(models.value.map((model) => model.id), ['gpt-y'], 'and keeps what it had');
   session.value = null;
   models.value = [];
+});
+
+test('a settings state that came while an own change was on its way shows when the change fails, also over an older load', async () => {
+  const named = (name: string) => ({ profile: { name } }) as never;
+  receiveSettings(named('Old'));
+  let fail = (_error: Error): void => {};
+  let answerLoad = (_settings: unknown): void => {};
+  stubRpc(deviceAnswers({
+    'settings.update': () => new Promise((_resolve, reject) => { fail = reject; }),
+    'settings.get': () => new Promise((resolve) => { answerLoad = resolve; }),
+  }));
+  const load = loadAll();
+  await tick();
+  const change = updateSettings({ profile: { name: 'Mine' } } as never);
+  receiveSettings(named('Theirs'));
+  assert.equal(settings.value?.profile?.name, 'Mine', 'the own change stays shown while it is on its way');
+  fail(new Error('refused'));
+  await assert.rejects(change);
+  assert.equal(settings.value?.profile?.name, 'Theirs', 'not the state from before both');
+  answerLoad(named('Old'));
+  await load;
+  assert.equal(settings.value?.profile?.name, 'Theirs', 'the load began before it');
+
+  const second = updateSettings({ profile: { name: 'Mine' } } as never);
+  fail(new Error('refused'));
+  await assert.rejects(second);
+  assert.equal(settings.value?.profile?.name, 'Theirs', 'with no newer state the change is taken back');
 });
 
 test('store.loadAll: a failed session.info (the socket died after opening) keeps the session, the data and `loaded` (D2)', async () => {
