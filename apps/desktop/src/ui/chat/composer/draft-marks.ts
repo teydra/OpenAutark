@@ -4,9 +4,10 @@
 // it, or glued to it as one word – drops that mark: the person has dealt with it. A dictated span loses only the
 // edited part. Picking a word in the mark menu replaces exactly that place (replaceMark); the send takes the spans
 // that lie in the sent text (marksFor).
+// C30: a stamp (a pause, louder …) stands before a character and moves with it; an edit over its place drops it.
 // Owns: these pure span rules. Never: reads the DOM or the draft store (draft.ts, Composer.tsx, voice.ts do).
 
-import type { MarkedText, SpanMark, TextMarks } from '../../../shared/voice/marks.ts';
+import { someMarks, type MarkedText, type SpanMark, type Stamp, type TextMarks } from '../../../shared/voice/marks.ts';
 import { diff, insertDictation, type DictationTarget } from './dictation-insert.ts';
 
 interface Span { start: number; end: number }
@@ -16,17 +17,17 @@ const word = (char: string | undefined) => char !== undefined && WORDLIKE.test(c
 const MAX_SLIDE = 64;
 
 /** Undefined when nothing is left, so a draft without marks carries none. */
-function tidy(uncertain: SpanMark[], dictated: Span[]): TextMarks | undefined {
+function tidy(uncertain: SpanMark[], dictated: Span[], stamps: Stamp[]): TextMarks | undefined {
   uncertain.sort((a, b) => a.start - b.start);
   dictated.sort((a, b) => a.start - b.start);
+  stamps.sort((a, b) => a.at - b.at);
   const joined: Span[] = [];
   for (const span of dictated) {
     const last = joined[joined.length - 1];
     if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
     else joined.push({ ...span });
   }
-  if (!uncertain.length && !joined.length) return undefined;
-  return { ...(uncertain.length ? { uncertain } : {}), ...(joined.length ? { dictated: joined } : {}) };
+  return someMarks({ uncertain, dictated: joined, stamps });
 }
 
 /**
@@ -55,7 +56,8 @@ function edit(before: string, after: string, marks: TextMarks, from: number, to:
       if (span.end > to) dictated.push({ start: to + delta, end: span.end + delta });
     }
   }
-  return tidy(uncertain, dictated);
+  const stamps = (marks.stamps ?? []).flatMap((stamp): Stamp[] => (stamp.at >= to ? [{ ...stamp, at: stamp.at + delta }] : stamp.at <= from ? [stamp] : []));
+  return tidy(uncertain, dictated, stamps);
 }
 
 /** Unsure places kept count most; then a dictated part left whole beats one cut in two. */
@@ -111,7 +113,11 @@ export function insertMarked(text: string, marks: TextMarks | undefined, target:
     own.push({ ...mark, start: inserted.offset + s, end: inserted.offset + e });
   }
   const spoken = { start: inserted.offset, end: inserted.offset + inserted.dictated.length };
-  const result = tidy([...(base?.uncertain ?? []), ...own], [...(base?.dictated ?? []), spoken]);
+  const stamps = (piece.marks?.stamps ?? []).map((stamp) => {
+    const at = Math.max(0, Math.min(length, stamp.at - lead));
+    return { ...stamp, at: inserted.offset + at + (at > 0 ? grown : 0) };
+  });
+  const result = tidy([...(base?.uncertain ?? []), ...own], [...(base?.dictated ?? []), spoken], [...(base?.stamps ?? []), ...stamps]);
   return { text: inserted.text, ...(result ? { marks: result } : {}), caret: inserted.caret };
 }
 
@@ -139,10 +145,11 @@ export function marksFor(text: string, marks: TextMarks | undefined, body: strin
   const stop = at + body.length;
   const uncertain = (marks.uncertain ?? []).filter((mark) => mark.start >= at && mark.end <= stop).map((mark) => ({ ...mark, start: mark.start - at, end: mark.end - at }));
   const dictated = (marks.dictated ?? []).map((span) => ({ start: Math.max(span.start, at) - at, end: Math.min(span.end, stop) - at })).filter((span) => span.end > span.start);
-  const tidied = tidy(uncertain, dictated);
+  const stamps = (marks.stamps ?? []).filter((stamp) => stamp.at >= at && stamp.at <= stop).map((stamp) => ({ ...stamp, at: stamp.at - at }));
+  const tidied = tidy(uncertain, dictated, stamps);
   const spoken = tidied?.dictated;
   if (spoken && body.split('').every((char, i) => /\s/u.test(char) || spoken.some((span) => i >= span.start && i < span.end))) {
-    return uncertain.length ? { uncertain } : undefined;
+    return someMarks({ uncertain, stamps });
   }
   return tidied;
 }
@@ -153,6 +160,7 @@ export function joinMarks(first: TextMarks | undefined, second: TextMarks | unde
   return tidy(
     [...(first?.uncertain ?? []), ...(second?.uncertain ?? []).map((mark) => ({ ...mark, ...moved(mark) }))],
     [...(first?.dictated ?? []).map((span) => ({ ...span })), ...(second?.dictated ?? []).map(moved)],
+    [...(first?.stamps ?? []), ...(second?.stamps ?? []).map((stamp) => ({ ...stamp, at: stamp.at + offset }))],
   );
 }
 

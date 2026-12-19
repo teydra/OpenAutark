@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import { isOutsideLeg, OUTSIDE_LEG } from '../../../shared/model/call.ts';
+import { isOutsideLeg, OUTSIDE_LEG, recordingNotice } from '../../../shared/model/call.ts';
 import { MEETING_NAMES, meetingLink, type BridgePeople, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { rtcStun } from '../../devices/rendezvous/rtc.ts';
@@ -149,7 +149,8 @@ export class Bridges {
       this.deps.log.joinDevice(bridge.conversationId, bridge.callId, { key: OUTSIDE_LEG, name: MEETING_NAMES[bridge.meeting.service] }, bridge.abort.signal);
     }
     if (bridge.phase === 'waiting') this.tell(bridge); // once in, the call says that this leg joined
-    bridge.names = this.names(bridge.conversationId, bridge.callId);
+    const recording = quiet(() => this.deps.log.record(bridge.conversationId, bridge.callId)?.recording, undefined);
+    bridge.names = [...(recording ? [`● ${recordingNotice(recording.name)}`] : []), ...this.names(bridge.conversationId, bridge.callId)]; // the card is all the people outside see of this call
     bridge.peers = callPeers(this.s, bridge.conversationId, bridge.callId, OUTSIDE_LEG, this.deps.log).peers.map(({ id, name }) => ({ id, name }));
   }
 

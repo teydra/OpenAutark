@@ -40,6 +40,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
+import type { SpokenPiece, TakeSound } from '../../shared/voice/stamps.ts';
 import { pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
@@ -57,6 +58,7 @@ import { accounts, models, settings } from './store.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
+import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
 
 /** A piece at least this long is kept when it was not heard (B-082: from 1 s on). */
@@ -155,7 +157,7 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: TakeFile; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+interface TakePiece { file: TakeFile; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 interface Take {
   mic: Pick<Microphone, 'close'> | null;
@@ -225,7 +227,7 @@ export class Dictation {
     if (chatId) take.options.chatId = chatId; // context for a listening model
     for (const piece of take.pieces) this.queue(take, piece);
     await take.chain;
-    const joined = joinPieces(take.pieces.flatMap((piece) => piece.heard ? [piece.heard] : []));
+    const joined = joinPieces(stamped(take.pieces));
     const missedBy = take.pieces.find((piece) => piece.heard && piece.missedBy)?.missedBy;
     const small = take.pieces.some((piece) => piece.heard && piece.fallback);
     if (joined.text && (missedBy || small)) this.deps.notice?.(missedBy ? fallbackNote(missedBy) : SMALL_MODEL_NOTE); // once per take, only with words to show
@@ -290,7 +292,7 @@ export class Dictation {
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
     // The one silence check of a piece (voiced.ts), before anything is uploaded or heard.
-    const entry: TakePiece = { file, lengthMs: piece.ms, owner: take.options.owner, tried: false, ...(pcmHasVoice(piece.pcm) ? {} : { voiceless: true as const }) };
+    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(pcmHasVoice(piece.pcm) ? {} : { voiceless: true as const }) };
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
     if (hear) this.queue(take, entry);
@@ -349,6 +351,7 @@ export class Dictation {
     try {
       const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
+      if (heard?.words?.length) piece.words = heard.words;
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
       if (heard?.fallback) piece.fallback = true;
       this.tell(take, { ms: piece.lengthMs, text: piece.heard.text });
@@ -388,12 +391,6 @@ export class Dictation {
     if (last) this.addPiece(take, last, false);
     return take.pieces.length ? take : null;
   }
-}
-
-function markedOf(heard: ResultOf<'voice.transcribe'> | undefined): MarkedText {
-  const text = typeof heard?.text === 'string' ? heard.text : '';
-  const uncertain = Array.isArray(heard?.marks) ? heard.marks : [];
-  return uncertain.length ? { text, marks: { uncertain } } : { text };
 }
 
 function keptOf(stored: Stored, piece: TakePiece): KeptPiece | null {

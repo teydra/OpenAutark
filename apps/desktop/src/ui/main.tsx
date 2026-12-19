@@ -58,6 +58,7 @@ async function boot(): Promise<void> {
   watchTheme();
   syncThemeColor();
   startRouter();
+  rpc.onOpening(() => { void rpc.call('calls.showsRecording').catch(() => undefined); }); // this page draws the sign of a recorded meeting (meeting/MeetingRecording.tsx); a PC from before that does not know the call
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
   startLineSync(); // the unsent task line: kept here, the same on the PC and the phone (before held recordings look for their place)

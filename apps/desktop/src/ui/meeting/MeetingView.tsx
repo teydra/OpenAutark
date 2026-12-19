@@ -47,6 +47,7 @@ import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from '.
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
+import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.tsx';
 import { OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
@@ -169,6 +170,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
             </div>
           )}
 
+          <RecordingSign conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside}</p>}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
@@ -205,6 +207,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
           {joined && (
             <Controls
+              record={!phone && <RecordControl conversationId={conversationId} />}
               conversationId={conversationId} phone={phone} muted={muted} chatOpen={chatShown} unread={(chat?.unread ?? 0) + (unseen ? 1 : 0)}
               onChat={openChat} onLeave={() => { hangUp(conversationId, callId); setChatOpen(false); }}
             />
@@ -222,6 +225,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       </div>
       {route.value.view === 'meeting' && route.value.settings && <MeetingSettings conversationId={conversationId} />}
       {chat && <GuestSheet conversationId={conversationId} open={inviting} onClose={() => setInviting(false)} />}
+      {joined && !phone && <RecordSheet conversationId={conversationId} />}
       {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />}
     </div>
   );

@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PieceCutter, joinPieces, pcmLevel, type Piece } from '../../../src/ui/lib/take-pieces.ts';
+import { PieceCutter, joinPieces, type Piece } from '../../../src/ui/lib/take-pieces.ts';
+import { pcmLevel } from '../../../src/shared/voice/stamps.ts';
 
 const BLOCK_MS = 32;
 

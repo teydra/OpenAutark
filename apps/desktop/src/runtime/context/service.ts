@@ -125,7 +125,7 @@ function artifactsOf(services: RuntimeServices, task: TaskView | undefined, rece
 
 /** The human's newest request; task anchors count only when no task is being handed off. */
 function lastHumanRequest(recent: Message[], withTasks: boolean): Message | undefined {
-  return [...recent].reverse().find((message) => message.authorKind === 'human' && (message.kind === 'text' || (withTasks && message.kind === 'task')) && message.body.trim());
+  return [...recent].reverse().find((message) => message.authorKind === 'human' && (message.kind === 'text' || (withTasks && message.kind === 'task')) && !message.meta.recording && message.body.trim());
 }
 
 function buildCheckpoint(services: RuntimeServices, input: { agentId: string; taskId?: string; conversationId?: string }): Handoff {
