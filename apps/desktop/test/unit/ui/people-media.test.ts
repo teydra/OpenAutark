@@ -263,6 +263,47 @@ test('the voice this device plays is one track, tapped per remote voice; a new s
   assert.equal(openVoiceOut(CHAT, null), null);
 });
 
+test('a suspended context never silences the voice for the others: it is woken, and until it runs the voice itself goes out', async () => {
+  const sent = track('audio');
+  const node = () => ({ connect: () => undefined, disconnect: () => undefined });
+  const copy = track('audio');
+  const remote = { getAudioTracks: () => [{ clone: () => copy }] } as unknown as MediaStream;
+  const listeners = new Set<() => void>();
+  let allowed = false;
+  let asked = 0;
+  const context = {
+    state: 'suspended',
+    resume: async () => { asked++; if (!allowed) throw new Error('not allowed'); context.state = 'running'; for (const tell of listeners) tell(); },
+    addEventListener: (_type: string, tell: () => void) => { listeners.add(tell); },
+    removeEventListener: (_type: string, tell: () => void) => { listeners.delete(tell); },
+    createMediaStreamDestination: () => ({ stream: { getAudioTracks: () => [sent] } }),
+    createMediaStreamSource: node,
+    createGain: () => ({ ...node(), gain: { value: 1 } }),
+  };
+  const out = openVoiceOut(CHAT, context as unknown as AudioContext)!;
+  const tap = out.tap(remote)!;
+  await settle();
+  assert.ok(asked > 0, 'it is asked to run');
+  assert.equal(voiceOut.value?.track, copy, 'the voice itself goes out');
+  tap.mute(true);
+  assert.equal(copy.enabled, false, 'a stop silences it there too');
+  tap.mute(false);
+  allowed = true;
+  for (const tell of [...listeners]) tell();
+  await settle();
+  assert.equal(voiceOut.value?.track, sent, 'the running mix takes over');
+  context.state = 'suspended'; // the phone suspends it during the call
+  allowed = false;
+  for (const tell of [...listeners]) tell();
+  assert.equal(voiceOut.value?.track, copy);
+  tap.off();
+  assert.equal(voiceOut.value?.track, sent, 'a gone voice goes out no longer');
+  assert.equal((copy as unknown as { stopped: boolean }).stopped, true);
+  out.close();
+  assert.equal(listeners.size, 0);
+  assert.equal(voiceOut.value, null);
+});
+
 test('media control starts off, ignores invalid data and clears on close without another offer', async () => {
   const h = pair();
   await h.connect();
