@@ -136,7 +136,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     fromBitmap: (data, size) => nativeImage.createFromBitmap(Buffer.from(data.buffer, data.byteOffset, data.byteLength), size),
   });
 
-  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, platform: process.platform, screens: () => capture.screens(), getSources: sourceOptions => desktopCapturer.getSources(sourceOptions) }); // 19.12.2026
+  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform, screens: () => capture.screens(), getSources: sourceOptions => desktopCapturer.getSources(sourceOptions) }); // 19.12.2026
 
   // ---------------------------------------------------------------- tray, host services, runtime
   const tray = new AppTray({

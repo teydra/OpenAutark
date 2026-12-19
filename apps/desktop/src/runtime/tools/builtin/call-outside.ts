@@ -9,7 +9,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { MEETING_NAMES, meetingLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
-import { outsideSeatsOf } from '../../calls/outside/wiring.ts';
+import { bridgesOf, outsideSeatsOf } from '../../calls/outside/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { myCall } from './call-invite.ts';
@@ -58,22 +58,29 @@ const outside = defineTool<Args>({
     const seats = outsideSeatsOf(ctx.services);
     if (!seats) return failure('This Autark runs without a screen, so it has no browser window for a meeting.');
     const me = ctx.agent.id;
+    const bridges = bridgesOf(ctx.services);
+    const hub = callHub(ctx.services);
+    const call = hub && myCall(hub, ctx, args.callId);
+    const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
+    const whole = part && !seats.state(me) && bridges?.state(call.callId) ? { bridges, callId: call.callId } : undefined; // the whole call sits there: I speak and show through its seat
+    if (whole && args.action === 'leave') return failure('The whole call is in that meeting, not only me: it leaves when the call ends or the meeting link is taken out of the settings.');
+    if (whole && args.action === 'stop_sharing') { await whole.bridges.unshare(whole.callId); return json({ ok: true }); }
     if (args.action === 'leave') return json({ ok: true, left: await seats.leave(me) });
     if (args.action === 'stop_sharing') return json({ ok: true, ...await seats.unshare(me) });
     if (args.action === 'share') {
       const picture: MeetingPicture = { ...(args.screen !== undefined ? { screen: args.screen } : {}), ...(args.window !== undefined ? { window: args.window } : {}), ...(args.area ? { area: args.area } : {}) };
       if (Object.keys(picture).length > 1) return failure('Name one of screen, window or area (an area finds its screen itself).');
-      return json({ ok: true, ...await seats.share(me, picture, { pc: args.audio?.includes('pc') === true, mic: args.audio?.includes('mic') === true }) });
+      const sound = { pc: args.audio?.includes('pc') === true, mic: args.audio?.includes('mic') === true };
+      return json({ ok: true, ...await (whole ? whole.bridges.share(whole.callId, picture, sound) : seats.share(me, picture, sound)) });
     }
-    const hub = callHub(ctx.services);
-    const call = hub && myCall(hub, ctx, args.callId);
-    const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
     if (args.callId && !part) return failure(`No running call ${args.callId} that I am part of.`);
     const there = seats.state(me);
     const text = args.link ?? chatLink(ctx, call?.conversationId ?? ctx.conversationId);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");
     const meeting = meetingLink(outsideLinkOf(text) ?? text);
     if (!meeting) return failure('This is no meeting link I can open: I take https links to a Google Meet, Microsoft Teams or Zoom meeting (Zoom with its meeting number, not a personal /my/ link).');
+    const ours = whole?.bridges.state(whole.callId, meeting.url, true);
+    if (ours) return ['joining', 'waiting', 'in'].includes(ours.phase) ? json({ ok: true, ...ours, note: 'The whole call goes there, me included: I need no seat of my own.' }) : failure(ours.text);
     const name = MEETING_NAMES[meeting.service];
     const state = await seats.join({
       agentId: me, name: `${ctx.agent.name} (AI)`, meeting, ...(call ? { within: call.callId } : {}),
