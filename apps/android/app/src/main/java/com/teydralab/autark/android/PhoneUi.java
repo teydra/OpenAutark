@@ -1,6 +1,7 @@
 // Owns: the app's one interface store for the whole process (relay/UiUpdate over files/ui and the APK's assets/ui, which
 // build.ps1 fills with apps/desktop's app/ui and its ui.json) and its look for a newer list when the person returns to
-// the app – on a thread of its own, over HTTPS from UiUpdate.BASE (owner 27.11.2026: an update of the interface fetches
+// the app – on a thread of its own, over HTTPS from UiUpdate.BASE, or from the newest beta with the person's switch on
+// (UpdateRelease.tag, as the APK) (owner 27.11.2026: an update of the interface fetches
 // only the files that changed). In every build flavour; with no key in UiUpdate.PUBLIC_KEYS it never looks.
 // Never: decides whether a list counts (UiUpdate does), or reloads the page (MainActivity does, voice permitting).
 package com.teydralab.autark.android;
@@ -42,18 +43,26 @@ final class PhoneUi {
     static void resumed(Context context) {
         UiUpdate ui = store(context);
         if (!ui.due(System.currentTimeMillis())) return;
-        Thread look = new Thread(() -> ui.check(PhoneUi::open, System.currentTimeMillis()), "autark-ui");
+        Context app = context.getApplicationContext();
+        Thread look = new Thread(() -> {
+            try {
+                String tag = UpdateCheck.releaseTag(app); // once a look: its list and its files come from one release
+                ui.check(name -> UpdateRelease.read(tag, name, PhoneUi::open), System.currentTimeMillis());
+            } catch (IOException offline) { /* the next return looks again */ }
+        }, "autark-ui");
         look.setDaemon(true);
         look.start();
     }
 
-    /** One published file; anything but a 200 is an IOException (the store then keeps what it has). */
-    private static InputStream open(String name) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(UiUpdate.BASE + name).openConnection();
+    /** One published file (also UpdateCheck's feed); anything but a 200 is an IOException (the caller keeps what it has),
+     * one that is not there a FileNotFoundException. */
+    static InputStream open(String url) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(10_000);
         connection.setReadTimeout(20_000);
         connection.setInstanceFollowRedirects(true);
-        if (connection.getResponseCode() != 200) { connection.disconnect(); throw new IOException("HTTP " + connection.getResponseCode() + " for " + name); }
+        int status = connection.getResponseCode();
+        if (status != 200) { connection.disconnect(); throw status == 404 ? new FileNotFoundException(url) : new IOException("HTTP " + status + " for " + url); }
         return connection.getInputStream();
     }
 }

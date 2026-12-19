@@ -25,6 +25,8 @@
 // (usage/UsageCount.adopt); every 'usage' {on, pending} goes to the page – to each new one, and as the answer – so the page can carry a tick or an old 'off' of this phone to the PC.
 // 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
 // available, title, text} goes to every new page, as the answer and when the app comes to the front (Settings › General).
+// 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
+// answered 'beta' {on} – so the page knows that this app follows it.
 // 28.11.2026 (task_ce8270pp, "Include phone audio"): 'phoneAudio' {on?} sets the phone's switch (phoneuse/PhoneAudio) and
 // {t:'phoneAudio', on, available, title, text} goes to every new page and as the answer (Settings › General); the page's
 // dictation with the switch on sends 'mix.start' {id} – Android's question for the take (PhoneAudioAsk), then the
@@ -477,6 +479,10 @@ final class NativePort {
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
+            case "beta":
+                if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
+                try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
+                break;
             case "hotword": if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break;
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
