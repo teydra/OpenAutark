@@ -1,7 +1,22 @@
-// The Tasks page's fields (no chips, tasks/use-dictation.ts): per field key, the words on their way – a Stop's take or a toast's
+// The fields outside the composer (tasks/use-dictation.ts): per field key, the words on their way – a Stop's take or a toast's
 // "Transcribe again" (voice.ts offerRetry). They go to the field when they come, unless an Add took them first (review
 // of feedback FCMWNZ0H, 20.11.2026: Add while the words are heard waits for them, and the field does not get them twice).
+// A field whose line outlives it (the Tasks line, tasks/line-sync.ts) says here where its unheard recordings go (keepTakes).
 // Owns: that hand-over. Never: hears anything itself (voice.ts).
+
+import type { Attachment } from '../../../shared/model/chat.ts';
+
+/** A line that keeps its field's recordings (uploaded ones) and takes late words, also while no field shows it. */
+export interface FieldKeep {
+  add(recording: Attachment): void;
+  /** Its words are there: the recording is no longer needed. */
+  drop(fileId: string): void;
+  say(words: string): void;
+}
+
+const keeps = new Map<string, FieldKeep>();
+export function keepTakes(key: string, line: FieldKeep): void { keeps.set(key, line); }
+export const keepOf = (key: string | undefined): FieldKeep | undefined => (key === undefined ? undefined : keeps.get(key));
 
 const fieldWords = new Map<string, { words: Promise<string>; taken: boolean }>();
 
