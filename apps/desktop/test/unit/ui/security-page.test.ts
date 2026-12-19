@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { SECTIONS, searchSections } from '../../../src/ui/settings/sections.ts';
 import { parseRoute, SETTINGS_PAGES, settingsPage } from '../../../src/ui/lib/router.ts';
 
+const AGENTS_TEXT = /`Agents may work on .*`/;
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const read = (relative: string): string => readFileSync(path.join(SRC, relative), 'utf8');
 
@@ -24,10 +25,10 @@ function files(dir: string): string[] {
   });
 }
 
-test('the Security page: the device group, after General, a shield, settings.json behind it, the same place in the router', () => {
+test('the Security page: the group of the PC, after its other settings, a shield, settings.json behind it, the same place in the router', () => {
   const ids = SECTIONS.map((section) => section.id);
-  assert.equal(ids.indexOf('security'), ids.indexOf('general') + 1);
-  assert.equal(SECTIONS.find((section) => section.id === 'security')?.scope, 'device', 'CEO 17.12.2026: calls and who uses this PC are per device');
+  assert.equal(ids.indexOf('security'), ids.indexOf('pc') + 1);
+  assert.equal(SECTIONS.find((section) => section.id === 'security')?.scope, 'pc', 'CEO 17.12.2026: calls and who uses this PC are per device; 19.12.2026: on a phone that is the PC, not the phone');
   assert.deepEqual([...SETTINGS_PAGES], ids, 'the router holds the same list in the same order');
   const page = SECTIONS.find((section) => section.id === 'security')!;
   assert.equal(page.title, 'Security');
@@ -60,12 +61,11 @@ test('the page is a view on settings.json and the topic files: the mode behind t
 
 test('the first group names this PC and holds what counts for every company on it; the mode stands in the company\'s own group', () => {
   const page = read('settings/SecurityPage.tsx');
-  assert.ok(page.includes("title={pc ? `This PC – ${pc}` : 'This PC'}"));
-  assert.match(page, /hint="These count for every company on this PC"/);
+  assert.ok(page.includes('title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}'));
   assert.match(page, /<AgentsHere \/>\s*<SwitchRow [^>]*name="pcUse"/, 'one fixed place in the head, whatever the mode');
-  assert.match(page, /title=\{`\$\{company\} on this PC`\} hint="Each company keeps its own security mode and switches on each PC">\s*<ModeRow /);
+  assert.match(page, /title=\{`\$\{company\} on \$\{thePc\}`\} hint="Each company keeps its own security mode and switches on each PC">\s*<ModeRow /);
   const row = read('settings/agents-here.tsx');
-  assert.match(row, /'Agents may work on this device'/);
+  assert.equal(AGENTS_TEXT.exec(row)?.[0], "`Agents may work on ${PLACE === 'pc' ? 'this device' : thePc}`", 'on a phone "this device" would be the phone');
   assert.match(row, /rpc\.call\('devices\.commOnly', \{ id: self\.id, on: !value \}\)/, 'on = agents may work: the flag is its opposite');
   for (const file of files(SRC)) assert.doesNotMatch(readFileSync(file, 'utf8'), /otherPcs/, `${path.relative(SRC, file)}: the old per-PC option is gone`);
 });

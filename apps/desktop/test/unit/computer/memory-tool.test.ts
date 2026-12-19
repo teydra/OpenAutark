@@ -72,6 +72,22 @@ test('with a program nobody uses: it is asked to close and stands in the list wi
   assert.match(await r.call({ program: 'chrome' }), /still open: it may ask about unsaved work/);
 });
 
+test('a program that only closes its window, e.g. to the tray, is not called closed, and its memory not free', async (t) => {
+  const r = rig(t);
+  r.pc.result = 'hidden';
+  const said = await r.call({ program: 'chrome' });
+  assert.match(said, /chrome closed its window but runs on in the background, so its 1\.5 GB are not free/);
+  assert.doesNotMatch(said, /is closed|Free now/);
+  assert.match(r.list(), /chrome, 1\.5 GB · window closed, runs on in the background · by Mira/);
+});
+
+test('the description promises only what the tool checks: a program nobody uses, whether memory is short or not', async (t) => {
+  const r = rig(t);
+  assert.doesNotMatch(memoryTool(r.computer).description, /when memory is short/);
+  r.pc.free = 6 * GIB;
+  assert.match(await r.call({ program: 'chrome' }), /chrome is closed/);
+});
+
 test('refused, with nothing closed: in use, unknown, switched off, another agent at work, or not readable', async (t) => {
   const r = rig(t);
   await assert.rejects(r.call({ program: 'winword' }), /WINWORD stays open: it may hold work/);
@@ -144,5 +160,6 @@ test('a close names the program\'s windows and processes, and only a clear answe
   const good = script('{"result":"closed"}');
   assert.equal(await good.programs.close(chrome), 'closed');
   assert.deepEqual(good.requests, [{ close: [1], pids: [10, 11], idleMs: 30 * 60_000 }]);
-  assert.equal(await script('{"result":"error","message":"x"}').programs.close(chrome), undefined);
+  for (const result of ['hidden', 'open', 'used']) assert.equal(await script(JSON.stringify({ result })).programs.close(chrome), result);
+  for (const unclear of ['{"result":"error","message":"x"}', '{"result":"gone"}', '{}']) assert.equal(await script(unclear).programs.close(chrome), undefined);
 });

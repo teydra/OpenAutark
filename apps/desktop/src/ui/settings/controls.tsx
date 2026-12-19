@@ -227,8 +227,7 @@ export function TextField(props: {
 /** 21.11.2026 (owner: "Pixel-Einstellungen … hoch und runter und selber Eingabe, aber mit klaren Grenzen"): a whole number
  *  in px between `min` and `max` – − and + step by 1, the field takes a typed value on Enter or blur (↑/↓ step there too);
  *  `onCommit` returns what was taken (clamped), which the field then shows. */
-export function PxField(props: { value: number; min: number; max: number; label: string; onCommit: (value: number) => number; unit?: string }) {
-  const unit = props.unit ?? 'px';
+export function PxField(props: { value: number; min: number; max: number; label: string; onCommit: (value: number) => number }) {
   const [draft, setDraft] = useState(String(props.value));
   useLayoutEffect(() => setDraft(String(props.value)), [props.value]);
   const commit = (raw: unknown) => setDraft(String(props.onCommit(Number(String(raw).replace(',', '.')))));
@@ -236,14 +235,14 @@ export function PxField(props: { value: number; min: number; max: number; label:
     <div class="set-px" role="group" aria-label={props.label}>
       <button type="button" class="set-px-step" aria-label={`${props.label} smaller`} disabled={props.value <= props.min} onClick={() => commit(props.value - 1)}>−</button>
       <input class="set-input set-px-input tabular" type="number" inputMode="numeric" min={props.min} max={props.max} step={1} aria-label={props.label}
-        title={`${props.min}–${props.max}${unit ? ` ${unit}` : ''}`} value={draft}
+        title={`${props.min}–${props.max} px`} value={draft}
         onInput={(event) => setDraft((event.currentTarget as HTMLInputElement).value)}
         onBlur={() => commit(draft)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
           else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); commit(props.value + (event.key === 'ArrowUp' ? 1 : -1)); }
         }} />
-      {unit && <span class="set-px-unit">{unit}</span>}
+      <span class="set-px-unit">px</span>
       <button type="button" class="set-px-step" aria-label={`${props.label} larger`} disabled={props.value >= props.max} onClick={() => commit(props.value + 1)}>+</button>
     </div>
   );

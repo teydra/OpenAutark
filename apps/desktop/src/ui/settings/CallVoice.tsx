@@ -8,6 +8,7 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, models, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { ActionButton, Group, Note, Row, Select, Toggle, act, type Option } from './controls.tsx';
+import { thePc } from './place.ts';
 
 type Choice = Option<string> & { engine: VoiceEngineId };
 const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit. Unofficial – OpenAI does not offer this; it may stop working any day' };
@@ -64,7 +65,7 @@ export function AudioPortGroup() {
   useEffect(() => { if (on) void load(); else setPort(null); }, [on]);
   const copy = (text: string | undefined) => { if (text) void navigator.clipboard.writeText(text).catch((error: unknown) => toastError(error, 'Not copied')); };
   return (
-    <Group title="Connect other apps (Audio Port)" hint="Other apps on this PC can send and hear a call's audio – only from this PC, only with the token">
+    <Group title="Connect other apps (Audio Port)" hint={`Other apps on ${thePc} can send and hear a call's audio – only from there, only with the token`}>
       <Row label="Audio Port">
         <Toggle label="Audio Port" checked={on} onChange={(value) => void act(() => updateSettings({ calls: { audioPort: value } }), 'Could not save')} />
       </Row>

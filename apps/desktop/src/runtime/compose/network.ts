@@ -136,7 +136,6 @@ export function createNetwork(options: NetworkOptions): Network {
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
         notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
-        ...(s.pcMemory ? { memoryBudgetGb: Math.round(s.pcMemory.budget() / 1024 ** 3 * 10) / 10 } : {}),
         ...(cleanup?.last() ? { lastCleanup: cleanup.last() } : {}),
       }),
       resources: (): ResourceState => ({

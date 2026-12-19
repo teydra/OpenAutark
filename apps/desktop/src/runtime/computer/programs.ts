@@ -14,11 +14,13 @@ import type { ComputerService } from './service.ts';
 
 /** How long the script measures processor time (SampleMs there). */
 const SAMPLE_MS = 2000;
-/** It compiles its C#, measures, and waits up to 15 s for windows to close; after this it is ended. */
+/** It compiles its C#, measures, and waits up to 15 s for a program to close; after this it is ended. */
 const LIMIT_MS = 45_000;
 
-/** closed: its windows are gone. open: one stayed, it may ask about unsaved work. used: nothing was asked, it is in use after all. */
-export type CloseResult = 'closed' | 'open' | 'used';
+/** closed: it ended. hidden: its windows are gone, but it runs on without one and keeps its memory. open: a window stayed, it may
+    ask about unsaved work. used: nothing was asked, it is in use after all. */
+const RESULTS = ['closed', 'hidden', 'open', 'used'] as const;
+export type CloseResult = (typeof RESULTS)[number];
 
 export interface ProgramsDeps {
   supervisor: Pick<Supervisor, 'spawn'>;
@@ -41,7 +43,7 @@ export class PcPrograms {
   async close(program: Pick<Program, 'pids' | 'windows'>, signal?: AbortSignal): Promise<CloseResult | undefined> {
     const answer = await this.ask({ close: program.windows.map((window) => window.hwnd), pids: program.pids, idleMs: IDLE_MS }, signal);
     const result = (answer as { result?: unknown } | undefined)?.result;
-    return result === 'closed' || result === 'open' || result === 'used' ? result : undefined;
+    return RESULTS.find((one) => one === result);
   }
 
   private async ask(request: object, signal?: AbortSignal): Promise<unknown> {
