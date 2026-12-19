@@ -3,6 +3,7 @@
 // the person's own sessions change that section). Handlers: runtime/rpc/handlers/security-mode.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
+import type { FullAutarkState, Stroke } from '../model/full-autark.ts';
 import type { ApprovalAnswer, ApprovalPlace, JobKind, SecurityMode, SecuritySwitch, SecurityTopic } from '../model/security-settings.ts';
 
 /** One topic text as Settings › Security shows it: the file's text, or the default with `{{name}}` filled in. */
@@ -54,6 +55,12 @@ declare module '../api/methods.ts' {
     'security.answer': { params: { id: string; answer: ApprovalAnswer }; result: { ok: true } };
     /** Apps with a window on this PC right now (process names), for the computer-use list. */
     'security.apps': { params: void; result: string[] };
+    /** Full Autark of this company on this PC; the drawing only for a person's session. */
+    'security.fullAutark': { params: void; result: FullAutarkState };
+    /** The person's drawn signature switches it on (Trust AI mode only). Person sessions only. */
+    'security.signFullAutark': { params: { signature: Stroke[] }; result: FullAutarkState };
+    /** Off again, without a signature. Person sessions only. */
+    'security.endFullAutark': { params: void; result: FullAutarkState };
   }
 }
 

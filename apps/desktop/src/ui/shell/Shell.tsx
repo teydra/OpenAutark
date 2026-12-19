@@ -54,6 +54,7 @@ import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: 
 import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { firstRunActive } from '../onboarding/first-run.ts';
+import { readTerms, TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
 
 function useGlobalHotkeys(): void {
   useEffect(() => {
@@ -105,13 +106,13 @@ function Overlays() {
 
 function DesktopShell() {
   const prefs = preferences.value;
-  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value) && !firstRunActive(); // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
+  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value) && !firstRunActive() && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));
   const width = live.value ?? stored;
   const paneWidth = paneLive.value ?? Math.max(280, Math.min(800, prefs.workspaceWidth || 400));
-  const showPane = prefs.workspaceOpen;
+  const showPane = prefs.workspaceOpen && !termsAsked.value;
   const rowRoom = useRef<HTMLDivElement>(null); // the strip's tab room in the title row (shell.css .pane-row-room)
   const stripInRow = useSignal(false);
   useLayoutEffect(() => {
@@ -123,7 +124,9 @@ function DesktopShell() {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const { side, main } = desktopViews(route.value);
+  const views = desktopViews(route.value);
+  const side = views.side;
+  const main: typeof views.main = termsAsked.value ? { key: 'terms', body: <TermsCard /> } : views.main; // 19.12.2026 (#115): before anything else, on every route
   return (
     <div class="app">
       <div class="shell">
@@ -164,8 +167,9 @@ export function Shell() {
   useEffect(() => watchConnection(rpc.status), []); // the connection line comes after a short grace (connection-line.ts)
   const ready = loaded.value || Boolean(loadError.value);
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet
+  useEffect(() => { if (ready) readTerms(); }, [ready]);
   // 19.11.2026 (D1): the frame is there from the first paint – before any data, with the PC away – never a lone word.
-  if (isMobile.value) {
+  if (isMobile.value && !termsAsked.value) { // a narrow PC window asks for the terms too
     return (
       <>
         <MobileShell />

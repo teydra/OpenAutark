@@ -96,6 +96,7 @@ export interface TaskLedger {
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
   team?: string; // task router (07.12.2026): a 'team' row's team label (the composer's team chip) – its placing picks among that team's agents only
   routed?: { to: string; at: number; why: string; unsure?: true }; // task router (07.12.2026): whom the router gave it to ('human' = the person), its line why and whether it was unsure – the pick a later owner is measured against (runtime/tasks/give.ts); the handoff line in its room shows it
+  kept?: 'note' | 'file'; // the person's bubble line the router kept instead of giving it (runtime/tasks/keep.ts); opened again it is a task, never offered for keeping a second time
 }
 
 /**

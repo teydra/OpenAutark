@@ -16,7 +16,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import path from 'node:path';
-import type { RootInfo, SettingsPatch } from '../../../shared/model/system.ts';
+import { securityOf, type RootInfo, type SettingsPatch } from '../../../shared/model/system.ts';
 import { ROOT_README } from '../../root/layout.ts';
 import '../../contracts/open-fs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -36,6 +36,7 @@ import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
+import { endFullAutark } from '../../security/full-autark.ts';
 import { offerMoment } from '../../offers/offers.ts';
 import { SETTINGS_SCOPE, scopeOf } from '../../../shared/model/settings-scope.ts';
 
@@ -93,7 +94,10 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
-  return actingAs(by, patch, () => services.settings.update(patch));
+  const mode = securityOf(services.settings.get()).mode;
+  const updated = actingAs(by, patch, () => services.settings.update(patch));
+  if (securityOf(services.settings.get()).mode !== mode) endFullAutark(services, services.clock.now()); // it was signed for the mode before
+  return updated;
 }
 
 /** B-044 system.root: <data>, the workspace, the map (written now when it is missing) and the settings file's quiet notice. */
