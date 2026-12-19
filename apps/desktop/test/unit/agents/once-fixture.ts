@@ -11,6 +11,7 @@ import { account } from '../models/harness.ts';
 import { claudeCli, BASE_ENV, TEMP } from '../engines/claude-fixture.ts';
 import { fakeFinder, fakeSpawn, memoryFiles, testSupervisor, tick } from '../engines/fakes.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
+import { dropSessions } from '../../../src/runtime/agents/sessions.ts';
 import { steerTurn } from '../../../src/runtime/agents/dispatch-steer.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
@@ -29,6 +30,7 @@ export const KINDS = ['claude', 'codex', 'anthropic', 'openai', 'compatible', 'p
 export type Kind = (typeof KINDS)[number];
 
 const ID: Record<Kind, EngineId> = { claude: 'claude', codex: 'codex', anthropic: 'anthropic', openai: 'openai', compatible: 'compatible', plain: 'acp' };
+const LIVE = /<live>[\s\S]*?<\/live>/g;
 const textOf = (content: unknown): string => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((part) => part?.text ?? '').join('\n\n') : '');
 
 /** The model behind every engine: what it is shown, what happens while it works, what it answers. */
@@ -237,7 +239,9 @@ export function rig(kind: Kind) {
     },
     compact: (args: Record<string, unknown>) => compactTools.find((tool) => tool.name === 'compact')!.run(args, { services: s, agent: { id: agentId }, runId: running?.runId, conversationId: running?.chatId } as unknown as ToolContext),
     held: () => brain.seen,
-    /** Each of `lines`, in this order, stands once in what the model was shown last: own lines as its turns, the person's as theirs with chat and time. */
+    /** The engine's session is gone; the next turn starts a new one over the same chats. */
+    lose: () => dropSessions(s.db, agentId),
+    /** Each of `lines`, in this order, stands once in what the model was shown last: own lines as its turns, the person's as theirs with chat and time – said in the conversation, not listed in the live block. */
     once(lines: Array<{ body: string; own?: boolean; chatId?: string }>, gone: string[] = []) {
       const held = brain.seen;
       const all = held.map((turn) => turn.text).join('\n');
@@ -246,7 +250,10 @@ export function rig(kind: Kind) {
       for (const { body, own, chatId = chat.id } of lines) {
         assert.equal(all.split(body).length - 1, 1, `once: ${body}\n${shown}`);
         const turn = held.find((item) => item.text.includes(body))!;
-        if (kind !== 'plain' || route.engine !== 'acp') assert.equal(turn.role, own ? 'assistant' : 'user', `its role: ${body}\n${shown}`);
+        if (route.engine !== 'acp') {
+          assert.equal(turn.role, own ? 'assistant' : 'user', `its role: ${body}\n${shown}`);
+          assert.ok(turn.text.replace(LIVE, '').includes(body), `a turn, not the live block: ${body}\n${shown}`);
+        }
         const line = turn.text.split('\n').find((item) => item.includes(body))!;
         if (!own) assert.match(line, new RegExp(`\\[${chatId}\\b[^\\]]* \\d\\d:\\d\\d #\\d+\\]`), `its chat and time: ${line}`);
         const at = all.indexOf(body);
