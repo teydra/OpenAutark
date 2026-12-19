@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/full-autark.ts';
+import { register as registerSystem } from '../../../src/runtime/rpc/handlers/system.ts';
 import { fullAutark, inFullAutark, leads, strokesOf } from '../../../src/runtime/security/full-autark.ts';
 import { securitySection } from '../../../src/runtime/context/prompt-stable.ts';
 import { drawnEnough, FULL_AUTARK_WORDS, MAX_POINTS, MAX_STROKES, type FullAutarkState } from '../../../src/shared/model/full-autark.ts';
@@ -28,7 +29,7 @@ function rig() {
   const settings: { profile: { name: string }; security?: { mode: string } } = { profile: { name: 'Ada' } };
   Object.assign(h.services, {
     paths: { data: temp.dir, resources: RESOURCES, workspace: temp.dir, temp: temp.dir },
-    settings: { get: () => settings }, secrets: { redact: (text: string) => text },
+    settings: { get: () => settings, update: (patch: object) => Object.assign(settings, patch) }, secrets: { redact: (text: string) => text },
   });
   h.org.add(agent('ag_head', 'Head'));
   h.org.add({ ...agent('ag_lead', 'Lead'), managerId: 'ag_head' });
@@ -36,6 +37,7 @@ function rig() {
   const services = h.services as RuntimeServices;
   const table = new HandlerTable();
   register(table);
+  registerSystem(table);
   const call = async (method: string, params: unknown, scope: ClientScope): Promise<FullAutarkState> => {
     const entry = table.get(method as never)!;
     const denied = scopeDenial(entry.rule, scope);
@@ -96,6 +98,18 @@ test('it needs Trust AI mode: Secure mode refuses the signature and makes a sign
     r.settings.security = { mode: 'secure' };
     assert.equal(fullAutark(r.services).on, false);
     await assert.rejects(() => r.call('security.signFullAutark', { signature: DRAWN }, PERSON), /Trust AI/);
+  } finally { r.done(); }
+});
+
+test('a change of the security mode ends it: back in Trust AI mode it takes a new signature', async () => {
+  const r = rig();
+  try {
+    await r.call('security.signFullAutark', { signature: DRAWN }, PERSON);
+    await r.call('settings.update', { profile: { name: 'Ada' } }, PERSON);
+    assert.equal(fullAutark(r.services).on, true, 'another setting leaves it on');
+    await r.call('settings.update', { security: { mode: 'secure' } }, PERSON);
+    await r.call('settings.update', { security: { mode: 'trust' } }, PERSON);
+    assert.equal(fullAutark(r.services).on, false);
   } finally { r.done(); }
 });
 

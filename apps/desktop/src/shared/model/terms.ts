@@ -10,7 +10,7 @@ export const TERMS_PRIVACY_URL = 'https://openautark.com/privacy/';
 export const TERMS: ReadonlyArray<{ title: string; text: string }> = [
   { title: 'You are responsible', text: 'Autark’s agents act for you, with the access you give them. They can make mistakes. What you and they do with Autark is your responsibility: check what matters and keep backups.' },
   { title: 'No warranty, no liability', text: 'Autark is free, open-source software and comes as it is. As far as the law allows, its makers are not liable for damage from using it. Rights the law guarantees you stay yours.' },
-  { title: 'Your data', text: 'Autark runs on your computer, and your chats and files are stored there. What an agent needs for its work goes to the AI providers and services you connect. Our server helps your devices find each other; what it passes on between them is end-to-end encrypted. We receive an anonymous usage count, which you can switch off, the feedback you send, and skills your agents share in the public library.' },
+  { title: 'Your data', text: 'Autark runs on your computer, and your chats and files are stored there. What an agent needs for its work goes to the AI providers and services you connect. Our server helps your devices find each other; what it passes on between them is end-to-end encrypted. We receive an anonymous usage count, which you can switch off, the feedback you send, and skills and notes your agents share in the public library.' },
 ];
 
 export interface TermsState {

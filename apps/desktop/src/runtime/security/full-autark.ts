@@ -15,6 +15,8 @@ import { KvRepo } from '../store/kv.ts';
 
 const NS = 'full_autark';
 const KEY = 'signed';
+/** The coalesce key of a manager's next turn (agents/go-on.ts). */
+export const GO_ON_KEY = 'full-autark';
 
 type Store = Pick<RuntimeServices, 'db' | 'settings'>;
 
@@ -34,11 +36,16 @@ export function signFullAutark(s: Store, signature: readonly Stroke[], at: numbe
   return state;
 }
 
-/** Off again, without a signature; the last one is kept as the record of what was signed. */
-export function endFullAutark(s: Store, at: number): FullAutarkState {
+/**
+ * Off again, without a signature; the last one is kept as the record of what was signed. Next turns already sent are
+ * withdrawn; a turn that runs ends as it is. Also when the security mode changes (rpc/handlers/system.ts): back in Trust
+ * AI mode it takes a new signature.
+ */
+export function endFullAutark(s: Store & Pick<RuntimeServices, 'org' | 'wakes'>, at: number): FullAutarkState {
   const kv = new KvRepo(s.db);
   const stored = kv.get<FullAutarkState>(NS, KEY);
   if (stored) kv.set(NS, KEY, { ...stored, on: false }, at);
+  for (const agent of s.org.list()) s.wakes.cancelKey?.(agent.id, GO_ON_KEY);
   return fullAutark(s);
 }
 

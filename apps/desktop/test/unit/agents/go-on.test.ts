@@ -50,6 +50,14 @@ test('off, switched off again, a split part or a call, an executing agent: no ne
   assert.equal(h.own().length, 0);
 });
 
+test('switching off withdraws the next turn that already waits', () => {
+  const h = rig();
+  assert.equal(h.ended(), true);
+  assert.equal(h.own().length, 1);
+  endFullAutark(h.services, 2000);
+  assert.equal(h.own().length, 0);
+});
+
 test('its own <idle/>, a limit and an error send nothing; the turn after them does again', () => {
   const h = rig();
   assert.equal(h.ended({ idle: true }), false);

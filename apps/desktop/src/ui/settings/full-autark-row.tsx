@@ -62,7 +62,7 @@ export function FullAutarkRow(props: { editable: boolean }) {
   const since = state.on && state.signedAt ? `On – signed ${new Date(state.signedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. ` : '';
   return (
     <div class="sec-full">
-      <Row label="Full Autark" hint={`${since}Managers keep working by themselves until they decide to stop or you stop them.`} reserve={2}>
+      <Row label="Full Autark" hint={`${since}Managers keep working by themselves until they decide to stop or you stop them. While it is on, its own text replaces “How I decide” for them.`} reserve={2}>
         {state.on && state.signature && (
           <svg class="sec-signed" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Your signature"><Lines strokes={state.signature} /></svg>
         )}

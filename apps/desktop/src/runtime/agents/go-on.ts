@@ -8,12 +8,11 @@
 // Owns: that decision and its wake. Never: who the mode is for, or the prompt text.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { inFullAutark } from '../security/full-autark.ts';
+import { GO_ON_KEY, inFullAutark } from '../security/full-autark.ts';
 import { KvRepo } from '../store/kv.ts';
 import { anyBackground } from '../tools/builtin/command.ts';
 
 const NS = 'full_autark.turns';
-const KEY = 'full-autark';
 export const EMPTY_TURNS = 3;
 export const GO_ON_NOTE = 'Full Autark: my last turn ended, so this one began by itself. I go on with the next step that brings the work forward – open tasks, what is still missing from what I was asked, what the goal needs next. What I already told the person I do not tell again. If I decide to stop, my last line is <idle/>.';
 
@@ -43,7 +42,7 @@ export function goOn(s: RuntimeServices, turn: EndedTurn): boolean {
   const keep = (value: Kept) => kv.set(NS, turn.agentId, value, now);
   if (turn.stopped) {
     keep({ rests: true });
-    s.wakes.cancelKey?.(turn.agentId, KEY);
+    s.wakes.cancelKey?.(turn.agentId, GO_ON_KEY);
     return false;
   }
   if (turn.stop !== 'done') return false;
@@ -52,7 +51,7 @@ export function goOn(s: RuntimeServices, turn: EndedTurn): boolean {
   const empty = turn.effect || turn.asked ? 0 : (was.empty ?? 0) + 1;
   keep({ empty });
   if (turn.idle || empty >= EMPTY_TURNS || wakesAnyway(s, turn.agentId, now)) return false;
-  s.wakes.wake({ agentId: turn.agentId, reason: 'review', coalesceKey: KEY, note: GO_ON_NOTE, ...(turn.conversationId ? { conversationId: turn.conversationId } : {}) });
+  s.wakes.wake({ agentId: turn.agentId, reason: 'review', coalesceKey: GO_ON_KEY, note: GO_ON_NOTE, ...(turn.conversationId ? { conversationId: turn.conversationId } : {}) });
   return true;
 }
 
