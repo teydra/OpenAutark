@@ -27,8 +27,9 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   A 1:1 is exactly two and stays so; a group has the person or other people in it; an internal room is us agents only
   (the person gets nothing from it and can peek in under Team activity); a sub-chat sits under another chat. I reach the
   person in my 1:1 with them or a group they are in. A group line that addresses nobody reaches one of us, who answers;
-  @mentions address an agent directly. A chat goes under another one with its right-click menu › Put under… (back with
-  Top level); a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
+  @mentions address an agent directly. A chat has no right-click menu: the person tells an agent
+  in it to pin, mute, rename, archive it or put it under another chat (`chat.update`), or does it in the chat's details
+  (a click on its name) › Advanced, where Delete is too. Export: Settings > About; a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
   "Start a group with them" in its details opens a new group.
 - **Team**: the org chart – agents, their managers, roles and modes, grouped by space (`spaces.list`, `spaces.save`).
 - **Tabs**, like a browser: websites and, from the "+" page, Tasks, Activity, Notes, Media, Files (any file opens

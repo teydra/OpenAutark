@@ -1,9 +1,8 @@
 // Chat details (inside the chat side panel; its name and X sit in the chat header row): a search over this
 // chat's messages, the members (a press leads to the agent), the notes row (opens the chat's notes in the side pane) and,
 // with an agent here, Context (the same panel then shows what its model was last sent, ChatContext.tsx).
-// What can be done
-// with the chat itself – pin, mute, rename, image, export, archive, leave, delete – is its right-click menu
-// (chat-actions.ts) on the chat row and the header's title; anything else the person tells an agent.
+// What can be done with the chat itself – pin, mute, rename, image, put under, archive, leave, delete – is folded under
+// Advanced at the end (details/Advanced.tsx); anything else the person tells an agent.
 // 04.12.2026 (a task opens as the normal chat): a task's room shows the task's facts first (tasks/TaskFacts.tsx – Done ·
 // Give to… · ⋯, its time, progress, checklist, parts, next note, who started it); the chat's own sections follow unchanged.
 // Owns: the panel content. Never: chat-wide actions (chat-actions.ts).
@@ -17,6 +16,7 @@ import { Icon } from '../lib/ui.tsx';
 import { TaskFacts } from '../tasks/TaskFacts.tsx';
 import { profilePartner } from '../team/profile-model.ts';
 import { contextAgents } from './ChatContext.tsx';
+import { Advanced } from './details/Advanced.tsx';
 import { Members, visibleMemberRows } from './details/Members.tsx';
 import { MessageSearch } from './details/MessageSearch.tsx';
 import { Notes } from './details/Notes.tsx';
@@ -51,6 +51,7 @@ export function ChatDetails(props: { chat: ConversationSummary }) {
           {can('agents.context') && contextAgents(chat).length > 0 && <button type="button" class="profile-row" onClick={() => setChatPanel(chat.id, 'context')}>
             <span>Context</span><Icon name="caret-right" size={14} class="profile-end" />
           </button>}
+          <Advanced key={chat.id} chat={chat} />
         </>
       )}
     </div>

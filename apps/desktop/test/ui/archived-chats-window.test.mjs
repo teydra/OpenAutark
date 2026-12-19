@@ -1,9 +1,9 @@
 // Electron window check of the chat archive (C2) with the demo engine in an isolated test profile:
-//   * the chat row's right-click menu › Archive: the confirmation says its agents keep working; tasks started from the chat live in their own rooms since
+//   * a right-click on the chat row opens no menu (owner 17.12.2026); the chat's details › Advanced › Archive: the confirmation says its agents keep working; tasks started from the chat live in their own rooms since
 //     rebuild tasks P2 (30.11.2026, 986d6dc6) and are not the chat's (the count of a chat's ask-block to-dos: unit test chat-archive.test.ts);
 //   * the chat leaves the main list for the collapsed, muted "Archived" section at the end of the
 //     list, which survives a window reload (the snapshot lists archived chats);
-//   * the archived row's right-click menu offers "Unarchive", which brings it back;
+//   * the archived chat's details › Advanced offer "Unarchive", which brings it back;
 //   * archived again, the agent still answers there, and its important message (a <chat to … push> block)
 //     brings the chat back by itself with one quiet "Unarchived: …" line;
 //   * screenshots light, dark and 640×480; no renderer errors.
@@ -64,11 +64,29 @@ test('Archived: the confirm counts open tasks, the section survives a reload, Un
   const contextMenu = page.locator('.menu[aria-label="Context menu"]');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
 
-  // Archive from the row's right-click menu: the two tasks started from the chat are not in it (rebuild tasks P2), so no count.
+  /** Opens the chat from its row, then its details › Advanced. */
+  const advanced = async (row) => {
+    await row.click();
+    const title = page.locator('.chat-title-button');
+    await title.waitFor({ timeout: 10_000 });
+    if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click();
+    const section = page.locator('.chat-advanced');
+    const fold = section.locator('> button');
+    await fold.waitFor({ timeout: 10_000 });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    return section;
+  };
+
+  // Archive from the chat's details: the two tasks started from the chat are not in it (rebuild tasks P2), so no count.
   await page.evaluate(() => { location.hash = '#/chats'; });
   await mainRow.waitFor({ timeout: 20_000 });
   await mainRow.click({ button: 'right' });
-  await contextMenu.getByRole('menuitem', { name: 'Archive', exact: true }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await contextMenu.count(), 0, 'no right-click menu on a chat row');
+  const section = await advanced(mainRow);
+  await section.getByRole('button', { name: 'Delete', exact: true }).scrollIntoViewIfNeeded();
+  await shot('archive-00-advanced-light');
+  await section.getByRole('button', { name: 'Archive', exact: true }).click();
   const dialog = page.locator('.panel-view'); // the confirm shows in the window's one fixed area
   await dialog.waitFor({ timeout: 10_000 });
   assert.equal((await dialog.locator('.dialog-text').textContent())?.trim(),
@@ -89,9 +107,8 @@ test('Archived: the confirm counts open tasks, the section survives a reload, Un
   await archivedRow.waitFor({ timeout: 10_000 });
   await shot('archive-02-section-light');
 
-  // Unarchive from the archived row's right-click menu.
-  await archivedRow.click({ button: 'right' });
-  await contextMenu.getByRole('menuitem', { name: 'Unarchive', exact: true }).click();
+  // Unarchive from the archived chat's details.
+  await (await advanced(archivedRow)).getByRole('button', { name: 'Unarchive', exact: true }).click();
   await mainRow.waitFor({ timeout: 10_000 });
   await archivedSection.waitFor({ state: 'detached', timeout: 10_000 });
   assert.equal((await rpc.call('chats.get', { id: chat.id })).archivedAt, undefined);

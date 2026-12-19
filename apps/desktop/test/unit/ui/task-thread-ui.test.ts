@@ -7,7 +7,7 @@
 // 04.12.2026 (a task opens as the normal chat, DESIGN-2 §2): #/tasks/<id> shows the room as a chat (shell/views.ts
 // TaskChat); a part opens its top task's room (store.ts roomOf); the chat on screen is
 // shownConversationId (the chat route's, or the open task's room); the header's resting line is the task's state
-// (waiting.ts roomLine); the room's menu is the task's (chat-actions.ts); a toast from the open room is seen already.
+// (waiting.ts roomLine); the room's actions are the task's (tasks/TaskFacts.tsx); a toast from the open room is seen already.
 // Owns: these assertions. Never: renders (the window tests do).
 
 import { test } from 'node:test';
@@ -123,16 +123,15 @@ test('a phone that may not read chats is never left without a way on: every scre
   assert.match(shell, /\{!view\.pushed && <TopRow /, 'and only a pushed screen brings its own top row');
 });
 
-test('#/tasks/<id> is the room as a chat; the room\'s menu is the task\'s', () => {
+test('#/tasks/<id> is the room as a chat; the chat itself has no right-click menu', () => {
   const views = read('shell/views.ts');
   assert.match(views, /default: return current\.task \? taskBody\(current\.task\) : tasksBody\(\);/);
   assert.match(views, /return \{ key: `task:\$\{room\}`, body: h\(TaskChat, \{ key: room, taskId: id \}\) \};/, 'keyed by the room: a part of the same task opens in place');
   assert.match(views, /case 'tasks': return pushed && current\.task\s*\? \{ \.\.\.taskBody\(current\.task\), pushed, title: '' \}/, 'the phone: pushed, the chat\'s own row with Back');
-  const actions = read('chat/chat-actions.ts');
-  assert.match(actions, /if \(isTaskRoom\(chat\)\) return roomMenu\(chat, options\.open === true\);/);
-  assert.match(actions, /\.\.\.\(task \? menuOfTask\(task\) : \[\]\),/);
-  const room = /function roomMenu[^]*?\n\}/.exec(actions)?.[0] ?? '';
-  for (const gone of ['Pin', 'Change image', 'Put under', 'Archive', 'Delete', 'Leave']) assert.doesNotMatch(room, new RegExp(`'${gone}`), `no ${gone} for a task's room`);
   const header = read('chat/ChatHeader.tsx');
+  for (const file of [header, read('chat/ChatRow.tsx'), read('chat/chat-actions.ts')]) assert.doesNotMatch(file, /[cC]ontextMenu/, 'no right-click menu on a chat (owner 17.12.2026)');
+  const advanced = read('chat/details/Advanced.tsx');
+  assert.match(advanced, /const kept = task \|\| /, 'no Archive or Delete for a task\'s room');
+  assert.match(advanced, /const named = editable && !task && /, 'no Rename or image either');
   assert.match(header, /if \(chat\?\.task\) return backCell\(leaveTask\);/, 'Back on the desktop too');
 });

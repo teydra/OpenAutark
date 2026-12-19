@@ -116,6 +116,12 @@ test('chat.update archive never takes the person\'s chat its agent leads, a defa
   }
   assert.equal(h.chats.get(persons.id)!.archivedAt, undefined);
   assert.equal(h.chats.messages(persons.id).some((message) => message.meta.status?.details?.archived === true), false, 'no line where nothing changed');
+  // The person asked for it (owner 17.12.2026: the agents do what the chat's right-click menu did).
+  assert.equal((await h.run('ag_ava', 'chat.update', { chatId: persons.id, archive: true, asked: true })).failed, false);
+  assert.ok(h.chats.get(persons.id)!.archivedAt !== undefined);
+  assert.equal((await h.run('ag_ava', 'chat.update', { chatId: persons.id, archive: false, pinned: true, muted: true })).failed, false);
+  const back = h.chats.get(persons.id)!;
+  assert.deepEqual([back.archivedAt, back.pinned, back.settings.notifications], [undefined, true, 'off']);
 
   // K1: a default 1:1 – the person's, a colleague's one the agent opened, two agents' – stays findable.
   h.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, 'Anna Berg', 'active', '{"spaces":"all"}', 0, 0)`, [ANNA]);

@@ -59,3 +59,11 @@
 @media (pointer: coarse) {
   .details-member, .details-action, .details-add, .details-hit { min-height: 44px; }
 }
+
+/* Advanced: short labels, so each row stays one line in the narrow panel too (settings.css stacks them under 460 px) */
+.chat-advanced .set-group { margin: 0; padding-inline: 5px; }
+.chat-advanced .set-row { flex-wrap: nowrap; min-height: 44px; padding-block: 6px; }
+.chat-advanced .set-row:last-child { border-bottom: 0; }
+.chat-advanced .set-row-text { flex: 1 1 auto; }
+.chat-advanced .set-row:not(.stack) > .set-row-control { flex: 0 1 auto; justify-content: flex-end; margin-left: auto; }
+.chat-advanced .set-select { width: auto; max-width: 100%; }

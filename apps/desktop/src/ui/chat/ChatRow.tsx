@@ -9,8 +9,8 @@
 // moves the name. While the list is searched (`mark`) the searched
 // words in the name and the second line are marked (colour only), and a second line whose match lies
 // past its visible start begins shortly before it.
-// A muted chat's row is quieter in colour (no bell icon). Row → chat; right-click (long press) → the chat's
-// menu (chat-actions.ts). The other member's avatar → their page (an agent's insight, a person's page); B-078 any other
+// A muted chat's row is quieter in colour (no bell icon). Row → chat; no right-click menu (owner 17.12.2026 –
+// what can be done with a chat: its details › Advanced). The other member's avatar → their page (an agent's insight, a person's page); B-078 any other
 // avatar → the chat with its details panel. A row with sub-chats has a caret in the row's left inset (it takes no room,
 // nothing moves) that shows or hides them; a sub-chat's row is indented (`child`) with a smaller avatar.
 // Who works and what comes from the chat's running runs (lib/working.ts runsIn), as in the header.
@@ -25,8 +25,6 @@ import { setChatPanel } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
 import { Marked } from '../lib/mark.tsx';
 import { markRanges } from '../lib/mark-ranges.ts';
-import { useContextMenu } from '../lib/context-menu.tsx';
-import { chatMenu } from './chat-actions.ts';
 import { liveStatus } from './live-text.ts';
 import { rowPreview } from './row-preview.ts';
 import { runsIn } from '../lib/working.ts';
@@ -72,9 +70,8 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
     ? { to: 'to-agent', title: page.kind === 'agent' ? 'Open agent' : 'Open profile', open: () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) }
     : { to: 'to-details', title: 'Chat details', open: () => openDetails(chat.id) };
   const important = (chat.importantUnread ?? 0) > 0;
-  const menu = useContextMenu(() => chatMenu(chat, { open: true }));
   return (
-    <div class={`chat-row${active ? ' active' : ''}${props.muted ? ' muted-row' : ''}${silenced ? ' silenced' : ''}${props.child ? ' child' : ''}`} aria-current={active ? 'page' : undefined} {...menu}>
+    <div class={`chat-row${active ? ' active' : ''}${props.muted ? ' muted-row' : ''}${silenced ? ' silenced' : ''}${props.child ? ' child' : ''}`} aria-current={active ? 'page' : undefined}>
       {props.tree && (
         <button type="button" class="chat-tree-caret" aria-expanded={props.tree.open}
           aria-label={`${props.tree.open ? 'Hide' : 'Show'} ${props.tree.count} sub-chat${props.tree.count === 1 ? '' : 's'}`}

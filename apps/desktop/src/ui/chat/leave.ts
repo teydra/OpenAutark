@@ -1,6 +1,6 @@
 // Leaving a chat from a person's own app (F-52). The runtime lets every member leave
 // (people/rpc-chats.ts: chats.members removing only themselves – in a person's session 'human' is the
-// caller); the chat's menu (chat-actions.ts) offers "Leave" there. After a confirm the chat leaves her lists at once
+// caller); the chat's details (details/Advanced.tsx) offer "Leave" there. After a confirm the chat leaves her lists at once
 // (the runtime's conversation.removed for her device follows), and the other members – the owner and
 // the agents – see the usual member line.
 // Owns: when "Leave chat" shows, its confirmation and the leave step (environment injected, so it is
