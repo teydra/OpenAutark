@@ -71,17 +71,20 @@ test('Copy as file: on the clipboard where the system can, else the phone\'s Dow
   const at = new Date(2026, 11, 18, 9, 5).getTime(), name = 'context-2026-12-18-0905.txt';
   assert.equal(contextFileName(at), name);
   assert.equal(allowedName(name), name, 'main takes the name the page gives');
-  const run = async (over: Partial<ContextFileDeps>) => {
+  const run = async (over: Partial<ContextFileDeps>, type: 'txt' | 'json' = 'txt') => {
     const log: string[] = [];
-    await copyContextFile('text', at, {
+    await copyContextFile('text', at, type, {
       toClipboard: async () => false, toPhone: async () => false, blobs: () => true,
-      saveBlob: (blob, file) => { log.push(`saved ${file} ${blob.size}`); }, say: (title) => { log.push(title); }, ...over,
+      saveBlob: (blob, file) => { log.push(`saved ${file} ${blob.size} ${blob.type}`); }, say: (title) => { log.push(title); }, ...over,
     });
     return log;
   };
   assert.deepEqual(await run({ toClipboard: async () => true }), ['File copied']);
   assert.deepEqual(await run({ toPhone: async () => true }), ['Saved to Downloads']);
-  assert.deepEqual(await run({}), [`saved ${name} 4`, 'File downloaded']);
+  assert.deepEqual(await run({}), [`saved ${name} 4 text/plain;charset=utf-8`, 'File downloaded']);
+  const json = 'context-2026-12-18-0905.json';
+  assert.equal(allowedName(contextFileName(at, 'json')), json, 'main takes the JSON name too');
+  assert.deepEqual(await run({}, 'json'), [`saved ${json} 4 application/json`, 'File downloaded']);
   await assert.rejects(run({ blobs: () => false }), /cannot save files/);
 });
 

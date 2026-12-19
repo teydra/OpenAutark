@@ -18,7 +18,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   preferences: {
     theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user',
     sidebarOpen: 'here', sidebarWidth: 'here', workspaceOpen: 'here', workspaceWidth: 'here',
-    openAtLogin: 'device', keepPcAwake: 'device', wakeForWork: 'device', relistCodexOnQuickRestart: 'device',
+    openAtLogin: 'device', keepPcAwake: 'device', wakeForWork: 'device', closeUnused: 'device', relistCodexOnQuickRestart: 'device',
     declinedLogins: 'company',
   },
   notifications: { enabled: 'user', sound: 'user', ringtone: 'user', quietHours: 'user', pushFor: 'user', computerUse: 'device' },

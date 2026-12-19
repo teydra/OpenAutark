@@ -7,6 +7,7 @@ import type { MeetingAsk, MeetingLink, MeetingPhase, MeetingTell } from '../../.
 
 export const LOOK_MS = 1_000;
 const DOOR_MS = 10 * 60_000;
+/** Looks in a row that failed or found the meeting over: a page that draws itself anew has no leave button for a moment either. */
 const LOST_LOOKS = 5;
 
 export interface DoorDeps {
@@ -40,10 +41,11 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
       const seen = await deps.meeting({ seat: seat.id, do: 'look' }).catch((error: unknown) => { if (++lost >= LOST_LOOKS) throw error; return null; });
       if (seat.over) return;
       if (!seen?.phase) continue;
+      if (seen.stopped) seat.sharing = undefined; // told once
+      if (seen.phase === 'ended' && ++lost < LOST_LOOKS) continue;
       lost = 0;
       seat.phase = seen.phase;
       seat.words = seen.words;
-      if (seen.stopped) seat.sharing = undefined;
       inside ||= seen.phase === 'in';
       if (seen.phase !== 'in' && !atDoor(seen.phase)) return;
       await looked();

@@ -10,18 +10,20 @@
 // One handler for every caller (point 22, rpc/actor.ts): a person of the organisation (F-52) lists, opens, reads and
 // searches only chats they read (people/access.ts chatAccess – F13 a CEO every company chat), from their visible time on,
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
-// when they read the task.
+// when they read the task. A meeting's own link (settings.outsideLink) can be given when it is made.
 // Never: business logic – it delegates to the chat service.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
-import { OUTSIDE_LINK_HELP, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
+import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
+import { meetingLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
 import { membership } from '../../people/access.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
+import { chatNeed } from '../../security/rpc-needs.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { id, ids, input, isIdLike, num, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
@@ -45,11 +47,11 @@ function checkDeviceSettings(ctx: HandlerContext, settings: Partial<Conversation
   }
 }
 
-/** A meeting's outside link as it is stored; an empty text clears it. */
-function outsideLink(value: unknown): string | undefined {
+/** A meeting's outside link as it is stored – only one a seat can open (shared/model/outside-meeting.ts); an empty text clears it. */
+function outsideLink(value: unknown, param = 'settings.outsideLink'): string | undefined {
   if (typeof value === 'string' && !value.trim()) return undefined;
   const link = typeof value === 'string' ? outsideLinkOf(value) : undefined;
-  if (!link) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param: 'settings.outsideLink' } });
+  if (!link || !meetingLink(link)) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
   return link;
 }
 
@@ -113,12 +115,13 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     return named(ctx.services, who, ctx.services.chats.summary(who.reads(id(input(params))).chat.id));
   });
-  table.add('chats.create', { ...PEOPLE, params: {
+  table.add('chats.create', { ...PEOPLE, agent: chatNeed, params: {
     type: 'object',
     description: 'people (F-52): person ids',
     properties: {
       title: { type: ['string', 'null'], maxLength: 120 },
       room: { type: 'boolean', enum: [true] },
+      outsideLink: { type: ['string', 'null'], maxLength: OUTSIDE_LINK_MAX },
       agentIds: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
       spaceId: { type: ['string', 'null'], maxLength: 128 },
       firstMessage: { type: ['string', 'null'] },
@@ -129,17 +132,20 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     const o = input(params);
     const { chats } = ctx.services;
+    const room = optBool(o, 'room');
+    const link = outsideLink(o.outsideLink ?? '', 'outsideLink');
+    if (link && !room) throw new WorkforceError('bad_request', 'Only a meeting (room) has a link.', { details: { param: 'outsideLink' } });
     // F-52: a person with the right to start chats, with agents of their spaces and active people – the owner only when named.
     const members = who.person ? personNewChat(ctx, who.person, o) : { agentIds: ids(o, 'agentIds', 50), spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
-    const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(optBool(o, 'room') ? { settings: { room: true as const } } : {}) });
+    const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(room ? { settings: { room: true as const, ...(link ? { outsideLink: link } : {}) } } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
     if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human' });
     rememberConversation(ctx, conversation.id);
     if (!first?.trim() && isPersonScope(ctx.scope)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;
-    return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true } : {} } : made; // theirs, in their view, none of the owner's settings
+    return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true, ...(made.settings.outsideLink ? { outsideLink: made.settings.outsideLink } : {}) } : {} } : made; // theirs, in their view, none of the owner's settings
   });
-  table.add('chats.update', { agent: 'open', params: {
+  table.add('chats.update', { agent: chatNeed, params: {
     type: 'object',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },

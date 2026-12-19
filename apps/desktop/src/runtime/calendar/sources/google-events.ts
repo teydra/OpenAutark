@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { COMPANY_CALENDAR, MEETING_LIMITS, type CalendarEvent, type MeetingInfo, type MeetingResponse } from '../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from './apply.ts';
-import { firstMeetingUrl } from './ics.ts';
+import { firstMeetingUrl } from '../../../shared/model/meeting-addresses.ts';
 import { clip, ICS_TEXT_LIMITS } from './ics-parse.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 

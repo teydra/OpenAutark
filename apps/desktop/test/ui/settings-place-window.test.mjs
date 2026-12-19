@@ -20,7 +20,7 @@ const PERSON = randomBytes(24).toString('hex'); // a test profile hands main the
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 /** The rows of one PC; a phone never shows them as its own. */
-const PC_ROWS = /Start (?:with Windows|at login)|Keep (?:this|your) PC awake|While an agent uses|Audio Port|Speech models|bash|Floating bubble/;
+const PC_ROWS = /Start (?:with Windows|at login)|Keep (?:this|your) PC awake|Wake (?:this|your) PC|Close programs|While an agent uses|Audio Port|Speech models|bash|Floating bubble/;
 
 test('settings: the PC\'s rows stand under the PC, on a phone too', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-place-'));

@@ -34,6 +34,7 @@ function rig() {
     tool('shell.exec', 'write_system'), tool('computer.act', 'device'), tool('browser.act', 'device'), tool('browser.open', 'read'),
     tool('accounts.sign_in', 'account'), tool('secrets.export', 'secret'), tool('files.write', 'write_local'), tool('media.image', 'write_local'),
     tool('files.read', 'read'), tool('tools.find', 'think'), tool('tasks.update', 'think'), tool('chat.read', 'read'), tool('browser.tabs', 'read'),
+    tool('call.outside', 'communicate'),
   ];
   for (const one of tools) registry.register({ ...one, run: async () => { ran.push(one.name); return { content: [{ type: 'text', text: 'ok' }] }; } });
   let n = 0;
@@ -67,6 +68,10 @@ test('a colleague drops the task: outside steps are refused with who and why, wr
     assert.equal((await r.call(name, args, ctx)).isError, undefined, `${name} still runs`);
   }
   assert.deepEqual(r.ran, ['files.read', 'tools.find', 'tasks.update', 'chat.read', 'browser.tabs', 'computer.act']);
+
+  // an outside meeting: no further step into it, but the way out stays open
+  for (const action of ['join', 'share']) assert.equal((await r.call('call.outside', { action }, ctx)).isError, true, `${action} is refused`);
+  for (const action of ['stop_sharing', 'leave', 'state']) assert.equal((await r.call('call.outside', { action }, ctx)).isError, undefined, `${action} still runs`);
 
   // A chat label does not give a part new authority; the refusal names the safe next step.
   const other = r.task('Independent open work');

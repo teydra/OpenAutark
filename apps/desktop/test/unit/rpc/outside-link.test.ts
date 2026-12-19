@@ -35,7 +35,7 @@ test('chats.update stores the link of that meeting alone, keeps it when a text i
   assert.equal(stored(), MEET);
   assert.equal(f.chats.get(other!.id)!.settings.outsideLink, undefined, 'the other meeting has none');
   assert.ok(line().endsWith(` · this meeting's outside link (call.outside joins it): ${MEET}`), line());
-  for (const bad of [...BAD, 5, {}]) {
+  for (const bad of [...BAD, 5, {}, 'https://example.webex.com/meet/ava', 'https://zoom.us/my/ava']) { // the last two: no seat can open them
     const { error } = await save(bad);
     assert.deepEqual([error?.code, error?.message], ['bad_request', OUTSIDE_LINK_HELP]);
   }

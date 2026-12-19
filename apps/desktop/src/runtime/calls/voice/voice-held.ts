@@ -4,6 +4,7 @@
 
 import type { StopSignal } from '../../../shared/flow/pending.ts';
 import type { AudioSource, CallLiveHub, LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId, VoiceMouth } from '../../../shared/model/call-live.ts';
+import type { MeetingSeat } from './call-limits.ts';
 import type { EngineCandidate } from './engine-choice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -60,12 +61,14 @@ export interface Held {
   leg: string;
   /** Where the leg's audio comes from (the Audio Port's attach source; a device: the person's mic). */
   source: AudioSource;
+  /** An agent's seat in an outside meeting holds the leg: the limits of such a call are its own (call-limits.ts). */
+  seat?: MeetingSeat;
   agentId: string;
   engine: VoiceEngineId;
   model: string;
   accountId?: string;
   session?: GuardedSession;
-  /** A final line was heard: the idle end starts over (call-limits.ts). */
+  /** Somebody spoke: the idle end starts over (call-limits.ts). */
   heard?: () => void;
   off: Array<() => void>;
   told: Set<string>;

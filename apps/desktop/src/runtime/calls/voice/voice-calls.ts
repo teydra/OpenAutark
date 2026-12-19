@@ -37,7 +37,7 @@ import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { personSource } from '../live/stop-detector.ts';
-import { CallLimits } from './call-limits.ts';
+import { CallLimits, type MeetingSeat } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
@@ -106,8 +106,9 @@ export class VoiceCalls {
    * are tried in Auto's order; the first that opens answers. Throws when none can (the leg falls back to its own way).
    * Without `agentId` it is the call's shared voice and replaces every voice of the call (a new leg); with one, that agent's
    * own mouth, which replaces only an earlier mouth of the same agent. `renew`: the leg offers again for a mute voice (VOICE_RENEW).
+   * `seat`: the leg is an agent's seat in an outside meeting, which hears of the call's limits (call-limits.ts).
    */
-  async connect(callId: string, legKey: string, offer: string, options: { source?: AudioSource; agentId?: string; ear?: boolean; renew?: boolean } = {}): Promise<{ sdp: string; engine: VoiceEngineId }> {
+  async connect(callId: string, legKey: string, offer: string, options: { source?: AudioSource; agentId?: string; ear?: boolean; renew?: boolean; seat?: MeetingSeat } = {}): Promise<{ sdp: string; engine: VoiceEngineId }> {
     const running = this.deps.log.running().find((call) => call.callId === callId);
     if (!running) throw new WorkforceError('not_found', 'The call is not running.', { details: { callId } });
     if (this.deps.log.holder(callId) !== this.deps.log.who(legKey)) throw new WorkforceError('forbidden', 'Another device holds this call\'s audio.');
@@ -124,7 +125,7 @@ export class VoiceCalls {
     let held!: Held; // the try of now
     let said: { why?: string } | undefined; // what the line may say about the first engine that failed
     const { opened, failed, error } = await firstThatOpens(order, async (candidate) => {
-      held = { callId, conversationId, key, ...(mouth ? { mouth } : {}), leg: legKey, source: options.source ?? 'person-mic', agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, ...FRESH() };
+      held = { callId, conversationId, key, ...(mouth ? { mouth } : {}), leg: legKey, source: options.source ?? 'person-mic', ...(options.seat ? { seat: options.seat } : {}), agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, ...FRESH() };
       const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, agentId, held.source, shared), { offer }, { callId, conversationId, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) });
       return { sdp: answer ?? '', engine: candidate.offer.id };
     }, (candidate, caught) => {
@@ -327,7 +328,7 @@ export class VoiceCalls {
       if (!live()) return undefined;
       if (name === 'answerStarted' || name === 'said') answered(held, this.timers);
       if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
-      if (name === 'heard') held.heard?.();
+      if (name === 'heard' || (name === 'said' && held.seat)) held.heard?.(); // in a meeting what it says itself counts too
       // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"
       if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];
       for (const listener of [held.listener, ...(this.watchers.get(held.callId) ?? [])]) { try { (listener?.[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a listener's own problem */ } }
@@ -382,7 +383,7 @@ export class VoiceCalls {
     // the call's limits and its chat lines belong to its shared voice; a mouth has only its cost lock
     if (held.key === SHARED_VOICE) {
       const limits = this.limits.watch(held.callId, {
-        paid: candidate.offer.paid === 'api',
+        paid: candidate.offer.paid === 'api', seat: held.seat,
         say: (line) => { try { held.raw?.tell(line); } catch { /* the session went */ } }, // past the mute watchdog: unanswered, the call just ends
         end: (why) => this.hangUp(held, why),
       });

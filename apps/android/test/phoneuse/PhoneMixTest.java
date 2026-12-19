@@ -183,6 +183,7 @@ public final class PhoneMixTest {
         check(port.contains("if (id != null && !id.equals(mixId)) return;") && port.contains("mixStop(null);\n        if (port != null)"), "an older take's stop leaves the newer one; a page that goes ends it");
         String audio = source(java + "phoneuse/PhoneAudio.java");
         check(audio.contains("getBoolean(KEY, false)") && !audio.contains("requestAudioFocus") && !audio.contains("MODE_IN_COMMUNICATION"), "off by default; no focus, no call mode");
+        check(audio.contains("if (PhoneAudioAsk.newest(projection)) KeepAlive.phoneAudio(context, null);") && ask.contains("newest = projection;"), "a take that a newer take or shared screen ended leaves the type to that one");
         String mixed = source(java + "phoneuse/MixedMic.java");
         check(mixed.contains("note.alone(PhoneAudioText.FAILED)") && mixed.contains("note.alone(PhoneAudioText.STOPPED)"), "without the phone's sound the microphone goes on, with one line why");
     }
