@@ -313,8 +313,8 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.panel-view.meeting-settings').getByRole('textbox', { name: 'Meeting link' }).inputValue(), meetLink);
   await shot('pc-settings-link');
   await page.keyboard.press('Escape');
-  await rpc.call('chats.update', { id: planningHash.split('/').at(-1), settings: { outsideLink: 'https://conference-rooms.example.org:8443/b/planning' } });
-  await planning.locator('.meeting-outside', { hasText: 'conference-rooms.example.org:8443' }).waitFor({ timeout: 10_000 });
+  await rpc.call('chats.update', { id: planningHash.split('/').at(-1), settings: { outsideLink: 'https://conference-rooms-berlin-1.zoom.us/wc/12345678901/join' } });
+  await planning.locator('.meeting-outside', { hasText: 'conference-rooms-berlin-1.zoom.us' }).waitFor({ timeout: 10_000 });
   assert.equal(await planning.evaluate((card) => card.querySelector('.meeting-outside').getBoundingClientRect().left >= card.getBoundingClientRect().left), true, 'a long host name stays inside its card');
   assert.equal(await planning.evaluate((card) => new Set([...card.querySelectorAll('.meeting-card-actions > button')].map((one) => Math.round(one.getBoundingClientRect().top))).size), 1, 'a long host name leaves Join beside it');
   await shot('pc-page-host');
