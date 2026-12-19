@@ -113,6 +113,7 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
   };
   const writeRights = (user: UserEntry, state: State, at: number): void => {
     const row = personRow(s.db, user.ref);
+    if (!row && feed.get('people', user.ref)?.gone) return; // removed here: nothing to write, and asking again brings nothing
     if (!row) throw new Error('the record of that person is not here yet');
     const member: MemberRights = { rights: cleanScopes(state.rights), manager: typeof state.manager === 'string' ? state.manager : null };
     if (ofCeo(row)) new KvRepo(s.db).set(ASSIGNED, rightsKey(user.ref), member, at); else setRow(user.ref, member.rights, member.manager, at);

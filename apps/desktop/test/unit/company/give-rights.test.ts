@@ -128,6 +128,27 @@ for (const asked of [false, true]) {
     }
   });
 
+  test(`rights edited elsewhere of a person removed here count as taken, and nobody asks for them again (${who})`, async (t) => {
+    const { world, pcs } = await linked(t, [first, second]);
+    const [tower, notebook] = pcs;
+    const cara = tower.deps.people.save({ name: 'Cara' }, 'human').id;
+    await quiet(world);
+    const { scopes } = notebook.deps.people.require(cara);
+    const refused: unknown[] = [];
+    for (const pc of pcs) pc.h.services.log.warn = (line: string, data?: unknown) => { if (line === 'synced thing not applied') refused.push({ pc: pc.id, data }); };
+    off(world, notebook);
+    notebook.deps.people.save({ id: cara, scopes: { ...scopes, startChats: !scopes.startChats } }, 'human');
+    tower.h.clock.set(T + 5_000_000); // the removal is the later change
+    tower.deps.people.forget(cara); // what remove() ends with; the rig has no chats or tasks to hand over
+    on(world, notebook, asked);
+    await quiet(world);
+    assert.deepEqual(refused, []);
+    const line = (pc: Pc) => pc.h.db.get<{ l: number; at: number; h: string }>('SELECT l, at, h FROM feed WHERE kind = ? AND id = ?', [ASSIGNED, `rights:${cara}`]);
+    assert.ok(line(notebook));
+    assert.deepEqual(line(tower), line(notebook));
+    for (const pc of pcs) assert.equal(pc.deps.people.get(cara), undefined, pc.id);
+  });
+
   test(`a device given holds against a PC that changed it later, before it had decisions (${who})`, async (t) => {
     const world = new World();
     const tower = start(world, first);
