@@ -29,6 +29,12 @@ export function userOfKey(numbers: Numbers, key: string | undefined): UserEntry 
   return device ? numbers.user(device.user) : undefined;
 }
 
+/** Whether a listed, not removed device is the user's with this record id. */
+export function holdsDevice(numbers: Numbers | undefined, ref: string): boolean {
+  const user = numbers?.userOf(ref);
+  return user !== undefined && numbers!.devices().some((device) => device.user === user.n);
+}
+
 export const isCeo = (user: UserEntry | undefined): boolean => user?.role === 'ceo' && user.status !== 'removed';
 export const isCeoDevice = (numbers: Numbers, key: string | undefined): boolean => isCeo(userOfKey(numbers, key));
 

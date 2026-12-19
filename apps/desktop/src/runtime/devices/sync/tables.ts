@@ -31,6 +31,7 @@ import { SpaceRepo } from '../../store/spaces.ts';
 import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { holdsDevice } from '../../company/rules.ts';
 import { selfId } from './home.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
@@ -55,7 +56,7 @@ export interface Table {
   /** Writes an incoming row; true when a reference it named is not here yet (it was left out); 'kept' when part of what is here stayed (it goes back). */
   write?(row: Wire, ctx: Apply, existed: boolean): boolean | void | 'kept';
   /** Removes a row the other PC removed (with its event). */
-  drop(id: string, ctx: Apply): void;
+  drop(id: string, ctx: Apply): void | 'kept';
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
   /** Whether an employee's PC gets the row (absent: never). */
@@ -147,7 +148,12 @@ const people: Table = {
     upsert(s.db, 'people', existed ? row : { ...row, scopes, manager_id });
   },
   // People are revoked; F14: one who never joined is removed – here as on my other PC (row, tokens, open code; person.removed).
-  drop: (id, { s }) => { if (s.people) s.people.forget(id); else s.db.run('DELETE FROM people WHERE id = ?', [id]); },
+  // Removed there while a device was given to them apart (company/give.ts): they are in, so the row stays and goes back.
+  drop: (id, { s }) => {
+    if (holdsDevice(s.numbers, id)) return 'kept';
+    if (s.people) s.people.forget(id); else s.db.run('DELETE FROM people WHERE id = ?', [id]);
+    return undefined;
+  },
   emit: (id, { s }) => { const person = s.people?.get(id); if (person) s.bus.emit('person.upserted', person); },
 };
 
