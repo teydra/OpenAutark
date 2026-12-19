@@ -101,7 +101,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
     if (verdict !== 'open') throw new WorkforceError('forbidden', `${SECURITY_LABELS[need.capability]} is closed on this PC for a call that names no agent (a wf without its agent, a script with the token from runtime.json): there is nobody the app could ask ${name} for. An agent's own wf asks ${name}; ${name} does it in Autark.`);
     return;
   }
-  const result = await security.gate({ agentId, capability: need.capability, summary, ...(need.path ? { path: need.path } : {}), fingerprint, signal: ctx.signal });
+  const result = await security.gate({ agentId, capability: need.capability, summary, ...(need.path ? { path: need.path } : {}), ...(need.ask ? { ask: need.ask } : {}), fingerprint, signal: ctx.signal });
   if (!result.ok) throw new WorkforceError('forbidden', result.text);
 }
 

@@ -13,12 +13,15 @@
 // Owns: the vocabulary and resolveNeed. Never: decides open/ask (policy.ts), asks or refuses (rpc-guard.ts).
 
 import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
+import { MEETING_NAMES, meetingLink } from '../../shared/model/outside-meeting.ts';
+import { outsideLinkOf } from '../../shared/model/meeting-addresses.ts';
+import type { AskAbout } from '../../shared/text/permission-words.ts';
 
-/** A declared need, resolved for one call. */
+/** A declared need, resolved for one call. `ask`: what the person's ask says the step does, when its switch's own sentence would not. */
 export type MethodNeed =
   | { kind: 'person'; always?: true }
   | { kind: 'open' }
-  | { kind: 'switch'; capability: SecuritySwitch; path?: string };
+  | { kind: 'switch'; capability: SecuritySwitch; path?: string; ask?: AskAbout };
 
 /** What a method declares (see the file header). `agentId`: the calling agent, when the session names one. */
 export type RpcNeed = 'open' | 'person' | 'person-secure' | SecuritySwitch | ((params: Record<string, unknown>, agentId?: string) => MethodNeed);
@@ -40,10 +43,17 @@ export const filePath = (capability: 'read' | 'write'): RpcNeed => (params) => (
 /** chats.export: into a folder it names, the write switch for that folder; else the company's own exports folder. */
 export const exportNeed: RpcNeed = (params) => (typeof params.dir === 'string' ? { kind: 'switch', capability: 'write', path: params.dir } : OPEN);
 
-/** chats.create and chats.update: an outside link takes the chat's whole call into that meeting (calls/outside/bridge.ts) – the switch call.outside joins by; all else is the team's own. */
+/**
+ * chats.create and chats.update: an outside link takes the chat's whole call into that meeting (calls/outside/bridge.ts) –
+ * the switch call.outside joins by, and the ask says so: every call there joins it, not one guest; all else is the team's own.
+ */
 export const chatNeed: RpcNeed = (params) => {
   const settings = params.settings as { outsideLink?: unknown } | null | undefined;
-  return params.outsideLink || settings?.outsideLink ? { kind: 'switch', capability: 'message' } : OPEN;
+  const link = params.outsideLink || settings?.outsideLink;
+  if (!link) return OPEN;
+  const text = typeof link === 'string' ? link.trim() : '';
+  const meeting = text ? meetingLink(outsideLinkOf(text) ?? text) : null;
+  return { kind: 'switch', capability: 'message', ask: { verb: 'link', ...(meeting ? { text: MEETING_NAMES[meeting.service] } : {}), ...(text ? { detail: `The chat's meeting link: ${text}` } : {}) } };
 };
 
 /** A method on one agent: open when it is the calling agent itself (its own instructions, home), else `other`. */

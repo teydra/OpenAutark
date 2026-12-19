@@ -16,9 +16,11 @@ import type { ActionCategory, ToolContext } from '../tools/types.ts';
 
 /**
  * One switch a call needs, with what it is about (web: its site, or what it is when it reaches none – policy.ts CheckInput).
- * `about`: what the step is aimed at when its arguments may leave it out (the meeting link a chat's settings hold) – only for its fingerprint.
+ * `about`: what the step is aimed at when its arguments may leave it out (the meeting link a chat's settings hold) – in its
+ * fingerprint, and read again after the person's answer: a step whose aim changed meanwhile does not run (tool-gate.ts).
+ * `capture`: a computer step that shows this PC's screen to others – no input, so no app list lets it through (policy.ts).
  */
-export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind; scope?: JobScope; about?: string }
+export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind; scope?: JobScope; about?: string; capture?: true }
 
 /** What the gate knows of the caller: its agent, the PC it runs on, what its description names, the skill a skills.save would write over and the data folder. */
 export interface NeedContext { agentId: string; deviceId?: string; resource?: string; skill?: (name: string) => SkillInfo | undefined; data?: string }

@@ -87,6 +87,11 @@ export class OutsideSeats {
     return seat && this.told(seat);
   }
 
+  /** The meeting the agent's seat is in (its link, for the gate: a yes to share there is for that meeting only). */
+  meetingOf(agentId: string): string | undefined {
+    return this.sitting(agentId)?.meeting.url;
+  }
+
   /** Answers when the agent is in, cannot get in, or still waits after ANSWER_MS (the seat then stays at the door). */
   async join(ask: JoinAsk): Promise<SeatState> {
     const service = MEETING_NAMES[ask.meeting.service];
