@@ -39,7 +39,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
-import { askModel, dropAsk } from '../../agents/model-ask.ts';
+import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
@@ -137,9 +137,9 @@ function cannotHear({ services }: HandlerContext, agentId: string): boolean {
   return !services.dispatcher.activity().some((run) => run.agentId === agentId && !run.split);
 }
 
-/** The person's pick as the agent's pin, set without asking it; an older ask goes (its turn could end first and drop it). */
+/** The person's pick as the agent's pin, set without asking it; an older ask must not switch it back. */
 function picked(ctx: HandlerContext, agentId: string, policy: ModelPolicy): ModelPolicy {
-  dropAsk(ctx.services, agentId);
+  withdrawAsk(ctx.services, agentId);
   return { ...policy, pinBy: { name: personName(ctx.services, HUMAN_ID) ?? 'the person', at: ctx.services.clock.now() } };
 }
 

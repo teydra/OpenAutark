@@ -157,6 +157,17 @@ test('the agent page offers each model once; older versions unfold by click and 
   await shows('Claude Haiku 5.5', 'its turn went on with another model: the row shows that one');
   await turn(null);
   await shows('GPT-6.1 Sol', 'the turn ended: the pin again');
+  // The page stays open while the pin's plan is used up (the model list does not change by that): the stand-in, then the pin again.
+  const plan = (coolingUntil, next) => page.evaluate(([until, route]) => {
+    window.__wfRunning.next = route;
+    window.__wfEmit('account.upserted', { id: 'acc-plan', provider: 'codex', label: 'Plan', auth: 'cli', state: until ? 'cooling' : 'ok', coolingUntil: until ?? undefined, priority: 0, enabled: true, detected: false, createdAt: 1 });
+  }, [coolingUntil, next]);
+  await plan(null, 'codex:gpt-6.1-sol');
+  await shows('GPT-6.1 Sol', 'its plan has quota left: the pin');
+  await plan(Date.now() + 3_600_000, 'claude:claude-haiku-5-5');
+  await shows('Claude Haiku 5.5', 'its plan is used up: the model that stands in');
+  await plan(null, 'codex:gpt-6.1-sol');
+  await shows('GPT-6.1 Sol', 'the plan is back: the pin');
   await pinTo('claude:claude-opus-4-6', null);
   await shows('Claude Opus 4.6', 'a new pin nothing can run now: the pin, never the model from before');
   await pinTo(null, 'claude:claude-opus-5-5');

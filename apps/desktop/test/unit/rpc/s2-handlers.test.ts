@@ -66,7 +66,7 @@ function setup() {
       msg_plain: { id, authorId: agent.id, state: 'failed', meta: {} },
     } as Record<string, unknown>)[id] },
     dispatcher: { activity: () => gate.runs, accountsUsable: () => gate.usable },
-    wakes: { wake: record('wakes.wake') },
+    wakes: { wake: record('wakes.wake'), cancelKey: record('wakes.cancelKey', true) },
     log: { info: record('log.info') },
     modes: { get: (key: string) => ({ key }) },
     router: { route: recordAsync('router.route', { modelId: 'codex:gpt-6.1-sol' }) },
@@ -380,11 +380,13 @@ test('19.12.2026 models.setPolicy for an agent whose model cannot run: no turn o
   assert.deepEqual(stored()?.[1], { pin: 'claude:claude-opus-5-5', effort: 'high', pinBy: { name: 'Manager', at: 5 } });
   assert.equal(pendingAsk({ db }, AGENT)?.modelId, 'codex:gpt-6.1-sol');
   const asks = named('wakes.wake').length;
+  assert.equal(named('wakes.cancelKey').length, 0);
   // only a part of it runs: no turn of its own can start
   gate.runs = [{ agentId: AGENT, runId: 'run_2', split: { idx: 1 } }];
   await call('models.setPolicy', pick, FULL_SECURE);
   assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'codex:gpt-6.1-sol', effort: 'high', pinBy: { name: 'Alex', at: 1_000 } }], 'set now');
   assert.equal(pendingAsk({ db }, AGENT), undefined, 'the older ask is answered by it');
+  assert.deepEqual(named('wakes.cancelKey').map((entry) => entry.slice(1)), [[AGENT, `model-ask:${AGENT}`]], 'and no turn tells it later');
   assert.equal(named('wakes.wake').length, asks, 'nothing asked');
   // the same model again (another field changed) keeps who set it
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5', effort: 'low' } }, FULL_SECURE);

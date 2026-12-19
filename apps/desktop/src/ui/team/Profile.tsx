@@ -5,6 +5,7 @@
 import type { ComponentChildren } from 'preact';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ParamsOf } from '../../shared/api/methods.ts';
+import { isHealthy } from '../../shared/model/account-order.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { AgentAvatar, Icon, Select } from '../lib/ui.tsx';
@@ -123,7 +124,8 @@ function Model(props: { agent: Agent; editable: boolean }) {
   const pin = agent.modelPolicy?.pin;
   const now = ownRun(agent.id);
   const last = useModelRequest(agent.id, true)?.part;
-  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value])?.modelId;
+  const ready = accounts.value.filter((account) => isHealthy(account, Date.now(), pin)).map((account) => account.id).join(); // a used-up plan stays in models.value
+  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value, ready])?.modelId;
   const running = runningModel({ now: now?.model, pin, last: last?.model, next });
   const { value, options, more } = modelRow(models.value, running, [now, last].find((run) => run?.model === running)?.modelName);
   const save = (model: string) => {

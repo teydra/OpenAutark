@@ -77,6 +77,6 @@ test('the profile names no start model, no "Auto" and no last-used text', () => 
   const profile = read('team/Profile.tsx');
   assert.doesNotMatch(profile, /Start model|Last used|\bAUTO\b|'Auto'/);
   assert.match(profile, /<span>Model<\/span>/);
-  assert.match(profile, /useRoutePreview\(agent\.id, undefined, \[pin, last\?\.runId, models\.value, settings\.value\]\)/, 'asked anew when the pin, the accounts\' models or the settings change');
+  assert.match(profile, /useRoutePreview\(agent\.id, undefined, \[pin, last\?\.runId, models\.value, settings\.value, ready\]\)/, 'asked anew when the pin, the accounts\' models, the settings or the accounts with quota left change');
   assert.match(profile, /runningModel\(\{ now: now\?\.model, pin, last: last\?\.model, next \}\)/);
 });
