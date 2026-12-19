@@ -42,10 +42,10 @@ test('where others read along, the addresses stay out', async () => {
   }
 });
 
-test('the prompt names the platforms, never an address, and says what the agent cannot do there', () => {
+test('the prompt names the platforms, never an address, and says how the agent joins', () => {
   const line = meetingsLine(new Set(['calendar.list']), addresses);
   assert.match(line, /\(Teams, Zoom\): calendar\.list/);
-  assert.match(line, /cannot speak or listen/);
+  assert.match(line, /call\.outside joins/);
   assert.doesNotMatch(line, /\d/);
   assert.equal(meetingsLine(new Set(), addresses), '', 'without calendar.list there is no way to them');
   assert.equal(meetingsLine(new Set(['calendar.list']), []), '');

@@ -1,4 +1,4 @@
-// Owns: the person's yes for one dictation take with the phone's sound (task_ce8270pp) – Android's own MediaProjection
+// Owns: the person's yes for one dictation take with the phone's sound (task_ce8270pp) or one shared screen (ScreenShare) – Android's own MediaProjection
 // question, asked when such a take starts and never when the switch goes on (Konrad 26.11.2026: from Android 14 on the
 // yes holds for one take only). An invisible activity like BubblePick (one pixel, a task of its own, not in Recents), so
 // the app's page (NativePort 'mix.start') and the bubble (TodoButton) ask the same way. On the yes, while this activity is
@@ -6,7 +6,7 @@
 // then the projection is made here. Done hears once on the main thread: the projection, or null with the reason why the
 // take hears the microphone alone (PhoneAudioText). Android 14+ asks for the whole screen only
 // (MediaProjectionConfig.createConfigForDefaultDisplay): a single app's window would carry no sound of the others.
-// Never: a projection without the person's tap, a picture of the screen (PhoneAudio captures sound only), or the
+// Never: a projection without the person's tap, the capture itself (PhoneAudio: sound only, ScreenShare: pictures), or the
 // question when the switch merely goes on.
 package com.teydralab.autark.android.phoneuse;
 
@@ -27,7 +27,7 @@ import android.view.WindowManager;
 import com.teydralab.autark.android.KeepAlive;
 
 public final class PhoneAudioAsk extends Activity {
-    /** The answer (main thread, once): a projection for this take, or null and why (PhoneAudioText's reasons). */
+    /** The answer (main thread, once): a projection for this take or share, or null and why (PhoneAudioText's reasons). */
     public interface Done { void got(MediaProjection projection, String why); }
 
     private static final int ASK = 71;
@@ -38,7 +38,6 @@ public final class PhoneAudioAsk extends Activity {
 
     /** Asks Android for this take's projection; `end` is what the recording notice's End does while it runs. */
     public static void ask(Context context, Runnable end, Done to) {
-        if (!PhoneAudio.available()) { to.got(null, PhoneAudioText.UNAVAILABLE); return; }
         Done before = waiting;
         waiting = to;
         waitingEnd = end;

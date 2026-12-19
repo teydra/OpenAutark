@@ -16,6 +16,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
+import { OUTSIDE_LINK_HELP, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
@@ -34,7 +35,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests', 'outsideLink'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -42,6 +43,14 @@ function checkDeviceSettings(ctx: HandlerContext, settings: Partial<Conversation
   if ('hiddenFromList' in settings) {
     throw new WorkforceError('forbidden', 'Hiding a chat is only possible on the PC.', { details: { param: 'settings.hiddenFromList' } });
   }
+}
+
+/** A meeting's outside link as it is stored; an empty text clears it. */
+function outsideLink(value: unknown): string | undefined {
+  if (typeof value === 'string' && !value.trim()) return undefined;
+  const link = typeof value === 'string' ? outsideLinkOf(value) : undefined;
+  if (!link) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param: 'settings.outsideLink' } });
+  return link;
 }
 
 function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
@@ -58,6 +67,7 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (out.image !== undefined) text(out, 'image', { max: 120 });
   if (out.parentId !== undefined) id(out, 'parentId');
   if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
+  if (out.outsideLink !== undefined) out.outsideLink = outsideLink(out.outsideLink);
   return out as Partial<ConversationSettings>;
 }
 
