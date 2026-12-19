@@ -337,7 +337,7 @@ test('16.12.2026 models.setPolicy: a person\'s new model is asked of the agent, 
   assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'claude:claude-opus-5-5', effort: 'high', pinBy: { name: 'Manager', at: 5, self: true } }], 'its own model stays; the rest is stored');
   assert.equal(asked()?.agentId, AGENT);
   assert.equal(asked()?.reason, 'manual');
-  assert.match(asked()!.note, /^Alex asks me to switch to codex:gpt-6\.1-sol: "Sol is cheaper for this"\. My call: model\.set \{model: "codex:gpt-6\.1-sol", now: true\} switches; if I keep my model, I tell Alex why/);
+  assert.match(asked()!.note, /^Alex asks me to switch to codex:gpt-6\.1-sol: "Sol is cheaper for this"\. My call: models\.set \{model: "codex:gpt-6\.1-sol", now: true\} switches; if I keep my model, I tell Alex why/);
   assert.deepEqual(pendingAsk({ db }, AGENT), { modelId: 'codex:gpt-6.1-sol', by: 'Alex', at: 1_000, text: 'Sol is cheaper for this' });
   const wakes = named('wakes.wake').length;
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5', effort: 'low' } });
