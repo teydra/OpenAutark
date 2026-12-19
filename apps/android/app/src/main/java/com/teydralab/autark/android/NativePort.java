@@ -34,8 +34,8 @@
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
 // {id, problem}; each 'screen.next' {id} is answered by one 'screen.frame' {id, data} (a JPEG, base64) once the screen changed;
-// 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes or whose voice
-// ends stops it too; 'status' says screenShare:true.
+// 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes stops it too, and
+// one whose voice stays away for VOICE_GONE_MS (a call that changes its voice is silent for a moment); 'status' says screenShare:true.
 // task_zz5dc291 01.12.2026: the page's 'clip' {id} (a tap on "Paste picture from clipboard") – ClipPicture reads the
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
 // 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
@@ -150,6 +150,9 @@ final class NativePort {
     private int mixRound;
     private String mixId;
     private final ScreenShare screen;
+    /** A call whose voice is away this long is over: its shared screen ends (the page gives a changing voice 3 s – share-link.ts). */
+    private static final long VOICE_GONE_MS = 4_000;
+    private final Runnable voiceGone;
     /** The bubble's state to the page ('bubble.state'). */
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
@@ -163,6 +166,7 @@ final class NativePort {
         this.speech = new PhoneSpeech(activity, (id) -> send(message("speechDone", "id", id)));
         this.downloads = new PhoneDownloads(activity, (name, file) -> send(message("saved", "name", name, "file", file)));
         this.screen = new ScreenShare(activity, (type, id, key, value) -> send(key == null ? message(type, "id", id) : message(type, "id", id, key, value)));
+        this.voiceGone = () -> screen.stop(null);
     }
 
     /** A new main-frame document finished loading in view (PhoneNavigation: newDocument). Main thread. */
@@ -546,7 +550,8 @@ final class NativePort {
     }
     private void voice(boolean on, String kind, boolean connected) {
         voice = on;
-        if (!on) screen.stop(null); // the call is over, and in the background the page stands still now
+        main.removeCallbacks(voiceGone);
+        if (!on) main.postDelayed(voiceGone, VOICE_GONE_MS); // here, for in the background the page stands still now
         listener.voiceLive(on, kind, connected);
     }
 
