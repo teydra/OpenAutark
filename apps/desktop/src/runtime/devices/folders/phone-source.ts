@@ -7,7 +7,7 @@
 
 import { MAX_FILES } from '../files/index.ts';
 import { errorText } from '../basics.ts';
-import { OWN, WHY, asidePath, overdue, sift, type Entry, type Kind, type Listing, type Source } from './source.ts';
+import { OWN, WHY, asidePath, overdue, sift, travels, type Entry, type Kind, type Listing, type Source } from './source.ts';
 
 /** One step on the phone, with the time it may take. */
 export type PhoneStep = (args: Record<string, unknown>, limitMs: number) => Promise<unknown>;
@@ -90,6 +90,7 @@ export function phoneSource(root: string, step: PhoneStep): Source {
     aside: (rel, why, sha) => asidePath(rel, why, sha, () => names('trash'),
       async (paths) => ((await ask('kinds', { paths })).kinds as string[]).map((kind) => KINDS[kind])),
     async put(rel, { expect, sha, at, aside }) {
+      if (!travels(rel)) return { problem: WHY.name };
       const { done, entry, problem, later } = await ask('put', { rel, expect, sha, at: Math.round(at), aside }, LONG_MS);
       if (done) return { done: true, ...(entry ? { entry: read(entry) } : {}) };
       if (problem) return { problem: WHY[problem as keyof typeof WHY] };

@@ -8,9 +8,8 @@
 import type { RuntimeServices } from '../../../contracts.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { SHA256 } from '../../basics.ts';
-import { portable } from '../../files/index.ts';
 import { foldersOf, type FolderOptions } from '../../folders/service.ts';
-import { staysHere } from '../../folders/source.ts';
+import { travels } from '../../folders/source.ts';
 import { FILES, MEMBERS, type Member, type MemberState } from '../../folders/store.ts';
 import type { Row, Vv } from '../../folders/core.ts';
 import { isCeoPc } from '../home.ts';
@@ -45,7 +44,7 @@ function stateOf(state: State): MemberState {
 
 /** A path arrives from another system: nothing in it may lead elsewhere or name what never travels. */
 function carried(rel: string): void {
-  if (!rel.split('/').every((name) => portable(name) && !staysHere(name))) throw new Refused('no path a synced folder carries');
+  if (!travels(rel)) throw new Refused('no path a synced folder carries');
 }
 
 function rowOf(state: State): Row {

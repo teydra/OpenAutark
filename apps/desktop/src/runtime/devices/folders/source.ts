@@ -15,6 +15,8 @@ export const OWN = '.autark-sync';
 const CLUTTER: ReadonlySet<string> = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 /** Files and folders of these names stay on their device, unsaid (.git, node_modules and others: files/roots.ts). */
 export const staysHere = (name: string): boolean => skipped(name) || CLUTTER.has(name.toLowerCase());
+/** Whether a path may travel: nothing in it leads elsewhere, is a name another system forbids, or stays on its device. */
+export const travels = (rel: string): boolean => rel.split('/').every((name) => portable(name) && !staysHere(name));
 
 /** A file as it lies there. `stamp` changes whenever the file does; '' = too fresh to tell, look again. */
 export interface Entry { size: number; at: number; stamp: string }

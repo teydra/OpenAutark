@@ -10,6 +10,7 @@
 //   browser:<agent>  the agent's homes              cookie merge       sync/kinds/browser.ts (units 'browser'; 'sync.file' browser)
 //   logins:<plan>    the PCs that share the plan    newer token        sync/kinds/logins.ts (units 'logins')
 //   send:<id>        the one target device          never overwrite    send-file.ts, receive-file.ts ('files.put')
+//   a synced folder  the devices chosen for it      both wait          folders/ ('sync.folder'; its own rules: folders/source.ts)
 //
 // data: from <data> theme.css, company-picture.md, prompts/, modes/, agents/** (not the generated agents/README.md nor an agent's context.md, last-run.md and last-request.md), memory/**,
 // connectors/mcp.json and mail.json, security/<mode>/<topic>.md (only the topic files, never a rejected copy), and the

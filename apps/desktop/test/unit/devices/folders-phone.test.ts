@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { diskSource } from '../../../src/runtime/devices/folders/disk.ts';
+import { phoneSource } from '../../../src/runtime/devices/folders/phone-source.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { Device, PIECE, calm, code, down, mesh, places, treeOf, up } from './folders-rig.ts';
@@ -174,6 +175,13 @@ test('a phone that is away, says no, has an older app or lost the folder never c
     assert.equal(hold(a), undefined, name);
     assert.deepEqual([phone.read('plan.md'), phone.read('keep.txt')], [name, 'k'], name);
     assert.equal(a.conflicts().length, 0, name);
+  }
+});
+
+test('a name that never travels does not reach the phone', async () => {
+  const source = phoneSource('Notes', async () => assert.fail('no step'));
+  for (const rel of ['../up.txt', '.git/config', `${OWN}/mark`, 'sub/a:b', '']) {
+    assert.deepEqual(await source.put(rel, { expect: '', sha: 'x', at: 1, aside: '' }), { problem: WHY.name }, rel);
   }
 });
 

@@ -15,8 +15,8 @@ import { appendFile, chmod, copyFile, link, lstat, mkdir, open, readFile, readdi
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { MAX_FILES, hashFile, portable, readPiece, writeWhole } from '../files/index.ts';
-import { MAX_REL, OWN, WHY, asidePath, overdue, sift, staysHere, type Change, type Entry, type Kind, type Listing, type Put, type Source } from './source.ts';
+import { MAX_FILES, hashFile, readPiece, writeWhole } from '../files/index.ts';
+import { MAX_REL, OWN, WHY, asidePath, overdue, sift, travels, type Change, type Entry, type Kind, type Listing, type Put, type Source } from './source.ts';
 
 /** Room that stays free on the disk. */
 const SPARE = 256 * 1024 * 1024;
@@ -64,7 +64,7 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
   async function spot(rel: string, make = false): Promise<string | undefined | { problem: string }> {
     const parts = rel.split('/');
     if (rel.length > MAX_REL) return { problem: WHY.long };
-    if (parts.some((name) => !portable(name) || staysHere(name))) return { problem: WHY.name };
+    if (!travels(rel)) return { problem: WHY.name };
     const top = await stat(root);
     let dir = root;
     for (const name of parts.slice(0, -1)) {
