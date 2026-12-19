@@ -9,7 +9,8 @@
 // both – and leaves its tracks to their owner.
 // Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once.
 // This file is the app's one door to the microphone; the graph itself is shared/voice/capture.ts (which the floating button's
-// page, with no imports, carries as source), the files are written by shared/voice/wav.ts. MediaRecorder stays only for video.
+// page, with no imports, carries as source), the files are written by shared/voice/wav.ts. MediaRecorder stays only for video
+// and a recorded meeting (meeting/recorder.ts: hours of mixed sound, small).
 // Owns: arming the gate, the app's worklet and the options. Never: encodes or sends audio (callers do, see lib/pcm.ts),
 // never keeps the microphone open after close().
 

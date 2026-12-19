@@ -125,6 +125,8 @@ export const TAKEN_OVER = 'The call goes on on another device.';
  * when the local voice went, for the cloud voices): the words the call card shows for as long as it shows, and every ring notice carries (the Android app: CallVoiceNote).
  */
 export const AI_VOICE_NOTICE = 'AI voice (machine-generated)';
+/** C38: what everyone in a recorded meeting reads while it runs, guests too. */
+export const recordingNotice = (name: string): string => `${name} is recording this meeting`;
 
 /** A ring notice's body (the PC's OS notice, the phones' push): the AI voice notice first – it stays when a long why is cut –, then why. */
 export function ringBody(why: string): string {
