@@ -104,7 +104,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
 
   const evalTool = defineTool<On & { expression: string }>({
     name: 'browser.eval',
-    description: 'Evaluates a JavaScript expression in the page and returns its JSON result. It is for debugging; I act with browser.act and read with browser.find or snapshot.',
+    description: "Evaluates a JavaScript expression in the page and returns its JSON result. It reads what the snapshot does not show: a value in the page's state, a computed style, a long list in one go. Clicks and input go through browser.act, where the page gets real input and what is sent is journaled.",
     inputSchema: { type: 'object', properties: { expression: { type: 'string', minLength: 1, maxLength: 4000 }, ...ON }, required: ['expression'], additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'page',
     needs: { gate: 'web' },

@@ -11,10 +11,10 @@ import { defineTool } from './util.ts';
 
 const appInstall = defineTool<{ installer: string }>({
   name: 'app.install',
-  description: 'Installs an Autark build on this PC the way an update does. Running turns end cleanly and the new version tells me at its start whether it landed; ending Autark from a shell would cut them mid-step.',
+  description: 'Installs an Autark build on this PC the way an update does. Running turns end cleanly, and the new version tells me at its start whether it landed; ending Autark from a shell would cut them mid-step.',
   inputSchema: {
     type: 'object',
-    properties: { installer: { type: 'string', description: 'The Setup .exe from npm run package (on Linux the AppImage).' } },
+    properties: { installer: { type: 'string', description: 'The Setup .exe from npm run package; on Linux the AppImage.' } },
     required: ['installer'],
     additionalProperties: false,
   },

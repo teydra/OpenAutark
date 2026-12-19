@@ -186,14 +186,14 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
     name: 'browser.open',
-    description: "Opens a web page and returns its snapshot with element refs. In my own browser I keep my logins; in chat or global the person sees it with theirs; chrome is the person's own Chrome, as a UI tree for computer.act.",
+    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', minLength: 1, maxLength: 4000, description: 'A stored link with a token works as secret://<id>.' },
         newTab: { type: 'boolean', description: 'Else the current tab (in chat or global: my preview tab).' },
         tab: TAB_PROP,
-        where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'own, chat, global or chrome; default where I worked last here.' },
+        where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'Default where I last worked here.' },
       },
       required: ['url'], additionalProperties: false,
     },
@@ -271,7 +271,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const screenshot = defineTool<On & { fullPage?: boolean }>({
     name: 'browser.screenshot',
-    description: 'Takes a screenshot of a tab. It is for visual checks; elements to act on come from browser.snapshot.',
+    description: 'Takes a picture of a tab, for what only the look tells: layout, an image, a chart. Elements to act on come from browser.snapshot.',
     inputSchema: { type: 'object', properties: { tab: TAB_PROP, fullPage: { type: 'boolean', description: 'The whole page (my own browser).' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
@@ -313,8 +313,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const tabs = defineTool<{ close?: string; activate?: string; where?: On['where'] }>({
     name: 'browser.tabs',
-    description: "Lists the open tabs and recent downloads, closes one or switches to one of mine. In chat and global I also see that space's tabs on the person's other PCs – what the people there have open.",
-    inputSchema: { type: 'object', properties: { close: TAB_ID, activate: TAB_ID, where: WHERE_PROP }, additionalProperties: false },
+    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I also see that area's tabs on the person's other PCs, which is what the people there have open.",
+    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => ({ summary: args.close ? `Close tab ${args.close}` : 'List browser tabs', reversible: true, external: false }),

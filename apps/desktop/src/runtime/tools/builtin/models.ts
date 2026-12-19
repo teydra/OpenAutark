@@ -24,12 +24,12 @@ import { ask } from './models-ask.ts';
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
-  description: 'Compares the models I can use, best first, with what runs now and the accounts with their quota; I take one with model.set.',
+  description: "Compares the models I can use, best first, with what runs now and each account's quota. model.set takes one.",
   inputSchema: {
     type: 'object',
     properties: {
-      category: { type: 'string', enum: [...CATEGORIES], description: 'decision shows what answers decisions now.' },
-      includeUnavailable: { type: 'boolean', description: 'Also those that cannot run now.' },
+      category: { type: 'string', enum: [...CATEGORIES], description: 'The kind of work to rank for; decision shows what answers decisions now.' },
+      includeUnavailable: { type: 'boolean', description: 'true: also those that cannot run now.' },
     },
     additionalProperties: false,
   },

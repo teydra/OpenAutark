@@ -112,7 +112,7 @@ export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> 
 }
 
 const WAIT_PROPERTY = { type: 'string', description: 'What it waits on, in one line: a name or task id first when it waits on them.' };
-const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person does it then, an agent is woken for it then (work that starts now has none). ${String(WHEN_PROPERTY.description)}` };
+const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person does it then, an agent is woken for it then (work that starts now has none). ${String(WHEN_PROPERTY.description)} "" clears it.` };
 const REPEAT_PROPERTY = { type: 'string', maxLength: 20, description: `It comes again after \`at\`: ${REPEAT_HINT}. "done" ends one round; "" or dropping it ends the repeating.` };
 
 /** `repeat` and `when` as a patch takes them (absent: not said; null: ends it), for a task of `owner` with the time `at`; a string says why not. */

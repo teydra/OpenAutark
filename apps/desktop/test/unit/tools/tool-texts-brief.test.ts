@@ -30,12 +30,11 @@ test('phone: the one-line list carries the ask and the notification key', () => 
 
 test('splits: a note from a part wakes the origin for a whole turn; the brief names what it carries; a part runs on my model; 12,000 characters', () => {
   assert.match(def('agents.split_tell').description, /a note wakes my origin for a whole turn/);
-  assert.match(def('agents.split').description, /a note from one wakes me for a whole turn/);
+  assert.match(def('agents.split').description, /their last words reach me together; notify brings one back early/);
   const part = (prop('agents.split', 'parts') as { items: { properties: Record<string, { description?: string; maxLength?: number }> } }).items.properties;
   assert.match(String(part.brief.description), /for whom and why, what good looks like, what is known and decided, how it checks its result itself/);
   assert.equal(part.needs, undefined);
-  assert.equal(part.model.description, 'A model by name or family (grok, gemini); unset: mine.');
-  assert.match(def('agents.split').description, /A part runs on my model unless I name one\./);
+  assert.equal(part.model.description, "A model by name or family; default mine. As little as does this part's hardest step well.");
   assert.equal(SPLIT_LIMITS.briefChars, 12_000);
   assert.equal(part.brief.maxLength, 12_000);
 });

@@ -41,10 +41,10 @@ export function stateLine(app: ConnectedApp): string {
 
 const reconnect = defineTool<ReconnectArgs>({
   name: 'apps.reconnect',
-  description: 'Connects a connected app or mailbox again: a mailbox logs in afresh (after its password was fixed or a refused login); an MCP server that needs a sign-in opens its page for the person.',
+  description: 'Connects a connected app or mailbox again. A mailbox logs in afresh, after its password was fixed or a login was refused; an MCP server that needs a sign-in opens its page for the person.',
   inputSchema: {
     type: 'object',
-    properties: { id: { type: 'string', minLength: 1, maxLength: 24, description: 'The app id (app.<id>.*); default the only one that needs it.' } },
+    properties: { id: { type: 'string', minLength: 1, maxLength: 24, description: "The app's id (app.<id>.*); default the only one that needs it." } },
     additionalProperties: false,
   },
   category: 'account',
@@ -67,7 +67,7 @@ const reconnect = defineTool<ReconnectArgs>({
 
 const catalog = defineTool<{ query?: string }>({
   name: 'apps.catalog',
-  description: 'Finds services in the public Settings › Apps catalog by name or purpose, with the official address and sign-in type. It does not connect or contact the service. A password or key comes through a ui form’s secret field (a mailbox also: Settings › Apps › Add email), never as chat text.',
+  description: 'Finds services in the public Settings › Apps catalog by name or purpose. Each comes with its official address and the kind of sign-in. It neither connects nor contacts the service. A password or key for one comes through the secret field of a ui form (a mailbox also through Settings › Apps › Add email), so it stands in no chat.',
   inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 100 } }, additionalProperties: false },
   category: 'read',
   needs: {},

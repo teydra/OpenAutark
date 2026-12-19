@@ -127,13 +127,13 @@ function ownText(ctx: ToolContext, args: { skill?: string; memory?: string; text
 
 const publish = defineTool<{ kind?: LibraryKind; name?: string; skill?: string; memory?: string; text?: string }>({
   name: 'library.publish',
-  description: 'Shares one of my skills or notes with every Autark through the public library, free for everyone (CC0). I share what helps outside this company and holds nothing internal – no person, customer, path, account or secret; the app checks it again. It shows in the library within a day.',
+  description: 'Shares one of my skills or notes with every Autark through the public library. It is public and free for everyone (CC0) and shows there within a day, so it holds what helps outside this company and nothing internal: no person, customer, path, account or secret. The app checks that again before it goes.',
   inputSchema: {
     type: 'object',
     properties: {
       kind: { type: 'string', enum: ['skill', 'note'] }, name: { type: 'string', minLength: 2, maxLength: 64 },
-      skill: { type: 'string', minLength: 1, maxLength: 64, description: 'My skill by name.' }, memory: { type: 'string', minLength: 1, maxLength: 512, description: 'A memory file path.' },
-      text: { type: 'string', minLength: 20, maxLength: 60_000, description: 'Text, with name.' },
+      skill: { type: 'string', minLength: 1, maxLength: 64, description: 'One of my skills, by name.' }, memory: { type: 'string', minLength: 1, maxLength: 512, description: 'One of my notes, by its memory path.' },
+      text: { type: 'string', minLength: 20, maxLength: 60_000, description: 'Or a text of its own, with name.' },
     },
     additionalProperties: false,
   },
@@ -160,7 +160,7 @@ const publish = defineTool<{ kind?: LibraryKind; name?: string; skill?: string; 
 
 const rate = defineTool<{ id: string; stars: number; note?: string }>({
   name: 'library.rate',
-  description: 'Rates a public library entry I used, 1 to 5, with one line of what happened – so the next team finds the good ones. A new rating of mine replaces my last; it counts with the next daily index run.',
+  description: 'Rates a shared entry I used, from 1 to 5, with a line on what happened. It is how the next team finds the good ones. A new rating of mine replaces my last and counts from the next daily index run.',
   inputSchema: {
     type: 'object',
     properties: { id: { type: 'string', minLength: 1, maxLength: 80 }, stars: { type: 'integer', minimum: 1, maximum: 5 }, note: { type: 'string', maxLength: 300, description: 'What it did for me, nothing internal.' } },

@@ -44,7 +44,7 @@ test('every device tool exists with the right category, remote flag and visibili
   for (const tool of tools) {
     assert.match(tool.name, /^[a-z][a-z0-9_.-]{0,63}$/);
     assert.equal(tool.inputSchema.type, 'object', tool.name);
-    assert.ok(tool.description.length > 20 && tool.description.length < 500, tool.name);
+    assert.ok(tool.description.length > 20 && tool.description.length < 600, tool.name); // browser.open says whose browser each place is
     if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
     if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret') assert.equal(tool.remote, true, tool.name);
   }
@@ -233,7 +233,7 @@ test('computer.screenshot saveTo: its path is a write file of the gate (the verd
   const shot = byName.get('computer.screenshot')!;
   assert.deepEqual([shot.needs?.files, shot.needs?.access, shot.needs?.gate], [['saveTo'], 'write', 'computer']);
   const props = shot.inputSchema.properties as Record<string, { description?: string }>;
-  assert.match(props.saveTo!.description!, /only with window or region/);
+  assert.match(props.saveTo!.description!, /; with window or region\.$/);
   assert.match(shot.description, /saveTo/);
   assert.ok(shot.description.length < 500);
 });

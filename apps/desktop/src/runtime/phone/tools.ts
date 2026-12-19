@@ -113,10 +113,10 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const pair = defineTool<{ address: string; code: string; connect?: string }>({
     name: 'phone.pair',
-    description: 'Pairs an Android phone over wireless debugging with its pairing code, then connects.',
+    description: 'Pairs an Android phone over wireless debugging with its pairing code, then connects to it.',
     inputSchema: {
       type: 'object',
-      properties: { address: { ...ADDRESS, description: 'host:port from the pairing dialog.' }, code: { type: 'string', minLength: 6, maxLength: 20 }, connect: { ...ADDRESS, description: 'host:port under Wireless debugging; default found nearby.' } },
+      properties: { address: { ...ADDRESS, description: "host:port from the phone's pairing dialog." }, code: { type: 'string', minLength: 6, maxLength: 20 }, connect: { ...ADDRESS, description: 'host:port under Wireless debugging; default the one found nearby.' } },
       required: ['address', 'code'],
       additionalProperties: false,
     },

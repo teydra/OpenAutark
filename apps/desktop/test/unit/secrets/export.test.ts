@@ -297,14 +297,14 @@ test('secrets.export (agent tool): the path and counts, never a value', async ()
   await filled(t.vault);
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-export-'));
   try {
-    assert.match(tool('secrets.export').description, /It is for secrets\.import elsewhere, which deletes it after a complete import/);
+    assert.match(tool('secrets.export').description, /into a CSV file on this PC, for secrets\.import\. .*; a complete import deletes it\./);
     const out = await tool('secrets.export').run({ path: path.join(dir, 'all.csv'), route: 'logins' }, ctxOf(t.services));
     const data = structured(out);
     assert.deepEqual([data.file, data.count, data.skipped], [path.join(dir, 'all.csv'), 2, 0]);
     assert.match(String(data.note), /secrets\.import in the other company/);
     assert.ok(!VALUES.some((value) => JSON.stringify(out).includes(value)), 'no value in the output');
     assert.ok(readFileSync(path.join(dir, 'all.csv'), 'utf8').includes('Pw-openai-2'), 'the file holds them');
-    assert.match(tool('secrets.export').description, /every value in plain text, so I hand its path on rather than read it/);
+    assert.match(tool('secrets.export').description, /every value in plain text, so I hand its path on and do not read it/);
     const none = structured(await tool('secrets.export').run({ path: dir, ids: [] }, ctxOf(t.services)));
     assert.equal(none.count, 4, 'an empty ids list names nothing: every entry');
     const wrong = structured(await tool('secrets.export').run({ path: dir, ids: ['sec_nope'] }, ctxOf(t.services)));

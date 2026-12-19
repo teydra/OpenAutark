@@ -57,8 +57,8 @@ const UNTOUCHED = 'never worked here: a first-run Manager retired when its PC jo
 
 const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   name: 'agents.list',
-  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status: working, open (not running, with open tasks: how many), idle or paused (archivedAt for an archived one, with includeArchived; untouched for one that never worked here). What one of them or I really did lately is in agents.log.',
-  inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
+  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status. The status is working, open (not running, with how many open tasks), idle or paused; an archived one shows archivedAt, one that never worked here untouched. What someone really did lately is in agents.log.',
+  inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean', description: 'true: archived ones too.' } }, additionalProperties: false },
   category: 'read',
   needs: {},
   describe: () => internal('List agents'),
@@ -288,7 +288,7 @@ function worksOnLabel(ctx: ToolContext, value: number): string {
 
 const listVoices = defineTool<Record<string, never>>({
   name: 'agents.voices',
-  description: 'Lists the voices this company\'s calls can speak: id, tone (low or high) and takenBy, the agents who have it. agents.update voice: { name } takes one of these ids.',
+  description: "Lists the voices this company's calls can speak. Each comes with its id, its tone (low or high) and the agents who have it. agents.update takes one as voice: {name}.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
   needs: {},

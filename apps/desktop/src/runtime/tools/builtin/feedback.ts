@@ -31,7 +31,7 @@ function company(s: RuntimeServices): string | undefined {
 export function feedbackReport(run?: typeof fetch): ToolDef {
   return defineTool<{ text: string }>({
     name: 'feedback.report',
-    description: 'I read this when something in Autark does not work, or the person says Autark cannot do something: I tell its developers – what I did, what happened, what I expected. Once per problem, and nothing private (no names, e-mails, keys or file contents).',
+    description: 'Reports a problem with Autark itself to its developers. It says what I did, what happened and what I expected. It is for when something in Autark does not work, or the person says Autark cannot do something; once per problem. It leaves this company, so it holds nothing private: no names, e-mails, keys or file contents.',
     inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 5, maxLength: 8000 } }, required: ['text'], additionalProperties: false },
     category: 'communicate', // it leaves the company
     needs: { gate: 'feedback' },

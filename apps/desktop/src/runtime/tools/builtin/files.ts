@@ -238,7 +238,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const readFileTool = defineTool<{ path: string; maxBytes?: number; fromLine?: number; lines?: number }>({
     name: 'files.read',
-    description: 'Reads a text file anywhere on the PC in windows of whole lines. The last line says which lines came and where I go on.',
+    description: 'Reads a text file anywhere on the PC in windows of whole lines. The last line says which lines came and where I go on. With device it reads on a linked PC.',
     inputSchema: {
       type: 'object',
       properties: { path: PATH, maxBytes: { type: 'integer', minimum: 1, maximum: MAX_READ, description: 'Default 256 KB.' }, fromLine: { type: 'integer', minimum: 1 }, lines: { type: 'integer', minimum: 1 } },
@@ -268,7 +268,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
   const writeFileTool = defineTool<{ path: string; content: string; append?: boolean; base64?: boolean }>({
     name: 'files.write',
-    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms). Nothing is loaded from outside: styles inline, pictures and fonts as data: URLs; <link> and <iframe> are left out. A fragment without <html> is read as Markdown.',
+    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies, so it is also the way to save a long script. What it overwrites, files.undo puts back for 7 days. It writes on the PC I work on; devices.send_file takes a file on to a linked one. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms): nothing is loaded from outside, so styles go inline and pictures and fonts as data: URLs, and <link> and <iframe> are left out; a fragment without <html> is read as Markdown.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', minLength: 1 }, content: { type: 'string', maxLength: 20_000_000, description: 'With base64: base64 or a whole data: URL.' }, append: { type: 'boolean' }, base64: { type: 'boolean' } },
@@ -305,13 +305,13 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   // 16.12.2026: one exact text changed in place, so an engine without its own edit tool need not rewrite a whole file.
   type Change = { old: string; new: string; all?: boolean };
-  const CHANGE = { old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean', description: 'Replace every occurrence.' } };
+  const CHANGE = { old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean' } };
   const editFileTool = defineTool<{ path: string; old?: string; new?: string; all?: boolean; edits?: Change[] }>({
     name: 'files.edit',
-    description: 'Replaces an exact text in a file anywhere on this PC. old must appear exactly once, else nothing changes and the answer says how often it was found; with all every occurrence is replaced. Several changes go as edits, applied in order; if one fails, nothing is written. The file keeps its line endings.',
+    description: 'Replaces an exact text in a file on this PC. old must stand there exactly once, else nothing changes and the answer says how often it was found; with all, every occurrence is replaced. Several changes go as edits, applied in order; if one fails, nothing is written. The file keeps its line endings, and files.undo puts the old state back for 7 days. It changes files on the PC I work on; on a linked one, a command through shell.exec with device does it.',
     inputSchema: {
       type: 'object',
-      properties: { path: PATH, ...CHANGE, edits: { type: 'array', minItems: 1, maxItems: 100, description: 'Instead of old/new: several changes, in order.', items: { type: 'object', properties: CHANGE, required: ['old', 'new'], additionalProperties: false } } },
+      properties: { path: PATH, ...CHANGE, all: { ...CHANGE.all, description: 'true: every occurrence.' }, edits: { type: 'array', minItems: 1, maxItems: 100, description: 'In place of old and new: several changes, in order.', items: { type: 'object', properties: CHANGE, required: ['old', 'new'], additionalProperties: false } } },
       required: ['path'], additionalProperties: false,
     },
     category: 'write_local',
@@ -351,7 +351,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const listDir = defineTool<{ path?: string }>({
     name: 'files.list',
-    description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted.',
+    description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted. With device it lists on a linked PC.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', maxLength: 1024, description: 'Default the workspace.' } }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'read', files: ['path'] },
@@ -407,7 +407,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const undoTool = defineTool<{ task?: string }>({
     name: 'files.undo',
-    description: 'Puts back the files a task overwrote, edited or appended to through files.write or files.edit, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
+    description: "Puts back the files a task changed through files.write or files.edit. They return as they were before the task first touched them; that state is kept 7 days. It knows only those two tools: what a shell command, git or my engine's own file tools changed is not kept here.",
     inputSchema: { type: 'object', properties: { task: { type: 'string', maxLength: 128, description: 'Default this task.' } }, additionalProperties: false },
     category: 'write_local',
     needs: { gate: 'write' },

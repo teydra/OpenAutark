@@ -131,7 +131,7 @@ test('a handover keeps what the next turn must do: the guidance asks for it and 
     assert.ok(HOW_TO_COMPACT.includes(words), `how to compact: ${words}`);
   }
   const handover = (compactTool.inputSchema as { properties: { handover: { description: string } } }).properties.handover.description;
-  assert.match(handover, /next step and how I check it, real blockers and the rules I am under/);
+  assert.match(handover, /next step and how I check it, real blockers, the rules I am under/);
   assert.ok((await toolText(h.services, { handover: HANDOVER })).includes(HANDOVER_CHECK), 'a written handover gets the hint');
   assert.ok(!(await toolText(h.services, { hide: [h.items()[0].id] })).includes(HANDOVER_CHECK), 'no handover, no hint');
 });

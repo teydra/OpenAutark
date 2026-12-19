@@ -75,8 +75,8 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
       // Offered like every phone.* tool: where adb is installed on this PC or an app phone is linked
       // (an SDK with the emulator brings its platform-tools adb), so a PC without phones offers no phone tool.
       ...adb, name: 'phone.emulator',
-      description: 'Lists Android virtual devices, boots one with or without a window, stops one Autark started, or reports online emulator connections on this PC.',
-      inputSchema: schema({ action: enumOf(...EMULATOR_ACTIONS), avd: string(120, 'Virtual device name from list; required for boot and stop.'), headless: { type: 'boolean', description: 'Boot only; default true (no window or sound).' } }, ['action']),
+      description: 'Lists the Android virtual devices on a PC, boots one or stops one that Autark started. It boots with or without a window and also shows the emulators that are online.',
+      inputSchema: schema({ action: enumOf(...EMULATOR_ACTIONS), avd: string(120, "The virtual device's name from list; for boot and stop."), headless: { type: 'boolean', description: 'For boot: default true, without window or sound.' } }, ['action']),
       describe: (args, ctx) => phone('Android emulator: ' + label(args.action) + ' ' + label(args.avd), ctx, args.action === 'list' || args.action === 'status'),
       async run(args, ctx) { return driver.emulator ? json(await driver.emulator(args, ctx.signal)) : failure('No emulator on this PC.'); },
     }),

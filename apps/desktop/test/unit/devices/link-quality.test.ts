@@ -76,5 +76,5 @@ test('devices.list gives the AI each online PC\'s connection (round trip, slow, 
   assert.equal(typeof link.offsetMs, 'number');
   assert.equal('at' in link, false);
   assert.equal(by.get('Server')!.link, undefined, 'this PC: no connection to itself');
-  assert.match(devicesList().description, /link \(round trip, slow, clock offset\)/);
+  assert.match(devicesList().description, /Each line also says [^.]*\blink\b/);
 });

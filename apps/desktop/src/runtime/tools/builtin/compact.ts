@@ -18,11 +18,11 @@ const IDS = { type: 'array', maxItems: 200, items: { type: 'string', minLength: 
 
 const compact = defineTool<FoldChange & OrdersChange>({
   name: 'compact',
-  description: 'Makes my context small to save tokens. Call it without arguments to get how, with my items and their ids.',
+  description: 'Makes my context small: I hand over to myself and drop what is used up. Good moments are a finished piece, a new topic, a context grown large, or Autark asking. Without arguments it shows how, with my items and their ids. What goes is not lost: context.restore returns an original.',
   inputSchema: {
     type: 'object',
     properties: {
-      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: `Replaces everything before now; at least ${MIN_HANDOVER_CHARS} characters. Keeps the next step and how I check it, real blockers and the rules I am under.` },
+      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: `Replaces everything before now, in ${MIN_HANDOVER_CHARS} to ${HANDOVER_CHARS.toLocaleString('en-US')} characters (about ${(HANDOVER_CHARS / 6).toLocaleString('en-US')} words): the next step and how I check it, real blockers, the rules I am under.` },
       hideBefore: { ...ID, description: 'Everything older than this item goes …' },
       keep: { ...IDS, description: '… except these.' },
       hide: { ...IDS, description: 'Ids or ranges "id..id" to take out.' },
@@ -72,7 +72,7 @@ const compact = defineTool<FoldChange & OrdersChange>({
 
 const restore = defineTool<{ id: string }>({
   name: 'context.restore',
-  description: 'Reads the exact original of a compacted or shortened item by its id.',
+  description: 'Returns the exact original of a compacted or shortened item by its id.',
   inputSchema: { type: 'object', properties: { id: ID }, required: ['id'], additionalProperties: false },
   category: 'read',
   needs: {},

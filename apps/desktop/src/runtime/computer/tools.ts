@@ -50,7 +50,7 @@ import path from 'node:path';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 const COORDS = { type: 'string', enum: ['screen', 'screenshot'], description: 'screen (default) or screenshot: pixels of my last computer.screenshot.' };
-const WINDOW = { type: 'integer', description: 'From computer.windows.' };
+const WINDOW = { type: 'integer', description: 'A window id from computer.windows.' };
 const BUTTON = { type: 'string', enum: ['left', 'right', 'middle'] };
 const INT = { type: 'integer' };
 /** The most matches one ui_tree search finds (service.ts find clamps to it). */
@@ -90,16 +90,16 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   const forgetFront = () => { apps.front = undefined; };
   const screenshot = defineTool<{ display?: number | 'all'; window?: number; region?: { x: number; y: number; width: number; height: number }; ocr?: boolean; maxEdge?: number; saveTo?: string }>({
     name: 'computer.screenshot',
-    description: 'Takes a screenshot of a screen, a window or a region. The text says how its pixels map to the screen; for drawn content it is the way, for structure computer.ui_tree. saveTo also keeps the picture I see as a PNG file, as evidence: a window picture is the window\'s own drawing (windows in front stay out), a region is the screen there.',
+    description: "Takes a picture of a screen, a window or a region, for what only the look tells. The structure comes from computer.ui_tree. The answer says how the picture's pixels map to the screen. saveTo also keeps exactly this picture as a PNG file, as evidence: a window's picture is the window's own drawing (windows in front of it stay out), a region is the screen there.",
     inputSchema: {
       type: 'object',
       properties: {
-        display: { anyOf: [{ type: 'integer', minimum: 0, maximum: 16 }, { type: 'string', enum: ['all'] }], description: '0 = primary, then left to right; "all" = every screen in one picture.' },
+        display: { anyOf: [{ type: 'integer', minimum: 0, maximum: 16 }, { type: 'string', enum: ['all'] }], description: '0 is the primary screen, then left to right; "all" is every screen in one picture.' },
         window: WINDOW,
-        region: { type: 'object', properties: { x: INT, y: INT, width: { type: 'integer', minimum: 1 }, height: { type: 'integer', minimum: 1 } }, required: ['x', 'y', 'width', 'height'], additionalProperties: false, description: 'Screen pixels.' },
-        ocr: { type: 'boolean', description: 'Adds the recognised text lines (Windows).' },
-        maxEdge: { type: 'integer', minimum: 320, maximum: 2400, description: 'Longest image edge.' },
-        saveTo: { type: 'string', minLength: 1, maxLength: 1024, description: 'A .png path (as files.write: relative to the workspace or absolute) on the PC that takes the picture; only with window or region. Writes exactly the picture returned.' },
+        region: { type: 'object', properties: { x: INT, y: INT, width: { type: 'integer', minimum: 1 }, height: { type: 'integer', minimum: 1 } }, required: ['x', 'y', 'width', 'height'], additionalProperties: false, description: '{x, y, width, height} in screen pixels.' },
+        ocr: { type: 'boolean', description: 'true: adds the recognised text lines (Windows).' },
+        maxEdge: { type: 'integer', minimum: 320, maximum: 2400, description: 'The longest edge of the picture.' },
+        saveTo: { type: 'string', minLength: 1, maxLength: 1024, description: 'A .png path on the PC that takes the picture, relative to the workspace or absolute; with window or region.' },
       },
       additionalProperties: false,
     },
@@ -145,7 +145,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
 
   const windows = defineTool<Record<string, never>>({
     name: 'computer.windows',
-    description: 'Lists the open windows with id, title, app, position and which is in front. Here I start, then read a window with computer.ui_tree.',
+    description: 'Lists the open windows with id, title, app, position and which is in front. Here I start; computer.ui_tree then reads one.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'device', remote: true,
     needs: { gate: 'computer', app: true },

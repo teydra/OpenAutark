@@ -18,8 +18,8 @@ import { enterStrokes, rawOf, readWindow, recordWindow, screenOf, type ComputerI
 import { callerOf } from './lease.ts';
 import { deviceAction } from './seen.ts';
 
-const WINDOW = { type: 'integer', description: 'From computer.windows; default the window in front.' };
-const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the input recording.' };
+const WINDOW = { type: 'integer', description: 'A window id from computer.windows; default the one in front.' };
+const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the recording.' };
 
 function self(ctx: ToolContext): { id: string; name: string } {
   try { const device = ctx.services.devices.self(); return { id: device.id, name: device.name || 'this PC' }; } catch { return { id: 'this-pc', name: 'this PC' }; }
@@ -41,12 +41,12 @@ export function computerInputTools(computer: Pick<ComputerService, 'inputDeps'>)
 
   const record = defineTool<{ name: string; description: string; window?: number }>({
     name: 'computer.record_input',
-    description: `Records the person's own private clicks or drags in one window of this PC (a PIN pad that only takes clicks, a pattern, a signature) as a secret I never see. A red frame and bar show; the person does it and clicks ✓ (✕ discards, ${RECORD_SECONDS} s at most). I get the secret:// handle and the description; computer.enter_input replays it. Text secrets go with secrets.save instead.`,
+    description: `Records the person's private clicks or drags in one window as a secret I never see. It is for what only they may enter on this PC: a PIN pad that only takes clicks, a pattern, a signature. A red frame and bar show; the person does it and clicks ✓ (✕ discards; ${RECORD_SECONDS} s at most). I get the secret:// handle and the description, and computer.enter_input replays it. A secret that is text goes into secrets.save.`,
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', minLength: 2, maxLength: 120, description: 'Catalog name, e.g. "Banking app PIN pad".' },
-        description: { type: 'string', minLength: 10, maxLength: 1500, description: 'The app or window and its layout in words, so a later replay finds the same window ("Bank app sign-in window, 3×4 number pad in the middle"). Never the input itself.' },
+        name: { type: 'string', minLength: 2, maxLength: 120, description: 'Its name in the catalog, e.g. "Banking app PIN pad".' },
+        description: { type: 'string', minLength: 10, maxLength: 1500, description: 'The app or window and its layout in words, so that a later replay finds the same window ("Bank app sign-in window, 3×4 number pad in the middle"); the input itself stays out.' },
         window: WINDOW,
       },
       required: ['name', 'description'],
@@ -81,7 +81,7 @@ export function computerInputTools(computer: Pick<ComputerService, 'inputDeps'>)
 
   const enter = defineTool<{ secret: string; window?: number }>({
     name: 'computer.enter_input',
-    description: "Enters a stored input recording (computer.record_input) in its window on this PC by its secret:// handle, once. It first checks the window – its app, its size, the buttons' places and labels – and touches nothing if they differ (moved layout, shuffled keypad). After a try that seemed to fail the person allows the next one in Settings › Secrets.",
+    description: "Enters a stored input recording in its window by its secret:// handle, once. computer.record_input makes such a recording. It checks the window first (its app, its size, the buttons' places and labels) and touches nothing when they differ, as with a moved layout or a shuffled keypad. After a try that seemed to fail, the person allows the next one in Settings › Secrets.",
     inputSchema: { type: 'object', properties: { secret: SECRET, window: WINDOW }, required: ['secret'], additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true },

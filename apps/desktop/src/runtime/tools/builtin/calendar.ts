@@ -76,11 +76,11 @@ function staleText(since: number | undefined, now: number, tz: string): string {
 
 const listCalendar = defineTool<{ from?: string; to?: string; minutes?: number }>({
   name: 'calendar.list',
-  description: "Reads the person's days: their appointments, the company calendar, connected calendars, to-dos with a time, and the free gaps of a given length. Also their own meeting addresses (Teams, Zoom, Google Meet …) where they saved some.",
+  description: "Reads the person's days. They hold their appointments, the company calendar, connected calendars, to-dos with a time, and the free gaps of a given length. Their own meeting addresses (Teams, Zoom, Google Meet …) come along where they saved some.",
   inputSchema: {
     type: 'object',
     properties: {
-      from: { ...WHEN_PROPERTY, description: `Default today's start. ${String(WHEN_PROPERTY.description)}` },
+      from: { ...WHEN_PROPERTY, description: `Default the start of today. ${String(WHEN_PROPERTY.description)}` },
       to: { ...WHEN_PROPERTY, description: 'A bare date means its end; default the end of the day after from.' },
       minutes: { type: 'integer', minimum: 5, maximum: 720, description: 'Also the free gaps of this length within working hours, per day.' },
     },
@@ -119,19 +119,19 @@ const listCalendar = defineTool<{ from?: string; to?: string; minutes?: number }
  */
 const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav' | 'writer'; pc?: string; cutOff?: boolean; url?: string; label?: string; sourceId?: string; address?: string; password?: string; server?: string; user?: string }>({
   name: 'calendar.connect',
-  description: "Lists, adds, syncs or removes the person's connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it (calendar.meeting writes into the ones that can). Which way: Outlook.com / Microsoft 365 / Teams – 'microsoft' (a sign-in link for the person), else the calendar's published ICS address; iCloud (an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org – 'caldav'; Google – 'google' (a sign-in link) when this app has the person's own Google client, else the secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; anything else – add_ics with its https ICS address (read only).",
+  description: "Lists, adds, syncs or removes the person's connected calendars. Once added, a calendar shows on the Tasks page, calendar.list reads it and calendar.meeting writes into those that can. Which way fits: Outlook.com, Microsoft 365 or Teams take microsoft (a sign-in link for the person), else the calendar's published ICS address. iCloud (with an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo and mailbox.org take caldav. Google takes google (a sign-in link) when this app has the person's own Google client, else the calendar's secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in. Anything else: add_ics with its https ICS address, read only.",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav', 'writer'], description: "writer: which of the person's PCs writes to a Google calendar (sourceId; without pc it shows who writes and why this PC may not; with pc it chooses that PC – every PC of the person must be on; when a PC that wrote before is not linked any more, cutOff must be true, and only once the person removed Autark's access in the Google account at myaccount.google.com/permissions or confirmed that PC is wiped; removing Autark's access also ends the new writer's sign-in, so the new writer PC must connect Google again before it writes – same Google account, so nothing else changes). list (per calendar meetingKinds: the links it makes – meet, teams; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
-      url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work –, or a secret://<id> handle that holds it." },
-      label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'For remove or sync; sync without it: all.' },
-      address: { type: 'string', maxLength: 254, description: "caldav: the account's e-mail address (or its login name when server is given)." },
-      password: { type: 'string', maxLength: 200, description: "caldav: the app password as a secret://<id> handle only – the person (or secrets.save) stores it first; never the password itself." },
+      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav', 'writer'], description: "list shows each calendar with the links it can make (meet, teams) and whether google and microsoft are configured and connected. google and microsoft return a sign-in link for the person. writer shows or chooses which of the person's PCs writes to a Google calendar." },
+      url: { type: 'string', maxLength: 2000, description: "add_ics: an https ICS address (Google's secret iCal address and Outlook's published one work), or a secret://<id> handle that holds it." },
+      label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'remove, sync, writer: the calendar; sync without it takes all.' },
+      address: { type: 'string', maxLength: 254, description: "caldav: the account's e-mail address, or its login name when server is given." },
+      password: { type: 'string', maxLength: 200, description: 'caldav: the app password as a secret://<id> handle, which the person or secrets.save stores first. Only a handle is taken, so the password reaches no chat or log.' },
       server: { type: 'string', maxLength: 300, description: "caldav: the server when the address does not tell it (Nextcloud: https://cloud.example.com)." },
       user: { type: 'string', maxLength: 254, description: 'caldav: the login name when it is not the address.' },
-      pc: { type: 'string', maxLength: 100, description: "writer: the PC that writes to Google – its name, or 'this' for the PC this runs on." },
-      cutOff: { type: 'boolean', description: "writer: true only when the person said that a PC that wrote before and is not linked any more is cut off – Autark's access removed at myaccount.google.com/permissions, or that PC wiped." },
+      pc: { type: 'string', maxLength: 100, description: 'writer: the PC that writes to Google from now on, by its name, or "this". Without it the answer shows who writes and why this PC may not. Every PC of the person is on for the change.' },
+      cutOff: { type: 'boolean', description: "writer: true once the person has said that a PC which wrote before and is no longer linked is cut off: Autark's access removed at myaccount.google.com/permissions, or that PC wiped. Removing the access also ends the new writer's sign-in, so that PC connects Google again before it writes; it is the same Google account, so nothing else changes." },
     },
     required: ['action'], additionalProperties: false,
   },

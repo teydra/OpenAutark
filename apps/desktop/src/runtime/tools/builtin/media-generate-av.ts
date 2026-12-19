@@ -20,12 +20,12 @@ type MusicArgs = { prompt: string; lyrics?: string; durationS?: number; instrume
 const music = generationTool<MusicArgs>({
   name: 'media.music',
   kind: 'music',
-  description: `Creates music or a song from a description and stores it. ${STORED}`,
+  description: `Creates music or a song from a description and stores it. ${STORED} plays it.`,
   inputSchema: {
     type: 'object',
     properties: {
-      prompt: PROMPT('Style, mood, instruments, tempo, vocal language.'),
-      lyrics: { type: 'string', maxLength: GENERATE_LIMITS.lyricsChars, description: 'Sung; [Verse]/[Chorus] sections work.' },
+      prompt: PROMPT('Style, mood, instruments, tempo, the language of the vocals.'),
+      lyrics: { type: 'string', maxLength: GENERATE_LIMITS.lyricsChars, description: 'What is sung; [Verse] and [Chorus] sections work.' },
       durationS: SECONDS('music'), instrumental: { type: 'boolean' }, name: NAME,
     },
     required: ['prompt'], additionalProperties: false,
@@ -41,10 +41,10 @@ type SoundArgs = { prompt: string; durationS?: number; loop?: boolean; name?: st
 const sound = generationTool<SoundArgs>({
   name: 'media.sound',
   kind: 'sound',
-  description: `Creates a sound effect from a description and stores it. ${STORED}`,
+  description: `Creates a sound effect from a description and stores it. ${STORED} plays it.`,
   inputSchema: {
     type: 'object',
-    properties: { prompt: PROMPT('e.g. "door creaks open, then a slam".'), durationS: SECONDS('sound'), loop: { type: 'boolean', description: 'true: seamless loop.' }, name: NAME },
+    properties: { prompt: PROMPT('e.g. "door creaks open, then a slam".'), durationS: SECONDS('sound'), loop: { type: 'boolean', description: 'true: a seamless loop.' }, name: NAME },
     required: ['prompt'], additionalProperties: false,
   },
   summary: (args) => `Create sound effect "${clip(args.prompt, 60)}"`,
@@ -58,7 +58,7 @@ type VideoArgs = { prompt: string; durationS?: number; aspect?: string; resoluti
 const video = generationTool<VideoArgs>({
   name: 'media.video',
   kind: 'video',
-  description: `Creates a short video clip from a description, in up to a few minutes. ${STORED}`,
+  description: `Creates a short video clip from a description, in up to a few minutes, and stores it. ${STORED} shows it.`,
   inputSchema: {
     type: 'object',
     properties: {

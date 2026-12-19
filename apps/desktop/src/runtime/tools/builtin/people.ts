@@ -27,7 +27,7 @@ function reach(ctx: ToolContext, id: string): Record<string, unknown> {
 
 const listPeople = defineTool<Record<string, never>>({
   name: 'people.list',
-  description: 'Lists the people of the organisation: the CEOs I work for (role ceo) and colleagues. Each with id, name, title, manager and their PC.',
+  description: 'Lists the people of the organisation with id, name, title, manager and their PC. The CEOs I work for carry the role ceo; the others are colleagues.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
   needs: {},

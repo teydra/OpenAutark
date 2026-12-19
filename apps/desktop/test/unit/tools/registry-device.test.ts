@@ -132,7 +132,7 @@ test('MCP tools/list: remote tools get the optional device argument, other tools
   const windows = listed.find((tool) => tool.title === 'computer.windows')!;
   assert.equal(windows.inputSchema.additionalProperties, false, 'the schema stays strict');
   assert.equal(props(defs.find((tool) => tool.name === 'computer.windows')!.inputSchema).device, undefined, 'the definition itself is not changed');
-  assert.match(registry.get('devices.list')!.description, /Tools with device: <number> run on any of the PCs/);
+  assert.match(registry.get('devices.list')!.description, /A tool that takes device works on the device with that number; without it, on the PC I work on\./);
   assert.throws(() => registry.register({ ...recorder([]), name: 'screen.own', inputSchema: { type: 'object', properties: { device: { type: 'string' } } } }), /must not define its own "device"/);
 });
 

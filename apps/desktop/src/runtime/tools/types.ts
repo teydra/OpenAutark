@@ -43,7 +43,7 @@ export interface ToolOutput {
 export const DEVICE_ARG = 'device';
 export const DEVICE_PROPERTY: JsonSchema = Object.freeze({
   type: 'integer', minimum: 1,
-  description: "A PC's number (legend, devices.list); default the PC I work on.",
+  description: 'The PC it runs on, by its number in my device list; default the one I work on.',
 });
 
 /** Shared argument schemas: one text per meaning, used by every tool that takes that argument. */
@@ -55,7 +55,7 @@ export const FILE_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', minL
 /** A time as the task tools read it (tools/builtin/util.ts parseWhen – words through the app's one finder, shared/text/when.ts). */
 export const WHEN_PROPERTY: JsonSchema = Object.freeze({
   type: 'string',
-  description: 'An ISO time ("2026-11-16T07:00", this PC\'s zone without one), a date ("2026-11-16", 00:00 here), a duration ("PT2H"), "+3h" / "in 2d" or one time in words ("tomorrow 9:00", "Fr 15 Uhr"); "" clears it.',
+  description: 'An ISO time ("2026-11-16T07:00", this PC\'s zone without one), a date ("2026-11-16", 00:00 here), a duration ("PT2H", "+3h", "in 2d") or a time in words ("tomorrow 9:00", "Fr 15 Uhr").',
 });
 /**
  * The model of work whose context starts here (agents.create – a new colleague). 17.11.2026 (measured: described as "cheaper

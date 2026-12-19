@@ -42,15 +42,15 @@ type Checked = { name: string; args: Record<string, unknown> };
 
 const decide = defineTool<DecideArgs>({
   name: DECIDE_TOOL,
-  description: 'Hands a bounded choice to the decision model and returns its pick. It answers choice, none_fit or unsure (then I decide myself); it judges, it does not count, compute or copy exact text – for that I search or read myself.',
+  description: 'Hands a bounded choice to the decision model and returns its pick. The answer is one of the options, none_fit or unsure, and then I decide myself. It judges; it does not count, compute or copy exact text, which I get by searching or reading.',
   inputSchema: {
     type: 'object',
     properties: {
       question: { type: 'string', minLength: 1, maxLength: 1000 },
-      options: { type: 'array', minItems: 2, maxItems: MAX_OPTIONS, items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 500 }, { type: 'number' }] }, description: `2–${MAX_OPTIONS} texts or numbers; none_fit is always possible.` },
+      options: { type: 'array', minItems: 2, maxItems: MAX_OPTIONS, items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 500 }, { type: 'number' }] }, description: 'The texts or numbers to choose from; none_fit is always possible.' },
       context: { type: 'string', maxLength: MAX_DECIDE_CONTEXT, description: 'The facts it needs.' },
       source: {
-        type: 'object', description: 'A read tool run first, {tool, args}, when I need the pick, not the content; only the decision model sees its output.',
+        type: 'object', description: '{tool, args}: a read tool run first, when I need the pick and not the content. Only the decision model sees its output, so it stays out of my context.',
         properties: { tool: { type: 'string', minLength: 1, maxLength: 100 }, args: { type: 'object' } },
         required: ['tool'],
         additionalProperties: false,

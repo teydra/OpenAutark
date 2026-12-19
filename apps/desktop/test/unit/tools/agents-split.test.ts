@@ -170,8 +170,8 @@ test('lean, teaching when and how, found by tools.find, and its steps read "Spli
   assert.ok(split.description.length <= 900, `${split.description.length} characters of description`);
   assert.ok(spec.length / 4 < 700, `${spec.length} characters of spec`);
   // The owner's 13.11. wording: parts of me that come back into me (one being).
-  assert.match(split.description, /^Splits my work into parts of me that run in parallel and come back into me\. /);
-  assert.match(split.description, /They start when my turn ends, so I end it/);
+  assert.match(split.description, /^Splits my work into parts of me that run side by side and come back into me\. /);
+  assert.match(split.description, /The parts start when my turn ends, so I end it/);
   assert.doesNotMatch(split.description, /never split, talk to people or remember/, 'no bans: a part is me');
   const specs = [...splitTools, ...['agents.delegate', 'agents.list', 'tasks.create'].map((name) => ({ name, description: 'Give work to a colleague.', inputSchema: {} }))]
     .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));

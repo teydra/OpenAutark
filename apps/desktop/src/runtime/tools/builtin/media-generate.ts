@@ -17,11 +17,11 @@ type ImageArgs = { prompt: string; size?: ImageSize; quality?: ImageQuality; nam
 const image = generationTool<ImageArgs>({
   name: 'media.image',
   kind: 'image',
-  description: `Makes a real picture with an image model – what I draw in code (SVG, HTML, canvas) is a layout, not a picture. It runs on the image model in Settings, else on the person's ChatGPT plan through Codex, and stores the picture. ${STORED}`,
+  description: `Makes a real picture with an image model and stores it. What I draw in code (SVG, HTML, canvas) is a layout, not a picture. It runs on the image model in Settings, else on the person's ChatGPT plan through Codex. ${STORED} shows it.`,
   inputSchema: {
     type: 'object',
     properties: {
-      prompt: { type: 'string', minLength: 1, maxLength: GENERATE_LIMITS.promptChars, description: 'Subject, style, composition, text in it.' },
+      prompt: { type: 'string', minLength: 1, maxLength: GENERATE_LIMITS.promptChars, description: 'Subject, style, composition, the text in it.' },
       size: { type: 'string', enum: [...IMAGE_SIZES] }, quality: { type: 'string', enum: [...IMAGE_QUALITIES] },
       name: NAME,
     },
@@ -39,12 +39,12 @@ type SpeakArgs = { text: string; voice?: string; format?: SpeechFormat; language
 const speak = generationTool<SpeakArgs>({
   name: 'media.speak',
   kind: 'speech',
-  description: `Turns up to ${GENERATE_LIMITS.speechChars} characters of text into speech and stores it. ${STORED}`,
+  description: `Turns up to ${GENERATE_LIMITS.speechChars} characters of text into speech and stores it. ${STORED} plays it.`,
   inputSchema: {
     type: 'object',
     properties: {
       text: { type: 'string', minLength: 1, maxLength: GENERATE_LIMITS.speechChars },
-      voice: { type: 'string', maxLength: 40, description: 'Default my voice.' },
+      voice: { type: 'string', maxLength: 40, description: 'Default my voice; agents.voices lists them.' },
       format: { type: 'string', enum: [...SPEECH_FORMATS] },
       language: { type: 'string', maxLength: 8, description: "ISO code; default the text's." },
       name: NAME,

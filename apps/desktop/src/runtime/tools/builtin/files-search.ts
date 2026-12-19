@@ -84,12 +84,12 @@ export function searchTool(deps: { resolve: (ctx: ToolContext, given: string | u
   const homeOf = deps.home ?? (() => os.homedir());
   return defineTool<SearchArgs>({
     name: 'files.search',
-    description: "Finds files by name or, with content, by the text inside them. By default I search the workspace, then the person's home; hidden, dependency and app-data folders and credential stores are skipped.",
+    description: "Finds files by name or, with content, by the text inside them. By default it searches the workspace, then the person's home; hidden, dependency and app-data folders and credential stores are skipped. It searches the PC I work on; on a linked one, a search command through shell.exec with device does it.",
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', minLength: 1, maxLength: 200, description: 'Part of the name, * and ? work; with content, the text.' }, path: { type: 'string', maxLength: 1024, description: 'A folder, or one file.' },
-        content: { type: 'boolean' }, limit: { type: 'integer', minimum: 1, maximum: MAX_RESULTS },
+        content: { type: 'boolean', description: 'true: search inside the files.' }, limit: { type: 'integer', minimum: 1, maximum: MAX_RESULTS },
       },
       required: ['query'], additionalProperties: false,
     },
