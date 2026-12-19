@@ -222,7 +222,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   try {
     if (kind === 'recording') return attach ? await recordingOnly(cancelled) : dropRecording();
     const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId, sound: options.voiceMessage }); // the language: a hint
-    const recording = await recordingChip(cancelled() ? undefined : heard.sound, conversationId);
+    const recording = heard.sound && !cancelled() ? await recordingChip(heard.sound, conversationId) : undefined;
     if (cancelled()) { dropChip(recording); return { failed: true }; }
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
     return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}), ...(recording ? { recording } : {}) } : {}, heard.kept ?? [], attach, heard.lost);

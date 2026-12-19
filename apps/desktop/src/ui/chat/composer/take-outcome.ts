@@ -19,8 +19,8 @@ import { pushToast } from '../../lib/toasts.ts';
 export interface DictationOutcome { text?: string; marks?: TextMarks; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number }
 
 /** The whole take as a chip held on this device (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
-export async function recordingChip(sound: TakeFile | undefined, owner: string): Promise<Attachment | undefined> {
-  return sound && takeStore.hold(sound.blob, sound.name, owner).then(heldAttachment, () => undefined);
+export async function recordingChip(sound: TakeFile, owner: string): Promise<Attachment | undefined> {
+  return takeStore.hold(sound.blob, sound.name, owner).then(heldAttachment, () => undefined);
 }
 
 /** A chip that goes nowhere: the piece this device held for it is deleted. */
