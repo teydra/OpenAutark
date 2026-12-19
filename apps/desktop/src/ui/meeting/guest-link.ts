@@ -84,10 +84,12 @@ interface EndpointHooks {
   down(): void;
 }
 
-async function endpoint(relay: string, seeks: string | undefined, on: EndpointHooks) {
+async function identity() {
   const device = await newDeviceKey();
-  const me = await fingerprint(device.pub);
-  const box = await newBox();
+  return { device, me: await fingerprint(device.pub), box: await newBox() };
+}
+
+function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<typeof identity>>, seeks: string | undefined, on: EndpointHooks) {
   const channels = new Map<number, Tunnel>();
   const ws = new WebSocket(relay);
   ws.binaryType = 'arraybuffer';
@@ -240,9 +242,27 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     roster();
   }
 
-  const net = await endpoint(relay, undefined, {
-    ready() { net.live(); events.ready('https://openautark.com/meet/#' + [net.me, net.box.pub, secret].join('.')); },
-    down() { if (!over) { over = true; peers.clear(); events.ended(); } },
+  // The link names this identity, so it stays the same when the connection drops (a phone put aside, a change of network):
+  // the host comes back under it, and the guests join again with the link they have.
+  const self = await identity();
+  let linked = false;
+  let tries = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const connect = (): ReturnType<typeof endpoint> => endpoint(relay, self, undefined, {
+    ready() {
+      net.live();
+      tries = 0;
+      if (linked) return;
+      linked = true;
+      events.ready('https://openautark.com/meet/#' + [self.me, self.box.pub, secret].join('.'));
+    },
+    down() {
+      if (over) return;
+      peers.clear();
+      if (!linked) { over = true; return events.ended(); }
+      changed();
+      retry = setTimeout(() => { net = connect(); }, Math.min(10_000, 500 * 2 ** tries++));
+    },
     async frame(f) {
       if (f.t === 'presence') { if (!f.online) forget(String(f.fp)); return; }
       if (f.t === 'incoming') {
@@ -274,6 +294,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       net.send({ t: 'pairReply', ref: f.ref, c: 'ok' });
     },
   });
+  let net = connect();
 
   return {
     /** true: whoever has the link comes in at once, also those who wait now; false: they ask. */
@@ -303,6 +324,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       if (over) return;
       for (const peer of peers.values()) putOut(peer, why);
       over = true;
+      clearTimeout(retry);
       events.ended();
       setTimeout(() => net.close(), peers.size ? LAST_WORD_MS + 50 : 0);
     },
@@ -363,7 +385,7 @@ export async function joinAsGuest(events: GuestEvents, invite: { fragment: strin
     if (text && author) events.line({ from: typeof frame.from === 'string' ? frame.from : '', name: author, text, ...(frame.guest === true ? { guest: true } : {}) });
   }
 
-  const net = await endpoint(relay, host, {
+  const net = endpoint(relay, await identity(), host, {
     async ready() {
       const sealed = await toBox(boxKey, INFO);
       cipher = sealed.cipher;
