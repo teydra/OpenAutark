@@ -5,12 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
-import { askModel, dropAsk, pendingAsk } from '../../../src/runtime/agents/model-ask.ts';
+import { askModel, dropAsk, pendingAsk, withdrawAsk } from '../../../src/runtime/agents/model-ask.ts';
 import { AccountServiceImpl, type AccountServiceDeps } from '../../../src/runtime/accounts/service.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import type { RouteRequest, WakeRequest } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { goneError } from '../../../src/runtime/engines/http/common.ts';
 import { account } from '../models/harness.ts';
 import { setup } from './fixture.ts';
@@ -70,6 +71,19 @@ test('the ask ends when the agent answered: model.set, or a turn begun after it 
   askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
   dropAsk(h.services, h.tom.id);
   assert.equal(pendingAsk(h.services, h.tom.id), undefined, 'model.set: always');
+});
+
+test('a pick set without the agent withdraws the older ask and the turn that would tell it; its other turns stay', () => {
+  const h = asking();
+  const queue = new WakeQueueImpl({ db: h.db, clock: h.clock });
+  Object.assign(h.services, { wakes: queue });
+  queue.wake({ agentId: h.tom.id, reason: 'manual', note: 'other work', coalesceKey: 'other' });
+  askModel(h.services, h.tom.id, { modelId: SONNET, by: 'Stanislaus' });
+  assert.equal(queue.hasKey(h.tom.id, `model-ask:${h.tom.id}`), true);
+  withdrawAsk(h.services, h.tom.id);
+  assert.equal(pendingAsk(h.services, h.tom.id), undefined);
+  assert.equal(queue.hasKey(h.tom.id, `model-ask:${h.tom.id}`), false);
+  assert.deepEqual(queue.list(h.tom.id).map((wake) => wake.note), ['other work']);
 });
 
 /** The router follows the agent's start model (pin) unless it is left out, like the real one. */

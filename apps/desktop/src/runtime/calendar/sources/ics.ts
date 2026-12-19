@@ -10,6 +10,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isOnlineUrl, MEETING_LIMITS, type CalendarEvent, type MeetingInfo } from '../../../shared/model/calendar.ts';
+import { firstMeetingUrl, isMeetingUrl } from '../../../shared/model/meeting-addresses.ts';
 import { readCalendar, isCalendar, type IcsEvent } from './ics-parse.ts';
 import { daysBetween, occurrenceKey, onDate, type IcsTime } from './ics-time.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
@@ -63,28 +64,6 @@ function lengthOf(event: IcsEvent): { days: number; ms: number } {
 function endOf(start: IcsTime, length: { days: number; ms: number }): number {
   if (start.allDay) return wallTime(addDays(start.date, length.days), 0, start.tz);
   return (length.days ? onDate(start, addDays(start.date, length.days)).at : start.at) + length.ms;
-}
-
-/** Whether `value` is an https link to a meeting service (Teams, Meet, Zoom, Webex, Whereby, Jitsi). */
-export function isMeetingUrl(value: string): boolean {
-  let url: URL;
-  try { url = new URL(value); } catch { return false; }
-  if (url.protocol !== 'https:' || url.username || url.password) return false;
-  const host = url.hostname.toLowerCase();
-  const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
-  return (host === 'teams.microsoft.com' && /^\/(l\/meetup-join|meet\/)/.test(url.pathname)) || host === 'teams.live.com' || host === 'meet.google.com'
-    || (on('zoom.us') && /^\/(j|my)\//.test(url.pathname)) || on('webex.com') || host === 'whereby.com' || host === 'meet.jit.si';
-}
-
-/** The first meeting link in free text (a place, a description): https links that isMeetingUrl accepts; a closing bracket without an opening one in the link, and trailing punctuation, end it. */
-export function firstMeetingUrl(text: string | undefined): string | undefined {
-  for (const match of text?.match(/https:\/\/[^\s<>"'\]]+/gi) ?? []) {
-    let open = 0, end = 0;
-    for (const char of match) { if (char === '(') open++; else if (char === ')' && !open--) break; end += char.length; }
-    const link = match.slice(0, end).replace(/[.,;:!?]+$/, '');
-    if (isMeetingUrl(link)) return link;
-  }
-  return undefined;
 }
 
 /**

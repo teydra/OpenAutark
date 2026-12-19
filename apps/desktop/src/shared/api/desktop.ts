@@ -43,7 +43,7 @@ export const IPC = {
   filesPickFolder: 'files:pick-folder',
   filesOpen: 'files:open',
   clipboardWrite: 'clipboard:write',
-  clipboardFile: 'clipboard:file', // a text as a .txt file on the clipboard; false where the system has no way
+  clipboardFile: 'clipboard:file', // a text as a .txt or .json file on the clipboard; false where the system has no way
   openExternal: 'shell:open-external',
   navigate: 'app:navigate', // main → renderer (notification click)
   titleBarLayout: 'window:title-bar-layout', // renderer → main (send): TitleBarLayout, on change

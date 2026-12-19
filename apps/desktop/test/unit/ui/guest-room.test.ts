@@ -164,7 +164,7 @@ test('only the host\'s side brings the agents\' voice: what another guest sends 
   const { host, seen, fragment, letIn } = await hosted(net);
   // the other guest claims an agents' voice on its media channel
   const other = await joinAsGuest({
-    waiting: () => undefined, inside: () => undefined, people: () => undefined, line: () => undefined, ended: () => undefined,
+    waiting: () => undefined, inside: () => undefined, people: () => undefined, recording: () => undefined, line: () => undefined, ended: () => undefined,
     signal: (from, signal) => {
       if (signal.op === 'hello') other.signal(from, { op: 'offer', sdp: FULL });
       if (signal.op === 'offer') other.signal(from, { op: 'answer', sdp: FULL });

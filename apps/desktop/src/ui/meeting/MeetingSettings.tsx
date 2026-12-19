@@ -11,6 +11,7 @@ import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { archive, changeImage, remove, rename, setMuted, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
+import { openExternal } from '../lib/platform.ts';
 import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, ensureConversation } from '../lib/store.ts';
@@ -53,6 +54,7 @@ function gone(conversationId: string): void {
 
 function Rows(props: { chat: ConversationSummary }) {
   const { chat } = props;
+  const { outsideLink } = chat.settings;
   const name = meetingName(chat);
   const editable = can('chats.update');
   const guests = guestAccess(chat.id);
@@ -69,9 +71,10 @@ function Rows(props: { chat: ConversationSummary }) {
             <Toggle label="Notifications" checked={chat.settings.notifications !== 'off'} onChange={(on) => void setMuted(chat, !on)} />
           </Row>
         )}
-        {editable && (
+        {(editable || outsideLink) && (
           <Row label="Google Meet, Teams or Zoom" hint="The link of this meeting only">
-            <TextField label="Meeting link" placeholder="Link, Meet code or Zoom number" wide value={chat.settings.outsideLink ?? ''} onCommit={(link) => void setOutsideLink(chat, link)} />
+            {editable && <TextField label="Meeting link" placeholder="Link, Meet code or Zoom number" wide value={outsideLink ?? ''} onCommit={(link) => void setOutsideLink(chat, link)} />}
+            {outsideLink && <ActionButton label="Open" onClick={() => openExternal(outsideLink)} />}
           </Row>
         )}
         {editable && (

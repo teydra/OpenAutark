@@ -50,6 +50,8 @@ export interface GuestState {
   picture?: { kind: CallShareKind; stream: MediaStream };
   people: GuestPerson[];
   lines: LiveLine[];
+  /** Who records the meeting. */
+  recording?: string;
   speaking: ReadonlySet<string>;
   /** What did not work, in one sentence. */
   problem?: string;
@@ -118,7 +120,7 @@ export class GuestRoom {
     // nothing is opened for a link or a name that cannot work
     const problem = !guestInvitation(fragment) ? LINK_PROBLEM : !cleanGuestName(name) ? NAME_PROBLEM : undefined;
     if (problem) { this.set({ phase: 'join', problem }); return; }
-    this.set({ phase: 'joining', asksMic: false, gone: undefined, problem: undefined, people: [], lines: [], legacy: false });
+    this.set({ phase: 'joining', asksMic: false, gone: undefined, problem: undefined, people: [], lines: [], recording: undefined, legacy: false });
     const run = ++this.run;
     const mine = () => run === this.run;
     try {
@@ -133,6 +135,7 @@ export class GuestRoom {
         waiting: () => { if (mine()) this.set({ phase: 'waiting' }); },
         inside: ({ you, legacy }) => { if (mine()) this.inside(you, legacy); },
         people: (people) => { if (mine()) this.roster(people); },
+        recording: (name) => { if (mine()) this.set({ recording: name || undefined }); },
         signal: (from, signal) => { if (mine()) this.audio?.receive(from, signal); },
         line: (line) => { if (mine()) this.set({ lines: [...this.state.lines.slice(-199), { ...line, key: `${++this.said}`, own: !!this.you && line.from === this.you }] }); },
         ended: (why) => { if (mine()) this.over(why); },
@@ -272,7 +275,7 @@ export class GuestRoom {
     for (const track of this.state.picture?.stream.getTracks() ?? []) track.stop();
     this.release();
     this.shares = [];
-    this.set({ phase: 'over', gone, picture: undefined, people: [], speaking: new Set(), problem: undefined });
+    this.set({ phase: 'over', gone, picture: undefined, people: [], recording: undefined, speaking: new Set(), problem: undefined });
   }
 }
 

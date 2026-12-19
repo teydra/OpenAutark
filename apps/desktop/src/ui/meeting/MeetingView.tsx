@@ -6,7 +6,7 @@
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
 // screen large with the others in a strip); who knocks and who speaks next; the captions or the red Stop banner – and the
 // controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
-// read-only, a line that says whom this device hears, and one Join. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
+// read-only, a line that says whom this device hears, one Join and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
 // (open-meeting.ts, chat/call/call-view.ts), changes the call's state (call-live-store.ts actions), carries media.
 
@@ -47,6 +47,8 @@ import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from '.
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
+import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.tsx';
+import { OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
 import { SharedStage, TileGrid } from './stage.ts';
@@ -129,7 +131,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
   const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
-  // not joined: whom this device hears, Join, and the chat to read or write before
+  // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);
     return { name: one.name, chat: other ? meetingName(other) : 'another call' };
@@ -140,6 +142,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       <div class="meeting-join-row">
         <JoinButton busy={joining} onJoin={join} />
         <Control icon="chat-circle" label="Chat" on={chatOpen && !phone} pressed={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
+        {chat && <OutsideLink chat={chat} />}
       </div>
     </>
   );
@@ -167,6 +170,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
             </div>
           )}
 
+          <RecordingSign conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside}</p>}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
@@ -203,6 +207,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
           {joined && (
             <Controls
+              record={!phone && <RecordControl conversationId={conversationId} />}
               conversationId={conversationId} phone={phone} muted={muted} chatOpen={chatShown} unread={(chat?.unread ?? 0) + (unseen ? 1 : 0)}
               onChat={openChat} onLeave={() => { hangUp(conversationId, callId); setChatOpen(false); }}
             />
@@ -220,6 +225,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       </div>
       {route.value.view === 'meeting' && route.value.settings && <MeetingSettings conversationId={conversationId} />}
       {chat && <GuestSheet conversationId={conversationId} open={inviting} onClose={() => setInviting(false)} />}
+      {joined && !phone && <RecordSheet conversationId={conversationId} />}
       {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />}
     </div>
   );

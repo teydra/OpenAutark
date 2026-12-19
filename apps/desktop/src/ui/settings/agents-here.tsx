@@ -9,9 +9,11 @@ import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Row, Toggle, useBusy } from './controls.tsx';
+import { PLACE, thePc } from './place.ts';
 
-export const AGENTS_HERE = 'Agents may work on this device';
-export const AGENTS_HERE_HINT = 'Off: no agent runs anything here – no commands, screen, files or phone control. You can still chat and add things.';
+/** The switch by its name; away from the PC "this device" would be the phone (19.12.2026). */
+export const AGENTS_HERE = `Agents may work on ${PLACE === 'pc' ? 'this device' : thePc}`;
+export const AGENTS_HERE_HINT = 'Off: no agent runs anything there – no commands, screen, files or phone control. You can still chat and add things.';
 
 export function AgentsHere() {
   const self = useDevices().find((device) => device.self);

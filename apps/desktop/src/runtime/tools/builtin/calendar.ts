@@ -22,8 +22,7 @@ import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE, workHours } from '../
 import { freeGaps } from '../../calendar/rules.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
-import { meetingLink } from '../../../shared/model/meeting-addresses.ts';
-import { firstMeetingUrl, isMeetingUrl } from '../../calendar/sources/ics.ts';
+import { firstMeetingUrl, isMeetingUrl, meetingLink } from '../../../shared/model/meeting-addresses.ts';
 import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
 import { clip, defineTool, internal, parseWhen, readChat } from './util.ts';
 

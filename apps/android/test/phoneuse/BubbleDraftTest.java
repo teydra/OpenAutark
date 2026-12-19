@@ -29,6 +29,7 @@ public final class BubbleDraftTest {
             newestWins(new File(root, "newest"));
             forget(new File(root, "forget"));
             brokenFiles(new File(root, "broken"));
+            fullDisk(new File(root, "full"));
             update(new File(root, "update"));
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
         } finally {
@@ -97,6 +98,25 @@ public final class BubbleDraftTest {
         check(new Outbox(folder).draft() == null, "a broken file: no draft, no crash");
         outbox.keepDraft(new Outbox.Draft("next", 4, null, null, null));
         check("next".equals(new Outbox(folder).draft().text) && !new File(folder, Outbox.DRAFT + ".tmp").exists(), "the next write replaces it whole");
+    }
+
+    /** 19.12.2026 (review of #820): a take keeps its own copy of the words until they are on the disk – a write that failed is not that. */
+    private static void fullDisk(File folder) throws Exception {
+        Files.write(folder.toPath(), new byte[1]); // a file where the folder belongs: nothing can be written
+        BubbleDraft bubble = new BubbleDraft(new Outbox(folder), Runnable::run);
+        int[] gone = { 0 };
+        bubble.changed("dictated", 8, null, null, null);
+        bubble.onDisk(() -> gone[0]++);
+        check(new Outbox(folder).draft() == null && gone[0] == 0, "the words are not on the disk: the take stays");
+        bubble.changed("dictated words", 14, null, null, null);
+        check(gone[0] == 0, "also after a second write that failed");
+        check(folder.delete(), "room again");
+        bubble.changed("dictated words, typed", 21, null, null, null);
+        check("dictated words, typed".equals(new Outbox(folder).draft().text) && gone[0] == 1, "the next write that works lets it go");
+        bubble.changed("more", 4, null, null, null);
+        check(gone[0] == 1, "once");
+        bubble.onDisk(() -> gone[0]++);
+        check(gone[0] == 2, "with the words on the disk a take goes at once");
     }
 
     /** A kept draft with the bubble closed lets a silent self-update run (its words come back after it); an open bubble,

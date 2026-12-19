@@ -14,7 +14,7 @@
 
 import { effect, signal, type ReadonlySignal } from '@preact/signals';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { LEG_PERSON, type CallMember, type LiveCall } from '../../../shared/model/call.ts';
+import { LEG_PERSON, type CallMember, type CallPeer, type LiveCall } from '../../../shared/model/call.ts';
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
@@ -22,6 +22,7 @@ import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
+import { soundArrived } from './call-sound.ts';
 import { callShare } from './call-view.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
@@ -61,12 +62,11 @@ export function tileKey(member: CallMember, ownName: string = ownPerson()): stri
 }
 
 /**
- * The same key for a peer of calls.peers: another device of this window's own person – one at the same PC (a peer's id
- * starts with its PC) or with their name – is HUMAN_ID, so a phone's camera shows in its owner's own tile.
+ * The same key for a peer of calls.peers: another device of this PC's own person (`own`, as the runtime proves it) is
+ * HUMAN_ID, so a phone's camera shows in its owner's own tile; the call's seat in an outside meeting is not theirs.
  */
-export function peerKey(me: string, peer: { id: string; name: string }, ownName: string = ownPerson()): string {
-  const pc = (id: string) => id.slice(0, id.indexOf('/') + 1);
-  return peer.name === ownName || (pc(me) !== '' && pc(me) === pc(peer.id)) ? HUMAN_ID : personKey(peer.name);
+export function peerKey(peer: Pick<CallPeer, 'name' | 'own'>): string {
+  return peer.own ? HUMAN_ID : personKey(peer.name);
 }
 
 const ownPerson = (): string => settings.value?.profile.name?.trim() || 'You';
@@ -190,12 +190,14 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     },
     play: (peerId, stream) => {
       play(peerId, stream);
+      soundArrived(key(peerId), stream && { callId, person: person(peerId), stream });
       seen.plays(key(peerId), stream && { callId, conversationId, personId: person(peerId), name: input.name(peerId), ...(input.guests ? { guest: true as const } : {}) });
       seen.hear(key(peerId), person(peerId), stream && meterOf(stream));
     },
     media: (peerId, sent) => {
       const media = sent && input.guests ? { ...sent, voice: undefined, voiced: false } : sent;
       play(`${peerId} voice`, media?.voice ?? null); // the agents' voice, in its own element: never part of this person's level
+      soundArrived(`${key(peerId)} voice`, media?.voice ? { callId, stream: media.voice } : null);
       seen.media(key(peerId), callId, conversationId, person(peerId), media);
     },
     videoCodecs,
@@ -233,13 +235,13 @@ export function onMemberLines(to: MemberLines): void { memberLines = to; }
 
 /** This window's people audio and video in a call; refresh() reads its peers again, stop() leaves. */
 function startPeopleAudio(conversationId: string, callId: string): { refresh(): void; stop(): void } {
-  const names = new Map<string, string>();
-  let own = '';
-  const line = (peerId: string): MemberLine => ({ conversationId, callId, peerId, name: names.get(peerId) ?? '' });
+  const known = new Map<string, CallPeer>();
+  const name = (peerId: string) => known.get(peerId)?.name ?? '';
+  const line = (peerId: string): MemberLine => ({ conversationId, callId, peerId, name: name(peerId) });
   const { audio, stop } = peopleCircle({
     conversationId, callId,
-    person: (peerId) => peerKey(own, { id: peerId, name: names.get(peerId) ?? '' }),
-    name: (peerId) => names.get(peerId) ?? '',
+    person: (peerId) => peerKey(known.get(peerId) ?? { name: '' }),
+    name,
     send: (to, data) => rpc.call('calls.signal', { conversationId, callId, to, data }).then((answer) => answer.sent, () => false),
     side: { open: (peerId, send) => memberLines?.open(line(peerId), send), message: (peerId, text) => memberLines?.message(line(peerId), text) },
   });
@@ -247,8 +249,7 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
   const refresh = (relinked = false) => {
     if (!can('calls.peers')) return;
     rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
-      own = me;
-      for (const peer of peers) names.set(peer.id, peer.name);
+      for (const peer of peers) known.set(peer.id, peer);
       audio.update(me, peers, relinked);
     }, () => undefined);
   };

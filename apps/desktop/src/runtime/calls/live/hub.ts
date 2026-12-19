@@ -20,9 +20,9 @@ import type { CallShare } from '../../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
-import { callRowId, ownerPersonId, quiet, thisPc, writeCallRow } from '../call-row.ts';
+import { callRowId, quiet, writeCallRow } from '../call-row.ts';
 import { chatAgents } from './calls-chat.ts';
-import { callPeople, writePresent } from './call-people.ts';
+import { callPeople, ownerHere, writePresent } from './call-people.ts';
 import { CallMouths } from './mouths.ts';
 import { openingSeats } from './start-scope.ts';
 import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
@@ -214,7 +214,7 @@ export class CallLive implements CallLiveHub {
 
   /** The people in the call – one entry per person, each with their own devices – and the call's state from its row. */
   refresh(entry: LiveEntry, record: CallRecord): void {
-    const people = callPeople(record, this.person(), { personId: ownerPersonId(this.s), name: quiet(() => this.s.settings.get().profile?.name?.trim(), undefined), pc: thisPc(this.s) });
+    const people = callPeople(record, this.person(), ownerHere(this.s));
     const legs = new Set(people.map((person) => person.id));
     const names = new Set(people.map((person) => person.name));
     // a person rung into the call (ring-person.ts) stays listed until they are in on a leg of their own

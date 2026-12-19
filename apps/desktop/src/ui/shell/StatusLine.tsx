@@ -26,6 +26,7 @@ import { answerCall, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
+import { recordingNotices } from '../meeting/MeetingRecording.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
@@ -100,6 +101,7 @@ export function registerShellNotices(): () => void {
     registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
     watchGuests(liveCalls, talking),
     registerNotice(guestNotices),
+    registerNotice(recordingNotices),
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),

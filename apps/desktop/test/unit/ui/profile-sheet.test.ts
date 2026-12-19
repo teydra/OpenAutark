@@ -24,7 +24,7 @@ const STUBS: Record<string, string> = {
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
-  'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined;`,
+  'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined; export const isMobile = { value: true };`,
   'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
   'lib/toasts.ts': 'export const toastError = () => {}; export const pushToast = () => {};',
   'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);`,
@@ -36,7 +36,7 @@ const STUBS: Record<string, string> = {
   'settings/controls.tsx': 'export const act = async () => undefined;',
   'settings/ProfilePage.tsx': `import { h } from 'preact'; export const OwnProfilePanel = ({ open }) => open ? h('div', { class: 'own-profile-panel' }) : null;`,
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';`,
-  'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true;',
+  'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true; export const isPhoneApp = () => true;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
     export const statusLine = () => ''; export const addCompany = () => {}; export const switchCompany = () => {};`,

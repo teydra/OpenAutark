@@ -19,7 +19,7 @@ test('a plain-LAN device may not change the PC preferences; the secure phone and
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan_prefs', secure: false });
   const phone = new TestClient(f.server, phoneScope);
   const before = f.services.settings.get().preferences;
-  for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork', 'relistCodexOnQuickRestart'] as const) {
+  for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork', 'closeUnused', 'relistCodexOnQuickRestart'] as const) {
     const refused = await lan.request('settings.update', { preferences: { theme: 'dark', [key]: !before[key] } });
     assert.equal(refused.error?.code, 'forbidden', key);
     assert.equal((refused.error?.details as { key?: string } | undefined)?.key, key);
@@ -120,10 +120,9 @@ test("the global cost mode is the owner's and his secure phone's (like settings.
   assert.equal(f.extras.policyStore.get('|')?.costMode, 'best', 'the owner may (policies.ts moves it into routing)');
 });
 
-test('General shows the PC behaviour rows on my secure phone, marked as changing the PC', () => {
-  const source = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
-  assert.ok(source.includes('const remote = !bridge && !locked;'), 'only an owner-capable phone without the desktop bridge');
-  assert.ok(source.includes('{(bridge || remote) && ('));
-  assert.ok(source.includes('On your PC: '), 'the phone rows say they change the PC');
+test('my secure phone shows the PC behaviour rows under the PC\'s name, not as its own', () => {
+  const source = readFileSync(new URL('../../../src/ui/settings/PcBehavior.tsx', import.meta.url), 'utf8');
+  assert.ok(source.includes('const mine = !!bridge || canEditOwnerSettings();'), 'the PC\'s window or an owner-capable phone');
+  assert.ok(source.includes("title={PLACE === 'pc' ? 'Behavior' : pcTitle(pc)}"), 'on the phone the group is headed with the PC');
   assert.ok(source.includes("systemInfo.value?.platform === 'win32'"), 'the label follows the PC, not the phone');
 });

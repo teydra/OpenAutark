@@ -1,7 +1,8 @@
 // call.outside (CEO 19.12.2026): I sit in a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name – in
 // a hidden browser window of Autark's, not in the service's app. My voice speaks and listens there, and I can show a
 // screen, one app's window or an area, with this PC's sound or microphone. The link is mine to name, else the one in the
-// settings of the call's chat. The seat ends with the call it was joined from, or when I leave.
+// settings of the call's chat. The seat ends with the call it was joined from, or when I leave. Joining and sharing reach
+// people outside the company: they pass the switch for messages to other people, sharing also the one for this PC's apps.
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments. Never: the seat's life (calls/outside/seats.ts), the window (main/meeting-window.ts).
 
@@ -16,24 +17,38 @@ import { myCall } from './call-invite.ts';
 import { defineTool, internal } from './util.ts';
 
 interface Args {
-  action: 'join' | 'share' | 'stop_sharing' | 'leave'; link?: string; call?: string;
+  action: 'join' | 'share' | 'stop_sharing' | 'leave' | 'state'; link?: string; call?: string;
   screen?: number; window?: string; area?: { x: number; y: number; width: number; height: number }; audio?: Array<'pc' | 'mic'>;
 }
 
-/** The meeting link in the settings of the call's chat. */
-function chatLink(ctx: ToolContext, chatId: string | undefined): string | undefined {
-  if (!chatId) return undefined;
-  return ctx.services.chats.get(chatId)?.settings.outsideLink;
+/** The Autark call a step belongs to. */
+function callOf(args: Args, ctx: ToolContext) {
+  const hub = callHub(ctx.services);
+  return hub && myCall(hub, ctx, args.call);
+}
+
+/** The link a join opens: the one it names, else the one in the settings of the call's chat. */
+function linkOf(args: Args, ctx: ToolContext): string | undefined {
+  if (args.link) return args.link;
+  const chatId = callOf(args, ctx)?.conversationId ?? ctx.conversationId;
+  return chatId ? ctx.services.chats.get(chatId)?.settings.outsideLink : undefined;
+}
+
+/** What a share carries, its sound first: the sentence the person reads cuts a long window title, never the microphone. */
+function shared(args: Args): string {
+  const sound = [...(args.audio?.includes('mic') ? ['the microphone'] : []), ...(args.audio?.includes('pc') ? ["this PC's sound"] : [])];
+  const picture = args.window ? `the window “${args.window}”` : args.area ? 'a part of the screen' : 'a whole screen';
+  return sound.length ? `${sound.join(', ')} and ${picture}` : picture;
 }
 
 const outside = defineTool<Args>({
   name: 'call.outside',
   oldFields: { callId: 'call' },
-  description: 'Joins a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name. It runs in a browser window nobody sees, and my voice speaks and hears there. Once in, I can share a screen, a window or an area, stop sharing, or leave. Joining again tells me where I stand.',
+  description: 'Joins a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name. It runs in a browser window nobody sees, and my voice speaks and hears there. Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['join', 'share', 'stop_sharing', 'leave'] },
+      action: { type: 'string', enum: ['join', 'share', 'stop_sharing', 'leave', 'state'] },
       link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link with its passcode, a Meet code or a Zoom number; default the outside link in the settings of the call's chat." },
       call: { type: 'string', maxLength: 64, description: 'join: the Autark call this belongs to; I leave the meeting when it ends. Default the call in this chat, else the one I am part of.' },
       screen: { type: 'integer', minimum: 0, maximum: 15, description: 'share: a whole screen, counted from 0 as computer.screenshot counts them; default 0.' },
@@ -47,23 +62,33 @@ const outside = defineTool<Args>({
     },
     required: ['action'], additionalProperties: false,
   },
-  category: 'think',
-  needs: {},
-  describe: (args) => {
+  category: 'communicate',
+  needs: {
+    effect: ['action', 'link', 'screen', 'window', 'area', 'audio'],
+    more: ({ action }, { resource }) => {
+      if (action === 'stop_sharing' || action === 'leave' || action === 'state') return [];
+      return [{ capability: 'message', ...(resource ? { about: resource } : {}) }, ...(action === 'share' ? [{ capability: 'computer' as const }] : [])];
+    },
+  },
+  describe: (args, ctx) => {
     const what = args.window ? `the window "${args.window}"` : args.area ? 'an area of the screen' : `screen ${args.screen ?? 0}`;
     const sound = args.audio?.length ? ` with ${args.audio.map((one) => (one === 'pc' ? "this PC's sound" : 'the microphone')).join(' and ')}` : '';
-    const does = { join: 'Join a meeting outside Autark', share: `Show ${what}${sound} in the meeting`, stop_sharing: 'Stop sharing in the meeting', leave: 'Leave the meeting outside Autark' }[args.action];
-    return { ...internal(does, args.link), external: args.action === 'join' || args.action === 'share' };
+    const does = { join: 'Join a meeting outside Autark', share: `Show ${what}${sound} in the meeting`, stop_sharing: 'Stop sharing in the meeting', leave: 'Leave the meeting outside Autark', state: 'Look where I stand in the meeting outside Autark' }[args.action];
+    if (args.action === 'share') return { ...internal(does), external: true, ask: { verb: 'share', text: shared(args) } };
+    if (args.action !== 'join') return internal(does);
+    const link = linkOf(args, ctx);
+    const meeting = link ? meetingLink(outsideLinkOf(link) ?? link) : null;
+    return { ...internal(does, link), external: true, ask: { verb: 'join', ...(meeting ? { text: MEETING_NAMES[meeting.service] } : {}), ...(link ? { detail: `${does}: ${link}` } : {}) } };
   },
   async run(args, ctx) {
     const seats = outsideSeatsOf(ctx.services);
     if (!seats) return failure('This Autark runs without a screen, so it has no browser window for a meeting.');
     const me = ctx.agent.id;
     const bridges = bridgesOf(ctx.services);
-    const hub = callHub(ctx.services);
-    const call = hub && myCall(hub, ctx, args.call);
+    const call = callOf(args, ctx);
     const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
     const whole = part && !seats.state(me) && bridges?.state(call.callId) ? { bridges, callId: call.callId } : undefined; // the whole call sits there: I speak and show through its seat
+    if (args.action === 'state') return json({ ok: true, ...((whole ? whole.bridges.state(whole.callId) : seats.state(me)) ?? { text: 'I am in no outside meeting.' }) });
     if (whole && args.action === 'leave') return failure('The whole call is in that meeting, not only me: it leaves when the call ends or the meeting link is taken out of the settings.');
     if (whole && args.action === 'stop_sharing') { await whole.bridges.unshare(whole.callId); return json({ ok: true }); }
     if (args.action === 'leave') return json({ ok: true, left: await seats.leave(me) });
@@ -76,7 +101,7 @@ const outside = defineTool<Args>({
     }
     if (args.call && !part) return failure(`No running call ${args.call} that I am part of.`);
     const there = seats.state(me);
-    const text = args.link ?? chatLink(ctx, call?.conversationId ?? ctx.conversationId);
+    const text = linkOf(args, ctx);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");
     const meeting = meetingLink(outsideLinkOf(text) ?? text);
     if (!meeting) return failure('This is no meeting link I can open: I take https links to a Google Meet, Microsoft Teams or Zoom meeting (Zoom with its meeting number, not a personal /my/ link).');

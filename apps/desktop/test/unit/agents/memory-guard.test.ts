@@ -206,7 +206,7 @@ test('the long line names what Autark\'s relief really closed, and the limit tha
 
 test('STATUS.md: a Memory line names the wait, its limit, what Autark freed and the biggest apps', () => {
   const lines = statusLines({ problems: [], memory: { waiting: 3, waitedMs: 12 * 60_000, freeMiB: 1229, commitFreeMiB: 250, commitUsedPct: 98.9, short: 'commit', relieved: '2 idle engine processes, 3 hidden browser pages', apps: [CHROME] } });
-  assert.deepEqual(lines, [{ word: 'waits', part: 'Memory', reason: "3 turns wait for free memory, the oldest 12 min (Windows' commit limit is nearly used up, 1.2 GB RAM free, commit 99 % used) – each starts by itself when memory frees; Autark already closed 2 idle engine processes, 3 hidden browser pages; biggest other apps: chrome (2.4 GB) – ask the person to close one" }]);
+  assert.deepEqual(lines, [{ word: 'waits', part: 'Memory', reason: "3 turns wait for free memory, the oldest 12 min (Windows' commit limit is nearly used up, 1.2 GB RAM free, commit 99 % used) – each starts by itself when memory frees; Autark already closed 2 idle engine processes, 3 hidden browser pages; biggest other apps: chrome (2.4 GB) – computer.memory shows which stand unused" }]);
 });
 
 test('relief: idle engine processes and hidden browser pages, each on its own, in one log line', async () => {

@@ -3,8 +3,8 @@
 // the model listening. The registry asks this module before every call, so no outside step follows either way. In Demo
 // Workshop the turn linked an Anthropic organisation twice, created an API key and stored it with `wf call` through
 // shell.exec, all after its to-do was dropped. What still runs is what wraps up: reading and thinking (categories 'read' and
-// 'think'), the task and chat tools, and closing what the turn opened (browser.tabs, computer.act on a window). A split
-// part is held by its parent's task. The agent ending or giving away its own task is no reason to refuse.
+// 'think'), the task and chat tools, and closing what the turn opened (browser.tabs, computer.act on a window, leaving an
+// outside meeting). A split part is held by its parent's task. The agent ending or giving away its own task is no reason to refuse.
 // Owns: the decision which call a taken task refuses, and its reason line.
 // Never: changes the task, stops the turn, or refuses anything while the task is still the agent's own open work.
 
@@ -15,21 +15,25 @@ import type { Task } from '../../shared/model/tasks.ts';
 /** Reads a page, but goes to an address – a link with a token is an outside step. */
 const OUTSIDE_READS = new Set(['browser.open']);
 /** Closing what the turn opened stays possible. */
-const CLEANUP_WINDOW = new Set(['window_close', 'window_minimize']);
+const CLEANUP = new Map([
+  ['computer.act', new Set(['window_close', 'window_minimize'])],
+  ['call.outside', new Set(['stop_sharing', 'leave', 'state'])],
+]);
 
-/** Whether a computer.act call only closes or minimizes windows: its one action, or every one of its steps (a step may wait). */
-function closesWindows(input: unknown): boolean {
+/** Whether a call only cleans up: its one action, or every one of its steps (a step may only wait). */
+function cleansUp(allowed: ReadonlySet<string>, input: unknown): boolean {
   const { action, steps } = (input ?? {}) as { action?: unknown; steps?: unknown };
-  if (!Array.isArray(steps)) return CLEANUP_WINDOW.has(String(action ?? ''));
+  if (!Array.isArray(steps)) return allowed.has(String(action ?? ''));
   const actions = steps.map((step) => (step as { action?: unknown } | null)?.action).filter((each) => each !== undefined);
-  return actions.length > 0 && actions.every((each) => CLEANUP_WINDOW.has(String(each)));
+  return actions.length > 0 && actions.every((each) => allowed.has(String(each)));
 }
 
 /** Whether `tool` may still run in a turn whose task was taken (see the header). */
 function wrapsUp(tool: Pick<ToolDef, 'name' | 'category'>, input: unknown): boolean {
   const name = tool.name;
   if (name.startsWith('tasks.') || name.startsWith('chat.') || name === 'browser.tabs') return true;
-  if (name === 'computer.act') return closesWindows(input);
+  const cleanup = CLEANUP.get(name);
+  if (cleanup) return cleansUp(cleanup, input);
   if (OUTSIDE_READS.has(name)) return false;
   return tool.category === 'read' || tool.category === 'think';
 }

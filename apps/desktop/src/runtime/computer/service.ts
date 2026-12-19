@@ -43,6 +43,7 @@ import { ScreenPointers } from './screen-pointers.ts';
 import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
 import { recordingWait, type ComputerInputDeps } from './input-record.ts';
+import { PcPrograms } from './programs.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 export interface ComputerDeps {
@@ -314,6 +315,10 @@ export class ComputerService {
     return { supervisor: this.deps.supervisor, recorder: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-record.ps1`),
       helper: () => this.helper(), lease: this.lease, guardHuman: () => this.guardHuman(), windows: (signal) => this.windows(signal),
       setRecording: (on) => { this.recording = on; }, platform: this.platform };
+  }
+  /** The PC's other programs: which are in use, and the request to one to close (computer.memory, the regular cleaning). */
+  programs(): PcPrograms {
+    return new PcPrograms({ supervisor: this.deps.supervisor, script: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-programs.ps1`), platform: this.platform });
   }
 
   // ------------------------------------------------------------------ preview (UI)

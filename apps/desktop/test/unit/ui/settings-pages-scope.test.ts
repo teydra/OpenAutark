@@ -1,5 +1,5 @@
-// The Settings pages follow the one scope table (shared/model/settings-scope.ts): a page under "This device" changes only
-// values of this PC, one under "This user" only the person's, one under "This company" only the company's; About belongs
+// The Settings pages follow the one scope table (shared/model/settings-scope.ts): a page of the PC changes only values of that
+// PC, and on a phone or in a browser it stands under "Your PC", never as the phone's own (CEO 19.12.2026); one under "This user" only the person's, one under "This company" only the company's; About belongs
 // to none and stands last (CEO 18.12.2026). The keys are read from the pages' own source, so a row on the wrong page fails;
 // the one exception (a company's row beside what it belongs to) is named here and says whose it is in its row.
 // Owns: these assertions only. Never: a DOM or a runtime.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { scopeOf } from '../../../src/shared/model/settings-scope.ts';
 import { SETTINGS_PAGES, settingsPage } from '../../../src/ui/lib/router.ts';
-import { SCOPES, SECTIONS, searchSections, type SettingsScope } from '../../../src/ui/settings/sections.ts';
+import { pagesAt, resolveVisibleSection, SECTIONS, searchSections, settingsGroups, type SettingsScope } from '../../../src/ui/settings/sections.ts';
 
 const read = (file: string): string => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const ids = (text: string): string[] => searchSections(text).map((section) => section.id);
@@ -34,9 +34,11 @@ function changed(source: string): string[] {
 
 const callVoice = read('settings/CallVoice.tsx');
 const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
-  general: {
-    source: read('settings/GeneralPage.tsx') + part(callVoice, 'AudioPortGroup'),
-    holds: ['ai.memoryGb', 'calls.audioPort', 'notifications.computerUse', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
+  general: { source: read('settings/GeneralPage.tsx'), holds: [] },
+  devices: { source: read('settings/DevicesGroup.tsx'), holds: [] },
+  pc: {
+    source: read('settings/PcBehavior.tsx') + part(callVoice, 'AudioPortGroup'),
+    holds: ['calls.audioPort', 'notifications.computerUse', 'preferences.closeUnused', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
   },
   profile: {
     source: part(read('settings/ProfilePage.tsx'), 'OwnRows') + part(read('settings/ProfilePage.tsx'), 'ProfilePage'),
@@ -47,21 +49,23 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
   models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx'), holds: ['voice.vocabulary'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
-const FITS: Readonly<Record<SettingsScope, readonly string[]>> = { device: ['device', 'here'], user: ['user'], company: ['company'] };
+/** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */
+const FITS: Readonly<Record<SettingsScope, readonly string[]>> = { device: [], pc: ['device', 'here'], user: ['user'], company: ['company'] };
 /** The company's own calendar app stands beside the Connect buttons it is used by, under a row that says it is the company's. */
 const COMPANYS: Readonly<Record<string, readonly string[]>> = { calendar: ['calendar.googleClientId', 'calendar.microsoftClientId'] };
 
 test('the pages stand by whose they are – this device, this user, this company – and About is the very last', () => {
-  assert.deepEqual(SCOPES.map((scope) => scope.id), ['device', 'user', 'company']);
+  assert.deepEqual(settingsGroups('pc').map((group) => group.title), ['This device', 'This user', 'This company']);
+  assert.deepEqual(settingsGroups('away').map((group) => group.title), ['This browser', 'Your PC', 'This user', 'This company'], 'a narrow screen: This phone');
   assert.deepEqual(SECTIONS.map((section) => [section.id, section.scope]), [
-    ['general', 'device'], ['security', 'device'], ['devices', 'device'],
+    ['general', 'device'], ['pc', 'pc'], ['security', 'pc'], ['devices', 'device'],
     ['profile', 'user'], ['calendar', 'user'], ['meetings', 'user'],
     ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'],
     ['about', undefined],
   ]);
   assert.deepEqual([...SETTINGS_PAGES], SECTIONS.map((section) => section.id), 'the router holds the same list in the same order');
   const nav = read('settings/SettingsNav.tsx');
-  assert.ok(nav.indexOf('!section.scope') > nav.indexOf('SCOPES.map('), 'a page without a group comes after the groups');
+  assert.ok(nav.indexOf('!section.scope') > nav.indexOf('settingsGroups().map('), 'a page without a group comes after the groups');
 });
 
 test('every page changes only settings of its own group', () => {
@@ -78,10 +82,34 @@ test('every page changes only settings of its own group', () => {
   assert.match(PAGES.calendar!.source, /<Row label="Your own Google or Microsoft app" hint="For this company, instead of Autark's">/);
 });
 
+test('19.12.2026: a phone offers no setting of the PC as its own, and the PC none of a phone', () => {
+  // every page of the phone's own group is checked above: none may be missing there
+  const own = SECTIONS.filter((section) => section.scope === 'device').map((section) => section.id);
+  for (const id of own) assert.ok(PAGES[id], `${id} stands in the phone's own group: its source belongs into PAGES`);
+  assert.doesNotMatch(PAGES.general!.source, /updateSettings|lib\/store/, 'General holds what the phone or browser keeps itself');
+  assert.match(read('settings/Settings.tsx'), /general: \(\) => <><GeneralPage \/>\{PLACE === 'pc' && <PcPage \/>\}<\/>,\n  pc: PcPage,/);
+  const PC_WORDS = ['start with windows', 'keep awake', 'audio port', 'speech models', 'desktop broker'];
+  const at = (place: 'pc' | 'away', words: string) => searchSections(words, pagesAt(place)).map((section) => section.id);
+  for (const words of PC_WORDS) {
+    assert.ok(at('away', words).includes('pc') && !at('away', words).includes('general'), `${words}: the PC's page on a phone`);
+    assert.ok(at('pc', words).includes('general'), `${words}: General in the PC's window`);
+  }
+  for (const words of ['hey autark', 'phone audio']) {
+    assert.deepEqual(at('away', words), ['general'], words);
+    assert.deepEqual(at('pc', words), [], `${words} is no setting of the PC's window`);
+  }
+  for (const words of ['secrets', 'codex', 'theme']) assert.deepEqual(at('away', words), at('pc', words), `${words} counts for the whole account: the same everywhere`);
+  assert.deepEqual(pagesAt('pc').map((section) => section.id), SECTIONS.map((section) => section.id).filter((id) => id !== 'pc'));
+  assert.ok(pagesAt('pc').every((section) => section.scope !== 'pc'), 'in its own window the PC is this device');
+  assert.equal(resolveVisibleSection('pc', () => true, 'pc').id, 'general', 'a link to the page opens General there');
+  assert.equal(resolveVisibleSection('pc', () => true, 'away').id, 'pc');
+  assert.equal(settingsPage('audio-port'), 'pc');
+});
+
 test('Security tells this PC from this company on it: who uses the PC and the agents switch above, the mode and its switch below', () => {
   const page = read('settings/SecurityPage.tsx');
-  const pc = page.slice(page.indexOf('title={pc ?'), page.indexOf('on this PC`}'));
-  const company = page.slice(page.indexOf('on this PC`}'), page.indexOf('<TrustGroups {...shown} />'));
+  const pc = page.slice(page.indexOf('title={pcTitle(pc)}'), page.indexOf('title={`${company} on ${thePc}`}'));
+  const company = page.slice(page.indexOf('title={`${company} on ${thePc}`}'), page.indexOf('<TrustGroups {...shown} />'));
   assert.match(pc, /<AgentsHere \/>[\s\S]*name="pcUse"/);
   assert.doesNotMatch(pc, /<ModeRow|name="feedback"/);
   assert.match(company, /<ModeRow [\s\S]*name="feedback"/);
@@ -90,11 +118,11 @@ test('Security tells this PC from this company on it: who uses the PC and the ag
   assert.equal(scopeOf('security.mode'), 'here');
 });
 
-test('"Count my use" is the last row of Profile, and the speech models of this PC are the last group of General', () => {
+test('"Count my use" is the last row of Profile, and the speech models of the PC are the last group of its rows', () => {
   const profile = part(read('settings/ProfilePage.tsx'), 'ProfilePage');
   assert.equal(profile.lastIndexOf('<Row label='), profile.indexOf('<Row label={COUNT_LABEL}'));
   const settings = read('settings/Settings.tsx');
-  assert.match(settings, /general: \(\) => <><GeneralPage \/>\{can\('calls\.audioPort'\) && <AudioPortGroup \/>\}<SpeechModelRows \/><\/>,/);
+  assert.match(settings, /return <><PcBehavior \/>\{can\('calls\.audioPort'\) && <AudioPortGroup \/>\}<SpeechModelRows \/><\/>;/);
   assert.equal(settings.split('<SpeechModelRows />').length, 2, 'on one page only');
 });
 
@@ -104,10 +132,10 @@ test('the search finds each moved row on its new page and no row that is gone', 
     assert.ok(!ids(words).includes('general'), words);
   }
   for (const words of ['remove model', 'parakeet']) {
-    assert.ok(ids(words).includes('general'), words);
+    assert.ok(ids(words).includes('pc'), words);
     assert.ok(!ids(words).includes('models'), words);
   }
-  assert.ok(ids('speech models').includes('general'));
+  assert.ok(ids('speech models').includes('pc'));
   assert.ok(ids('speech model').includes('models'), 'which model hears speech is still chosen on Models');
   assert.deepEqual(ids('auto-download'), [], 'updates have no such switch any more');
   assert.equal(settingsPage('notifications'), 'profile');

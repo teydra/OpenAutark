@@ -46,6 +46,8 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
+  /** 19.12.2026, Windows: Autark closes heavy programs nobody uses when memory is short (runtime/system/pc-cleanup.ts). Absent = on. */
+  closeUnused?: boolean;
   /** 19.12.2026: this person gets beta versions too, on every PC and phone of theirs but Apple's (shared/model/autark-releases.ts). Absent = off. */
   betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
@@ -159,20 +161,15 @@ export interface AiSettings {
   partsAtOnce?: number;
   /** 16.12.2026: USD one task may use (own turns + split parts, plan turns at list price) before the task brake asks; 0 = none. */
   taskSpendUsd?: number;
-  /** 18.12.2026: GB of memory all of Autark may use on this PC (runtime/system/pc-memory.ts budgetOf); 0 = automatic, else MEMORY_LEAST_GB at least. Not synced. */
-  memoryGb?: number;
 }
 
-/** The most ai.memoryGb takes. */
-export const MEMORY_MAX_GB = 1024;
-/** The least that counts, set or automatic: five idle companies alone hold about 1.4 GB on Windows (18.12.2026); less would only ever hold parts back. */
+/** The least all of Autark may hold on a PC (runtime/system/pc-memory.ts budgetOf): five idle companies alone hold about 1.4 GB on Windows (18.12.2026); less would only ever hold parts back. */
 export const MEMORY_LEAST_GB = 3;
 
-/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit, the automatic memory budget). */
+/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
   return {
     partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce), taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0),
-    memoryGb: Math.max(0, settings?.ai?.memoryGb ?? 0),
   };
 }
 
@@ -264,8 +261,8 @@ export interface SystemInfo {
   sandboxOff?: SandboxOff;
   /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
   wakeTimers?: { ac: boolean; battery: boolean };
-  /** 18.12.2026: GB all of Autark may use on this PC now – the number set for this PC, else automatic (runtime/system/pc-memory.ts budget). */
-  memoryBudgetGb?: number;
+  /** 19.12.2026: the last regular cleaning that closed programs on this PC (runtime/system/pc-cleanup.ts). */
+  lastCleanup?: { at: number; names: string[]; bytes: number };
 }
 
 /** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */
