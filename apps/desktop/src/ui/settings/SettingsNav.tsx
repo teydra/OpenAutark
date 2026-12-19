@@ -4,8 +4,8 @@
 // titles, every row keyword and (F20) what a page holds (settings-words.ts, loaded once the search holds text); the open page
 // stays listed while it holds hits (search-marks.ts pageHits). Enter goes to the open page's next hit, else opens the first
 // other page that matches. No page names a PC (order 14.12.2026). CEO 17.12.2026: the company's logo and name on top
-// (CompanyHead.tsx), then the pages under three headings – this device, this user, this company (sections.ts SCOPES);
-// a heading without matching pages is left out –, and last, without a heading, About.
+// (CompanyHead.tsx), then the pages under their headings – this device, this user, this company, on a phone or in a browser also
+// your PC (sections.ts settingsGroups); a heading without matching pages is left out –, and last, without a heading, About.
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
 import { signal } from '@preact/signals';
@@ -17,7 +17,7 @@ import { navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { nextSearchHit, pageHits } from './search-marks.ts';
 import { CompanyHead } from './CompanyHead.tsx';
-import { resolveVisibleSection, SCOPES, searchSections, visibleSections, type SectionInfo } from './sections.ts';
+import { resolveVisibleSection, searchSections, settingsGroups, visibleSections, type SectionInfo } from './sections.ts';
 import { settingsWords, wantSettingsWords } from './settings-words.ts';
 
 /** Shared with Settings.tsx so the content can highlight matching rows. */
@@ -76,7 +76,7 @@ export function SettingsNav() {
     <nav class="settings-nav" aria-label="Settings pages">
       <CompanyHead />
       <ul class="settings-nav-list">
-        {SCOPES.map((scope) => {
+        {settingsGroups().map((scope) => {
           const pages = matches.filter((section) => section.scope === scope.id);
           return pages.length > 0 && [
             <li key={scope.id} class="settings-nav-group">{scope.title}</li>,

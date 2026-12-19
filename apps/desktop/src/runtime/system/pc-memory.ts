@@ -3,12 +3,12 @@
 // own with its own turn gate (agents/dispatch-memory.ts); five gates that know nothing of each other each let one more turn in
 // while memory is critical, and only the one that needs memory let go of its idle processes.
 // - The ledger: one small file per company, "<first> Companies/.memory/<company>.json" – its runtime's pid, the start times of its
-//   turns, the budget set in it, when it last asked for relief, the last measurement. Each company writes only its own file, so
+//   turns, when it last asked for relief, the last measurement. Each company writes only its own file, so
 //   no write can get lost; one that failed is made good at the next beat.
 // - An entry counts while its process lives and its heartbeat is fresh (STALE_MS). A missing, broken or old file counts as a
 //   company without turns: it can hold nobody. Without that folder (headless, a test profile) this company is alone.
-// - The budget is this PC's own value (settings-scope.ts), MEMORY_LEAST_GB at least; until every company has read a new
-//   one, the smallest counts.
+// - The budget follows from the PC's RAM alone, so every company has the same one without asking, and nobody sets it
+//   (19.12.2026: the setting ai.memoryGb is gone; the `gb` an older version still writes into its entry is not read).
 // - Relief one company asks for, every company gives (its idle engines and hidden pages), also a quiet one.
 // - The measurement (pc-usage.ts) is taken by one company for all, once a minute, only while turns work, and not at all while
 //   the whole PC uses less than the budget. What in it may be a heavy command goes to the company it runs below
@@ -36,9 +36,9 @@ const MEASURE_OVER_MS = 30_000;
 /** Another company's listing that is older than this was given up. */
 const LISTING_MS = LIST_TIMEOUT_MS + 5_000;
 
-/** What all of Autark may hold: `gb` as the person set it (settings ai.memoryGb), else half of this PC's RAM; MEMORY_LEAST_GB at least. */
-export function budgetOf(total: number, gb: number): number {
-  return Math.max(MEMORY_LEAST_GB * GIB, gb > 0 ? gb * GIB : total / 2);
+/** What all of Autark may hold: half of this PC's RAM, MEMORY_LEAST_GB at least. */
+export function budgetOf(total: number): number {
+  return Math.max(MEMORY_LEAST_GB * GIB, total / 2);
 }
 
 export interface PcLook { turns: number[]; use?: { bytes: number; ageMs: number; budget: number } }
@@ -54,7 +54,7 @@ export interface PcTurns {
 }
 
 interface Measured extends PcUsage { at: number }
-interface Entry { pid: number; at: number; turns: number[]; gb: number; reliefAt?: number; used?: Measured; /** It lists the PC's processes since then. */ measuringAt?: number }
+interface Entry { pid: number; at: number; turns: number[]; reliefAt?: number; used?: Measured; /** It lists the PC's processes since then. */ measuringAt?: number }
 
 export interface PcMemoryDeps {
   /** The folder all companies share (AppInfo.companies.dir/.memory); undefined: this company is alone. */
@@ -68,8 +68,6 @@ export interface PcMemoryDeps {
   alive?: (pid: number) => boolean;
   /** This PC's RAM in bytes. */
   total: number;
-  /** The budget set in this company (settings ai.memoryGb, 0 = automatic). */
-  limitGb: () => number;
   relieve: () => Promise<unknown>;
   /** What the whole PC uses now, in the unit `measure` counts; undefined: unknown. */
   inUse: () => number | undefined;
@@ -80,6 +78,8 @@ export interface PcMemoryDeps {
 }
 
 export class PcMemory implements PcTurns {
+  /** What all of Autark may hold on this PC. */
+  readonly budget: number;
   private readonly deps: PcMemoryDeps;
   private readonly own: Entry;
   /** Start times of the turns at work, by run. */
@@ -96,8 +96,9 @@ export class PcMemory implements PcTurns {
 
   constructor(deps: PcMemoryDeps) {
     this.deps = deps;
+    this.budget = budgetOf(deps.total);
     this.answered = deps.now();
-    this.own = { pid: deps.pid, at: this.answered, turns: [], gb: 0 };
+    this.own = { pid: deps.pid, at: this.answered, turns: [] };
   }
 
   /** The others learn this company's process (the measurement needs it) and it begins to look at the ledger. */
@@ -118,14 +119,8 @@ export class PcMemory implements PcTurns {
     const ageMs = used ? now - used.at : Infinity;
     return {
       turns: others.flatMap((entry) => (now - entry.at <= STALE_MS ? entry.turns.map((at) => Math.max(0, now - at)) : [])),
-      ...(used && ageMs <= STALE_MS ? { use: { bytes: used.bytes, ageMs: Math.max(0, ageMs), budget: this.budget(others) } } : {}),
+      ...(used && ageMs <= STALE_MS ? { use: { bytes: used.bytes, ageMs: Math.max(0, ageMs), budget: this.budget } } : {}),
     };
-  }
-
-  /** What all of Autark may hold on this PC now (Settings › General shows it). */
-  budget(others = this.read()): number {
-    const set = [this.deps.limitGb(), ...others.map((entry) => entry.gb)].filter((gb) => gb > 0);
-    return budgetOf(this.deps.total, set.length ? Math.min(...set) : 0);
   }
 
   /** This company's turns at work and how long ago each started – after every change at the gate. */
@@ -148,7 +143,7 @@ export class PcMemory implements PcTurns {
   beat(): void {
     const now = this.deps.now();
     const others = this.read();
-    if (this.unwritten || this.own.gb !== this.deps.limitGb() || (this.own.turns.length && now - this.own.at >= HEARTBEAT_MS)) this.write();
+    if (this.unwritten || (this.own.turns.length && now - this.own.at >= HEARTBEAT_MS)) this.write();
     const asked = Math.max(0, ...others.map((entry) => entry.reliefAt ?? 0));
     if (asked > this.answered) {
       this.answered = asked;
@@ -157,14 +152,14 @@ export class PcMemory implements PcTurns {
     const used = this.newest(others);
     if (used && used.at > this.seen) {
       this.seen = used.at;
-      if (now - used.at <= MEASURE_OVER_MS) this.deps.onHeavy?.(used.heavy.filter((one) => one.runtime === this.own.pid), this.budget(others));
+      if (now - used.at <= MEASURE_OVER_MS) this.deps.onHeavy?.(used.heavy.filter((one) => one.runtime === this.own.pid), this.budget);
     }
     this.measure(now, used, others);
   }
 
   private measure(now: number, used: Measured | undefined, others: Entry[]): void {
     if (this.listing || !this.own.turns.length) return;
-    const budget = this.budget(others);
+    const { budget } = this;
     const inUse = this.deps.inUse(); // at every beat: the reading the runaway guard compares stays fresh
     if (inUse !== undefined && inUse < budget) return;
     const every = used && used.bytes > budget ? MEASURE_OVER_MS : MEASURE_MS;
@@ -224,7 +219,6 @@ export class PcMemory implements PcTurns {
 
   private write(): void {
     this.own.at = this.deps.now();
-    this.own.gb = this.deps.limitGb();
     if (!this.deps.dir) return;
     try { writeAtomic(path.join(this.deps.dir, `${this.deps.id}.json`), JSON.stringify(this.own)); this.unwritten = false; } catch { this.unwritten = true; } // the next beat tries again
   }
@@ -241,7 +235,7 @@ function entryOf(value: unknown, now: number): Entry | undefined {
   const reliefAt = time(given.reliefAt);
   const measuringAt = time(given.measuringAt);
   return {
-    pid: given.pid!, at, turns: given.turns.flatMap((turn) => time(turn) ?? []), gb: typeof given.gb === 'number' ? given.gb : 0,
+    pid: given.pid!, at, turns: given.turns.flatMap((turn) => time(turn) ?? []),
     ...(reliefAt !== undefined ? { reliefAt } : {}),
     ...(measuringAt !== undefined ? { measuringAt } : {}),
     ...(used && usedAt !== undefined && typeof used.bytes === 'number' && used.bytes >= 0 ? { used: { at: usedAt, bytes: used.bytes, heavy: Array.isArray(used.heavy) ? used.heavy.filter(isHeavy) : [] } } : {}),

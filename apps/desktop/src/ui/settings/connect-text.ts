@@ -16,6 +16,7 @@ import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../s
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { PushStatus } from '../pwa/install.ts';
+import { pcTitle } from './place.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
 export { PHONE_IN_USE_MS };
@@ -205,7 +206,7 @@ function whoseDevice(device: Pick<Device, 'userName' | 'personId'>, personName: 
 export function deviceHint(device: Device, personName: (id: string) => string | undefined, time: (at: number) => string, now = Date.now()): string {
   const whose = whoseDevice(device, personName);
   const line = (...parts: string[]) => parts.filter(Boolean).join(' · ');
-  if (device.self) return line('This PC', whose);
+  if (device.self) return line(pcTitle(), whose);
   // Round 16: a link that looks fine while its data lags (devices/sync/health.ts behindSince) says so
   const behind = device.behindSince ? `Not up to date since ${time(device.behindSince)}` : '';
   if (device.kind !== 'pc') return line(device.kind === 'phone' ? 'Phone' : 'Browser', whose, device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : '', behind);

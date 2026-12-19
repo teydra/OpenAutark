@@ -17,3 +17,5 @@ export const devices = deviceList.items;
 export const holdDevices = deviceList.hold;
 /** The view shows devices (while `wanted`); returns the list. */
 export const useDevices = deviceList.use;
+/** The name of the PC this app's runtime runs on; a rename shows at once. */
+export const useThisPc = (): string | undefined => useDevices().find((device) => device.self)?.name;
