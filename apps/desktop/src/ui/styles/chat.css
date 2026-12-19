@@ -303,6 +303,13 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* ---------------------------------------------------------------- attachments */
 .attachments { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .message-content > .attachments:first-child { margin-top: 0; }
+/* a voice message: its words below the recording, folded to one line (VoiceWords.tsx) */
+.attachments + .md, .spoken-words { margin-top: 6px; }
+.spoken-words { width: 100%; max-width: 360px; } /* as wide as the player: unfolding moves nothing above it */
+.spoken-words-fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
+.spoken-words-fold:hover { color: var(--text); }
+.spoken-words-fold > .icon { flex: none; }
+.spoken-words-fold > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-images { display: flex; flex-wrap: wrap; gap: 6px; }
 .attachment-image {
   display: grid; place-items: center; width: 160px; height: 120px; overflow: hidden;

@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Effort, ModelCaps, ModelInfo } from '../../shared/model/providers.ts';
 import { EFFORT_ORDER, normalizeEffort, normalizeEfforts } from './efforts.ts';
-import { compareVersions, familyOf } from './family.ts';
+import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
 export interface PriorEntry {
   match: string;

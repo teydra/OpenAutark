@@ -24,7 +24,7 @@ export type StructuredRunner = (input: {
   system: string;
   prompt: string;
   schema?: Record<string, unknown>;
-  /** Stored files the call may look at (ids); a runner without eyes for them ignores them. */
+  /** Stored files the call may look at (ids); a model without eyes gets the documents' text and the pictures' names (media/question-files.ts). */
   files?: readonly string[];
   signal?: AbortSignal;
   /** SG: a higher effort than the helper default (e.g. 'medium' after an unsure low-effort answer). */

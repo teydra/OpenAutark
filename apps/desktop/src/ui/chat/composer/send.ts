@@ -36,7 +36,7 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const id = send.id ?? newId('msg');
   const saved = draftFor(conversationId).peek();
   const body = send.body.trim();
-  const speech = takeDraftSpeech(conversationId);
+  const speech = takeDraftSpeech(conversationId, saved.attachments);
   const marks = marksFor(saved.text, saved.marks, body);
   const empty = emptyDraft(conversationId);
   return queueLine({

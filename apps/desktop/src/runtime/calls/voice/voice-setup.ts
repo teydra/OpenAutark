@@ -14,8 +14,8 @@ import { agentNote, colleagueName, joinVoiceAgent, otherAgents, realtimeAgent, r
 import { personSource } from '../live/stop-detector.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
-import { speakAs } from '../../../shared/model/voice-catalog.ts';
-import { LIVE_ONLY_VOICES, LIVE_VOICES, liveVoice } from './live-voices.ts';
+import { LIVE_ONLY_VOICES, speakAs } from '../../../shared/model/voice-catalog.ts';
+import { LIVE_VOICES, liveVoice } from './live-voices.ts';
 import { outsideInstructions } from './outside-leg.ts';
 import type { Held } from './voice-held.ts';
 

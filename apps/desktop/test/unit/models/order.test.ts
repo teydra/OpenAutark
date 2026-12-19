@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, familyOf } from '../../../src/runtime/models/family.ts';
+import { compareVersions, familyOf } from '../../../src/shared/model/family.ts';
 import { catalogOrder } from '../../../src/runtime/models/order.ts';
 import { Catalog } from '../../../src/runtime/models/catalog.ts';
 import type { EngineId, ModelInfo, ProviderId } from '../../../src/shared/model/providers.ts';
