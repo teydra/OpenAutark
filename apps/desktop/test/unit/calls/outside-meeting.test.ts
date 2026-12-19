@@ -14,12 +14,14 @@ import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-s
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { OutsideSeats, type JoinAsk } from '../../../src/runtime/calls/outside/seats.ts';
+import { IDLE_GRACE_MS, IDLE_MS } from '../../../src/runtime/calls/voice/call-limits.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { callOutsideTools } from '../../../src/runtime/tools/builtin/call-outside.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
+import { ClockTimers } from './live-fixture.ts';
 
 const MEET = 'https://meet.google.com/abc-defg-hij';
 
@@ -62,22 +64,26 @@ test('a meeting that says it is full after its bar appeared is no meeting; what 
   assert.equal(look(true).phase, 'ended');
 });
 
-/** Looks answer `looks` in turn, the last one for good; time passes only as fast as the seat looks. */
-function setup(t: { after(fn: () => void): void }, looks: MeetingTell[]) {
+/** Looks answer `looks` in turn, the last one for good; time passes only as fast as the seat looks, the voice's own by `timers`. `paid`: its voice runs on a key. */
+function setup(t: { after(fn: () => void): void }, looks: MeetingTell[], paid = false) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
+  const key = { id: 'acc_key', provider: 'openai', label: 'Key', auth: 'api_key', state: 'ok', priority: 2, enabled: true, detected: false, createdAt: 0 } as unknown as Account;
+  const account = paid ? key : plan;
   Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'off', vocabulary: [] }, calls: {} }) },
-    accounts: { list: () => [plan], get: () => plan, apiKey: async () => undefined },
+    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: paid ? 'auto' : 'off', vocabulary: [] }, calls: {}, ...(paid ? { routing: { allowPaidFallback: true } } : {}) }) },
+    accounts: { list: () => [account], get: () => account, apiKey: async () => (paid ? 'sk-test' : undefined) },
     catalog: { list: () => [] },
   });
   const services = h.services as unknown as RuntimeServices;
   const log = new CallLog(() => services);
   let events: LiveVoiceEvents | undefined;
-  const session = { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, close() {} } as LiveVoiceSession;
-  const engine = (): LiveVoiceEngine => ({ id: 'codex-live', open: async (_config, sink) => { events = sink; return { session, answer: 'v=0 answer' }; } });
-  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine });
+  const told: string[] = [];
+  const timers = new ClockTimers(h.clock);
+  const session = { transport: 'webrtc', interrupt() {}, inform() {}, tell(text: string) { told.push(text); }, redirect() {}, setQuiet() {}, close() {} } as LiveVoiceSession;
+  const engine = (): LiveVoiceEngine => ({ id: paid ? 'gpt-live' : 'codex-live', open: async (_config, sink) => { events = sink; return { session, answer: 'v=0 answer' }; } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine, timers });
   const sources: unknown[] = [];
   const connect = voice.connect.bind(voice);
   voice.connect = (callId, leg, offer, options) => { sources.push(options?.source); return connect(callId, leg, offer, options); };
@@ -97,7 +103,7 @@ function setup(t: { after(fn: () => void): void }, looks: MeetingTell[]) {
   });
   const done = () => asked.map((one) => one.do).filter((one) => one !== 'look');
   const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 3_000 && !check(); i++) await new Promise((r) => { setImmediate(r); }); assert.ok(check(), what); };
-  return { h, log, seats, ask, asked, done, later, chats, sources, until, events: () => events! };
+  return { h, log, seats, ask, asked, done, later, chats, sources, until, timers, told, events: () => events! };
 }
 
 test('a seat waits at the door, then gets its own call with the meeting as `app:` sound; it shares, stops and leaves', async (t) => {
@@ -149,8 +155,12 @@ test('nobody opens: join answers while it waits, the seat tells the agent when i
   assert.ok(f.done().includes('close') && !f.seats.state('ag_ava'));
 });
 
-test('the seat goes when its Autark call, its own call, the meeting or the voice ends', async (t) => {
-  for (const how of ['the call', 'its own call', 'the meeting', 'the voice'] as const) {
+test('the seat goes when its Autark call, its own call, the meeting or the voice ends, or the whole call comes – and the agent hears why', async (t) => {
+  const ends = {
+    'the call': 'the Autark call I joined it from ended', 'its own call': 'my call there ended', 'the meeting': null, 'the voice': 'my voice there ended: the line dropped',
+    'the whole call': 'the whole call I joined it from is in this meeting now and speaks for me there',
+  };
+  for (const [how, why] of Object.entries(ends)) {
     const looks: MeetingTell[] = [{ phase: 'in' }];
     const f = setup(t, looks);
     const chat = f.h.chats.create({ agentIds: ['ag_ava'], humans: true, createdBy: HUMAN_ID, lead: 'ag_ava' });
@@ -161,9 +171,61 @@ test('the seat goes when its Autark call, its own call, the meeting or the voice
     if (how === 'the call') f.log.end(within, 'desk');
     else if (how === 'its own call') f.log.end(callId!);
     else if (how === 'the meeting') looks[0] = { phase: 'ended', words: 'the meeting has ended' };
-    else f.events().closed('the line dropped');
-    await f.until(() => f.done().includes('close') && !f.seats.state('ag_ava'), how);
+    else if (how === 'the voice') f.events().closed('the line dropped');
+    else f.seats.giveWay(within, meetingLink(MEET)!.url);
+    await f.until(() => f.done().includes('close') && !f.seats.state('ag_ava') && f.later.length > 0, how);
     assert.ok(!f.log.running().some((call) => call.callId === callId), `${how}: its call ended`);
+    assert.deepEqual(f.later, [why ? `I left Google Meet: ${why}.` : 'The Google Meet meeting is over for me. Google Meet says: "the meeting has ended".'], how);
+  }
+});
+
+test('in a meeting the voice asks nobody whether they are still there: it goes without a word after an hour in which nobody spoke', async (t) => {
+  const f = setup(t, [{ phase: 'in' }]);
+  const { callId } = await f.seats.join(f.ask());
+  await f.until(() => f.done().includes('voice'), 'in');
+  const running = () => f.log.running().some((call) => call.callId === callId);
+  f.timers.advance(IDLE_MS + IDLE_GRACE_MS);
+  assert.deepEqual([running(), f.told], [true, []], 'a quiet stretch is part of a meeting');
+  f.timers.advance(50 * 60_000);
+  f.events().heard('next point', 'person-mic');
+  f.timers.advance(50 * 60_000);
+  f.events().said('My part: the numbers');
+  f.timers.advance(60 * 60_000 - 1);
+  assert.equal(running(), true, 'what others say and what it says itself start the hour over');
+  f.timers.advance(1);
+  assert.equal(running(), false);
+  await f.until(() => f.later.length > 0, 'told');
+  assert.deepEqual([f.later, f.told], [['I left Google Meet: nobody spoke there for 60 minutes.'], []]);
+});
+
+test('a paid voice stays an hour at most: the agent hears it five minutes before, the meeting hears nothing', async (t) => {
+  const f = setup(t, [{ phase: 'in' }], true);
+  const { callId } = await f.seats.join(f.ask());
+  await f.until(() => f.done().includes('voice'), 'in');
+  const running = () => f.log.running().some((call) => call.callId === callId);
+  const talk = (minutes: number) => { for (let i = 0; i < minutes; i++) { f.timers.advance(60_000); f.events().heard('go on', 'person-mic'); } };
+  talk(54);
+  assert.deepEqual(f.later, []);
+  talk(1);
+  assert.deepEqual([running(), f.later], [true, ['In 5 minutes I leave Google Meet: a call on a paid voice ends after 60 minutes. Then I can join again.']]);
+  talk(5);
+  assert.equal(running(), false);
+  await f.until(() => f.later.length > 1, 'told');
+  assert.deepEqual([f.later[1], f.told], ['I left Google Meet: a call on a paid voice ends after 60 minutes. I can join again.', []]);
+});
+
+test('joining while the old seat still leaves gives a new one, also in another meeting', async (t) => {
+  for (const link of [MEET, 'https://zoom.us/j/81234567890']) {
+    const f = setup(t, [{ phase: 'in' }]);
+    const first = await f.seats.join(f.ask());
+    const left = f.seats.leave('ag_ava');
+    assert.equal(f.seats.state('ag_ava'), undefined, 'a seat that leaves is none');
+    const second = await f.seats.join(f.ask({ meeting: meetingLink(link)! }));
+    await left;
+    assert.equal(second.phase, 'in');
+    assert.notEqual(second.callId, first.callId);
+    assert.deepEqual(f.done().filter((one) => one === 'open' || one === 'close'), ['open', 'close', 'open'], 'the old window is gone first');
+    assert.equal(f.seats.state('ag_ava')?.callId, second.callId);
   }
 });
 
