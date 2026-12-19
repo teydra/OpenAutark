@@ -22,8 +22,8 @@
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
-   "v": 8,
-   "sha256": "dfb81b20e17e1364c9eef8201c7a08bf7277e56275963c47f0ea2f41f31ac43d",
+   "v": 9,
+   "sha256": "87b5a67337e701e31078837d00dac6d045cf47a14631a4a5ab3d6651538b6ef8",
    "minApp": "0.3.37"
   },
   "prompts/skills.md": {

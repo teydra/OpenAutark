@@ -68,7 +68,8 @@ async function writeFolder(t: TaskServiceImpl, row: Task, name: string): Promise
     const taken = new Set(['text.md']);
     for (const [index, file] of (row.files ?? []).entries()) {
       const plain = clean(file.name, 'file');
-      const own = taken.has(plain.toLowerCase()) ? `${index + 1}-${plain}` : plain;
+      let own = plain;
+      for (let n = index + 1; taken.has(own.toLowerCase()); n++) own = `${n}-${plain}`;
       taken.add(own.toLowerCase());
       await copyFile(await files!.local(file.fileId), path.join(dir, own));
     }
