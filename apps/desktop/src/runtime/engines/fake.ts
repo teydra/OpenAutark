@@ -24,7 +24,7 @@
 //                              turn), e.g. a scripted helper answer,
 //   otherwise                → echoes "Echo: <new input>" (as written: no history escapes).
 // Its answer (CEO 19.12.2026: nothing posts a turn's text outside blocks): when the new input holds a line of the owner
-// (render.ts lineLabel "Name (CEO)"), the whole answer is one <chat> block to the chat of the newest such line, as a model
+// (render.ts lineLabel "Name (CEO)", or "CEO" without a profile name), the whole answer is one <chat> block to the chat of the newest such line, as a model
 // answers the person who wrote; else it stays plain text, the run log. Only the owner's lines, so two fake agents never
 // echo each other without end.
 // Steering (17:09): steer() takes text only while that run is in progress (not for script turns);
@@ -58,8 +58,8 @@ const APP = /\[\[app:([^|\]\n]*)\|([\s\S]*?)\]\]/g;
 const NOTHING_NEW = '(no new input)';
 /** The echo says what was written: context/render.ts neutralize()'s "\" before quoted chat lines comes off again. */
 const echoText = (text: string): string => text.replace(/^(\s*)\\(?=\[[^\]\n]{1,200}\]\s|·\s)/gm, '$1');
-/** A line of the owner: `[<chat> "Title" · Name (CEO) · 14:02 #3]` (a quoted one starts with "\" and is no line). */
-const OWNER_LINE = /^\[(\S+)[^\]\n]*· [^·\]\n]*\(CEO\)[^·\]\n]* · [^\]\n]*#\d+\]/gm;
+/** A line of the owner: `[<chat> "Title" · Name (CEO) · 14:02 #3]`, "CEO" alone without a profile name (a quoted one starts with "\" and is no line). */
+const OWNER_LINE = /^\[(\S+)[^\]\n]*· (?:CEO\b|[^·\]\n]*\(CEO\))[^·\]\n]* · [^\]\n]*#\d+\]/gm;
 
 /** The answer as one <chat> block to the chat of the owner's newest line in `seen`; plain when there is none (or it holds a block tag). */
 function addressed(answer: string, seen: string): string {

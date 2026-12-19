@@ -16,7 +16,7 @@
 // (models often do not close a block right before a tool call). The stream buffer is emptied at every whole text and every
 // attempt (attach), and a stale opener in it never pairs with a later block's closing tag. `<chat>` without to= or right
 // after a backtick is prose. files= splits at , ; and line breaks. A block of a mid-turn text that was not posted (no
-// member, missing files, a failed post) is told to the running turn at once (attach: engine.steer), besides the repair note.
+// member, missing files, a failed post) is told to the running turn at once (attach: an app note), besides the repair note.
 // A call turn's blocks to the call's chat are not posted here: the outbox keeps them (held), mid-turn ones too, and the
 // turn's end joins them to its call line (agents/turn-finish.ts).
 // Quests 20.11.2026: `to="<task id>"` is that task's own thread (tasks/thread.ts) – made, or joined, when I write there
@@ -41,12 +41,10 @@
 // seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
 // has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
 // once: the running turn is told those lines and writes a new block or lets it go. One hold per chat and run, so it cannot
-// loop; the held words written again in the stream go out. The note comes as an app note (app-notes.ts, CEO 19.12.2026);
-// a turn that can no longer be told (its final text, or it ended before its next Autark tool result: `lost`) gets a wake
-// with the held block instead (`wakeOnHold`); without that, the block posts as before.
-// A confirmed pre-send hold keeps a written call's failed line (turn-finish.ts) from going there in its place. A refusal
-// (authorization or an imitated tool call) does too; an ordinary failed send does not. Which chats already got an answer
-// belongs to the message store.
+// loop; the held words written again in the stream go out. The note is an app note (app-notes.ts, CEO 19.12.2026); a turn
+// that can no longer be told (final text, or it ended before its next Autark tool result: `lost`) gets a wake with the held
+// block instead (`wakeOnHold`), else the block posts as before. A confirmed hold or a refusal (authorization, an imitated
+// tool call) keeps a written call's failed line (turn-finish.ts) from going there; an ordinary failed send does not.
 // 09.12.2026 (task 24.4.47, follow-up of #392): a `</chat>` inside inline code or a ``` fence is quoted text – the block closes
 // at the first real one (as an opener right after a backtick is prose); `</chat >` in any case closes a block too; chat.send
 // strips the idle mark from its text (stripIdle) – it never shows in a chat and does not make the turn idle.
@@ -218,12 +216,9 @@ export class ChatOutbox {
   }
 
   /** A written call's failed line must not stand in for a held or deliberately refused block (turn-finish.ts). */
-  blocksClosing(chatId: string): boolean {
-    return this.holds.includes(chatId) || this.refused.has(chatId);
-  }
+  blocksClosing(chatId: string): boolean { return this.holds.includes(chatId) || this.refused.has(chatId); }
 
-  /** A new attempt (runAttempt): how it is told a note (agents/app-notes.ts – false: it can not be; `lost` runs when the turn
-   *  ended before it got the note), and a stream buffer without the last attempt's leftovers. */
+  /** A new attempt (runAttempt): how it is told a note (app-notes.ts; false: it cannot be), and a fresh stream buffer. */
   attach(tell?: (line: string, aside?: boolean, lost?: () => void) => unknown): void {
     this.tell = tell;
     this.restart();
@@ -360,7 +355,6 @@ export class ChatOutbox {
   private async hold(block: ChatBlock, to: string, conversationId: string, news: NewLine[], key: string, source: 'stream' | number): Promise<boolean> {
     const line = heldNote(to, news);
     const tell = this.tell;
-    // The turn ended before it read the note: the block goes on as if it could not be told (heldLost).
     const lost = () => { this.queue = this.queue.then(() => this.heldLost(block, to, conversationId, key, line)).catch(() => { /* logged in post */ }); };
     const told = tell ? await Promise.resolve().then(() => tell(`[chat delivery] ${line}`, false, lost)).catch(() => false) : false;
     if (told !== false) {

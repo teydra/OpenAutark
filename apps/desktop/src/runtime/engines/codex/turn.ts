@@ -347,8 +347,7 @@ export async function runCodexTurn(args: {
         params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
         shellPhoneRefusal(command) : undefined;
       if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
-      // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model – Codex's decline carries none of ours –
-      // as an app note with its next Autark tool result (CEO 19.12.2026: never steered in as a person's line).
+      // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as an app note (CEO 19.12.2026) – Codex's decline carries none of ours.
       const { response, steer } = phone ? { response: approvalResponse(method, params, false), steer: phone } :
         await args.secure!.gate.decide(method, params);
       if (steer) addAppNote(input.runId, gateNote(steer));
