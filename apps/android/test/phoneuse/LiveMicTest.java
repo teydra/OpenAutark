@@ -147,6 +147,8 @@ public final class LiveMicTest {
         take.stopAtOpen = 2;
         take.run();
         check(take.open == 0 && !take.heardAfterStop && take.lost == 0, "a stop during the reopening leaves nothing open and hands nothing on");
+        Take broken = new Take(100, Kind.BROKEN, Kind.SOUND).run();
+        check(broken.now <= 120 && broken.opens == 1 && broken.open == 0, "a stop before the reopening is not kept waiting: " + broken.now);
     }
 
     /** The phone's microphone runs this loop, and never waits inside a read. */

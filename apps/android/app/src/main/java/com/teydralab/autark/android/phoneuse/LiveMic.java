@@ -81,7 +81,9 @@ final class LiveMic {
                 tries++;
                 if (mic != null) mic.close(); // first: a second recorder beside it would share its fate
                 mic = null;
-                if (count < 0) clock.pause(BROKEN_MS); // at once it would only break again
+                if (count < 0) { // at once it would only break again
+                    for (long until = clock.now() + BROKEN_MS; running && clock.now() < until; ) clock.pause(POLL_MS);
+                }
                 if (!running) return;
                 mic = opener.open();
                 live = false;

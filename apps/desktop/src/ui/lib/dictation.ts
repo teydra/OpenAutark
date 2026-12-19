@@ -419,7 +419,7 @@ export function dictationNote(): string | undefined {
 /** This page's dictation: the browser's microphone (kept live: live-microphone.ts), the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
   problem: recordingProblem,
-  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true }))),
+  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true }))),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),
