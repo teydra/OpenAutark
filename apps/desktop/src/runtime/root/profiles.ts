@@ -24,7 +24,7 @@ export function profileLogins(app: App): string | undefined {
 
 function profile(id: string, name: string, photo?: string | null): LocalProfile {
   const stem = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '.').replace(/^\.|\.$/g, '').slice(0, 24) || 'me';
-  return { id, name, username: id === LEGACY ? stem : stem + '.' + id.slice(0, 6), ...(photo ? { photo } : {}) };
+  return { id, name, username: stem, ...(photo ? { photo } : {}) };
 }
 
 export function localProfile(app: App): LocalProfile | undefined {

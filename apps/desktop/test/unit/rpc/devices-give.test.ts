@@ -1,4 +1,4 @@
-// devices.give / giveBack / given at the RPC surface (handlers/devices.ts): the owner's own window only – no agent, no token,
+// devices.give / giveBack / given at the RPC surface (handlers/devices.ts): the owner's own window, and a local agent in Trust AI mode – no token,
 // no person of the company, none of the owner's phones – and checked parameters.
 // Owns: these assertions only. Never: what a gift does (company/give.test.ts).
 
@@ -22,10 +22,10 @@ function setup() {
   register(table);
   const record = (name: string, result?: unknown) => (...args: unknown[]) => { calls.push([name, ...args]); return result; };
   const extras = { company: { give: record('give'), giveBack: record('giveBack'), given: record('given', {}) } };
-  const call = async (method: string, params: unknown, scope: ClientScope = OWNER, gate = true) => {
+  const call = async (method: string, params: unknown, scope: ClientScope = OWNER, gate = true, services: unknown = {}) => {
     const entry = table.get(method)!;
     if (gate && !allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
-    return entry.handler(params as never, { scope, extras, services: {}, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext);
+    return entry.handler(params as never, { scope, extras, services, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext);
   };
   return { calls, call };
 }
@@ -49,6 +49,25 @@ test('nobody else: an agent, a token, a member, a CEO person\'s device, the owne
   ];
   for (const scope of scopes) for (const [method, params] of METHODS) for (const gate of [true, false]) {
     await assert.rejects(call(method, params, scope, gate), { code: 'forbidden' }, `${method} ${JSON.stringify(scope)} gate ${gate}`);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('a named local agent in Trust AI mode gives, gives back and asks; in Secure mode, archived, unknown or nameless it does not', async () => {
+  const { call, calls } = setup();
+  const world = (mode: string, agent?: unknown) => ({ security: { current: () => ({ mode }) }, settings: { get: () => ({ security: { mode } }) }, org: { get: () => agent } });
+  const live = { name: 'Manager' };
+  const agent: ClientScope = { kind: 'owner', agentId: 'ag_manager1' };
+  for (const [method, params] of METHODS) await call(method, params, agent, true, world('trust', live));
+  assert.deepEqual(calls.map(([name]) => name), ['give', 'giveBack', 'given']);
+  calls.length = 0;
+  const refused: Array<[ClientScope, unknown]> = [
+    [agent, world('secure', live)], [agent, world('trust')], [agent, world('trust', { ...live, archivedAt: 1 })], [{ kind: 'owner' }, world('trust', live)],
+    [{ kind: 'owner', person: true }, world('trust', live)], [{ kind: 'device', deviceId: 'dev_phone0000001', secure: true }, world('trust', live)],
+    [{ kind: 'peer', deviceId: 'pc' }, world('trust', live)], [{ kind: 'agent', agentId: 'ag_manager1', runId: 'r' }, world('trust', live)],
+  ];
+  for (const [scope, services] of refused) for (const [method, params] of METHODS) {
+    await assert.rejects(call(method, params, scope, false, services), { code: 'forbidden' }, `${method} ${JSON.stringify(scope)}`);
   }
   assert.deepEqual(calls, []);
 });

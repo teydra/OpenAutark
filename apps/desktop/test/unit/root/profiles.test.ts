@@ -72,9 +72,9 @@ test('old companies of different persons get their own profiles; a new company a
   assert.deepEqual(entries(isa).map(({ profile }) => profile?.name), ['Isa', 'Alex Lane', 'Kim', 'Alex Lane']);
 
   const studio = other(createForProfile(alex, entries(alex), { company: 'Studio', profileId: id(alex) }));
-  assert.deepEqual(localProfile(studio), { id: id(alex), name: 'Alex Lane', username: 'alex.lane.' + id(alex).slice(0, 6) });
+  assert.deepEqual(localProfile(studio), { id: id(alex), name: 'Alex Lane', username: 'alex.lane' });
   saveProfile(alex, 'Stan Hees');
-  for (const company of [alex, alex2, studio]) assert.equal(localProfile(company)!.username, 'stan.hees.' + id(alex).slice(0, 6));
+  for (const company of [alex, alex2, studio]) assert.equal(localProfile(company)!.username, 'stan.hees', 'no id behind the name');
   assert.deepEqual([localProfile(isa)!.name, localProfile(kim)!.name], ['Isa', 'Kim'], 'no other person is renamed');
   for (const [company, name] of [[isa, 'Isa'], [kim, 'Kim'], [alex2, 'Stan Hees']] as const) {
     followProfile(company, (pushed) => assert.equal(pushed, name), assert.fail)();

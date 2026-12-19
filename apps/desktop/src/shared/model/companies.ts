@@ -64,6 +64,7 @@ export function isCompanyStart(value: unknown): value is CompanyStart {
 export interface LocalProfile {
   id: string;
   name: string;
+  /** The name as a handle, only shown: two profiles of one name share it – `id` tells them apart. */
   username: string;
   photo?: string;
 }

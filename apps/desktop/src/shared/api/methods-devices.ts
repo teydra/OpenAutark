@@ -29,7 +29,7 @@ declare module '../api/methods.ts' {
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
     /**
      * Gives devices of one person to another active person of the company (18.12.2026, runtime/company/give.ts) – the person at
-     * a CEO's device only, all or nothing. `devices.giveBack` undoes the last gift the device was in; `devices.given` says what
+     * a CEO's device, or an agent here in Trust AI mode; all or nothing. `devices.giveBack` undoes the last gift the device was in; `devices.given` says what
      * that would be.
      */
     'devices.give': { params: DeviceGiveInput; result: { ok: true } };
