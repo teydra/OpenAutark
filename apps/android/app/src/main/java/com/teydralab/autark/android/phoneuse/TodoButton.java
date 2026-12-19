@@ -4,7 +4,7 @@
 // with the finger at a side edge – or an accessibility long-click – turns it into the tab), the tab (a 24 × 56 dp touch area
 // at the nearest side edge with an opaque strip, task_fcse84jh; a tap brings the dot back) and the panel beside the dot (opaque –
 // nothing below shows through). Its head (Stanislaus, 18.12.2026: one tidy window in the app's own look): details, settings, the
-// recipient, call and close – close folds this window back to the dot and never hides the dot. Under it a strip of what goes along
+// recipient, call and close – close folds this window back to the dot and never hides the dot; it sits at the end of the head where the dot was (closeAt), the window grows out of it and folds back into it (BubbleTyping.grow / fold). Under it a strip of what goes along
 // (shots and photos as small pictures, recordings and files as chips; a tap removes one), then one composer as in the app's chat: the
 // text (1 line up to 4) and under it [screenshot: one more shot of the screen, at most TodoPost.MAX; only where Android can, 11+]
 // [photo: the camera app through BubblePick; the panel folds to the dot meanwhile and comes back with it] [attach] … [mic: dictate]
@@ -345,6 +345,10 @@ final class TodoButton {
     private LinearLayout pick;
     private int pickRound;
     private View callIcon;
+    /** The panel's x: it stands where the dot was (closeAt). */
+    private View closeIcon;
+    /** The panel's window while it folds into the dot's spot; its touches do nothing any more. */
+    private BubbleTyping folding;
     /** The line under the call button that says whom it rings; gone while no name is known. */
     private TextView callLine;
     private volatile int draftEpoch; // invalidated by Forget and service close
@@ -770,6 +774,7 @@ final class TodoButton {
             params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
             root.post(this::dodgeAgent); // under the AI's bubble stack: below it
         } else {
+            if (opening) closeAt(TodoPlace.left(params.x, dp(DOT_DP), screen[0])); // params: still the dot's place
             int[] at = TodoPlace.panel(params.x, params.y, dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
             params.x = at[0];
             params.y = TodoPlace.below(at[1], panelHeight(), agentFloor(), screen[1]);
@@ -781,6 +786,15 @@ final class TodoButton {
         spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
         keepSend();
         if (opening) BubbleTyping.begin(service, host);
+    }
+
+    /** The x takes the dot's place (Stanislaus: the bubble turns into the x): first in the head when the panel opens to the
+     *  right of the dot, else last. The line about the call ends below Call either way. */
+    private void closeAt(boolean left) {
+        LinearLayout head = (LinearLayout) closeIcon.getParent();
+        head.removeView(closeIcon);
+        head.addView(closeIcon, left ? 0 : head.getChildCount());
+        callLine.setPadding(dp(4), 0, left ? 0 : dp(ICON_DP), dp(4));
     }
 
     private View surface() { return activity == null ? root : panel; }
@@ -799,6 +813,7 @@ final class TodoButton {
             field.requestFocus();
             field.setSelection(restored.start, restored.end);
             resizePanel();
+            window.grow(closeIcon);
             if (wakeTake) { wakeTake = false; dictate(); } // "Hey Autark" opened the panel: it listens, as after a tap on its mic
         }
 
@@ -820,7 +835,7 @@ final class TodoButton {
                 field = null;
                 editorSlot.removeAllViews();
             }
-            activity = null;
+            activity = folding = null;
             typing = false;
             imeBottom = 0;
             yBeforeKeyboard = -1;
@@ -1004,7 +1019,8 @@ final class TodoButton {
                             int[] screen = screen();
                             params.x = TodoPlace.clamp(startX + Math.round(dx), dp(DOT_DP), screen[0]);
                             params.y = TodoPlace.clamp(startY + Math.round(dy), dp(DOT_DP), screen[1]);
-                            int[] home = !appFront ? null : BubblePull.homeNear(Math.round(event.getRawX()), Math.round(event.getRawY()), dp(DOT_DP) * 3 / 4);
+                            int[] home = !appFront ? null : BubblePull.homeNear(Math.round(event.getRawX()), Math.round(event.getRawY()),
+                                    params.x + dp(DOT_DP) / 2, params.y + dp(DOT_DP) / 2, dp(DOT_DP) * 3 / 4);
                             onHome = home != null;
                             if (onHome) { params.x = home[0] - dp(DOT_DP) / 2; params.y = home[1] - dp(DOT_DP) / 2; } // sits exactly on the app's icon: the lift clicks it in
                             update();
@@ -1395,6 +1411,7 @@ final class TodoButton {
         LinearLayout view = new LinearLayout(service) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 touched();
+                if (folding != null) return true; // on its way out: no button of it takes a second tap
                 return super.dispatchTouchEvent(event);
             }
         };
@@ -1443,7 +1460,8 @@ final class TodoButton {
         head.addView(callIcon);
         // It closes this small window only; the dot stays, also over the Autark app, where a resting dot would hide (DotDodge) and
         // the tap looked as if it had closed the bubble (Stanislaus, 18.12.2026). Hiding it is a row in its settings.
-        head.addView(icon(R.id.autark_action_collapse, R.drawable.ic_todo_close, "Collapse", () -> { dodgeTouched = appFront; collapse(); }));
+        closeIcon = icon(R.id.autark_action_collapse, R.drawable.ic_todo_close, "Collapse", () -> { dodgeTouched = appFront; fold(); });
+        head.addView(closeIcon);
         view.addView(head, new LinearLayout.LayoutParams(-1, -2));
         // under it, ending below the call button: whom a tap on it rings (the head's "To:" is for what is typed)
         callLine = new TextView(service);
@@ -2169,6 +2187,16 @@ final class TodoButton {
         renderArrow();
     }
 
+    /** The x, and a task that was sent: the panel folds into the dot's spot, then it closes. The clock ends it, not the
+     *  animation, so it closes without frames too. Whatever needs the page under it at once calls collapse(). */
+    private void fold() {
+        BubbleTyping window = activity;
+        if (window != null && window == folding) return;
+        if (window == null || !window.fold(closeIcon)) { collapse(); return; }
+        folding = window;
+        main.postDelayed(() -> { if (activity == window) collapse(); }, BubbleTyping.FOLD_MS);
+    }
+
     /** Back to the dot; the text, the shots and the files stay for the next opening (gone only with the service);
      *  a running recording is attached. */
     private void collapse() {
@@ -2846,7 +2874,7 @@ final class TodoButton {
             if (busy) return;
             if (dictation != null || recording != null || !draftEmpty()) { dropSentPage(); return; }
             say(null);
-            if (look == Look.PANEL) collapse();
+            if (look == Look.PANEL) fold();
         }, DONE_MS);
     }
 

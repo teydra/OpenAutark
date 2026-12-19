@@ -16,8 +16,9 @@ export type PullStep = { t: 'bubble.pull' | 'bubble.move' | 'bubble.drop' | 'bub
 
 /** CSS px: the icon's size, which is also the bubble's – pulled out it does not grow (owner 26.11.2026). */
 export const ICON_SIZE = 40;
-/** CSS px from the icon's middle within which the bubble sits on its place: it snaps there and a lift parks it. */
-export const SNAP_RADIUS = 22;
+/** CSS px from the icon's middle within which the bubble sits on its place: it snaps there and a lift parks it. Three
+ *  quarters of the bubble, the same reach as when the bubble itself is dragged back (TodoButton): roughly over it is enough. */
+export const SNAP_RADIUS = 30;
 
 /** The icon's middle in the page (CSS px), read fresh at every move – the row may scroll or resize under the finger. */
 export type Home = () => { x: number; y: number } | undefined;

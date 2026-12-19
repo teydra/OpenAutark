@@ -562,7 +562,7 @@ public final class TodoTest {
         check(panel.contains("toggleQuick(true)") && !button.contains("ic_todo_plus"));
         check(!panel.contains("Color.argb(40, 255, 255, 255)"), "no box inside the panel's box");
         // Stanislaus, 18.12.2026: the x closes the small window only – the dot stays, also over the Autark app; hiding it is a settings row, no drag target
-        check(panel.contains("\"Collapse\", () -> { dodgeTouched = appFront; collapse(); }"));
+        check(panel.contains("\"Collapse\", () -> { dodgeTouched = appFront; fold(); }"));
         String collapse = button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say("));
         check(!collapse.substring(0, collapse.indexOf("\n    }\n")).contains("HIDDEN") && !collapse.substring(0, collapse.indexOf("\n    }\n")).contains("hide("));
         String rows = button.substring(button.indexOf("private void renderSettings()"), button.indexOf("private void togglePhoneAudio()"));

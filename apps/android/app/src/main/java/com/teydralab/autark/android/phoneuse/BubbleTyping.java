@@ -1,12 +1,16 @@
 // The floating app window owns the visible editor and Android's selection UI.
 // Only a launch number crosses the activity boundary. The service owns the draft.
+// The panel grows out of the bubble's spot and folds back into it (grow, fold). Only this window's own content view moves,
+// never the panel: its alpha belongs to BubbleCapture, which hides it for a screenshot at any moment.
 package com.teydralab.autark.android.phoneuse;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,9 +20,12 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -239,6 +246,43 @@ public final class BubbleTyping extends Activity {
         content.addView(panel, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
     }
 
+    /** Short enough that nobody waits for it: the keyboard, a take and a Send never do. */
+    static final int GROW_MS = 160, FOLD_MS = 130;
+    private static final float SMALL = 0.2f;
+
+    /** The panel opens out of `spot` (its x, where the bubble was), from the first frame on. Without frames, or with the
+     *  phone's animations off, it simply stands there. */
+    void grow(View spot) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        content.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                content.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (open != BubbleTyping.this) return true;
+                pivot(spot);
+                content.setScaleX(SMALL);
+                content.setScaleY(SMALL);
+                content.setAlpha(SMALL);
+                content.animate().scaleX(1).scaleY(1).alpha(1).setDuration(GROW_MS).setInterpolator(new DecelerateInterpolator());
+                return true;
+            }
+        });
+    }
+
+    /** The way back into `spot`. False: nothing moves (animations off), so the caller closes now. */
+    boolean fold(View spot) {
+        if (!ValueAnimator.areAnimatorsEnabled() || !content.isLaidOut()) return false;
+        pivot(spot);
+        content.animate().scaleX(SMALL).scaleY(SMALL).alpha(0).setDuration(FOLD_MS).setInterpolator(new AccelerateInterpolator());
+        return true;
+    }
+
+    private void pivot(View spot) {
+        Rect at = new Rect(0, 0, spot.getWidth(), spot.getHeight());
+        content.offsetDescendantRectToMyCoords(spot, at);
+        content.setPivotX(at.exactCenterX());
+        content.setPivotY(at.exactCenterY());
+    }
+
     EditText editor() {
         // Android 10 and older give no keyboard insets: TodoButton.watchKeyboard sees the keyboard go however it closes.
         EditText input = new EditText(this);
@@ -289,6 +333,7 @@ public final class BubbleTyping extends Activity {
         focusOnOpen = null;
         Panel gone = owner;
         owner = null;
+        content.animate().cancel();
         content.removeAllViews();
         gone.ended();
     }
