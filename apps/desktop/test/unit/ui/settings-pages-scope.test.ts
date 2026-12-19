@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { scopeOf } from '../../../src/shared/model/settings-scope.ts';
 import { SETTINGS_PAGES, settingsPage } from '../../../src/ui/lib/router.ts';
-import { pagesAt, resolveVisibleSection, SECTIONS, searchSections, settingsGroups, type SettingsScope } from '../../../src/ui/settings/sections.ts';
+import { pagesAt, resolveVisibleSection, SECTIONS, searchSections, settingsGroups } from '../../../src/ui/settings/sections.ts';
+import type { SettingsScope } from '../../../src/shared/model/settings-pages.ts';
 
 const read = (file: string): string => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const ids = (text: string): string[] => searchSections(text).map((section) => section.id);

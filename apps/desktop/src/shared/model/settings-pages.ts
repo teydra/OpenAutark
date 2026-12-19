@@ -1,0 +1,142 @@
+// The Settings pages as routes to what they hold – the one place that says which page has which setting and which commands.
+// The page list (ui/settings/sections.ts) takes title, group and file from here; the tools settings.open and settings.change
+// (runtime/settings/pages-tool.ts) read and change by it what a person does there. What a key means and allows stands in
+// runtime/settings/schema.ts, whose it is in settings-scope.ts, a command's params and who may call it in the RPC table.
+// A key or a method of the Settings UI without a page fails test/unit/settings/settings-pages.test.ts.
+// Owns: the pages and what belongs to each. Never: values, meanings, permissions, icons or search words.
+
+import type { MethodName } from '../api/methods.ts';
+
+/** The pages, in the order the list shows them (ui/lib/router.ts opens #/settings/<id>). */
+export const SETTINGS_PAGES = [
+  'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
+  'profile', 'calendar', 'meetings', // this user
+  'team', 'models', 'skills', 'secrets', 'apps', // this company
+  'about', // the app itself
+] as const;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
+
+/**
+ * Whose settings a page holds: the device's it is opened on, the PC's (also what a company keeps for that PC alone, such as its
+ * security mode), the person's, or the company's (agents, AI, library).
+ */
+export type SettingsScope = 'device' | 'pc' | 'user' | 'company';
+
+export interface SettingsPageInfo {
+  title: string;
+  /** Its group; none: About, the app itself. */
+  scope?: SettingsScope;
+  /** What is there, in a few words. */
+  about: string;
+  /** The file or folder behind the page, relative to the data folder (or the workspace), and how the page's header names it. */
+  file: { path: string; label: string; base?: 'workspace' };
+  /** Its settings.json keys: 'section', or 'section.key' where a section is split over pages (the longer name wins). */
+  keys: readonly string[];
+  /** The page also holds values each screen keeps for itself (shared/model/screen-settings.ts). */
+  screen?: true;
+  /** What else a person does there, as the RPC methods the page calls. */
+  methods: readonly MethodName[];
+}
+
+const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as const;
+
+export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
+  general: {
+    title: 'General', scope: 'device', about: 'text sizes, phone audio and "Hey Autark" of one screen: a PC\'s window, a phone or a browser',
+    file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
+  },
+  pc: {
+    title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, speech models on the PC, Audio Port, window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
+    file: SETTINGS_FILE,
+    keys: [
+      'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.relistCodexOnQuickRestart',
+      'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
+      'notifications.computerUse', 'voice.localStt', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
+    ],
+    methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
+  },
+  security: {
+    title: 'Security', scope: 'pc', about: 'Trust AI or Secure mode, its switches and agreements, requests, history',
+    file: SETTINGS_FILE, keys: ['security'],
+    methods: [
+      'security.topics', 'security.saveTopic', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
+      'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark',
+    ],
+  },
+  devices: {
+    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders',
+    file: SETTINGS_FILE, keys: ['devices', 'pwa'],
+    methods: [
+      'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
+      'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
+      'folders.list', 'folders.settle', 'folders.end',
+    ],
+  },
+  profile: {
+    title: 'Profile', scope: 'user', about: 'your name and picture, language, theme, Enter key, notifications, usage count',
+    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications', 'usage'],
+    methods: ['profiles.save'],
+  },
+  calendar: {
+    title: 'Calendar', scope: 'user', about: 'connected calendars and working hours',
+    file: SETTINGS_FILE, keys: ['calendar', 'day'],
+    methods: [
+      'calendar.sources', 'calendar.google', 'calendar.microsoft', 'calendar.connectGoogle', 'calendar.connectMicrosoft', 'calendar.addCaldav',
+      'calendar.addIcs', 'calendar.updateSource', 'calendar.sync', 'calendar.removeSource',
+    ],
+  },
+  meetings: {
+    title: 'Meetings', scope: 'user', about: 'your own Teams, Zoom or Google Meet addresses', file: SETTINGS_FILE, keys: ['meetings'], methods: [],
+  },
+  team: {
+    title: 'Team', scope: 'company', about: 'the company\'s name and logo, its people and agents (agents: the tools agents.*)',
+    file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId'], methods: ['companies.list'],
+  },
+  models: {
+    title: 'Models', scope: 'company', about: 'plans, API keys and local servers, which model does what, voice and calls, how the AI works',
+    file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
+    methods: [
+      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.login', 'accounts.loginCode', 'accounts.add', 'accounts.test',
+      'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'privacy.purgeProviderHistory',
+      'models.uses', 'models.setUse', 'abilities.status',
+    ],
+  },
+  skills: {
+    title: 'Skills & memory', scope: 'company', about: 'skills, modes, memory notes, sharing with the public library',
+    file: { path: 'skills', label: 'Open the skills folder', base: 'workspace' }, keys: ['library', 'chat'],
+    methods: ['skills.list', 'skills.open', 'skills.save', 'skills.delete', 'modes.list', 'modes.delete', 'knowledge.list'],
+  },
+  secrets: {
+    title: 'Secrets', scope: 'company', about: 'logins, keys and cards as handles; values are never shown',
+    file: { path: 'secrets', label: 'Open the secrets folder' }, keys: [],
+    methods: [
+      'secrets.list', 'secrets.groups', 'secrets.save', 'secrets.saveGroup', 'secrets.delete', 'secrets.deleteGroup', 'secrets.capture', 'secrets.inputLog',
+      'secrets.inputApprove', 'secrets.browserSources', 'secrets.browserImport', 'secrets.import', 'secrets.export', 'secrets.folder',
+    ],
+  },
+  apps: {
+    title: 'Apps', scope: 'company', about: 'connected apps and MCP servers, mailboxes, GitHub',
+    file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, keys: ['apps'],
+    methods: [
+      'apps.list', 'apps.add', 'apps.validateAdd', 'apps.setEnabled', 'apps.setToken', 'apps.reconnect', 'apps.remove', 'apps.mailSignIn',
+      'github.status', 'github.signIn', 'github.signOut',
+    ],
+  },
+  about: {
+    title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, data retention',
+    file: SETTINGS_FILE, keys: ['lifecycle', 'feedback', 'onboarding', 'preferences.betaVersions'],
+    methods: ['system.update', 'system.install', 'system.restartRuntime', 'system.backup', 'system.restore', 'system.restoreStatus', 'chats.export'],
+  },
+};
+
+/** Which page holds the settings.json key 'section', 'section.key' or a longer path (undefined: none). */
+export function pageOfKey(path: string): SettingsPage | undefined {
+  for (let name = path; name; name = name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : '') {
+    const page = SETTINGS_PAGES.find((id) => PAGE_INFO[id].keys.includes(name));
+    if (page) return page;
+  }
+  return undefined;
+}
+
+/** Which page holds a method (undefined: no Settings page calls it). */
+export const pageOfMethod = (method: string): SettingsPage | undefined => SETTINGS_PAGES.find((id) => (PAGE_INFO[id].methods as readonly string[]).includes(method));

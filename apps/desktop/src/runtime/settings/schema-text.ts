@@ -21,7 +21,7 @@ const HEADER = [
 ];
 
 /** A value on one line ({ "a": 1 }, ["x", "y"]). */
-function oneLine(value: unknown): string {
+export function oneLine(value: unknown): string {
   if (Array.isArray(value)) return value.length ? `[${value.map(oneLine).join(', ')}]` : '[]';
   if (isPlain(value)) {
     const entries = Object.entries(value).filter(([, item]) => item !== undefined);

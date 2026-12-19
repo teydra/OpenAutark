@@ -46,7 +46,7 @@ const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !is
 /** A Trust agreement's actor must come from the bound local owner session, never the request body. */
 export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | 'services'>): SecurityActor {
   const scope = ctx.scope;
-  if (!scope || scope.kind !== 'owner' || scope.person || scope.main || !scope.agentId
+  if (!scope || scope.kind !== 'owner' || scope.person || scope.main || scope.guest || !scope.agentId
       || !ctx.services.security || securityOf(ctx.services.settings.get()).mode !== 'trust') {
     throw new WorkforceError('forbidden', 'A named local agent session changes agreements only in Trust AI mode.');
   }
