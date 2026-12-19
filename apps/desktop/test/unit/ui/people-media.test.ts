@@ -265,12 +265,12 @@ test('peopleHeard: everybody whose sound plays in this window, silent or not, un
   assert.deepEqual(peopleHeard.value, []);
 });
 
-test('peerKey: another device of the own person is their own tile, everybody else leg:<name>', () => {
-  assert.equal(peerKey(A, { id: 'pc_a/device:phone_1', name: 'Alex' }, 'Alex'), 'human', 'the phone at this PC');
-  assert.equal(peerKey(A, { id: 'pc_a/device:phone_1', name: 'Galaxy S9' }, 'You'), 'human', 'a person without a name goes by the device');
-  assert.equal(peerKey(A, { id: 'pc_c/device:pc', name: 'Alex' }, 'Alex'), 'human', 'a second PC of theirs');
-  assert.equal(peerKey(A, { id: B, name: 'Sam' }, 'Alex'), 'leg:Sam');
-  assert.equal(peerKey('', { id: B, name: 'Sam' }, 'Alex'), 'leg:Sam');
+test('peerKey: another device of the own person is their own tile, everybody else leg:<name> – also somebody with the same name and the seat in an outside meeting', () => {
+  assert.equal(peerKey({ name: 'Alex', own: true }), 'human', 'their phone or a second PC of theirs');
+  assert.equal(peerKey({ name: 'Galaxy S9', own: true }), 'human', 'a person without a name goes by the device');
+  assert.equal(peerKey({ name: 'Sam' }), 'leg:Sam');
+  assert.equal(peerKey({ name: 'You' }), 'leg:You', 'a name alone makes nobody the owner');
+  assert.equal(peerKey({ name: 'Google Meet' }), 'leg:Google Meet', 'what the others say there is never metered as the owner');
 });
 
 test('the voice this device plays is one track, tapped per remote voice; a new session or close ends it', () => {

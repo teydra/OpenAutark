@@ -11,8 +11,9 @@ import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type JobKind,
 
 /** What a step is about besides its switch: said by the tool or the engine that asks. */
 export interface AskAbout {
-  verb?: 'delete' | 'search';
-  /** What the sentence names: the words searched for, the PC a call comes from. */
+  /** 'join' and 'share': a step in a meeting outside Autark (call.outside). */
+  verb?: 'delete' | 'search' | 'join' | 'share';
+  /** What the sentence names: the words searched for, the PC a call comes from, the meeting's service, what is shared there. */
   text?: string;
   /** Further files of the same step. */
   more?: number;
@@ -72,10 +73,13 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
   commands: (s) => { const named = programWords(s.programs); return named ? `I want to run ${named} on this PC.` : 'I want to run a command on this PC.'; },
   web: (s, name, text) => s.web === 'search' ? (text ? `I want to search the web for “${text}”.` : 'I want to search the web.')
     : name ? `I want to open the website ${name}${s.newSite ? ' for the first time' : ''}.` : 'I want to use a website.',
-  computer: (_s, name) => name ? `I want to use the app ${name} on this PC.` : 'I want to use an app on this PC.',
+  computer: (s, name, text) => s.verb === 'share' ? `I want to capture ${text} on this PC for a meeting outside Autark.`
+    : name ? `I want to use the app ${name} on this PC.` : 'I want to use an app on this PC.',
   phone: (s) => s.job === 'look' ? 'I want to look at your phone for this job – only read, I tap nothing in your apps.'
     : s.job === 'use' && s.app ? `${s.who ?? 'The agent'} wants to tap and swipe in ${s.app}.` : 'I want to use your phone.',
-  message: (_s, name) => name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
+  message: (s, name, text) => s.verb === 'join' ? `I want to join a ${text ? `${text} meeting` : 'meeting outside Autark'} as a guest.`
+    : s.verb === 'share' ? `I want to share ${text} in a meeting outside Autark.`
+    : name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
   publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',
   accounts: () => 'I want to use one of your sign-ins or passwords.',
   setup: () => 'I want to change a setting of Autark.',

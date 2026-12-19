@@ -17,11 +17,13 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
 import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
+import { meetingLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
 import { membership } from '../../people/access.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
+import { chatNeed } from '../../security/rpc-needs.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { id, ids, input, isIdLike, num, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
@@ -45,11 +47,11 @@ function checkDeviceSettings(ctx: HandlerContext, settings: Partial<Conversation
   }
 }
 
-/** A meeting's outside link as it is stored; an empty text clears it. */
+/** A meeting's outside link as it is stored – only one a seat can open (shared/model/outside-meeting.ts); an empty text clears it. */
 function outsideLink(value: unknown, param = 'settings.outsideLink'): string | undefined {
   if (typeof value === 'string' && !value.trim()) return undefined;
   const link = typeof value === 'string' ? outsideLinkOf(value) : undefined;
-  if (!link) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
+  if (!link || !meetingLink(link)) throw new WorkforceError('bad_request', OUTSIDE_LINK_HELP, { details: { param } });
   return link;
 }
 
@@ -113,7 +115,7 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     return named(ctx.services, who, ctx.services.chats.summary(who.reads(id(input(params))).chat.id));
   });
-  table.add('chats.create', { ...PEOPLE, params: {
+  table.add('chats.create', { ...PEOPLE, agent: chatNeed, params: {
     type: 'object',
     description: 'people (F-52): person ids',
     properties: {
@@ -143,7 +145,7 @@ export function register(table: HandlerTable): void {
     const made = chats.get(conversation.id) ?? conversation;
     return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true, ...(made.settings.outsideLink ? { outsideLink: made.settings.outsideLink } : {}) } : {} } : made; // theirs, in their view, none of the owner's settings
   });
-  table.add('chats.update', { agent: 'open', params: {
+  table.add('chats.update', { agent: chatNeed, params: {
     type: 'object',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },

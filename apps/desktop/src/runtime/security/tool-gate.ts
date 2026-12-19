@@ -56,7 +56,7 @@ export function needsOf(tool: Pick<ToolDef, 'category' | 'needs'>, args: Record<
     const job = typeof own.job === 'function' ? own.job(args) : own.job;
     needs.push({ capability: own.gate, ...(job ? { job } : {}) });
   }
-  for (const need of own.more?.(args, ctx) ?? []) needs.push(need);
+  for (const need of own.more?.(args, { ...ctx, resource: action.resource }) ?? []) needs.push(need);
   for (const path of fileUrls(args, 0)) add({ capability: 'read', path });
   if (!ofFiles) for (const key of own.files ?? []) for (const path of pathsIn(args[key])) add({ capability: access, path });
   const ids = handles(args);
@@ -113,7 +113,7 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
   if (need.job) return `job:${need.capability}:${need.job}${need.job === 'use' && need.scope ? `:${need.scope.id}` : ''}`; // one ask for the job's kind (and app), whichever tool asks first
   let effect: unknown;
   const keys = tool.needs?.effect;
-  if (keys) effect = { ...Object.fromEntries(keys.map((key) => [key, args[key] ?? null])), ...(need.path !== undefined ? { path: need.path } : {}) };
+  if (keys) effect = { ...Object.fromEntries(keys.map((key) => [key, args[key] ?? null])), ...(need.path !== undefined ? { path: need.path } : {}), ...(need.about !== undefined ? { about: need.about } : {}) };
   else if (need.path !== undefined) effect = { path: need.path };
   else if (need.capability === 'computer') effect = { app: need.app ?? null };
   else if (str(args.url)) effect = { url: str(args.url) };
