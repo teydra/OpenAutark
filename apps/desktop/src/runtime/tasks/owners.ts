@@ -24,6 +24,7 @@ import { addFacts } from './changes.ts';
 import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
+import { goesOn, stoodStill } from './givers.ts';
 import { nameOf } from './names.ts';
 
 
@@ -95,16 +96,18 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
   const why = `Owner archived: ${previous}`;
   if (task.status === 'waiting' && task.waitingOn?.on === 'who' && task.waitingOn.who === HUMAN_ID && task.waitingOn.why === why) return;
   withdrawWait(t.s, task);
-  t.emit(t.mutate(task.id, (draft) => {
+  const left = t.mutate(task.id, (draft) => {
     draft.status = 'waiting';
     draft.waitingOn = { on: 'who', who: HUMAN_ID, why, since: t.s.clock.now() };
     addFacts(draft, [`${previous} was archived; no manager could take this over.`]);
-  }));
+  });
+  t.emit(left);
   tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
+  stoodStill(t, left, HUMAN_ID, `has no owner any more: ${previous} was archived and no manager could take it over. It waits on ${nameOf(t.s, HUMAN_ID)}.`); // the person just heard it
 }
 
-/** The person stopped the work: a wait on 'paused' (who stopped it), quiet 'Paused' line. Undefined when nothing changed. */
-export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | undefined {
+/** The person stopped the work, or Autark did (`why`): a wait on 'paused' (who stopped it), quiet 'Paused' line; whoever gave it hears it. Undefined when nothing changed. */
+export function pauseTask(t: TaskServiceImpl, id: string, by: string, why?: string): Task | undefined {
   const before = t.require(id);
   if (isFinished(before.status) || isPaused(before)) return undefined;
   const since = t.s.clock.now();
@@ -115,6 +118,7 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | un
   if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
   withdrawWait(t.s, before);
   t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  stoodStill(t, task, by, `was paused: ${why ?? `${nameOf(t.s, by)} stopped it`}. It goes on when ${nameOf(t.s, HUMAN_ID)} says so.`);
   return task;
 }
 
@@ -127,6 +131,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
     endPause(t.repo, draft, now);
     draft.ledger = { ...draft.ledger, movedAt: now };
   });
+  goesOn(t, task);
   t.line(task, { type: 'note', text: `Resumed: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   if (task.status === 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
     tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task "${excerpt(task.title, 120)}".` });
