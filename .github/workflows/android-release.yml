@@ -11,7 +11,7 @@
 #   Settings > Environments > android-release: a required reviewer; deployment branches and tags: only the tag rule v*
 #   (the preflight demands vX.Y.Z); environment secrets ANDROID_KEYSTORE_B64 (the release keystore file, base64),
 #   ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD (the same value for our PKCS12 keystore) and ANDROID_KEY_ALIAS.
-# Per release, with the tag vX.Y.Z on main and its draft release present:
+# Per release, with the tag vX.Y.Z (a beta: vX.Y.Z-beta.N, its draft marked as a prerelease) on main and its draft release present:
 #   gh workflow run android-release.yml --repo teydra/OpenAutark --ref vX.Y.Z
 # then approve the waiting "Sign" job after comparing its commit with the tag's.
 name: Android release
@@ -62,16 +62,23 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $repo = $env:GITHUB_REPOSITORY; $tag = $env:GITHUB_REF_NAME; $sha = $env:GITHUB_SHA
-          if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $env:GITHUB_REF -cne "refs/tags/$tag") {
-            throw 'Run this from a release tag: gh workflow run android-release.yml --ref vX.Y.Z'
+          if ($env:GITHUB_REF_TYPE -cne 'tag' -or $tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' -or $env:GITHUB_REF -cne "refs/tags/$tag") {
+            throw 'Run this from a release tag: gh workflow run android-release.yml --ref vX.Y.Z (or vX.Y.Z-beta.N)'
           }
           $object = (gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json).object
           if ($object.type -ceq 'tag') { $object = (gh api "repos/$repo/git/tags/$($object.sha)" | ConvertFrom-Json).object }
           if ($object.type -cne 'commit' -or $object.sha -cne $sha) { throw "Tag $tag does not point to the commit of this run." }
           $compare = gh api "repos/$repo/compare/$sha...main" --jq '{status, base: .merge_base_commit.sha}' | ConvertFrom-Json
           if ($compare.status -cnotin @('ahead', 'identical') -or $compare.base -cne $sha) { throw "The tagged commit is not on main ($($compare.status))." }
-          $releases = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | {id, draft}" | ForEach-Object { $_ | ConvertFrom-Json })
+          $all = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | {id, tag_name, draft, prerelease}' | ForEach-Object { $_ | ConvertFrom-Json })
+          $releases = @($all | Where-Object { $_.tag_name -ceq $tag })
           if ($releases.Count -ne 1 -or $releases[0].draft -ne $true) { throw "Needs exactly one release for $tag, an unpublished draft; found $($releases.Count)." }
+          if ($releases[0].prerelease -ne ($tag -clike '*-beta.*')) { throw "A beta is a prerelease, an official version is not: mark the draft of $tag accordingly." }
+          # X.Y.Z-beta.N < X.Y.Z < the next version's betas. A version below a published one would never reach who has that one.
+          function Rank([string]$of) { [version](($of.Substring(1) -creplace '-beta\.', '.') + (($of -clike '*-beta.*') ? '' : '.2147483647')) }
+          $before = @($all | Where-Object { -not $_.draft -and $_.tag_name -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' })
+          $above = @($before | Where-Object { (Rank $_.tag_name) -ge (Rank $tag) } | ForEach-Object tag_name)
+          if ($above) { throw "$tag is not above the published $($above -join ', '); release it as a higher version." }
           $gradle = (gh api "repos/$repo/contents/apps/android/app/build.gradle?ref=$sha" -H 'Accept: application/vnd.github.raw') -join "`n"
           if ($gradle -cnotmatch '(?m)^\s*versionCode = (\d+)\s*$') { throw 'versionCode not found in build.gradle.' }
           $code = [int]$Matches[1]
@@ -79,8 +86,14 @@ jobs:
           $name = $Matches[1]
           if ($name -cne $tag.Substring(1)) { throw "apps/android has versionName $name, the tag is $tag." }
           # Installed apps take an update only with a higher versionCode than the published one.
-          $published = (gh release download --repo $repo --pattern latest-android.json --output -) -join "`n" | ConvertFrom-Json
-          if ($code -le [int]$published.versionCode) { throw "versionCode $code is not above the published $($published.versionCode)." }
+          # The official one, and the betas out since: who has a beta must be offered the official version too.
+          $latest = gh release view --repo $repo --json tagName --jq .tagName
+          foreach ($from in @($latest) + @($before | ForEach-Object tag_name | Where-Object { (Rank $_) -gt (Rank $latest) })) {
+            $feed = gh release view $from --repo $repo --json assets --jq '.assets[].name | select(. == "latest-android.json")'
+            if (-not $feed -and $from -cne $latest) { continue } # a beta without the phone app
+            $published = (gh release download $from --repo $repo --pattern latest-android.json --output -) -join "`n" | ConvertFrom-Json
+            if ($code -le [int]$published.versionCode) { throw "versionCode $code is not above the $($published.versionCode) of $from." }
+          }
           "release_id=$($releases[0].id)", "version_code=$code", "version_name=$name" >> $env:GITHUB_OUTPUT
 
   build:

@@ -1,0 +1,140 @@
+// A whole call's seat in an outside meeting (CEO 19.12.2026): it starts with a call whose meeting has a link, there is one per
+// call, it follows the link, ends with the call, and a join that fails is told once in the call and not tried again.
+// Owns: these checks. Never: a real meeting, a window or sound (test/ui/meeting-bridge-window.test.mjs hears it).
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { isOutsideLeg } from '../../../src/shared/model/call.ts';
+import type { MeetingAsk, MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { Bridges, seatName } from '../../../src/runtime/calls/outside/bridge.ts';
+import { agent, harness } from '../chat/harness.ts';
+
+const MEET = 'https://meet.google.com/abc-defg-hij';
+const ZOOM = 'https://zoom.us/j/81234567890';
+const PC = { key: 'desk', name: 'PC' };
+
+function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Promise<MeetingTell> = () => ({ phase: 'in' }), link = MEET) {
+  const h = harness();
+  h.org.add(agent('ag_ava', 'Ava'));
+  Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Ben' }, voice: { vocabulary: [] }, calls: {}, devices: {} }) } });
+  const services = h.services as unknown as RuntimeServices;
+  const log = new CallLog(() => services);
+  const asked: MeetingAsk[] = [];
+  const answers: { people: () => Promise<MeetingTell> } = { people: async () => ({ sends: [] }) };
+  const meeting = async (ask: MeetingAsk): Promise<MeetingTell> => {
+    asked.push(ask);
+    return ask.do === 'look' ? look() : ask.do === 'people' ? answers.people() : ask.do === 'share' ? { shown: 'screen 0' } : {};
+  };
+  const alone: string[] = [];
+  const bridges = new Bridges(services, { log, meeting, warn: () => undefined, wait: () => new Promise((done) => { setImmediate(done); }), alone: (callId) => alone.push(callId) });
+  t.after(() => bridges.stop());
+  const chat = h.chats.create({ title: 'Design sync', agentIds: ['ag_ava'], humans: true, createdBy: HUMAN_ID, lead: 'ag_ava', settings: { room: true } });
+  const setLink = (outsideLink: string) => { h.chats.update(chat.id, { settings: { outsideLink } }, 'human'); };
+  if (link) setLink(link);
+  const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 3_000 && !check(); i++) await new Promise((r) => { setImmediate(r); }); assert.ok(check(), what); };
+  const idle = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => { setImmediate(r); }); };
+  const opened = () => asked.filter((one) => one.do === 'open');
+  const closed = () => asked.filter((one) => one.do === 'close').length;
+  const told = () => h.chats.messages(chat.id).map((one) => one.body).filter((line) => /^(This call is|Autark (waits|is bringing)|The .* meeting is over)/.test(line));
+  const outside = (callId: string) => (log.record(chat.id, callId)?.joined ?? []).filter((leg) => isOutsideLeg(leg));
+  return { h, log, chat, bridges, asked, answers, alone, setLink, until, idle, opened, closed, told, outside };
+}
+
+test('a call of a meeting with a link brings one seat along, with its names; it is one more leg and goes with the call', async (t) => {
+  const f = setup(t);
+  const callId = f.log.start(f.chat.id, PC);
+  await f.until(() => f.outside(callId).length === 1, 'the leg is in');
+  await f.until(() => f.asked.some((one) => one.do === 'people'), 'the window is asked');
+  f.log.joinDevice(f.chat.id, callId, { key: 'tab', name: 'Tablet' }, new AbortController().signal);
+  f.h.chats.update(f.chat.id, { title: 'Design' }, 'human');
+  await f.idle();
+  assert.equal(f.opened().length, 1, 'one per call, whoever joins');
+  assert.deepEqual(f.opened()[0], { seat: f.opened()[0].seat, do: 'open', link: `${MEET}?hl=en`, name: 'Ben (Autark)', camera: true });
+  assert.deepEqual(f.alone, [callId], "the agents' own seats give way");
+  const last = f.asked.findLast((one) => one.do === 'people')!;
+  assert.ok(last.do === 'people' && last.names.includes('Ben') && !last.names.includes('Google Meet'), 'names of the call, never of the service');
+  assert.deepEqual(f.h.chats.messages(f.chat.id).map((one) => one.body).filter((line) => /Google Meet/.test(line)), ['Google Meet joined the call'], 'said once, as of any leg');
+  f.log.end(callId);
+  await f.until(() => f.closed() === 1, 'closed');
+  assert.deepEqual([f.log.running(), f.bridges.state(callId)], [[], undefined]);
+  const count = f.asked.length;
+  await f.idle();
+  assert.equal(f.asked.length, count, 'nothing is asked after the end');
+});
+
+test('a meeting alone keeps no call: when the last person leaves, the call and the seat end', async (t) => {
+  const f = setup(t);
+  const here = new AbortController();
+  const callId = f.log.start(f.chat.id, PC);
+  f.log.joinDevice(f.chat.id, callId, PC, here.signal);
+  await f.until(() => f.outside(callId).length === 1, 'in');
+  f.log.end(callId, PC.key);
+  await f.until(() => f.closed() === 1, 'the seat left');
+  assert.deepEqual(f.log.running(), []);
+});
+
+test('no link, no seat; a link set in the call brings one, another link changes it, an emptied one ends it', async (t) => {
+  const f = setup(t, undefined, '');
+  const callId = f.log.start(f.chat.id, PC);
+  await f.idle();
+  assert.deepEqual(f.asked, []);
+  f.setLink(MEET);
+  await f.until(() => f.bridges.state(callId)?.phase === 'in', 'in Meet');
+  f.setLink(ZOOM);
+  await f.until(() => f.bridges.state(callId)?.service === 'Zoom' && f.outside(callId).length === 1 && f.bridges.state(callId)?.phase === 'in', 'in Zoom');
+  assert.deepEqual([f.opened().length, f.closed()], [2, 1]);
+  assert.equal(f.outside(callId)[0].name, 'Zoom');
+  f.setLink('');
+  await f.until(() => f.closed() === 2, 'out');
+  assert.deepEqual([f.bridges.state(callId), f.outside(callId), f.log.running().length], [undefined, [], 1], 'the call goes on');
+});
+
+test('a join that fails is told once in plain words and not tried again by itself; asked for, it is', async (t) => {
+  for (const [phase, says] of [['robot', /checks whether a person is joining, and Autark does not answer/], ['refused', /did not let Autark in/], ['signin', /only signed-in accounts/], ['passcode', /asks for a passcode/]] as const) {
+    const f = setup(t, () => ({ phase, words: 'x' }));
+    const callId = f.log.start(f.chat.id, PC);
+    await f.until(() => f.closed() === 1, 'closed');
+    f.h.chats.update(f.chat.id, { title: 'New name' }, 'human');
+    await f.idle();
+    assert.equal(f.opened().length, 1, `${phase}: once`);
+    assert.equal(f.told().length, 1);
+    assert.match(f.told()[0], says);
+    assert.match(f.told()[0], /^This call is not in Google Meet: the people there do not hear it\./);
+    assert.deepEqual([f.outside(callId), f.log.running().length], [[], 1]);
+    assert.equal(f.bridges.state(callId, `${MEET}?hl=en`, true)?.phase, 'joining');
+    await f.until(() => f.opened().length === 2, 'again, as asked');
+  }
+});
+
+test('a link that changes or a call that ends while the window still opens leaves no seat and no word behind', async (t) => {
+  let answer: ((tell: MeetingTell) => void) | undefined;
+  const f = setup(t, () => new Promise((done) => { answer = done; }));
+  const callId = f.log.start(f.chat.id, PC);
+  await f.until(() => answer !== undefined, 'looking');
+  f.log.end(callId);
+  answer!({ phase: 'in' });
+  await f.idle();
+  assert.deepEqual([f.closed(), f.told(), f.outside(callId)], [1, [], []], 'the late answer changes nothing');
+});
+
+test('a lost window ends the seat and says so; shared sound is refused, a picture is not', async (t) => {
+  const f = setup(t);
+  const callId = f.log.start(f.chat.id, PC);
+  await f.until(() => f.outside(callId).length === 1, 'in');
+  await assert.rejects(f.bridges.share(callId, { screen: 0 }, { pc: true, mic: false }), /come back to the people there/);
+  assert.equal((await f.bridges.share(callId, { screen: 0 }, { pc: false, mic: false })).sharing, 'screen 0');
+  f.answers.people = async () => { throw new Error('the window is gone'); };
+  await f.until(() => f.closed() === 1, 'closed');
+  assert.match(f.told().at(-1)!, /The connection was lost\. \(the window is gone\)/);
+  assert.deepEqual([f.outside(callId), f.log.running().length], [[], 1]);
+});
+
+test("the seat's name holds who is there, cut where a name field ends", () => {
+  assert.equal(seatName(['Ben', 'Cleo']), 'Ben, Cleo (Autark)');
+  assert.equal(seatName([]), 'Autark call');
+  const long = seatName(Array.from({ length: 12 }, (_, at) => `Person number ${at}`));
+  assert.ok(long.length <= 60 && / \+\d+ \(Autark\)$/.test(long), long);
+});
