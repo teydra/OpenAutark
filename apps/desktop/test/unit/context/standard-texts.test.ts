@@ -30,9 +30,22 @@ test('the standard is at most 8 KB, its parts in reading order', () => {
   assert.ok(!AGENT.includes('## Leading') && !LEAD.includes('## Doing my part'), 'each kind reads only its own part');
 });
 
-test('what the runtime relies on: <chat> blocks, <idle/>, the closing-words line, secret fields', () => {
+test('what the runtime relies on: <chat> blocks, <idle/>, secret fields', () => {
   for (const [kind, text] of BOTH) {
-    for (const needle of ['<chat to="ID">', '`<idle/>`', '"→ My closing words go to …"', 'secret://', '`secret` form field']) assert.ok(text.includes(needle), `${kind}: ${needle}`);
+    for (const needle of ['A line reaches someone only as a `<chat to="ID">text</chat>` block', '`<idle/>`', 'secret://', '`secret` form field']) assert.ok(text.includes(needle), `${kind}: ${needle}`);
+  }
+});
+
+// CEO 19.12.2026 (1.1.2 #165–#169): agents wrote "I compacted my context …" and "I'm starting without context" to him, and
+// a turn's last words were posted for them. The fix takes the triggers out instead of adding a rule against them: no
+// receiver of closing words, no talk of a context that is cut or reset – one plain sentence on when to write.
+test('CEO 19.12.2026: a turn may end without a post; no text leads an agent to talk about its own context', () => {
+  for (const [kind, text] of BOTH) {
+    assert.ok(text.includes('When whoever wrote to me would probably want an answer, I write it before I end, or during the work when that helps them; otherwise I write nothing.'), `${kind}: when to write`);
+    for (const gone of ['closing words', '→ My closing', 'my context can be reset', 'when my context is big', 'Autark asks', 'starts fresh', 'without context']) {
+      assert.ok(!text.includes(gone), `${kind}: ${gone}`);
+    }
+    assert.doesNotMatch(text, /don't (tell|mention)|never (tell|mention)|not (tell|mention) .*(context|compact)/i, `${kind}: no topic rule in its place`);
   }
 });
 
@@ -40,9 +53,9 @@ test('what the CEO asked for by name (14.12.2026)', () => {
   for (const [kind, text] of BOTH) {
     for (const needle of [
       'only those I name with @', // the group rule in code (chat/delivery-route.ts)
-      'I compact (`compact`) before a new topic, after a finished piece, when my context is big or Autark asks',
+      'I compact (`compact`) before a new topic or after a finished piece', // CEO 19.12.2026: when it is due, the live context line says
       'My handover keeps the next step and how I check it, real blockers and the rules I am under', // research 16.12.2026
-      'After each finished step I update the task\'s plan or notes: my context can be reset at any moment.', // research 16.12.2026
+      'After each finished step I update the task\'s plan or notes, so they always say where the work stands.', // research 16.12.2026; CEO 19.12.2026: no talk of a reset
       'after a switch the new model reads my whole context again',
       'I set no reminders',
       'One review at the end of a piece',

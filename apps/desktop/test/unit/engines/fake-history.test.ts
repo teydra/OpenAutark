@@ -225,5 +225,6 @@ test("today's line labels: my own line never runs, a person's reply that quotes 
   const reply = turn(new FakeEngine(), text);
   const result = await reply.result;
   assert.deepEqual(reply.started(), ['agents.list'], 'my own directive never runs; the reply does');
-  assert.match(result.text, /^Echo: \[1\.1\.4 "Launch" · Alex \(CEO\) · 11:08 #3\] \(reply to Ada \(me\): "filed"\) Again please/);
+  // CEO 19.12.2026: nothing posts a turn's text outside blocks, so the owner's line gets the echo as a block to its chat.
+  assert.match(result.text, /^<chat to="1\.1\.4">Echo: \[1\.1\.4 "Launch" · Alex \(CEO\) · 11:08 #3\] \(reply to Ada \(me\): "filed"\) Again please[\s\S]*<\/chat>$/);
 });

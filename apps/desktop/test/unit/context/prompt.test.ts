@@ -220,7 +220,7 @@ test('both standards, identity and every mode text: first person, no permission 
     texts[`mode ${mode}`] = shipped(`modes/${mode}.md`).replace(/^---[\s\S]*?---/, '').replace('`human`', '');
   }
   for (const [name, text] of Object.entries(texts)) {
-    assert.doesNotMatch(text.replace('as "you"', '').replace('no "never again"', ''), voice, name); // CEO 14.12.2026: the quoted promise is what it asks not to write // 09.12.2026: the closing words are written to the person as "you"
+    assert.doesNotMatch(text.replace('no "never again"', ''), voice, name); // CEO 14.12.2026: the quoted promise is what it asks not to write
     assert.doesNotMatch(text, /\bthe (human|owner|user)\b/i, `${name}: the person by name or "the person"`);
   }
   assert.doesNotMatch(shipped('prompts/onboarding.md'), /\bmay\b|allowed|allows|only if|\bmust\b|\bnever\b/i, 'onboarding');
