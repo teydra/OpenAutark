@@ -1,5 +1,5 @@
 // B-057 track A: stops and the boot recovery – the person's stop of a group aborts its running parts on their lanes,
-// stops the waiting ones and ends the group without a parent wake; the parent's own stop ends the group normally (it
+// stops the waiting ones, ends the group and tells its parent once; the parent's own stop ends the group normally (it
 // gets the partial results); the person's stop of one part lets the rest go on; work-stop, pausing and archiving the
 // agent stop its splits; reconcile after a restart queues interrupted parts again (their cut attempt does not count –
 // restart-release.test.ts covers the bound), starts or stops pending groups by their parent run, settles ended groups,
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { CHAT, PARENT, part, splitAndEnd, world } from './fixture.ts';
 
-test("the person's stop of a group: running parts aborted, waiting ones stopped, no parent wake", () => {
+test("the person's stop of a group: running parts aborted, waiting ones stopped, its parent told once", () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('A'), part('B', { after: [1] }), part('C')]);
   const [a, c] = w.lanes.started;
@@ -23,8 +23,9 @@ test("the person's stop of a group: running parts aborted, waiting ones stopped,
   assert.deepEqual(group.splits.map((split) => [split.status, split.error]), [['stopped', 'Stopped by the person.'], ['stopped', 'Stopped by the person.'], ['done', undefined]]);
   w.lanes.end(a, 'stopped'); // the aborted lane reports its end later
   assert.equal(w.splits.list({ groupId })[0].status, 'stopped');
-  assert.equal(w.wakes.list('ag_ava').length, 0, 'the person stopped it: nobody is woken');
-  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined);
+  assert.equal(w.wakes.list('ag_ava').length, 1, 'whoever split the work hears that it ended, and who ended it');
+  assert.match(w.wakes.list('ag_ava')[0].note!, /Stopped by the person\. 1 of 3 finished/);
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'a stopped group brings no block; the wake names how to read it');
   assert.equal(w.splits.stop({ groupId }, HUMAN_ID), 0, 'nothing left to stop');
 });
 

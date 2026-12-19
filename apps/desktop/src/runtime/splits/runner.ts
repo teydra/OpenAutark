@@ -9,9 +9,10 @@
 // startSplit, so a lane that ends at once still finds it running; an answer other than 'started' puts it back.
 // A run's end (onRunEnd): done; put back without counting the attempt when it did not really run (reconcile.ts putBack)
 // or when no account could run it (SplitRunEnd.wait – it waits for one, holds.ts: the dispatcher's gate starts no lane until one can);
+// queued again as well when it compacted last and goes on from its handover (ended.ts – no attempt used);
 // queued again once for a retryable failure (SPLIT_LIMITS.attempts – after the ended attempt's lane is gone: turn-finish
 // reports from inside it, its end pumps again); else failed or stopped – and its origin wakes for it at once (gather.ts
-// returned: each part returns on its own). Then the group advances: ready parts are
+// returned, also while its siblings work). Then the group advances: ready parts are
 // queued, parts building on one that did not end done are skipped (in cascade), an ended group settles (gather.ts).
 // A part that ended for good (done, failed after its last attempt, stopped) releases its native session at once – its
 // engine unloads it while the siblings still run (release.ts); the results are read from the run journal only. A part
@@ -21,9 +22,10 @@
 // Worktree parts (worktree: true): before their first start in this process their folder is opened – git checks
 // first (canIsolate; a refusal fails that part with git's reason, create cannot wait for git) – and that folder is the
 // turn's cwd; when the part ends (any way) its work is committed on its branch (finish) before it counts as ended.
-// Stops (stop): the person's (or another agent's) stop of a group or of all its splits stops the group – no parent
-// wake, its native sessions released (release.ts; again for a part whose lane ends later); the person's stop of one
-// part, and the parent's own stop, let the group end normally (the parent gets the partial results). Running parts are
+// Stops (stop): the person's (or another agent's) stop of a group or of all its splits stops the group – its native
+// sessions released (release.ts; again for a part whose lane ends later), its parent told once who ended it (gather.ts
+// groupEnded; `quiet` – the person stopped the parent's own work with it – and a move tell nobody); the person's stop of
+// one part, and the parent's own stop, let the group end normally (the parent gets the partial results). Running parts are
 // aborted on their lane (dispatcher.stopSplit), waiting ones stopped (one whose work is being committed ends as it ran).
 // Owns: those transitions, the in-process worktree folders and the per-agent cap. Never: runs a turn or changes results.
 
@@ -34,7 +36,8 @@ import { isPaused } from '../../shared/model/tasks.ts';
 import type { Dispatcher } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
-import { cancelSplitWakes, returned, settle } from './gather.ts';
+import { SELF_STOPPED } from './ended.ts';
+import { cancelSplitWakes, groupEnded, returned, settle } from './gather.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
@@ -43,7 +46,6 @@ import { partsAtOnce } from './at-once.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
 const PERSON_STOPPED = 'Stopped by the person.';
-export const SELF_STOPPED = 'Stopped by its agent.';
 const ENDED: Partial<Record<SplitStatus, string>> = { failed: 'failed', stopped: 'was stopped', skipped: 'was skipped' };
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -91,8 +93,8 @@ export class SplitRunner {
     this.advance(groupId);
   }
 
-  /** A pending group that never starts: it and its splits are stopped with `reason`; how many splits. */
-  stopPending(groupId: string, reason: string): number {
+  /** A pending group that never starts: it and its splits are stopped with `reason`; how many splits. `quiet`: its origin's own turn was stopped. */
+  stopPending(groupId: string, reason: string, quiet = false): number {
     const group = this.core.repo.getGroup(groupId);
     if (!group || group.status !== 'pending') return 0;
     let count = 0;
@@ -100,6 +102,7 @@ export class SplitRunner {
     for (const split of splits) if (LIVE_SPLITS.includes(split.status)) { this.stopOne(split, reason); count++; }
     this.core.repo.updateGroup(groupId, { status: 'stopped', endedAt: this.core.now() });
     this.core.release(splits);
+    if (!quiet) groupEnded(this.core, group, reason);
     return count;
   }
 
@@ -247,9 +250,10 @@ export class SplitRunner {
     const back = putBack(this.core, end) && mayPutBack(this.core, split); // did not really run: its attempt does not count
     // No account could run it (a limit or an outage): it waits for one without using its attempt (holds.ts).
     const held = !back && end.status === 'failed' && end.wait === true && end.retryable === true && this.holds.hold(splitId, split.agentId);
-    if (back || held || (end.status !== 'done' && end.retryable && split.attempts < SPLIT_LIMITS.attempts)) {
+    const goesOn = end.goesOn === true; // its turn ended, its work did not: no attempt used either
+    if (back || held || goesOn || (end.status !== 'done' && end.retryable && split.attempts < SPLIT_LIMITS.attempts)) {
       if (!back && !held) this.restarts.delete(splitId); // an ordinary retry: this attempt ran (a put-back or a hold keeps the restart note)
-      this.core.repo.updateSplit(splitId, { status: 'queued', ...(back || held ? { attempts: Math.max(0, split.attempts - 1) } : {}),
+      this.core.repo.updateSplit(splitId, { status: 'queued', ...(back || held || goesOn ? { attempts: Math.max(0, split.attempts - 1) } : {}),
         // 30.11.2026: a part the cost lock holds shows that reason (and how it goes on), not "a usage limit or an outage"
         error: held ? (end.error?.includes(PAID_FALLBACK_OFF) ? end.error : WAIT_TEXT) : end.error ?? (back ? PUT_BACK : 'The attempt failed; the part runs once more.') });
       this.after(split.groupId);
@@ -314,7 +318,7 @@ export class SplitRunner {
 
   // ---------------------------------------------------------------- stopping
   /** Stops splits (see the header); an empty query: every pending or running group. Returns how many splits stopped. */
-  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string): number {
+  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string, how: { quiet?: boolean; chatGone?: boolean } = {}): number {
     const targets: Array<{ group: SplitGroup; splits: Split[]; whole: boolean }> = [];
     if (q.splitId) {
       const split = this.core.repo.getSplit(q.splitId);
@@ -339,14 +343,15 @@ export class SplitRunner {
       const ended = this.core.repo.listSplits({ groupId: group.id }).every((split) => isTerminal(split.status));
       // A move (the system's stop) lets a part whose work is being committed end: its group settles then and wakes its origin.
       const committing = by === SYSTEM_ID && splits.some((split) => this.finishing.has(split.id));
-      // Nothing ran yet, or the person stopped the whole group: it ends without results. Otherwise it ends normally.
+      // Nothing ran yet, or the person stopped the whole group: it ends here, its origin told once. Otherwise it ends normally.
       if ((group.status === 'pending' && (whole || ended)) || (group.status === 'running' && whole && !self && !committing)) {
         this.core.repo.updateGroup(group.id, { status: 'stopped', endedAt: this.core.now() });
         this.core.release(this.core.repo.listSplits({ groupId: group.id }));
         cancelSplitWakes(this.core, group);
+        if (!self && !how.quiet && by !== SYSTEM_ID) groupEnded(this.core, group, why, how.chatGone);
         changed.add(group.id);
       } else if (this.advance(group.id)) changed.add(group.id);
-      else if (!whole && live[0]?.notify) returned(this.core, live[0].id);
+      else if (!whole && live[0]) returned(this.core, live[0].id);
     }
     if (count) this.core.deps.log.info('splits stopped', { count, by: by === HUMAN_ID ? 'person' : by });
     this.core.waits.look(); // decision 10: a stopped part ends the wait of the turn that split it

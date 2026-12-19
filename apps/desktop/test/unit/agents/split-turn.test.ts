@@ -19,6 +19,8 @@ import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
+import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { FROM_HANDOVER } from '../../../src/runtime/splits/ended.ts';
 import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
@@ -30,7 +32,7 @@ import type { Engine, EngineCaps, EngineForkInput, EngineTurnInput, EngineTurnRe
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
 import type { TurnControl } from '../../../src/runtime/agents/turn-types.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import type { SplitGroupView, SplitTurn, SplitView } from '../../../src/shared/model/splits.ts';
+import { splitThread, type SplitGroupView, type SplitTurn, type SplitView } from '../../../src/shared/model/splits.ts';
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -364,6 +366,22 @@ test('B-080: a done part counts as done only when it brought something back – 
     { runId: 'run_words', status: 'done' },
     { runId: 'run_quiet', status: 'failed', retryable: true, error: NOTHING_BACK },
     { runId: 'run_told', status: 'done' },
+  ]);
+});
+
+test('a part whose words say it did not finish fails with them; one that compacted last goes on from its handover', async () => {
+  const h = setup();
+  h.state.text = 'Not finished: the cut list is missing.\nTwo of three cuts are done.';
+  await h.runSplit('run_open');
+  h.state.text = 'I compacted and go on.';
+  h.state.onRun = async () => {
+    h.s.runs.item('run_compacted', { kind: 'tool_call', name: 'compact', effectStatus: 'none', data: { callId: 'c1' } });
+    applyFold(h.s.db, h.agentId, splitThread('sp_2'), { handover: 'Cut the middle section. Next: the third cut. '.repeat(8) }, [], h.clock.now());
+  };
+  await h.runSplit('run_compacted');
+  assert.deepEqual(h.calls.ends.map((entry) => entry.end), [
+    { runId: 'run_open', status: 'failed', error: 'Not finished: the cut list is missing.' },
+    { runId: 'run_compacted', status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER },
   ]);
 });
 

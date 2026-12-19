@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tellTool } from '../../../src/runtime/tools/builtin/agents-split-tell.ts';
 import { splitTools } from '../../../src/runtime/tools/builtin/agents-split.ts';
-import { SELF_STOPPED } from '../../../src/runtime/splits/runner.ts';
+import { SELF_STOPPED } from '../../../src/runtime/splits/ended.ts';
 import { TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
