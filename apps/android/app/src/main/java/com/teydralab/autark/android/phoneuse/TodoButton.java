@@ -55,6 +55,9 @@
 // when the panel grows (keepSend). A long take holds the screen while its last word is at most two minutes old; a send and a call go on with the screen dark.
 // A take and a recording stand on the disk while they run (HeldAudio, BubbleSound): after a crash, a close or a hearing that failed they
 // come back into the draft (recoverTakes), and they go only with Forget or once the outbox has them.
+// The draft is the same unsent line as the Tasks page's on the PC (T123, 19.12.2026; DraftSync, syncDraft): its words and
+// recordings meet there within about a second, a Send on one side clears both, and a hold works beside a filled draft. While the
+// phone is locked nothing of it is shown anew or sent.
 // A hold cut off without a lift (the screen went off anyway, Android took the touch, or the lift never came) sends nothing
 // and loses nothing (holdCut): its take goes on as the panel's take and the panel opens, so with the screen back the
 // person ends it with the mic (the words land in the field) or sends it.
@@ -183,6 +186,33 @@ final class TodoButton {
         thread.setDaemon(true);
         return thread;
     });
+    /** The draft's meeting with the PC's line (DraftSync): its own thread, so a long recording's upload holds up no send. */
+    private final ExecutorService syncWork = Executors.newSingleThreadExecutor(job -> {
+        Thread thread = new Thread(job, "autark-todo-sync");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final DraftSync shared = new DraftSync(new DraftSync.Line() {
+        @Override public String text() { return currentText(); }
+        @Override public List<TodoPost.Item> files() { return post.files(); }
+        @Override public boolean held() { return closed || busy || !BubbleLock.readable(locked()); }
+        @Override public void show(String text, List<TodoPost.Item> came, List<TodoPost.Item> went) {
+            for (TodoPost.Item item : went) dropFile(item);
+            for (TodoPost.Item item : came) post.keep(item);
+            String now = currentText();
+            if (!text.equals(now)) setText(text, BubbleCaret.keep(now, field != null ? field.getSelectionEnd() : draftCaret, text));
+            if (strip != null) renderStrip();
+        }
+        @Override public void keep() { keepDraft(); }
+        @Override public void gone(int files) { say(files == 1 ? "One file is no longer in Autark." : files + " files are no longer in Autark."); }
+    }, this::onMain);
+    /** Typing reaches the PC this often, not per key. */
+    private static final long SYNC_MS = 1_000;
+    private final Runnable draftRound = this::syncDraft;
+    private boolean syncing, syncAgain, syncSoon;
+    private int syncTries;
+    /** What the panel says once a refused task's recordings are back, or null: the reason stays readable. */
+    private String backNote;
     // A slow link/upload must never make a send capture a later page.
     private final ExecutorService sendCapture = Executors.newSingleThreadExecutor(job -> {
         Thread thread = new Thread(job, "autark-todo-send-shot");
@@ -400,12 +430,14 @@ final class TodoButton {
     /** Shows while this phone is paired, from now on (the main thread). */
     void start() {
         UseLink.onLinked(onLink);
+        UseLink.onDraft(event -> main.post(() -> { if (shared.news(event)) syncDraft(); }));
         DotCall.PHONE.watch(onCall);
         callChanged(); // a bubble that starts again during a call picks it up
         Outbox.Draft before = kept.restore(); // the words of a bubble the app lost (a crash, an OS kill, an update) come back
         if (before != null && field == null && draft.isEmpty()) {
             draft = before.text;
             draftStart = draftCaret = before.caret;
+            for (TodoPost.Item item : shared.restore(before.sync)) post.keep(item);
             headDevice = before.device; // a draft keeps its recipient (BubbleTarget) – in its own company only (refreshHead)
             headId = before.recipient;
         }
@@ -428,11 +460,13 @@ final class TodoButton {
     /** The service went off: the button goes for good (any thread). */
     void close() {
         UseLink.onLinked(null);
+        UseLink.onDraft(null);
         DotCall.PHONE.watch(null);
         main.removeCallbacks(callCheck);
         work.shutdownNow();
         sendCapture.shutdownNow();
         quickWork.shutdownNow();
+        syncWork.shutdownNow();
         draftWork.shutdown(); // a write under way still ends; the draft stays on the disk for the next start
         main.post(() -> {
             closed = true;
@@ -440,7 +474,7 @@ final class TodoButton {
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
             main.removeCallbacks(wakeCheck); stopWake();
-            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
+            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
         });
     }
 
@@ -542,6 +576,8 @@ final class TodoButton {
             ensure();
             refreshLanguage();
             sendOutbox(); // the link stands (again): what waits goes out now
+            shared.news(null); // and the line meets the PC's
+            syncDraft();
             if (!fresh && quickReadable != BubbleLock.readable(locked)) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
@@ -1203,9 +1239,8 @@ final class TodoButton {
         // a take whose words are still coming is the panel's: the press opens the panel instead (one take at a time)
         if (busy || dictation != null || look != Look.DOT) return false;
         if (DotCall.PHONE.active()) return false; // the call has the microphone; the lift is the tap that ends it
-        // This version has one recovery draft. Reserve it before recording, not after a failed capture.
         if (asking || shooting || recording != null || hold.active()) return false;
-        String blocked = TodoHold.blocked(draftEmpty(), sending, outbox, company());
+        String blocked = TodoHold.blocked(sending, outbox, company());
         if (blocked != null) {
             Toast.makeText(service, blocked, Toast.LENGTH_SHORT).show();
             return false; // the lift remains a normal tap; the panel still works
@@ -1346,7 +1381,7 @@ final class TodoButton {
                 if (ended != null) ended.taken();
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
-                    busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox();
+                    busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox(); syncDraft();
                 });
             } catch (Failed error) {
                 main.post(() -> {
@@ -1363,11 +1398,12 @@ final class TodoButton {
         });
     }
 
-    /** The hold reserved the empty panel at press time. Never launch an editor from this callback. */
+    /** What a hold that did not go out leaves joins the draft. Never launch an editor from this callback. */
     private void recoverHold(String text, List<BubbleSound.Kept> voice, Dictation ended, String note, boolean missing) {
         busy = false;
         attach(voice);
-        if (!text.isEmpty()) setText(text);
+        if (!text.isEmpty()) setText(SpokenAudio.join(currentText(), text));
+        syncDraft();
         if (ended != null) afterDraft(ended::taken);
         if (root != null) say(note);
         if (missing && !draftEmpty()) offerWithoutScreenshot(true);
@@ -2194,6 +2230,8 @@ final class TodoButton {
     private void open() {
         if (busy || hold.active() || look == Look.PANEL) return;
         show(Look.PANEL);
+        shared.news(null);
+        syncDraft();
         // the first opening asks once how the bubble behaves on the lock screen (never while locked: whoever holds a locked phone does not choose)
         if (!BubbleLock.chosen(lockChoiceNow()) && !place.getBoolean(BubbleLock.ASKED, false) && !locked()) {
             place.edit().putBoolean(BubbleLock.ASKED, true).apply();
@@ -2242,6 +2280,7 @@ final class TodoButton {
         busy = on;
         if (field != null) field.setEnabled(!busy);
         for (ImageView button : buttons) button.setAlpha(on ? 0.4f : 1f);
+        if (!on) syncDraft(); // it waited for the send
     }
 
     // ------------------------------------------------------------------ screenshots
@@ -2406,7 +2445,8 @@ final class TodoButton {
                 at = new LinearLayout.LayoutParams(dp(THUMB_DP), dp(THUMB_DP));
             } else {
                 TextView chip = new TextView(service);
-                chip.setText(audio ? "♪ " + BubbleChat.clock(item.durationMs) : item.name);
+                boolean timed = audio && item.durationMs > 0; // one from the PC may have no length
+                chip.setText(timed ? "♪ " + BubbleChat.clock(item.durationMs) : audio ? "♪ " + item.name : item.name);
                 chip.setTextColor(Color.WHITE);
                 chip.setTextSize(11);
                 chip.setSingleLine(true);
@@ -2426,10 +2466,9 @@ final class TodoButton {
             view.setContentDescription(what + (", remove"));
             view.setOnClickListener((v) -> {
                 if (busy) return;
-                post.detach(item);
-                fileThumbs.remove(item);
-                new File(item.path).delete();
+                dropFile(item);
                 renderStrip();
+                keepDraft();
             });
             at.setMarginEnd(dp(4));
             strip.addView(view, at);
@@ -2580,12 +2619,22 @@ final class TodoButton {
             for (TodoPost.Item item : post.files()) there |= item.path.equals(path);
             if (there) continue;
             int number = post.count(TodoPost.Item.AUDIO) + 1;
-            post.keep(new TodoPost.Item(TodoPost.Item.AUDIO, path, one.dictated ? BubbleChat.dictationName(one.ms, number) : BubbleChat.audioName(one.ms, number),
-                    one.mime(), one.file.length(), one.ms));
+            TodoPost.Item item = new TodoPost.Item(TodoPost.Item.AUDIO, path, one.dictated ? BubbleChat.dictationName(one.ms, number) : BubbleChat.audioName(one.ms, number),
+                    one.mime(), one.file.length(), one.ms);
+            item.pc = shared.known(one.file.getName());
+            post.keep(item);
             added = true;
         }
         if (added && strip != null) renderStrip();
+        if (added) keepDraft();
         return added;
+    }
+
+    /** A file leaves the line, and the phone when it is here. */
+    private void dropFile(TodoPost.Item item) {
+        post.detach(item);
+        fileThumbs.remove(item);
+        if (item.here()) new File(item.path).delete();
     }
 
     /** Runs once the draft as it is now is on the disk. */
@@ -2624,8 +2673,11 @@ final class TodoButton {
                     setText(put.text, put.start);
                 }
                 boolean sounds = attach(sound.list());
+                shared.back();
+                syncDraft();
                 for (HeldAudio take : left) afterDraft(take::taken);
-                if (!words.isEmpty() || sounds) say("Your last recording is back in the draft.");
+                if (!words.isEmpty() || sounds) say(backNote != null ? backNote : "Your last recording is back in the draft.");
+                backNote = null;
             });
         });
     }
@@ -2746,7 +2798,12 @@ final class TodoButton {
         List<Outbox.Part> parts = new ArrayList<>();
         for (TodoPost.Shot shot : from.shotsWith(currentPage)) parts.add(new Outbox.Part(BubbleChat.shotName(parts.size() + 1), "image/jpeg", shot.jpeg));
         if (whole) parts.add(new Outbox.Part(BubbleChat.WHOLE, "text/plain", text.getBytes(StandardCharsets.UTF_8)));
-        for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));
+        boolean shares = shared.isFor(company);
+        for (TodoPost.Item item : from.files()) {
+            Map<String, Object> pc = item.pc;
+            if (!item.here() && !shares) throw new Failed("“" + item.name + "” belongs to your other company. Remove it, or switch back.");
+            parts.add(new Outbox.Part(item.name, item.mime, item.here() ? new File(item.path) : null, pc != null && shares ? DraftMerge.id(pc) : null));
+        }
         int number = 0;
         for (BubbleSound.Kept one : voice) parts.add(new Outbox.Part(BubbleChat.dictationName(one.ms, ++number), one.mime(), one.file));
         return outbox.putAll(company, body, parts, System.currentTimeMillis()).get(0);
@@ -2824,7 +2881,7 @@ final class TodoButton {
     }
 
     /** A round ended (the main thread): for what Autark took a toast naming the task and who got it (sentTo), the words of a
-     *  refused entry back in the panel, the clock. */
+     *  refused entry and its recordings back in the panel, the clock. */
     private void roundEnded(Outbox.Round round, List<String[]> taken) {
         sending = false;
         if (closed) return;
@@ -2848,6 +2905,8 @@ final class TodoButton {
             if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) { awaiting = null; dropSentPage(); }
             holdToPanel(round.refused.get(i).text, "Not sent. " + round.why.get(i));
+            backNote = "Not sent. " + round.why.get(i);
+            recoverTakes(); // its recordings are back on the disk (Outbox)
         }
         if (round.waiting) {
             outboxTries++;
@@ -2872,10 +2931,56 @@ final class TodoButton {
             try { return link.request(method, params, CALL_MS); }
             catch (UseLink.Refused refused) {
                 if (refused.late) link.reconnect();
-                if (!refused.late && Outbox.forGood(method, refused.code)) throw new Outbox.Refused(refused.getMessage());
+                if (!refused.late && Outbox.forGood(method, refused.code)) throw new Outbox.Refused(refused.getMessage(), refused.code);
                 throw new Outbox.Waiting();
             }
         };
+    }
+
+    // ------------------------------------------------------------------ the line shared with the Tasks page (DraftSync)
+
+    private void onMain(Runnable job) throws InterruptedException {
+        FutureTask<Void> done = new FutureTask<>(job, null);
+        main.post(done);
+        try { done.get(); }
+        catch (ExecutionException failed) { throw new IllegalStateException(failed.getCause()); }
+    }
+
+    /** The draft and the PC's line meet now (the main thread; one round at a time, a call meanwhile runs one more). */
+    private void syncDraft() {
+        main.removeCallbacks(draftRound);
+        syncSoon = false;
+        if (syncing) { syncAgain = true; return; }
+        UseLink link = UseLink.linked();
+        if (closed || link == null) return; // the next link starts one (sync)
+        syncing = true;
+        syncAgain = false;
+        try {
+            syncWork.execute(() -> {
+                try {
+                    boolean later = shared.round(wire(link), link.origin());
+                    main.post(() -> syncEnded(later));
+                } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    private void syncEnded(boolean later) {
+        syncing = false;
+        if (closed) return;
+        syncTries = later ? syncTries + 1 : 0;
+        if (syncAgain) syncDraft();
+        else if (later) main.postDelayed(draftRound, Again.againIn(syncTries, Again.SEND));
+    }
+
+    /** The draft changed: to the PC within SYNC_MS, an emptied one at once (it was sent or cleared). */
+    private void syncDraftSoon() {
+        if (!shared.dirty()) return;
+        boolean empty = draftEmpty();
+        if (syncSoon && !empty) return;
+        main.removeCallbacks(draftRound);
+        syncSoon = true;
+        main.postDelayed(draftRound, empty ? 0 : SYNC_MS);
     }
 
     /** The dot's clock: shown while the outbox holds an entry for this company that Autark has not taken. */
@@ -2953,6 +3058,7 @@ final class TodoButton {
         headId = null; // task_244tjyzf: that company's recipient goes with its draft
         headTitle = null;
         headDevice = null;
+        shared.forget(); // the agreement first: the cleared draft clears no line on a PC
         setBusy(false);
         dropSentPage();
         draftSent();
@@ -2960,7 +3066,7 @@ final class TodoButton {
 
     /** The draft went out: no text, no shots, no files (their copies on the phone go too) – the next opening starts a new draft. */
     private void draftSent() {
-        for (TodoPost.Item item : post.files()) new File(item.path).delete();
+        for (TodoPost.Item item : post.files()) if (item.here()) new File(item.path).delete();
         fileThumbs.clear();
         post.clear();
         offerWithoutScreenshot(false);
@@ -2974,7 +3080,8 @@ final class TodoButton {
     }
 
     /** The draft as it is now goes to the phone's disk (BubbleDraft, off this thread): the field's text and caret, else the
-     *  text kept while the window is gone; with the recipient it keeps. Empty: the file goes. Not once the bubble closed –
+     *  text kept while the window is gone; with the recipient it keeps and what it agreed on with the PC's line, which hears of it
+     *  next (syncDraftSoon). Nothing of all that: the file goes. Not once the bubble closed –
      *  its teardown must not overwrite the words kept for the next start. */
     private void keepDraft() {
         if (closed) return;
@@ -2982,7 +3089,8 @@ final class TodoButton {
         int caret = field != null ? field.getSelectionEnd() : draftCaret;
         if (post.missingPage() && text.isEmpty() && post.bare()) offerWithoutScreenshot(false);
         if (!busy && !draftEmpty()) dropSentPage(); // the next words are a new draft
-        kept.changed(text, caret, headDevice, headId);
+        kept.changed(text, caret, headDevice, headId, shared.state());
+        syncDraftSoon();
     }
 
     /** An AI tap on Send or Call stays the person's. */

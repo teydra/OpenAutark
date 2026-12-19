@@ -42,15 +42,15 @@ public final class BubbleDraftTest {
         String words = "word ".repeat(8488) + "end.";
         check(words.length() == 42_444, "a draft longer than any old cap: " + words.length());
         BubbleDraft bubble = new BubbleDraft(new Outbox(folder), Runnable::run);
-        bubble.changed(words, 42_442, "dev_a", "ch_1");
+        bubble.changed(words, 42_442, "dev_a", "ch_1", null);
         // the process ends: a new bubble over the same folder
         Outbox.Draft back = new BubbleDraft(new Outbox(folder), Runnable::run).restore();
         check(back != null && back.text.equals(words), "every word comes back");
         check(back.caret == 42_442 && "dev_a".equals(back.device) && "ch_1".equals(back.recipient), "with its caret, its company and the recipient it keeps");
         check(new Outbox(folder).isEmpty() && new Outbox(folder).entries().isEmpty(), "a draft is no outbox entry: nothing is sent by keeping it");
-        bubble.changed("", -1, "dev_a", "ch_1");
+        bubble.changed("", -1, "dev_a", "ch_1", null);
         check(new Outbox(folder).draft() == null && !new File(folder, Outbox.DRAFT).exists(), "sent or cleared: the file goes");
-        bubble.changed("Ruf an", -1, null, null);
+        bubble.changed("Ruf an", -1, null, null, null);
         Outbox.Draft plain = new Outbox(folder).draft();
         check(plain != null && plain.caret == -1 && plain.device == null && plain.recipient == null, "no link, no recipient, the caret at the end");
     }
@@ -59,30 +59,30 @@ public final class BubbleDraftTest {
     private static void newestWins(File folder) throws Exception {
         List<Runnable> queue = new ArrayList<>();
         BubbleDraft bubble = new BubbleDraft(new Outbox(folder), queue::add);
-        bubble.changed("a", 1, null, null);
-        bubble.changed("ab", 2, null, null);
-        bubble.changed("abc", 3, null, null);
+        bubble.changed("a", 1, null, null, null);
+        bubble.changed("ab", 2, null, null, null);
+        bubble.changed("abc", 3, null, null, null);
         check(queue.size() == 1, "one write waits, not three: " + queue.size());
         check(new Outbox(folder).draft() == null, "nothing on the caller's thread");
         queue.remove(0).run();
         check("abc".equals(new Outbox(folder).draft().text), "the newest state is written");
-        bubble.changed("abcd", 4, null, null);
+        bubble.changed("abcd", 4, null, null, null);
         check(queue.size() == 1, "a later change queues again");
         queue.remove(0).run();
         check("abcd".equals(new Outbox(folder).draft().text), "and is written");
         BubbleDraft closed = new BubbleDraft(new Outbox(folder), job -> { throw new java.util.concurrent.RejectedExecutionException(); });
-        closed.changed("last words", 10, null, null);
+        closed.changed("last words", 10, null, null, null);
         check("last words".equals(new Outbox(folder).draft().text), "a closed bubble's last change is written on the caller's thread, never dropped");
     }
 
     /** task_7h78g0xj: Forget takes the draft with the company's entries – also with no bubble running (UseService.forgetDraft). */
     private static void forget(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
-        outbox.keepDraft(new Outbox.Draft("for the old company", 3, "dev_a", null));
+        outbox.keepDraft(new Outbox.Draft("for the old company", 3, "dev_a", null, null));
         outbox.put("http://127.0.0.1:47920", "an entry", List.of(), 1L);
         new Outbox(folder).forget("http://127.0.0.1:47920");
         check(new Outbox(folder).draft() == null && new Outbox(folder).isEmpty(), "Forget: the draft and the entries go");
-        outbox.keepDraft(new Outbox.Draft("again", 0, null, null));
+        outbox.keepDraft(new Outbox.Draft("again", 0, null, null, null));
         new Outbox(folder).forget(null);
         check(new Outbox(folder).draft() == null, "a Forget without a place takes the draft too");
     }
@@ -90,19 +90,19 @@ public final class BubbleDraftTest {
     /** A write cut off midway (only the temp file) keeps the last whole draft; a broken file is no draft, never a crash. */
     private static void brokenFiles(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
-        outbox.keepDraft(new Outbox.Draft("whole", 5, null, null));
+        outbox.keepDraft(new Outbox.Draft("whole", 5, null, null, null));
         Files.write(new File(folder, Outbox.DRAFT + ".tmp").toPath(), "{\"text\":\"half".getBytes(StandardCharsets.UTF_8));
         check("whole".equals(new Outbox(folder).draft().text), "the last whole draft stands");
         Files.write(new File(folder, Outbox.DRAFT).toPath(), "{\"text\":".getBytes(StandardCharsets.UTF_8));
         check(new Outbox(folder).draft() == null, "a broken file: no draft, no crash");
-        outbox.keepDraft(new Outbox.Draft("next", 4, null, null));
+        outbox.keepDraft(new Outbox.Draft("next", 4, null, null, null));
         check("next".equals(new Outbox(folder).draft().text) && !new File(folder, Outbox.DRAFT + ".tmp").exists(), "the next write replaces it whole");
     }
 
     /** A kept draft with the bubble closed lets a silent self-update run (its words come back after it); an open bubble,
      *  its work or shots and files in the draft hold it. */
     private static void update(File folder) throws Exception {
-        new BubbleDraft(new Outbox(folder), Runnable::run).changed("word ".repeat(8488), 100, "dev_a", null);
+        new BubbleDraft(new Outbox(folder), Runnable::run).changed("word ".repeat(8488), 100, "dev_a", null, null);
         check(new Outbox(folder).draft() != null, "a draft is kept");
         check(!BubbleDraft.holdsUpdate(false, false, false), "kept draft, bubble closed: the update is not held");
         check(BubbleDraft.holdsUpdate(true, false, false), "bubble open: held");
@@ -126,7 +126,7 @@ public final class BubbleDraftTest {
         String close = method(button, "void close()");
         check(close.contains("draftWork.shutdown();") && !close.contains("draftWork.shutdownNow()"), "closing never cuts a write off");
         String keep = method(button, "private void keepDraft()");
-        check(keep.contains("if (closed) return;") && keep.contains("kept.changed(text, caret, headDevice, headId);"), "the teardown never overwrites the kept words");
+        check(keep.contains("if (closed) return;") && keep.contains("kept.changed(text, caret, headDevice, headId, shared.state());"), "the teardown never overwrites the kept words");
         check(button.contains("BubbleCaret.insert(draft, draftStart, draftCaret, text)") && button.contains("if (field == null) { draft = text; draftStart = draftCaret = caret; keepDraft(); return; }"),
                 "words that land while the window is gone are kept too");
     }

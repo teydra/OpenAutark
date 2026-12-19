@@ -387,7 +387,7 @@ public final class TodoTest {
             throw new AssertionError("Hold must start the recorder without taking a screenshot.");
         }
         check(pressStart.contains("take.start()"));
-        check(pressStart.indexOf("TodoHold.blocked(draftEmpty(), sending, outbox, company())") >= 0 && pressStart.indexOf("TodoHold.blocked(draftEmpty(), sending, outbox, company())") < pressStart.indexOf("take.start()")
+        check(pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") >= 0 && pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") < pressStart.indexOf("take.start()")
                 && pressStart.contains("BubbleCapture.Route.DENY") && pressStart.indexOf("BubbleCapture.Route.DENY") < pressStart.indexOf("take.start()"));
         String quickSend = button.substring(button.indexOf("private void holdDone()"), button.indexOf("private void holdSent()"));
         check(quickSend.indexOf("requiredPicture(picture)") >= 0 && quickSend.indexOf("requiredPicture(picture)") < quickSend.indexOf("synchronized (outbox)")
@@ -440,7 +440,7 @@ public final class TodoTest {
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
         check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);")
-                && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)")
+                && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
@@ -645,14 +645,14 @@ public final class TodoTest {
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
         check(audio.contains("new AudioNote(service, sound,") && audio.contains("attach(take.parts);"));
         String kept = button.substring(button.indexOf("private boolean attach(List<BubbleSound.Kept>"), button.indexOf("/** Runs once the draft as it is now"));
-        check(kept.contains("post.keep(new TodoPost.Item(TodoPost.Item.AUDIO, path,") && kept.contains("if (there) continue;")); // one recording is never two chips
+        check(kept.contains("item = new TodoPost.Item(TodoPost.Item.AUDIO, path,") && kept.contains("post.keep(item);") && kept.contains("if (there) continue;")); // one recording is never two chips
         check(!audio.contains("new Dictation(") && !audio.contains("voice.transcribe") && !audio.contains("hearing()") && !audio.contains("SpokenAudio.transcribe"));
         check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("AudioSource.MIC") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
         String outbox = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
         String upload = outbox.substring(outbox.indexOf("static String store(Wire wire, InputStream in,"), outbox.indexOf("static String store(Wire wire, byte[] bytes,"));
         check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime)") && !upload.contains("voice.transcribe"));
         // the files go with the words into the same task's entry (and with a call's shots, through the same uploader), and go from the phone once sent
-        check(button.contains("for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));")
+        check(button.contains("parts.add(new Outbox.Part(item.name, item.mime, item.here() ? new File(item.path) : null, pc != null && shares ? DraftMerge.id(pc) : null));")
                 );
         String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()"));
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
