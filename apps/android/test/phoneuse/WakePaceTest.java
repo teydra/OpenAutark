@@ -1,0 +1,64 @@
+// Owns: host checks of when the "Hey Autark" listener may open again after it lost its microphone (WakePace): each loss in a
+// row waits longer, a hit makes the next loss a first one, and the person's remedies – the switch off and on, a new screen-on,
+// Autark in front – let it try at once (second review of PR 837, finding B: up to 5 minutes of words that did nothing).
+// Never: the microphone or TodoButton's other reasons to stop it (TodoTest checks it goes through here).
+package com.teydralab.autark.android.phoneuse;
+
+public final class WakePaceTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    /** Loses the microphone three times in a row from `at`; the pause is then the longest one. */
+    private static long lostThrice(WakePace pace, long at) {
+        long now = at;
+        for (int i = 0; i < 3; i++) now += pace.lost(now);
+        return now - WakePace.again(2);
+    }
+
+    public static void main(String[] args) {
+        check(WakePace.again(0) == WakePace.AGAIN_MS && WakePace.again(1) == 60_000 && WakePace.again(2) == 300_000
+                && WakePace.again(9) == 300_000, "15 s, 60 s, then every 5 minutes");
+
+        WakePace pace = new WakePace();
+        check(pace.may(0, true, true, false), "never lost: it opens");
+        check(pace.lost(1_000) == WakePace.AGAIN_MS, "the first loss waits AGAIN_MS");
+        check(!pace.may(1_000 + WakePace.AGAIN_MS - 1, true, true, false) && pace.may(1_000 + WakePace.AGAIN_MS, true, true, false), "until it passed");
+        check(pace.lost(20_000) == 60_000 && pace.lost(80_000) == 300_000 && pace.lost(380_000) == 300_000, "longer in a row");
+
+        // the bubble on a lit screen outside Autark: the longest pause holds
+        WakePace waits = new WakePace();
+        long last = lostThrice(waits, 0);
+        check(!waits.may(last + 1_000, true, true, false), "outside Autark the 5 minutes hold");
+
+        // Autark in front (where Android 14+ gives the service its microphone back): the pause is over when the bubble shows again
+        WakePace front = new WakePace();
+        long lost = lostThrice(front, 0);
+        front.may(lost + 1_000, true, true, true); // one look while Autark is in front (TodoButton stops the listener there)
+        check(front.may(lost + 2_000, true, true, false), "back from Autark: it tries at once");
+        check(front.lost(lost + 2_000) == WakePace.AGAIN_MS, "and a new loss is a first one again");
+
+        // the switch off and on
+        WakePace flipped = new WakePace();
+        lost = lostThrice(flipped, 0);
+        flipped.may(lost + 1_000, false, true, false);
+        check(flipped.may(lost + 1_500, true, true, false), "the switch off and on: it tries at once");
+
+        // a new screen-on (as before)
+        WakePace dark = new WakePace();
+        lost = lostThrice(dark, 0);
+        dark.may(lost + 1_000, true, false, false);
+        check(dark.may(lost + 1_500, true, true, false), "screen off or locked, then on: it tries at once");
+
+        // a hit: the microphone works, the next loss is a first one
+        WakePace hit = new WakePace();
+        hit.lost(0);
+        hit.lost(WakePace.AGAIN_MS);
+        hit.heard();
+        check(hit.lost(200_000) == WakePace.AGAIN_MS, "after a hit the next loss waits AGAIN_MS again");
+        System.out.println("WakePaceTest: " + assertions + " assertions passed");
+    }
+}

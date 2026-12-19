@@ -166,9 +166,9 @@ export class RpcServer {
   // ------------------------------------------------------------------ direct calls
 
   /** Runs one method in-process (main/CLI adapters, tests). Throws WorkforceError on failure. */
-  async call(method: string, params: unknown, scope: ClientScope): Promise<unknown> {
+  async call(method: string, params: unknown, scope: ClientScope, signal: AbortSignal = NEVER): Promise<unknown> {
     try {
-      return await this.dispatch(method, params, this.context(scope, new Set(), NEVER));
+      return await this.dispatch(method, params, this.context(scope, new Set(), signal));
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
       const data = this.errorData(error, method);

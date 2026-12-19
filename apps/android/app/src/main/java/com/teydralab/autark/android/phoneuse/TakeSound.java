@@ -1,0 +1,86 @@
+// Owns: the sound of one dictation take (Dictation) between the microphone and the disk – the samples not cut yet, where a
+// piece ends (SpokenAudio.quietCut), and the one thread that writes the pieces in the order they were spoken (19.12.2026: a
+// piece is about 1.9 MB, and the microphone's thread that wrote it itself had only a quarter of a second before Android
+// threw sound away). Pure Java (TakeSoundTest). Never: lets heard() wait for the disk, changes the order, or loses the rest.
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+final class TakeSound {
+    /** Puts pcm[0, count) on the disk (the writing thread). */
+    interface Keep { void keep(short[] pcm, int count); }
+
+    private final Keep keep;
+    private final long most;
+    private final ExecutorService disk = Executors.newSingleThreadExecutor((job) -> {
+        Thread thread = new Thread(job, "autark-dictation-disk");
+        thread.setDaemon(true);
+        return thread;
+    });
+    /** Guarded by this, as all below: what is not cut yet, and how many samples there were in all. */
+    private short[] buffer = new short[SpokenAudio.samples(SpokenAudio.PIECE_MS)];
+    private int length;
+    private long total;
+    private boolean loud;
+    private boolean closed;
+
+    /** `most`: the samples of the longest take. */
+    TakeSound(Keep keep, long most) {
+        this.keep = keep;
+        this.most = most;
+    }
+
+    /** The microphone's thread: takes the block and is back at once; true when the take is as long as it may get. */
+    synchronized boolean heard(short[] block, int count) {
+        if (closed) return false;
+        for (int i = 0; i < count && !loud; i++) if (block[i] != 0) loud = true;
+        if (length + count > buffer.length) {
+            int cut = SpokenAudio.quietCut(buffer, length);
+            short[] piece = buffer;
+            buffer = new short[piece.length];
+            System.arraycopy(piece, cut, buffer, 0, length - cut);
+            length -= cut;
+            disk.execute(() -> keep.keep(piece, cut)); // inside the lock: the pieces queue in the order they were spoken
+        }
+        System.arraycopy(block, 0, buffer, length, count);
+        length += count;
+        total += count;
+        return total >= most;
+    }
+
+    /** No more sound from now on; false when that was so already. */
+    synchronized boolean close() {
+        if (closed) return false;
+        closed = true;
+        return true;
+    }
+
+    synchronized boolean closed() { return closed; }
+
+    /** Only digital silence for longer than a moment: Android kept the microphone away. */
+    synchronized boolean silent() { return !loud && total > SpokenAudio.samples(500); }
+
+    /** Ends the take's sound; returns once all of it is written (a worker thread, as often as needed). */
+    void rest() throws InterruptedException {
+        synchronized (this) {
+            closed = true;
+            short[] last = buffer;
+            int count = length;
+            buffer = new short[0];
+            length = 0;
+            if (count > 0) disk.execute(() -> keep.keep(last, count));
+            disk.shutdown();
+        }
+        while (!disk.awaitTermination(1, TimeUnit.MINUTES)) { /* a slow disk: what was said is worth the wait */ }
+    }
+
+    /** Forgets what is not written yet. */
+    synchronized void drop() {
+        closed = true;
+        buffer = new short[0];
+        length = 0;
+        disk.shutdownNow();
+    }
+}

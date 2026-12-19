@@ -17,6 +17,8 @@
 // next look (HeldAudio.left); only a Forget cancels.
 // 28.11.2026 (task_ce8270pp): a take may record from MixedMic instead – the microphone with the phone's sound – the rest
 // is the same.
+// 19.12.2026 (review of PR 837): a take that "Hey Autark" started (called) has its first seconds heard once more on their
+// own – no words in them, and its owner cancels it as a wrong reaction – and it ends by itself on quiet (WakeCheck).
 // Never: loses what was said, sends a piece twice, or answers twice.
 package com.teydralab.autark.android.phoneuse;
 
@@ -55,15 +57,18 @@ final class Dictation {
         thread.setDaemon(true);
         return thread;
     });
-    /** Held from cutting a piece until it stands in `held`, so the pieces keep the order they were spoken in. */
-    private final Object order = new Object();
-    /** Guarded by this: the recorded samples not cut yet, and how many of the take in all. */
-    private short[] buffer = new short[SpokenAudio.samples(SpokenAudio.PIECE_MS)];
-    private int length;
-    private long total;
-    private boolean loud;
-    private boolean finished;
+    private final TakeSound take = new TakeSound(this::keep, SpokenAudio.samples(TAKE_MAX_MS));
     private volatile long spokeAt;
+    private volatile float level;
+    /** The take began with "Hey Autark": the words are in its sound, not in its text. */
+    private boolean called;
+    /** A take from the words: its first seconds are heard once more on their own, and it ends on quiet (WakeCheck). */
+    private final WakeCheck check = new WakeCheck();
+    private Runnable sure, wrong;
+    /** Its first seconds held the words. */
+    private volatile boolean confirmed;
+    private volatile long began;
+    private final HeldAudio.Hearer checker;
     private final HeldAudio held;
     private final BubbleSound sound;
     private final HeldAudio.Hearer hearer;
@@ -92,6 +97,7 @@ final class Dictation {
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language, () -> smallModel = true);
+        this.checker = hearer(link, language, () -> { }); // the check's words never reach the person
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -102,6 +108,21 @@ final class Dictation {
 
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
+
+    /** How loud it is now, 0 to 1 (the recording's waves). */
+    float level() { return level; }
+
+    /** The take begins with the words that started it (before start()). Once its first seconds were heard (WakeCheck, main
+     *  thread, at most one of them): `sure` when they hold the words, `wrong` when they do not – a wrong reaction, the owner
+     *  cancels the take. Nobody could hear them: neither, and the take goes on. */
+    void called(Runnable sure, Runnable wrong) {
+        called = true;
+        this.sure = sure;
+        this.wrong = wrong;
+    }
+
+    /** Whether somebody meant this take: any but one from the words, and that one once its first seconds held them. */
+    boolean sure() { return !called || confirmed; }
 
     /**
      * The one hearing of a bubble piece (a worker thread): the person's plan from this phone first, then the PC (upload and
@@ -127,7 +148,9 @@ final class Dictation {
 
     /** Starts recording (main thread); false when the microphone could not be opened. */
     boolean start() {
+        began = SystemClock.elapsedRealtime();
         if (mic.start(this::heard, this::end)) return true; // the microphone went: the owner finishes with what was heard
+        take.drop();
         held.drop();
         return false;
     }
@@ -139,21 +162,18 @@ final class Dictation {
     /** The person ends the take (main thread): the rest is heard too, done gets the whole text. */
     void finish() {
         mic.stop();
-        synchronized (this) {
-            if (finished) return;
-            finished = true;
-        }
+        if (!take.close()) return;
         run(() -> {
-            rest();
+            take.rest();
             held.hear(hearer, held.words());
             String line = null;
             if (!held.isEmpty()) {
                 try { kept = sound.pack(held, System.currentTimeMillis()); }
                 catch (IOException | RuntimeException noRoom) { line = "Recording not saved. Check phone storage."; }
-            } else if (held.words().isEmpty() && silent()) {
+            } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = held.words();
+            String heard = called ? WakeWord.after(held.words()) : held.words();
             String why = line;
             main.post(() -> {
                 if (cancelled) return;
@@ -165,10 +185,8 @@ final class Dictation {
         });
     }
 
-    private synchronized boolean silent() { return !loud && total > SpokenAudio.samples(500); }
-
     /** Whether the take was finished already (by its owner, its limit or the microphone's end): its words are on their way. */
-    synchronized boolean finished() { return finished && !cancelled; }
+    boolean finished() { return take.closed() && !cancelled; }
 
     /** Nobody waits for the take any more (main thread): done never hears, but all that was said stays on the disk;
      *  `left` runs on the main thread once HeldAudio.left finds it there. */
@@ -176,11 +194,13 @@ final class Dictation {
         if (cancelled) return;
         cancelled = true;
         mic.stop();
-        synchronized (this) { finished = true; }
+        take.close();
         work.shutdownNow();
         Thread last = new Thread(() -> {
-            try { work.awaitTermination(LEAVE_MS, TimeUnit.MILLISECONDS); } catch (InterruptedException go) { /* on with it */ }
-            rest();
+            try {
+                work.awaitTermination(LEAVE_MS, TimeUnit.MILLISECONDS);
+                take.rest();
+            } catch (InterruptedException go) { /* on with it */ }
             held.leave();
             main.post(left);
         }, "autark-dictation-leave");
@@ -191,80 +211,61 @@ final class Dictation {
     void cancel() {
         cancelled = true;
         mic.stop();
-        synchronized (this) { finished = true; buffer = new short[0]; length = 0; }
+        take.drop();
         work.shutdownNow();
         held.drop();
     }
 
-    /** The Mic's thread: samples into the buffer; a full piece is cut at its quietest moment and goes to the PC. */
+    /** The Mic's thread: nothing here waits (TakeSound cuts and writes). */
     private void heard(short[] block, int count) {
-        long level = 0;
-        for (int i = 0; i < count; i++) level += (long) block[i] * block[i];
-        if (count > 0 && Math.sqrt((double) level / count) >= SpokenAudio.THRESHOLD) spokeAt = SystemClock.elapsedRealtime();
-        boolean limit;
-        synchronized (order) {
-            short[] piece = null;
-            int cut = 0;
-            synchronized (this) {
-                if (finished) return;
-                for (int i = 0; i < count && !loud; i++) if (block[i] != 0) loud = true;
-                if (length + count > buffer.length) {
-                    cut = SpokenAudio.quietCut(buffer, length);
-                    piece = buffer;
-                    short[] next = new short[buffer.length];
-                    System.arraycopy(buffer, cut, next, 0, length - cut);
-                    length -= cut;
-                    buffer = next;
-                }
-                System.arraycopy(block, 0, buffer, length, count);
-                length += count;
-                total += count;
-                limit = total >= SpokenAudio.samples(TAKE_MAX_MS);
-            }
-            if (piece != null) {
-                keep(piece, cut);
-                if (queued.compareAndSet(false, true)) run(this::hear);
-                if (held.full()) limit = true;
-            }
-        }
-        if (limit) end();
+        long sum = 0;
+        for (int i = 0; i < count; i++) sum += (long) block[i] * block[i];
+        double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);
+        level = (float) (loud / 32768);
+        long now = SystemClock.elapsedRealtime();
+        if (loud >= SpokenAudio.THRESHOLD) spokeAt = now;
+        if (take.heard(block, count)) end();
+        if (!called) return;
+        short[] first = check.heard(block, count);
+        if (first != null && !run(() -> check.answer(first, checker, this::checked))) check.unasked();
+        // nobody speaks any more: the owner finishes it the usual way – once the check said whether it was a wrong reaction
+        if (check.ends(now, began, spokeAt)) end();
+    }
+
+    /** The worker: what the take's first seconds held (WakeCheck.answer). */
+    private void checked(Boolean words) {
+        if (words == null || cancelled) return; // nobody could hear them now: on, unchecked
+        if (words) confirmed = true;
+        Runnable say = words ? sure : wrong;
+        main.post(() -> { if (!cancelled) say.run(); });
     }
 
     /** The worker: everything that waits is heard, oldest first; a finished take's last job does it itself. */
     private void hear() throws InterruptedException {
         queued.set(false);
-        synchronized (this) { if (finished) return; }
+        if (take.closed()) return;
         held.hear(hearer, held.words());
     }
 
-    /** What was recorded since the last cut stands in `held` now. */
-    private void rest() {
-        synchronized (order) {
-            short[] rest;
-            int count;
-            synchronized (this) {
-                rest = buffer;
-                count = length;
-                buffer = new short[0];
-                length = 0;
-            }
-            if (count > 0) keep(rest, count);
-        }
-    }
-
-    /** 24.11.2026: only the voiced part goes to a recognizer, a piece without voice to none (SpokenAudio.voicedSpan). */
+    /** The writing thread. 24.11.2026: only the voiced part goes to a recognizer, a piece without voice to none
+     *  (SpokenAudio.voicedSpan). */
     private void keep(short[] pcm, int count) {
         int[] voiced = SpokenAudio.voicedSpan(pcm, 0, count);
         if (voiced != null) held.add(SpokenAudio.wav(pcm, voiced[0], voiced[1]));
+        if (take.closed()) return; // the take's last job hears it
+        if (queued.compareAndSet(false, true)) run(this::hear);
+        if (held.full()) end();
     }
 
     private interface Job { void run() throws InterruptedException; }
 
-    private void run(Job job) {
+    /** Queues the job on the worker; false when the worker is gone (cancelled or finished). */
+    private boolean run(Job job) {
         try {
             work.execute(() -> {
                 try { job.run(); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
             });
-        } catch (RuntimeException shutDown) { /* cancelled */ }
+            return true;
+        } catch (RuntimeException shutDown) { return false; }
     }
 }

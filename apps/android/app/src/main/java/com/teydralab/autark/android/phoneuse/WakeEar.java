@@ -1,0 +1,146 @@
+// Owns: listening for "Hey Autark" with one microphone that stays open (owner 19.12.2026: the green dot went on and off and the
+// words were not heard – Android's recognizer opened and closed the microphone for every utterance and was deaf in between).
+// The sound of the last moment stays in memory only; once the Spotter hears the words, the SAME running microphone becomes
+// the take's source (take()): it first hands on what was said since, then goes on live. So nothing said right after the words
+// is lost, and there is never a second recorder to wait for. stop() returns once the microphone is released: whatever opens
+// it next finds it free.
+// Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
+package com.teydralab.autark.android.phoneuse;
+
+final class WakeEar implements WakeWord {
+    /** Tells from the sound that the words just ended (WordEar). */
+    interface Spotter { boolean heard(short[] block, int count); }
+
+    /** Said since the words and not taken yet: more than opening the panel ever needs; after that the oldest goes. */
+    private static final int KEEP = SpokenAudio.RATE * 20;
+
+    private enum Phase { LISTENING, HEARD, TAKEN, OVER }
+
+    private final MicSource mic;
+    private final Spotter spotter;
+    private final int back;
+    /** Guarded by this, as all below: the last sound, a ring; `kept` samples end at `at`. */
+    private final short[] ring = new short[KEEP];
+    private int at, kept;
+    private Phase phase = Phase.OVER;
+    private MicSource.Sink sink;
+    private Runnable lost;
+    private boolean gone;
+
+    /** `back`: how many samples before the moment of hearing belong to the take (the Spotter is a little late). */
+    WakeEar(MicSource mic, Spotter spotter, int back) {
+        this.mic = mic;
+        this.spotter = spotter;
+        this.back = back;
+    }
+
+    @Override public boolean start(Runnable heard, Runnable lost) {
+        synchronized (this) { phase = Phase.LISTENING; }
+        if (mic.start((block, count) -> sound(block, count, heard), () -> gone(lost))) return true;
+        synchronized (this) { phase = Phase.OVER; }
+        return false;
+    }
+
+    @Override public String why() { return mic.why(); }
+
+    /** The microphone's thread. */
+    private void sound(short[] block, int count, Runnable heard) {
+        MicSource.Sink to;
+        short[] before = null;
+        synchronized (this) {
+            if (phase == Phase.OVER) return;
+            to = phase == Phase.TAKEN ? sink : null;
+            if (to == null) keep(block, count);
+            else before = said();
+        }
+        if (to != null) { // outside the lock: the take may be slow
+            hand(to, before);
+            to.heard(block, count);
+            return;
+        }
+        synchronized (this) { if (phase != Phase.LISTENING) return; }
+        if (!spotter.heard(block, count)) return;
+        synchronized (this) {
+            if (phase != Phase.LISTENING) return;
+            phase = Phase.HEARD;
+        }
+        heard.run();
+    }
+
+    private void gone(Runnable listener) {
+        Runnable tell;
+        synchronized (this) {
+            gone = true;
+            tell = phase == Phase.TAKEN && sink != null ? lost : phase == Phase.LISTENING ? listener : null;
+        }
+        if (tell != null) tell.run();
+    }
+
+    private void keep(short[] block, int count) {
+        for (int i = 0; i < count; i++) {
+            ring[at] = block[i];
+            at = (at + 1) % KEEP;
+        }
+        kept = Math.min(phase == Phase.LISTENING ? back : KEEP, kept + count);
+    }
+
+    /** What is kept, oldest first; nothing is kept afterwards. */
+    private short[] said() {
+        if (kept == 0) return null;
+        short[] out = new short[kept];
+        for (int i = 0, from = (at + KEEP - kept) % KEEP; i < out.length; i++) out[i] = ring[(from + i) % KEEP];
+        kept = 0;
+        return out;
+    }
+
+    /** In the microphone's own blocks. */
+    private static void hand(MicSource.Sink to, short[] before) {
+        if (before == null) return;
+        short[] part = new short[LiveMic.BLOCK];
+        for (int from = 0; from < before.length; from += part.length) {
+            int count = Math.min(part.length, before.length - from);
+            System.arraycopy(before, from, part, 0, count);
+            to.heard(part, count);
+        }
+    }
+
+    /** Ends listening; returns once the microphone is released. A microphone a take has is the take's: this leaves it alone. */
+    @Override public void stop() {
+        synchronized (this) {
+            if (phase == Phase.TAKEN) return;
+            phase = Phase.OVER;
+            kept = 0;
+        }
+        mic.stop();
+    }
+
+    /** After the words were heard: the running microphone as a take's source, from the end of the words on; null when there is
+     *  none (stopped, taken already, or the microphone went). From now on only that source stops it. */
+    @Override public synchronized MicSource take() {
+        if (phase != Phase.HEARD || gone) return null;
+        phase = Phase.TAKEN;
+        return new MicSource() {
+            @Override public boolean start(MicSource.Sink to, Runnable end) {
+                synchronized (WakeEar.this) {
+                    if (gone || phase != Phase.TAKEN) return false;
+                    lost = end;
+                    sink = to;
+                    return true;
+                }
+            }
+
+            @Override public void stop() {
+                mic.stop();
+                MicSource.Sink to;
+                short[] before;
+                synchronized (WakeEar.this) {
+                    if (phase == Phase.OVER) return;
+                    phase = Phase.OVER;
+                    to = sink;
+                    before = said();
+                }
+                if (to != null) hand(to, before); // a take that ended before the next block
+            }
+        };
+    }
+}
