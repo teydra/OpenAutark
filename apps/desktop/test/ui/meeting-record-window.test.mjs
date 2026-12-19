@@ -164,6 +164,7 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   member.on('pageerror', (error) => errors.push(`phone page: ${error.message}`));
   await member.waitForSelector('.mobile-shell', { timeout: 60_000 });
   await member.evaluate((id) => { location.hash = `#/meeting/${id}`; }, chat.id);
+  await until('the member\'s page shows the meeting', () => member.evaluate(() => document.body.innerText), (text) => text.includes('until you join'), 90_000);
 
   await record.click();
   const sheet = page.getByRole('dialog', { name: 'Record this meeting' });
