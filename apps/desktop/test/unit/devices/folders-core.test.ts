@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { decided, found, heads, secondName, step, token, type Row, type Rows } from '../../../src/runtime/devices/folders/core.ts';
+import { decided, found, heads, secondName, step, token, type Count, type Row, type Rows } from '../../../src/runtime/devices/folders/core.ts';
 
 const sha = (text: string): string => (text ? createHash('sha256').update(text).digest('hex') : '');
 
@@ -22,8 +22,11 @@ class World {
   private count = 0;
 
   constructor(...members: string[]) { for (const member of members) this.link(member); }
+  /** Its app starts: from here on its changes count under a new name. */
+  start(member: string): void { this.links.set(member, `m${member}${++this.count}`); }
+  counted(member: string): Count { return { name: this.links.get(member)!, n: ++this.count }; }
   link(member: string, text?: string): void {
-    this.links.set(member, `m${member}${++this.count}`);
+    this.start(member);
     if (!this.known.has(member)) this.known.set(member, new Map());
     this.known.get(member)!.delete(member);
     if (text !== undefined) this.disk.set(member, text);
@@ -41,7 +44,7 @@ class World {
     const same = all.filter((row) => row.sha === (mine ? mine.sha : sha(text)));
     const base = !mine && !same.length && all.every((row) => !row.sha) ? all : same;
     const copy = !mine && !same.length ? [`copy ${member}${++this.count}`] : [];
-    this.put(member, text, found(this.rows(member), member, this.links.get(member)!, sha(text)), union(copy, ...base.map((row) => row.saw)));
+    this.put(member, text, found(this.rows(member), member, this.counted(member), sha(text)), union(copy, ...base.map((row) => row.saw)));
   }
   edit(member: string, text: string): this { this.disk.set(member, text); this.scan(member); return this; }
   /** `to` hears the row of `from`. */
@@ -65,7 +68,7 @@ class World {
   }
   decide(member: string, text: string, shown: ReadonlyMap<string, Known> = new Map(this.rows(member))): void {
     this.disk.set(member, text);
-    this.put(member, text, decided(shown, this.links.get(member)!, sha(text)), union(...[...shown.values()].map((row) => row.saw)));
+    this.put(member, text, decided(shown, this.counted(member), sha(text)), union(...[...shown.values()].map((row) => row.saw)));
   }
   /** Everyone hears everyone and acts until nothing moves. */
   sync(...members: string[]): this {
@@ -184,6 +187,14 @@ test('linking never deletes: a deletion that did not know the copy leaves it, in
   assert.equal(unknown.waits('b'), 2);
 });
 
+test('a linked copy stays when what grew out of its content is deleted elsewhere, also while a third member still holds that', () => {
+  const w = new World('a', 'b', 'c').edit('a', 'one').edit('b', 'one').edit('c', 'one');
+  w.edit('a', 'two').sync('a', 'b').edit('a', ''); // c was linked with the same content and has heard nothing yet
+  w.sync();
+  assert.deepEqual(w.texts(), ['', 'two', 'one'], 'the deletion never knew the copy of c, so nobody moves');
+  assert.deepEqual(heads(w.rows('c')).map((head) => [head.sha, head.members]), [['', ['a']], [sha('one'), ['c']]]);
+});
+
 test('a member that lost its state counts under a new name: its new change is never taken for an old one', () => {
   const w = new World('a', 'b').edit('a', 'O').sync().edit('b', '1').edit('b', '2').edit('b', '3').sync().edit('a', 'T').sync();
   w.known.set('b', new Map());
@@ -204,6 +215,20 @@ test('a member set back to an old state (a backup) changes on under its new name
   w.edit('b', 'Y').sync();
   assert.deepEqual(w.texts(), ['X', 'Y', '2'], 'c built on the old 1, never on Y');
   assert.equal(w.waits('a'), 2);
+});
+
+test('a vector stays small enough to travel: from many names on a member counts under one it has there', () => {
+  const content = (n: number): Row => ({ sha: sha(`text ${n}`), size: 0, at: 0, vv: {} });
+  const run = (member: string, n: number): Count => ({ name: `${member}-------`.slice(0, 8) + String(n).padStart(4, '0'), n: 2 });
+  let row = { ...content(0), vv: found(new Map(), 'a', run('a', 0), content(0).sha) };
+  for (let n = 1; n < 1200; n++) { // each in a run of its own
+    const next = { ...content(n), vv: found(new Map([['a', row]]), 'a', run('a', n), content(n).sha) };
+    assert.deepEqual(heads(new Map([['a', next], ['b', row]])).map((head) => head.sha), [next.sha], `change ${n} came after the one before`);
+    row = next;
+  }
+  assert.equal(Object.keys(row.vv).length, 500);
+  const other = found(new Map([['a', row], ['b', row]]), 'b', run('b', 0), sha('from b'));
+  assert.equal(Object.keys(other).length, 501, 'one that has no name there yet gets its first');
 });
 
 test('typing the other version by hand is a change of its own: a decision made apart never swallows what comes after it', () => {
@@ -253,9 +278,15 @@ test('simulation: whatever members do apart, they end the same or in a conflict,
       const ok = next.sha ? next.saw.has(text) : [...here.saw].every((one) => next.saw.has(one));
       assert.ok(ok, `run ${run}: ${text} on ${member} gave way to ${name.get(next.sha) || 'a deletion'}, which never saw it (${history.join(' ')})`);
     };
+    const backups = new Map<string, { known: Map<string, Known>; text: string }>();
+    if (random(3) === 0) { // all had the same file before they were linked
+      name.set(sha('t0'), 't0');
+      for (const member of members) w.edit(member, 't0');
+      history.push('all=t0');
+    }
     for (let i = 0; i < 6 + random(14); i++) {
       const me = members[random(members.length)]!;
-      const what = random(20);
+      const what = random(22);
       if (what < 4) {
         const text = `t${name.size}`;
         name.set(sha(text), text);
@@ -263,7 +294,12 @@ test('simulation: whatever members do apart, they end the same or in a conflict,
         history.push(`${me}=${text}`);
       } else if (what === 4) { w.edit(me, ''); history.push(`${me}=deleted`); }
       else if (what === 5) { w.known.set(me, new Map()); w.link(me); history.push(`${me}:database lost`); }
-      else if (what === 6) {
+      else if (what >= 20) {
+        const back = backups.get(me);
+        if (back) { w.known.set(me, new Map(back.known)); w.disk.set(me, back.text); w.start(me); }
+        else backups.set(me, { known: new Map(w.rows(me)), text: w.disk.get(me) ?? '' });
+        history.push(`${me}:${back ? 'restored' : 'backup'}`);
+      } else if (what === 6) {
         const shown = heads(w.rows(me));
         const text = name.get(shown[random(shown.length)]?.sha ?? '')!;
         if (shown.length < 2 || (text && ![...w.disk.values()].includes(text))) continue; // nothing to decide, or nobody can hand it over

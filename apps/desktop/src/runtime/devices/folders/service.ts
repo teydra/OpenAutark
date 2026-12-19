@@ -235,8 +235,8 @@ export class FolderSync {
 
   /** The place for a folder on this device: checked, and made with `make`. */
   private async root(given: string, folder: string, make: boolean, agentId?: string): Promise<string> {
-    const root = path.resolve(given);
-    const why = localAbsolute(given) ? this.refusal({ device: selfId(this.s.db), path: root }, folder) : `${given} is no whole path of a folder on ${this.nameOf(selfId(this.s.db))}.`;
+    const root = localAbsolute(given) ? path.resolve(given) : given;
+    const why = this.refusal({ device: selfId(this.s.db), path: root }, folder);
     if (why) throw bad(why);
     this.letAgent(agentId, root);
     const there = await stat(root).catch(() => undefined);
@@ -278,6 +278,7 @@ export class FolderSync {
   /** Why `root` cannot hold `folder` on that device: this one, or a phone it reaches. */
   private refusal({ device, path: root }: Place, folder: string): string | undefined {
     const here = device === selfId(this.s.db);
+    if (here && !localAbsolute(root)) return `${root} is no whole path of a folder on ${this.nameOf(device)}.`;
     const closed = here ? refusalOf(root, zonesFor({ services: this.s })) : undefined;
     if (closed) return `${closed}: it cannot be synced.`;
     const platform = here ? process.platform : PHONE_PATHS;

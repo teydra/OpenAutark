@@ -1,6 +1,6 @@
 // What this device knows of the synced folders: their members (a name, a path per device), the row of every member at every
-// path (table folder_files), and for the members it runs itself the name its changes count under, the folder's marks and
-// the placements begun. Members, their state and their rows travel (sync/kinds/folders.ts); the rest stays here.
+// path (table folder_files), and for the members it runs itself the folder's marks and the placements begun. Members, their
+// state and their rows travel (sync/kinds/folders.ts); the rest stays here.
 // A row and its line in the change list are written in one transaction, so no change is known here and never sent.
 // Owns: these records. Never: decides, or touches a file.
 
@@ -18,8 +18,8 @@ export interface Member { name: string; device: string; path: string; through?: 
 export interface MemberState { hold?: string; problems: number }
 /** A placement that has begun: the row it makes, what was there before and where that went. */
 export interface Note extends Row { expect: string; aside: string }
-/** The name a member's changes count under and the marks its root may carry (two only while a new one is written). */
-export interface Link { name: string; marks: string[] }
+/** The marks a member's root may carry (two only while a new one is written). */
+export interface Link { marks: string[] }
 
 /** What the engine needs of the records: the side of one member. */
 export interface MemberStore {
@@ -37,7 +37,7 @@ export interface MemberStore {
   holding(sha: string): string[];
   link(): Link | undefined;
   setLink(link: Link): void;
-  /** Forgets my rows and takes a new name: the folder is linked as for the first time. */
+  /** Forgets my rows: the folder is linked as for the first time. */
   relink(link: Link): void;
   notes(): Map<string, Note>;
   note(rel: string, note: Note | undefined): void;

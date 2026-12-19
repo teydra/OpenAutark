@@ -175,6 +175,18 @@ test('back: only the very content that was set aside returns, and only where not
   assert.equal(read('a.txt'), 'one');
 });
 
+test('trash: a file deleted more than once on one day is there with every content it had, in the one folder of that day', async (t) => {
+  const { root, source, read } = folder(t);
+  const went: string[] = [];
+  for (const text of ['one', 'two', 'three', 'two']) {
+    await bring(source, 'sub/a.txt', '', text);
+    const { aside, put } = await bring(source, 'sub/a.txt', text, '');
+    assert.ok(typeof put === 'object' && 'done' in put);
+    went.push(aside);
+  }
+  assert.deepEqual(went.map((aside) => read(`${OWN}/${aside}`)), ['one', 'two', 'three', 'two']);
+  assert.equal(readdirSync(path.join(root, OWN, 'trash')).length, 1, 'a file that comes and goes all day pushes no older day out');
+});
 test('trash: a dropped version has its own name, a file and a folder of one name both fit, the oldest days go by number', async (t) => {
   const { root, source, read } = folder(t, { 'a.txt': 'one' });
   const lost = await source.aside('sub/a.txt', 'lost', sha('one'));

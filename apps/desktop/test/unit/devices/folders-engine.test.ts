@@ -277,6 +277,32 @@ test('a folder that is missing, lost its mark or is suddenly empty is never a de
   assert.deepEqual([a.tree(), b.tree()], [all, all]);
 });
 
+test('a change made after another version was taken stays beside a decision that saw only the copy before it', async (t) => {
+  const [net, a, b, c] = await setup(t, ['a', 'b', 'c']);
+  net.off('a', 'b', 'c');
+  for (const pc of [a, b, c]) pc.write('plan.md', 'the same');
+  await net.calm(); // each has it from its own hand
+  net.off('b');
+  await net.calm(); // c knows the copy of a
+  net.off('a', 'b', 'c');
+  b.write('plan.md', 'from b');
+  await net.calm(); // b has heard of nobody's copy
+  net.off('c');
+  await net.calm();
+  assert.equal(a.read('plan.md'), 'from b');
+  net.off('a', 'b', 'c');
+  a.write('plan.md', 'what a made of it');
+  c.write('plan.md', 'from c');
+  await net.calm();
+  net.off('a');
+  await net.calm();
+  assert.equal(await c.settle('plan.md', 'c'), undefined); // it saw what b has, nothing newer of a
+  await net.calm();
+  net.off();
+  await net.calm();
+  assert.deepEqual([a, b, c].map((pc) => pc.read('plan.md')), ['what a made of it', 'from c', 'from c']);
+  for (const pc of [a, b, c]) assert.deepEqual(pc.conflicts(), ['plan.md']);
+});
 test('a database or a folder that came back from a backup rolls nothing back', async (t) => {
   const [net, a, b] = await setup(t, ['a', 'b'], { f: '1', g: 'g' });
   const tables = ['folder_files', 'kv'].map((name) => [name, b.db.all<Record<string, string>>(`SELECT * FROM ${name}`)] as const);

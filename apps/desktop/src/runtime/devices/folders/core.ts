@@ -1,9 +1,9 @@
 // The one set of rules by which copies of a file on several members stay the same (folder sync, CEO 19.12.2026: "as simple
 // as possible, reliability over features"). Pure: it compares what every member says it holds and knows nothing of devices,
 // folders, disks or who uses it.
-// A member writes one row per path: the content it holds (sha256, '' = deleted) and a version vector – how many changes each
-// member made to it, the fingerprint of the last common state for any number of members. No clock decides anything; a
-// version's time and size are only shown.
+// A member writes one row per path: the content it holds (sha256, '' = deleted) and a version vector – per member and run of
+// its app a count that only goes up (Count), the fingerprint of the last common state for any number of members. No clock
+// decides anything; a version's time and size are only shown.
 // - new, changed or deleted on one member, untouched on the others: its version saw theirs, they take it (step).
 // - changed on two members apart: neither saw the other – a conflict: nobody moves until someone decides (heads > 1).
 //   Deleted on one and changed on the other is the same.
@@ -41,9 +41,10 @@ function after(a: Row, b: Row): boolean {
 /** The newest versions of a path, one per content, ordered by member: one = settled, more = a conflict. */
 export function heads(rows: Rows): Head[] {
   const all = [...rows].sort(([a], [b]) => (a < b ? -1 : 1));
+  const last = all.filter(([, row]) => !all.some(([, other]) => dominates(other.vv, row.vv)));
   const out = new Map<string, Head>();
-  for (const [member, row] of all) {
-    if (all.some(([, other]) => after(other, row))) continue;
+  for (const [member, row] of last) {
+    if (last.some(([, other]) => after(other, row))) continue; // a linked copy gives way to a version still standing, not to one deleted since
     const same = out.get(row.sha);
     if (same) { same.vv = joinVv(same.vv, row.vv); same.members.push(member); } else out.set(row.sha, { ...row, members: [member] });
   }
@@ -63,31 +64,45 @@ export function step(rows: Rows, me: string): Step {
 }
 
 const joined = (rows: Iterable<Row>): Vv => [...rows].reduce<Vv>((vv, row) => joinVv(vv, row.vv), {});
-const bump = (vv: Vv, link: string): Vv => ({ ...vv, [link]: (vv[link] ?? 0) + 1 });
 
 /**
- * The vector of the content `sha` ('' = gone) that member `me` found at a path where its row says something else. `link` is
- * the name its changes count under – a new one at every linking, so a member that lost its state never counts twice.
+ * What a member counts a change as. `name` begins with eight characters of its own and is a new one at every start, `n` goes up
+ * with every change of that run and is never 1: no two changes count alike, also when all the member knew came back from a
+ * backup, or another version took the place of one it had counted.
  */
-export function found(rows: Rows, me: string, link: string, sha: string): Vv {
+export interface Count { name: string; n: number }
+/**
+ * Names in a vector from which on a member goes on under one it has there: every device refuses a row with 1000. A file
+ * changed in that many runs is the one case where a change after a backup of everything can count like one made before.
+ */
+const MANY = 500;
+
+function bump(vv: Vv, { name, n }: Count): Vv {
+  const names = Object.keys(vv);
+  const old = names.length < MANY || names.includes(name) ? undefined : names.find((one) => one.length === name.length && one.startsWith(name.slice(0, 8)));
+  return old ? { ...vv, [old]: vv[old] + 1 } : { ...vv, [name]: n };
+}
+
+/** The vector of the content `sha` ('' = gone) that member `me` found at a path where its row says something else. */
+export function found(rows: Rows, me: string, count: Count, sha: string): Vv {
   const mine = rows.get(me);
   const all = [...rows.values()];
   const equal = all.filter((row) => row.sha === sha);
   if (!mine) {
     if (equal.length && sha) return joined(equal); // it holds what others hold
     const gone = all.length > 0 && all.every((row) => row.sha === '');
-    return bump({ ...(gone ? joined(all) : {}), [birthMark(sha)]: 1 }, link); // only deletions are known: it comes back
+    return bump({ ...(gone ? joined(all) : {}), [birthMark(sha)]: 1 }, { ...count, n: 1 }); // only deletions are known: it comes back
   }
   const taken = equal.filter((row) => after(row, mine));
   if (taken.length) return joined(taken); // a version placed here whose row was not written any more (a crash)
-  return bump(joined(all.filter((row) => row.sha === mine.sha)), link); // only what is the same as mine: a version not placed here was not seen
+  return bump(joined(all.filter((row) => row.sha === mine.sha)), count); // only what is the same as mine: a version not placed here was not seen
 }
 
 const lostMark = (sha: string): string => `l${sha.slice(0, 16)}`;
 
 /** The vector of the decision for `sha` over exactly the rows that were shown; it names the contents that lost. */
-export function decided(shown: Rows, link: string, sha: string): Vv {
-  const vv = bump(joined(shown.values()), link);
+export function decided(shown: Rows, count: Count, sha: string): Vv {
+  const vv = bump(joined(shown.values()), count);
   for (const row of shown.values()) if (row.sha && row.sha !== sha) vv[lostMark(row.sha)] = 1;
   return vv;
 }

@@ -99,21 +99,25 @@ const days = (names: readonly string[]): string[] => names.filter((name) => /^\d
 export const overdue = (names: readonly string[]): string[] => days(names).slice(0, -TRASH_DAYS);
 
 /**
- * Where `rel` goes when it makes room, below OWN: replaced = the one last copy, deleted and lost = today's folder of the trash,
- * a new one where a file lies in the way of a folder or the other way round. `trash`: the names in the trash; `kinds`: what
- * lies at paths below OWN.
+ * Where `rel` goes when it makes room, below OWN: replaced = the one last copy, deleted and lost = today's folder of the trash.
+ * Nothing there is ever overwritten by another content: a lost version and a file deleted once more today are named by their
+ * content, and where a file lies in the way of a folder or the other way round, a new day folder begins. `trash`: the names in
+ * the trash; `kinds`: what lies at paths below OWN.
  */
 export async function asidePath(rel: string, why: 'replaced' | 'deleted' | 'lost', sha: string, trash: () => Promise<string[]>, kinds: (paths: string[]) => Promise<Array<Kind | undefined>>): Promise<string> {
   const { dir, name, ext, base } = posix.parse(rel);
   if (why === 'replaced') return `replaced/${createHash('sha256').update(rel).digest('hex').slice(0, 12)}/${base}`;
-  const file = why === 'lost' ? posix.join(dir, `${name} (${sha.slice(0, 8)})${ext}`) : rel;
+  const named = posix.join(dir, `${name} (${sha.slice(0, 8)})${ext}`);
   const today = new Date().toISOString().slice(0, 10);
   const last = days(await trash()).at(-1);
   if (last?.slice(7) === today) {
-    const ask = [`trash/${last}/${file}`];
-    for (let up = posix.dirname(file); up !== '.'; up = posix.dirname(up)) ask.push(`trash/${last}/${up}`);
-    const [there, ...above] = await kinds(ask);
-    if (there !== 'dir' && above.every((kind) => kind === undefined || kind === 'dir')) return ask[0]!;
+    const ask = [rel, named];
+    for (let up = posix.dirname(rel); up !== '.'; up = posix.dirname(up)) ask.push(up);
+    const [plain, same, ...above] = await kinds(ask.map((one) => `trash/${last}/${one}`));
+    if (above.every((kind) => kind === undefined || kind === 'dir')) {
+      if (why === 'deleted' && plain === undefined) return `trash/${last}/${rel}`;
+      if (same === undefined || same === 'file') return `trash/${last}/${named}`;
+    }
   }
-  return `trash/${String(Number(last?.slice(0, 6) ?? 0) + 1).padStart(6, '0')}-${today}/${file}`;
+  return `trash/${String(Number(last?.slice(0, 6) ?? 0) + 1).padStart(6, '0')}-${today}/${why === 'lost' ? named : rel}`;
 }

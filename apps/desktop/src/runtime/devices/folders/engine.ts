@@ -4,14 +4,15 @@
 // - A change counts when two looks SETTLE_MS apart see the same; what cannot be read is never taken for gone; a root that is
 //   missing, lost its mark or got another folder's rests with a reason; one whose files are all gone is linked anew, so they come back.
 // - The mark in the root changes with every pass that wrote rows. One the records do not know – a restored backup of the
-//   folder or of the database – links anew as well: linking loses and deletes nothing.
+//   folder or of the database – links anew as well: linking loses and deletes nothing. When both came back together they fit;
+//   what is changed then counts under this run's own name, so it stays beside what had been made after the backup.
 // - Before a file moves, a note says what is about to happen; the next look finishes or undoes what broke off.
 // Owns: this loop. Never: decides a conflict, or compares times.
 
 import { randomBytes } from 'node:crypto';
 import { errorText, unref } from '../basics.ts';
 import type { Piece } from '../files/index.ts';
-import { decided, found, lost, secondName, step, token, type Head, type Row } from './core.ts';
+import { decided, found, lost, secondName, step, token, type Count, type Head, type Row } from './core.ts';
 import { WHY, type Listing, type Source } from './source.ts';
 import type { MemberStore, Note } from './store.ts';
 
@@ -69,9 +70,12 @@ export class Engine {
   /** Why a version could not be brought or placed. */
   private troubles = new Map<string, string>();
   private wrote = false;
+  /** What the last change made here counted as (core.ts Count). Never written down: what comes back from a backup would count on from there. */
+  private counted: Count;
 
   constructor(options: EngineOptions) {
     this.o = options;
+    this.counted = this.newCount();
     this.settleMs = options.settleMs ?? SETTLE_MS;
     this.arm();
   }
@@ -125,7 +129,7 @@ export class Engine {
         if (why) return why;
       }
       const mine = rows.get(store.me)?.sha ?? '';
-      const row = { sha: head.sha, size: head.size, at: head.at, vv: decided(rows, store.link()!.name, head.sha) };
+      const row = { sha: head.sha, size: head.size, at: head.at, vv: decided(rows, this.count(), head.sha) };
       if (mine !== head.sha) {
         const why = (head.sha ? await this.bring(rel, head, true) : undefined) ?? await this.put(rel, mine, row, 'lost');
         if (why !== undefined) return why || SAID.away;
@@ -194,12 +198,15 @@ export class Engine {
   }
 
   private newMark = (): string => `${this.o.id} ${random()}`;
+  private newCount = (): Count => ({ name: `${this.o.store.me.slice(0, 8)}${random()}`, n: 1 });
+  private count(): Count { return this.counted = { ...this.counted, n: this.counted.n + 1 }; }
 
   /** The root gets its mark first: when it breaks off here, the mark is unknown and it is linked once more. */
   private async linkAnew(): Promise<void> {
     const mark = this.newMark();
     await this.o.source.setMark(mark);
-    this.o.store.relink({ name: random(), marks: [mark] });
+    this.counted = this.newCount(); // the rows go, so every file is born once more
+    this.o.store.relink({ marks: [mark] });
     this.pending.clear();
     this.listing = undefined;
     this.lookAt = 0;
@@ -210,9 +217,9 @@ export class Engine {
     if (!this.wrote) return;
     const link = this.o.store.link()!;
     const mark = this.newMark();
-    this.o.store.setLink({ ...link, marks: [mark, ...link.marks] });
+    this.o.store.setLink({ marks: [mark, ...link.marks] });
     await this.o.source.setMark(mark);
-    this.o.store.setLink({ ...link, marks: [mark] });
+    this.o.store.setLink({ marks: [mark] });
     this.wrote = false;
   }
 
@@ -269,7 +276,7 @@ export class Engine {
   /** What was found at a path is this member's version now. */
   private record(rel: string, content: Omit<Row, 'vv'>, stamp: string): void {
     const { store } = this.o;
-    store.tx(() => store.put(rel, { ...content, vv: found(store.rows(rel), store.me, store.link()!.name, content.sha) }, stamp));
+    store.tx(() => store.put(rel, { ...content, vv: found(store.rows(rel), store.me, this.count(), content.sha) }, stamp));
     this.wrote = true;
   }
 
@@ -380,6 +387,6 @@ export class Engine {
     if (mine) return mine === head.sha ? undefined : SAID.taken;
     const { sha, size, at } = head;
     const why = await this.bring(from, head, true);
-    return why ?? this.put(rel, '', { sha, size, at, vv: found(rows, store.me, store.link()!.name, sha) }, 'replaced');
+    return why ?? this.put(rel, '', { sha, size, at, vv: found(rows, store.me, this.count(), sha) }, 'replaced');
   }
 }

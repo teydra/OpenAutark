@@ -3,11 +3,12 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SAID } from '../../../src/runtime/devices/folders/engine.ts';
 import { OWN } from '../../../src/runtime/devices/folders/source.ts';
+import { MEMBERS } from '../../../src/runtime/devices/folders/store.ts';
 import { FOLDER_METHOD } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Device, PIECE, calm, code, down, mesh, pieces, places, until, up } from './folders-rig.ts';
@@ -239,6 +240,73 @@ test('an app that learns synced folders later gets all of them, and one that was
   assert.deepEqual(Object.keys(a.tree()), ['mine.md', 'more.md', 'plan.md']);
   assert.equal(b.read('plan.md'), 'two');
   assert.deepEqual(a.conflicts(), []);
+});
+
+/** A backup of a whole device: its records and its folder with the mark. Returns what puts both back, for the app to find at its next start. */
+function backup({ pc, root }: Device): () => void {
+  const { db } = pc.h;
+  const tables = ['folder_files', 'kv', 'feed', 'sqlite_sequence'].map((name) => [name, db.all<Record<string, string>>(`SELECT * FROM ${name}`)] as const);
+  const copy = (from: string, to: string) => cpSync(from, to, { recursive: true, preserveTimestamps: true });
+  copy(root, `${root}-backup`);
+  return () => {
+    rmSync(root, { recursive: true });
+    copy(`${root}-backup`, root);
+    for (const [name, rows] of tables) {
+      db.run(`DELETE FROM ${name}`);
+      for (const row of rows) db.run(`INSERT INTO ${name} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, Object.values(row));
+    }
+  };
+}
+
+test('a device that came back whole from a backup: what is changed there before its first sync is never taken for a change it made before', async (t) => {
+  const { net, all: [a, b] } = mesh(t, 'a', 'b');
+  const changed = ['built.md', 'once.md', 'twice.md'];
+  for (const rel of [...changed, 'same.md', 'gone.md']) a.write(rel, 'as in the backup');
+  await a.folders.set({ name: 'Notes', places: places(a, b) });
+  await calm(a, b);
+  const restore = backup(a);
+  for (const rel of [...changed, 'same.md']) a.write(rel, 'after the backup');
+  a.remove('gone.md');
+  await calm(a, b);
+  a.write('twice.md', 'after the backup, twice');
+  b.write('built.md', 'b went on');
+  await calm(a, b);
+
+  a.pc.detach();
+  net.part(a.pc, b.pc);
+  await a.folders['turn'];
+  restore();
+  for (const { pc } of [a, b]) pc.h.clock.advance(60_000); // the records went back, the time did not
+  for (const rel of changed) a.write(rel, 'new');
+  a.pc.restart();
+  await calm(a);
+  net.together(a.pc, b.pc);
+  relink(net);
+  await calm(a, b);
+  assert.deepEqual(changed.map((rel) => a.read(rel)), ['new', 'new', 'new'], 'no new change gives way unasked');
+  assert.deepEqual(changed.map((rel) => b.read(rel)), ['b went on', 'after the backup', 'after the backup, twice']);
+  for (const device of [a, b]) {
+    assert.deepEqual(device.conflicts().sort(), changed);
+    assert.deepEqual([device.read('same.md'), device.read('gone.md')], ['after the backup', undefined], 'what was not touched since follows without a question');
+  }
+});
+
+test('a place that came over the sync is checked like one named here: a path that is not whole starts nothing', async (t) => {
+  const { all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
+  b.write('plan.md', 'one');
+  const id = await b.folders.set({ name: 'Notes', places: places(b, c) });
+  await calm(a, b, c);
+  const store = b.folders['store'];
+  const member = '0'.repeat(16);
+  for (const given of ['notes', 'C:notes']) {
+    b.pc.h.db.tx(() => { store.setMember(id, member, { name: 'Notes', device: 'a', path: given }); store.changed(MEMBERS, `${id}/${member}`); });
+    await calm(a, b, c);
+    assert.equal(a.engines.length, 0);
+    for (const device of [a, b]) {
+      const holds = device.folders.list()[0].members.filter((one) => one.device === 'a').map((one) => one.hold);
+      assert.deepEqual(holds, [`${given} is no whole path of a folder on a.`], device.id);
+    }
+  }
 });
 
 test('a device that leaves the company leaves its folders; its files stay, and the others go on', async (t) => {
