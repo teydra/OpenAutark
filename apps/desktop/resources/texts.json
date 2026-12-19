@@ -783,9 +783,8 @@
    ]
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 6,
-   "sha256": "529fa3871d1b89d8bf49bfadf785da0e44eaa89666497dc841ff61b51ecc9e51",
-   "minApp": "0.3.63",
+   "v": 7,
+   "sha256": "f57b7cbad3590734311567190ef9d5b61ad7e11921c90840c86faf5f4757d938",
    "uses": [
     "agents.update"
    ]

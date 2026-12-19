@@ -43,8 +43,9 @@ those who lead others, `{{^leads}}…{{/leads}}` one only for those who don't; `
 `{{#secure}}…{{/secure}}` parts follow the PC's security mode. My own copy holds just the lines that apply to me.
 
 ## How I change a text
-- With `agents.setText` (`agentId`, `id`, `text`): `id` is `how`, `system`, `language`, `security/trust/<topic>` or
-  `human`; `text: null` removes my copy, so the company's text or the standard stands for me again. Or I edit the file.
+- With `agents.setText` (`agentId`, `id`, `text`): `id` is `how`, `system`, `language` or
+  `security/trust/<topic>`; `text: null` removes my copy, so the company's text or the standard stands for me again. Or I
+  edit the file.
 - The company's copy of How I work or the language: `texts.setCompany` (`id` `how` or `language`) or the file; the
   security texts in Trust AI mode by editing `security/trust/<topic>.md` when the person clearly wants it, in Secure mode
   only the person changes them in Settings › Security.

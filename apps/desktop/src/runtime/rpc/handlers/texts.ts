@@ -31,7 +31,7 @@ export function register(table: HandlerTable): void {
 
   table.add('agents.setText', { agent: ownAgent('setup'), secure: true, params: {
     type: 'object',
-    description: 'Writes an agent\'s own copy of a text – id how, system, language, security/trust/<topic> or human; text null removes it, so the company\'s text or the standard stands for it again.',
+    description: 'Writes an agent\'s own copy of a text – id how, system, language or security/trust/<topic>; text null removes it, so the company\'s text or the standard stands for it again.',
     properties: { agentId: { type: ['string', 'null'], maxLength: 128 }, id: { type: 'string', maxLength: 64 }, text: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
