@@ -4,6 +4,7 @@
 // confirmed, in a quest; `from` names the door (phone · float · a chat – the task's origin, rebuild tasks P7). Files are checked like a chat message's (messages.ts attachmentsOf: stored files only).
 // The line names no owner (08.12.2026); "Give to…" on the task hands it on. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
 // tasks.draft/saveDraft: the same line while it is unsent (runtime/tasks/draft.ts), for the owner and their own phone only.
+// tasks.now: what matters to the owner right now, for the phone's bubble (runtime/tasks/now.ts) – for the same two only.
 // Owns: param checks and scope rules. Never: business logic.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -11,7 +12,8 @@ import { LINE_DEVICES, LINE_TEXT_MAX, type LineFrom } from '../../../shared/mode
 import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX } from '../../../shared/model/task-draft.ts';
 import { saveTaskDraft, taskDraft } from '../../tasks/draft.ts';
 import { addLine } from '../../tasks/line.ts';
-import { bad, id, input, oneOf, onlyKeys, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
+import { nowList } from '../../tasks/now.ts';
+import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { attachmentsOf } from './messages.ts';
 
@@ -39,6 +41,12 @@ export function register(table: HandlerTable): void {
     return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}) }, HUMAN_ID);
   });
   table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'the owner\'s one unsent task line (Tasks page and phone bubble)', properties: {} } }, (_params, ctx) => taskDraft(ctx.services));
+  table.add('tasks.now', { agent: 'open', params: {
+    type: 'object',
+    description: 'what matters to the owner right now: due to-dos and chats with unread lines, the most pressing first. rank: wait for the AI\'s order.',
+    properties: { rank: { type: 'boolean' } },
+    additionalProperties: false,
+  } }, (params, ctx) => nowList(ctx.services, { rank: optBool(input(params), 'rank') }));
   table.add('tasks.saveDraft', { agent: 'open', params: {
     type: 'object',
     description: 'saves the unsent task line from the state (store, rev) it was made from; saved: false brings the line as it is now when it changed since.',
