@@ -44,6 +44,8 @@ export interface EventMap {
   // tasks
   'task.upserted': TaskView;
   'task.removed': { id: string; conversationId?: string }; // no conversationId: a chat-free task (B-054)
+  /** The owner's unsent task line changed (shared/model/task-draft.ts): ids only, read it with tasks.draft (topic system – the one the phone's app holds; never a person of the organisation). */
+  'task.draft': { store: string; rev: number; save: string };
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
   'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */

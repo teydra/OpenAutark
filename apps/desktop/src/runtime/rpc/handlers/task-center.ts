@@ -3,10 +3,13 @@
 // runtime/tasks/quick.ts quickCreate (the function) – the router's to place by default, or their own at a time they
 // confirmed, in a quest; `from` names the door (phone · float · a chat – the task's origin, rebuild tasks P7). Files are checked like a chat message's (messages.ts attachmentsOf: stored files only).
 // The line names no owner (08.12.2026); "Give to…" on the task hands it on. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
+// tasks.draft/saveDraft: the same line while it is unsent (runtime/tasks/draft.ts), for the owner and their own phone only.
 // Owns: param checks and scope rules. Never: business logic.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LINE_DEVICES, LINE_TEXT_MAX, type LineFrom } from '../../../shared/model/task-center.ts';
+import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX } from '../../../shared/model/task-draft.ts';
+import { saveTaskDraft, taskDraft } from '../../tasks/draft.ts';
 import { addLine } from '../../tasks/line.ts';
 import { bad, id, input, oneOf, onlyKeys, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -34,6 +37,29 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const quest = optId(o, 'quest');
     return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}) }, HUMAN_ID);
+  });
+  table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'the owner\'s one unsent task line (Tasks page and phone bubble)', properties: {} } }, (_params, ctx) => taskDraft(ctx.services));
+  table.add('tasks.saveDraft', { agent: 'open', params: {
+    type: 'object',
+    description: 'saves the unsent task line from the state (store, rev) it was made from; saved: false brings the line as it is now when it changed since.',
+    properties: {
+      store: { type: 'string', maxLength: 64 },
+      rev: { type: 'number' },
+      save: { type: 'string', maxLength: 100, description: 'this save\'s own id' },
+      text: { type: 'string', maxLength: DRAFT_TEXT_MAX },
+      attachments: { type: 'array', maxItems: DRAFT_FILES_MAX },
+    },
+    required: ['store', 'rev', 'save', 'text', 'attachments'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const files = (o.attachments as unknown[]).map((entry) => input(entry));
+    const here = files.filter((file) => ctx.services.files.get(text(file, 'fileId', { max: 64 })));
+    return saveTaskDraft(ctx.services, {
+      store: String(o.store), rev: optNum(o, 'rev', { min: 0 }) ?? 0, save: text(o, 'save', { max: 100 }),
+      text: optText(o, 'text', { max: DRAFT_TEXT_MAX, multiline: true, allowEmpty: true }) ?? '',
+      attachments: attachmentsOf(ctx.services, here, { max: DRAFT_FILES_MAX }),
+    }, files.filter((file) => !here.includes(file)).map((file) => String(file.fileId)));
   });
 }
 
