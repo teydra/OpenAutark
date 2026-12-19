@@ -91,7 +91,7 @@ function secureLine(security: SecuritySettings): string {
   return [
     `Secure mode: some things here are closed. When I need one, the app holds the step and asks the CEO, who opens it once, always for that setting or always for that place; meanwhile I go on with what is open and look for no way around. ${CEOS_OWN}`,
     `Open without asking: ${open.join('; ')}.`,
-    `The app asks first: ${asks.join('; ')}.`,
+    ...(asks.length ? [`The app asks first: ${asks.join('; ')}.`] : []),
     `Closed: spending money (the app refuses stored payment data and the pay and order buttons it recognises; a payment it cannot see ${UNSEEN} is still not mine to make), reports to Autark's maker, and operating Autark's own window.`,
   ].join('\n');
 }

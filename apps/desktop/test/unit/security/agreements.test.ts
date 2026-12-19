@@ -68,4 +68,6 @@ test('Secure mode: an opened switch moves from asking to open; money stays close
   assert.match(asks!, /each hire, change or archive of an agent\.$/);
   assert.match(closed!, /spending money/);
   assert.match(secure({ web: 'ask' })[2]!, /; each search, page or download;/);
+  const all = secure({ read: 'all', write: 'all', web: 'yes', computer: 'yes', commands: 'yes', phone: 'yes', message: 'yes', publish: 'yes', accounts: 'yes', setup: 'yes', team: 'yes' });
+  assert.deepEqual(all.map((line) => line.split(':')[0]), ['Secure mode', 'Open without asking', 'Closed'], 'nothing left to ask for: no empty line');
 });
