@@ -1,6 +1,7 @@
 // computer.* tools: what agents call to see and operate a PC (this one or a linked one – the
-// registry forwards `remote` tools to ctx.deviceId). Thin adapters over ComputerService;
-// computer.act (element steps) is computer/act-tool.ts.
+// registry forwards `remote` tools to ctx.deviceId). Thin adapters over ComputerService. Agents see computer.windows,
+// ui_tree, screenshot and act; computer.act (act-tool.ts) does its actions with the tools click, type, key, scroll and drag
+// here and the element steps (element-tool.ts). Under their own names those are `hidden`: callable, not listed.
 // Owns: schemas, descriptions, action summaries for the run journal, which window and app each seen element
 // belongs to (computer/seen.ts), output formatting (a UI tree carries `structured.app` when this PC knows the
 // window's app, and computer.windows the list: the registry's app hints read them, knowledge/site-notes.ts).
@@ -29,7 +30,7 @@
 // KI-Runde 17.11.2026: computer.wait and computer.batch (flow-tools.ts) beside these; a ui_tree search finds up to maxNodes
 // matches (at most the helper's 100, default 20) and, when it stops early, says how to get the rest.
 
-import type { ToolDef, ToolOutput } from '../tools/types.ts';
+import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { resolvePath } from '../tools/builtin/files.ts';
@@ -37,8 +38,9 @@ import type { Screenshot } from './capture.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import { deviceAction as device, labelWords, onThisPc, RefLabels, WindowApps } from './seen.ts';
 import { actTool } from './act-tool.ts';
-import { ANCHOR_SCHEMA, dragPoints, OFFSET_SCHEMA, resolveAnchor, type Anchor, type Offset } from './anchors.ts';
-import { WorkforceError } from '../../shared/errors.ts';
+import { elementTool } from './element-tool.ts';
+import { ANCHOR_SCHEMA, dragPoints, OFFSET_SCHEMA, resolveAnchor, type Anchor, type Offset, type Spot } from './anchors.ts';
+import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { judgeTyped, typedText } from '../secrets/handles.ts';
 import { callerOf } from './lease.ts';
 import { lockedDesktop, secureDesktopLine, UAC_BY_ELEMENT } from './broker.ts';
@@ -82,6 +84,8 @@ export function windowLine(window: WindowInfo): string {
   const rect = window.rect ? ` · ${window.rect[0]},${window.rect[1]} ${window.rect[2]}x${window.rect[3]}` : '';
   return `- window ${window.hwnd} "${window.title}" · ${window.process || 'unknown'} (pid ${window.pid})${rect}${flags ? ` ${flags}` : ''}`;
 }
+
+type TreeArgs = { window?: number; depth?: number; maxNodes?: number; name?: string; automationId?: string; role?: string };
 
 export function computerTools(computer: ComputerService): ToolDef[] {
   const refLabels = new RefLabels();
@@ -158,25 +162,51 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     },
   });
 
-  const uiTree = defineTool<{ window?: number; depth?: number; maxNodes?: number; name?: string; automationId?: string; role?: string }>({
+  const uiTree = defineTool<TreeArgs & { waitFor?: Record<string, unknown> }>({
     name: 'computer.ui_tree',
-    description: "Reads a window's UI elements with a ref each for computer.act, or searches them. Each with role, name, value, state, actions and centre point.",
+    replaces: { 'computer.snapshot': true },
+    description: "Reads a window's UI elements, each with a ref that computer.act works on. Each also has its role, name, value, state, actions and centre point. With name, automationId or role it searches them instead. With waitFor it waits first, for a text or a window to show, and then reads. For content that is only drawn (a canvas, a video, a game), computer.screenshot is the way.",
     inputSchema: {
       type: 'object',
       properties: {
-        window: { ...WINDOW, description: 'Default the one in front.' },
+        window: { ...WINDOW, description: 'A window id from computer.windows; default the one in front.' },
         depth: { type: 'integer', minimum: 1, maximum: 40 },
         maxNodes: { type: 'integer', minimum: 20, maximum: 2000, description: 'Elements to read; a search finds up to 100 (default 20).' },
-        name: { type: 'string', maxLength: 200, description: 'Search: name contains.' },
+        name: { type: 'string', maxLength: 200, description: 'Search: the name contains this.' },
         automationId: { type: 'string', maxLength: 200, description: 'Search: the exact automation id.' },
-        role: { type: 'string', maxLength: 40, description: 'Search: control type, e.g. button.' },
+        role: { type: 'string', maxLength: 40, description: 'Search: the control type, e.g. button.' },
       },
       additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, waits: true, waitsOn: 'screen', waitsFirst: true,
     needs: { gate: 'computer', app: true },
+    wire: (args) => ({ name: 'computer.ui_tree', args: { ...args }, ...(args.waitFor ? { since: '0.3.70' } : {}) }),
     describe: (args, ctx) => device(args.name || args.automationId || args.role ? 'Search a window\'s UI elements' : 'Read a window\'s UI elements', ctx, true, apps.app(args.window ?? apps.front)),
-    async run(args, ctx) {
+    async run({ waitFor, ...args }, ctx) {
+      if (!waitFor) return readWindow(args, ctx);
+      const ready = ctx.stepWait?.({ ...args, waitFor });
+      if (!ready) throw new WorkforceError('unavailable', 'Nothing here can wait for that.');
+      if ('refused' in ready) return failure(ready.refused);
+      ctx.status('waiting on the screen');
+      let line: string;
+      try { ({ line } = await ready.wait(text(''))); } finally { ready.close(); }
+      try {
+        const output = await readWindow({ ...args, window: args.window ?? await titled(waitFor.window, ctx) }, ctx);
+        return { ...output, content: [{ type: 'text', text: line }, ...output.content] };
+      } catch (error) {
+        ctx.signal.throwIfAborted();
+        return failure(`${line}\n${toErrorData(error).message}`); // what came of the wait stays said
+      }
+    },
+  });
+  /** The window a wait named by words of its title, when it is open now. */
+  async function titled(words: unknown, ctx: ToolContext): Promise<number | undefined> {
+    if (typeof words !== 'string') return undefined;
+    const list = await computer.windows(ctx.signal);
+    if (onThisPc(ctx)) apps.learn(list);
+    return list.find((window) => window.title.toLowerCase().includes(words.trim().toLowerCase()))?.hwnd;
+  }
+  async function readWindow(args: TreeArgs, ctx: ToolContext): Promise<ToolOutput> {
       ctx.status('reading the window');
       if (args.name || args.automationId || args.role) {
         const found = await computer.find({ window: args.window, name: args.name, automationId: args.automationId, role: args.role, max: args.maxNodes, signal: ctx.signal, caller: callerOf(ctx) });
@@ -192,13 +222,13 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       // B-080: a browser window's whole tree (not cut by maxNodes, read at least as deep as a read without a depth) without a page document says so.
       const frame = tree.truncated || (args.depth !== undefined && args.depth < TREE_DEPTH) ? undefined : frameOnly(tree.window.title, tree.text);
       return withNotes({ ...text(`${head}${frame ? `\n${frame}` : ''}\n${tree.text}`), structured: { window: tree.window.hwnd, app: apps.app(tree.window.hwnd) } }, tree.shared);
-    },
-  });
+  }
 
-  const act = actTool(computer, refLabels, apps);
+  const element = elementTool(computer, refLabels, apps);
 
-  const click = defineTool<{ x: number; y: number; button?: 'left' | 'right' | 'middle' | 'none'; count?: number; coords?: 'screen' | 'screenshot'; motion?: MotionStyle }>({
-    name: 'computer.click',
+  // `at` here, and a plain point in a drag's from and to, come from computer.act only: the old names keep their schemas.
+  const click = defineTool<{ x?: number; y?: number; at?: Anchor; button?: 'left' | 'right' | 'middle' | 'none'; count?: number; coords?: 'screen' | 'screenshot'; motion?: MotionStyle }>({
+    name: 'computer.click', hidden: 'computer.act',
     description: 'Clicks at a screen point; button none only moves the pointer. An element with a ref I act on with computer.act.',
     inputSchema: {
       type: 'object',
@@ -208,16 +238,23 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
-    describe: (args, ctx) => device(`${args.button === 'none' ? 'Move the pointer to' : 'Click at'} ${args.x},${args.y}`, ctx, args.button === 'none', inFront()),
+    describe: (args, ctx) => {
+      const where = args.at ? refLabels.get(args.at.ref) ?? args.at.ref : args.x === undefined ? 'an element' : `${args.x},${args.y}`;
+      // over an element the pointer meets what is in front there: its app is known only while its window is that one
+      const app = args.at && refLabels.window(args.at.ref) !== apps.front ? undefined : inFront();
+      return device(`${args.button === 'none' ? 'Move the pointer to' : 'Click at'} ${where}`, ctx, args.button === 'none', app);
+    },
     async run(args, ctx) {
+      const caller = callerOf(ctx);
+      const to = args.at ? { ...resolveAnchor(args.at, (ref) => computer.elementRect(ref, caller)), coords: 'screen' as const } : { x: args.x!, y: args.y!, coords: args.coords };
       if (args.button !== 'none') forgetFront();
-      const step = { coords: args.coords, agentId: ctx.agent.id, signal: ctx.signal, caller: callerOf(ctx), motion: args.motion };
+      const step = { ...to, agentId: ctx.agent.id, signal: ctx.signal, caller, motion: args.motion };
       if (args.button === 'none') {
-        const point = await computer.move({ x: args.x, y: args.y, ...step });
+        const point = await computer.move(step);
         return withNotes(text(`Pointer at screen ${point.x},${point.y}.`), point.shared);
       }
       ctx.status('clicking');
-      const point = await computer.click({ x: args.x, y: args.y, button: args.button, count: args.count, ...step });
+      const point = await computer.click({ button: args.button, count: args.count, ...step });
       // Owner 24.11.2026: a click by coordinates on the secure desktop missed the UAC prompt's Yes – the element way follows it.
       const secure = !computer.usesSecureWindowsHelper() && lockedDesktop() ? `\nThis click went to the Windows secure desktop. ${UAC_BY_ELEMENT}` : '';
       return withNotes(text(`Clicked ${args.button ?? 'left'}${args.count && args.count > 1 ? ` ×${args.count}` : ''} at screen ${point.x},${point.y}. Not verified – observe the result.${secure}`), point.shared);
@@ -225,7 +262,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   });
 
   const type = defineTool<{ text: string; ref?: string }>({
-    name: 'computer.type',
+    name: 'computer.type', hidden: 'computer.act',
     description: 'Types text with the keyboard into the focused element and shows what it holds afterwards. A live app can move the focus while I type; a whole field value goes in at once with computer.act set_value.',
     inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 5000, description: 'Newlines press Enter.' }, ref: { type: 'string', maxLength: 20, description: 'An element to focus first.' } }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
@@ -254,7 +291,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   });
 
   const key = defineTool<{ keys: string; repeat?: number }>({
-    name: 'computer.key',
+    name: 'computer.key', hidden: 'computer.act',
     description: 'Presses a key or shortcut in the window in front, e.g. "ctrl+s".',
     inputSchema: { type: 'object', properties: { keys: { type: 'string', minLength: 1, maxLength: 40 }, repeat: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['keys'], additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
@@ -268,7 +305,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   });
 
   const scroll = defineTool<{ dy?: number; dx?: number; x?: number; y?: number; coords?: 'screen' | 'screenshot'; at?: Anchor; motion?: MotionStyle }>({
-    name: 'computer.scroll',
+    name: 'computer.scroll', hidden: 'computer.act',
     description: 'Scrolls with the mouse wheel over an element, at a point, or where the pointer is. For lists that support it, computer.act scroll is more precise.',
     inputSchema: {
       type: 'object',
@@ -290,12 +327,13 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     },
   });
 
-  type DragArgs = { x1?: number; y1?: number; x2?: number; y2?: number; from?: Anchor; to?: Anchor; by?: Offset; durationMs?: number; button?: 'left' | 'right' | 'middle'; coords?: 'screen' | 'screenshot'; motion?: MotionStyle };
+  type DragArgs = { x1?: number; y1?: number; x2?: number; y2?: number; from?: Spot; to?: Spot; by?: Offset; durationMs?: number; button?: 'left' | 'right' | 'middle'; coords?: 'screen' | 'screenshot'; motion?: MotionStyle };
+  const spotName = (spot: Spot) => ('ref' in spot ? refLabels.get(spot.ref) ?? spot.ref : `${spot.x},${spot.y}`);
   const dragWhat = (args: DragArgs) => (args.from
-    ? `Drag ${refLabels.get(args.from.ref) ?? args.from.ref} ${args.to ? `onto ${refLabels.get(args.to.ref) ?? args.to.ref}` : `by ${args.by?.dx ?? 0},${args.by?.dy ?? 0} px`}`
+    ? `Drag ${'ref' in args.from ? '' : 'from '}${spotName(args.from)} ${args.to ? `${'ref' in args.to ? 'onto' : 'to'} ${spotName(args.to)}` : `by ${args.by?.dx ?? 0},${args.by?.dy ?? 0} px`}`
     : `Drag from ${args.x1},${args.y1} to ${args.x2},${args.y2}`);
   const drag = defineTool<DragArgs>({
-    name: 'computer.drag',
+    name: 'computer.drag', hidden: 'computer.act',
     description: 'Drags smoothly between elements, by an offset, or between points. It suits timelines, sliders and selections; durationMs sets the speed.',
     inputSchema: {
       type: 'object',
@@ -315,7 +353,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       let points: { x1: number; y1: number; x2: number; y2: number; coords?: 'screen' | 'screenshot' };
       if (from) {
         if (!to === !by) throw new WorkforceError('bad_request', 'With from, give either to (an element) or by (dx, dy).');
-        const resolved = dragPoints(from, (to ?? by)!, (ref) => computer.elementRect(ref, caller));
+        const resolved = dragPoints(from, (to ?? by)!, (ref) => computer.elementRect(ref, caller), (point) => computer.screenPoint(point, rest.coords, ctx.agent.id));
         points = { x1: resolved.from.x, y1: resolved.from.y, x2: resolved.to.x, y2: resolved.to.y, coords: 'screen' };
       } else {
         if (![rest.x1, rest.y1, rest.x2, rest.y2].every((value) => typeof value === 'number')) throw new WorkforceError('bad_request', 'Give from with to or by, or the coordinates x1, y1, x2, y2.');
@@ -329,7 +367,8 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   });
 
   const wait = waitTool(computer, refLabels, apps);
-  const batch = batchTool([act, click, type, key, scroll, drag, wait]);
+  const batch = batchTool([element, click, type, key, scroll, drag, wait]);
+  const act = actTool(computer, refLabels, apps, { act: element, click, type, key, scroll, drag });
   return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, wait, batch], (caller) => computer.othersLine?.(caller) ?? '');
 }
 

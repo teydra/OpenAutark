@@ -45,7 +45,7 @@ test('every device tool exists with the right category, remote flag and visibili
   for (const tool of tools) {
     assert.match(tool.name, /^[a-z][a-z0-9_.-]{0,63}$/);
     assert.equal(tool.inputSchema.type, 'object', tool.name);
-    assert.ok(tool.description.length > 20 && tool.description.length < 650, tool.name); // browser.act says what took two tools before: one action, or several as steps
+    assert.ok(tool.description.length > 20 && tool.description.length < (tool.name === 'computer.act' ? 900 : 650), tool.name); // the two act tools say what took several tools before
     if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
     if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret') assert.equal(tool.remote, true, tool.name);
   }

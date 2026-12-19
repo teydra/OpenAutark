@@ -68,6 +68,13 @@ test('a colleague drops the task: outside steps are refused with who and why, wr
   }
   assert.deepEqual(r.ran, ['files.read', 'tools.find', 'tasks.update', 'chat.read', 'browser.tabs', 'computer.act']);
 
+  // several actions in one call: only when every one of them closes or minimizes a window
+  const close = { action: 'window_close', window: 7 };
+  assert.equal((await r.call('computer.act', { steps: [close, { waitFor: { timeoutMs: 100 } }, { action: 'window_minimize', window: 8 }] }, ctx)).isError, undefined);
+  for (const steps of [[close, { action: 'press', key: 'enter' }], [{ waitFor: { timeoutMs: 100 } }], []]) {
+    assert.match(text(await r.call('computer.act', { steps }, ctx)), /^Refused: computer\.act is an outside step/, JSON.stringify(steps));
+  }
+
   // A chat label does not give a part new authority; the refusal names the safe next step.
   const other = r.task('Independent open work');
   const part = r.base({ taskId: undefined, conversationId: undefined, split: { parentTaskId: todo.id, chat: other.id } as ToolContext['split'] });

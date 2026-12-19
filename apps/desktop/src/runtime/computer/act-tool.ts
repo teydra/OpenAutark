@@ -1,103 +1,258 @@
-// computer.act: an agent operates one UI element by its ref (or a name / automation id lookup),
-// or brings a window to the front – on this PC or a linked one (computer/tools.ts has the other
-// computer.* tools; computer/seen.ts the facts this PC's outputs showed).
-// Owns: computer.act's schema and description, how a step is summarised and its output. Never: acts without the observed name and role of its ref (the helper's precondition,
-// computer/service.ts), or hides that a step may have failed.
-// B-055: the step names its caller (lease.ts callerOf: the pointer lease, the agent's own refs, the
-// window memory), a click travels with `motion`, and a note says when another agent worked in the
-// same window lately.
-// B-080: a window step (window_close/minimize/maximize/restore) takes the window id alone (element-act.ts), and
-// `expect` is checked against the state the app shows within a bounded re-read.
+// computer.act: the one tool that acts on a PC – on an element by its ref, with the mouse or with the keyboard, one action or
+// several as `steps` (each with its own `waitFor`). Each action is done by the code that always did it: the element steps
+// (element-tool.ts) and the tools computer.click, type, key, scroll and drag (tools.ts), which agents no longer see but may
+// still call. So an action asks the gate, judges a typed secret and reads back exactly like the old call of the same kind.
+// Owns: the fields of an action, which of them belong to which action, which tool does it (`planOf`), finding an element by
+// its name for the actions that need its place, and the form an older linked PC understands (`wire`). Never: moves the
+// pointer or types itself, guesses between two elements of one name, or leaves out a field it was given – it refuses it.
 
-import type { ToolDef } from '../tools/types.ts';
-import { WorkforceError } from '../../shared/errors.ts';
-import { json } from '../tools/types.ts';
+import type { ActionDescription, ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
+import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
-import type { ActExpectation, ElementAction } from './element-act.ts';
-import type { ComputerService } from './service.ts';
+import { toErrorData, WorkforceError } from '../../shared/errors.ts';
+import { MOTION_STYLES, type MotionStyle } from '../../shared/model/pointer-motion.ts';
+import type { Need } from '../security/needs.ts';
+import { waitNeeds } from '../waits/condition.ts';
+import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
+import type { ActExpectation } from './element-act.ts';
+import { ELEMENT_ACTIONS, EXPECT_ARG } from './element-tool.ts';
+import { OFFSET_SCHEMA, type Anchor, type Offset, type Spot } from './anchors.ts';
 import { deviceAction, onThisPc, type RefLabels, type WindowApps } from './seen.ts';
-import { judgeTyped, typedText } from '../secrets/handles.ts';
+import type { ComputerService } from './service.ts';
 import { callerOf } from './lease.ts';
-import { MOTION_ARG } from './tool-notes.ts';
-import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
+import { BATCH_MAX, said } from './flow-tools.ts';
 
-const INT = { type: 'integer' };
-/** Steps that can bring another window to the front. */
-const ACTIVATING: ReadonlySet<string> = new Set(['invoke', 'click', 'double_click', 'right_click', 'select', 'toggle']);
+const NAME = 'computer.act';
+/** The version a linked PC needs for what its computer.* tools of before cannot say. */
+const SINCE = '0.3.70';
 
-const ELEMENT_ACTIONS: ElementAction[] = [
-  'invoke', 'set_value', 'toggle', 'expand', 'collapse', 'select', 'scroll_into_view', 'scroll', 'focus',
-  'click', 'double_click', 'right_click', 'window_close', 'window_minimize', 'window_maximize', 'window_restore',
-];
+/** The clicks as computer.click takes them. */
+const CLICKS = {
+  click: {}, double_click: { count: 2 }, triple_click: { count: 3 }, right_click: { button: 'right' }, middle_click: { button: 'middle' }, hover: { button: 'none' },
+} as const;
+const ACTIONS = [
+  'invoke', 'set_value', 'toggle', 'expand', 'collapse', 'select', 'focus', 'scroll', 'scroll_into_view',
+  'click', 'double_click', 'triple_click', 'right_click', 'middle_click', 'hover', 'wheel', 'drag', 'type', 'press',
+  'focus_window', 'window_close', 'window_minimize', 'window_maximize', 'window_restore',
+] as const;
+type Action = typeof ACTIONS[number];
 
-type ActArgs = { ref?: string; window?: number; name?: string; automationId?: string; role?: string; action: ElementAction | 'focus_window'; value?: string; expect?: ActExpectation; motion?: MotionStyle };
+const SPOT = { type: 'object', properties: { ref: { type: 'string', minLength: 2, maxLength: 16 }, x: { type: 'number' }, y: { type: 'number' } }, additionalProperties: false };
+const STEP_PROPS = {
+  action: { type: 'string', enum: [...ACTIONS] },
+  ref: { type: 'string', maxLength: 20, description: 'The element, from computer.ui_tree.' },
+  name: { type: 'string', maxLength: 200, description: 'Finds the element instead of a ref.' },
+  automationId: { type: 'string', maxLength: 200 },
+  role: { type: 'string', maxLength: 40 },
+  window: { type: 'integer', description: 'A window id from computer.windows: alone for focus_window and window_*.' },
+  x: { type: 'number', description: 'With y: a point instead of an element, for the clicks, hover and wheel.' },
+  y: { type: 'number' },
+  coords: { type: 'string', enum: ['screen', 'screenshot'], description: 'What x and y count in: screen pixels (the default) or the pixels of my last computer.screenshot.' },
+  value: { type: 'string', maxLength: 10_000, description: 'set_value and type: the text (in type a newline presses Enter); toggle: on or off; scroll: the direction.' },
+  key: { type: 'string', maxLength: 40, description: 'For press: a key or shortcut, e.g. "ctrl+s".' },
+  repeat: { type: 'integer', minimum: 1, maximum: 50, description: 'For press: how often.' },
+  dy: { type: 'integer', minimum: -50, maximum: 50, description: 'For wheel: notches, positive is down.' },
+  dx: { type: 'integer', minimum: -50, maximum: 50, description: 'For wheel: notches, positive is right.' },
+  from: { ...SPOT, description: "For drag, where it starts: {ref} an element's centre, {ref, x, y} a point inside it as fractions 0–1, or {x, y} a point." },
+  to: { ...SPOT, description: 'For drag, where the mouse lets go, in the same shapes.' },
+  by: { ...OFFSET_SCHEMA, description: 'For drag, in place of to: {dx, dy} in screen pixels from the start.' },
+  durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: 'For drag: how long it takes; sliders, timelines and selections follow a slow one.' },
+  expect: EXPECT_ARG,
+  motion: { type: 'string', enum: [...MOTION_STYLES], description: 'How the pointer moves: human (the default, a hand-like curve in the style of the person recorded), glide (short and visible) or instant.' },
+};
+const STEPS_PROP = {
+  type: 'array', minItems: 1, maxItems: BATCH_MAX, items: { type: 'object' },
+  description: 'In place of one action: several, in order, each with the fields of one action, e.g. [{action: "set_value", ref: "e7", value: "report.pdf"}, {action: "press", key: "enter", waitFor: {gone: "Save as"}}]. A step with only waitFor waits.',
+};
 
-/** computer.act over the facts it shares with the other computer tools (tools.ts computerTools). */
-export function actTool(computer: ComputerService, refLabels: RefLabels, apps: WindowApps): ToolDef {
-  return defineTool<ActArgs>({
-    name: 'computer.act',
-    description: 'Acts on a UI element by ref: invoke, set a value, toggle, select, scroll or click. Window actions too; it acts only while the element still matches what I saw, and invoke, toggle, select and set_value need no mouse, so they run while someone else uses it.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        ref: { type: 'string', maxLength: 20 },
-        window: { ...INT, description: 'A window id: alone for focus_window and window_*.' },
-        name: { type: 'string', maxLength: 200, description: 'Finds the element instead of a ref.' },
-        automationId: { type: 'string', maxLength: 200 },
-        role: { type: 'string', maxLength: 40 },
-        action: { type: 'string', enum: [...ELEMENT_ACTIONS, 'focus_window'] },
-        value: { type: 'string', maxLength: 10_000, description: 'set_value text; toggle on/off; scroll direction.' },
-        expect: {
-          type: 'object',
-          description: 'What holds of the element afterwards when it worked; checked. A window that should open: waitFor.window.',
-          properties: {
-            value: { type: 'string' }, toggle: { type: 'string', enum: ['on', 'off'] }, expanded: { type: 'boolean' },
-            selected: { type: 'boolean' }, gone: { type: 'boolean' },
-          },
-          additionalProperties: false,
-        },
-        motion: MOTION_ARG,
-      },
-      required: ['action'],
-      additionalProperties: false,
-    },
+interface Fields {
+  ref?: string; name?: string; automationId?: string; role?: string; window?: number;
+  x?: number; y?: number; coords?: 'screen' | 'screenshot'; value?: string; key?: string; repeat?: number; dx?: number; dy?: number;
+  from?: { ref?: string; x?: number; y?: number }; to?: { ref?: string; x?: number; y?: number }; by?: Offset; durationMs?: number;
+  expect?: ActExpectation; motion?: MotionStyle;
+}
+type Act = WithWait<Fields & { action?: Action }>;
+type ActCall = Act & { steps?: unknown[] };
+
+const FIND = ['ref', 'name', 'automationId', 'role', 'window'] as const;
+const POINT = ['x', 'y', 'coords'] as const;
+/** The fields an action takes beside `motion`; every other action acts on an element or a window. */
+const TAKES: Partial<Record<Action, readonly string[]>> = {
+  press: ['key', 'repeat'], type: ['value', ...FIND], wheel: ['dx', 'dy', ...FIND, ...POINT], drag: ['from', 'to', 'by', 'durationMs', 'coords'],
+};
+const ELEMENT_FIELDS = [...FIND, 'value', 'expect'];
+const bad = (message: string) => new WorkforceError('bad_request', message);
+const label = (action: string) => action.replace(/_/g, ' ');
+
+/** Which tool does an action and with what; `find`: the element its name stands for goes in first, as that argument. */
+interface Plan { by: 'act' | 'click' | 'type' | 'key' | 'scroll' | 'drag'; args: Record<string, unknown>; find?: 'ref' | 'at' }
+
+/** `args` without the fields nobody gave. */
+const given = (args: Record<string, unknown>) => Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
+
+/** The one action of a call or step as the tool that does it takes it, or why it cannot be done. */
+function planOf(step: Act): Plan {
+  const { action, waitFor: _, ...args } = step;
+  if (!action) throw bad('"action" is missing.');
+  const clicks = action in CLICKS ? CLICKS[action as keyof typeof CLICKS] : undefined;
+  const point = args.x !== undefined || args.y !== undefined;
+  const element = !clicks && !TAKES[action] || clicks && !point && (ELEMENT_ACTIONS as readonly string[]).includes(action);
+  const takes = TAKES[action] ?? (clicks && !element ? [...FIND, ...POINT] : clicks ? [...ELEMENT_FIELDS, ...POINT] : ELEMENT_FIELDS);
+  const extra = Object.keys(args).filter((key) => args[key as keyof Fields] !== undefined && key !== 'motion' && !takes.includes(key));
+  if (extra.length) {
+    const front = (action === 'press') && extra.some((key) => (FIND as readonly string[]).includes(key));
+    throw bad(`${label(action)} takes ${takes.join(', ')}, not ${extra.join(', ')}.${front ? ' It goes to the window in front: a step with focus (an element) or focus_window (a window) before it brings the right one there.' : ''}`);
+  }
+  const named = args.name !== undefined || args.automationId !== undefined || args.role !== undefined;
+  if (element) {
+    const { coords: _coords, ...own } = args;
+    return { by: 'act', args: given({ ...own, action }) };
+  }
+  if (action === 'press') {
+    if (!args.key) throw bad('press needs key, e.g. "ctrl+s".');
+    return { by: 'key', args: given({ keys: args.key, repeat: args.repeat }) };
+  }
+  if (action === 'drag') return { by: 'drag', args: dragArgs(args) };
+  if (action === 'type') {
+    if (!args.value) throw bad('type needs value, the text.');
+    if (args.value.length > 5000) throw bad('type takes at most 5000 characters at once; a long text goes in with set_value.');
+    if (args.window !== undefined && args.ref === undefined && !named) throw bad('type goes to the window in front, or into an element (ref, or name with window): a step with focus_window before it brings a window there.');
+    return { by: 'type', args: given({ text: args.value, ref: args.ref }), ...(args.ref === undefined && named ? { find: 'ref' as const } : {}) };
+  }
+  // the pointer at a point, or over an element: its place as I last saw it
+  if (point && (args.x === undefined || args.y === undefined)) throw bad('A point needs both x and y.');
+  if (point && (args.ref !== undefined || named)) throw bad(`${label(action)} takes an element or a point (x and y), not both.`);
+  if (point && args.window !== undefined) throw bad('x and y count on the screen, not in a window: window stays out, and a step with focus_window before it brings that window to the front.');
+  if (action === 'wheel' && !args.dx && !args.dy) throw bad('wheel needs dy (notches, positive is down) or dx.');
+  if (clicks && !point && args.ref === undefined && !named) throw bad(`${label(action)} needs an element (ref) or a point (x and y).`);
+  const place = point ? { x: args.x, y: args.y, coords: args.coords } : { at: args.ref === undefined ? undefined : { ref: args.ref } };
+  return {
+    by: clicks ? 'click' : 'scroll',
+    args: given({ ...place, dx: args.dx, dy: args.dy, ...clicks, motion: args.motion }),
+    ...(!point && args.ref === undefined && named ? { find: 'at' as const } : {}),
+  };
+}
+
+function dragArgs({ from, to, by, coords, durationMs, motion }: Fields): Record<string, unknown> {
+  const spot = (value: Fields['from'], name: string): Spot => {
+    if (value?.ref) return value as Anchor;
+    if (value?.x === undefined || value.y === undefined) throw bad(`drag: ${name} is {ref}, {ref, x, y} or {x, y}.`);
+    return { x: value.x, y: value.y };
+  };
+  if (!to === !by) throw bad('drag needs from, and either to (where the mouse lets go) or by ({dx, dy}).');
+  return given({ from: spot(from, 'from'), to: to && spot(to, 'to'), by, coords, durationMs, motion });
+}
+
+/** What a call does: its one action, or its steps – each with its plan (none for a step that only waits). */
+function actsOf(call: ActCall): Array<{ step: Act; plan?: Plan }> {
+  const one = Object.keys(STEP_PROPS).filter((key) => key !== 'motion' && call[key as keyof ActCall] !== undefined);
+  if (!call.steps) {
+    if (!call.action) throw bad(`${NAME}: "action" is missing – or steps, each with its action.`);
+    return [{ step: call, plan: planOf(call) }];
+  }
+  if (one.length) throw bad(`${NAME} takes one action or steps: with steps, ${one.join(', ')} goes into a step.`);
+  return stepsOf(call.steps).map((given, index) => {
+    const step = { ...(call.motion && given.action ? { motion: call.motion } : {}), ...given };
+    if (step.waitFor && Object.keys(step).length === 1) return { step };
+    try { return { step, plan: planOf(step) }; } catch (error) { throw bad(`steps[${index}]: ${toErrorData(error).message}`); }
+  });
+}
+const stepsOf = (steps: readonly unknown[]): Act[] => readSteps<Fields & { action?: Action }>(steps, { tool: NAME, properties: STEP_PROPS, required: [], on: 'screen' });
+
+/** What the waits of the steps read, as for one action. A step that cannot be read needs nothing: with one, none runs. */
+function stepNeeds(call: ActCall): Need[] {
+  const steps = (call.steps ?? []).flatMap((step) => { try { return stepsOf([step]); } catch { return []; } });
+  return steps.flatMap((step) => waitNeeds({ ...step }, 'computer', 'screen'));
+}
+
+/** The step as an older PC's tools take it, undefined when they have no word for it. */
+function oldForm({ by, args, find }: Plan): { tool: Plan['by']; args: Record<string, unknown> } | undefined {
+  if (find || (by === 'click' && args.at)) return undefined;
+  if (by !== 'drag') return { tool: by, args };
+  const { from, to, by: offset, coords, ...rest } = args as { from: Spot; to?: Spot; by?: Offset; coords?: string };
+  if ('ref' in from) return to && !('ref' in to) ? undefined : { tool: by, args: given({ from, to, by: offset, ...rest }) };
+  if (to ? 'ref' in to : coords === 'screenshot') return undefined;
+  const end = (to as { x: number; y: number } | undefined) ?? { x: from.x + offset!.dx, y: from.y + offset!.dy };
+  return { tool: by, args: given({ x1: from.x, y1: from.y, x2: end.x, y2: end.y, coords, ...rest }) };
+}
+
+/** computer.act over the tools that do its actions, and the facts they share (tools.ts computerTools). */
+export function actTool(computer: ComputerService, refLabels: RefLabels, apps: WindowApps, tools: Record<Plan['by'], ToolDef>): ToolDef {
+  const nameOf = (step: Act) => `"${step.name ?? step.automationId ?? step.role}"`;
+
+  function describeOne({ step, plan }: { step: Act; plan?: Plan }, ctx: ToolContext): ActionDescription {
+    if (!plan) return deviceAction('Wait', ctx);
+    const action = tools[plan.by].describe!(plan.args, ctx);
+    if (!plan.find) return action;
+    // found by its name: its window's app is known only while it is the one in front (click and type act there)
+    const app = step.window === undefined || step.window === apps.front ? apps.app(apps.front) : undefined;
+    return { ...action, summary: `${action.summary} (${nameOf(step)})`, resource: deviceAction('', ctx, true, app).resource };
+  }
+
+  /** The ref of the one element a step names; none or several are the agent's to sort out. */
+  async function find(step: Act, ctx: ToolContext): Promise<string> {
+    const { window, name, automationId, role } = step;
+    const found = await computer.find({ window, name, automationId, role, max: 5, signal: ctx.signal, caller: callerOf(ctx) });
+    refLabels.learn(found.text, window ?? apps.front);
+    const ref = /\[ref=([a-z0-9]+)\]/i.exec(found.text)?.[1];
+    if (!found.count || !ref) throw new WorkforceError('not_found', `No element matches ${nameOf(step)}. computer.ui_tree shows what is there.`);
+    if (found.count > 1) throw new WorkforceError('conflict', `Several elements match ${nameOf(step)}; a ref names one:\n${found.text}`);
+    return ref;
+  }
+
+  async function runOne(step: Act, plan: Plan, ctx: ToolContext): Promise<ToolOutput> {
+    const ref = plan.find ? await find(step, ctx) : undefined;
+    return tools[plan.by].run({ ...plan.args, ...(ref ? { [plan.find!]: plan.find === 'at' ? { ref } : ref } : {}) }, ctx);
+  }
+
+  async function runSteps(steps: Act[], before: number, total: number, ctx: ToolContext): Promise<ToolOutput> {
+    const lines: string[] = [];
+    let done = 0;
+    let stopped: string | undefined;
+    for (const step of steps) {
+      const at = `${before + done + 1} (${step.action ? label(step.action) : 'wait'})`;
+      if (!step.action) { done++; continue; } // only waits: runWithWaits does it after this part
+      try {
+        const output = await runOne(step, planOf(step), ctx);
+        lines.push(`#${before + done + 1} ${label(step.action)}: ${said(output)}`);
+        if (output.isError) { stopped = `step ${at} did not do what it should (above)`; break; }
+      } catch (error) { stopped = `step ${at} failed: ${toErrorData(error).message}`; break; }
+      done++;
+    }
+    const head = `Batch: ${before + done} of ${total} steps done${stopped ? ` – ${stopped}` : ''}`;
+    const body = [/[.!?]$/.test(head) ? head : `${head}.`, ...lines].join('\n');
+    return { ...(stopped ? failure(body) : text(body)), structured: { done, total: steps.length } };
+  }
+
+  return defineTool<ActCall>({
+    name: NAME,
+    description: "Acts in a window: on a UI element by its ref, with the mouse or with the keyboard. The ref comes from computer.ui_tree; the window can be on this PC or a linked one. invoke, set_value, toggle, select, expand and collapse need no mouse, so they run while someone else uses the PC and are the first choice; it acts only while the element still matches what I saw. click, hover, wheel and drag move the real pointer, type and press go to the window in front: they share mouse and keyboard with whoever sits there. A secret goes in as its handle (secret://<id>) through set_value or type. Several actions go in one call as steps, in order, stopping at the first that fails.",
+    inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
-    needs: { gate: 'computer', app: true },
-    describe: (args, ctx) => {
-      const step = `${args.action.replace(/_/g, ' ')} ${args.ref ? `element ${args.ref}` : args.name ? `"${args.name}"` : args.window !== undefined ? `window ${args.window}` : 'element'}`;
-      const here = onThisPc(ctx);
-      const label = args.ref && here ? refLabels.get(args.ref) : undefined;
-      // A ref belongs to the window it was shown in; never guess the front window for it.
-      const app = here ? apps.app(args.ref ? refLabels.window(args.ref) : args.window ?? apps.front) : undefined;
-      const action = deviceAction(`${step}${label ? ` (${label})` : ''}`, ctx, false, app);
-      return judgeTyped(ctx, action, args.action === 'set_value' ? args.value : undefined);
+    needs: { gate: 'computer', app: true, more: stepNeeds },
+    describe(call, ctx) {
+      const steps = actsOf(call).map((act) => describeOne(act, ctx));
+      if (!call.steps) return steps[0]!;
+      return {
+        summary: `Batch of ${steps.length}: ${steps.map((step) => step.summary).join('; ')}`.slice(0, 900),
+        resource: steps.find((step) => step.resource)?.resource,
+        reversible: steps.every((step) => step.reversible === true),
+        external: steps.some((step) => step.external),
+      };
     },
-    async run(args, ctx) {
-      if (args.action === 'focus_window') {
-        if (args.window === undefined) throw new WorkforceError('bad_request', 'focus_window needs window (an id from computer.windows).');
-        ctx.status('bringing a window to the front');
-        const result = await computer.focusWindow(args.window, ctx.signal, callerOf(ctx));
-        if (onThisPc(ctx)) apps.front = result.focused ? args.window : undefined;
-        return json({ focused: result.focused, note: result.focused ? undefined : 'Windows did not bring it to the front; the person may need to click it.', shared: result.shared });
-      }
-      ctx.status(`${args.action.replace(/_/g, ' ')} ${args.ref ?? args.name ?? ''}`.trim());
-      const hwnd = args.ref ? refLabels.window(args.ref) : args.window;
-      // A step that can bring another window to the front forgets the front window (tools.ts "Resource").
-      if (ACTIVATING.has(args.action) || args.action.startsWith('window_')) apps.front = undefined;
-      const typed = args.action === 'set_value' && args.value !== undefined ? await typedText(ctx, args.value) : undefined;
-      const result = await computer.act({ ...args, ...(typed ? { value: typed.text } : {}), action: args.action, signal: ctx.signal, caller: callerOf(ctx) });
-      refLabels.learn(result.after, hwnd);
-      const lines = [`${result.action} → ${result.target}: done.`];
-      if (result.note) lines.push(result.note);
-      if (result.shared) lines.push(result.shared);
-      lines.push(result.exists ? `Now: ${result.after ?? '(state unreadable)'}` : 'The element is gone now.');
-      if (result.foreground) lines.push(`Window in front: "${result.foreground}"`);
-      if (result.checks.length) lines.push(`Verification: ${result.verified ? 'passed' : 'FAILED'}\n${result.checks.join('\n')}`);
-      else lines.push('Not verified – I check the result (computer.ui_tree) before the next step.');
-      // A typed secret: what the step reads back is masked, and the raw element state is not passed on (secrets/handles.ts).
-      return typed
-        ? { content: [{ type: 'text', text: typed.mask(lines.join('\n')) }], isError: result.verified === false ? true : undefined }
-        : { content: [{ type: 'text', text: lines.join('\n') }], isError: result.verified === false ? true : undefined, structured: result };
+    wire(call) {
+      const acts = actsOf(call);
+      const old = acts.map(({ step, plan }) => (plan && !(call.steps && step.waitFor) ? oldForm(plan) : undefined));
+      if (old.some((step) => !step)) return { name: NAME, args: { ...call }, since: SINCE };
+      const wait = call.waitFor ? { waitFor: call.waitFor } : {};
+      if (call.steps) return { name: 'computer.batch', args: { steps: old, ...wait } };
+      return { name: `computer.${old[0]!.tool}`, args: { ...old[0]!.args, ...wait } };
+    },
+    run(call, ctx) {
+      const acts = actsOf(call);
+      if (!call.steps) return runOne(acts[0]!.step, acts[0]!.plan!, ctx);
+      const steps = acts.map(({ step }) => step);
+      return runWithWaits<Fields & { action?: Action }>(steps, ctx, { place: {}, sends: () => false }, (part, before) => runSteps(part, before, steps.length, ctx));
     },
   });
 }

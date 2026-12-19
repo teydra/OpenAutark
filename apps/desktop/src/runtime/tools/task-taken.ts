@@ -17,11 +17,19 @@ const OUTSIDE_READS = new Set(['browser.open']);
 /** Closing what the turn opened stays possible. */
 const CLEANUP_WINDOW = new Set(['window_close', 'window_minimize']);
 
+/** Whether a computer.act call only closes or minimizes windows: its one action, or every one of its steps (a step may wait). */
+function closesWindows(input: unknown): boolean {
+  const { action, steps } = (input ?? {}) as { action?: unknown; steps?: unknown };
+  if (!Array.isArray(steps)) return CLEANUP_WINDOW.has(String(action ?? ''));
+  const actions = steps.map((step) => (step as { action?: unknown } | null)?.action).filter((each) => each !== undefined);
+  return actions.length > 0 && actions.every((each) => CLEANUP_WINDOW.has(String(each)));
+}
+
 /** Whether `tool` may still run in a turn whose task was taken (see the header). */
 function wrapsUp(tool: Pick<ToolDef, 'name' | 'category'>, input: unknown): boolean {
   const name = tool.name;
   if (name.startsWith('tasks.') || name.startsWith('chat.') || name === 'browser.tabs') return true;
-  if (name === 'computer.act') return CLEANUP_WINDOW.has(String((input as { action?: unknown } | undefined)?.action ?? ''));
+  if (name === 'computer.act') return closesWindows(input);
   if (OUTSIDE_READS.has(name)) return false;
   return tool.category === 'read' || tool.category === 'think';
 }

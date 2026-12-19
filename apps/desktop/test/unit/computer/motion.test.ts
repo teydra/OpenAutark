@@ -240,7 +240,7 @@ test('motion is validated by the tool schema: instant, glide or human only', () 
     assert.ok(validate({ ...base, motion: 'fast' }, schema).length > 0, `${name} refuses "fast"`);
     assert.ok(validate({ ...base, motion: 3 }, schema).length > 0);
     const description = (schema.properties as Record<string, { description?: string }>).motion!.description!;
-    assert.ok(description.length < 200 && /real mouse movement/.test(description), 'one short sentence (B-078 T7: human = real mouse movement)');
+    assert.ok(description.length < 200 && /real mouse movement|hand-like curve/.test(description), 'one short sentence (B-078 T7: human = real mouse movement)');
   }
   assert.equal((tools.get('computer.type')!.inputSchema.properties as Record<string, unknown>).motion, undefined, 'keys and typing do not travel');
 });

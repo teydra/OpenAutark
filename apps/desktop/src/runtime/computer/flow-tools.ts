@@ -1,6 +1,6 @@
-// computer.wait and computer.batch, on the model of browser.wait and browser.batch (KI-Runde 17.11.2026: 297 shell calls
-// that only slept between screen steps, seven round trips per repeated cycle, and an agent's lookup for "computer batch
-// several steps"):
+// computer.wait and computer.batch (KI-Runde 17.11.2026: 297 shell calls that only slept between screen steps, seven round
+// trips per repeated cycle). Agents now see `waitFor` of computer.ui_tree and `steps` of computer.act instead; these two
+// stay for calls under their old names, also from and to linked PCs of another version:
 // - computer.wait waits until an element whose name holds a text shows in a window, a window whose title holds a text
 //   is open, or simply for a time – up to WAIT_MAX_MS, in the one wait engine (waits/engine.ts) – and answers what it
 //   found (the element lines carry refs for computer.act). Its screen probe also serves `waitFor` after a PC step.
@@ -82,7 +82,7 @@ function goneProbe(computer: ComputerService, ctx: ToolContext, name: string, wi
 
 export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: WindowApps): ToolDef {
   return defineTool<WaitArgs>({
-    name: 'computer.wait',
+    name: 'computer.wait', hidden: 'computer.ui_tree',
     description: `Waits until an element whose name holds a text shows in a window, or a window whose title holds a text is open – or simply for ms – up to ${WAIT_MAX_MS / 1000} s. Then I get what came, with refs for computer.act.`,
     inputSchema: {
       type: 'object',
@@ -120,7 +120,7 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
 type Step = { tool: (typeof BATCH_STEPS)[number]; args?: Record<string, unknown> };
 
 /** The text parts of a step's answer. */
-const said = (output: ToolOutput): string => output.content.filter((part) => part.type === 'text').map((part) => (part as { text: string }).text).join('\n').trim();
+export const said = (output: ToolOutput): string => output.content.filter((part) => part.type === 'text').map((part) => (part as { text: string }).text).join('\n').trim();
 
 /** computer.batch over the tools its steps name (computer.<step>). */
 export function batchTool(tools: readonly ToolDef[]): ToolDef {
@@ -131,7 +131,7 @@ export function batchTool(tools: readonly ToolDef[]): ToolDef {
     return tool;
   };
   return defineTool<{ steps: Step[] }>({
-    name: 'computer.batch',
+    name: 'computer.batch', hidden: 'computer.act',
     description: `Runs up to ${BATCH_MAX} steps of computer.act, click, type, key, scroll, drag and wait in one call, in order, stopping at the first that fails. I get how many ran and each step's answer.`,
     inputSchema: {
       type: 'object',

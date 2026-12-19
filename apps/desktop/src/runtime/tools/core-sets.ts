@@ -23,7 +23,7 @@ export const BASE_CORE: readonly string[] = [
 ];
 
 const BROWSER = ['browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot'];
-const COMPUTER = ['computer.windows', 'computer.ui_tree', 'computer.act', 'computer.screenshot', 'computer.type', 'computer.key'];
+const COMPUTER = ['computer.windows', 'computer.ui_tree', 'computer.act', 'computer.screenshot'];
 const MEDIA = ['media.look', 'media.listen', 'media.transcribe', 'media.search', 'media.view'];
 
 /** A built-in mode whose work needs more than the base set; a saved mode gets these by the tool families its patterns name. */
