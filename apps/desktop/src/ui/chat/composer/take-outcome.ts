@@ -16,7 +16,7 @@ import { pushToast } from '../../lib/toasts.ts';
  * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
  * `failed` (a toast said why).
  */
-export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number }
+export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number; /** Nothing here can hear: `kept` is the whole take, and a toast said so. */ recording?: true }
 
 /** The take ended without words and without a recording to keep. */
 export function sayNothingHeard(): void {
@@ -53,7 +53,7 @@ export async function recordingOnly(cancelled: () => boolean): Promise<Dictation
   if (lost) sayLost(); else if (!kept.length) sayNothingHeard();
   if (!kept.length) return lost ? { lost } : {};
   pushToast({ title: 'Dictation attached as a recording', ...(hint ? { body: hint } : {}) }, 10_000);
-  return { kept, ...(lost ? { lost } : {}) };
+  return { kept, recording: true, ...(lost ? { lost } : {}) };
 }
 
 /** Nothing can transcribe here and the field cannot attach: the take is dropped, with the reason as a hint. */

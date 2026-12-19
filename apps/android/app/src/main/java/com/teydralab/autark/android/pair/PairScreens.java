@@ -1,6 +1,6 @@
 // Owns: the native pairing levels (B-084 decision 3), also used for "Add a company": 1 "Connect to Autark" (icon, where
 // the ID is, the one big "Enter ID" – the ID alone is enough (CEO 18.12.2026) –, below it "Scan QR code" and "Choose from
-// gallery" (ChooseImage)); after a Company ID "Who joins?": the accounts on this phone or "Create new account"; 2 the full-height scanner
+// gallery" (ChooseImage); a small "Feedback" at the top right opens the feedback form); after a Company ID "Who joins?": the accounts on this phone or "Create new account"; 2 the full-height scanner
 // (ScanView) with "Choose from gallery" pinned below and a status overlay that never moves anything; 2b
 // "Enter ID": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; 3 the wait while a person accepts on a
 // device of the company ("Joining …", the 4-digit code large, Cancel). Light/dark from uiMode. Back walks the levels. Every
@@ -40,6 +40,7 @@ public final class PairScreens {
     private static BiConsumer<String, String> bars;
     private static BooleanSupplier usageOn;
     private static Consumer<Boolean> usageSet;
+    private static Runnable feedback;
     private static int level, from;
     private static List<String> accounts;
     private static BiConsumer<String, Boolean> onAccount;
@@ -67,6 +68,9 @@ public final class PairScreens {
 
     /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 (its tick is pending until the PC's setting hears it, ui/pwa/usage-sync.ts) – its state and what a tap on it does; null shows no row. */
     public static void usage(BooleanSupplier on, Consumer<Boolean> set) { usageOn = on; usageSet = set; }
+
+    /** Optional (CEO 18.12.2026: feedback also before there is a company): what "Feedback" at level 1's top right opens; null shows none. */
+    public static void feedback(Runnable open) { feedback = open; }
 
     /** No entered code, camera, open picture choice or outstanding pairing. */
     public static boolean updateIdle(Activity owner) {
@@ -159,7 +163,7 @@ public final class PairScreens {
         leaveCamera();
         level = START;
         LinearLayout page = look.column(look.bg);
-        page.addView(look.topRow(cancelable ? look.back(look.ink, PairScreens::back) : null), PairLook.row(look.dp(48)));
+        page.addView(look.topRow(cancelable ? look.back(look.ink, PairScreens::back) : null, feedback == null ? null : look.quiet("Feedback", look.muted, feedback)), PairLook.row(look.dp(48)));
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
@@ -211,7 +215,7 @@ public final class PairScreens {
         leaveCamera();
         level = CODE;
         LinearLayout page = look.column(look.bg);
-        page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
+        page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Enter ID", 26, look.ink, true), look.spaced(24, 0));
         page.addView(look.text("Company ID or My ID – the 9 digits under Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
         EditText[] field = new EditText[1];
@@ -245,7 +249,7 @@ public final class PairScreens {
         leaveCamera();
         level = WHO;
         LinearLayout page = look.column(look.bg);
-        page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
+        page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Who joins this company?", 26, look.ink, true), look.spaced(24, 0));
         page.addView(look.text("Someone in the company confirms it next.", 15, look.muted, false), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
@@ -258,7 +262,7 @@ public final class PairScreens {
         leaveCamera();
         level = NAME;
         LinearLayout page = look.column(look.bg);
-        page.addView(look.topRow(look.back(look.ink, PairScreens::back)), PairLook.row(look.dp(48)));
+        page.addView(look.topRow(look.back(look.ink, PairScreens::back), null), PairLook.row(look.dp(48)));
         page.addView(look.text("Create new account", 26, look.ink, true), look.spaced(24, 0));
         page.addView(look.text("Your name in this company. Someone there confirms it next.", 15, look.muted, false), look.spaced(8, 0));
         EditText field = new EditText(activity);
@@ -309,7 +313,7 @@ public final class PairScreens {
         leaveCamera();
         level = WAIT;
         LinearLayout page = look.column(look.bg);
-        page.addView(look.topRow(null), PairLook.row(look.dp(48)));
+        page.addView(look.topRow(null, null), PairLook.row(look.dp(48)));
         page.addView(new View(activity), PairLook.fill());
         page.addView(look.icon(), look.centred(72));
         TextView line = look.text("Connecting…", 18, look.ink, true);

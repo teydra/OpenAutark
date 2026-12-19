@@ -131,7 +131,14 @@ public final class ShellWiringTest {
                 && reply.contains("AppNotices.cancel(app, tag)"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
         // Volume up + down together on the page: feedback, one key alone the volume.
         check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");
-        check(main.contains("if (port == null || feedbackTo() == FeedbackKeys.To.ANDROID) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }"), "where feedback has no way the keys stay Android's");
+        check(main.contains("if (port == null) return super.dispatchKeyEvent(event);") && !main.contains("NO_COMPANY"), "only the crash report's screen leaves the keys to Android; no screen asks for a company first");
+        // 18.12.2026 (CEO): feedback works at once, also before or without a company – the app's own form, straight to Firebase.
+        check(main.contains("else feedbackNative();") && main.contains("if (setup) openForm(null, image); else port.openFeedback(null);") && main.contains("PairScreens.feedback(() -> feedbackKeys(true));")
+                && start.contains("look.quiet(\"Feedback\", look.muted, feedback)"), "the keys and the first level's Feedback open the native form");
+        check(main.contains("if (companies.current() != null) { port.crash(crash); return; }\n        openForm("), "a crash report without a company goes into the native form");
+        check(main.contains("!FeedbackForm.shown()") && main.contains("FeedbackForm.close(this);") && main.contains("FeedbackSend.resumed(this)") && main.contains("FeedbackSend.paused();"), "an open form holds an update back and goes with its screen; what waits goes when the app is in front");
+        String send = source("feedback/FeedbackSend.java");
+        check(send.contains("UsageCount.address(app)") && !send.contains("AIza") && send.contains("setInstanceFollowRedirects(false)") && !send.contains("link.call"), "a report goes straight to the shipped address, with no key in the code and no PC");
         // 18.12.2026 (CEO): the pair also works on the pairing screens; they are parked, never stopped, behind the feedback form.
         String lines = main.replace("\r\n", "\n"), parkedPair = pair.substring(pair.indexOf("public static void park()"), pair.indexOf("public static void stop()"));
         check(main.contains("FeedbackKeys.to(setup, PairScreens.shown(this), pageUp, companyOpen())") && main.contains("if (setup) { parked = true; PairScreens.park(); loadPage(); }"), "a pairing screen is parked for the feedback form");
