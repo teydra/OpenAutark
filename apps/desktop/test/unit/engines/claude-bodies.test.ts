@@ -89,6 +89,56 @@ test("claude bodies: the web search's own request is not the agent's, and a file
   await h.engine.dispose();
 });
 
+test('claude bodies: a request that sends only what is new is recorded whole – the request before, its answer and the new messages', async () => {
+  const h: Setup = claudeSetup({ exit: false, turn: (call) => { writes(h, call, 'z.request.json', agents('one')); return [started]; } });
+  const { input, records } = turn();
+  const running = h.engine.run(input);
+  await until(() => records.length === 1);
+  const [call] = h.cli.of('turn');
+  const index: string[] = [];
+  const asked = (n: number) => ({ role: 'assistant', content: [{ type: 'tool_use', id: `t${n}`, name: 'Read', input: {} }] });
+  const result = (n: number) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${n}`, content: 'text' }] });
+  const note = { role: 'system', content: 'A note', clear_at: 'next_user_message' };
+  const answers = (n: number, request: string) => {
+    index.push(JSON.stringify({ message_id: `msg_${n}`, request_file: request, response_file: `req_${n}.response.json` }));
+    writes(h, call, 'index.jsonl', `${index.join('\n')}\n`);
+    writes(h, call, `req_${n}.response.json`, { id: `msg_${n}`, ...asked(n), usage: { input_tokens: 1 } });
+  };
+  const next = (n: number, ...messages: unknown[]) => ({ model: 'claude-opus-5-5', system: [{ type: 'text', text: 'billing' }], messages, previous_message_id: `msg_${n}` });
+  const whole = (...messages: unknown[]) => { const { system, tools, messages: first } = agents('one'); return ['http', { system, tools, messages: [...first, ...messages] }]; };
+
+  answers(1, 'z.request.json');
+  writes(h, call, 'y.request.json', next(1, result(1), note));
+  call.child.send(started);
+  await until(() => records.length === 2);
+  assert.deepEqual(records[1], whole(asked(1), result(1), note));
+  assert.ok(![...h.disk.keys()].some((file) => file.endsWith('req_1.response.json')), 'the answer it took goes from the disk');
+
+  // Sent again after an error: the same request, not its messages twice. A search in between is not the agent's.
+  writes(h, call, 'x.request.json', next(1, result(1), note));
+  writes(h, call, 'w.request.json', search);
+  call.child.send(started);
+  await until(() => records.length === 3);
+  assert.deepEqual(records[2], records[1]);
+
+  answers(2, 'x.request.json');
+  writes(h, call, 'v.request.json', next(2, result(2)));
+  call.child.send(started);
+  await until(() => records.length === 4);
+  assert.deepEqual(records[3], whole(asked(1), result(1), asked(2), result(2)), 'the note is gone with the next user message');
+
+  // One that goes on from another request's answer, or from one nobody wrote down, is not put together.
+  answers(3, 'w.request.json');
+  writes(h, call, 'u.request.json', next(3, result(3)));
+  writes(h, call, 't.request.json', next(9, result(9)));
+  call.child.send(ok(''));
+  call.child.exit(0);
+  await running;
+  assert.equal(records.length, 4);
+  await until(() => h.disk.size === 0);
+  await h.engine.dispose();
+});
+
 test("claude bodies: a Claude Code that writes none leaves the app's own record, once, at the first model request", async () => {
   const h: Setup = claudeSetup({ turn: (_call, session) => [started, started, ok(session)] });
   const { input, records } = turn();
