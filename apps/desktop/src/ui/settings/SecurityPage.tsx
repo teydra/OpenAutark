@@ -32,6 +32,7 @@ import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { AgentsHere } from './agents-here.tsx';
 import { Group, useAsync } from './controls.tsx';
+import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
 import { plainNote } from './security-model.ts';
@@ -120,6 +121,7 @@ function SecurityBody(props: { settings: Settings }) {
       </Group>
       <Group title={`${company} on this PC`} hint="Each company keeps its own security mode and switches on each PC">
         <ModeRow mode={security.mode} editable={editable} lockNote={note} />
+        {security.mode === 'trust' && <FullAutarkRow editable={editable} />}
         {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
       </Group>
       {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
