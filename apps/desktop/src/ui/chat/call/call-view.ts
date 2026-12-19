@@ -31,8 +31,10 @@ let lastPrint: number[] | undefined;
 let grabber: HTMLVideoElement | undefined;
 /** The camera a phone shows: 'user' is the front one. */
 let facing: 'user' | 'environment' = 'user';
-/** Counts the starts: a camera or screen that opens after a newer tap is closed again. */
+/** Counts starts and stops: a camera or screen that opens after a newer tap or the hang-up is closed again. */
 let round = 0;
+/** The chat whose call a camera or screen is opening for right now. */
+let opening: string | undefined;
 
 /** Whether this page can show a camera or a screen at all. */
 export function canShare(kind: CallShareKind): boolean {
@@ -59,13 +61,17 @@ export async function flipCamera(conversationId: string): Promise<void> {
 
 async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
   const mine = ++round;
+  opening = conversationId;
   try {
     const { stream, phone } = await openShare(kind);
     if (mine !== round) { phone?.stop(); stopStream(stream); return; }
+    opening = undefined;
     stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (callShare.peek()?.stream === stream) stopShare(); });
     callShare.value = { kind, conversationId, stream, ...(phone ? { phone } : {}) };
   } catch (error) {
-    if (mine === round) toastError(new Error(friendlyError(error)), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
+    if (mine !== round) return;
+    opening = undefined;
+    toastError(new Error(friendlyError(error)), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
   }
 }
 
@@ -80,8 +86,9 @@ async function openShare(kind: CallShareKind): Promise<Pick<Share, 'stream' | 'p
     : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }) };
 }
 
-/** Stops showing anything; `conversationId`: only when it shows on that chat's call. */
+/** Stops showing anything, also what is still opening; `conversationId`: only on that chat's call. */
 export function stopShare(conversationId?: string): void {
+  if (opening && (!conversationId || opening === conversationId)) { round += 1; opening = undefined; }
   const now = callShare.peek();
   if (!now || (conversationId && now.conversationId !== conversationId)) return;
   now.phone?.stop();

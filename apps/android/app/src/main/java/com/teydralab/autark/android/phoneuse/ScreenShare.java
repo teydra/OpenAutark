@@ -77,21 +77,21 @@ public final class ScreenShare {
         if (capture != null && capture.id.equals(asked)) capture.work.post(capture::ready);
     }
 
-    /** The share `asked` ends (null: whichever runs). */
+    /** The page ends its share `asked`; null: whichever runs or still waits for Android's answer ends, and the page hears. */
     public void stop(String asked) {
         if (asked != null && !asked.equals(id)) return; // an older share's late stop
         round++;
+        String gone = id;
         id = null;
         Capture capture = running;
         running = null;
         if (capture != null) capture.close();
+        if (asked == null && gone != null) send.to("screen.stopped", gone, null, null);
     }
 
     /** Android or the notice's End stopped it: the page hears. */
     private void ended(String asked) {
-        if (!asked.equals(id)) return;
-        stop(asked);
-        send.to("screen.stopped", asked, null, null);
+        if (asked.equals(id)) stop(null);
     }
 
     private void release(MediaProjection projection, Runnable end) {
