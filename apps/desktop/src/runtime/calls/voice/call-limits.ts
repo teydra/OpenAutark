@@ -35,6 +35,8 @@ export class CallLimits {
   private readonly timers: Timers;
   private readonly now: () => number;
   private readonly paidSince = new Map<string, number>();
+  /** The calls whose seat heard of the paid end already: a voice renewed inside the last minutes says it no second time. */
+  private readonly warned = new Set<string>();
 
   constructor(timers: Timers, now: () => number) {
     this.timers = timers;
@@ -62,7 +64,7 @@ export class CallLimits {
       this.paidSince.set(callId, since);
       const left = Math.max(0, since + PAID_MAX_MS - this.now());
       longest = this.timers.set(() => end('paid', PAID_NOTE), left);
-      if (seat) soon = this.timers.set(() => seat.soon(), Math.max(0, left - PAID_SOON_MS));
+      if (seat && !this.warned.has(callId)) soon = this.timers.set(() => { this.warned.add(callId); seat.soon(); }, Math.max(0, left - PAID_SOON_MS));
     }
     return {
       heard: () => { if (!stopped) arm(); },
@@ -70,8 +72,9 @@ export class CallLimits {
     };
   }
 
-  /** The call is over: its paid start is forgotten. */
+  /** The call is over: its paid start, and that its seat heard of the end, are forgotten. */
   forget(callId: string): void {
     this.paidSince.delete(callId);
+    this.warned.delete(callId);
   }
 }

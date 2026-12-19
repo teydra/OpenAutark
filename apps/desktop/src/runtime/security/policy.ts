@@ -61,6 +61,8 @@ export interface CheckInput {
    * destination is unknown (a stored link, the page's own JavaScript), which asks when web is 'chosen'.
    */
   web?: 'search' | 'tab';
+  /** computer: the step shows the screen to others (a share in a meeting) – no input, so no app list lets it through. */
+  capture?: true;
 }
 
 /** The verdict and the switch that decides it (a write into Autark's setup is `setup`, not `write`). */
@@ -166,7 +168,7 @@ export function decide(settings: SecuritySettings, places: Places, input: CheckI
       const app = input.app ? appName(input.app) : undefined;
       if (secure && app && places.ownApp && app === places.ownApp) return result('closed', 'computer', 'own-window');
       if (settings.computer === 'yes') return result('open');
-      if (settings.computer === 'ask') return result('ask');
+      if (settings.computer === 'ask' || input.capture) return result('ask'); // the helper's guard sees input, never a capture
       // 'chosen': a listed app is open; an unknown target is left to the helper's guard, which knows the window at input time
       return result(!app || settings.computerApps.map(appName).includes(app) ? 'open' : 'ask');
     }
