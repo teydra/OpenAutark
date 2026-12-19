@@ -27,8 +27,6 @@ export interface CalendarService {
   remove(id: string, by: string): void;
   /** Busy spans of a member in [from, to): timed events and the open to-dos with a time. */
   busy(ownerId: string, from: number, to: number): Array<{ startAt: number; endAt: number }>;
-  /** Sources mirror hook: every local change of a row – a to-do's time too – or its removal. Returns the unsubscribe. */
-  onLocalChange(listener: (event: CalendarEvent | { removed: string }) => void): () => void;
 }
 
 export interface CalendarSources {
