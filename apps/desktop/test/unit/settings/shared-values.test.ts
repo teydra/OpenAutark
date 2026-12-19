@@ -82,6 +82,15 @@ test('a company without a name keeps the person\'s values to itself', (t) => {
   assert.equal(b.store.get().preferences.theme, 'light', 'named: their values hold here too');
 });
 
+test('the beta switch holds in every company of the same person on this PC, not in another person\'s', (t) => {
+  const here = pc(t, { 'company-1': company('Ada'), 'company-2': company('Ada'), 'company-3': company('Ben') });
+  const [a, b, c] = ['company-1', 'company-2', 'company-3'].map((id) => here.open(id)) as [ReturnType<typeof here.open>, ReturnType<typeof here.open>, ReturnType<typeof here.open>];
+  for (const { store } of [a, b, c]) assert.equal(store.get().preferences.betaVersions, false, 'off until the person turns it on');
+  a.store.update({ preferences: { betaVersions: true } });
+  a.look(); b.look(); c.look();
+  assert.deepEqual([a, b, c].map(({ store }) => store.get().preferences.betaVersions), [true, true, false]);
+});
+
 test('two companies changing different keys at the same time lose nothing', (t) => {
   const here = pc(t, { 'company-1': company('Ada'), 'company-2': company('Ada') });
   const a = here.open('company-1'); const b = here.open('company-2');

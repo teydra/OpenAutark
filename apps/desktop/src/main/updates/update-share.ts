@@ -148,6 +148,8 @@ export class UpdateShare {
   }
 
   focused(): Promise<unknown> | undefined { if (this.owns) return this.host.service.focused(); this.tell({ t: 'focused' }); }
+  /** Every company of the person hears the switch itself; the one that updates this PC acts on it. */
+  channelChanged(): void { if (this.owns) void this.host.service.channelChanged(); }
   resumed(): void { if (this.owns) this.host.service.resumed(); }
   evaluateRestart(): Promise<void> | undefined { if (this.owns) return this.host.service.evaluateRestart(); this.tell({ t: 'reevaluate' }); }
   siblingVersion(version: string): void { if (this.owns) this.host.service.siblingVersion(version); else this.tell({ t: 'sibling', version }); }

@@ -87,6 +87,9 @@ final class UpdateBar {
         view.setVisibility(View.VISIBLE);
     }
 
+    /** Takes the line away until the next step (main thread). */
+    void hide() { view.setVisibility(View.GONE); }
+
     boolean shown() { return view.getVisibility() == View.VISIBLE; }
 
     private static int px(float density, int dp) { return Math.round(dp * density); }
