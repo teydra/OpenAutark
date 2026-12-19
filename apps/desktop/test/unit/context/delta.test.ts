@@ -1,18 +1,26 @@
 // Context.delta(): rendering (authors, grouping, status lines, answers, own messages),
 // attachments (images, cached text, PDF extraction), lastSeq, the 60-line window and the reach (13.11.2026: lines older
 // than CHAT_DAYS before the newest stay out, named with their range – never a chat's history); prepare() for PDFs.
+// 19.12.2026 (2.1.34): a person's unseen line is in the text whatever the window, the reach or the size leaves out – the
+// cursor passes it, and its ticks then say "read".
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { addFile, fixture, hex } from './fixture.ts';
 import { agent } from '../chat/harness.ts';
-import type { Attachment } from '../../../src/shared/model/chat.ts';
+import type { Attachment, Message } from '../../../src/shared/model/chat.ts';
+import { receiptFor } from '../../../src/ui/chat/receipts.ts';
 
 function setup() {
   const f = fixture();
   const group = f.chats.create({ title: 'Launch', agentIds: [f.vid.id, f.manager.id], createdBy: 'human' });
   return { ...f, group };
+}
+
+/** Lines of a colleague, a minute apart (faster, the chat's rate guard adds a line of its own). */
+function reports(f: ReturnType<typeof setup>, count: number, body: (i: number) => string): void {
+  for (let i = 1; i <= count; i++) { f.clock.advance(60_000); f.chats.send({ conversationId: f.group.id, body: body(i), authorId: f.manager.id }); }
 }
 
 function attachment(id: string, name: string, mime: string): Attachment {
@@ -92,7 +100,7 @@ test('delta attachments: images as inputs, text files with their text, PDFs extr
 
 test('delta window: only the newest 60 lines, with a pointer to the older unseen ones', () => {
   const f = setup();
-  for (let i = 1; i <= 70; i++) f.chats.send({ conversationId: f.group.id, body: `Message ${i}`, authorId: 'human' });
+  reports(f, 70, (i) => `Message ${i}`);
   const delta = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 });
   assert.ok(delta.text.startsWith('(Older unseen messages #1–#10 are not shown'));
   assert.ok(delta.text.includes('Message 70'));
@@ -102,7 +110,7 @@ test('delta window: only the newest 60 lines, with a pointer to the older unseen
 
 test('delta reach: unseen lines older than CHAT_DAYS before the newest stay out, named with their range; never earlier lines or a summary', () => {
   const f = setup();
-  f.chats.send({ conversationId: f.group.id, body: 'Old question', authorId: 'human' });
+  f.chats.send({ conversationId: f.group.id, body: 'Old question', authorId: f.manager.id });
   f.chats.send({ conversationId: f.group.id, body: 'Old answer', authorId: f.vid.id });
   f.clock.advance(3 * 24 * 60 * 60 * 1000);
   const fresh = f.chats.send({ conversationId: f.group.id, body: 'New question', authorId: 'human' });
@@ -111,6 +119,71 @@ test('delta reach: unseen lines older than CHAT_DAYS before the newest stay out,
   assert.ok(delta.text.includes('New question') && !delta.text.includes('Old question') && !delta.text.includes('Old answer'), delta.text);
   assert.ok(!/Summary of older|Earlier messages/.test(delta.text));
   assert.equal(delta.lastSeq, fresh.seq, 'the cursor moves past the lines left out');
+});
+
+/** The turn ends done: the cursor moves to the delta's lastSeq. The person's lines whose ticks then say "read". */
+function readAfter(f: ReturnType<typeof setup>, lines: Message[], lastSeq: number): Message[] {
+  f.chats.markRead(f.group.id, f.vid.id, lastSeq);
+  const members = f.chats.members(f.group.id).filter((member) => member.memberId !== f.manager.id);
+  return lines.filter((line) => receiptFor(line, members, () => true, () => true) === 'seen');
+}
+
+test('2.1.34: a person\'s unseen line before the newest 60 comes too, in its place – no line reads "read" that was not in the text', () => {
+  const f = setup();
+  const asked = f.chats.send({ conversationId: f.group.id, body: 'Please book the hall', authorId: 'human' });
+  reports(f, 70, (i) => `Report ${i}`);
+  const last = f.chats.send({ conversationId: f.group.id, body: 'And the caterer', authorId: 'human' });
+  const delta = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 });
+  const lines = delta.text.split('\n');
+  assert.match(lines[0], /^\(Older unseen messages #1–#12 are not shown, except 1 from people – /);
+  assert.match(lines[1], /\] Please book the hall$/, 'before the newest lines, as it was written');
+  assert.match(lines[2], /\] Report 12$/);
+  assert.equal(lines.length, 62);
+  assert.equal(delta.lastSeq, last.seq);
+  assert.deepEqual(readAfter(f, [asked, last], delta.lastSeq).map((line) => line.body), ['Please book the hall', 'And the caterer']);
+
+  const next = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: delta.lastSeq });
+  assert.equal(next.text, '', 'once: the next turn does not bring it again');
+});
+
+test('2.1.34: a person\'s unseen line older than CHAT_DAYS comes too, with the text of its file; all of them shown needs no note', async () => {
+  const f = setup();
+  const pdf = hex('c');
+  addFile(f.db, pdf, 'hall.pdf', 'application/pdf');
+  f.chats.send({ conversationId: f.group.id, body: 'Please book the hall', authorId: 'human', attachments: [attachment(pdf, 'hall.pdf', 'application/pdf')] });
+  f.clock.advance(3 * 24 * 60 * 60 * 1000);
+  const last = f.chats.send({ conversationId: f.group.id, body: 'Any news?', authorId: 'human' });
+  await f.context.prepare({ agentId: f.vid.id, conversationId: f.group.id, sinceSeq: 0 });
+  const delta = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 });
+  assert.match(delta.text, /^\[[^\]]+\] Please book the hall\n/);
+  assert.ok(delta.text.includes('Extracted PDF text'), delta.text);
+  assert.ok(!delta.text.includes('Older unseen'), 'nothing was left out');
+  assert.equal(delta.lastSeq, last.seq);
+});
+
+test('2.1.34: an agent added to an old chat does not get the people\'s lines from before it joined', () => {
+  const f = setup();
+  const late = f.org.add(agent('ag_late', 'Lia'));
+  f.chats.send({ conversationId: f.group.id, body: 'Long settled', authorId: 'human' });
+  f.clock.advance(3 * 24 * 60 * 60 * 1000);
+  f.chats.setMembers(f.group.id, { add: [late.id] }, 'human');
+  f.chats.send({ conversationId: f.group.id, body: 'Welcome Lia', authorId: 'human' });
+  const delta = f.context.delta({ agent: late, conversationId: f.group.id, sinceSeq: 0 });
+  assert.ok(delta.text.includes('Welcome Lia') && !delta.text.includes('Long settled'), delta.text);
+  assert.ok(delta.text.startsWith('(Older unseen messages #1–#1 are not shown – '), delta.text);
+});
+
+test('2.1.34: the size budget leaves out colleagues\' lines before a person\'s', () => {
+  const f = setup();
+  const asked = f.chats.send({ conversationId: f.group.id, body: 'Please book the hall', authorId: 'human' });
+  reports(f, 12, (i) => `Report ${i} ${'x'.repeat(5500)}`);
+  const delta = f.context.delta({ agent: f.vid, conversationId: f.group.id, sinceSeq: 0 });
+  const lines = delta.text.split('\n');
+  assert.ok(delta.text.length <= 48_200, `within the budget (${delta.text.length})`);
+  assert.equal(lines[0], '(4 older lines left out for space; chat.read has them)');
+  assert.match(lines[1], /\] Please book the hall$/);
+  assert.match(lines[2], /\] Report 5 x+$/, 'then the newest of the others');
+  assert.deepEqual(readAfter(f, [asked], delta.lastSeq), [asked]);
 });
 
 test('delta: body lines that imitate chat lines are escaped; known secret values are redacted', () => {

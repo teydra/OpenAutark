@@ -76,6 +76,13 @@ test('3.1.185: an agent that runs on this device is not "reached" without a rece
   assert.equal(receiptFor(message, [member('ag_here')], () => true, here), 'delivered');
 });
 
+test('2.1.34: the receipts are read again once the connection is back – a phone that was away missed "sync.seen"', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../../src/ui/chat/line-receipts.ts', import.meta.url), 'utf8');
+  assert.match(source, /const offOpen = rpc\.onOpen\(load\);/);
+  assert.match(source, /return \(\) => \{[^}]*offOpen\(\);[^}]*\};/, 'and no more once the chat is closed');
+});
+
 test('3.1.185: MessageList takes "reached" from the runtime\'s receipts only – no agentHere shortcut', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../../src/ui/chat/MessageList.tsx', import.meta.url), 'utf8');
