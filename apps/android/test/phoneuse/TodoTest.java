@@ -98,6 +98,9 @@ public final class TodoTest {
         check(!retry.omitted() && draft.withoutScreenshot() == null && draft.shots().size() == 1);
         retry.cancel();
         check(retry.capture.isCancelled());
+        TodoPost.Page elsewhere = TodoPost.Page.none(); // a chat another person reads: nothing is taken, nothing is missing
+        elsewhere.cancel();
+        check(elsewhere.omitted() && !draft.missingPage());
         draft.missingPage(true);
         draft.clear(); // sent or forgotten, even if the same words are entered next
         check(!draft.missingPage() && draft.withoutScreenshot() == null);
@@ -401,12 +404,12 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked)")
-                && button.contains("put(company, text, new TodoPost(), page, voice, choice, wasLocked)")
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to)")
+                && button.contains("put(company, text, new TodoPost(), page, voice, choice, wasLocked, null)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
-                && sendTap.contains("omitPage ? explicit : TodoPost.Page.required(captureAtSend())")
+                && sendTap.contains("omitPage ? explicit : to != null && to.people ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend())")
                 && sendTap.contains("if (!omitPage) offerWithoutScreenshot(false);")
                 && button.contains("picture.omitted() ? null : requiredPicture(picture.capture)")
                 && button.contains("if (error instanceof NoPicture) offerWithoutScreenshot(true);"));
@@ -439,13 +442,13 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);")
                 && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())")
+        check(sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), to == null ? null : BubbleNow.to(to))") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
@@ -453,7 +456,7 @@ public final class TodoTest {
         check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
         check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1]);"));
-        check(BubbleChat.destination().equals("To: Your tasks") && button.contains("headLabel.setText(BubbleChat.destination());")); // main 94892f5b: the head names Tasks
+        check(BubbleChat.destination().equals("To: Your tasks") && button.contains("String to = openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow));") && button.contains("headLabel.setText(to);")); // the head names Tasks, or the row that is open
         check(button.contains("sentTo(taken.get(i))") &&button.contains("BubbleChat.shotName(parts.size() + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
         for (String file : new String[] {"TodoButton", "Dictation", "UseLink"}) {
@@ -490,7 +493,7 @@ public final class TodoTest {
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
@@ -750,8 +753,6 @@ public final class TodoTest {
         // the row under the chat's title: the words; without words the preview; without both nothing
         check("Neuer: Bericht ist da".equals(BubbleQuick.words(chats.get(0), BubbleQuick.newest(messages))));
         check("neu".equals(BubbleQuick.words(chats.get(0), null)) && BubbleQuick.words(new BubbleQuick.Chat("c", "Ruhig", 1, 0, null), null).isEmpty());
-        // the lock screen: how many, never the words
-        check(BubbleQuick.waiting(0).equals("Nothing important unread.") && BubbleQuick.waiting(1).startsWith("1 important message") && BubbleQuick.waiting(3).startsWith("3 important messages"));
         // the places a tap opens are the phone UI's own
         check("#/chat/ch_new".equals(com.teydralab.autark.android.PhoneRoutes.chat("ch_new")) && com.teydralab.autark.android.PhoneRoutes.chat("a b") == null);
     }
@@ -780,7 +781,7 @@ public final class TodoTest {
                 && load.contains("BubbleLock.readable(locked())") && load.contains("round != quickRound") && !load.contains("messages.send") && !load.contains("work.execute"));
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::lockSettings"));
-        check(render.contains("message(row[1], row[2], ") && render.contains("PhoneRoutes.chat(row[0])") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
+        check(render.contains("message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row))") && render.contains("row.task ? PhoneRoutes.task(row.id) : PhoneRoutes.chat(row.id)") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
         // S9 check 27.11.2026: Tasks and the lock-screen row keep their › – it is its own view, only the words are cut
         check(render.contains("quickLink(\"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));

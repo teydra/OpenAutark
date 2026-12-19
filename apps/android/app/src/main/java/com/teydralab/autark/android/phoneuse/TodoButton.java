@@ -18,6 +18,10 @@
 // row of the quick area switches it, PhoneAudio): the panel's mic then first asks Android for the take (PhoneAudioAsk, the
 // panel folds to the dot meanwhile) and records from MixedMic – the microphone with other apps' sound; without the yes the
 // microphone alone, with one line why. The dot's hold stays microphone only (a question would break the gesture).
+// 19.12.2026 (owner: what is up now, without opening the app): the quick area above the panel lists due to-dos and chats with
+// unread lines (BubbleNow, the PC's tasks.now; the AI's order comes after and never moves the list under a finger). A tap opens a row
+// right there – its newest lines –, and while it is open Send writes into it (the head names it; Outbox kind "chat"); Done ends a
+// to-do. Rows open and words show only while the phone is unlocked; where another person reads, no screenshot goes along by itself.
 // Dictation (owner 20.11.2026: as good as the app's own – the phone's recognizer heard "We got to steer" for "Wie geht es
 // dir?") records the voice and Autark hears it, the same path as the app's composer (Dictation: WAV pieces,
 // files.upload, voice.transcribe in the profile's language); the words land at the end of the field once Autark has
@@ -109,6 +113,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.teydralab.autark.android.KeepAlive;
@@ -122,11 +127,14 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -277,6 +285,10 @@ final class TodoButton {
     /** Android's question for a take with the phone's sound is open (PhoneAudioAsk). */
     private boolean asking;
     private TodoPost.Page sendAfter;
+    /** The opened row it goes into, and that row's company, as they were at the tap on Send (null: a task). */
+    private BubbleNow.Row sendRow;
+    private String sendPlace;
+    private ImageView sendIcon;
     private GradientDrawable dotRound;
     private ImageView dotMark;
     private TextView dotCheck;
@@ -393,19 +405,47 @@ final class TodoButton {
     /** The line under the call button that says whom it rings; gone while no name is known. */
     private TextView callLine;
     private volatile int draftEpoch; // invalidated by Forget and service close
-    /** The quick area above the panel (BubbleQuick): its view, its arrow, the first question and what it shows now. */
-    private static final String QUICK_OPEN = "quick_open";
+    /** The quick area above the panel (BubbleNow): its view, its arrow, the first question and what it shows now. It stands open
+     *  until the person closes it (its own key: "quick_open" was the choice for the important messages it showed before). */
+    private static final String QUICK_OPEN = "now_open";
     private static final long QUICK_MS = 10_000;
+    /** The PC's AI answers in two rounds of 8 s. */
+    private static final long RANK_MS = 20_000;
+    /** An open row reads its new lines this often. */
+    private static final long LINES_MS = 4_000;
+    /** A list that just moved takes no tap for this long: the finger meant the row that stood there. */
+    private static final long SETTLE_MS = 400;
+    private static final int ROW_LINES = 3;
     private LinearLayout quick;
     private ImageView quickArrow;
     private boolean showingSettings;
     private LinearLayout ask;
-    /** What the quick area shows: rows {chatId, text} (null while it loads), else quickProblem; the important count; whether the words show (unlocked). */
-    private List<String[]> quickRows;
+    /** What the quick area shows: its rows (null while it loads), else quickProblem; how many are up; whether the words show
+     *  (unlocked); the company the rows came from. */
+    private List<BubbleNow.Row> quickRows;
     private String quickProblem;
     private int quickCount;
     private boolean quickReadable;
-    private int quickRound;
+    private volatile int quickRound;
+    private String quickPlace;
+    private RowScroll listScroll;
+    private long movedAt = -SETTLE_MS;
+    /** The row open in it (null: the list), its company, its newest lines (null while they load) and the last one marked read. */
+    private BubbleNow.Row openRow;
+    private String openPlace;
+    private List<BubbleNow.Line> openLines;
+    private String openProblem;
+    private int openRound;
+    private RowScroll openScroll;
+    private String seenLine;
+    private final Runnable linesAgain = this::loadLines;
+    /** The agents' names in opened rows, by id ("": Autark knows none – a colleague). */
+    private final Map<String, String> names = new ConcurrentHashMap<>();
+    private final ExecutorService rankWork = Executors.newSingleThreadExecutor((job) -> {
+        Thread thread = new Thread(job, "autark-todo-rank");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final ExecutorService quickWork = Executors.newSingleThreadExecutor((job) -> {
         Thread thread = new Thread(job, "autark-todo-quick");
         thread.setDaemon(true);
@@ -466,6 +506,7 @@ final class TodoButton {
         work.shutdownNow();
         sendCapture.shutdownNow();
         quickWork.shutdownNow();
+        rankWork.shutdownNow();
         syncWork.shutdownNow();
         draftWork.shutdown(); // a write under way still ends; the draft stays on the disk for the next start
         main.post(() -> {
@@ -578,7 +619,9 @@ final class TodoButton {
             sendOutbox(); // the link stands (again): what waits goes out now
             shared.news(null); // and the line meets the PC's
             syncDraft();
-            if (!fresh && quickReadable != BubbleLock.readable(locked)) loadQuick(); // locked or unlocked meanwhile: words or only the count
+            boolean moved = quickPlace != null && !quickPlace.equals(company());
+            if (moved) { quickPlace = null; closeRow(); } // another company: its own rows, and no line into the other's
+            if (!fresh && (moved || quickReadable != BubbleLock.readable(locked))) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
             // the lock (BubbleLock) or the person (its settings, the app's icon) hides the bubble and the link still stands: a take running
@@ -773,6 +816,7 @@ final class TodoButton {
         flash.end();
         if (root == null) return;
         look = Look.DOT;
+        dropRow();
         dropSentPage();
         BubbleTyping.end(host);
         try { windows.removeView(root); } catch (RuntimeException ignored) { /* already gone */ }
@@ -834,7 +878,7 @@ final class TodoButton {
             params.y = TodoPlace.below(at[1], panelHeight(), agentFloor(), screen[1]);
         }
         if (next != Look.PANEL) showMenu(false);
-        if (next != Look.PANEL) { showingSettings = false; quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
+        if (next != Look.PANEL) { dropRow(); showingSettings = false; quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
         yBeforeKeyboard = -1;
         update();
         spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
@@ -1376,7 +1420,7 @@ final class TodoButton {
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }
-                    entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked);
+                    entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked, null);
                 }
                 if (ended != null) ended.taken();
                 main.post(() -> {
@@ -1578,7 +1622,8 @@ final class TodoButton {
         input.addView(new View(service), new LinearLayout.LayoutParams(0, 1, 1));
         mic = icon(R.id.autark_action_dictate, R.drawable.ic_todo_mic, "Dictate", this::dictate);
         input.addView(mic);
-        input.addView(icon(R.id.autark_action_send_task, R.drawable.ic_todo_send, "Send task", () -> { if (!aiTap()) submit(); }));
+        sendIcon = icon(R.id.autark_action_send_task, R.drawable.ic_todo_send, "Send task", () -> { if (!aiTap()) submit(); });
+        input.addView(sendIcon);
         composer.addView(input, new LinearLayout.LayoutParams(-1, -2));
         view.addView(composer, new LinearLayout.LayoutParams(-1, -2));
         line = new TextView(service);
@@ -1676,6 +1721,7 @@ final class TodoButton {
         if (quick == null) return;
         boolean on = quick.getVisibility() != View.VISIBLE || showingSettings != settings;
         showingSettings = on && settings;
+        if (!on || settings) closeRow(); // a row is open only while the area shows it
         if (!settings) place.edit().putBoolean(QUICK_OPEN, on).apply();
         if (on) { grow(ask, false); grow(pick, false); } // one part at a time above the head
         grow(quick, on);
@@ -1755,8 +1801,11 @@ final class TodoButton {
 
     private void renderHead() {
         if (headLabel == null) return;
-        headLabel.setText(BubbleChat.destination());
-        headLabel.setContentDescription(BubbleChat.destination());
+        String to = openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow));
+        headLabel.setText(to);
+        headLabel.setContentDescription(to);
+        if (field != null) field.setHint(openRow == null ? "Write a task" : "Write a message");
+        if (sendIcon != null) sendIcon.setContentDescription(openRow == null ? "Send task" : "Send message");
         String calls = BubbleTarget.calls(headId, headGone, headTitle);
         if (callIcon != null) callIcon.setContentDescription(calls);
         if (callLine != null) {
@@ -1776,7 +1825,7 @@ final class TodoButton {
     private void togglePick() {
         if (pick == null) return;
         boolean on = pick.getVisibility() != View.VISIBLE;
-        if (on) { grow(ask, false); grow(quick, false); renderArrow(); }
+        if (on) { closeRow(); grow(ask, false); grow(quick, false); renderArrow(); }
         grow(pick, on);
         if (on) loadPick();
     }
@@ -1850,34 +1899,56 @@ final class TodoButton {
     }
 
     /**
-     * The quick area's news from the PC (its own thread, so a slow PC never holds a send): chats.list, and while unlocked
-     * messages.list of the few chats with important unread lines (BubbleQuick). While locked only the count – nobody
-     * holding a locked phone reads the words. An older round's late answer changes nothing.
+     * What is up now, from the PC (its own thread, so a slow PC never holds a send). An open row reads its new lines instead.
+     * While locked only the count shows and a row closes – nobody holding a locked phone reads the words.
      */
     private void loadQuick() {
         if (quick == null || showingSettings || quick.getVisibility() != View.VISIBLE) return;
-        int round = ++quickRound;
         boolean readable = BubbleLock.readable(locked());
         quickReadable = readable;
+        if (readable && openRow != null) { loadLines(); return; }
+        closeRow();
         quickRows = null;
+        listScroll = null;
+        loadRows();
+    }
+
+    /**
+     * The rows: tasks.now, and after it the AI's order (rankRows). A PC from before it and a colleague's phone get the chats with
+     * important unread lines (BubbleQuick: chats.list, and while unlocked messages.list of the few). Rows that stand stay until
+     * the new ones are there; an older round's late answer changes nothing.
+     */
+    private void loadRows() {
+        if (quick == null) return;
+        int round = ++quickRound;
+        boolean readable = quickReadable;
         quickProblem = null;
         renderQuick();
         UseLink link = UseLink.linked();
         if (link == null) { quickProblem = UseLink.UNLINKED; renderQuick(); return; }
         try {
             quickWork.execute(() -> {
-                List<String[]> rows = new ArrayList<>();
+                List<BubbleNow.Row> rows = new ArrayList<>();
                 int count;
+                boolean ranks = false;
                 String problem = null;
                 try {
-                    Object list = link.request("chats.list", Json.map(), QUICK_MS);
-                    count = BubbleQuick.count(list);
-                    if (readable) {
-                        for (BubbleQuick.Chat chat : BubbleQuick.chats(list)) {
-                            Object messages = null;
-                            try { messages = link.request("messages.list", Json.map("conversationId", chat.id, "limit", BubbleQuick.PAGE), QUICK_MS); }
-                            catch (UseLink.Refused unread) { /* its preview stands in */ }
-                            rows.add(new String[] { chat.id, chat.title, BubbleQuick.words(chat, BubbleQuick.newest(messages)) });
+                    try {
+                        Object answer = link.request("tasks.now", Json.map(), QUICK_MS);
+                        rows.addAll(BubbleNow.rows(answer));
+                        count = rows.size();
+                        ranks = count > 1 && !BubbleNow.ranked(answer);
+                    } catch (UseLink.Refused refused) {
+                        if (refused.late || !BubbleNow.older(refused.code)) throw refused;
+                        Object list = link.request("chats.list", Json.map(), QUICK_MS);
+                        count = BubbleQuick.count(list);
+                        if (readable) {
+                            for (BubbleQuick.Chat chat : BubbleQuick.chats(list)) {
+                                Object messages = null;
+                                try { messages = link.request("messages.list", Json.map("conversationId", chat.id, "limit", BubbleQuick.PAGE), QUICK_MS); }
+                                catch (UseLink.Refused unread) { /* its preview stands in */ }
+                                rows.add(BubbleNow.Row.chat(chat.id, chat.title, BubbleQuick.words(chat, BubbleQuick.newest(messages)), chat.important));
+                            }
                         }
                     }
                 } catch (UseLink.Refused refused) {
@@ -1892,13 +1963,168 @@ final class TodoButton {
                     problem = "Not available right now.";
                 }
                 int found = count;
+                boolean unranked = ranks;
                 String line = problem;
                 main.post(() -> {
                     if (round != quickRound || closed) return;
+                    if (quickRows != null) movedAt = SystemClock.elapsedRealtime();
                     quickCount = found;
                     quickProblem = line;
-                    quickRows = line == null ? rows : null;
+                    quickRows = line != null ? null : readable ? rows : new ArrayList<>();
+                    quickPlace = link.origin();
                     renderQuick();
+                    if (readable && unranked && line == null) rankRows(link, round);
+                });
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    /** The AI's order of the same rows (tasks.now with rank; nothing is hidden by it): shown only while nobody touched the list. */
+    private void rankRows(UseLink link, int round) {
+        try {
+            rankWork.execute(() -> {
+                if (round != quickRound) return;
+                Object answer;
+                try { answer = link.request("tasks.now", Json.map("rank", true), RANK_MS); }
+                catch (UseLink.Refused | RuntimeException unranked) { return; } // the rule's order stays
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
+                main.post(() -> {
+                    if (closed || round != quickRound || !quickReadable || showingSettings || openRow != null || !BubbleNow.ranked(answer)) return;
+                    if (listScroll == null || listScroll.touched || listScroll.place() != 0) return;
+                    quickRows = BubbleNow.rows(answer);
+                    quickCount = quickRows.size();
+                    movedAt = SystemClock.elapsedRealtime();
+                    renderQuick();
+                });
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    private boolean settled() { return SystemClock.elapsedRealtime() - movedAt >= SETTLE_MS; }
+
+    /** A tap on a row: it opens right here, and from now on Send writes into it. */
+    private void enter(BubbleNow.Row row) {
+        if (busy || !settled() || !BubbleLock.readable(locked())) return;
+        openRow = row;
+        openPlace = quickPlace;
+        openLines = null;
+        openProblem = null;
+        openScroll = null;
+        seenLine = null;
+        names.values().removeIf(String::isEmpty);
+        renderQuick();
+        renderHead();
+        loadLines();
+    }
+
+    /** No row is open any more: Send makes tasks again. */
+    private void closeRow() {
+        if (openRow == null) return;
+        dropRow();
+        renderHead();
+    }
+
+    private void dropRow() {
+        openRow = null;
+        openPlace = null;
+        openLines = null;
+        openProblem = null;
+        openScroll = null;
+        seenLine = null;
+        openRound++;
+        main.removeCallbacks(linesAgain);
+    }
+
+    private void backToRows() {
+        closeRow();
+        if (listScroll != null) listScroll.touched = false;
+        loadRows();
+    }
+
+    /** The open row's newest lines, again every LINES_MS while it is open. */
+    private void loadLines() {
+        main.removeCallbacks(linesAgain);
+        BubbleNow.Row row = openRow;
+        if (closed || row == null) return;
+        if (!BubbleLock.readable(locked())) { loadQuick(); return; } // locked meanwhile: it closes
+        UseLink link = UseLink.linked();
+        if (link == null || !link.origin().equals(openPlace)) { // it goes on once the link stands again
+            if (!UseLink.UNLINKED.equals(openProblem)) { openProblem = UseLink.UNLINKED; renderQuick(); }
+            main.postDelayed(linesAgain, LINES_MS);
+            return;
+        }
+        int round = ++openRound;
+        try {
+            quickWork.execute(() -> {
+                List<BubbleNow.Line> lines = null;
+                String problem = null;
+                try {
+                    lines = BubbleNow.lines(link.request("messages.list", Json.map("conversationId", row.id, "limit", BubbleNow.PAGE), QUICK_MS));
+                    for (BubbleNow.Line line : lines) {
+                        if (line.author == null || names.containsKey(line.author)) continue;
+                        String name = agentName(link, line.author);
+                        names.put(line.author, name == null ? "" : name);
+                    }
+                } catch (UseLink.Refused refused) {
+                    if (row.task && "not_found".equals(refused.code)) lines = new ArrayList<>(); // no line yet: the first one makes its room
+                    else problem = refused.late ? ("Autark did not answer.") : refused.getMessage();
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (RuntimeException error) {
+                    android.util.Log.w("autark", "open row failed: " + error.getClass().getName());
+                    problem = "Not available right now.";
+                }
+                List<BubbleNow.Line> found = lines;
+                String why = problem;
+                main.post(() -> {
+                    if (closed || round != openRound || openRow == null) return;
+                    if (!BubbleLock.readable(locked())) { loadQuick(); return; }
+                    boolean same = Objects.equals(why, openProblem) && (found == null || BubbleNow.same(found, openLines));
+                    openProblem = why;
+                    if (found != null) openLines = found; // an answer that did not come leaves the lines standing
+                    if (!same) renderQuick();
+                    markSeen(link);
+                    main.postDelayed(linesAgain, LINES_MS);
+                });
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    /** The open row's lines count as read, as in the app: shown on an unlocked phone. */
+    private void markSeen(UseLink link) {
+        if (openLines == null || openLines.isEmpty() || !BubbleLock.readable(locked())) return;
+        String chat = openRow.id, last = openLines.get(openLines.size() - 1).id;
+        if (last.isEmpty() || last.equals(seenLine)) return;
+        seenLine = last;
+        try {
+            quickWork.execute(() -> {
+                try { link.request("chats.markRead", Json.map("id", chat, "messageId", last), QUICK_MS); }
+                catch (UseLink.Refused | RuntimeException unread) { /* it stays unread */ }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+            });
+        } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    /** Done on a to-do, from the list or from the open row. The person's tap only. */
+    private void finish(BubbleNow.Row row) {
+        if (busy || !settled() || aiTap() || !BubbleLock.readable(locked())) return;
+        UseLink link = UseLink.linked();
+        if (link == null || !link.origin().equals(quickPlace)) return;
+        try {
+            quickWork.execute(() -> {
+                String problem = null;
+                try { link.request("tasks.finish", Json.map("id", row.id, "status", "done"), QUICK_MS); }
+                catch (UseLink.Refused refused) { problem = refused.late ? ("Autark did not answer.") : refused.getMessage(); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
+                catch (RuntimeException error) { problem = "Not available right now."; }
+                String why = problem;
+                main.post(() -> {
+                    if (closed || look != Look.PANEL) return;
+                    if (why != null) { say("Not done. " + why); return; }
+                    brief("✓ Done.");
+                    if (openRow == row) closeRow();
+                    loadRows();
                 });
             });
         } catch (RuntimeException shutDown) { /* the service went off */ }
@@ -1907,33 +2133,129 @@ final class TodoButton {
     /** The lock-screen choice changed while the area is open: its row says the new one. */
     private void renderQuickLater() { if (quick != null && quick.getVisibility() == View.VISIBLE) renderQuick(); }
 
-    /** The quick area's rows: the important lines (or how many, while locked), Tasks, and the lock-screen choice. */
+    /** The quick area: what is up now (or how much, while locked) and Tasks; an opened row; or the bubble's settings. */
     private void renderQuick() {
         if (quick == null) return;
         int before = quick.getVisibility() == View.VISIBLE ? panelHeight() : -1;
         quick.removeAllViews();
         if (showingSettings) renderSettings();
-        else renderImportant();
+        else if (openRow != null) renderOpen();
+        else renderNow();
         if (before >= 0) moveBy(before);
     }
 
-    private void renderImportant() {
-        quick.addView(quickHeading("Important"));
+    private void renderNow() {
+        quick.addView(quickHeading("Up now"));
         if (quickProblem != null) {
             quick.addView(quickRow(quickProblem, null, false));
         } else if (quickRows == null) {
             quick.addView(quickRow("Loading …", null, false));
         } else if (!quickReadable || quickRows.isEmpty()) {
-            quick.addView(quickRow(BubbleQuick.waiting(quickReadable ? 0 : quickCount), null, false));
+            quick.addView(quickRow(BubbleNow.waiting(quickReadable ? 0 : quickCount), null, false));
         } else {
-            for (String[] row : quickRows) {
-                String route = PhoneRoutes.chat(row[0]);
-                quick.addView(message(row[1], row[2], route == null ? null : () -> openRoute(route)));
-            }
+            LinearLayout rows = column();
+            long now = System.currentTimeMillis();
+            for (BubbleNow.Row row : quickRows) rows.addView(nowRow(row, now));
+            boolean touched = listScroll != null && listScroll.touched;
+            listScroll = new RowScroll(service, rows, rowsHeight(), listScroll == null ? 0 : listScroll.place());
+            listScroll.touched = touched;
+            quick.addView(listScroll, new LinearLayout.LayoutParams(-1, -2));
             int more = quickCount - quickRows.size();
             if (more > 0) quick.addView(quickRow("… and " + more + " more in the chats", () -> openRoute("#/chats"), false));
         }
         quick.addView(quickLink("Tasks", () -> openRoute("#/tasks")));
+    }
+
+    /** One thing that is up: a tap opens it here, Done ends a to-do without opening it. */
+    private View nowRow(BubbleNow.Row row, long now) {
+        View words = message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row));
+        if (!row.tick) return words;
+        LinearLayout line = new LinearLayout(service);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(quickButton("Done", "Done: " + BubbleNow.name(row), () -> finish(row)));
+        return line;
+    }
+
+    /** The opened row: back, Done, the way into the app; then its newest lines, the last one in sight. */
+    private void renderOpen() {
+        BubbleNow.Row row = openRow;
+        LinearLayout head = new LinearLayout(service);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = quickRow("‹ " + BubbleNow.name(row), this::backToRows, true);
+        back.setContentDescription("Back to the list");
+        head.addView(back, new LinearLayout.LayoutParams(0, -2, 1));
+        if (row.tick) head.addView(quickButton("Done", "Done: " + BubbleNow.name(row), () -> finish(row)));
+        String route = row.task ? PhoneRoutes.task(row.id) : PhoneRoutes.chat(row.id);
+        if (route != null) head.addView(quickButton("Open", "Open in Autark", () -> openRoute(route)));
+        quick.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout talk = column();
+        boolean lines = openLines != null && !openLines.isEmpty();
+        if (row.task || (openLines != null && !lines)) {
+            talk.addView(message(BubbleNow.top(row, System.currentTimeMillis(), ZoneId.systemDefault()), BubbleNow.body(row), Integer.MAX_VALUE, null));
+        }
+        if (lines) for (BubbleNow.Line line : openLines) talk.addView(message(author(row, line), line.text, Integer.MAX_VALUE, null));
+        if (openProblem != null) talk.addView(quickRow(openProblem, null, false));
+        else if (openLines == null) talk.addView(quickRow("Loading …", null, false));
+        boolean follow = openScroll == null || !openScroll.lines || !openScroll.canScrollVertically(1);
+        openScroll = new RowScroll(service, talk, rowsHeight(), !lines ? 0 : follow ? RowScroll.END : openScroll.place());
+        openScroll.lines = lines;
+        quick.addView(openScroll, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private String author(BubbleNow.Row row, BubbleNow.Line line) {
+        if (line.author == null) return "You";
+        String name = names.get(line.author);
+        return name != null && !name.isEmpty() ? name : row.task ? "Colleague" : BubbleNow.name(row);
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(service);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    /** How high the list and an opened row grow before they scroll: the line to write in and the keyboard need the rest. */
+    private int rowsHeight() { return Math.min(dp(240), screen()[1] * 3 / 10); }
+
+    /** The quick area's scroll box: at most `max` high, at its place from the first frame on. */
+    private static final class RowScroll extends ScrollView {
+        /** `at`: at the bottom. */
+        static final int END = -1;
+        private final int max;
+        private final int at;
+        private boolean placed;
+        /** A finger was on it. */
+        boolean touched;
+        /** It shows an opened row's lines. */
+        boolean lines;
+
+        RowScroll(android.content.Context context, View content, int max, int at) {
+            super(context);
+            this.max = max;
+            this.at = at;
+            addView(content, new FrameLayout.LayoutParams(-1, -2));
+        }
+
+        int place() { return placed ? getScrollY() : at; }
+
+        @Override protected void onMeasure(int width, int height) {
+            super.onMeasure(width, View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST));
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (placed) return;
+            placed = true;
+            scrollTo(0, at == END ? Math.max(0, getChildAt(0).getHeight() - getHeight()) : at);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            touched = true;
+            return super.dispatchTouchEvent(event);
+        }
     }
 
     private void renderSettings() {
@@ -1953,8 +2275,8 @@ final class TodoButton {
         say(on ? PhoneAudioText.sentence() : null); // the panel's line: a toast would cut the calls' half-sentence after two lines
     }
 
-    /** One message as the app's chat shows it: the chat's name small above, the words below it, no box around; a tap opens the chat. */
-    private View message(String title, String words, Runnable action) {
+    /** One message as the app's chat shows it: the name small above, the words below it in at most `lines` lines, no box around. */
+    private View message(String title, String words, int lines, Runnable action) {
         LinearLayout row = new LinearLayout(service);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(4), dp(6), dp(4), dp(6));
@@ -1972,7 +2294,7 @@ final class TodoButton {
             text.setText(words);
             text.setTextColor(Color.WHITE);
             text.setTextSize(13);
-            text.setMaxLines(3);
+            text.setMaxLines(lines);
             text.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(text, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -2001,6 +2323,15 @@ final class TodoButton {
         view.setPadding(dp(4), dp(6), dp(4), dp(6));
         if (action != null) view.setOnClickListener((v) -> { if (!busy) action.run(); });
         view.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return view;
+    }
+
+    /** A word to tap at the end of a row (Done, Open); `says` for who cannot see it. */
+    private TextView quickButton(String text, String says, Runnable action) {
+        TextView view = quickRow(text, action, true);
+        view.setContentDescription(says);
+        view.setPadding(dp(10), dp(8), dp(8), dp(8));
+        view.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         return view;
     }
 
@@ -2236,7 +2567,7 @@ final class TodoButton {
         if (!BubbleLock.chosen(lockChoiceNow()) && !place.getBoolean(BubbleLock.ASKED, false) && !locked()) {
             place.edit().putBoolean(BubbleLock.ASKED, true).apply();
             grow(ask, true);
-        } else if (place.getBoolean(QUICK_OPEN, false)) {
+        } else if (place.getBoolean(QUICK_OPEN, true)) {
             grow(quick, true);
             loadQuick();
         }
@@ -2593,7 +2924,11 @@ final class TodoButton {
         afterDraft(take::taken);
         say(problem != null ? problem : !take.kept().isEmpty() ? heldLine() : text.isEmpty() ? "Didn't catch that." : null);
         TodoPost.Page picture = sendAfter;
+        BubbleNow.Row to = sendRow;
+        String toPlace = sendPlace;
         sendAfter = null;
+        sendRow = null;
+        sendPlace = null;
         if (picture == null) return;
         String words = currentText().trim();
         if (problem != null || (words.isEmpty() && post.bare())) {
@@ -2602,7 +2937,7 @@ final class TodoButton {
             dropSentPage();
             return;
         }
-        submit(words, picture);
+        submit(words, picture, to, toPlace);
     }
 
     /**
@@ -2694,6 +3029,8 @@ final class TodoButton {
         keepAwake();
         if (sendAfter != null) { sendAfter.cancel(); setBusy(false); dropSentPage(); }
         sendAfter = null;
+        sendRow = null;
+        sendPlace = null;
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
     }
 
@@ -2734,29 +3071,35 @@ final class TodoButton {
         if (!omitPage) offerWithoutScreenshot(false);
         setBusy(true);
         dropSentPage(); // an earlier Send's
-        TodoPost.Page picture = omitPage ? explicit : TodoPost.Page.required(captureAtSend());
+        BubbleNow.Row to = openRow; // where the head said it goes, also when the row closes before the words are there
+        String toPlace = openPlace;
+        // his word is a picture of the page with every Send; where another person reads, only what he attached himself
+        TodoPost.Page picture = omitPage ? explicit : to != null && to.people ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend());
         if (dictation != null) {
+            sendRow = to;
+            sendPlace = toPlace;
             sendAfter = picture;
             finishDictation();
         } else {
-            submit(text, picture);
+            submit(text, picture, to, toPlace);
         }
     }
 
-    /** Send (the main thread): the draft becomes an outbox entry on the worker – kept on the phone from then on – and goes out. */
-    private void submit(String text, TodoPost.Page picture) {
+    /** Send (the main thread): the draft becomes an outbox entry on the worker – kept on the phone from then on – and goes out:
+     *  as a task, or into the chat of the row `to` of the company at `toPlace`. */
+    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace) {
         int epoch = draftEpoch;
         say("Sending …");
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
-        String company = company();
+        String company = to == null ? company() : toPlace;
         run(() -> {
             try {
                 TodoPost.Shot page = picture.omitted() ? null : requiredPicture(picture.capture);
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) return;
-                    entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);
+                    entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);
                 }
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
@@ -2789,12 +3132,13 @@ final class TodoButton {
      * hears). Words too long for one line go whole as a file (BubbleChat.tooLong), files too many for one in entries behind it
      * (Outbox.putAll). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
      * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
+     * `to`: the opened row it was written into (BubbleNow), else null; where another person reads nothing is said about a picture.
      */
-    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, String choice, boolean wasLocked) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<BubbleSound.Kept> voice, String choice, boolean wasLocked, BubbleNow.Row to) throws Failed, IOException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed("Not sent. The bubble is off on the lock screen.");
         boolean whole = BubbleChat.tooLong(text);
         String body = BubbleLock.body(whole ? BubbleChat.beginning(text) : text, BubbleLock.noted(choice, wasLocked));
-        if (currentPage == null && Build.VERSION.SDK_INT < 30) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
+        if (currentPage == null && Build.VERSION.SDK_INT < 30 && (to == null || !to.people)) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
         List<Outbox.Part> parts = new ArrayList<>();
         for (TodoPost.Shot shot : from.shotsWith(currentPage)) parts.add(new Outbox.Part(BubbleChat.shotName(parts.size() + 1), "image/jpeg", shot.jpeg));
         if (whole) parts.add(new Outbox.Part(BubbleChat.WHOLE, "text/plain", text.getBytes(StandardCharsets.UTF_8)));
@@ -2806,7 +3150,7 @@ final class TodoButton {
         }
         int number = 0;
         for (BubbleSound.Kept one : voice) parts.add(new Outbox.Part(BubbleChat.dictationName(one.ms, ++number), one.mime(), one.file));
-        return outbox.putAll(company, body, parts, System.currentTimeMillis()).get(0);
+        return outbox.putAll(company, body, parts, System.currentTimeMillis(), to == null ? null : BubbleNow.to(to)).get(0);
     }
 
     /** Whether words may go from the lock screen now (the person's choice, BubbleLock): the use bubble asks before its field. */
@@ -2889,6 +3233,7 @@ final class TodoButton {
             lineLost.remove(round.sent.get(i).id);
             Runnable then = lineTaken.remove(round.sent.get(i).id);
             if (then != null) then.run();
+            if ("chat".equals(round.sent.get(i).kind)) { lineSent(round.sent.get(i)); continue; }
             if (!"task".equals(round.sent.get(i).kind)) continue;
             sentTo(taken.get(i));
             if (!round.sent.get(i).id.equals(awaiting)) continue;
@@ -2902,10 +3247,11 @@ final class TodoButton {
                 Toast.makeText(service, ("Not sent – ") + round.why.get(i), Toast.LENGTH_LONG).show();
                 if (lost != null) lost.run();
             }
-            if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
+            if (!round.refused.get(i).written()) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) { awaiting = null; dropSentPage(); }
-            holdToPanel(round.refused.get(i).text, "Not sent. " + round.why.get(i));
-            backNote = "Not sent. " + round.why.get(i);
+            String note = ("chat".equals(round.refused.get(i).kind) ? "Not sent to “" + Json.str(round.refused.get(i).fields, "name") + "”. " : "Not sent. ") + round.why.get(i);
+            holdToPanel(round.refused.get(i).text, note);
+            backNote = note;
             recoverTakes(); // its recordings are back on the disk (Outbox)
         }
         if (round.waiting) {
@@ -2920,6 +3266,25 @@ final class TodoButton {
             if (roundAgain) sendOutbox(); // put while the round ran: it goes now
         }
         showClock();
+    }
+
+    /** A line that goes by itself, unless another took its place. */
+    private void brief(String text) {
+        say(text);
+        main.postDelayed(() -> { if (line != null && text.contentEquals(line.getText())) say(null); }, DONE_MS);
+    }
+
+    /** A line into an opened row went out: the panel stays for the next one and shows it; a toast only when the person is elsewhere. */
+    private void lineSent(Outbox.Entry entry) {
+        boolean here = entry.id.equals(awaiting);
+        if (here) awaiting = null;
+        if (!here || look != Look.PANEL) {
+            Toast.makeText(service, "✓ Sent to “" + Json.str(entry.fields, "name") + "”", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        brief("✓ Sent.");
+        main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime()));
+        loadLines();
     }
 
     /** The link's calls for the outbox: Autark's refusal for good (a bad request, not allowed; for phoneUse.line also that its run

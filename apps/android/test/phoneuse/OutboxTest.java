@@ -55,6 +55,7 @@ public final class OutboxTest {
         final List<String> calls = new ArrayList<>();
         final List<String> clientIds = new ArrayList<>();
         final List<Object> attachments = new ArrayList<>();
+        final List<Map<String, Object>> lines = new ArrayList<>();
         int stored;
         int tasks;
 
@@ -78,6 +79,11 @@ public final class OutboxTest {
                 if (loseAnswer) { loseAnswer = false; throw new Outbox.Waiting(); }
                 return java.util.Map.of("tasks", List.of(java.util.Map.of("id", "ta_1")), "failed", List.of(), "assistantId", "ag_ada");
             }
+            if (method.equals("messages.send")) {
+                lines.add(params);
+                if (loseAnswer) { loseAnswer = false; throw new Outbox.Waiting(); }
+                return java.util.Map.of("id", "me_1");
+            }
             return null;
         }
     }
@@ -98,6 +104,8 @@ public final class OutboxTest {
             knownFiles(new File(root, "known"));
             givenBack(new File(root, "back"));
             agreement(new File(root, "agreement"));
+            toChat(new File(root, "chat"));
+            toChatFiles(new File(root, "chat-files"));
             pieces();
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                     source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
@@ -271,6 +279,66 @@ public final class OutboxTest {
         check(outbox.putAll(HERE, "Short", List.of(), 20).size() == 1 && "Short".equals(outbox.entries().get(0).text), "without files it is one plain entry");
     }
 
+    /** What was written into an opened row goes into its chat – a to-do's room is asked for first –, once, and never as a task. */
+    private static void toChat(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        Map<String, Object> todo = BubbleNow.to(new BubbleNow.Row(true, "ta_1", "Call Anna", "", 0, false, 0, false, true, false));
+        Outbox.Entry entry = outbox.put(HERE, "Tomorrow is fine", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1})), 1, todo);
+        check("chat".equals(entry.kind) && entry.written() && new Outbox.Entry("e", HERE, "c", "t", 1, List.of()).written() && !outbox.putLog(HERE, 5, "x", Json.map()).written(), "what the person wrote, and what not");
+        Outbox again = new Outbox(folder); // the app ended meanwhile
+        Outbox.Entry kept = again.entries().get(0);
+        check("chat".equals(kept.kind) && "ta_1".equals(kept.fields.get("chat")) && "Call Anna".equals(kept.fields.get("name")) && Boolean.TRUE.equals(kept.fields.get("task")), "where it goes survives a restart");
+        Link link = new Link();
+        link.loseAnswer = true;
+        check(again.round(link, HERE).waiting && again.size() == 2, "no answer: it waits");
+        Outbox.Round round = again.round(link, HERE);
+        check(round.sent.size() == 2 && round.sent.get(0).id.equals(entry.id) && again.isEmpty(), "the resend went");
+        check(link.calls.equals(List.of("chats.thread", "files.uploadChunk", "messages.send", "chats.thread", "messages.send", "phone.log")), "the room, the file once, the line: " + link.calls);
+        Map<String, Object> sent = link.lines.get(0);
+        check("ta_1".equals(sent.get("conversationId")) && "Tomorrow is fine".equals(sent.get("body")) && "phone".equals(sent.get("via")) && entry.clientId.equals(sent.get("clientId"))
+                && sent.equals(link.lines.get(1)) && sent.keySet().equals(java.util.Set.of("conversationId", "body", "clientId", "attachments", "via")), "the line, twice the same: " + sent);
+        check("fi_1".equals(((Map<?, ?>) ((List<?>) sent.get("attachments")).get(0)).get("fileId")), "its picture");
+
+        Outbox.Entry plain = outbox.put(HERE, "Yes", List.of(), 2, BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1)));
+        Link second = new Link();
+        check(outbox.round(second, HERE).sent.size() == 1 && second.calls.equals(List.of("messages.send")) && !second.lines.get(0).containsKey("attachments"), "a chat needs no room made, no files no list");
+        check(plain.clientId.length() <= 100 && ((String) BubbleChat.chatLine("ch_1", null, "x".repeat(200), List.of()).get("clientId")).length() == BubbleChat.CLIENT_ID_MAX, "a client id Autark takes");
+
+        outbox.put(HERE, "Anyone?", List.of(), 3, BubbleNow.to(BubbleNow.Row.chat("ch_gone", "Old chat", "", 1)));
+        Outbox.Round gone = outbox.round((method, params) -> { throw new Outbox.Refused("This chat is gone.", "not_found"); }, HERE);
+        check(!gone.waiting && gone.refused.size() == 1 && "Anyone?".equals(gone.refused.get(0).text) && gone.refused.get(0).written() && outbox.isEmpty(), "a chat that is gone gives the words back");
+
+        File broken = new File(folder, "e9-x");
+        broken.mkdirs();
+        Files.write(new File(broken, "entry.json").toPath(), Json.write(Json.map("place", HERE, "clientId", "c", "text", "t", "at", 9, "kind", "chat", "fields", Json.map("name", "x"), "files", List.of())).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        check(outbox.entries().isEmpty(), "a line without its chat never goes anywhere else");
+    }
+
+    /** Files of a chat line: an id Autark no longer knows goes up again once; more than one line takes go behind it in the same chat. */
+    private static void toChatFiles(File folder) throws Exception {
+        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
+        File sound = new File(folder.getParentFile(), "said.wav");
+        Files.write(sound.toPath(), new byte[] {7});
+        Outbox outbox = new Outbox(folder);
+        outbox.put(HERE, "Listen", List.of(new Outbox.Part("said.wav", "audio/wav", sound, "fi_old")), 1, mia);
+        Link link = new Link();
+        List<Object> ids = new ArrayList<>();
+        Outbox.Round round = outbox.round((method, params) -> {
+            if (method.equals("messages.send")) {
+                Object id = ((Map<?, ?>) ((List<?>) params.get("attachments")).get(0)).get("fileId");
+                ids.add(id);
+                if ("fi_old".equals(id)) throw new Outbox.Refused("attachments", "bad_request");
+            }
+            return link.call(method, params);
+        }, HERE);
+        check(round.sent.size() == 1 && ids.equals(List.of("fi_old", "fi_1")), "the file went up again, once: " + ids);
+
+        List<Outbox.Part> parts = new ArrayList<>();
+        for (int i = 0; i < BubbleChat.FILES_MAX + 1; i++) parts.add(new Outbox.Part("r" + i + ".wav", "audio/wav", new byte[] { (byte) i }));
+        List<Outbox.Entry> entries = outbox.putAll(HERE, "Long talk", parts, 10, mia);
+        check(entries.size() == 2 && "chat".equals(entries.get(1).kind) && mia.equals(entries.get(1).fields) && BubbleChat.MORE_HERE.equals(entries.get(1).text), "the rest goes right behind it, into the same chat");
+    }
+
     /** The PC took it, the answer got lost: the resend goes with the same client id and uploads nothing again. */
     private static void lostAnswer(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
@@ -288,7 +356,7 @@ public final class OutboxTest {
     /** A refusal for good (bad request, not allowed) ends the entry; a passing one (rate limited, no code) waits. */
     private static void refusals(File folder) throws Exception {
         check(Outbox.forGood("forbidden") && Outbox.forGood("bad_request") && !Outbox.forGood("rate_limited") && !Outbox.forGood("conflict") && !Outbox.forGood(null), "which refusals are for good");
-        check(Outbox.forGood("phoneUse.line", "not_found") && !Outbox.forGood("tasks.addLine", "not_found") && !Outbox.forGood("messages.send", "not_found") && Outbox.forGood("tasks.addLine", "forbidden"), "not_found is final for phoneUse.line only");
+        check(Outbox.forGood("phoneUse.line", "not_found") && !Outbox.forGood("tasks.addLine", "not_found") && Outbox.forGood("messages.send", "not_found") && Outbox.forGood("chats.thread", "not_found") && Outbox.forGood("tasks.addLine", "forbidden"), "not_found is final where what it went to is gone, never for a task");
         Outbox outbox = new Outbox(folder);
         outbox.put(HERE, "one", List.of(), 1);
         Link link = new Link();
@@ -375,8 +443,8 @@ public final class OutboxTest {
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);")
-                && button.contains("entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked);"), "Send and the hold put an entry");
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);")
+                && button.contains("entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked, null);"), "Send and the hold put an entry, the hold always a task");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");

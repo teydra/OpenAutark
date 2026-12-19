@@ -8,7 +8,9 @@
 // repeat with the first to-dos (runtime/tasks/line.ts, tasks/quick.ts byClientId), so a resend after a lost answer makes
 // nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin). A line
 // written into the use bubble (putLine) goes the same way but as one phoneUse.line for the exact run that held the phone when it
-// was written (fields {job}; BubbleChat.holdLine). round()
+// was written (fields {job}; BubbleChat.holdLine). What the person wrote into an opened row of the quick area (kind "chat", fields
+// {chat, name, task?}; BubbleNow.to) goes as one messages.send into that chat – a to-do's room is asked for first (chats.thread
+// makes it) –, with files, the same client id and the same retries as a task. round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
@@ -60,10 +62,11 @@ final class Outbox {
     /** A refusal that sending again cannot change (an error code of the PC's WorkforceError); any other waits. */
     static boolean forGood(String code) { return "bad_request".equals(code) || "forbidden".equals(code); }
 
-    /** forGood for a call: `not_found` is final, too, for phoneUse.line (that run no longer holds this phone) and for the shared
-     *  line (a PC from before it) – only there. */
+    /** forGood for a call: `not_found` is final, too, for phoneUse.line (that run no longer holds this phone), for the shared
+     *  line (a PC from before it) and for a line into a chat or a to-do that is gone – only there. */
     static boolean forGood(String method, String code) {
-        boolean known = BubbleChat.HOLD_LINE.equals(method) || "tasks.draft".equals(method) || "tasks.saveDraft".equals(method);
+        boolean known = BubbleChat.HOLD_LINE.equals(method) || "tasks.draft".equals(method) || "tasks.saveDraft".equals(method)
+                || "messages.send".equals(method) || "chats.thread".equals(method);
         return forGood(code) || (known && "not_found".equals(code));
     }
 
@@ -112,6 +115,9 @@ final class Outbox {
             this.id = id; this.place = place; this.clientId = clientId; this.text = text; this.at = at; this.files = files;
             this.kind = kind; this.event = event; this.fields = fields;
         }
+
+        /** The person wrote it in the panel: refused, its words come back there. */
+        boolean written() { return "task".equals(kind) || "chat".equals(kind); }
     }
 
     /** What a round did: the entries Autark took (with tasks.addLine's answer), those it refused (with why), whether one waits. */
@@ -131,8 +137,11 @@ final class Outbox {
     /** The folder under the app's files the bubble's outbox lives in (TodoButton; a Forget with no bubble running, UseService). */
     static final String FOLDER = "bubble-outbox";
 
-    /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet). */
-    synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException {
+    synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException { return put(place, text, parts, now, null); }
+
+    /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet).
+     *  `chat`: the chat it goes into (BubbleNow.to); null: it is a task. */
+    synchronized Entry put(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
@@ -148,7 +157,8 @@ final class Outbox {
                 else Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 files.add(new Item(stored, part.name, part.mime, part.fileId, part.file == null ? null : part.file.getPath()));
             }
-            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files);
+            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files,
+                    chat == null ? "task" : "chat", null, chat);
             save(entry);
             for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
             return entry;
@@ -159,15 +169,17 @@ final class Outbox {
         }
     }
 
+    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now) throws IOException { return putAll(place, text, parts, now, null); }
+
     /** put() for any number of files: Autark takes BubbleChat.FILES_MAX with one line, so more (hours of sound nobody heard)
      *  go in entries of their own right behind it, each saying where it belongs. All of them stand, or none. */
-    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now) throws IOException {
+    synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException {
         List<Entry> out = new ArrayList<>();
         int from = 0;
         try {
             do {
                 int to = Math.min(parts.size(), from + BubbleChat.FILES_MAX);
-                out.add(put(place, out.isEmpty() ? text : BubbleChat.MORE, parts.subList(from, to), now + out.size()));
+                out.add(put(place, out.isEmpty() ? text : chat == null ? BubbleChat.MORE : BubbleChat.MORE_HERE, parts.subList(from, to), now + out.size(), chat));
                 from = to;
             } while (from < parts.size());
             return out;
@@ -295,14 +307,31 @@ final class Outbox {
         if ("log".equals(entry.kind)) {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
+        if ("chat".equals(entry.kind)) return toChat(entry, wire);
         Object result;
         try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire))); }
         catch (Refused refused) {
-            if (!("bad_request".equals(refused.code) || "not_found".equals(refused.code)) || !renew(entry)) throw refused;
+            if (!staleFiles(refused, entry)) throw refused;
             result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire)));
         }
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
         return result;
+    }
+
+    /** The person's line into the chat of an opened row, or into a to-do's room (made here when the to-do has none yet). */
+    private Object toChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
+        String chat = Json.str(entry.fields, "chat");
+        if (Boolean.TRUE.equals(entry.fields.get("task"))) wire.call("chats.thread", Json.map("taskId", chat));
+        try { return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire))); }
+        catch (Refused refused) {
+            if (!staleFiles(refused, entry)) throw refused;
+            return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire)));
+        }
+    }
+
+    /** The refusal may come from file ids of before this try: they are renewed, so the call is worth one more. */
+    private boolean staleFiles(Refused refused, Entry entry) throws IOException {
+        return ("bad_request".equals(refused.code) || "not_found".equals(refused.code)) && renew(entry);
     }
 
     /** Ids from before this try count no more: what stands here goes up again, what stood only on the PC is gone. False when there was none. */
@@ -447,10 +476,11 @@ final class Outbox {
             String text = Json.str(json, "text");
             String place = Json.str(json, "place");
             String kind = Json.str(json, "kind");
-            if (kind != null && !"task".equals(kind) && !"log".equals(kind) && !"line".equals(kind)) return null;
+            if (kind != null && !"task".equals(kind) && !"log".equals(kind) && !"line".equals(kind) && !"chat".equals(kind)) return null;
             @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
             if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
             if ("line".equals(kind) && (fields == null || (Json.str(fields, "chat") == null && Json.str(fields, "job") == null))) return null;
+            if ("chat".equals(kind) && (fields == null || Json.str(fields, "chat") == null)) return null;
             return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
                     kind == null ? "task" : kind, Json.str(json, "event"), fields);
         } catch (IOException | RuntimeException unreadable) {

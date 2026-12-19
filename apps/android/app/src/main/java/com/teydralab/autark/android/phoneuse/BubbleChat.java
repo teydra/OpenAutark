@@ -120,6 +120,12 @@ final class BubbleChat {
         String words = text == null ? "" : text;
         params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
+        putFiles(params, attachments);
+        params.put("from", FROM);
+        return params;
+    }
+
+    private static void putFiles(Map<String, Object> params, List<String[]> attachments) {
         List<Map<String, Object>> files = new ArrayList<>();
         for (String[] file : attachments) {
             Map<String, Object> one = new LinkedHashMap<>();
@@ -128,7 +134,17 @@ final class BubbleChat {
             files.add(one);
         }
         if (!files.isEmpty()) params.put("attachments", files);
-        params.put("from", FROM);
+    }
+
+    /** messages.send's params: the person's words written into an opened row of the quick area (BubbleNow), for the chat they
+     *  stand in; the PC answers a repeat of the client id with the first message, `via` tells the agent they came from the phone. */
+    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("conversationId", chat);
+        params.put("body", text == null ? "" : text);
+        params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
+        putFiles(params, attachments);
+        params.put("via", FROM);
         return params;
     }
 
@@ -143,6 +159,8 @@ final class BubbleChat {
     static final String WHOLE_NOTE = "… (This is only the beginning. The whole text is in the attached file “" + WHOLE + "” – read all of it.)";
     /** The line of an entry that carries the files one line could not take (Outbox.putAll). */
     static final String MORE = "More of the recording that belongs to the task sent just before this one.";
+    /** The same in a chat. */
+    static final String MORE_HERE = "More of the recording that belongs to the line just before this one.";
 
     /** Whether the words are too long for one line. */
     static boolean tooLong(String words) { return words != null && words.length() > LINE_MAX - NOTES; }

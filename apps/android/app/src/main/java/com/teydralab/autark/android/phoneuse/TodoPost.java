@@ -46,6 +46,8 @@ final class TodoPost {
         final FutureTask<Shot> capture;
         private Page(FutureTask<Shot> capture) { this.capture = capture; }
         static Page required(FutureTask<Shot> capture) { return new Page(java.util.Objects.requireNonNull(capture)); }
+        /** Another person reads there: no picture of the screen of its own accord. */
+        static Page none() { return new Page(null); }
         boolean omitted() { return capture == null; }
         void cancel() { if (!omitted()) capture.cancel(true); }
     }
