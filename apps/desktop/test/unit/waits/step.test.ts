@@ -217,7 +217,7 @@ test('a linked PC from before waitFor: said in plain words, and only for that re
   } as never;
   r.registry.register(tool('far.press', 'device', { remote: true, waitsOn: 'screen', needs: {}, inputSchema: NO_ARGS }));
   const old = await r.call('far.press', { device: 3, waitFor: { text: 'x' } });
-  assert.equal(old.text, 'PC Tower runs an Autark without waitFor – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.');
+  assert.equal(old.text, 'PC Tower runs an Autark without waitFor – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.snapshot with waitFor.');
   message = 'Invalid arguments for far.press:\nwaitFor.timeoutMs: must be <= 120000';
   assert.equal((await r.call('far.press', { device: 3, waitFor: { text: 'x' } })).text, message);
 });

@@ -53,7 +53,7 @@ import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
-import { prepareWait, withWaitArg } from '../waits/step.ts';
+import { prepareWait, stepThenWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
 
 export interface ToolRegistryOptions {
@@ -382,30 +382,35 @@ export class Registry implements ToolRegistry {
   private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
     const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
     if (!remote) {
-      const wait = prepareWait(tool, input, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
-      if (!wait) return normalizeOutput(await tool.run(input, ctx));
+      const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
+      const run = async (args: Record<string, unknown>) => normalizeOutput(await tool.run(args, tool.waitsOn ? { ...ctx, stepWait } : ctx));
+      const wait = tool.waitsFirst ? undefined : stepWait(input);
+      if (!wait) return run(input);
       if ('refused' in wait) return failure(wait.refused);
-      try { return await wait.after(normalizeOutput(await tool.run(wait.args, ctx))); } finally { wait.close(); }
+      return (await stepThenWait(wait, ctx, () => run(wait.args))).output;
     }
     // Nothing ran there when the dial failed or was stopped (reachable: false) or that PC refused the call before
     // its tool ran (PEER_REFUSALS): a plain failure, never unknown.
     let result: unknown;
     // shell.exec's `why` only words that PC's permission ask, and an older Autark refuses the property. Decided before sending:
     // that PC journals its refusal under this callId, so a resend without `why` would only get the refusal back.
-    const older = input.why !== undefined && compareAppVersions(ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.caps?.version ?? '', WHY_SINCE) < 0;
+    const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId);
+    const pcName = pc?.name ?? ctx.deviceId;
+    const before = (version: string) => compareAppVersions(pc?.caps?.version ?? '', version) < 0;
     const { why: _why, ...withoutWhy } = input;
-    const call = (args: Record<string, unknown>) => ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
-      ...(tool.wire?.(args) ?? { name: tool.name, args }), agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
-      conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
-    }, ctx.signal);
+    const args = input.why !== undefined && before(WHY_SINCE) ? withoutWhy : input;
+    const { since, ...known } = tool.wire?.(args) ?? { name: tool.name, args };
+    if (since && before(since)) return failure(`PC ${pcName} runs Autark ${pc?.caps?.version ?? 'in an unknown version'}, and this needs ${since} there – nothing ran. The same in single calls works, or update that PC.`);
     try {
-      result = await call(older ? withoutWhy : input);
+      result = await ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
+        ...known, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
+        conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
+      }, ctx.signal);
     } catch (error) {
       if (!nothingRan(error)) throw error;
       // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.
       if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
-        const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.name ?? ctx.deviceId;
-        return failure(`PC ${pc} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.`);
+        return failure(`PC ${pcName} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.snapshot with ${WAIT_ARG}.`);
       }
       return failure(error.message + backLater(ctx, error, ctx.deviceId));
     }

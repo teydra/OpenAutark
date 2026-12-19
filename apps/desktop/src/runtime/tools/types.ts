@@ -13,6 +13,7 @@ import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { ToolNeeds } from '../security/needs.ts';
 import type { WaitKind, WaitSurface, WaitsOn } from '../waits/condition.ts';
+import type { StepWait } from '../waits/step.ts';
 import type { Probe } from '../waits/engine.ts';
 
 /** JSON Schema subset used for tool inputs. */
@@ -98,6 +99,9 @@ export interface ToolContext {
   wakeNote?: string;
   /** B-057: set on a split's call – no conversationId; reads use split.parentConversationId/parentTaskId. */
   split?: SplitTurn;
+  /** Makes the `waitFor` in these arguments ready, undefined without one: set on a local call of a tool with `waitsOn`,
+   *  for one that waits first (waitsFirst) or between its own steps (waits/steps.ts). */
+  stepWait?(args: Record<string, unknown>): StepWait | undefined;
 }
 
 /** Only the runtime starting a turn has the local plan's agent and its run. */
@@ -207,13 +211,17 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   shape?(args: Record<string, unknown>): Record<string, unknown>;
   /** An old tool kept callable with its own code and shown in no list: the name of the tool that stands for it today. */
   hidden?: string;
-  /** This call as a linked PC of any version knows it: the name and fields it had before they changed. */
-  wire?(args: A): { name: string; args: Record<string, unknown> };
+  /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
+   *  Autark that can do it at all – an older PC gets no call. */
+  wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
   waits?: true;
   /** It acts, so a call may wait in itself for what comes of it: the registry adds `waitFor` (waits/step.ts). The value
    *  is where its step shows, for `text` and `gone` ('none': it has no screen). */
   waitsOn?: WaitsOn;
+  /** It reads, so `waitFor` comes before its answer: the call reaches it with `waitFor` still in it, and it waits itself
+   *  (ToolContext.stepWait). */
+  waitsFirst?: true;
   /** This tool's surface probe (registry.ts finds it for every `waitFor` on that surface). */
   watches?: SurfaceWatch;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
