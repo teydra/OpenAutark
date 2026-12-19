@@ -21,7 +21,7 @@ const bare = (name: string): string => name.trim().replace(/\.exe$/i, '').toLowe
 export function memoryTool(computer: ComputerService): ToolDef {
   return defineTool<{ program?: string }>({
     name: 'computer.memory',
-    description: 'Shows the free memory and disk of a PC and its biggest other programs, each with whether it stands unused or why it stays open. With program I ask that one to close, as its own X does, when memory is short and nobody uses it; a program in use is refused, none is ended by force.',
+    description: 'Shows the free memory and disk of a PC and its biggest other programs, each with whether it stands unused or why it stays open. With program I ask that one to close, as its own X does, when nobody uses it; a program in use is refused, none is ended by force.',
     inputSchema: {
       type: 'object',
       properties: { program: { type: 'string', minLength: 1, maxLength: 120, description: 'The name from the list, e.g. chrome. Without it nothing closes.' } },
@@ -52,8 +52,9 @@ export function memoryTool(computer: ComputerService): ToolDef {
       const holder = computer.lease.current()?.caller;
       if (holder && holder.id !== callerOf(ctx).id) throw new WorkforceError('conflict', `${holder.name} is working at this PC, so ${program.name} stays open for now.`);
       const result = await computer.programs().close(program, ctx.signal);
-      if (result === 'closed' || result === 'open') noteClosing(path.join(s.paths.logs, 'pc-cleanup.md'), { at: s.clock.now(), by: ctx.agent.name, program, result }, redact);
+      if (result && result !== 'used') noteClosing(path.join(s.paths.logs, 'pc-cleanup.md'), { at: s.clock.now(), by: ctx.agent.name, program, result }, redact);
       if (result === 'closed') return text(`${program.name} is closed; it held ${gbOf(program.bytes)}. Free now: ${gbOf((await roomOf(s, computer)).ram.free)} RAM.`);
+      if (result === 'hidden') return text(`${program.name} closed its window but runs on in the background, so its ${gbOf(program.bytes)} are not free. I leave it at that: nothing is ended by force.`);
       if (result === 'open') return text(`${program.name} was asked to close and is still open: it may ask about unsaved work. I leave it to the person and do not ask it again.`);
       throw new WorkforceError('conflict', result === 'used' ? `${program.name} came into use meanwhile. Nothing was closed.` : `Windows gave no answer about ${program.name}. Whether it closed, the list shows (computer.memory).`);
     },
