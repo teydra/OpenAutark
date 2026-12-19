@@ -66,7 +66,7 @@ public final class SentPageTest {
         check(strip.contains("stripScroll.setVisibility(post.bare() && page == null ? View.GONE : View.VISIBLE);"), "the strip shows for the page alone");
         check(strip.contains("if (!busy && !draftEmpty()) sentPage.drop();"), "a new draft does not carry the sent page");
         check(strip.contains("seen.setContentDescription(\"Screenshot of this page, sent along\");"), "the page is named for a screen reader");
-        check(part(todo, "private void show(Look next) {", "\n    }").contains("wakeTake = false;\n            dropSentPage();"), "folding takes it away");
+        check(part(todo, "private void show(Look next) {", "\n    }").contains("if (wakeTake) stopWake();\n            dropSentPage();"), "folding takes it away");
         check(todo.contains("setBusy(false);\n                    dropSentPage();\n                    say(error.getMessage());")
                 && todo.contains("setBusy(false);\n                    dropSentPage();\n                    say(\"Not sent. Check phone storage.\");"), "a failed Send does not look sent");
         check(todo.contains("{ awaiting = null; dropSentPage(); }"), "a refused one neither");
