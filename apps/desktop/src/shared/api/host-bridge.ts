@@ -20,6 +20,7 @@ import type { SideCastUpdate, SideCommand, SidePage } from '../model/side-view.t
 import type { CompanyStart } from '../model/companies.ts'; // B-078
 import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 import type { SandboxOff } from '../model/system.ts';
+import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
@@ -119,6 +120,8 @@ export interface HostOps {
   'pdf.print': { args: { html: string }; result: { data: Uint8Array } };
   /** 10.12.2026 (files.delete): one file or folder into this PC's Recycle Bin or Trash (shell.trashItem). Rejects when it cannot go there – never a hard delete. */
   trash: { args: { path: string }; result: { ok: true } };
+  /** 19.12.2026: an agent's hidden window in a Google Meet, Teams or Zoom meeting (main/meeting-window.ts). */
+  meeting: { args: MeetingAsk; result: MeetingTell };
 }
 
 /** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
@@ -177,6 +180,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'memory.info', 'memory.relieve', // 08.12.2026
   'pdf.print', // 08.12.2026
   'trash', // 10.12.2026
+  'meeting', // 19.12.2026
 ];
 
 export interface AppInfo {

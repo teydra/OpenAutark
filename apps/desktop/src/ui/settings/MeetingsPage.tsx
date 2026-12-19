@@ -1,7 +1,7 @@
 // Settings › Meetings (owner 18.12.2026: "wo ist bei Meetings, dass ich da meine Teams-ID und die ganzen Einstellungen …"):
 // the person's own addresses on Teams, Zoom, Google Meet and any other platform (settings.meetings.addresses), what the
-// agents can do with them today, and where the guest link is. A meeting's own
-// settings are at the meeting (meeting/MeetingSettings.tsx), which links here.
+// agents can do with them today, and where the guest link is. A meeting's own settings, its own link there among them, are
+// at the meeting (meeting/MeetingSettings.tsx).
 // Owns: these rows. Never: joins a meeting or makes a guest link (meeting/MeetingGuests.tsx).
 
 import { useState } from 'preact/hooks';
@@ -29,7 +29,7 @@ export function MeetingsPage() {
   return (
     <>
       <Group title="Your meeting addresses" hint={locked ? settingsLockNote()
-        : 'Your agents put these into invitations and can open them in the browser. They cannot speak or listen in Teams, Zoom or Google Meet yet.'}>
+        : 'Your agents put these into invitations and can join by link as guests that speak and listen. The link of one meeting goes into that meeting\'s settings.'}>
         {MEETING_PLATFORMS.map((name) => <Row key={name} label={name}>{field(name)}</Row>)}
         {list.filter((entry) => !isFixed(entry.name)).map((entry) => (
           <Row key={entry.name} label={entry.name}>

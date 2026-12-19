@@ -34,6 +34,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   'media.analyze': ANALYZER_MS, 'media.audio': ANALYZER_MS, 'media.image': ANALYZER_MS,
   'media.preview': (PREVIEW_LIMITS.waiting + 1) * PREVIEW_LIMITS.jobMs + 15_000, // 17.11.2026: its own queue, every job at its own time
   'pdf.print': (PDF_LIMITS.waiting + 1) * PDF_LIMITS.jobMs + 15_000, // 08.12.2026: its own queue (main/print-pdf.ts)
+  meeting: 40_000, // 19.12.2026: the longest is a share – the page takes the screen, then the service its button
   trash: 10 * 60_000, // 10.12.2026: a big folder, or a Windows elevation question
   sideBrowser: SIDE_CALL_MAX_MS, // B-055: a browser.wait or a 20-step batch in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
@@ -100,6 +101,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
       preview: (input) => bridge.call('media.preview', input), // 17.11.2026: a video → a light H.264/MP4 copy in a temp file
     },
     printPdf: async (html) => (await bridge.call('pdf.print', { html })).data, // 08.12.2026: main/print-pdf.ts
+    meeting: (ask) => bridge.call('meeting', ask), // 19.12.2026: main/meeting-window.ts
     sideBrowser: (call) => bridge.call('sideBrowser', call), // B-055: main/side-driver (the person's side browser)
     sideView: { // B-076: main/side-driver/caster.ts (a side tab watched from another PC or a phone)
       cast: (args) => bridge.call('sideCast', args), input: (args) => bridge.call('sideInput', args), nav: (args) => bridge.call('sideNav', args),

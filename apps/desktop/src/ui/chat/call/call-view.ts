@@ -8,6 +8,7 @@
 // An agent also sees it when it asks (call.look, in every voice): `lookFrames` takes the pictures then,
 // with the same grab and the marked cut-out, which stays marked.
 // Desktop: Electron grants camera and screen only right after armMedia (main/session-guards.ts picks the primary screen).
+// The Android app: its screen comes from the app itself (phone-screen.ts); a phone's camera is the front or the back one.
 // Owns: the share's stream, its signals and the pictures that go out. Never: decides a call or sends a line itself.
 
 import { signal } from '@preact/signals';
@@ -17,19 +18,28 @@ import { armMedia, friendlyError, stopStream } from '../../blocks/ui/recorder.ts
 import { uploadFile } from '../../lib/files.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { changed, fingerprint, outSize, PRINT, sourceRect, type Cut } from './call-view-model.ts';
+import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-screen.ts';
 
+/** `phone`: the phone app's own capture behind the stream. */
+interface Share { kind: CallShareKind; conversationId: string; stream: MediaStream; phone?: PhoneScreen }
 /** What this device shows right now, and on which chat's call. */
-export const callShare = signal<{ kind: CallShareKind; conversationId: string; stream: MediaStream } | null>(null);
+export const callShare = signal<Share | null>(null);
 /** The cut-out marked on the preview, sent with the next line. */
 export const callCut = signal<Cut | null>(null);
 
 let lastPrint: number[] | undefined;
 let grabber: HTMLVideoElement | undefined;
+/** The camera a phone shows: 'user' is the front one. */
+let facing: 'user' | 'environment' = 'user';
+/** Counts starts and stops: a camera or screen that opens after a newer tap or the hang-up is closed again. */
+let round = 0;
+/** The chat whose call a camera or screen is opening for right now. */
+let opening: string | undefined;
 
 /** Whether this page can show a camera or a screen at all. */
 export function canShare(kind: CallShareKind): boolean {
-  // a phone shows its camera, not its screen (v1): a phone browser may name getDisplayMedia and still refuse it
-  if (kind === 'screen' && typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return false;
+  // a phone's screen comes from the Android app alone: a phone browser may name getDisplayMedia and still refuse it
+  if (kind === 'screen' && typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return canSharePhoneScreen();
   const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
   return kind === 'camera' ? typeof media?.getUserMedia === 'function' : typeof media?.getDisplayMedia === 'function';
 }
@@ -39,22 +49,49 @@ export async function toggleShare(conversationId: string, kind: CallShareKind): 
   const now = callShare.peek();
   stopShare();
   if (now?.kind === kind && now.conversationId === conversationId) return;
+  await startShare(conversationId, kind);
+}
+
+/** A phone's other camera (front or back) in place of the one it shows. */
+export async function flipCamera(conversationId: string): Promise<void> {
+  facing = facing === 'user' ? 'environment' : 'user';
+  stopShare(conversationId); // a phone opens one camera at a time
+  await startShare(conversationId, 'camera');
+}
+
+async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
+  const mine = ++round;
+  opening = conversationId;
   try {
-    await armMedia(['video']);
-    const stream = kind === 'camera'
-      ? await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
-      : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    const { stream, phone } = await openShare(kind);
+    if (mine !== round) { phone?.stop(); stopStream(stream); return; }
+    opening = undefined;
     stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (callShare.peek()?.stream === stream) stopShare(); });
-    callShare.value = { kind, conversationId, stream };
+    callShare.value = { kind, conversationId, stream, ...(phone ? { phone } : {}) };
   } catch (error) {
+    if (mine !== round) return;
+    opening = undefined;
     toastError(new Error(friendlyError(error)), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
   }
 }
 
-/** Stops showing anything; `conversationId`: only when it shows on that chat's call. */
+async function openShare(kind: CallShareKind): Promise<Pick<Share, 'stream' | 'phone'>> {
+  if (kind === 'screen' && canSharePhoneScreen()) {
+    const phone: PhoneScreen = await openPhoneScreen(() => { if (callShare.peek()?.phone === phone) stopShare(); });
+    return { stream: phone.stream, phone };
+  }
+  await armMedia(['video']);
+  return { stream: kind === 'camera'
+    ? await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing }, audio: false })
+    : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }) };
+}
+
+/** Stops showing anything, also what is still opening; `conversationId`: only on that chat's call. */
 export function stopShare(conversationId?: string): void {
+  if (opening && (!conversationId || opening === conversationId)) { round += 1; opening = undefined; }
   const now = callShare.peek();
   if (!now || (conversationId && now.conversationId !== conversationId)) return;
+  now.phone?.stop();
   stopStream(now.stream);
   callShare.value = null;
   callCut.value = null;
@@ -63,17 +100,24 @@ export function stopShare(conversationId?: string): void {
 }
 
 /** The newest picture of the stream as a canvas (cut out when marked), or undefined before the first frame. */
-async function grab(stream: MediaStream, cut?: Cut): Promise<HTMLCanvasElement | undefined> {
-  grabber ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true });
-  if (grabber.srcObject !== stream) { grabber.srcObject = stream; await grabber.play().catch(() => undefined); }
-  if (!grabber.videoWidth) await new Promise((resolve) => setTimeout(resolve, 300));
-  const { videoWidth: width, videoHeight: height } = grabber;
+async function grab(share: Share, cut?: Cut): Promise<HTMLCanvasElement | undefined> {
+  const source = share.phone ? share.phone.picture() : await playing(share.stream);
+  if (!source) return undefined;
+  const { width, height } = 'videoWidth' in source ? { width: source.videoWidth, height: source.videoHeight } : source;
   if (!width || !height) return undefined;
   const { sx, sy, sw, sh } = sourceRect(width, height, cut);
   const size = outSize(sw, sh);
   const canvas = Object.assign(document.createElement('canvas'), size);
-  canvas.getContext('2d')?.drawImage(grabber, sx, sy, sw, sh, 0, 0, size.width, size.height);
+  canvas.getContext('2d')?.drawImage(source, sx, sy, sw, sh, 0, 0, size.width, size.height);
   return canvas;
+}
+
+/** The stream in a <video> of its own, playing. */
+async function playing(stream: MediaStream): Promise<HTMLVideoElement> {
+  grabber ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true });
+  if (grabber.srcObject !== stream) { grabber.srcObject = stream; await grabber.play().catch(() => undefined); }
+  if (!grabber.videoWidth) await new Promise((resolve) => setTimeout(resolve, 300));
+  return grabber;
 }
 
 function printOf(canvas: HTMLCanvasElement): number[] {
@@ -89,7 +133,7 @@ export async function shownWith(conversationId: string): Promise<Attachment[]> {
   const share = callShare.peek();
   if (!share || share.conversationId !== conversationId) return [];
   const cut = callCut.peek() ?? undefined;
-  const canvas = await grab(share.stream, cut);
+  const canvas = await grab(share, cut);
   if (!canvas) return [];
   const print = cut ? undefined : printOf(canvas);
   if (print && !changed(lastPrint, print)) return [];
@@ -112,14 +156,15 @@ function jpegWithin(canvas: HTMLCanvasElement): string | undefined {
 
 /** call.look's pictures of what shows on `conversationId`'s call: `count` of them, one a second, none once it stopped. */
 export async function lookFrames(conversationId: string, count: number): Promise<LookFrame[]> {
-  const stream = callShare.peek()?.conversationId === conversationId ? callShare.peek()?.stream : undefined;
+  const share = callShare.peek();
+  if (share?.conversationId !== conversationId) return [];
   const frames: LookFrame[] = [];
-  for (let nth = 0; stream && nth < Math.min(count, LOOK_FRAMES_MAX); nth++) {
+  for (let nth = 0; nth < Math.min(count, LOOK_FRAMES_MAX); nth++) {
     if (nth) await new Promise((resolve) => setTimeout(resolve, 1_000));
-    if (callShare.peek()?.stream !== stream) break;
+    if (callShare.peek() !== share) break;
     const cut = callCut.peek() ?? undefined;
-    const canvas = await grab(stream, cut);
-    if (!canvas || callShare.peek()?.stream !== stream) continue;
+    const canvas = await grab(share, cut);
+    if (!canvas || callShare.peek() !== share) continue;
     const dataBase64 = jpegWithin(canvas);
     if (dataBase64) frames.push({ mime: 'image/jpeg', dataBase64, width: canvas.width, height: canvas.height, at: Date.now(), ...(cut ? { cut: true } : {}) });
   }
