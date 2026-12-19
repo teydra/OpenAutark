@@ -1,0 +1,53 @@
+// "+ New meeting" (calls/CallsPage.tsx): the meeting's name and, when it is held elsewhere, its own Google Meet, Teams or
+// Zoom link (CEO wish C35); then the new meeting's screen opens.
+// Owns: this form. Never: changes a meeting that is there (MeetingSettings.tsx).
+
+import { signal } from '@preact/signals';
+import { useState } from 'preact/hooks';
+import { joinLink, LINK_PROBLEM } from '../../shared/model/meeting-addresses.ts';
+import { Panel, PanelActions } from '../lib/panel.tsx';
+import { rpc } from '../lib/rpc.ts';
+import { upsertChat } from '../lib/store.ts';
+import { openMeeting } from './open-meeting.ts';
+
+/** Whether the form is open. */
+export const newMeeting = signal(false);
+
+export function NewMeeting() {
+  const [title, setTitle] = useState('');
+  const [typed, setTyped] = useState('');
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const close = () => { newMeeting.value = false; };
+  const create = async () => {
+    if (!title.trim() || busy) return;
+    const link = typed.trim() ? joinLink(typed) : undefined;
+    if (typed.trim() && !link) { setProblem(LINK_PROBLEM); return; }
+    setProblem('');
+    setBusy(true);
+    try {
+      const chat = await rpc.call('chats.create', { title: title.trim(), agentIds: [], room: true, ...(link ? { link } : {}) });
+      const summary = await rpc.call('chats.get', { id: chat.id }).catch(() => null);
+      if (summary) upsertChat(summary);
+      close();
+      openMeeting(chat.id);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Meeting could not be created');
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel open onClose={close} title="New meeting">
+      <form id="new-meeting" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+        <label class="field-label" for="new-meeting-name">Meeting name</label>
+        <input id="new-meeting-name" class="input" maxLength={120} autoFocus value={title} onInput={(event) => setTitle(event.currentTarget.value)} />
+        <label class="field-label" for="new-meeting-link">Google Meet, Teams or Zoom link (optional)</label>
+        <input id="new-meeting-link" class="input" placeholder="Paste a link" value={typed} onInput={(event) => { setTyped(event.currentTarget.value); setProblem(''); }} />
+        <PanelActions message={problem}>
+          <button type="button" class="button secondary" onClick={close}>Cancel</button>
+          <button form="new-meeting" type="submit" class="button primary" disabled={!title.trim() || busy}>Create</button>
+        </PanelActions>
+      </form>
+    </Panel>
+  );
+}

@@ -6,7 +6,7 @@
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
 // screen large with the others in a strip); who knocks and who speaks next; the captions or the red Stop banner – and the
 // controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
-// read-only, and one Join. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
+// read-only, one Join and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
 // (open-meeting.ts, chat/call/call-view.ts), changes the call's state (call-live-store.ts actions), carries media.
 
@@ -46,6 +46,7 @@ import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from '.
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
+import { OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
 import { SharedStage, TileGrid } from './stage.ts';
@@ -125,11 +126,12 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
-  // not joined: Join, and the chat to read or write before
+  // not joined: Join, the chat to read or write before, and the meeting's outside link
   const joinRow = joined ? null : (
     <div class="meeting-join-row">
       <JoinButton busy={joining} onJoin={join} />
       <Control icon="chat-circle" label="Chat" on={chatOpen && !phone} pressed={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
+      {chat && <OutsideLink chat={chat} />}
     </div>
   );
   const knocking = joined && state ? knockingAgents(state) : [];

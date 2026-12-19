@@ -30,6 +30,7 @@ export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
 export interface ConversationSettings {
   room?: true;
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
+  link?: string; // this meeting's own Google Meet, Teams or Zoom link (meeting-addresses.ts joinLink)
   defaultRoom?: true;
   notifications?: NotificationLevel;
   sound?: boolean;

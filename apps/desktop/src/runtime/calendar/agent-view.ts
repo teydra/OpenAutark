@@ -2,13 +2,15 @@
 // block named by its task ("Busy" when the task is not on this PC; an "Only me" one is named like any other), and the
 // text of connected calendars (ICS, Google, Microsoft, CalDAV) marked untrusted – one clipped line and, where the
 // calendar says them, the place, join link, organizer, up to 10 invited addresses and the person's own answer (`me`),
-// never their notes – like web results. Also the person's working hours of a day and the privacy rule: titles go only into
-// a turn the person alone reads (turnPerson) – never into a chat colleagues read along or where an outsider reads.
+// never their notes – like web results. An own entry gives the join link its notes hold. Also the person's working hours
+// of a day and the privacy rule: titles go only into a turn the person alone reads (turnPerson) – never into a chat
+// colleagues read along or where an outsider reads.
 // Owns: that projection and those reads. Never: changes a row.
 
 import { LOCAL_SOURCE_ID, type CalendarEvent, type MeetingResponse } from '../../shared/model/calendar.ts';
 import { clockMinutes, daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { Task } from '../../shared/model/tasks.ts';
+import { firstMeetingUrl } from '../../shared/model/meeting-addresses.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { clockText, dayKey, fullDateTime } from '../context/time.ts';
 import type { Db } from '../db/database.ts';
@@ -32,7 +34,7 @@ export interface AgentEntry {
   state?: CalendarEvent['state'];
   source: 'local' | 'connected';
   readOnly?: true;
-  /** From the connected calendar (only when it says): the place (marked), the join link, the organizer, invited addresses, the person's answer. */
+  /** From the connected calendar (only when it says): the place (marked), the join link (an own entry's too), the organizer, invited addresses, the person's answer. */
   where?: string;
   join?: string;
   organizer?: string;
@@ -64,6 +66,8 @@ export function agentEntry(row: CalendarEvent, task: Pick<Task, 'title' | 'statu
     if (task) entry.taskId = row.taskId;
   }
   if (row.readOnly) entry.readOnly = true;
+  const own = external || row.kind === 'todo' ? undefined : firstMeetingUrl(row.notes);
+  if (own) entry.join = own;
   const meeting = external ? row.meeting : undefined;
   if (meeting) {
     if (meeting.location) entry.where = `${UNTRUSTED} ${excerpt(meeting.location, 120)}`;

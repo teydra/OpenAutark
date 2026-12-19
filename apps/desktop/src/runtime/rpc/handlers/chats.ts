@@ -10,12 +10,14 @@
 // One handler for every caller (point 22, rpc/actor.ts): a person of the organisation (F-52) lists, opens, reads and
 // searches only chats they read (people/access.ts chatAccess – F13 a CEO every company chat), from their visible time on,
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
-// when they read the task.
+// when they read the task. A meeting's own link (settings.link, also given when it is made) opens a meeting service or is refused.
 // Never: business logic – it delegates to the chat service.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { MEETING_LIMITS } from '../../../shared/model/calendar.ts';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
+import { joinLink, LINK_PROBLEM } from '../../../shared/model/meeting-addresses.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
@@ -34,7 +36,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests', 'link'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -42,6 +44,15 @@ function checkDeviceSettings(ctx: HandlerContext, settings: Partial<Conversation
   if ('hiddenFromList' in settings) {
     throw new WorkforceError('forbidden', 'Hiding a chat is only possible on the PC.', { details: { param: 'settings.hiddenFromList' } });
   }
+}
+
+/** A meeting's own link as it is kept; one that opens no meeting service is refused. */
+function linkOf(o: Record<string, unknown>): string | undefined {
+  const typed = optText(o, 'link', { max: MEETING_LIMITS.joinUrl });
+  if (typed === undefined) return undefined;
+  const link = joinLink(typed);
+  if (!link) throw new WorkforceError('bad_request', LINK_PROBLEM, { details: { param: 'link' } });
+  return link;
 }
 
 function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
@@ -58,6 +69,7 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (out.image !== undefined) text(out, 'image', { max: 120 });
   if (out.parentId !== undefined) id(out, 'parentId');
   if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
+  if (out.link !== undefined) out.link = linkOf(out);
   return out as Partial<ConversationSettings>;
 }
 
@@ -109,6 +121,7 @@ export function register(table: HandlerTable): void {
     properties: {
       title: { type: ['string', 'null'], maxLength: 120 },
       room: { type: 'boolean', enum: [true] },
+      link: { type: ['string', 'null'], maxLength: MEETING_LIMITS.joinUrl },
       agentIds: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
       spaceId: { type: ['string', 'null'], maxLength: 128 },
       firstMessage: { type: ['string', 'null'] },
@@ -119,15 +132,18 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     const o = input(params);
     const { chats } = ctx.services;
+    const room = optBool(o, 'room');
+    const link = linkOf(o);
+    if (link && !room) throw new WorkforceError('bad_request', 'Only a meeting (room) has a link.', { details: { param: 'link' } });
     // F-52: a person with the right to start chats, with agents of their spaces and active people – the owner only when named.
     const members = who.person ? personNewChat(ctx, who.person, o) : { agentIds: ids(o, 'agentIds', 50), spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
-    const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(optBool(o, 'room') ? { settings: { room: true as const } } : {}) });
+    const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(room ? { settings: { room: true as const, ...(link ? { link } : {}) } } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
     if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human' });
     rememberConversation(ctx, conversation.id);
     if (!first?.trim() && isPersonScope(ctx.scope)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;
-    return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true } : {} } : made; // theirs, in their view, none of the owner's settings
+    return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true, ...(made.settings.link ? { link: made.settings.link } : {}) } : {} } : made; // theirs, in their view, none of the owner's settings
   });
   table.add('chats.update', { agent: 'open', params: {
     type: 'object',
