@@ -77,6 +77,14 @@ test('claude: a fresh session resumes from the transcript under its own id; what
   assert.deepEqual(times([record.earlier, record.stdin]), ONCE, 'the record has each once too');
 });
 
+test('claude: the transcript goes as soon as the CLI has named its session, not only when the turn ends', async () => {
+  const h = claude();
+  let gone: boolean | undefined;
+  const result = await h.run({ onEvent: (event: { type: string }) => { if (event.type === 'usage') gone ??= h.removed.includes(historyOf(h.turns()[0]!.args)!); } });
+  assert.equal(result.stop, 'done');
+  assert.equal(gone, true, 'removed while the model works: a crash after it leaves nothing behind');
+});
+
 test('claude: a resumed session has its turns already and gets none again', async () => {
   const h = claude();
   const first = await h.run();
