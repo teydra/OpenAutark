@@ -129,6 +129,9 @@ export function pcm16Wav(chunks: readonly Uint8Array[], sampleRate = 16_000): Ui
   return out;
 }
 
+/** Bytes before the sound in a file pcm16Wav wrote (a number there too: that function uses nothing outside itself). */
+export const WAV_HEADER_BYTES = 44;
+
 /** A mono PCM16 WAV file of `samples`. */
 export function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array {
   return pcm16Wav([pcm16Bytes(samples)], sampleRate);

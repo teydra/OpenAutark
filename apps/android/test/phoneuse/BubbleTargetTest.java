@@ -142,13 +142,13 @@ public final class BubbleTargetTest {
         check(!button.contains("\"callFailure\".equals(round."), "the outbox round no longer looks for a kind no entry has");
         check(button.contains("if (!\"task\".equals(round.sent.get(i).kind)) { taken.add(null); continue; }")
                 && button.contains("if (!\"task\".equals(round.sent.get(i).kind)) continue;")
-                && button.contains("if (!\"task\".equals(round.refused.get(i).kind)) continue;"), "only task entries get a toast or come back as refused");
+                && button.contains("if (!round.refused.get(i).written()) continue;"), "only task entries get the task's toast, only what the person wrote comes back as refused");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
         String submit = method(button, "    private void submit(boolean omitPage) {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
-        check(button.contains("headLabel.setText(BubbleChat.destination())"), "the visible send target is Tasks");
+        check(method(button, "private void renderHead()").contains("openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow))"), "the visible send target is Tasks, or the row that is open");
         check(method(button, "private boolean holdStart()").contains("if (!denied) Toast.makeText(service, BubbleChat.destination()"), "the hold shows the task destination unless it must warn about a missing screenshot");
         String call = method(button, "private void call()");
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");

@@ -10,6 +10,7 @@
 //   browser:<agent>  the agent's homes              cookie merge       sync/kinds/browser.ts (units 'browser'; 'sync.file' browser)
 //   logins:<plan>    the PCs that share the plan    newer token        sync/kinds/logins.ts (units 'logins')
 //   send:<id>        the one target device          never overwrite    send-file.ts, receive-file.ts ('files.put')
+//   a synced folder  the devices chosen for it      both wait          folders/ ('sync.folder'; its own rules: folders/source.ts)
 //
 // data: from <data> theme.css, company-picture.md, prompts/, modes/, agents/** (not the generated agents/README.md nor an agent's context.md, last-run.md and last-request.md), memory/**,
 // connectors/mcp.json and mail.json, security/<mode>/<topic>.md (only the topic files, never a rejected copy), and the
@@ -72,16 +73,21 @@ function dataCarries(rel: string, above = false): boolean {
 }
 
 /** Folders of a home project that stay on their PC (each PC builds its own). */
-const SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules', '.venv', '__pycache__']);
+const SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.autark-sync']); // the last: a synced folder's own records (folders/source.ts)
 /** A pull grows beside its target under this ending; the mirror never looks at it. */
 const PART = '.autark-part';
 /** Names one of the systems cannot hold: its forbidden characters, a trailing dot or space, a device name. */
 const UNPORTABLE = /[\\:*?"<>|\u0000-\u001f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
+/** Whether a file or folder of this name stays on its device. */
+export const skipped = (name: string): boolean => SKIP.has(name);
+/** Whether every system can hold a file of this name. */
+export const portable = (name: string): boolean => name !== '' && name !== '.' && name !== '..' && !UNPORTABLE.test(name);
+
 /** Whether `rel` (forward slashes, below a home project) is a path the mirror carries. */
 function homeCarries(rel: string): boolean {
   if (!rel || rel.length > 1024 || rel.endsWith(PART)) return false;
-  return rel.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && !SKIP.has(part) && !UNPORTABLE.test(part));
+  return rel.split('/').every((part) => portable(part) && !skipped(part));
 }
 
 const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;

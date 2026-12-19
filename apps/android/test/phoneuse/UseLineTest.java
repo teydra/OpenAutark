@@ -83,7 +83,7 @@ public final class UseLineTest {
         check("line".equals(round.refused.get(0).kind) && "too late".equals(round.refused.get(0).text) && round.why.get(0).contains("no longer"), "listed as refused with its words and why (the bubble returns them)");
         check(Outbox.forGood("phoneUse.line", "bad_request") && Outbox.forGood("phoneUse.line", "forbidden"), "bad_request and forbidden stay final");
         for (String code : new String[] { "rate_limited", "conflict", "unavailable", null }) check(!Outbox.forGood("phoneUse.line", code), "other codes wait: " + code);
-        check(!Outbox.forGood("messages.send", "not_found") && !Outbox.forGood("tasks.addLine", "not_found") && !Outbox.forGood("files.uploadChunk", "not_found") && !Outbox.forGood("not_found"), "not_found is final nowhere else");
+        check(!Outbox.forGood("tasks.addLine", "not_found") && !Outbox.forGood("files.uploadChunk", "not_found") && !Outbox.forGood("not_found"), "not_found ends no task and no upload (which calls it ends: OutboxTest)");
         // Not final: the same line waits for its next round.
         outbox.putLine(here, "run_a", "wait", 6L);
         round = outbox.round(answering("unavailable", calls), here);

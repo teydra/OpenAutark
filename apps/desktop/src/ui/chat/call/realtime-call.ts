@@ -14,6 +14,7 @@ import { effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import type { VoiceSound } from '../../../shared/model/voice-sound.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
@@ -28,6 +29,13 @@ import { heardSamples, setCallMuted } from './mute.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 
 const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
+
+/** Writes how this device's audio for the other people stands into the PC's log. */
+function soundLog(call: typeof rpc.call, conversationId: string, callId?: string): (state: VoiceSound) => void {
+  return (state) => {
+    void (async () => call('calls.voiceSound', { conversationId, state, ...(callId ? { callId } : {}) }))().catch(() => undefined); // an older PC has no such line
+  };
+}
 
 /** The chat whose realtime session runs on this device (null: none). */
 export const realtimeChat = signal<string | null>(null);
@@ -87,7 +95,7 @@ export class RealtimeCall {
     if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
-    this.relay = openVoiceOut(this.conversationId, this.output);
+    this.relay = openVoiceOut(this.conversationId, this.output, soundLog(this.deps.call, this.conversationId, this.callId));
     this.mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
     if (!this.closed) realtimePhase.value = 'listening';
     void this.pullLoop(onEnd);
@@ -305,7 +313,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
   enter(session, conversationId);
   const release = () => { relay?.close(); leave(session); };
-  relay = openVoiceOut(conversationId, output ?? null);
+  relay = openVoiceOut(conversationId, output ?? null, soundLog(deps.call, conversationId, started.callId));
   const mix = relay;
   try {
     await startMedia(started.callId, started.holder, mix ? { ...deps, relay: (stream) => mix.tap(stream) } : deps, {

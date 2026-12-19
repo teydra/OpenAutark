@@ -1,32 +1,32 @@
 // One profile body for an agent's page and a person's page: who it is, the chats with them, then – for an agent – its
-// model, its system prompt, its Activity page and whom it reports to. Everything is edited where it stands. A chat's
+// model and voice, its system prompt, its Activity page and whom it reports to. Everything is edited where it stands. A chat's
 // side pane (chat/ChatDetails.tsx) never shows these: they belong to the agent, not to one chat.
 // Owns: the profile's layout. Never: chooses a chat scope or key.
 import type { ComponentChildren } from 'preact';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ParamsOf } from '../../shared/api/methods.ts';
+import { isHealthy } from '../../shared/model/account-order.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { AgentAvatar, Icon, Select } from '../lib/ui.tsx';
-import { agentName, agents, allAgents, conversations, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
+import { accounts, agentName, agents, allAgents, conversations, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
 import { isPersonSession, people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
-import { presenceOfAgent } from '../lib/working.ts';
+import { ownRun, presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
-import { isChatModel } from '../lib/model-fit.ts';
-import { AUTO } from '../lib/route-preview.ts';
+import { useRoutePreview } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openContext, openDirect } from '../chat/direct.ts';
-import { switchRequest } from './agent-model.ts';
+import { modelRow, runningModel, switchRequest } from './agent-model.ts';
 import { useModelRequest } from './use-model-request.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
 import { Portrait } from './Portrait.tsx';
 import { managerOf, managerOptions } from './people-model.ts';
-import { chatsWith, mayEditCompany } from './profile-model.ts';
+import { chatsWith, mayEditCompany, voiceChoices } from './profile-model.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { pcs, runsOn } from './runs-on.ts';
 
@@ -61,6 +61,7 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
         {id !== HUMAN_ID && <Chats memberId={id} canStart={!!agent && agent.archivedAt === undefined} />}
         {agent && <>
           <Model agent={agent} editable={editable && can('models.setPolicy')} />
+          <Voice agent={agent} editable={editable} />
           <SystemPrompt key={agent.id} agent={agent} editable={editable} />
           <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
             <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
@@ -117,22 +118,38 @@ function AgentState({ agent }: { agent: Agent }) {
   return line ? <div class="profile-row profile-state"><span class={`profile-dot status-${presence.key}`} aria-hidden="true" />{line}</div> : null;
 }
 
+/** One row: the model the agent runs on right now (agent-model.ts runningModel); a pick is asked of the agent and shows once it runs. */
 function Model(props: { agent: Agent; editable: boolean }) {
   const { agent } = props;
+  const pin = agent.modelPolicy?.pin;
+  const now = ownRun(agent.id);
   const last = useModelRequest(agent.id, true)?.part;
-  const pin = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
-  const options = [
-    { value: '', label: AUTO },
-    ...models.value.filter((model) => model.id === pin || (model.available && isChatModel(model))).map((model) => ({ value: model.id, label: model.name })),
-  ];
+  const ready = accounts.value.filter((account) => isHealthy(account, Date.now(), pin)).map((account) => account.id).join(); // a used-up plan stays in models.value
+  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value, ready])?.modelId;
+  const running = runningModel({ now: now?.model, pin, last: last?.model, next });
+  const { value, options, more } = modelRow(models.value, running, [now, last].find((run) => run?.model === running)?.modelName);
   const save = (model: string) => {
     void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model)).catch((error) => toastError(error, 'Could not save the model'));
   };
   return (
     <div class="profile-row profile-divider profile-field">
-      <span>Start model{last && <small class="muted"> · Last used: {last.modelName || last.model}</small>}</span>
-      {props.editable ? <Select class="set-select" label="Model" value={pin} options={options} onChange={save} />
-        : <span>{options.find((option) => option.value === pin)?.label ?? pin}</span>}
+      <span>Model</span>
+      {props.editable ? <Select class="set-select" label="Model" value={value} options={options} more={more} placeholder="–" onChange={save} />
+        : <span>{[...options, ...more.options].find((entry) => entry.value === value)?.label ?? '–'}</span>}
+    </div>
+  );
+}
+
+/** The voice it speaks with in calls and speech files (its speed stays); no row while the company has no voice for calls. */
+function Voice({ agent, editable }: { agent: Agent; editable: boolean }) {
+  const voice = voiceChoices(agent, agents.value, settings.value?.voice?.engine, accounts.value);
+  if (!voice) return null;
+  return (
+    <div class="profile-row profile-field">
+      <span>Voice</span>
+      {editable ? <Select class="set-select" label="Voice" value={voice.value} options={voice.options} placeholder="Default"
+        onChange={(name) => { void patchAgent(agent.id, { voice: { ...agent.voice, name } }); }} />
+        : <span>{voice.options.find((option) => option.value === voice.value)?.label ?? 'Default'}</span>}
     </div>
   );
 }

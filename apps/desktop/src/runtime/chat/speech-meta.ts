@@ -4,11 +4,13 @@
 // client sent the old 'windows'; a row from before them may still say it, and nothing reads it – Einfach-Runde 2,
 // 30.11.2026). B-082: the hidden marks beside the plain body
 // (SendMessageInput.marks – unsure and dictated spans) are kept as meta.marks after cleanMarks checked them against the
-// body; an edit changes the words they were made for, so it drops them (unmarked).
+// body; an edit changes the words they were made for, so it drops them (unmarked). Wish 18.12.2026 (voice messages like
+// WhatsApp): `recording` names the line's file that holds what the body says; it is kept as meta.dictation, the same mark
+// a recording transcribed on arrival gets (media/dictation.ts), so both look and read alike.
 // Owns: that validation. Never: trusts more than these fields from the client, or puts marks into the body.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Message, MessageMeta, SpeechMeta } from '../../shared/model/chat.ts';
+import type { Attachment, Message, MessageMeta, SpeechMeta } from '../../shared/model/chat.ts';
 import { cleanMarks } from '../../shared/voice/marks.ts';
 
 const SOURCES: ReadonlyArray<SpeechMeta['source']> = ['endpoint'];
@@ -26,11 +28,17 @@ export function speechMeta(value: unknown): SpeechMeta | undefined {
   return { source: source as SpeechMeta['source'], ...(live === true ? { live: true as const } : {}), ...(cut === true ? { cut: true as const } : {}) };
 }
 
-/** Message meta with the speech applied (via 'voice') and the body's checked marks; unchanged without either. */
-export function withSpeech(meta: MessageMeta, value: unknown, body = '', marks?: unknown): MessageMeta {
+/** The voice message's recording as meta.dictation: only a file of this very line whose words are the body; anything else is ignored. */
+function spokenIn(value: unknown, body: string, attachments: readonly Attachment[]): Partial<Pick<MessageMeta, 'dictation'>> {
+  const fileId = (value as { recording?: unknown }).recording;
+  return typeof fileId === 'string' && body.trim() && attachments.some((file) => file.fileId === fileId) ? { dictation: { fileId } } : {};
+}
+
+/** Message meta with the speech applied (via 'voice'), its recording and the body's checked marks; unchanged without any. */
+export function withSpeech(meta: MessageMeta, value: unknown, body = '', marks?: unknown, attachments: readonly Attachment[] = []): MessageMeta {
   const speech = speechMeta(value);
   const kept = marks === undefined || marks === null ? undefined : cleanMarks(body, marks);
-  return { ...meta, ...(speech ? { via: 'voice' as const, speech } : {}), ...(kept ? { marks: kept } : {}) };
+  return { ...meta, ...(speech ? { via: 'voice' as const, speech, ...spokenIn(value, body, attachments) } : {}), ...(kept ? { marks: kept } : {}) };
 }
 
 /** The message without its marks when `body` replaces its words (messages.edit). */

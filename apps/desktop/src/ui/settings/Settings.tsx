@@ -7,6 +7,8 @@
 // a file of the data folder, or an RPC; the AI edits the same.
 
 import type { ComponentType } from 'preact';
+import type { AbilityId } from '../../shared/model/abilities.ts';
+import type { ModelUse } from '../../shared/model/models-uses.ts';
 import { useEffect, useRef } from 'preact/hooks';
 import { Boundary } from '../blocks/Boundary.tsx';
 import { Header } from '../lib/header.tsx';
@@ -17,7 +19,7 @@ import { TeamNav } from '../team/TeamNav.tsx';
 import { AboutPage } from './AboutPage.tsx';
 import { AppsPage } from './AppsPage.tsx';
 import { CalendarPage } from './calendar-sources.tsx';
-import { Group } from './controls.tsx';
+import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
@@ -32,26 +34,42 @@ import { resolveVisibleSection } from './sections.ts';
 import { leftSettings, settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
-import { AbilityRows, UseRows, useUses } from './UseRows.tsx';
+import { AbilityRows, UseRows, useAbilities, useUses } from './UseRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
+/** What the AI can do, one group per area (the CEO's wish C17, 19.12.2026): the models it uses there, then what needs no choice. */
+const AREAS: ReadonlyArray<{ id: string; title: string; uses: readonly ModelUse[]; Own?: ComponentType; abilities: readonly AbilityId[] }> = [
+  { id: 'settings-hearing', title: 'Hearing', uses: ['stt'], Own: LearnedWordsRow, abilities: ['hear-sounds'] },
+  { id: 'settings-speaking', title: 'Speaking', uses: ['tts', 'speech'], Own: ReadingVoiceRow, abilities: [] },
+  { id: 'settings-images', title: 'Images', uses: ['image'], abilities: ['see-images'] },
+  { id: 'settings-video', title: 'Video', uses: ['video'], abilities: ['see-video'] },
+  { id: 'settings-sounds', title: 'Music and sounds', uses: ['music', 'sound'], abilities: [] },
+  { id: 'settings-using', title: 'Websites and this PC', uses: [], abilities: ['use-web', 'use-pc'] },
+];
+
 /**
- * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), Calling and
- * Capabilities (the media uses, reading voice, the other abilities). A session without accounts.detect (a phone) sees all
- * but the providers.
+ * Models, top to bottom: Providers (ModelSetup: every account and the tiles that add one), Calling, then one group per area.
+ * A session without accounts.detect (a phone) sees all but the providers; an area this session can read nothing of is left out.
  */
 function ModelsPage() {
   const uses = useUses();
+  const abilities = useAbilities();
+  const error = uses.error ?? abilities.error;
+  const loading = !error && !(uses.data && abilities.data);
+  const areas = AREAS.filter((area) => area.Own || loading
+    || uses.data?.some((now) => area.uses.includes(now.use)) || abilities.data?.some((ability) => area.abilities.includes(ability.id)));
   return (
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
       <CallVoice />
-      <Group title="Capabilities" id="settings-capabilities">
-        <UseRows uses={uses} only={['stt', 'tts', 'speech', 'image', 'video', 'music', 'sound']} />
-        <ReadingVoiceRow />
-        <LearnedWordsRow />
-        <AbilityRows />
-      </Group>
+      {error && <Group><Row label="Models"><Note tone="error">{error}</Note></Row></Group>}
+      {areas.map(({ id, title, Own, ...area }) => (
+        <Group key={id} title={title} id={id}>
+          <UseRows uses={uses} only={area.uses} />
+          {Own && <Own />}
+          <AbilityRows abilities={abilities} only={area.abilities} />
+        </Group>
+      ))}
     </>
   );
 }

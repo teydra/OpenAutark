@@ -1,7 +1,8 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §6, package P4): the RPC methods of a call's voice engine and the Audio
 // Port – calls.engines (the offers and Auto's pick), calls.voiceOffer (a device's SDP offer for its running call → the
 // provider's answer; the runtime creates the provider call with its own credential), calls.voiceEvents (what the device
-// says about a voice's connection there), calls.voiceMiss (why a device's live voice did not start), calls.audioPort (address; the token only to this PC's owner
+// says about a voice's connection there), calls.voiceMiss (why a device's live voice did not start), calls.voiceSound
+// (the state of its audio that sends the voice on to the other people, for the log), calls.audioPort (address; the token only to this PC's owner
 // connection – the desktop window and wf –, never to a phone; rotate makes a new one). Shapes in shared/model/call-live.ts.
 // Registered from handlers/index.ts.
 // Owns: those methods' params and scope. Never: provider protocol or tokens (runtime/calls/voice).
@@ -14,6 +15,7 @@ import { callRecordOf } from '../../calls/call-row.ts';
 import { lastFailure, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { VOICE_SOUNDS } from '../../../shared/model/voice-sound.ts';
 import { id, input, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
@@ -87,6 +89,21 @@ export function register(table: HandlerTable): void {
     // the connect's own fallback may have put this very line into the call already
     if (!callRecordOf(ctx.services, call.conversationId, call.callId)?.lines.some((one) => one.text === line)) voice(ctx).note(call, line);
     return { line };
+  });
+  // a call whose other people hear no agent leaves no trace on any PC unless the device says how its audio stands
+  table.add('calls.voiceSound', { agent: 'person', params: {
+    type: 'object',
+    description: 'The state of this device\'s audio that sends the live voice on to the other people in the call, at the start and at each change: one line in the log.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 },
+      state: { type: ['string', 'null'], enum: [...VOICE_SOUNDS, null] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const conversationId = id(o, 'conversationId');
+    const callId = optText(o, 'callId', { max: 64 });
+    const state = oneOf(o, 'state', VOICE_SOUNDS);
+    ctx.services.log.info('call voice to the others', { callId, conversationId, state, device: callDevice(ctx).name });
+    return { ok: true as const };
   });
   table.add('calls.audioPort', { agent: 'person', params: {
     type: 'object',

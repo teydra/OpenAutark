@@ -47,7 +47,8 @@ function component(file: string): Record<string, unknown> {
   Function('module', 'exports', 'require', 'h', 'Fragment', code)(out, out.exports, (id: string) => stub[id] ?? req(id), h, Fragment);
   return out.exports;
 }
-const { TaskInput } = component('TaskInput') as { TaskInput: (props: { scope: 'main' }) => any };
+const { TaskInput } = component('TaskInput') as { TaskInput: (props: { scope: page.PageScope }) => any };
+const { FileChips } = component('LineExtras') as { FileChips: (props: object) => any };
 const line = page.lineOf('main');
 
 interface Node { type?: unknown; props: Record<string, any> }
@@ -55,7 +56,7 @@ function nodes(n: any): Node[] {
   if (Array.isArray(n)) return n.flatMap(nodes);
   return n?.props ? [n, ...nodes(n.props.children)] : [];
 }
-const form = () => { index = 0; return TaskInput({ scope: 'main' }); };
+const form = (scope: page.PageScope = 'main') => { index = 0; return TaskInput({ scope }); };
 const type = (value: string) => nodes(form()).find((n) => n.type === 'textarea')!.props.onInput({ currentTarget: { value } });
 const give = () => {
   const f = form();
@@ -76,6 +77,36 @@ test('giving a task twice while the dictated words are on their way sends it onc
   gate.resolve('train'); await stop; await turn();
   assert.deepEqual(sent.map((p) => p.text), ['Book train']);
   pending.resolve(answer); await turn();
+});
+
+test('main page and side pane show one line: what one of them is giving, the other cannot give again', async () => {
+  start('Book');
+  assert.equal(page.lineOf('pane').text.peek(), 'Book');
+  const pending = Promise.withResolvers<typeof answer>();
+  const sent: string[] = [];
+  (rpc as any).call = (_: string, p: { text: string }) => { sent.push(p.text); return pending.promise; };
+  give(); await turn();
+  assert.equal(line.giving.peek(), true, 'line-sync.ts holds still meanwhile');
+  const main = state; state = []; // the pane's own hooks
+  form('pane').props.onSubmit({ preventDefault() {} }); await turn();
+  state = main;
+  assert.deepEqual(sent, ['Book']);
+  pending.resolve(answer); await turn(); await turn();
+  assert.equal(line.giving.peek(), false);
+});
+
+test('a recording in the line has "Transcribe again", a picture has not, and neither where nothing can hear', () => {
+  const file = (fileId: string, mime: string) => ({ fileId, name: fileId, mime, size: 1 });
+  page.clearLine(line);
+  line.files.value = [file('take', 'audio/wav'), file('shot', 'image/png')];
+  const heard: string[] = [];
+  const chips = (again?: (recording: { fileId: string }) => void) => nodes(FileChips({ line, busy: 0, again })).filter((n) => n.props.file)
+    .map((n) => nodes((n.type as (props: unknown) => unknown)(n.props)).find((part) => part.props['aria-label'] === 'Transcribe again'));
+  const [take, shot] = chips((recording) => heard.push(recording.fileId));
+  take!.props.onClick();
+  assert.deepEqual([heard, shot], [['take'], undefined]);
+  assert.deepEqual(chips(), [undefined, undefined]);
+  page.clearLine(line);
 });
 
 test('the guard lets go: Enter then Give, an empty result, and a failed send each leave the field ready again', async () => {

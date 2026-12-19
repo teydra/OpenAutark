@@ -5,10 +5,10 @@ final class TodoHold {
     private enum State { IDLE, HELD, RELEASED }
     private State state = State.IDLE;
 
-    /** A refusal restores into the same single draft. The round may have removed the entry
-     *  already and still be waiting for its main-thread callback. Never take the mic in that gap. */
-    static String blocked(boolean draftEmpty, boolean sending, Outbox outbox, String company) {
-        if (!draftEmpty) return "Finish your draft before starting a new hold.";
+    /** A refusal comes back into the draft. The round may have removed the entry already and still be waiting for its
+     *  main-thread callback. Never take the mic in that gap. A draft with words is no reason (19.12.2026: it may be what was
+     *  written on the PC): what a hold brings back joins it. */
+    static String blocked(boolean sending, Outbox outbox, String company) {
         if (sending) return "Still sending. Tap to write instead.";
         for (Outbox.Entry entry : outbox.entries())
             if (entry.place.equals(company) && "task".equals(entry.kind)) return "A task is waiting. Tap to write instead.";

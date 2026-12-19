@@ -1,7 +1,7 @@
 // The page's side of call.look. What call-view.ts shows is told to the PC that holds the
 // call (calls.share), a look it asks for (calls.look) is answered by this page only when it is the device named and still
 // shows on that call (calls.lookFrame), and the person sees who looked. The share outlives the chat view: it ends with
-// the person's Stop, with this device's talking there, with the link to the PC (whose leg – and share – is gone then), or
+// the person's Stop, with this device's talking there, when the link to the PC stays down as long as the PC keeps the leg (DROP_GRACE_MS), or
 // when the PC's live state names it no longer (CallLiveState.shares): "sharing" here is never more than call.look sees.
 // Mounted once per window by the call layer (calls/CallPill.tsx).
 // Owns: telling, answering, `lastLook` and when a share ends by itself. Never: takes a picture itself (call-view.ts) or
@@ -9,7 +9,7 @@
 
 import { effect, signal, untracked } from '@preact/signals';
 import type { EventMap } from '../../../shared/api/events.ts';
-import '../../../shared/model/call-share.ts';
+import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
@@ -104,10 +104,10 @@ export function watchShare(): () => void {
   const offEnd = effect(() => {
     const share = callShare.value;
     if (!share) return undefined;
-    if (callLinkLost.value) { untracked(() => stopShare()); return undefined; }
     const here = share.conversationId;
-    if (talking(here)) return undefined;
-    const timer = setTimeout(() => stopShare(here), SHARE_GONE_MS);
+    const lost = callLinkLost.value;
+    if (!lost && talking(here)) return undefined;
+    const timer = setTimeout(() => stopShare(here), lost ? DROP_GRACE_MS : SHARE_GONE_MS);
     return () => clearTimeout(timer);
   });
   return () => { offLook(); offTell(); offFollow(); offHeed(); offEnd(); };

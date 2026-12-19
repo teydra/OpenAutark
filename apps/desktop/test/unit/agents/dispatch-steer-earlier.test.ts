@@ -155,5 +155,32 @@ test('the earlier lines are bounded in characters: each body is cut, older ones 
   const earlier = shown.slice(head + 1, tail);
   assert.ok(earlier.join('\n').length <= 1500, `the earlier block stays within its bound (${earlier.join('\n').length})`);
   assert.deepEqual(earlier.map((text) => /: ([abc])\1+…$/.exec(text)?.[1]), ['b', 'c'], 'the newest kept, each body cut; the oldest gives way');
-  assert.match(shown[tail + 1], new RegExp(`Alex: Und das hier x{1987}…$`), 'the new line keeps its own bound (2000)');
+  assert.ok(shown[tail + 1].endsWith(`Alex: ${long}`), 'the person\'s new line comes whole');
+});
+
+test('2.1.34: a person\'s new line is folded whole – it is not delivered again, and its ticks say "read"; a colleague\'s keeps its bound (2000)', () => {
+  const f = fixture();
+  const group = f.chats.create({ title: 'Kernteam', agentIds: [f.manager.id, f.vid.id], createdBy: 'human' });
+  const long = `Erstens ${'x'.repeat(9000)} und zuletzt: sag den Termin ab`;
+  const line = f.chats.send({ conversationId: group.id, body: long, authorId: 'human' });
+  const report = f.chats.send({ conversationId: group.id, body: `Bericht ${'y'.repeat(9000)} Ende`, authorId: f.manager.id, authorKind: 'agent' });
+  const shown = steerInput(f.services, f.vid.id, group.id, 0)!;
+  const lines = said(shown.text).split('\n');
+  assert.ok(lines[1].endsWith(`Alex: ${long}`), 'to its last word');
+  assert.match(lines[2], /Mia: Bericht y{1992}…$/);
+  assert.equal(shown.lastSeq, report.seq);
+  assert.ok(shown.lastSeq > line.seq);
+});
+
+test('2.1.34: a fold carries at most 100,000 characters: the line that would pass it waits for the next turn, the first always goes', () => {
+  const f = fixture();
+  const group = f.chats.create({ title: 'Kernteam', agentIds: [f.vid.id], createdBy: 'human' });
+  const say = (body: string) => f.chats.send({ conversationId: group.id, body, authorId: 'human' });
+  const first = say(`Erstens ${'x'.repeat(60_000)}`);
+  say(`Zweitens ${'x'.repeat(60_000)}`);
+  const last = say('Drittens');
+  const one = steerInput(f.services, f.vid.id, group.id, 0)!;
+  assert.deepEqual([one.lines, one.lastSeq, one.held], [1, first.seq, true], 'the second is not passed: its tick must not say "read"');
+  const rest = steerInput(f.services, f.vid.id, group.id, one.lastSeq)!;
+  assert.deepEqual([rest.lines, rest.lastSeq, rest.held], [2, last.seq, undefined]);
 });
