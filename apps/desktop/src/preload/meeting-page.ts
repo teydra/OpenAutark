@@ -64,7 +64,7 @@ export function meetingPage(camera = false): void {
     };
 
     let leg: RTCPeerConnection | null = null;
-    let shared: { stream: MediaStream; stop(): void } | null = null;
+    let shared: { stream: MediaStream; take(): void; stop(): void } | null = null;
     let taken = false;
     let round = 0; // a share that is still starting when it is stopped ends itself
     const unshare = (): void => { round++; const last = shared; shared = null; taken = false; last?.stop(); };
@@ -149,7 +149,7 @@ export function meetingPage(camera = false): void {
         join(track, heard, () => voices.delete(track));
       },
       mic: () => toMeeting.stream.clone(),
-      screen: () => { taken = shared !== null; return shared?.stream ?? null; },
+      screen: () => { shared?.take(); taken = shared !== null; return shared?.stream ?? null; },
       voice: (on) => { said.gain.value = on ? 1 : 0; },
       offer: async () => {
         await ctx.resume();
@@ -175,10 +175,10 @@ export function meetingPage(camera = false): void {
         const own = sound.mic ? await nativeUserMedia({ audio: true }).catch((error: unknown) => { for (const track of stream.getTracks()) track.stop(); throw error; }) : null;
         if (mine !== round) { for (const track of [...stream.getTracks(), ...own?.getTracks() ?? []]) track.stop(); throw new Error('stopped before it started'); }
         const extra = [stream, own].filter((one) => one?.getAudioTracks().length).map((one) => ctx.createMediaStreamSource(one!));
-        for (const source of extra) source.connect(toMeeting);
         const cut = crop ? cropped(picture, crop) : null;
         const shown = new MediaStream([cut?.track ?? picture]);
-        shared = { stream: shown, stop: () => {
+        // The sound goes out only with the picture: a service that never takes it must not hear this PC meanwhile.
+        shared = { stream: shown, take: () => { for (const source of extra) source.connect(toMeeting); }, stop: () => {
           for (const source of extra) source.disconnect();
           cut?.stop();
           for (const track of [...stream.getTracks(), ...own?.getTracks() ?? []]) track.stop();

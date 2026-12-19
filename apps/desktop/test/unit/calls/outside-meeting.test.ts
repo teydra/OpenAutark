@@ -11,6 +11,7 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 import { meetingLink, onMeetingSite, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import { cropOf } from '../../../src/main/meeting-window.ts';
 import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-steps.ts';
+import { meetingPage, type Seat } from '../../../src/preload/meeting-page.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { OutsideSeats, type JoinAsk } from '../../../src/runtime/calls/outside/seats.ts';
@@ -62,6 +63,42 @@ test('a meeting that says it is full after its bar appeared is no meeting; what 
   assert.deepEqual(look(true), { phase: 'refused', words: 'maximum number of attendees' });
   Object.assign(page, { dialog: '', leave: false });
   assert.equal(look(true).phase, 'ended');
+});
+
+test('the sound of a share goes out only once the service took the picture', async (t) => {
+  const out = new Set<string>();
+  const node = (name = '') => ({ gain: { value: 1 }, fftSize: 2, stream: {}, connect(to: unknown) { if (name) out.add(name); return to; }, disconnect() { out.delete(name); } });
+  class Track extends EventTarget {
+    kind: string; label: string;
+    constructor(kind: string, label: string) { super(); this.kind = kind; this.label = label; }
+    stop() {}
+    getSettings() { return { width: 640, height: 400 }; }
+  }
+  class Stream {
+    all: Track[];
+    constructor(all: Track[]) { this.all = all; }
+    getTracks() { return this.all; }
+    getAudioTracks() { return this.all.filter((one) => one.kind === 'audio'); }
+    getVideoTracks() { return this.all.filter((one) => one.kind === 'video'); }
+  }
+  const mediaDevices = { getUserMedia: async () => new Stream([new Track('audio', 'mic')]), getDisplayMedia: async () => new Stream([new Track('video', 'screen'), new Track('audio', 'pc')]) };
+  const page: { location: unknown; top?: unknown; autarkSeat?: Seat } = { location: { href: MEET } };
+  page.top = page;
+  const fakes = { window: page, navigator: { mediaDevices }, RTCPeerConnection: class {}, MediaStream: Stream, AudioContext: class {
+    createMediaStreamDestination = () => node(); createGain = () => node(); createAnalyser = () => node();
+    createMediaStreamSource = (stream: Stream) => node(stream.getAudioTracks()[0].label);
+  } };
+  for (const [name, value] of Object.entries(fakes)) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => { if (before) Object.defineProperty(globalThis, name, before); else Reflect.deleteProperty(globalThis, name); });
+  }
+  meetingPage();
+  const seat = page.autarkSeat!;
+  assert.deepEqual(await seat.share(null, { pc: true, mic: true }), { width: 640, height: 400 });
+  assert.deepEqual([[...out], seat.screen() !== null, [...out]], [[], true, ['pc', 'mic']]);
+  seat.unshare();
+  assert.deepEqual([[...out], seat.screen()], [[], null]);
 });
 
 /** Looks answer `looks` in turn, the last one for good; time passes only as fast as the seat looks, the voice's own by `timers`. `paid`: its voice runs on a key. */
@@ -133,6 +170,24 @@ test('sharing that the service ended is no longer told as shared', async (t) => 
   assert.ok((await f.seats.share('ag_ava', { screen: 0 }, { pc: true, mic: false })).sharing);
   looks[0] = { phase: 'in', stopped: true };
   await f.until(() => f.seats.state('ag_ava')?.sharing === undefined, 'cleared');
+});
+
+test('a meeting that looks over for a moment is not left; one that stays over is, and a share that ended meanwhile is told', async (t) => {
+  const over: MeetingTell = { phase: 'ended' };
+  const looks: MeetingTell[] = [{ phase: 'in' }];
+  const f = setup(t, looks);
+  const { callId } = await f.seats.join(f.ask());
+  await f.until(() => f.done().includes('voice'), 'in');
+  await f.seats.share('ag_ava', { screen: 0 }, { pc: true, mic: false });
+  looks.push({ ...over, stopped: true }, over, over, over, { phase: 'in' }, over, over, over, over, { phase: 'in' }, { phase: 'in' });
+  await f.until(() => looks.length === 1, 'looked');
+  await f.until(() => f.seats.state('ag_ava')?.sharing === undefined, 'cleared');
+  assert.deepEqual([f.seats.state('ag_ava')?.phase, f.seats.state('ag_ava')?.callId, f.later], ['in', callId, []], 'four looks without its bar are no end');
+  const before = f.asked.filter((one) => one.do === 'look').length;
+  looks[0] = over;
+  await f.until(() => f.later.length > 0, 'told');
+  assert.deepEqual(f.later, ['The Google Meet meeting is over for me.']);
+  assert.equal(f.asked.filter((one) => one.do === 'look').length - before, 5, 'five in a row are');
 });
 
 test('a service that wants an account, a passcode or a human says so plainly: no call starts and the window closes', async (t) => {
