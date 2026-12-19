@@ -41,6 +41,7 @@ import { callPhoneTools } from './call-phone.ts'; // 3.1.161: call.phone
 import { callInviteTools } from './call-invite.ts'; // Calls rebuilt (P3): call.invite
 import { callLeaveTools } from './call-leave.ts'; // Calls rebuilt (P3): call.leave
 import { callLookTools } from './call-look.ts'; // call.look: what the call shows
+import { callOutsideTools } from './call-outside.ts'; // call.outside: my seat in a Meet, Teams or Zoom meeting
 
 interface BuiltinDeps {
   shell?: ShellSpawn;
@@ -67,6 +68,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...callInviteTools, // Calls rebuilt (P3): call.invite – I bring agents or people into my call, or knock
     ...callLeaveTools, // Calls rebuilt (P3): call.leave – I step back to the background or out
     ...callLookTools, // call.look – I see the screen or camera shared in my call
+    ...callOutsideTools, // call.outside – I join a Meet, Teams or Zoom meeting and show something there
     ...appsTools, // R64: apps.catalog – the services of Settings › Apps; apps.reconnect – a connector or mailbox connects again; found through tools.find
   ];
 }
