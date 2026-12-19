@@ -19,6 +19,7 @@ import { models, settings } from '../../../src/ui/lib/store.ts';
 import { speechPulls } from '../../../src/ui/settings/speech-models.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
+import { parseWav } from '../../../src/shared/voice/wav.ts';
 
 const ID = 'a'.repeat(64);
 
@@ -115,7 +116,7 @@ test('a failed transcription hands a take from 1 s on back for attaching, a shor
   await field.dictation.start();
   field.speak(1);
   field.advance(5000);
-  const fieldError = await field.dictation.finish(undefined, { attachable: false }).catch((caught: unknown) => caught) as TakeNotTranscribed;
+  const fieldError = await field.dictation.finish().catch((caught: unknown) => caught) as TakeNotTranscribed;
   assert.equal(fieldError.recording?.id, ID, 'kept everywhere (B-082): the caller decides between chip and toast');
   assert.equal(fieldError.kept[0].error, 'nope');
 });
@@ -179,6 +180,30 @@ test("a failed piece is kept (with why) while the other pieces' text comes back"
   assert.equal(result.kept?.[0].error, 'plan limit reached');
   assert.equal(result.kept?.[0].ref?.id, ID);
   assert.deepEqual(t.befores, [undefined, 'part 1', 'part 1']);
+});
+
+test('a voice message asks for the sound: every voiced piece in one WAV, only when all of it was heard and it fits a message', async () => {
+  const t = setup({ heard: (call) => ({ text: `part ${call}` }) });
+  const longTake = async () => { await t.dictation.start(); t.say(30_000); t.say(800, 0); t.say(5_000); };
+  await longTake();
+  const { text, sound } = await t.dictation.finish('en', { sound: true });
+  assert.equal(text, 'part 1 part 2');
+  const pieces = await Promise.all(t.uploads.map(async ({ blob }) => parseWav(new Uint8Array(await blob.arrayBuffer())).samples.length));
+  assert.equal(pieces.length, 2);
+  const whole = parseWav(new Uint8Array(await sound!.blob.arrayBuffer()));
+  assert.deepEqual([whole.sampleRate, whole.samples.length, sound!.blob.type, sound!.name], [16_000, pieces[0] + pieces[1], 'audio/wav', t.uploads[0].name]);
+
+  await longTake();
+  assert.equal((await t.dictation.finish('en')).sound, undefined, 'nobody asked for it');
+  const missing = setup({ heard: (call) => (call === 1 ? new Error('busy') : { text: 'the rest' }) });
+  await missing.dictation.start();
+  missing.say(30_000); missing.say(800, 0); missing.say(5_000);
+  const partly = await missing.dictation.finish('en', { sound: true });
+  assert.deepEqual([partly.text, partly.kept?.length, partly.sound], ['the rest', 1, undefined], 'a piece without words comes back by itself');
+  const long = setup();
+  await long.dictation.start();
+  for (let minute = 0; minute < 12; minute++) long.speak(60);
+  assert.equal((await long.dictation.finish('en', { sound: true })).sound, undefined, 'above 20 MB: the words only');
 });
 
 test('with the link down the pieces are held in the page (for the draft); a discarded take drops them', async () => {

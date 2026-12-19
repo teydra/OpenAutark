@@ -31,7 +31,7 @@ test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.plus-cancel \.icon \{ transition: none; \}/);
   const cell = read('src/ui/lib/field/MicCell.tsx'); // the one mic cell: the composer's and the Tasks line's
   assert.doesNotMatch(cell, /cancelTranscribing|name="x"|Cancel transcription/, 'the old spinner with × is gone');
-  assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
+  assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy\$\{place\}`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
   for (const file of ['src/ui/tasks/TaskInput.tsx']) assert.match(read(file), /<MicCell draftKey=\{[^}]+\} size="small" hideWithoutText/, `${file}: the same cell, small`);
   const line = read('src/ui/tasks/LineExtras.tsx'); // the field's + (its file pick) – the × of a take (04.12.2026: the quest mode's mark went)
   assert.doesNotMatch(line, /<PlusCancel mark/);

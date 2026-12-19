@@ -1,10 +1,11 @@
 // Which chats' drafts were dictated (composer/voice.ts marks them): sent along as messages.send `speech`
 // (spokenMeta(false) – the message shows the microphone mark); a line the PC refuses comes back into the field marked
-// again (chat/pending-sends.ts).
+// again (chat/pending-sends.ts). Wish 18.12.2026: a take that Send itself ended is a voice message – its recording is one
+// of the draft's files, and the line says which (`speech.recording`).
 // Owns: the per-chat "dictated" mark. Never: dictation itself (composer/voice.ts) or the draft text (draft.ts).
 
 import { signal } from '@preact/signals';
-import type { SpeechMeta } from '../../../shared/model/chat.ts';
+import type { Attachment, SpeechMeta } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
 
 /** The chats whose draft holds dictated text (until it is sent or emptied). */
@@ -17,18 +18,24 @@ function setDictated(conversationId: string, on: boolean): void {
   dictatedDrafts.value = next;
 }
 
-/** A take's text went into this chat's draft. */
-export function markDictated(conversationId: string): void {
+/** By chat: the draft's file that holds all its words said. */
+const recordings = new Map<string, string>();
+
+/** A take's text went into this chat's draft; `recording`: the draft's file that holds it (words added later have none, so the mark goes). */
+export function markDictated(conversationId: string, recording?: string): void {
   setDictated(conversationId, true);
+  if (recording) recordings.set(conversationId, recording); else recordings.delete(conversationId);
 }
 
 export function clearDraftSpeech(conversationId: string): void {
   setDictated(conversationId, false);
+  recordings.delete(conversationId);
 }
 
-/** Sending the draft: its `speech` (undefined when nothing was dictated) leaves the draft now. */
-export function takeDraftSpeech(conversationId: string): SpeechMeta | undefined {
+/** Sending the draft: its `speech` (undefined when nothing was dictated) leaves the draft now; `files`: what goes along, the recording perhaps among it. */
+export function takeDraftSpeech(conversationId: string, files: readonly Attachment[] = []): SpeechMeta | undefined {
   const dictated = dictatedDrafts.value.has(conversationId);
+  const recording = files.find((file) => file.fileId === recordings.get(conversationId))?.fileId;
   clearDraftSpeech(conversationId);
-  return dictated ? spokenMeta(false) : undefined;
+  return dictated ? { ...spokenMeta(false), ...(recording ? { recording } : {}) } : undefined;
 }

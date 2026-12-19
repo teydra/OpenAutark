@@ -4,7 +4,8 @@
 //   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
 //              caret was at the mic press (dictation-insert.ts), its marks hidden beside it (draft-marks.ts). Unheard
 //              pieces become audio chips ("Transcribe again"), or a toast in a field without chips (offerRetry).
-//              Send while dictating waits for the take's text (settleTake). A dictation ends every conversation.
+//              Send while dictating waits for the take's text (settleTake); in an empty draft the recording goes with it: a
+//              voice message (wish 18.12.2026). A dictation ends every conversation.
 // Owns: which conversation and take run and their state signals. Never: audio processing or the conversation loop.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
@@ -21,13 +22,13 @@ import { rpc } from '../../lib/rpc.ts';
 import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
 import { heldAttachment, heldKey, HELD_PREFIX, takeStore } from '../../lib/take-store.ts';
 import type { MarkedText } from '../../../shared/voice/marks.ts';
-import { draftFor, updateDraft } from './draft.ts';
+import { draftFor, isBlank, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
 import { insertMarked } from './draft-marks.ts';
 import { shiftTarget, type DictationTarget } from './dictation-insert.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake } from './field-words.ts';
-import { dropRecording, keptOutcome, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
+import { dropChip, dropRecording, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
 import { setCallMuted } from '../call/mute.ts';
 import { cannotSpeak } from './device-speech.ts';
 import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
@@ -204,6 +205,8 @@ function waitFor(key: string): { gone: () => boolean; end: () => void } {
 export interface StopDictationOptions {
   /** false: the field cannot take an attachment – unheard pieces come back in `kept` for a toast, not as chips. */
   attach?: boolean;
+  /** The take goes out as a voice message: `recording` holds all of it, when every word was heard. */
+  voiceMessage?: boolean;
 }
 
 /** Stops dictation: the transcript text, unheard pieces as audio chips, or a failure; {} when nothing was heard (and a toast says so). */
@@ -218,10 +221,11 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   const { gone: cancelled, end } = waitFor(conversationId); // cancelled: failed, so Send leaves the draft alone
   try {
     if (kind === 'recording') return attach ? await recordingOnly(cancelled) : dropRecording();
-    const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId }); // the language: a hint
-    if (cancelled()) return { failed: true };
+    const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId, sound: options.voiceMessage }); // the language: a hint
+    const recording = await recordingChip(cancelled() ? undefined : heard.sound, conversationId);
+    if (cancelled()) { dropChip(recording); return { failed: true }; }
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
-    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}) } : {}, heard.kept ?? [], attach, heard.lost);
+    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}), ...(recording ? { recording } : {}) } : {}, heard.kept ?? [], attach, heard.lost);
   } catch (error) {
     if (cancelled()) return { failed: true };
     // Pieces worth keeping come back as recordings when their transcription failed.
@@ -238,19 +242,23 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
  * caret or selection when the mic was pressed, moved along edits; appended without one), a
  * recording attached. True when the draft now holds what was said (its text, or nothing was
  * heard); false when the take came back as a recording or failed – Send then leaves the draft for
- * the person to check.
+ * the person to check. `sending`: Send itself ends it – alone in the draft, it goes out as a voice message.
  */
-export function dictateIntoDraft(): Promise<boolean> {
+export function dictateIntoDraft(sending = false): Promise<boolean> {
   const conversationId = dictating.value;
   if (!conversationId) return Promise.resolve(true);
-  return track(conversationId, takeIntoDraft(conversationId));
+  return track(conversationId, takeIntoDraft(conversationId, sending));
 }
 
-async function takeIntoDraft(conversationId: string): Promise<boolean> {
+async function takeIntoDraft(conversationId: string, sending: boolean): Promise<boolean> {
   const own = targets.get(conversationId); // this take's place: a cancelled one's late end must not delete the next take's
-  const result = await stopDictation();
+  const alone = () => isBlank(draftFor(conversationId).peek());
+  const result = await stopDictation({ voiceMessage: sending && alone() });
+  const recording = alone() ? result.recording : undefined;
+  if (!recording) dropChip(result.recording); // something was typed meanwhile: the words join it
   if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) });
   else if (targets.get(conversationId) === own) targets.delete(conversationId);
+  if (recording) { updateDraft(conversationId, { attachments: [recording] }); markDictated(conversationId, recording.fileId); }
   const list = draftFor(conversationId).peek().attachments;
   const chips = (result.kept ?? []).map(uploadedChip).filter((chip) => !list.some((entry) => entry.fileId === chip.fileId));
   if (chips.length) updateDraft(conversationId, { attachments: [...list, ...chips] });
@@ -279,7 +287,7 @@ function track(conversationId: string, take: Promise<boolean>): Promise<boolean>
  */
 export function settleTake(conversationId: string): Promise<boolean> {
   if (dictationStarting.peek() === conversationId) return Promise.resolve(false); // the microphone is still opening: the old draft does not go; the person sends again
-  if (dictating.peek() === conversationId) return dictateIntoDraft();
+  if (dictating.peek() === conversationId) return dictateIntoDraft(true);
   return takes.get(conversationId)?.done ?? Promise.resolve(!transcribing.peek().has(conversationId));
 }
 

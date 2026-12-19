@@ -40,11 +40,11 @@ import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import { pcmHasVoice } from '../../shared/voice/voiced.ts';
-import { pcm16Wav } from '../../shared/voice/wav.ts';
+import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
 import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
-import { uploadRef } from './files.ts';
+import { MAX_FILE_BYTES, uploadRef } from './files.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone, SampleListener } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
@@ -73,8 +73,8 @@ export const dictationLevels = new LevelHistory(48);
 /** A piece that was not heard: its upload (`ref`) or, with the link down, held in this page (`held`); `error`: why. */
 export interface KeptPiece { ref?: FileRef; held?: HeldTake; error?: string; lengthMs: number }
 
-/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held. */
-export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[]; lost?: number }
+/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held, `sound` (asked for, every piece heard, small enough to send): what was said as one file. */
+export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[]; lost?: number; sound?: TakeFile }
 
 /** Nothing of the take was heard; `kept` holds its pieces worth keeping (`recording`: the first upload), `lost` those that could not be kept. */
 export class TakeNotTranscribed extends Error {
@@ -146,8 +146,8 @@ export interface HearOptions {
 
 type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 
-/** A piece's file as it goes up: always a 16 kHz WAV (see the header). */
-interface TakeFile { blob: Blob; name: string }
+/** A piece's file as it goes up, or a whole take's `sound`: always a 16 kHz WAV (see the header). */
+export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
 interface TakePiece { file: TakeFile; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
@@ -212,8 +212,8 @@ export class Dictation {
     take.startedAt = this.deps.now();
   }
 
-  /** Stops the take and waits for its last pieces ('' when nothing was recorded or heard); `language` is a hint ("de", "en-US"). */
-  async finish(language?: string, { chatId }: { attachable?: boolean; chatId?: string } = {}): Promise<DictationResult> {
+  /** Stops the take and waits for its last pieces ('' when nothing was recorded or heard); `language` is a hint ("de", "en-US"); `sound`: the take's sound comes along (a voice message). */
+  async finish(language?: string, { chatId, sound }: { chatId?: string; sound?: boolean } = {}): Promise<DictationResult> {
     const take = this.stopTake();
     if (!take) return { text: '' };
     if (language !== undefined) take.options.language = language;
@@ -235,7 +235,16 @@ export class Dictation {
       if (entry) kept.push(entry); else lost += 1;
     }
     if (!joined.text && failure !== undefined) throw new TakeNotTranscribed(failure, kept, lost);
-    return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}) };
+    const whole = sound && joined.text && !kept.length && !lost ? await this.soundOf(take) : undefined;
+    return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
+  }
+
+  /** The take's voiced pieces as one file; none when it is larger than a file of a message may be (about eleven minutes). */
+  private async soundOf(take: Take): Promise<TakeFile | undefined> {
+    const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob);
+    if (!spoken.length || spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) return undefined;
+    const pcm = await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.slice(WAV_HEADER_BYTES).arrayBuffer())));
+    return this.fileOf(pcm, new Date(take.startedAt), 1);
   }
 
   /** Stops the take and stores its pieces without hearing them (audio attachments): what saved, and how many voiced pieces did not (a piece without voice is no loss). */

@@ -245,6 +245,9 @@ export function clearSent(conversationId: string, empty: Draft): void {
   else if (!timers.has(conversationId) && !now.text && !now.attachments.length && !now.secrets?.length) persist(conversationId);
 }
 
+/** Nothing in it to send: no words, files or secrets (a picked reply or level alone is nothing). */
+export const isBlank = (draft: Draft): boolean => !draft.text.trim() && !draft.attachments.length && !draft.secrets?.length;
+
 /** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
 export function emptyDraft(conversationId: string): Draft {
   untouched.delete(conversationId);
