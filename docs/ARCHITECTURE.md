@@ -1627,8 +1627,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   "Claude Code", "OpenRouter", "Ollama", else the service's or connection's name); pickers show it as the row's hint
   with the full id as its title (`ui/lib/model-name.ts` `pickerHints`), work cards and log lines after the model. B-083: the list order is `models/order.ts` `catalogOrder` – family and version parsed from the
   provider id (dates and size markers ignored), the newest version of each family first by smarts (an unrated new version
-  borrows its family's best, a gateway copy its sibling's), older versions below with `ModelInfo.newer` (the composer
-  shows only the newest of each family; an older one by search or while chosen, under "Older versions"). New models
+  borrows its family's best, a gateway copy its sibling's), older versions below with `ModelInfo.newer` (the model select on an
+  agent's page and the picker on a too-small card list each model once, the newest of each family, older ones under "Older versions":
+  `ui/lib/model-fit.ts` `modelChoices`). New models
   arrive by themselves: a started catalog lists every account again every 30 min (cooling ones too – listing costs no
   quota), a version newer than every curated one takes its predecessor's prior without name and prices
   (`Priors.forNewer`, family parse in `shared/model/family.ts`), and Claude Code and Codex – which learn models only with new
