@@ -1,7 +1,7 @@
 // What this page shows in its call and who may see it (ui/chat/call/share-link.ts, call-view.ts lookFrames, Calls v3 point 4):
 // the PC is told when it starts and stops; a calls.look is answered only for this device and call, with the same grab a
-// spoken line takes and the marked cut-out; the share ends with this device's talking there and with the link; a phone has
-// no screen row.
+// spoken line takes and the marked cut-out; the share ends with this device's talking there and with the link; a phone
+// browser has no screen row (the Android app's: phone-screen.test.ts).
 // Owns: these assertions only. Never: a real screen, canvas, socket or runtime.
 
 import { test } from 'node:test';
@@ -223,7 +223,7 @@ test('a state that never named this share ends nothing: not yet told, refused wi
   assert.ok(callShare.value);
 });
 
-test('a phone shows its camera, not its screen', (t) => {
+test('a phone browser shows its camera, not its screen', (t) => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
   t.after(() => { Object.defineProperty(globalThis, 'navigator', before); });
   const as = (userAgent: string) => Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent, mediaDevices: { getUserMedia: () => undefined, getDisplayMedia: () => undefined } } });

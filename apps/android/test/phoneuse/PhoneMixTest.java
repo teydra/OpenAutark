@@ -146,10 +146,10 @@ public final class PhoneMixTest {
         check(sentence.contains("speaker on"), "the calls' hint names the speaker");
         check(sentence.contains("only with their consent"), "and the other side's consent");
         check(sentence.contains("at the start of every take"), "Android asks at each take, not at the switch");
-        for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED, PhoneAudioText.UNAVAILABLE }) {
+        for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED }) {
             String line = PhoneAudioText.line(why);
             check(line != null && !line.isEmpty(), "a line for " + why);
-            if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains("microphone"), "the take goes on with the microphone: " + why);
+            check(line.contains("microphone"), "the take goes on with the microphone: " + why);
         }
         check(PhoneAudioText.line(null) == null && PhoneAudioText.line("other") == null, "no line without a reason");
         check(PhoneAudioText.unavailable().contains("Android " + PhoneAudioText.MIN_ANDROID), "where it is unavailable it names the Android version");

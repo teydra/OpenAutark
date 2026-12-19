@@ -105,9 +105,10 @@
 .meeting-mute > .call-audio-line:hover { background: var(--meeting-menu); filter: brightness(1.2); }
 .meeting-mute > .call-audio-line > .icon:first-child { display: none; } /* the speaker: the caret alone */
 .meeting-view.phone .meeting-stage { padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); }
-.meeting-view.phone .meeting-controls { gap: 8px; }
+.meeting-view.phone .meeting-controls { gap: 4px; } /* seven of them fit 360 px */
 .meeting-view.phone .meeting-button { width: 44px; height: 44px; border-radius: 22px; }
-.meeting-view.phone .meeting-button.leave { width: auto; padding: 0 16px; }
+.meeting-view.phone .meeting-button.leave { padding: 0; }
+.meeting-view.phone .meeting-leave-word { display: none; }
 .meeting-view.phone .meeting-mute > .call-audio-line { top: 27px; left: 29px; }
 
 /* ---------------------------------------------------------------- the chat beside it (PC) */

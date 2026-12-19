@@ -80,7 +80,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const order = useRef<string[]>([]);
   order.current = trackShares(order.current, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
   const scene = meetingScene<MediaStream>({
-    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, cameras: !phone, shareOrder: order.current,
+    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, shareOrder: order.current,
     speakingPeople: !joined ? NOBODY : demo ? DEMO_SPEAKING : peopleSpeaking.value, selfSpeaking, selfMuted: muted,
     mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [],
   });
