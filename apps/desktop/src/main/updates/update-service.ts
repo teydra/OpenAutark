@@ -166,7 +166,10 @@ export class UpdateService {
   /** A check a person asked for (the update control's retry, another device's Update button): runs now, says its result in the log. */
   check(): Promise<UpdateState> { return this.run('person'); }
 
-  /** The beta switch changed: a beta on its way is let go when it is off now, then the check runs. While a call runs, that call comes back here. */
+  /**
+   * The beta switch changed, or the app's settings came: a beta on its way is let go when it is off now, then the check
+   * runs. While a call runs, that call comes back here; before the first check nothing runs, it asks the switch itself.
+   */
   async channelChanged(): Promise<UpdateState> {
     if (this.busy) return this.state;
     if (this.unwantedBeta) {
@@ -174,7 +177,7 @@ export class UpdateService {
       this.timers.clear('restart');
       this.emit({ status: 'idle', availableVersion: undefined, downloadURL: this.link(), percent: 0, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
     }
-    return this.run('person');
+    return this.lastCheck === -Infinity ? this.state : this.run('background');
   }
 
   private get unwantedBeta(): boolean { return isBeta(this.value.availableVersion) && !this.options.beta(); }
@@ -187,17 +190,27 @@ export class UpdateService {
     this.running = 'check';
     this.lastCheck = this.timers.now();
     let ok = true;
-    this.updater.allowPrerelease = this.options.beta();
-    try { await this.updater.checkForUpdates(); } catch (error) { ok = false; this.failed('check', error, by); } finally { this.busy = false; this.running = undefined; }
+    const beta = this.options.beta();
+    try { await this.look(beta); } catch (error) { ok = false; this.failed('check', error, by); } finally { this.busy = false; this.running = undefined; }
     if (ok && this.failures > 0) this.options.log?.(`update check works again after ${this.failures} failed`);
     if (ok) this.failures = 0;
     if (ok && by === 'person') this.options.log?.(`update check asked: ${this.value.status}${this.value.availableVersion ? ` ${this.value.availableVersion}` : ''}`);
     this.armCheck(this.next());
     const download = this.pendingDownload || (this.wanted && this.value.automaticInstall);
     this.pendingDownload = false;
-    if (this.updater.allowPrerelease !== this.options.beta()) return this.channelChanged(); // switched while it checked
+    if (beta !== this.options.beta()) return this.channelChanged(); // switched while it checked
     if (download) await this.download();
     return this.state;
+  }
+
+  /** Asks GitHub. Its feed names a release as soon as the tag is pushed, before the files are public: then the latest official version holds. */
+  private async look(beta: boolean): Promise<void> {
+    this.updater.allowPrerelease = beta;
+    try { await this.updater.checkForUpdates(); } catch (error) {
+      if (!beta || (error as { code?: unknown } | null)?.code !== 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') throw error;
+      this.updater.allowPrerelease = false;
+      await this.updater.checkForUpdates();
+    }
   }
 
   /** `clicked`: a click waits for it and hears why its install did not happen. */

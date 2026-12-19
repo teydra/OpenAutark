@@ -9,14 +9,17 @@ import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.UiUpdate;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class UpdateRelease {
     private static final String BASE = "https://github.com/teydra/OpenAutark/";
-    /** The newest releases, betas among them (`releases/latest` never names one). */
+    /** The newest releases, betas among them (`releases/latest` never names one), and tags whose files are not public yet. */
     static final String RELEASES = BASE + "releases.atom";
     private static final Pattern VERSION = Pattern.compile("href=\"" + Pattern.quote(BASE) + "releases/tag/(v(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:-beta\\.(\\d{1,6}))?)\"");
     /** An APK larger than this is no Autark update (the app is about 4 MB). */
@@ -61,34 +64,38 @@ final class UpdateRelease {
     /** Reads one address; a file that is not there is a FileNotFoundException. */
     interface Net<T> { T open(String url) throws IOException; }
 
-    /** The tag this person's updates come from: the beta that is the newest version of all, or null for the official
-     * release. With the switch off nothing is asked: an install without it never learns of a beta. */
+    /** The tag this person's updates come from: the newest version that is out (its APK feed is there) when that is a beta,
+     * or null for the official release. With the switch off nothing is asked: an install without it never learns of a beta. */
     static String tag(boolean betas, Net<String> net) throws IOException {
-        return betas ? newestBeta(net.open(RELEASES)) : null;
+        if (!betas) return null;
+        for (String tag : versions(net.open(RELEASES))) {
+            try { net.open(file(tag, feed(false))); return tag.contains("-") ? tag : null; }
+            catch (FileNotFoundException unpublished) { /* a release in the making: the version below it */ }
+        }
+        return null;
     }
+
+    private static String file(String tag, String name) { return BASE + "releases/download/" + tag + "/" + name; }
 
     /** A release's file `name`: the beta's when `tag` names one that carries it, else the latest official release's. */
     static <T> T read(String tag, String name, Net<T> net) throws IOException {
         if (tag != null) {
-            try { return net.open(BASE + "releases/download/" + tag + "/" + name); }
+            try { return net.open(file(tag, name)); }
             catch (FileNotFoundException none) { /* a beta without this file: the official one holds */ }
         }
         return net.open(UiUpdate.BASE + name);
     }
 
-    /** The highest version among the releases when it is a beta (vX.Y.Z-beta.N), else null: X.Y.Z is above all its betas. */
-    static String newestBeta(String atom) {
+    /** The versions among the releases (vX.Y.Z, vX.Y.Z-beta.N), the highest first: X.Y.Z is above all its betas. */
+    static Collection<String> versions(String atom) {
+        Map<String, String> tags = new TreeMap<>(Collections.reverseOrder());
         Matcher found = VERSION.matcher(atom);
-        int[] best = null;
-        String tag = null;
         while (found.find()) {
-            int[] version = new int[4];
-            for (int at = 0; at < 4; at++) version[at] = found.group(at + 2) == null ? Integer.MAX_VALUE : Integer.parseInt(found.group(at + 2));
-            int at = 0;
-            while (best != null && at < 3 && version[at] == best[at]) at++;
-            if (best == null || version[at] > best[at]) { best = version; tag = version[3] == Integer.MAX_VALUE ? null : found.group(1); }
+            StringBuilder rank = new StringBuilder();
+            for (int at = 2; at < 6; at++) rank.append(String.format(Locale.ROOT, "%07d", found.group(at) == null ? 9_999_999 : Integer.parseInt(found.group(at))));
+            tags.put(rank.toString(), found.group(1));
         }
-        return tag;
+        return tags.values();
     }
 
     /** The release when this person takes it: never a beta while the switch is off, however it got here (remembered,

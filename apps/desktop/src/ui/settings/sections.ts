@@ -86,7 +86,7 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'apps', title: 'Apps', icon: 'squares-four', scope: 'company', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
-  { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: ['beta', 
+  { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: ['beta',
     'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
   ] },
 ];

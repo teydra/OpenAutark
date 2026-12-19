@@ -141,7 +141,8 @@ streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by i
 to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
 prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
 their linked PCs; off, the updater asks for the official version only and refuses a beta already found, on, for the newest
-of both; an official version ranks above its betas, and switching off never goes back to an older version
+of both (a pushed tag whose files are not public yet is passed over: the PC takes the official version, the phone the
+next version below); an official version ranks above its betas, and switching off never goes back to an older version
 (`updates/release.ts`, `channelChanged`). macOS gets official versions only and shows no switch (`shared/model/autark-releases.ts`
 `offersBetas`); the Android app gets the value from the page over its port (`ui/lib/beta.ts`). Publishing one:
 `.github/release-ci/README.md`. Before an install every company stops its work; when one cannot, all go on and the text names it; when the person quits one meanwhile, the others go on. One install

@@ -13,18 +13,28 @@ import { compareAppVersions } from '../../../src/shared/model/devices.ts';
 import { harness, settle } from './update-fakes.ts';
 
 const require = createRequire(import.meta.url);
+/** What electron-updater's own requests fail with. */
+const httpError = (status: number): Error => {
+  const { createHttpError } = createRequire(require.resolve('electron-updater'))('builder-util-runtime');
+  return createHttpError({ statusCode: status, statusMessage: 'scripted', headers: {} });
+};
 
-/** The version the real provider finds on a GitHub with these releases, newest first, for an app running `current`. */
-async function found(releases: readonly string[], current: string, allowPrerelease: boolean): Promise<string> {
+/**
+ * The version the real provider finds on a GitHub with these releases, newest first, for an app running `current`. A
+ * release in `hidden` is in the feed while its files are not public (a draft whose tag is pushed) or cannot be read.
+ */
+async function found(releases: readonly string[], current: string, allowPrerelease: boolean, hidden: Record<string, Error> = {}): Promise<string> {
   const { GitHubProvider } = require('electron-updater/out/providers/GitHubProvider.js');
-  const official = releases.find((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
+  const official = releases.find((tag) => /^v\d+\.\d+\.\d+$/.test(tag) && !hidden[tag]);
   const request = async (options: { path: string }): Promise<string> => {
     if (options.path.endsWith('/releases.atom')) {
       return `<feed>${releases.map((tag) => `<entry><title>${tag}</title><link rel="alternate" href="https://github.com/teydra/OpenAutark/releases/tag/${tag}"/><content>-</content></entry>`).join('')}</feed>`;
     }
     if (options.path.endsWith('/releases/latest')) return JSON.stringify({ tag_name: official });
+    const unread = releases.find((tag) => options.path.includes(`/releases/download/${tag}/`) && hidden[tag]);
+    if (unread) throw hidden[unread];
     const file = /\/releases\/download\/v([^/]+)\/latest\.yml$/.exec(options.path);
-    if (!file) throw new Error(`404 ${options.path}`); // a beta release carries the usual latest.yml, no beta.yml
+    if (!file) throw httpError(404); // a beta release carries the usual latest.yml, no beta.yml
     return `version: ${file[1]}\nfiles:\n  - url: autark-windows-x64.exe\n    sha512: x\n    size: 1\npath: autark-windows-x64.exe\nsha512: x\nreleaseDate: '2026-12-19T00:00:00.000Z'\n`;
   };
   const provider = new GitHubProvider({ provider: 'github', owner: 'teydra', repo: 'OpenAutark' }, { allowPrerelease, currentVersion: current, channel: null, fullChangelog: false }, { executor: { request }, platform: 'win32', isUseMultipleRangeRequest: false });
@@ -40,6 +50,70 @@ test('a beta reaches only a person with the switch on, an official version every
   for (const [current, on] of [['0.3.69', false], ['0.3.69', true], ['0.3.70-beta.2', true], ['0.3.70-beta.2', false]] as const) {
     assert.equal(await found(official, current, on), '0.3.70', `${current}, switch ${on ? 'on' : 'off'}`);
   }
+});
+
+/** The service of an app running `version`, switch on, whose checks go through the real provider (found). */
+function onGitHub(version: string, releases: readonly string[], hidden: Record<string, Error>) {
+  const h = harness({ beta: () => true, version });
+  const asked: boolean[] = [];
+  h.updater.checkForUpdates = async () => {
+    asked.push(h.updater.allowPrerelease);
+    h.emit('checking-for-update');
+    try {
+      const newest = await found(releases, version, h.updater.allowPrerelease, hidden);
+      if (compareAppVersions(newest, version) > 0) h.emit('update-available', { version: newest });
+      else h.emit('update-not-available');
+      return null;
+    } catch (error) { h.emit('error', error); throw error; }
+  };
+  return { ...h, asked };
+}
+
+test('a release in the making on top of the feed is no failed check: the official version holds, nobody gets an older one', async () => {
+  for (const [version, releases, status, offered] of [
+    ['0.3.69', ['v0.3.70-beta.1', 'v0.3.69'], 'current', undefined],
+    ['0.3.68', ['v0.3.70-beta.1', 'v0.3.69', 'v0.3.68'], 'available', '0.3.69'],
+    ['0.3.69', ['v0.3.70', 'v0.3.69'], 'current', undefined],
+    ['0.3.70-beta.1', ['v0.3.70', 'v0.3.70-beta.1', 'v0.3.69'], 'current', undefined],
+    ['0.3.70-beta.1', ['v0.3.70-beta.2', 'v0.3.70-beta.1', 'v0.3.69'], 'current', undefined],
+    ['0.3.69', ['library-catalog', 'v0.3.69'], 'current', undefined], // a release that is no version
+  ] as const) {
+    const hidden = { [releases[0]]: httpError(404) };
+    await assert.rejects(found(releases, version, true, hidden), { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' });
+    const h = onGitHub(version, releases, hidden);
+    await h.service.check();
+    assert.deepEqual([h.service.state.status, h.service.state.availableVersion, h.service.state.failure], [status, offered, undefined], `${version} under ${releases[0]}`);
+    assert.deepEqual(h.asked, [true, false], 'once with betas, once without');
+    await h.service.check();
+    assert.deepEqual(h.asked.slice(2), [true, false], 'the next check looks for betas again');
+  }
+});
+
+test('a check that cannot reach GitHub stays a failed check', async () => {
+  for (const error of [Object.assign(new Error('reset'), { code: 'ECONNRESET' }), httpError(503)]) {
+    const h = onGitHub('0.3.68', ['v0.3.70-beta.1', 'v0.3.69'], { 'v0.3.70-beta.1': error });
+    await h.service.check();
+    assert.deepEqual([h.service.state.status, h.service.state.failure], ['error', 'check']);
+    assert.deepEqual(h.asked, [true]);
+  }
+});
+
+test('an app that starts with the switch on checks once, and again only when the first check came before its settings', async () => {
+  let on = true; // the settings are read before the first check
+  const early = harness({ beta: () => on, script: { version: null } });
+  early.service.start();
+  await early.service.channelChanged();
+  assert.equal(early.calls.check, 0, 'the first check asks the switch itself');
+  await early.clock.advance(3000);
+  assert.deepEqual([early.calls.check, early.updater.allowPrerelease], [1, true]);
+  on = false;
+  const late = harness({ beta: () => on, script: { version: null } });
+  late.service.start();
+  await late.clock.advance(3000);
+  assert.deepEqual([late.calls.check, late.updater.allowPrerelease], [1, false]);
+  on = true;
+  await late.service.channelChanged();
+  assert.deepEqual([late.calls.check, late.updater.allowPrerelease], [2, true]);
 });
 
 test('an official version ranks above its own betas and below the next ones, for the app and for electron-updater', () => {

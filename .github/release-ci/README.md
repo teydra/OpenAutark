@@ -98,6 +98,9 @@ version also replaces its betas on the devices of beta users.
 5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
    the Mac run; publish with `gh release edit vX.Y.Z --draft=false --latest`.
 
+GitHub's public feed names a tag as soon as it is pushed, before its draft is published. Until then beta users' PCs get the
+official version and their phones the newest version that is out. So delete the tag of a draft you give up.
+
 The jobs refuse a draft whose mark does not fit its tag; the Android job also refuses a version or `versionCode` that is not
 above every published one, because who has that beta would never be offered it. So after `0.4.0-beta.1` a fix for everyone
 is `0.4.0` or higher, not `0.3.71`.

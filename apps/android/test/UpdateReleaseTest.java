@@ -23,15 +23,18 @@ public final class UpdateReleaseTest {
         return out.append("</feed>").toString();
     }
 
+    private static List<String> versions(String... tags) { return new ArrayList<>(UpdateRelease.versions(atom(tags))); }
+
     /** The "Beta versions" switch: off never asks about or takes a beta, on takes the newest beta until the official version is out. */
     private static void betas() throws IOException {
         String latest = "https://github.com/teydra/OpenAutark/releases/latest/download/", tagged = "https://github.com/teydra/OpenAutark/releases/download/";
-        List<String> asked = new ArrayList<>();
+        List<String> asked = new ArrayList<>(), drafts = new ArrayList<>();
         String[] releases = { atom("v0.3.70-beta.2", "v0.3.70-beta.1", "v0.3.69") };
         UpdateRelease.Net<String> github = url -> {
             asked.add(url);
             if (url.equals(UpdateRelease.RELEASES)) return releases[0];
             if (url.endsWith("/missing")) { if (url.startsWith(tagged)) throw new FileNotFoundException(url); }
+            for (String draft : drafts) if (url.startsWith(tagged + draft + "/")) throw new FileNotFoundException(url);
             return url;
         };
         for (String name : new String[] { UpdateRelease.feed(false), UpdateRelease.feed(true), "ui.json", "ui.json.sig" }) {
@@ -44,12 +47,23 @@ public final class UpdateReleaseTest {
         try { UpdateRelease.read("v0.3.70-beta.2", "x", url -> { throw new IOException("offline"); }); check(false); } catch (IOException offline) { check(offline.getMessage().equals("offline")); }
         releases[0] = atom("v0.3.70", "v0.3.70-beta.2", "v0.3.69");
         check(UpdateRelease.read(UpdateRelease.tag(true, github), "ui.json", github).equals(latest + "ui.json")); // the official version ends its betas
-        check("v0.3.70-beta.10".equals(UpdateRelease.newestBeta(atom("v0.3.70-beta.9", "v0.3.70-beta.10", "v0.3.69"))));
-        check("v0.4.0-beta.1".equals(UpdateRelease.newestBeta(atom("v0.3.70", "v0.4.0-beta.1"))));       // the next version's beta
-        check(UpdateRelease.newestBeta(atom("v0.3.10", "v0.3.9-beta.1")) == null);                      // an older version's beta
-        check(UpdateRelease.newestBeta(atom("library-catalog", "v0.3.70-rc.1", "internal-v9.9.9-beta.1", "v0.3.69")) == null);
-        check(UpdateRelease.newestBeta("&lt;a href=&quot;https://github.com/teydra/OpenAutark/releases/tag/v9.9.9-beta.1&quot;") == null); // words in release notes
-        check(UpdateRelease.newestBeta("") == null);
+        // A pushed tag is in the list before its files are public: it hides neither an older beta nor the official version.
+        drafts.add("v0.3.70");
+        check("v0.3.70-beta.2".equals(UpdateRelease.tag(true, github)));
+        drafts.add("v0.3.70-beta.2");
+        releases[0] = atom("v0.3.70-beta.2", "v0.3.70-beta.1", "v0.3.69");
+        check("v0.3.70-beta.1".equals(UpdateRelease.tag(true, github)));
+        drafts.add("v0.3.70-beta.1");
+        check(UpdateRelease.tag(true, github) == null);                                              // v0.3.69 is out
+        drafts.add("v0.3.69");
+        check(UpdateRelease.tag(true, github) == null);
+        try { UpdateRelease.tag(true, url -> { if (url.equals(UpdateRelease.RELEASES)) return releases[0]; throw new IOException("offline"); }); check(false); } catch (IOException offline) { check(offline.getMessage().equals("offline")); }
+        check(versions("v0.3.70-beta.9", "v0.3.70-beta.10", "v0.3.69").equals(List.of("v0.3.70-beta.10", "v0.3.70-beta.9", "v0.3.69")));
+        check(versions("v0.3.70", "v0.4.0-beta.1").equals(List.of("v0.4.0-beta.1", "v0.3.70")));          // the next version's beta
+        check(versions("v0.3.9-beta.1", "v0.3.10").equals(List.of("v0.3.10", "v0.3.9-beta.1")));          // an older version's beta
+        check(versions("library-catalog", "v0.3.70-rc.1", "internal-v9.9.9-beta.1", "v0.3.69").equals(List.of("v0.3.69")));
+        check(UpdateRelease.versions("&lt;a href=&quot;https://github.com/teydra/OpenAutark/releases/tag/v9.9.9-beta.1&quot;").isEmpty()); // words in release notes
+        check(versions().isEmpty());
         String json = "{\"versionCode\":75,\"versionName\":\"0.3.70-beta.1\",\"url\":\"" + tagged + "v0.3.70-beta.1/autark-android.apk\"}";
         Map<String, Object> beta = UpdateRelease.newer(json, 74, false), official = UpdateRelease.newer(json.replace("-beta.1", "").replace("75", "76"), 75, false);
         check(beta != null && UpdateRelease.wanted(beta, true) == beta && UpdateRelease.wanted(beta, false) == null);
