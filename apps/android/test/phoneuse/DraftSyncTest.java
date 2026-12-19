@@ -126,6 +126,7 @@ public final class DraftSyncTest {
         final List<TodoPost.Item> files = new ArrayList<>(), went = new ArrayList<>();
         boolean held, again;
         int gone;
+        final List<String> tooBig = new ArrayList<>();
         final DraftSync sync = new DraftSync(this, Runnable::run);
 
         /** The app starts (again) with what `disk` and the recordings of before hold. */
@@ -160,6 +161,7 @@ public final class DraftSyncTest {
             disk = Json.write(draft);
         }
         @Override public void gone(int count) { gone += count; }
+        @Override public void tooBig(boolean files) { tooBig.add(files ? "files" : "words"); }
 
         void hears(Pc pc) { if (sync.news(pc.event())) again = true; }
 
@@ -476,6 +478,26 @@ public final class DraftSyncTest {
         restarted.meet(a, A);
         check(a.text.isEmpty() && a.files.isEmpty() && restarted.text.isEmpty(), "cleared meanwhile: it leaves A's PC when A links again: " + a.text);
         check(voice.pc != null, "its recording had gone up");
+        firstCompany(true);
+        firstCompany(false);
+    }
+
+    /** A line that never met a PC, written while A is linked and cannot be reached, is still A's after a restart. */
+    private static void firstCompany(boolean words) throws Exception {
+        Pc a = new Pc(), b = new Pc();
+        a.up = false;
+        Phone phone = Phone.start();
+        TodoPost.Item voice = words ? null : phone.record(3);
+        if (words) phone.text = "for A, no link yet";
+        phone.keep(); // as it is typed, before the first round
+        check(phone.meet(a, A), "A cannot be reached: again later");
+        Phone restarted = voice == null ? Phone.start(phone.disk) : Phone.start(phone.disk, voice);
+        restarted.sync.back();
+        restarted.meet(b, B);
+        check(b.calls.isEmpty() && restarted.sync.isFor(A), (words ? "words" : "a recording") + " written for A never goes to B: " + b.calls);
+        a.up = true;
+        restarted.meet(a, A);
+        check(words ? a.text.equals("for A, no link yet") : a.files.size() == 1, "and stands on A's PC once it is back");
     }
 
     private static void forget() throws Exception {
@@ -521,6 +543,16 @@ public final class DraftSyncTest {
         phone.text = "w".repeat(DraftSync.TEXT_MAX + 1);
         phone.meet(pc, A);
         check(pc.count("tasks.saveDraft") == 0 && phone.text.length() > DraftSync.TEXT_MAX, "a line longer than the PC takes stays whole on the phone");
+        phone.text += "w";
+        phone.meet(pc, A);
+        equal(Arrays.asList("words"), phone.tooBig, "and the person hears it, once");
+        phone.text = "w".repeat(DraftSync.TEXT_MAX);
+        phone.meet(pc, A);
+        equal(DraftSync.TEXT_MAX, pc.text.length(), "short enough again, it goes across");
+        phone.text += "w";
+        phone.meet(pc, A);
+        equal(Arrays.asList("words", "words"), phone.tooBig, "too long again: said again");
+        phone.tooBig.clear();
         phone.text = "";
         TodoPost.Item odd = phone.record(3);
         odd.pc = Json.map("fileId", "fi_odd", "name", " a\n b" + "c".repeat(400));
@@ -537,6 +569,12 @@ public final class DraftSyncTest {
         over.pc = Json.map("fileId", "fi_over"); // from a merge of two full lines
         phone.meet(pc, A);
         equal(writes + 1, pc.count("tasks.saveDraft"), "nor is a line with too many files sent to be refused");
+        equal(Arrays.asList("files"), phone.tooBig, "the recording that stays here is said once, not with every round");
+        phone.files.remove(over);
+        phone.meet(pc, A);
+        phone.record(3);
+        phone.meet(pc, A);
+        equal(Arrays.asList("files", "files"), phone.tooBig, "one too many again: said again");
     }
 
     private static void caret() {
