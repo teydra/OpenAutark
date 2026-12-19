@@ -152,7 +152,7 @@ test('the volatile prompt: "My parts" in the agent\'s own turn while groups work
 test('Ultra is my own call, never a rule: How I work names my parts once, a short note on an older hinted message', () => {
   // Owner 08.11.2026: "Die soll es einfach selbst erkennen" – the composer's Ultra cell goes; the agent sees it for itself.
   const how = standardFile('agent');
-  const line = how.split('\n').find((text) => text.includes('parallel parts (`agents.split`)'))!; // 15.12.2026: slim How I work – quick steps stay, independent work goes to parallel parts
+  const line = how.split('\n').find((text) => text.includes('parallel part (`agents.split`)'))!; // 15.12.2026: slim How I work – quick steps stay, independent work goes to parallel parts
   assert.ok(line, 'one bullet in How I work, the same in every mode');
   assert.match(line, /`notify: true` brings a key result back early/);
   assert.equal(ultraNote({ authorKind: 'human', meta: { ultra: true } }), ` ${ULTRA_NOTE}`);

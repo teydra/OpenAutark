@@ -125,6 +125,7 @@ function approvalTodo(method: string, p: Record<string, unknown>, ctx: Pick<Hand
 export function personOnlyText(method: string, name: string): string {
   if (method === 'security.answer') return `Answering a security request is ${name}'s own step; their answer reaches me as a wake.`;
   if (method === 'security.saveTopic') return `${name} saves the security texts in Settings › Security. In Trust AI mode I change an agreement in its file under security/trust/ when ${name} clearly wants that change.`;
+  if (method === 'security.signFullAutark' || method === 'security.endFullAutark') return `Full Autark is switched on and off by ${name} alone, with their own signature in Settings › Security.`;
   if (method === 'settings.update') return `The security mode and its switches are ${name}'s; they change them in Settings › Security.`;
   return `${method} is ${name}'s own step: the app takes it only from ${name} themselves – Autark's window or their phone –, never from a wf or a script. I tell ${name} what it is for, and they do it there.`;
 }

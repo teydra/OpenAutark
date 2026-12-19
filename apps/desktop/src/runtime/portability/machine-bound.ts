@@ -1,6 +1,7 @@
 // Data bound to one PC: values encrypted with this PC's OS key (secret values, the device
 // identity, the web-push VAPID key), the `self` device row
-// and the push subscriptions made for that VAPID key.
+// and the push subscriptions made for that VAPID key; and the person's signature for Full Autark (19.12.2026), which counts
+// for this PC and company alone: a backup never switches it on.
 // Owns: carrying the running PC's own rows into a freshly restored database (so a restore on the same PC keeps
 // working secrets and pairings and a restore on a new PC keeps the new PC's identity), and (16.11.2026) dropping them
 // where nothing was live before – a company imported into a new folder (portability/company.ts) makes its own at its
@@ -9,12 +10,13 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 
-/** kv rows whose value holds a ciphertext of the OS key (devices/identity.ts, pwa/vapid.ts). */
+/** kv rows with a ciphertext of the OS key (devices/identity.ts, pwa/vapid.ts), and the signature (security/full-autark.ts). */
 export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
   ['device', 'identity'],
   ['device', 'identity-before-recovery'],
   ['pwa', 'vapid'],
   ['pwa', 'vapid-before-recovery'],
+  ['full_autark', 'signed'],
 ];
 
 const DEVICE_COLUMNS = 'id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at';
