@@ -6,10 +6,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
+import { PACE } from '../../../src/shared/flow/again.ts';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
 import type { SaveTaskDraft, TaskDraft } from '../../../src/shared/model/task-draft.ts';
 import { NO_CHOICE, type PhraseChoice } from '../../../src/shared/model/task-line.ts';
-import { mergeDraft } from '../../../src/shared/model/task-draft.ts';
+import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX, mergeDraft } from '../../../src/shared/model/task-draft.ts';
 import { Outbox, type KeyValue } from '../../../src/ui/lib/outbox.ts';
 import { RpcError } from '../../../src/ui/lib/rpc.ts';
 import { LineSync, isKeptLine, type KeptLine } from '../../../src/ui/tasks/line-sync.ts';
@@ -58,11 +59,11 @@ let seq = 0;
 /** One side: its field, its storage (a restart gets the same one), its link. */
 function side(server: ReturnType<typeof pc>, kv = storage()) {
   const line = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
-  const gone: string[] = [];
-  const state = { open: true, loseAnswers: 0, calls: 0, block: undefined as Promise<void> | undefined };
-  const link = () => { if (!state.open) throw lost(); };
+  const gone: string[] = [], tooBig: string[] = [];
+  const state = { open: true, loseAnswers: 0, expire: 0, calls: 0, block: undefined as Promise<void> | undefined };
+  const link = () => { if (!state.open) throw lost(); if (state.expire > 0) { state.expire -= 1; throw lost(); } }; // expire: no answer in time, the link stays
   const sync = new LineSync({
-    line, gone: (files) => gone.push(...files.map((file) => file.fileId)),
+    line, gone: (files) => gone.push(...files.map((file) => file.fileId)), tooBig: (what) => tooBig.push(what),
     box: new Outbox<KeptLine>({ prefix: 'taskdraft:', key: (entry) => entry.key, at: (entry) => entry.at, valid: isKeptLine }, kv),
     open: () => state.open, id: () => `save${++seq}`, zone: () => 'UTC',
     read: async () => { state.calls += 1; link(); await state.block; return structuredClone(server.line); },
@@ -77,7 +78,7 @@ function side(server: ReturnType<typeof pc>, kv = storage()) {
   const hear = (event: { store: string; rev: number; save: string }) => { if (state.open) sync.news(event); };
   server.ears.add(hear);
   return {
-    line, gone, state, sync, kv,
+    line, gone, tooBig, state, sync, kv,
     type: (text: string) => { line.text.value = text; },
     add: (id: string) => { line.files.value = [...line.files.peek(), rec(id)]; },
     files: () => line.files.peek().map((file) => file.fileId),
@@ -124,6 +125,40 @@ test('both sides wrote offline: nobody\'s words or recordings are lost, and both
   }
   assert.equal(window.line.text.peek(), phone.line.text.peek());
   assert.equal(server.line.text, phone.line.text.peek());
+});
+
+test('a call that expires on a link that stays is tried again by itself: a save and a read', async () => {
+  const [empty, full] = [pc(), pc()];
+  full.save({ store: '', rev: 0, save: 'before', text: 'Pay rent', attachments: [] });
+  const [saves, reads] = [side(empty), side(full)];
+  await saves.sync.begin();
+  saves.state.expire = 1; reads.state.expire = 1;
+  saves.type('Buy milk');
+  await reads.sync.begin(); await typed();
+  assert.equal(empty.line.text, '');
+  assert.equal(reads.line.text.peek(), '');
+  await wait(PACE.send.first + 100); // nobody types, and no link comes back
+  assert.equal(empty.line.text, 'Buy milk');
+  assert.equal(reads.line.text.peek(), 'Pay rent');
+});
+
+test('a line the PC does not take stays here, is said once, and goes out when it fits again', async () => {
+  const server = pc();
+  const window = side(server);
+  await window.sync.begin();
+  window.type('x'.repeat(DRAFT_TEXT_MAX + 1)); await typed();
+  window.type('x'.repeat(DRAFT_TEXT_MAX + 2)); await typed();
+  assert.equal(server.saves, 0);
+  assert.deepEqual(window.tooBig, ['words']);
+  assert.equal((window.kv.map.get('taskdraft:line') as KeptLine).body.text.length, DRAFT_TEXT_MAX + 2, 'kept on this device');
+  window.type('x'.repeat(DRAFT_TEXT_MAX)); await typed();
+  assert.equal(server.line.text.length, DRAFT_TEXT_MAX);
+  window.line.files.value = Array.from({ length: DRAFT_FILES_MAX + 1 }, (_, at) => rec(`f${at}`)); await typed();
+  assert.equal(server.saves, 1);
+  assert.deepEqual(window.tooBig, ['words', 'files']);
+  window.line.files.value = []; await wait(20); // as the PC has it: no round runs
+  window.type('x'.repeat(DRAFT_TEXT_MAX + 1)); await typed();
+  assert.deepEqual(window.tooBig, ['words', 'files', 'words'], 'said again after it fitted');
 });
 
 test('an answer that got lost does not double the words', async () => {

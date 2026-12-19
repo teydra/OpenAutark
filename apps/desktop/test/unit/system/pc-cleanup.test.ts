@@ -98,6 +98,19 @@ test('what the rule keeps is never judged; what the model keeps or what stayed o
   assert.deepEqual(r.took(), ['leftovers', 'programs', 'judge chrome', 'judge steam', 'close steam']);
 });
 
+test('a program that runs on without its window gave no memory back: it stands so in the list, not as closed, and is not asked again', async (t) => {
+  const r = rig(t);
+  r.pc.programs = [program('player', 20, GIB)];
+  r.deps.close = async (one) => { r.calls.push(`close ${one.name}`); return 'hidden'; };
+  await r.cleanup.tick();
+  assert.deepEqual(r.notes.map((note) => [note.program.name, note.result]), [['player', 'hidden']]);
+  assert.equal(r.cleanup.last(), undefined, 'Settings names only what closed');
+  r.took();
+  r.pc.now += EVERY_MS;
+  await r.cleanup.tick();
+  assert.deepEqual(r.took(), ['leftovers', 'programs']);
+});
+
 test('nothing is read or closed while the person uses the PC, an agent works at it, or the switch or the mode says no', async (t) => {
   for (const over of [{ idleMs: async () => 29 * 60_000 }, { agentAtWork: () => true }, { allowed: () => false }] satisfies Partial<CleanupDeps>[]) {
     const r = rig(t, over);
