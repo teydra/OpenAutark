@@ -147,7 +147,7 @@ export interface Settings {
   security?: SecuritySettings;
   /** Company-local opt-in for explicitly configured MCP connector result projections. */
   apps?: { resultProjection: boolean };
-  /** Opt in to matching and ranking partial queries in the agent's chat.search tool. */
+  /** Opt in to matching and ranking partial queries of the agent's chat.read with a query (chat.search before 19.12.2026). */
   chat?: { rankedSearch: boolean };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;

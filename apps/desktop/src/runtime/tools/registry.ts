@@ -237,7 +237,8 @@ export class Registry implements ToolRegistry {
     };
     if (!tool) return refuse(unknownTool(name, this.all().filter((one) => !one.hidden)));
     // Verify the caller before placement, joining an in-flight call or replaying a result.
-    if (tool.localAgentOnly && (guest || !localAgentId(ctx))) {
+    const localOnly = typeof tool.localAgentOnly === 'function' ? tool.localAgentOnly(isRecord(args) ? args : {}) : tool.localAgentOnly === true;
+    if (localOnly && (guest || !localAgentId(ctx))) {
       refusal = 'forbidden';
       return refuse(`${name} requires a verified agent of this company.`);
     }
@@ -248,7 +249,7 @@ export class Registry implements ToolRegistry {
 
     const placedIn = guest ? { input: args } : placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
     if ('error' in placedIn) return refuse(placedIn.error);
-    if (tool.localAgentOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
+    if (localOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
     const takes = takenSchema(tool);
     const given = coerce(placedIn.input, takes); // B-080: "2" where a number fits, an enum value in another case
     const errors = validate(given, takes);

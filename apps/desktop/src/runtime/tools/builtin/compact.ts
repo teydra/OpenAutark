@@ -78,7 +78,7 @@ const restore = defineTool<{ id: string }>({
   needs: {},
   describe: (args) => internal(`Restore ${args.id}`),
   async run(args, ctx) {
-    return whole(text(originalItem(ctx.services, ctx.agent.id, args.id) ?? `No item of mine has the id ${args.id}; chat.search finds older lines.`)); // bounded by originalItem, not cut again
+    return whole(text(originalItem(ctx.services, ctx.agent.id, args.id) ?? `No item of mine has the id ${args.id}; chat.read with query finds older lines.`)); // bounded by originalItem, not cut again
   },
 });
 

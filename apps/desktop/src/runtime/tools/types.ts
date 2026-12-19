@@ -192,8 +192,9 @@ export interface SurfaceWatch {
 
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   category: ActionCategory;
-  /** Requires this company's own agent turn, including for result replay. */
-  localAgentOnly?: true;
+  /** Requires this company's own agent turn, including for result replay – always, or for the calls whose arguments (in
+   *  today's form) say so (chat.read with a query: what it finds spans chats). */
+  localAgentOnly?: true | ((args: Record<string, unknown>) => boolean);
   /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
   needs?: ToolNeeds;
   /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). */

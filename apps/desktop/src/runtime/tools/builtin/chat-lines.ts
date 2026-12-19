@@ -1,4 +1,4 @@
-// Chat lines of the read tools (B-050 K5): chat.read and chat.search show a message exactly as the agent's context
+// Chat lines of the read tools (B-050 K5): chat.read (with a query too) shows a message exactly as the agent's context
 // does – context/render.ts renderMessages: its label (chat, author, time, #seq), level, task link, reply,
 // files – each message on its own, plus the file ids a <chat files="…"> block can attach again. An edit or delete notice is left out where the context leaves
 // it out (render.ts changeNotice over the whole page). One message asked for by seq comes whole, once – its line with
@@ -33,7 +33,7 @@ export function readLines(ctx: ToolContext, messages: Message[], options: { full
   return lines.join('\n').length < (options.room ?? Infinity) ? lines : page(new Map());
 }
 
-/** chat.search: each hit as its line (its label names chat and #seq) with the matching snippet for the body, then its files – the matching names first. */
+/** chat.read with a query: each hit as its line (its label names chat and #seq) with the matching snippet for the body, then its files – the matching names first. */
 export function hitLines(ctx: ToolContext, hits: Array<{ message: Message; snippet: string }>, query: string): string[] {
   const rctx = renderContext(ctx.services, ctx.agent.id);
   return hits.map(({ message, snippet }) => {

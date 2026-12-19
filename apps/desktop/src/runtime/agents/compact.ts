@@ -61,7 +61,7 @@ Then call compact again with what should change, any of:
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
 - done: ids of the person's lines that are finished – they leave "The person's words to me".
 - replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
-My next turn starts fresh with these changes. Nothing is lost: context.restore {id} reads any original, chat.search finds older lines.`;
+My next turn starts fresh with these changes. Nothing is lost: context.restore {id} reads any original, chat.read with query finds older lines.`;
 
 /** What the tool answers after it took a handover: a hint, no check (research 16.12.2026: rules and next steps get lost most). */
 export const HANDOVER_CHECK = 'Before I go on: does my handover name the next step and how I check it, any real blocker, and the rules I am under? If not, I compact again with a better one.';

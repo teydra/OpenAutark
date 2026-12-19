@@ -104,7 +104,7 @@ test('chat.create and chat.update add take agents, the person and colleagues ali
   assert.ok(!h.active(room).includes(HUMAN_ID));
 });
 
-test('chat.read and chat.search show the context\'s lines (their label names chat, author and #seq), people by name; seq brings one message in full', async () => {
+test('chat.read (with a query too) shows the context\'s lines (their label names chat, author and #seq), people by name; seq brings one message in full', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], people: [ANNA], createdBy: HUMAN_ID });
   const post = (authorId: string, body: string, extra: Record<string, unknown> = {}) => h.chats.send({ conversationId: chat.id, body, authorId, ...extra });
@@ -128,7 +128,7 @@ test('chat.read and chat.search show the context\'s lines (their label names cha
   assert.ok(full.text.includes(long.body) && !full.text.includes('[truncated'), 'the line with its whole body, once');
   assert.match((await h.run('chat.read', { seq: 99 }, ctx)).text, /No message #99/);
 
-  const search = await h.run('chat.search', { query: 'photos' }, ctx);
+  const search = await h.run('chat.read', { query: 'photos' }, ctx);
   assert.match(search.text, new RegExp(`^\\[${chat.id} [^\\]]* · Anna Berg \\(colleague, Designer\\) · \\d\\d:\\d\\d #2\\] .*photos`));
 });
 
@@ -176,14 +176,14 @@ test('chat.list search finds a chat by the name its title shows: the owner by th
   for (const search of ['Sam', 'Sam Orchard', 'You', 'Orchard']) assert.equal(await found(search), 'Sam · Orchard', search);
 });
 
-test('chat.search names the files of a hit: the matching name first, a long list counted, a line of files only keeps its label', async () => {
+test('chat.read with a query names the files of a hit: the matching name first, a long list counted, a line of files only keeps its label', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const file = (name: string, n: number) => ({ name, fileId: `file_${n}`, mime: 'application/pdf', size: 10 });
   const post = (body: string, attachments: ReturnType<typeof file>[]) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, attachments });
   post('see attached', [file('Tariff.pdf', 1)]);
   post('', [...Array.from({ length: 7 }, (_, i) => file(`scan${i}.pdf`, i + 10)), file('Invoice.pdf', 2)]);
-  const search = async (query: string) => (await h.run('chat.search', { query }, h.ctx('ag_ava', chat.id))).text;
+  const search = async (query: string) => (await h.run('chat.read', { query }, h.ctx('ag_ava', chat.id))).text;
   assert.match(await search('Tariff'), /#1\] see attached\n\[files: Tariff\.pdf \(file_1\)\]$/);
   const many = await search('Invoice');
   assert.match(many, /^\[[^\]]* · Sam[^\]]*#2\] \(file\)\n\[files: Invoice\.pdf \(file_2\), scan0\.pdf \(file_10\), .*\] \+3 more$/);

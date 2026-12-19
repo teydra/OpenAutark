@@ -75,7 +75,7 @@ function itemLines(services: RuntimeServices, input: FreshStart, fold: Fold | un
     }
     const out = visible.flatMap((item) => lines.get(item.id) ?? []);
     const older = all.length - out.length;
-    if (older) out.unshift(`[${older} older items compacted – restore: chat.search, or context.restore by id]`);
+    if (older) out.unshift(`[${older} older items compacted – restore: chat.read with query, or context.restore by id]`);
     return { text: out.join('\n'), shown };
   } catch (error) {
     services.log.warn('the context items could not be read', { agentId: input.agentId, error: String(error) });
@@ -92,7 +92,7 @@ function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<strin
       .filter((message: Message) => !shown.has(message.id) && !replaced.has(message.id) && !(message.conversationId === input.unseen?.conversationId && message.seq > input.unseen.after)).slice(0, HITS);
     if (!hits.length) return undefined;
     const rendered = renderMessages(renderContext(services, input.agentId), hits, { images: false }).lines;
-    return `Older lines that may belong to this (chat.search finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;
+    return `Older lines that may belong to this (chat.read with query finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;
   } catch (error) {
     services.log.warn('the history search failed', { agentId: input.agentId, error: String(error) });
     return undefined;
