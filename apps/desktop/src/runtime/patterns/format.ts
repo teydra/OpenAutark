@@ -1,6 +1,6 @@
 // Team pattern files (resources/patterns/*.md and the rows saved or imported earlier): front matter (name, description,
 // version, tags, optional) + notes for the manager + one "## <Agent name>" section per role. An agent reads the whole
-// text through patterns.load; the library lists a pattern by these summary fields and its role count. Round Schlank
+// text through agents.templates; the library lists a pattern by these summary fields and its role count. Round Schlank
 // 26.11.2026: the role lines (template, reportsTo, …) are read by the agent from the text, not parsed here.
 //
 //   ---

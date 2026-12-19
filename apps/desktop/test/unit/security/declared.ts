@@ -7,7 +7,6 @@ import type { ToolDef } from '../../../src/runtime/tools/types.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { signInTool } from '../../../src/runtime/computer/signin.ts';
-import { patternTools } from '../../../src/runtime/patterns/tools.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { resolveNeed, type MethodNeed, type RpcNeed } from '../../../src/runtime/security/rpc-needs.ts';
 
@@ -15,7 +14,7 @@ import { resolveNeed, type MethodNeed, type RpcNeed } from '../../../src/runtime
 export function realTools(): ToolDef[] {
   const fake = new Proxy({}, { get: () => () => undefined }) as never;
   const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake });
-  return [...builtinTools(), ...devices, signInTool(fake), ...patternTools(fake)];
+  return [...builtinTools(), ...devices, signInTool(fake)];
 }
 
 /** One tool definition by its name (throws for a name no tool has). */

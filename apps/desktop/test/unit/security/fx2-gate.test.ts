@@ -190,6 +190,7 @@ test('fingerprints hold what a step does, not its free text', () => {
 /** Tools of a changing category that need no switch here: they change only the company's own data, or ask the switch themselves where it counts. */
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
+  'calendar.save', // a new entry nobody is invited to stays the person's own; everything else needs message (tested below)
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'folders.end', // only the company's records of the folder: every file stays (devices/folders-service.test.ts)
   'folders.settle', 'folders.sync', // the files lie on several devices: each asks its own write switch for its path (devices/folders-tools.test.ts)
@@ -211,11 +212,19 @@ test('every built-in and device tool of a changing category maps to a switch, or
   assert.deepEqual(unmapped, []);
 });
 
-test('calendar.meeting needs message unless it creates an entry nobody is invited to (invitations, changes, cancellations and answers reach people)', () => {
-  const tool = realTool('calendar.meeting');
+test('calendar.save needs message unless it creates an entry nobody is invited to (invitations, changes, cancellations and answers reach people)', () => {
+  const tool = realTool('calendar.save');
   const need = (args: Record<string, unknown>) => caps(needsOf(tool, args, action(), ctx()));
-  assert.deepEqual(need({ action: 'create', title: 'Focus', start: '2026-12-01T09:00' }), []);
-  assert.deepEqual(need({ action: 'create', title: 'Focus', start: '2026-12-01T09:00', with: [] }), [], 'an empty list invites nobody');
-  assert.deepEqual(need({ action: 'create', title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
-  for (const kind of ['change', 'cancel', 'answer']) assert.deepEqual(need({ action: kind, id: 'cev_1' }), [['message', null]], kind);
+  assert.deepEqual(need({ title: 'Focus', start: '2026-12-01T09:00' }), []);
+  assert.deepEqual(need({ title: 'Focus', start: '2026-12-01T09:00', with: [] }), [], 'an empty list invites nobody');
+  assert.deepEqual(need({ title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
+  for (const args of [{ id: 'cev_1' }, { id: '' }, { id: 'cev_1', cancel: true }, { id: 'cev_1', answer: 'accepted' }, { cancel: true }, { answer: 'declined' }]) assert.deepEqual(need(args), [['message', null]], JSON.stringify(args));
+  // calendar.meeting (until 0.3.70): its `action` goes through shape first, as in the registry, and needs the same.
+  const old = (args: Record<string, unknown>) => need(tool.shape!(args));
+  assert.deepEqual(old({ action: 'create', title: 'Focus', start: '2026-12-01T09:00', id: 'cev_1', answer: 'accepted' }), [], 'create never read id or answer');
+  assert.deepEqual(old({ action: 'create', title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
+  for (const kind of ['change', 'cancel', 'answer']) {
+    assert.deepEqual(old({ action: kind, id: 'cev_1' }), [['message', null]], kind);
+    assert.deepEqual(old({ action: kind }), [['message', null]], `${kind} without id`);
+  }
 });

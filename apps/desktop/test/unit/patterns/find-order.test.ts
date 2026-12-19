@@ -1,31 +1,26 @@
-// Round 68 B + I: patterns.find lists an exact name match before partial hits, and a name or tag with the same letters in another Unicode form (é vs e + combining accent) still matches.
+// Round 68 B + I: agents.templates (patterns.find until 0.3.70) lists an exact name match before partial hits, and a name or tag with the same letters in another Unicode form (é vs e + combining accent) still matches.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { PatternLibrary } from '../../../src/runtime/patterns/library.ts';
-import { patternTools } from '../../../src/runtime/patterns/tools.ts';
+import { exampleTeams } from '../../../src/runtime/patterns/tools.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { memoryDb, RESOURCES } from '../store/helpers.ts';
-
-const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
 function fixture() {
   const db = memoryDb();
   const s = { db, log: new MemoryLogger() } as unknown as RuntimeServices;
   const library = new PatternLibrary({ services: () => s, dir: path.join(RESOURCES, 'patterns') });
-  const ctx = { agent: { id: 'ag_manager' }, runId: 'run_1', mode: 'manager', services: s, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
   let n = 0;
   /** Saves a pattern; later saves are newer, and the library lists newer ones first. */
   const store = (name: string, meta = '') => db.run(
     'INSERT INTO team_patterns (id, name, version, source, body, provenance, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [`pt_${++n}`, name, '1', 'saved', `---\nname: ${name}\n${meta}\n---\n## Lead`, '{}', 'human', 100 + n, 100 + n],
   );
-  const [find] = patternTools(library);
-  const search = async (query?: string) => (JSON.parse(textOf(await find.run(query === undefined ? {} : { query }, ctx))) as { patterns: { id: string; name: string }[] }).patterns;
+  const search = async (query?: string) => exampleTeams(library, query).patterns;
   return { store, search, cleanup: () => db.close() };
 }
 

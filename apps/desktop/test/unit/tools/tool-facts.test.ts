@@ -16,7 +16,6 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { signInTool } from '../../../src/runtime/computer/signin.ts';
-import { patternTools } from '../../../src/runtime/patterns/tools.ts';
 import { coreNames } from '../../../src/runtime/tools/core-sets.ts';
 import { hiddenArgs } from '../../../src/runtime/tools/journal.ts';
 import { needFingerprint, needsOf, type Need } from '../../../src/runtime/security/tool-gate.ts';
@@ -36,7 +35,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 function allTools(): ToolDef[] {
   return [
     ...builtinTools(), ...deviceTools({ computer: stub, browser: stub, phone: stub, link: stub }),
-    signInTool(stub), ...patternTools(stub),
+    signInTool(stub),
   ];
 }
 

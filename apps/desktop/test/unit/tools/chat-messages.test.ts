@@ -1,5 +1,6 @@
-// B-050 K10 (tools/builtin/chat-messages.ts): an agent edits and deletes only its own messages (by seq or id), never
-// the person's or a colleague's, and of its status lines only its work updates – the lines that record a change
+// B-050 K10 (tools/builtin/chat-messages.ts): with chat.edit an agent changes and (delete: true) deletes only its own
+// messages (by seq or id), never the person's or a colleague's, and of its status lines only its work updates – the lines
+// that record a change
 // (members, name, archive) stay; it archives a room of agents only, or one it started with the person, with one line
 // naming it – never a chat of the person it merely leads, a default 1:1 (K1: the person still finds it), a chat with
 // colleagues or an app-owned chat; it sets its own reply mode in a group, each change with one line naming it (so a
@@ -34,14 +35,14 @@ function setup() {
   return { ...h, run };
 }
 
-test('chat.edit and chat.delete: only the agent\'s own messages, by seq or by id', async () => {
+test('chat.edit changes and deletes: only the agent\'s own messages, by seq or by id', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID });
   const human = h.chats.send({ conversationId: chat.id, body: 'Plan the launch', authorId: HUMAN_ID });
   const own = h.chats.send({ conversationId: chat.id, body: 'On it, draft by 5', authorId: 'ag_ava' });
   const bens = h.chats.send({ conversationId: chat.id, body: 'I take the video', authorId: 'ag_ben' });
 
-  const edited = await h.run('ag_ava', 'chat.edit', { chatId: chat.id, seq: own.seq, text: 'On it, draft by 6' });
+  const edited = await h.run('ag_ava', 'chat.edit', { chat: chat.id, seq: own.seq, text: 'On it, draft by 6' });
   assert.equal(edited.failed, false, edited.text);
   assert.equal(h.chats.message(own.id)!.body, 'On it, draft by 6');
   assert.ok(h.chats.message(own.id)!.editedAt !== undefined);
@@ -51,18 +52,21 @@ test('chat.edit and chat.delete: only the agent\'s own messages, by seq or by id
     assert.match(refused.text, /Only my own messages/);
     assert.equal(h.chats.message(other.id)!.body, other.body, 'unchanged');
   }
-  assert.match((await h.run('ag_ava', 'chat.edit', { chatId: chat.id, text: 'x' })).text, /Name the message/);
-  assert.match((await h.run('ag_ava', 'chat.edit', { chatId: chat.id, seq: 99, text: 'x' })).text, /No such message/);
+  assert.match((await h.run('ag_ava', 'chat.edit', { chat: chat.id, text: 'x' })).text, /Name the message/);
+  assert.match((await h.run('ag_ava', 'chat.edit', { chat: chat.id, seq: 99, text: 'x' })).text, /No such message/);
+  assert.match((await h.run('ag_ava', 'chat.edit', { chat: chat.id, seq: own.seq })).text, /Give text, the new text – or delete: true/);
+  assert.match((await h.run('ag_ava', 'chat.edit', { chat: chat.id, seq: own.seq, text: 'x', delete: true })).text, /not both/);
+  assert.equal(h.chats.message(own.id)!.body, 'On it, draft by 6', 'neither changed nor deleted');
 
-  assert.equal((await h.run('ag_ava', 'chat.delete', { chatId: chat.id, seq: bens.seq })).failed, true, 'not a colleague\'s');
+  assert.equal((await h.run('ag_ava', 'chat.edit', { chat: chat.id, delete: true, seq: bens.seq })).failed, true, 'not a colleague\'s');
   assert.ok(h.chats.message(bens.id));
-  const deleted = await h.run('ag_ava', 'chat.delete', { messageId: own.id });
+  const deleted = await h.run('ag_ava', 'chat.edit', { delete: true, messageId: own.id });
   assert.equal(deleted.failed, false, deleted.text);
   assert.equal(h.chats.message(own.id), undefined);
   assert.ok(h.chats.message(human.id), 'the person\'s message stays');
 });
 
-test('chat.delete: of the agent\'s status lines only its work updates go; the lines that record a change stay', async () => {
+test('chat.edit delete: of the agent\'s status lines only its work updates go; the lines that record a change stay', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   assert.equal((await h.run('ag_ava', 'chat.update', { chat: chat.id, add: ['ag_ben'] })).failed, false);
@@ -72,12 +76,12 @@ test('chat.delete: of the agent\'s status lines only its work updates go; the li
   const lines = h.chats.messages(chat.id).filter((message) => message.kind === 'status' && message.id !== update.messageId);
   assert.deepEqual(lines.map((line) => [line.meta.status?.type, line.authorId]), [['member_added', 'ag_ava'], ['renamed', 'ag_ava']]);
   for (const line of lines) {
-    const refused = await h.run('ag_ava', 'chat.delete', { chatId: chat.id, seq: line.seq });
+    const refused = await h.run('ag_ava', 'chat.edit', { chat: chat.id, delete: true, seq: line.seq });
     assert.equal(refused.failed, true, line.body);
     assert.match(refused.text, /records what happened in the chat: it stays/);
     assert.ok(h.chats.message(line.id), 'the record stays');
   }
-  const deleted = await h.run('ag_ava', 'chat.delete', { messageId: update.messageId });
+  const deleted = await h.run('ag_ava', 'chat.edit', { delete: true, messageId: update.messageId });
   assert.equal(deleted.failed, false, deleted.text);
   assert.equal(h.chats.message(update.messageId), undefined, 'its own work update goes');
 });
@@ -98,7 +102,7 @@ test('chat.update archive: a room of agents only, or one the agent started with 
   assert.ok(h.chats.get(started.id)!.archivedAt !== undefined);
   const line = h.chats.messages(started.id).find((message) => message.meta.status?.details?.archived === true)!;
   assert.deepEqual([line.body, line.authorId], ['Archived by Ava', 'ag_ava']);
-  assert.match((await h.run('ag_ava', 'chat.delete', { messageId: line.id })).text, /records what happened/, 'the line stays');
+  assert.match((await h.run('ag_ava', 'chat.edit', { delete: true, messageId: line.id })).text, /records what happened/, 'the line stays');
   assert.match((await h.run('ag_ava', 'chat.update', { chat: started.id, archive: true })).text, /archived already/);
 
   const agentsOnly = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], humans: false, createdBy: 'ag_ava', lead: 'ag_ava' });

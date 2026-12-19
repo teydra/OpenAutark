@@ -3,7 +3,7 @@
 // text of connected calendars untrusted, and with `minutes` answers the free gaps within
 // working hours around appointments and to-dos with the buffer, from now on; in a chat colleagues or outsiders read along
 // it answers free/busy only (B-078); times are the profile zone's. A work block an agent sets for the person is their
-// to-do with a time (tasks.add); calendar.meeting (meeting-tool.test.ts) writes into the connected calendar.
+// to-do with a time (tasks.add); calendar.save (meeting-tool.test.ts) writes into the connected calendar.
 // Owns: checks of these tools only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,9 +30,9 @@ function setup(options: Parameters<typeof world>[0] = {}) {
 
 test('registered with the built-ins: list reads, connect writes locally; the old writers are gone', () => {
   const names = builtinTools().map((tool) => tool.name);
-  for (const name of ['calendar.list', 'calendar.connect', 'calendar.meeting']) assert.ok(names.includes(name), name);
+  for (const name of ['calendar.list', 'calendar.connect', 'calendar.save']) assert.ok(names.includes(name), name);
   for (const name of ['calendar.find_free', 'calendar.add', 'calendar.place_task', 'calendar.move', 'calendar.remove']) assert.ok(!names.includes(name), name);
-  assert.deepEqual(calendarTools.map((tool) => [tool.name, tool.category]), [['calendar.list', 'read'], ['calendar.connect', 'write_local'], ['calendar.meeting', 'write_local']]);
+  assert.deepEqual(calendarTools.map((tool) => [tool.name, tool.category]), [['calendar.list', 'read'], ['calendar.connect', 'write_local'], ['calendar.save', 'write_local']]);
 });
 
 test('calendar.list: appointments, blocks by their to-do ("Only me" ones too – it hides nothing), connected text untrusted', async () => {

@@ -1,4 +1,4 @@
-// calendar.meeting on Autark's own entries (round 37): the place and the join link both stay, and a change that nothing
+// calendar.save on Autark's own entries (round 37): the place and the join link both stay, and a change that nothing
 // can deliver (invitations, a generated link, place or link outside the notes, a to-do's text) is refused, never "ok".
 // Owns: checks of the local path only. Never: a connected calendar, network or vault.
 
@@ -17,7 +17,8 @@ function setup() {
   w.s.calendarSources = { freshen: async () => undefined, row: (id: string) => w.calendar.repo.get(id), writer: () => ({ reason: 'No writer' }), list: () => [] } as unknown as CalendarSources;
   const ctx = { agent: w.org.get('ag_mara')!, runId: 'run_1', mode: 'secretary', services: w.s, signal: new AbortController().signal, status: () => {}, conversationId: w.chat().id } as ToolContext;
   const meet = async (args: Record<string, unknown>) => {
-    const out = await calendarTools.find((item) => item.name === 'calendar.meeting')!.run(args as never, ctx);
+    const tool = calendarTools.find((item) => item.name === 'calendar.save')!;
+    const out = await tool.run((tool.shape?.(args) ?? args) as never, ctx); // the old `action` values go through shape, as in the registry
     return { error: out.isError === true, text: (out.content[0] as { text: string }).text };
   };
   const create = async (args: Record<string, unknown>) => {

@@ -9,7 +9,7 @@
 // calendar (freshen: sources older than 2 minutes, waited for 8 s at most). A source synced in the last 30 s is not read
 // again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
 // it runs (memory only), 'ok', 'error' with a user-safe sentence, 'reconnect' when a sign-in expired. The AI's writes
-// (calendar.meeting: an entry, a change, a cancellation, an answer) are routed by sources/writes.ts.
+// (calendar.save: an entry, a change, a cancellation, an answer) are routed by sources/writes.ts.
 // Built by compose/calendar.ts with the late-bound services record.
 // Owns: the sources and their sync. Never: a secret value outside the vault, an address or token in a log, a
 // periodic timer, or a provider's protocol.

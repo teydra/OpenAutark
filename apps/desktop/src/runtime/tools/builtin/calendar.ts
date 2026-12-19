@@ -1,9 +1,10 @@
 // Calendar tools for agents, three: calendar.list reads the person's days – their own appointments, the company
 // calendar's, connected calendars' (untrusted data, marked like web results, with place, join link, organizer, invited
 // addresses and the person's answer – calendar/agent-view.ts) and their to-dos with a time, with `minutes` also the free
-// gaps within working hours. calendar.meeting writes an entry: into the company calendar, into the person's connected
-// calendar (Outlook/Microsoft 365, Google, iCloud and other CalDAV: the calendar sends the invitations and makes the join
-// link), else into Autark's own private calendar. The person's own work block stays a to-do with a time (tasks.add).
+// gaps within working hours. calendar.save writes an entry – new without id; with id changed, cancelled or answered
+// (calendar.meeting with its `action` until 0.3.70): into the company calendar, into the person's connected calendar
+// (Outlook/Microsoft 365, Google, iCloud and other CalDAV: the calendar sends the invitations and makes the join link),
+// else into Autark's own private calendar. The person's own work block stays a to-do with a time (tasks.add).
 // calendar.connect lists, adds, syncs or removes connected calendars (ICS, Google, Microsoft, CalDAV). Times in the
 // person's zone.
 // Owns: these tool definitions. Never: touches an outside calendar itself (the sources service does), shows a password
@@ -119,7 +120,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; minutes?: number }
  */
 const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav' | 'writer'; pc?: string; cutOff?: boolean; url?: string; label?: string; sourceId?: string; address?: string; password?: string; server?: string; user?: string }>({
   name: 'calendar.connect',
-  description: "Lists, adds, syncs or removes the person's connected calendars. Once added, a calendar shows on the Tasks page, calendar.list reads it and calendar.meeting writes into those that can. Which way fits: Outlook.com, Microsoft 365 or Teams take microsoft (a sign-in link for the person), else the calendar's published ICS address. iCloud (with an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo and mailbox.org take caldav. Google takes google (a sign-in link) when this app has the person's own Google client, else the calendar's secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in. Anything else: add_ics with its https ICS address, read only.",
+  description: "Lists, adds, syncs or removes the person's connected calendars. Once added, a calendar shows on the Tasks page, calendar.list reads it and calendar.save writes into those that can. Which way fits: Outlook.com, Microsoft 365 or Teams take microsoft (a sign-in link for the person), else the calendar's published ICS address. iCloud (with an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo and mailbox.org take caldav. Google takes google (a sign-in link) when this app has the person's own Google client, else the calendar's secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in. Anything else: add_ics with its https ICS address, read only.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -188,12 +189,39 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
 });
 
 type MeetingArgs = {
-  action: 'create' | 'change' | 'cancel' | 'answer'; id?: string; title?: string; start?: string; end?: string; minutes?: number; allDay?: boolean;
+  id?: string; title?: string; start?: string; end?: string; minutes?: number; allDay?: boolean;
   where?: string; notes?: string; with?: string[]; without?: string[]; online?: string; company?: boolean;
-  answer?: MeetingReply; comment?: string; calendar?: string;
+  cancel?: boolean; answer?: MeetingReply; comment?: string; calendar?: string;
 };
 
-const NO_LINK = "This calendar made no meeting link. Take a join URL from the person's connected app (Zoom, Webex …) or their own one (calendar.list meetingAddresses) and pass it as online (action change).";
+type Intent = 'create' | 'change' | 'cancel' | 'answer';
+
+/** What a call of calendar.save does: without id it writes a new entry; with id it changes one, unless it cancels or answers. */
+const intentOf = (args: { id?: unknown; cancel?: unknown; answer?: unknown }): Intent =>
+  (args.cancel === true ? 'cancel' : args.answer !== undefined ? 'answer' : args.id !== undefined ? 'change' : 'create');
+
+const omit = (args: Record<string, unknown>, ...keys: string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(args).filter(([key]) => !keys.includes(key)));
+
+/**
+ * A call of calendar.meeting (until 0.3.70) in today's form: its `action` becomes what calendar.save reads from the fields.
+ * create leaves id and answer out (it never read them); change and cancel leave answer out; an id they lacked, or an answer
+ * the answer lacked, becomes '' – refused as before, never read as another intent. An unknown action, or one beside
+ * today's `cancel`, stays: the schema refuses `action`.
+ */
+function todaysMeeting(args: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.hasOwn(args, 'action') || Object.hasOwn(args, 'cancel')) return args;
+  const rest = omit(args, 'action');
+  switch (args.action) {
+    case 'create': return omit(rest, 'id', 'answer');
+    case 'change': return { ...omit(rest, 'answer'), id: rest.id ?? '' };
+    case 'cancel': return { ...omit(rest, 'answer'), id: rest.id ?? '', cancel: true };
+    case 'answer': return { ...rest, id: rest.id ?? '', answer: rest.answer ?? '' };
+    default: return args;
+  }
+}
+
+const NO_LINK = "This calendar made no meeting link. Take a join URL from the person's connected app (Zoom, Webex …) or their own one (calendar.list meetingAddresses) and pass it as online, with the entry's id.";
 
 type LinkAsk = 'any' | MeetingKind;
 const isLinkAsk = (value: string | undefined): value is LinkAsk => value === 'any' || value === 'meet' || value === 'teams';
@@ -259,50 +287,55 @@ function timesOf(args: MeetingArgs, now: number, tz: string, row?: CalendarEvent
   return endAt > startAt ? { startAt, endAt } : 'end must be after start.';
 }
 
-const SOMEONE_ELSES = "This is someone else's meeting: answer it (action answer).";
+const SOMEONE_ELSES = "This is someone else's meeting: I can only answer it (answer: accepted, tentative or declined).";
 
 /**
- * calendar.meeting. An entry of the company calendar (`company`) or of Autark's own private calendar (no connected calendar
- * can write and nobody is invited) is a plain local row. Everything else goes through the sources' writer into a connected
- * calendar, which sends the invitations (`with`) and makes the join link (`online`); there change and cancel are the
- * organizer's, answer the invited person's.
+ * calendar.save (calendar.meeting until 0.3.70). An entry of the company calendar (`company`) or of Autark's own private
+ * calendar (no connected calendar can write and nobody is invited) is a plain local row. Everything else goes through the
+ * sources' writer into a connected calendar, which sends the invitations (`with`) and makes the join link (`online`); there
+ * a change and a cancellation are the organizer's, an answer the invited person's.
  */
 const meeting = defineTool<MeetingArgs>({
-  name: 'calendar.meeting',
-  description: "Writes a calendar entry: create, change (move, rename), cancel. `company` puts it into the company calendar everyone sees. Otherwise it goes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud or another CalDAV calendar) – `with` invites people, the calendar sends the invitations, `online` adds the join link, `comment` is a cancellation's reason, answer replies to an invitation (calendar.list shows `me: invited`) – and, with none that can write and nobody invited, into the person's private Autark calendar. A work block for the person's own to-do stays a to-do with a time (tasks.add).",
+  name: 'calendar.save',
+  description: "Writes a calendar entry. Without id it is new; with id it changes one, cancels it or answers an invitation. company: true puts it into the company calendar everyone sees, which is also where a short entry for finished work worth remembering goes. Otherwise it goes into the person's connected calendar (Outlook or Microsoft 365, Google, iCloud or another CalDAV calendar): with invites people and the calendar sends the invitations, online adds a join link. With no calendar that can write and nobody invited, it goes into the person's private Autark calendar. A work block for the person's own to-do stays a to-do with a time (tasks.add).",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['create', 'change', 'cancel', 'answer'] },
-      id: { type: 'string', minLength: 1, maxLength: 100, description: "The entry's id from calendar.list (change, cancel, answer)." },
+      id: { type: 'string', maxLength: 100, description: "The entry's id from calendar.list, to change, cancel or answer it; without it the entry is new." },
       title: { type: 'string', minLength: 1, maxLength: MEETING_LIMITS.title },
-      start: { ...WHEN_PROPERTY, description: `A bare date with allDay: the whole day. ${String(WHEN_PROPERTY.description)}` },
-      end: { ...WHEN_PROPERTY, description: 'Default start plus minutes. With allDay: the last day (a bare date).' },
-      minutes: { type: 'integer', minimum: 5, maximum: 1440, description: `The length when there is no end (create: ${DEFAULT_MINUTES}; change: kept when only start moves).` },
+      start: { ...WHEN_PROPERTY, description: `A bare date with allDay is the whole day. ${String(WHEN_PROPERTY.description)}` },
+      end: { ...WHEN_PROPERTY, description: 'Default start plus minutes. With allDay: the last day, as a bare date.' },
+      minutes: { type: 'integer', minimum: 5, maximum: 1440, description: `The length when there is no end: ${DEFAULT_MINUTES} for a new entry; kept when only the start moves.` },
       allDay: { type: 'boolean' },
-      company: { type: 'boolean', description: 'Create: into the company calendar.' },
+      company: { type: 'boolean', description: 'true, for a new entry: the company calendar.' },
       where: { type: 'string', maxLength: MEETING_LIMITS.location, description: 'A place or address.' },
       notes: { type: 'string', maxLength: MEETING_LIMITS.notes },
-      with: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'E-mail addresses of the people to invite (on change: in addition to those already invited).' },
-      without: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'Change: e-mail addresses to take off the list.' },
-      online: { type: 'string', maxLength: MEETING_LIMITS.joinUrl, description: 'The join link: "any" = the calendar makes its own (Meet on Google, Teams on Microsoft; iCloud and other CalDAV calendars cannot), "meet" or "teams" = that kind, or an https join URL made elsewhere (Zoom, Webex, Jitsi … from the person\'s connected app or their own one in calendar.list meetingAddresses), which goes into the place. A calendar that cannot make the link asked for is refused before anything is sent.' },
-      answer: { type: 'string', enum: [...MEETING_REPLIES], description: 'For action answer.' },
+      with: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'E-mail addresses of the people to invite; on a change, in addition to those already invited.' },
+      without: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'On a change: e-mail addresses to take off the list.' },
+      online: { type: 'string', maxLength: MEETING_LIMITS.joinUrl, description: 'The join link: "any" lets the calendar make its own (Meet on Google, Teams on Microsoft; iCloud and other CalDAV calendars cannot), "meet" or "teams" asks for that kind, or an https join URL made elsewhere (Zoom, Webex, Jitsi …, from the person\'s connected app or their own in calendar.list), which goes into the place. A calendar that cannot make the link asked for refuses before anything is sent.' },
+      cancel: { type: 'boolean', description: 'true, with id: the entry is cancelled.' },
+      answer: { type: 'string', enum: [...MEETING_REPLIES], description: 'With id: my reply to an invitation (calendar.list shows me: invited).' },
       comment: { type: 'string', maxLength: 500, description: 'A line that goes with the answer, or the reason of a cancellation.' },
-      calendar: { type: 'string', maxLength: 100, description: "Create: a sourceId from calendar.connect list; default the person's first calendar that can write." },
+      calendar: { type: 'string', maxLength: 100, description: "For a new entry: a sourceId from calendar.connect; default the person's first calendar that can write." },
     },
-    required: ['action'], additionalProperties: false,
+    additionalProperties: false,
   },
+  replaces: { 'calendar.meeting': true },
+  // The old `action` values are still taken.
+  shape: todaysMeeting,
   category: 'write_local',
   // An entry nobody is invited to stays the person's own; an invitation, a change, a cancellation or an answer reaches other people.
-  needs: { more: (args) => (args.action !== 'create' || (Array.isArray(args.with) && args.with.length) ? [{ capability: 'message' }] : []) },
+  needs: { more: (args) => (intentOf(args) !== 'create' || (Array.isArray(args.with) && args.with.length) ? [{ capability: 'message' }] : []) },
   describe: (args) => ({
-    summary: `Calendar: ${args.action}${typeof args.title === 'string' && args.title ? ` "${clip(args.title, 60)}"` : ''}${Array.isArray(args.with) && args.with.length ? ` with ${args.with.length}` : ''}`,
-    resource: 'calendar', external: true, reversible: args.action !== 'cancel',
+    summary: `Calendar: ${intentOf(args)}${typeof args.title === 'string' && args.title ? ` "${clip(args.title, 60)}"` : ''}${Array.isArray(args.with) && args.with.length ? ` with ${args.with.length}` : ''}`,
+    resource: 'calendar', external: true, reversible: intentOf(args) !== 'cancel',
   }),
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;
     const calendar = ctx.services.calendar;
     if (!sources || !calendar) return failure('The calendar is not available.');
+    if (args.cancel === true && args.answer !== undefined) return failure('Either cancel: true or answer – not both.');
+    const intent = intentOf(args);
     const tz = profileZone(ctx.services);
     const now = ctx.services.clock.now();
     try {
@@ -311,12 +344,12 @@ const meeting = defineTool<MeetingArgs>({
       if (typeof invited === 'string') return failure(invited);
       const dropped = checked(args.without);
       if (typeof dropped === 'string') return failure(dropped);
-      if (args.action === 'create' && args.without) return failure('without takes people off an existing entry; a new one takes with.');
+      if (intent === 'create' && args.without) return failure('without takes people off an existing entry; a new one takes with.');
       const online = args.online?.trim() || undefined;
       if (online && !isLinkAsk(online) && (online.length > MEETING_LIMITS.joinUrl || !isMeetingUrl(online))) return failure('online is "any", "meet", "teams" or the https join URL of a meeting (Zoom, Webex, Teams, Meet, Whereby, Jitsi).');
       const ask = isLinkAsk(online) ? online : undefined; // the calendar makes the link; else `online` is a URL
       const asked = invited?.length ? { invited: invited.length } : {};
-      if (args.action === 'create') {
+      if (intent === 'create') {
         if (!args.title?.trim()) return failure('Give title.');
         if (!args.start?.trim()) return failure('Give start.');
         const times = timesOf(args, now, tz);
@@ -341,19 +374,19 @@ const meeting = defineTool<MeetingArgs>({
       }
       const id = args.id?.trim();
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
-      if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
+      if (intent !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
-      if (args.action === 'change' && before && before.sourceId !== LOCAL_SOURCE_ID && !sources.whyNot(before.sourceId)) {
+      if (intent === 'change' && before && before.sourceId !== LOCAL_SOURCE_ID && !sources.whyNot(before.sourceId)) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");
       }
       const row = sources.row(id);
-      if (args.action === 'change' && row && row.sourceId !== before?.sourceId) return failure('The event changed calendars. Nothing was changed. Find it again with calendar.list.');
+      if (intent === 'change' && row && row.sourceId !== before?.sourceId) return failure('The event changed calendars. Nothing was changed. Find it again with calendar.list.');
       if (!row) return failure('No calendar entry with this id (calendar.list shows them; a to-do with a time moves with tasks.update).');
       if (row.sourceId === LOCAL_SOURCE_ID) {
         if (row.ownerId !== HUMAN_ID && row.ownerId !== COMPANY_CALENDAR) return failure('This entry is not the person\'s.');
-        if (args.action === 'answer') return failure('This entry has no invitation to answer.');
-        if (args.action === 'cancel') { calendar.remove(id, ctx.agent.id); return json({ ok: true }); }
+        if (intent === 'answer') return failure('This entry has no invitation to answer.');
+        if (intent === 'cancel') { calendar.remove(id, ctx.agent.id); return json({ ok: true }); }
         // ok only for what move stores: a to-do block takes its time, a local entry also title and notes.
         if (row.kind === 'todo' && (args.title || args.notes !== undefined || args.where !== undefined || online)) return failure('This is a to-do: only its time moves here. Change its text with tasks.update.');
         if (invited?.length || dropped?.length || ask) return failure("This entry is only in Autark's calendar: it invites nobody and makes no link. For that, create the meeting in a connected calendar, then cancel this entry.");
@@ -367,7 +400,7 @@ const meeting = defineTool<MeetingArgs>({
       const cannot = row.readOnly ? sources.whyNot(row.sourceId) : undefined;
       if (cannot) return failure(cannot);
       const response = row.meeting?.response;
-      if (args.action === 'answer') {
+      if (intent === 'answer') {
         if (!args.answer) return failure('Give answer: accepted, tentative or declined.');
         if (response === 'organizer') return failure('The person organizes this one: change or cancel it.');
         const comment = args.comment?.trim() || undefined;
@@ -376,7 +409,7 @@ const meeting = defineTool<MeetingArgs>({
         return json(after ? { ok: true, entry: agentEntry(after, undefined, tz) } : { ok: true, note: 'It left the calendar.' });
       }
       if (response && response !== 'organizer') return failure(SOMEONE_ELSES);
-      if (args.action === 'cancel') {
+      if (intent === 'cancel') {
         await sources.removeMeeting(id, args.comment?.trim() || undefined);
         return json({ ok: true });
       }

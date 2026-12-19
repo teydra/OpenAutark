@@ -1,4 +1,4 @@
-// Round 43 B, J, H: a change sends the whole entry back from the row, a capped reading copy. Through calendar.meeting and
+// Round 43 B, J, H: a change sends the whole entry back from the row, a capped reading copy. Through calendar.save and
 // the CalDAV writer: guests and a long place the row only repeats stay whole, and a changed link is the one a read finds.
 // Owns: these three checks. Never: a network.
 
@@ -15,7 +15,7 @@ const NEW = 'https://meet.jit.si/new';
 const guest = (i: number) => `p${i}@example.org`;
 const guests = (n: number) => Array.from({ length: n }, (_, i) => `ATTENDEE:mailto:${guest(i)}`);
 
-/** calendar.meeting change on one server entry holding `extra`; `lines` are those of the PUT, unfolded. */
+/** calendar.save change on one server entry holding `extra`; `lines` are those of the PUT, unfolded. */
 async function change(extra: string[], args: Record<string, unknown>) {
   const entry = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:x', 'DTSTART:20261217T090000Z', 'DTEND:20261217T100000Z', 'SUMMARY:Trip', ...extra, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
   const report = `<multistatus><response><href>/main/x.ics</href><propstat><prop><calendar-data><![CDATA[${entry}]]></calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`;
@@ -34,7 +34,7 @@ async function change(extra: string[], args: Record<string, unknown>) {
     putMeeting: async (_: string, input: never) => ({ ...row, ...await provider.put(source, cleanMeeting(input), row as never) }),
   };
   const ctx = { services: { calendar: {}, calendarSources, clock, settings: { get: () => ({ profile: { timezone: 'UTC' } }) } } };
-  const result = await calendarTools.find((tool) => tool.name === 'calendar.meeting')!.run({ action: 'change', id: 'r', ...args } as never, ctx as never);
+  const result = await calendarTools.find((tool) => tool.name === 'calendar.save')!.run({ id: 'r', ...args } as never, ctx as never);
   const lines = sent === undefined ? [] : unfold(sent);
   const text = (result.content[0] as { text: string }).text;
   return {
