@@ -253,6 +253,19 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.ok(units.includes('usage.count'), 'the usage switch (10.12.2026) travels as its own unit');
 });
 
+test('the beta switch follows the person to their other PC, on and off again', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
+  link(a, b);
+  await settled();
+  for (const on of [true, false]) {
+    edit(a, { preferences: { betaVersions: on } });
+    await settled();
+    assert.equal(b.store.current.preferences.betaVersions, on);
+  }
+});
+
 test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on the other PC; the other call settings travel', async () => {
   const net = new Net();
   const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });

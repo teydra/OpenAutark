@@ -28,6 +28,7 @@ import { MediaAnalyzer } from './media-analyzer.ts';
 import { electronAnalyzerWindows } from './media-analyzer-window.ts';
 import { MediaPreview } from './media-preview.ts';
 import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
+import { MeetingWindows } from './meeting-window.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
@@ -60,6 +61,7 @@ import { SideDriver } from './side-driver/driver.ts'; // B-055 F1
 import { SideCaster } from './side-driver/caster.ts'; // B-076
 import { OWNER_ALIAS } from '../shared/model/people.ts';
 import { companyLabel } from '../shared/model/companies.ts';
+import { offersBetas } from '../shared/model/autark-releases.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
 import { personalDownloads } from './workspace-downloads.ts';
 import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
@@ -133,6 +135,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     appLayers: () => windowLayers(appWindow?.browserWindow ?? null),
     fromBitmap: (data, size) => nativeImage.createFromBitmap(Buffer.from(data.buffer, data.byteOffset, data.byteLength), size),
   });
+
+  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform, screens: () => capture.screens(), getSources: sourceOptions => desktopCapturer.getSources(sourceOptions) }); // 19.12.2026
 
   // ---------------------------------------------------------------- tray, host services, runtime
   const tray = new AppTray({
@@ -213,6 +217,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
+    meeting: ask => meetings.ask(ask),
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
@@ -284,6 +289,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     arch: process.arch,
     version: app.getVersion(),
     autoDownload: () => true, // updates always download by themselves
+    beta: () => offersBetas(platform) && settings.preferences().betaVersions,
     renderer,
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     runtime: {
@@ -315,6 +321,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     const changed = changedPreferences(next, previous), prefs = settings.preferences();
     if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
+    if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake
     const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (sleeper.ts)
     if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);
@@ -404,7 +411,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); meetings.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),

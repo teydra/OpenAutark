@@ -17,8 +17,9 @@ umask 022
 release=https://github.com/teydra/OpenAutark/releases/download
 version=${1-}
 case $version in ''|*[!0-9A-Za-z.+~-]*) exit 10 ;; esac
+package=$(printf '%s' "$version" | tr - '~') # 0.3.70-beta.1 is packaged as 0.3.70~beta.1, which dpkg sorts below 0.3.70
 installed=$(dpkg-query -W -f='${Version}' autark 2>/dev/null) || exit 17
-dpkg --compare-versions "$version" gt "$installed" || exit 17
+dpkg --compare-versions "$package" gt "$installed" || exit 17
 dir=$(mktemp -d /var/tmp/autark-update.XXXXXXXX) || exit 11
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT PIPE TERM
@@ -43,7 +44,7 @@ head -c "$size" >"$dir/autark.deb" || exit 11
 sum=$(sha512sum <"$dir/autark.deb") || exit 11
 [ "${sum%% *}" = "$want" ] || exit 12
 [ "$(dpkg-deb -f "$dir/autark.deb" Package)" = autark ] || exit 13
-[ "$(dpkg-deb -f "$dir/autark.deb" Version)" = "$version" ] || exit 13 # the password window named this version
+[ "$(dpkg-deb -f "$dir/autark.deb" Version)" = "$package" ] || exit 13 # the password window named this version
 echo 'autark-update ready'
 IFS= read -r go || exit 0
 [ "$go" = install ] || exit 0

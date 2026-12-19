@@ -8,12 +8,13 @@ import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
 import type { Topic } from '../shared/api/protocol.ts';
 import type { Preferences, Settings, SettingsPatch } from '../shared/model/system.ts';
 
-export type DesktopPreferences = Pick<Preferences, 'theme' | 'openAtLogin'>;
+export type DesktopPreferences = Pick<Preferences, 'theme' | 'openAtLogin'> & { betaVersions: boolean };
 
 /** Same defaults as the runtime (src/runtime/settings/defaults.ts). */
 export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
   theme: 'system',
   openAtLogin: false,
+  betaVersions: false,
 };
 
 export interface SettingsRpc {
@@ -41,6 +42,7 @@ export class SettingsView {
     return {
       theme: prefs?.theme ?? DEFAULT_DESKTOP_PREFERENCES.theme,
       openAtLogin: prefs?.openAtLogin ?? DEFAULT_DESKTOP_PREFERENCES.openAtLogin,
+      betaVersions: prefs?.betaVersions ?? DEFAULT_DESKTOP_PREFERENCES.betaVersions,
     };
   }
 

@@ -343,6 +343,16 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await open('about');
   for (const label of ['Back up to…', 'Export to…']) assert.equal(await page.getByRole('button', { name: label, exact: true }).count(), 1, label);
   await shot('settings-about');
+  // Beta versions: off at first, one click makes it the person's setting; light and dark.
+  const beta = page.locator('#settings-about').getByRole('switch', { name: 'Beta versions', exact: true });
+  assert.equal(await beta.getAttribute('aria-checked'), 'false');
+  await beta.click();
+  await page.locator('#settings-about [role="switch"][aria-checked="true"]').waitFor({ timeout: 10_000 });
+  assert.equal((await rpc.call('settings.get')).preferences.betaVersions, true);
+  await shot('settings-about-beta');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('settings-about-beta-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
 
   // 640×480 and phone width: no horizontal scroll; the phone's settings list and a page with Back.
   await page.evaluate(() => { location.hash = '#/settings/models'; });
@@ -356,6 +366,11 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     for (const section of ['secrets', 'apps', 'devices', 'about']) {
       await open(section);
       await shot(`settings-${section}-${width}`);
+      if (section === 'about') {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await shot(`settings-about-${width}-dark`);
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
       const wide = await page.evaluate(() => { const body = document.querySelector('.settings-body'); return [document.documentElement.scrollWidth - document.documentElement.clientWidth, body ? body.scrollWidth - body.clientWidth : 0]; });
       assert.ok(Math.max(...wide) <= 1, `${section}: no horizontal scroll at ${width}×${height} (${wide.join(', ')})`);
     }
