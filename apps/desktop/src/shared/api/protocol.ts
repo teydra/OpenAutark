@@ -84,8 +84,10 @@ export type ClientScope =
    * (entry-electron) and the person token, which lives only in memory (headless CLI: its stdout; never a file). The
    * launch token of `<data>/runtime.json` – what `wf` and any shell on this PC can read – is owner scope without
    * `person`: it names nobody, and the person's own methods refuse it (security/rpc-guard.ts).
+   * `guest` – an agent that is not proven to be this company's own in its own turn (a linked PC's, another company's),
+   * calling through settings.change: never a local agent where one is required (rpc-guard.ts requireTrustAgreementActor).
    */
-  | { kind: 'owner'; main?: true; desktop?: true; person?: true; agentId?: string }
+  | { kind: 'owner'; main?: true; desktop?: true; person?: true; agentId?: string; guest?: true }
   /**
    * PWA / phone of the owner: every paired device is the owner's, all the same (Einfach-Runde 2: no narrower tokens).
    * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers
