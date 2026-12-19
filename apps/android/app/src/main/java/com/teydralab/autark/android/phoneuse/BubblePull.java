@@ -87,9 +87,9 @@ public final class BubblePull {
     private static int homeX = -1, homeY = -1;
     public static void home(int x, int y) { homeX = x; homeY = y; }
 
-    /** The icon's middle when the bubble at (x, y) lies within `radius` of it – the bubble's own drag clicks it in there (owner 26.11.2026: pushed back exactly it clicks in); else null. */
-    static int[] homeNear(int x, int y, int radius) {
-        if (homeX < 0 || homeY < 0 || Math.hypot(x - homeX, y - homeY) > radius) return null;
+    /** The icon's middle when the finger (x, y) or the bubble's own middle (dotX, dotY) lies within `radius` of it (TodoPlace.home) – the bubble's own drag clicks it in there (owner 26.11.2026); else null. */
+    static int[] homeNear(int x, int y, int dotX, int dotY, int radius) {
+        if (!TodoPlace.home(x, y, dotX, dotY, homeX, homeY, radius)) return null;
         return new int[] { homeX, homeY };
     }
 

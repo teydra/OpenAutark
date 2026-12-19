@@ -1,6 +1,6 @@
-// CEO 15.12.2026: the PC bubble's panel is the phone's quick area (src/main/float-quick.ts, float-bar.ts acts 'details' and
-// 'go', float-bar-page.ts): the same rows, order and words as android phoneuse/TodoButton.renderQuick + BubbleQuick, the
-// same head (arrow, "To: Your tasks", Call, ×) and input (attach, text, Dictate, Send task); no grip, no fold block.
+// CEO 15.12.2026: the PC bubble's panel follows the phone's (src/main/float-quick.ts, float-bar.ts acts 'details' and
+// 'go', float-bar-page.ts): the important chats of android phoneuse/BubbleQuick and the phone's words (its list is "Up now"
+// since 19.12.2026, TodoButton.renderNow), the same head (arrow, "To: Your tasks", Call, ×) and input (attach, text, Dictate, Send task); no grip, no fold block.
 // Owns: these assertions only. Never: Electron, a real runtime or the Android build.
 
 import { test } from 'node:test';
@@ -121,9 +121,12 @@ test('the PC panel says what the phone says: same head, same input, same quick w
   assert.match(page, /\$\('details'\)\.onclick = \(\) => act\(\{ act: 'details' \}\);/);
   for (const gone of ['id="grip"', 'id="fold"', "act: 'menu'"]) assert.ok(!page.includes(gone), `${gone} is gone`);
 
-  const todo = read(`${PHONE}TodoButton.java`), quick = read(`${PHONE}BubbleQuick.java`), chatJava = read(`${PHONE}BubbleChat.java`);
-  for (const word of [QUICK_WORDS.important, QUICK_WORDS.tasks, QUICK_WORDS.show, QUICK_WORDS.hide, 'Dictate', 'Send task']) assert.ok(todo.includes(`"${word}"`), `the phone says "${word}"`);
-  assert.ok(quick.includes(`"${QUICK_WORDS.none}"`), 'the phone says nothing is unread the same way');
+  const todo = read(`${PHONE}TodoButton.java`), now = read(`${PHONE}BubbleNow.java`), chatJava = read(`${PHONE}BubbleChat.java`);
+  for (const word of [QUICK_WORDS.tasks, QUICK_WORDS.loading, QUICK_WORDS.show, QUICK_WORDS.hide, 'Dictate', 'Send task']) assert.ok(todo.includes(`"${word}"`), `the phone says "${word}"`);
+  // The phone's list is what is up now, to-dos and chats (19.12.2026): its own heading and its own empty line, not "Important".
+  assert.match(todo, /private void renderNow\(\) \{\s*quick\.addView\(quickHeading\("Up now"\)\);/);
+  assert.ok(!todo.includes(`quickHeading("${QUICK_WORDS.important}")`), 'to-dos never stand under "Important"');
+  assert.ok(now.includes('"Nothing is up right now."'), 'the phone says that nothing is up');
   assert.ok(todo.includes('"… and " + more + " more in the chats"') && quickMore(2) === '… and 2 more in the chats', 'the phone counts the rest the same way');
   assert.ok(chatJava.includes(`"${QUICK_WORDS.to}"`), 'the phone names the destination the same way');
 });

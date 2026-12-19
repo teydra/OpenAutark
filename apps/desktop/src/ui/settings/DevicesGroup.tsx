@@ -4,6 +4,7 @@
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove.
+// "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.
@@ -28,6 +29,7 @@ import { BelongsTo } from './BelongsTo.tsx';
 import { useConnectState } from './connect-rows.tsx';
 import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
+import { SyncedFolders } from './SyncedFolders.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
 /** The device list: the window's one list (lib/devices.ts – live from the device, again whenever the connection opens, kept
@@ -164,6 +166,7 @@ export function DevicesGroup() {
           {shownDevices(devices.data ?? []).map((device) => <DeviceRow key={device.id} device={device} ceo={ceo} wakes={wakes} />)}
         </Group>
       )}
+      {can('folders.list') && <SyncedFolders />}
     </>
   );
 }

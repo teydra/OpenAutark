@@ -186,10 +186,12 @@ test('fingerprints hold what a step does, not its free text', () => {
   assert.notEqual(needFingerprint(realTool('files.write'), { capability: 'write', path: 'C:/x/a.md' }, {}), needFingerprint(realTool('files.read'), { capability: 'read', path: 'C:/x/a.md' }, {}));
 });
 
-/** Tools of a changing category that need no switch: they change only the company's own data. */
+/** Tools of a changing category that need no switch here: they change only the company's own data, or ask the switch themselves where it counts. */
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
+  'folders.end', // only the company's records of the folder: every file stays (devices/folders-service.test.ts)
+  'folders.settle', 'folders.sync', // the files lie on several devices: each asks its own write switch for its path (devices/folders-tools.test.ts)
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store
   'skills.save', // my own skill (a shared one: setup, tested above)
 ]);

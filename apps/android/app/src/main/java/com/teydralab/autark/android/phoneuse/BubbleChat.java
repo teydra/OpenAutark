@@ -9,9 +9,10 @@
 // line with the draft's shots before a call (shotsLine). The head and the hold say where a send goes (destination). Each shot is named for the agent, which reads "[Image: <name>]" with the
 // picture: SHOT. The attach menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
-// The words go whole: the phone keeps no length cap of its own (12.12.2026: an 8000 cap cut a 42,000-character dictation);
-// the PC's one limit (desktop shared/model/task-center.ts LINE_TEXT_MAX) refuses a longer line, and a refused send comes back
-// into the bubble's field with its words (TodoButton.holdToPanel). Pure, so a host test pins it.
+// The words go whole: the phone keeps no length cap of its own (12.12.2026: an 8000 cap cut a 42,000-character dictation).
+// The PC takes LINE_MAX characters in one line and refuses a longer one; such a text (more than an hour and a half of speech)
+// goes as the attached file WHOLE, and the line is its beginning with a note that says so (19.12.2026: long). A refused send comes
+// back into the bubble's field with its words (TodoButton.holdToPanel). Pure, so a host test pins it.
 // Never: Android classes, or a chat line for a send from the to-do bubble – that is a task. The line written into the use
 // bubble while an agent uses the phone is no chat line either: it is one phoneUse.line for the run that holds the phone.
 package com.teydralab.autark.android.phoneuse;
@@ -119,6 +120,12 @@ final class BubbleChat {
         String words = text == null ? "" : text;
         params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
+        putFiles(params, attachments);
+        params.put("from", FROM);
+        return params;
+    }
+
+    private static void putFiles(Map<String, Object> params, List<String[]> attachments) {
         List<Map<String, Object>> files = new ArrayList<>();
         for (String[] file : attachments) {
             Map<String, Object> one = new LinkedHashMap<>();
@@ -127,8 +134,43 @@ final class BubbleChat {
             files.add(one);
         }
         if (!files.isEmpty()) params.put("attachments", files);
-        params.put("from", FROM);
+    }
+
+    /** messages.send's params: the person's words written into an opened row of the quick area (BubbleNow), for the chat they
+     *  stand in; the PC answers a repeat of the client id with the first message, `via` tells the agent they came from the phone. */
+    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("conversationId", chat);
+        params.put("body", text == null ? "" : text);
+        params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
+        putFiles(params, attachments);
+        params.put("via", FROM);
         return params;
+    }
+
+    /** What the PC takes with one line (desktop shared/model/task-center.ts LINE_TEXT_MAX; tasks.addLine's attachments). */
+    static final int LINE_MAX = 100_000;
+    static final int FILES_MAX = 20;
+    /** Room in the line for the notes to the agent (withNote). */
+    private static final int NOTES = 2_000;
+    /** A text too long for one line: the file it goes in whole, and how much of its beginning stands in the line. */
+    static final String WHOLE = "The whole text.txt";
+    private static final int BEGINNING = 4_000;
+    static final String WHOLE_NOTE = "… (This is only the beginning. The whole text is in the attached file “" + WHOLE + "” – read all of it.)";
+    /** The line of an entry that carries the files one line could not take (Outbox.putAll). */
+    static final String MORE = "More of the recording that belongs to the task sent just before this one.";
+    /** The same in a chat. */
+    static final String MORE_HERE = "More of the recording that belongs to the line just before this one.";
+
+    /** Whether the words are too long for one line. */
+    static boolean tooLong(String words) { return words != null && words.length() > LINE_MAX - NOTES; }
+
+    /** The line for words that are too long: their beginning, on one line (each line is a to-do of its own), and WHOLE_NOTE. */
+    static String beginning(String words) {
+        String start = words.trim();
+        int cut = start.lastIndexOf(' ', BEGINNING);
+        if (cut < BEGINNING / 2) cut = BEGINNING - (Character.isHighSurrogate(start.charAt(BEGINNING - 1)) ? 1 : 0);
+        return start.substring(0, cut).replaceAll("\\s+", " ").trim() + WHOLE_NOTE;
     }
 
     /** The words with a note for the agent (BubbleLock's lock-screen note, TodoButton's missing screenshot) at the end of
