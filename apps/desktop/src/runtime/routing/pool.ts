@@ -7,7 +7,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
-import { compareVersions, familyOf } from '../models/family.ts';
+import { compareVersions, familyOf } from '../../shared/model/family.ts';
 import { paidAllowed, paidCause, type PaidCause } from '../accounts/paid-lock.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import type { ModelUse } from '../../shared/model/models-uses.ts';
@@ -77,7 +77,7 @@ export function availableEntries(models: readonly ModelInfo[], accountsFor: (mod
   return newestOnly(runnableEntries(models, accountsFor));
 }
 
-/** The entries without a model whose family has a newer version among them (models/family.ts reads both from the id). */
+/** The entries without a model whose family has a newer version among them (shared/model/family.ts reads both from the id). */
 export function newestOnly<T extends { model: ModelInfo }>(entries: readonly T[]): T[] {
   const top = new Map<string, number[]>();
   for (const { model } of entries) {

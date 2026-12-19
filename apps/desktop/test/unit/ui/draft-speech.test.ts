@@ -16,3 +16,14 @@ test('takeDraftSpeech: a dictated draft is sent as spoken and the mark leaves; a
   assert.equal(takeDraftSpeech('ch_2'), undefined);
   assert.equal(dictatedDrafts.value.has('ch_2'), false, 'nothing is invented for a typed draft');
 });
+
+test('a voice message names its recording while that file still goes along; words dictated later have none', () => {
+  const file = (fileId: string) => ({ fileId, name: `${fileId}.wav`, mime: 'audio/wav', size: 3 });
+  markDictated('ch_3', 'held/a');
+  assert.deepEqual(takeDraftSpeech('ch_3', [file('held/a')]), { ...spokenMeta(false), recording: 'held/a' });
+  markDictated('ch_3', 'held/a');
+  assert.deepEqual(takeDraftSpeech('ch_3', []), spokenMeta(false), 'the person took the recording out');
+  markDictated('ch_3', 'held/a');
+  markDictated('ch_3');
+  assert.deepEqual(takeDraftSpeech('ch_3', [file('held/a')]), spokenMeta(false), 'the recording no longer holds all the words');
+});

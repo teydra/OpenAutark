@@ -8,7 +8,7 @@
 //      #2 answers → gathered;
 //   3. "Launch check" chat: #1 hangs ([[hang:bash]] – running until stopped), #2 answers, #3 waits for #1 (after).
 // Checked:
-//   (a) the running group in its chat: the live bar's part line ("1 of 3 parts working" in the header), its group's rows
+//   (a) the running group in its chat: the live bar's part line ("1 part working" in the header), its group's rows
 //       (spinner / done / waiting, the asked effort, one model name); a part row opens its own steps, rows above stay;
 //   (c) #/team/<agent>/split/<split>: title, status, error of the failed part, brief, answer of a done part, a running
 //       part's start time, live model and Stop (title menu); the worktree part's page has no Merge / Discard cell (merging is the
@@ -211,14 +211,14 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   const g3 = await group(G3, (g) => g.splits[0].status === 'running' && g.splits[1].status === 'done', 'group 3 runs #1 and finished #2');
   assert.match(g3.splits[2].status, /^(pending|queued)$/);
 
-  // The running group in its chat: its part's line in the live bar (the header's live line "1 of 3 parts working" opens
+  // The running group in its chat: its part's line in the live bar (the header's live line "1 part working" opens
   // it); open, the group's rows – spinner, done, waiting –, the running part's model with its asked effort ("· High")
   // and one model name in every row; a part row opens its own steps and the rows above it stay (the bar keeps its height).
   const partLine = page.locator('.live-bar .live-bar-item', { has: page.locator('.live-bar-text', { hasText: '#1 Draft the landing copy' }) });
   const live = partLine.locator('.live-bar-parts');
   const openBar = async () => {
     await go(`#/chat/${launch.id}`, '.message-scroller');
-    await page.waitForFunction(() => /1 of 3 parts working/.test(document.querySelector('.chat-sub .chat-live')?.getAttribute('title') ?? ''), null, { timeout: 20_000 });
+    await page.waitForFunction(() => /1 part working/.test(document.querySelector('.chat-sub .chat-live')?.getAttribute('title') ?? ''), null, { timeout: 20_000 });
     await partLine.waitFor({ timeout: 10_000 });
     if ((await partLine.locator('.live-bar-caret').getAttribute('aria-expanded')) !== 'true') await page.locator('.chat-sub .chat-live').click();
     await live.locator('.split-row').nth(2).waitFor({ timeout: 15_000 });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CallMember } from '../../../src/shared/model/call.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
-import { gridColumns, gridLayout, meetingScene, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
+import { gridColumns, gridLayout, meetingScene, notInLine, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
 import { cueGate, meetingCue } from '../../../src/ui/meeting/meeting-sound.ts';
 
 const NOW = 1_800_000_000_000;
@@ -61,6 +61,32 @@ test('joined before the roster names this device: its tile is there already, and
   // the holder's own leg is keyed 'human' by tileKey
   const own = meetingScene(input({ selfName: 'You', keyOf: (member) => (member.name === 'Mia' ? 'human' : keyOf(member)) }));
   assert.deepEqual(keys(own).filter((key) => key.startsWith('person:')), ['person:human', 'person:leg:Cleo']);
+});
+
+test('whoever is heard here has a tile, also when the roster does not name them – joined or not', () => {
+  const heard = [{ personId: 'leg:Cleo', name: 'Cleo' }, { personId: 'leg:laptop', name: 'laptop' }, { personId: 'leg:', name: '' }, { personId: 'guest:7', name: 'Kim', guest: true as const }];
+  for (const joined of [true, false]) {
+    const scene = meetingScene(input({ joined, heard, speakingPeople: new Set(['leg:laptop']) }));
+    const people = scene.tiles.filter((tile) => tile.kind === 'person' && tile.name !== 'You' && tile.name !== 'Mia');
+    assert.deepEqual(people.map((tile) => [tile.name, tile.speaking, tile.guest === true]), [['Cleo', false, false], ['laptop', true, false], ['Someone', false, false], ['Kim', false, true]]);
+    assert.equal(scene.count, scene.tiles.length);
+  }
+});
+
+test('this person\'s own other device, heard in the meeting, stays inside "You"', () => {
+  const own = (name: string) => keys(meetingScene(input({ heard: [{ personId: `leg:${name}`, name }] }))).filter((key) => key.startsWith('person:'));
+  assert.deepEqual(own('Mia'), ['person:human', 'person:leg:Cleo']);
+  assert.deepEqual(own('Pixel'), ['person:human', 'person:leg:Cleo'], 'named by its device, on a PC without a profile name');
+});
+
+test('not in the meeting: the line beside Join says whom this device hears', () => {
+  assert.equal(notInLine(0, [], []), undefined, 'an empty room needs no word');
+  assert.equal(notInLine(3, [], []), 'You hear nobody here until you join');
+  const sales = (...names: string[]) => names.map((name) => ({ name, chat: 'Sales' }));
+  assert.equal(notInLine(3, [], sales('Cleo')), 'You hear Cleo from Sales, nobody from here');
+  assert.equal(notInLine(0, [], sales('Cleo', 'Dan', 'Cleo')), 'You hear Cleo and Dan from Sales, nobody from here');
+  assert.equal(notInLine(3, [], [...sales('Cleo', 'Dan', 'Kim'), { name: '', chat: 'Ops' }]), 'You hear Cleo, Dan and 2 more from other calls, nobody from here');
+  assert.equal(notInLine(3, ['Cleo'], sales('Dan')), 'You still hear Cleo', 'never "nobody" while a sound of this meeting plays');
 });
 
 test('own mute marks only the own tile and silences its speaking ring', () => {

@@ -18,7 +18,7 @@ import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
-import { draftFor, flushDraft, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
+import { draftFor, flushDraft, isBlank, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
 import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { noteSavedKeys } from './message-keys.ts';
@@ -102,6 +102,7 @@ interface Showing {
   mentions?: readonly string[];
   replyTo?: string;
   as?: MessageLevel;
+  speech?: SpeechMeta;
 }
 
 const inList = (conversationId: string, id: string): Message | undefined => messages.get(conversationId)?.peek().find((message) => message.id === id);
@@ -111,11 +112,12 @@ function show(line: Showing, pending?: Pending): void {
   if (pending !== 'transcribing') heard.delete(line.id); // its words are the body now
   const before = inList(line.conversationId, line.id);
   if (before && !isSending(before)) return; // a PC's row is there already: it is never made a sending line again
+  const recording = line.speech?.recording; // a voice message looks like one from the start (as the PC will store it)
   putMessage({
     id: line.id, conversationId: line.conversationId, seq: 0, authorId: 'human', authorKind: 'human', kind: 'text',
     body: line.body, attachments: [...line.attachments], mentions: [...(line.mentions ?? [])],
     priority: line.as === 'important' ? 'important' : 'normal', ...(line.replyTo ? { replyTo: line.replyTo } : {}),
-    state: 'sending', silent: line.as === 'silent', meta: pending ? { pending } : {}, createdAt: before?.createdAt ?? line.at,
+    state: 'sending', silent: line.as === 'silent', meta: { ...(recording ? { dictation: { fileId: recording } } : {}), ...(pending ? { pending } : {}) }, createdAt: before?.createdAt ?? line.at,
   }, true, false);
 }
 
@@ -198,28 +200,33 @@ async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
   const lost = line.attachments.filter((file) => heldKey(file.fileId) && !line.held?.[file.fileId]);
   if (lost.length) throw new UploadRefused(`${lost.map((file) => file.name).join(', ')} could not be recovered`); // never the words alone
   const attachments: Attachment[] = [];
+  let { speech } = line;
   for (const file of line.attachments) {
-    attachments.push(heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId }) : file);
+    const sent = heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId }) : file;
+    attachments.push(sent);
+    if (speech?.recording === file.fileId) speech = { ...speech, recording: sent.fileId }; // a voice message names its recording as uploaded
   }
-  return paramsOf(line, attachments);
+  return paramsOf({ ...line, speech }, attachments);
 }
 
 /** A refused line back into the field, beside what the person wrote meanwhile; its held pieces are held chips again. */
 async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   const files: Attachment[] = [];
+  let recording: string | undefined;
   for (const file of line.attachments) {
     const blob = heldKey(file.fileId) ? line.held?.[file.fileId] : undefined;
-    if (!heldKey(file.fileId)) files.push(file);
-    else if (blob) files.push(heldAttachment(await takeStore.hold(blob, file.name, line.conversationId)));
+    const back = !heldKey(file.fileId) ? file : blob && heldAttachment(await takeStore.hold(blob, file.name, line.conversationId));
+    if (back) files.push(back);
+    if (back && file.fileId === line.speech?.recording) recording = back.fileId;
   }
   const now = draftFor(line.conversationId).peek();
-  const empty = !now.text.trim() && !now.attachments.length && !now.secrets?.length;
+  const empty = isBlank(now);
   const picked = !!now.replyTo && now.replyTo !== line.replyTo; // a reply chosen while the line was out: the newer pick holds, and the notice says so
   const notSent = notSentText(error) + (empty && picked ? ' It replies to the message you picked since.' : ''); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
   const level = line.body === line.text.trim() && line.as !== 'silent' ? line.as : line.level; // the level it went out at – unless the text itself (a /command) carries it
   if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level, replyTo: picked ? now.replyTo : line.replyTo, marks: line.marks, attachments: files, notSent });
   else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], marks: joinMarks(now.marks, line.marks, now.text ? now.text.length + 2 : 0), notSent });
-  if (line.speech) markDictated(line.conversationId);
+  if (line.speech) markDictated(line.conversationId, empty ? recording : undefined); // beside other words it is dictated text with its recording
   flushDraft(line.conversationId); // the field is saved before the line's own entry goes (a crash here must not lose both)
   waiting.delete(line.id);
   removePending(line.conversationId, line.id);

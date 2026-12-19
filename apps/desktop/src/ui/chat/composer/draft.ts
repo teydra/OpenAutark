@@ -3,7 +3,8 @@
 // answered is the chat's entry in the page's outbox ('draft:<chat>', lib/outbox.ts): it goes again after every (re)connect,
 // and after a reload it is the field again (startDraftSaves), so an emptied field never comes back from an older save.
 // A Send hands this very Draft to the chat outbox (composer/send.ts, chat/pending-sends.ts). A 'local:' key (the quick
-// composer) is kept in memory only. Dictated text keeps its hidden marks in memory (draft-marks.ts); a text change moves them.
+// composer) is kept in memory only. Dictated text keeps its hidden marks in memory (draft-marks.ts); a text change moves them, and a
+// recording of the old words is no longer theirs (draft-speech.ts).
 // The Signal<Draft> here is the only place a draft lives on the page: saved drafts seed it (seedDrafts – a field changed
 // here wins), the chat list's preview reads it (draftText) and the device copy keeps it (heldDrafts).
 // Owns: the draft map and persistence. Never: sends messages, or repeats a save the runtime refused.
@@ -15,6 +16,7 @@ import type { TextMarks } from '../../../shared/voice/marks.ts';
 import { Outbox, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { shiftMarks } from './draft-marks.ts';
+import { forgetRecording } from './draft-speech.ts';
 
 /** Saved drafts per chat, as ui.state and this device's copy give them. */
 export interface SavedDrafts {
@@ -195,6 +197,7 @@ export function updateDraft(conversationId: string, patch: Partial<Draft>): void
   untouched.delete(conversationId);
   const current = entry.value;
   const moved = patch.text !== undefined && !('marks' in patch) && current.marks ? { marks: shiftMarks(current.text, patch.text, current.marks) } : {};
+  if (patch.text !== undefined && patch.text !== current.text) forgetRecording(conversationId);
   entry.value = { ...current, ...patch, ...moved };
   clearTimeout(timers.get(conversationId));
   timers.set(conversationId, setTimeout(() => persist(conversationId), SAVE_DELAY));
@@ -244,6 +247,9 @@ export function clearSent(conversationId: string, empty: Draft): void {
   if (now === empty) clearDraft(conversationId);
   else if (!timers.has(conversationId) && !now.text && !now.attachments.length && !now.secrets?.length) persist(conversationId);
 }
+
+/** Nothing in it to send: no words, files or secrets (a picked reply or level alone is nothing). */
+export const isBlank = (draft: Draft): boolean => !draft.text.trim() && !draft.attachments.length && !draft.secrets?.length;
 
 /** Empties the field now (a Send: the chat outbox holds the line); the saved draft stays until clearDraft. */
 export function emptyDraft(conversationId: string): Draft {

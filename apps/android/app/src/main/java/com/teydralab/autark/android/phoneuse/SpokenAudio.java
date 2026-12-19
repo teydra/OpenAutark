@@ -51,34 +51,30 @@ final class SpokenAudio {
 
     static int samples(int ms) { return (int) ((long) RATE * ms / 1000); }
 
+    /** What stands before the sound in a WAV of wav(). */
+    static final int WAV_HEAD = 44;
+
+    /** The head of a WAV with `bytes` of sound (16 kHz, mono, 16 bit). */
+    static byte[] wavHead(long bytes) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(WAV_HEAD);
+        ascii(out, "RIFF"); le32(out, (int) (36 + bytes)); ascii(out, "WAVE");
+        ascii(out, "fmt "); le32(out, 16); le16(out, 1); le16(out, 1); le32(out, RATE); le32(out, RATE * 2); le16(out, 2); le16(out, 16);
+        ascii(out, "data"); le32(out, (int) bytes);
+        return out.toByteArray();
+    }
+
     /** pcm[from, to) as a WAV file (16 kHz, mono, 16 bit). */
     static byte[] wav(short[] pcm, int from, int to) {
         int count = Math.max(0, to - from);
-        ByteArrayOutputStream out = new ByteArrayOutputStream(44 + count * 2);
-        int bytes = count * 2;
-        ascii(out, "RIFF"); le32(out, 36 + bytes); ascii(out, "WAVE");
-        ascii(out, "fmt "); le32(out, 16); le16(out, 1); le16(out, 1); le32(out, RATE); le32(out, RATE * 2); le16(out, 2); le16(out, 16);
-        ascii(out, "data"); le32(out, bytes);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(WAV_HEAD + count * 2);
+        byte[] head = wavHead(count * 2L);
+        out.write(head, 0, head.length);
         for (int i = from; i < to; i++) le16(out, pcm[i]);
         return out.toByteArray();
     }
 
-    /** WAV pieces of wav() as one WAV (their sound one after another; Einfach-Runde 2 point 26: what nobody heard of a take
-     *  goes with the draft as one recording). Empty or short pieces add nothing. */
-    static byte[] joinWav(java.util.List<byte[]> pieces) {
-        ByteArrayOutputStream sound = new ByteArrayOutputStream();
-        for (byte[] piece : pieces) if (piece != null && piece.length > 44) sound.write(piece, 44, piece.length - 44);
-        byte[] data = sound.toByteArray();
-        ByteArrayOutputStream out = new ByteArrayOutputStream(44 + data.length);
-        ascii(out, "RIFF"); le32(out, 36 + data.length); ascii(out, "WAVE");
-        ascii(out, "fmt "); le32(out, 16); le16(out, 1); le16(out, 1); le32(out, RATE); le32(out, RATE * 2); le16(out, 2); le16(out, 16);
-        ascii(out, "data"); le32(out, data.length);
-        out.write(data, 0, data.length);
-        return out.toByteArray();
-    }
-
-    /** How long a WAV of wav() or joinWav() plays, in ms. */
-    static long wavMs(byte[] wav) { return wav == null || wav.length <= 44 ? 0 : (wav.length - 44) / 2 * 1000L / RATE; }
+    /** How long `bytes` of sound play, in ms. */
+    static long soundMs(long bytes) { return bytes / 2 * 1000L / RATE; }
 
     /** Where a piece of pcm[0, length) ends: the middle of the quietest 50 ms window in its last QUIET_SEARCH_MS. */
     static int quietCut(short[] pcm, int length) {

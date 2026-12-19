@@ -19,7 +19,8 @@ import { openMemberProfile } from '../../lib/shell-state.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, confirm, Icon, Popover } from '../../lib/ui.tsx';
 import type { MenuItem } from '../../lib/ui.tsx';
-import { PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
+import { otherPeople } from '../../lib/chat-naming.ts';
+import { PersonMemberRow, peopleCandidates } from './PeopleMembers.tsx';
 
 async function changeMembers(chatId: string, change: { add?: string[]; remove?: string[]; lead?: string }, failTitle: string): Promise<void> {
   try { await rpc.call('chats.members', { id: chatId, ...change }); } catch (error) { toastError(error, failTitle); }
@@ -107,7 +108,7 @@ function AddMember(props: { chat: ConversationSummary }) {
 
 export function visibleMemberRows(chat: ConversationSummary) {
   const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt && knownAgentMap.value.has(member.memberId)); // an agent this device does not know is not listed
-  return { members, humans: personMembers(chat) };
+  return { members, humans: otherPeople(chat) };
 }
 
 export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {

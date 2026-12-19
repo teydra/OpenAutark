@@ -54,7 +54,7 @@ export const SECTIONS: readonly SectionInfo[] = [
   // This user
   { id: 'profile', title: 'Profile', icon: 'user', scope: 'user', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
     'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications',
-    'count my use', 'usage', 'anonymous',
+    'ringtone', 'ring tone', 'ring', 'count my use', 'usage', 'anonymous',
   ] },
   { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', scope: 'user', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
@@ -72,7 +72,7 @@ export const SECTIONS: readonly SectionInfo[] = [
     'this pc', 'groq', 'elevenlabs', 'fal', 'key variable',
     // 15.12.2026 (spec A): the tiles, the use rows and the abilities
     'add connection', 'calling', 'capabilities', 'images', 'music', 'video', 'sound effects', 'voiceovers',
-    'speech to text', 'text to speech', 'see images', 'use websites', 'details', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
+    'speech to text', 'text to speech', 'hearing', 'speaking', 'sounds', 'see images', 'use websites', 'details', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
     // B-078: the Voice page joined Models
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',

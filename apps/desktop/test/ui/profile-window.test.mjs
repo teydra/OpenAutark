@@ -11,7 +11,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
-const executablePath = path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const executablePath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const preview = 'I am Felix, tool scout and designer for Autark. I report to Konrad (Head of Software & Product). I compare other tools with Autark and make it simpler to use.';
 
 test('one-to-one chat: avatar opens the agent page, the whole header opens the side pane (desktop and 412px), Team and group details', { timeout: 120_000 }, async (t) => {
@@ -73,7 +73,7 @@ test('one-to-one chat: avatar opens the agent page, the whole header opens the s
     await details.getByRole('searchbox', { name: "Search this chat's messages" }).waitFor();
     await details.getByText('Felix', { exact: true }).first().waitFor();
     assert.equal(await panel.locator('textarea, .profile').count(), 0, 'no prompt or profile fields in the chat pane');
-    for (const label of ['System prompt', 'Raw context', 'Model', 'Reports to']) assert.equal(await panel.getByText(label, { exact: true }).count(), 0, `no ${label} in the chat pane`);
+    for (const label of ['System prompt', 'Raw context', 'Model', 'Voice', 'Reports to']) assert.equal(await panel.getByText(label, { exact: true }).count(), 0, `no ${label} in the chat pane`);
   };
   const assertAgentPage = async () => {
     const profile = page.locator('.agent-view .profile');
