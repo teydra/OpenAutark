@@ -62,8 +62,11 @@ export function lookAtMeeting(words: MeetingWords, robot: string, name: string, 
   const leave = buttons.some((button) => new RegExp(words.leave, 'i').test(label(button))); // also while the bar is hidden
   const dialogs = [...document.querySelectorAll('[role=dialog], [role=alertdialog], .zm-modal')].map(read).join(' ');
   if (entered) {
-    const over = says(words.ended, leave ? dialogs : read(document.body));
-    return over || !leave ? { phase: 'ended', words: over } : { phase: 'in' };
+    for (const phase of ['refused', 'ended'] as const) { // Zoom shows its meeting bar first and only then that the meeting is full
+      const found = says(words[phase], leave ? dialogs : read(document.body));
+      if (found) return { phase, words: found };
+    }
+    return { phase: leave ? 'in' : 'ended' };
   }
   const text = read(document.body);
   const puzzle = [...document.querySelectorAll('iframe')].some((frame) => /challenge|arkose|funcaptcha/i.test(`${frame.title} ${frame.src}`) && frame.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && frame.clientHeight > 100);

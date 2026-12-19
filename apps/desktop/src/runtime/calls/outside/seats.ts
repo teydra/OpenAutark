@@ -43,7 +43,7 @@ export interface JoinAsk {
 export interface SeatState { service: string; phase: MeetingPhase; text: string; callId?: string; chatId?: string; sharing?: string }
 
 interface Seat extends JoinAsk {
-  id: string; phase: MeetingPhase; words?: string; /** Why it ended, when no phase says it. */ why?: string; answered: boolean; callId?: string; chatId?: string; sharing?: string;
+  id: string; phase: MeetingPhase; words?: string; /** Why it ended, when no phase says it. */ why?: string; answered: boolean; /** Its voice is connected. */ ready: boolean; callId?: string; chatId?: string; sharing?: string;
   over: boolean; cut: boolean; renewing: boolean; abort: AbortController; off: Array<() => void>;
 }
 
@@ -90,10 +90,10 @@ export class OutsideSeats {
     if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${MEETING_NAMES[here.meeting.service]}): leave it first.`);
     if (here) return this.told(here);
     this.needVoice();
-    const seat: Seat = { ...ask, id: `${++this.count}-${ask.agentId}`, phase: 'joining', answered: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
+    const seat: Seat = { ...ask, id: `${++this.count}-${ask.agentId}`, phase: 'joining', answered: false, ready: false, over: false, cut: false, renewing: false, abort: new AbortController(), off: [] };
     this.seats.set(ask.agentId, seat);
     const run = this.run(seat, service).then((text) => { if (seat.answered && text) seat.later(text); });
-    for (let waited = 0; waited < ANSWER_MS && !seat.over && !seat.callId; waited += LOOK_MS) await Promise.race([run, this.wait(LOOK_MS)]);
+    for (let waited = 0; waited < ANSWER_MS && !seat.over && !seat.ready; waited += LOOK_MS) await Promise.race([run, this.wait(LOOK_MS)]);
     seat.answered = true;
     return this.told(seat);
   }
@@ -161,7 +161,7 @@ export class OutsideSeats {
         seat.phase = seen.phase;
         seat.words = seen.words;
         if (seen.phase === 'in') {
-          if (!seat.callId) { await this.speak(seat, service); if (seat.answered && !seat.over) seat.later(seatText(service, 'in')); }
+          if (!seat.callId) { await this.speak(seat, service); seat.ready = true; if (seat.answered && !seat.over) seat.later(seatText(service, 'in')); }
           continue;
         }
         if (!atDoor(seen.phase)) break;

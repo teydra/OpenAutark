@@ -10,6 +10,7 @@ import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../.
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { meetingLink, onMeetingSite, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import { cropOf } from '../../../src/main/meeting-window.ts';
+import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-steps.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { OutsideSeats, type JoinAsk } from '../../../src/runtime/calls/outside/seats.ts';
@@ -39,6 +40,26 @@ test('an area is a part of the screen it lies on, cut at its edge; off every scr
   assert.deepEqual(cropOf({ x: 2420, y: 250, width: 900, height: 900 }, screens), { screen: 1, crop: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 } });
   assert.equal(cropOf({ x: 1900, y: 0, width: 200, height: 100 }, screens).screen, 1, 'the screen that holds most of it');
   for (const area of [{ x: 5000, y: 0, width: 100, height: 100 }, { x: 0, y: 0, width: 5, height: 100 }]) assert.throws(() => cropOf(area, screens), /on no screen or smaller .*0: 1920×1080 at 0,0; 1: 1000×500 at 1920,0/);
+});
+
+test('a meeting that says it is full after its bar appeared is no meeting; what people write there ends nothing', (t) => {
+  const page = { body: '', dialog: '', leave: true };
+  const element = (text: string) => ({ innerText: text, getAttribute: () => null });
+  const globals = globalThis as unknown as { document?: unknown; location?: unknown };
+  const before = { document: globals.document, location: globals.location };
+  t.after(() => Object.assign(globals, before));
+  Object.assign(globals, { location: { hostname: 'app.zoom.us' }, document: {
+    get body() { return element(page.body); },
+    querySelectorAll: (selector: string) => (selector.startsWith('button') ? (page.leave ? [element('Leave')] : []) : selector.includes('dialog') ? [element(page.dialog)] : []),
+  } });
+  const look = (entered: boolean) => lookAtMeeting(MEETING_WORDS.zoom, ROBOT, 'Ava (AI)', entered);
+  assert.deepEqual(look(false), { phase: 'in' });
+  page.body = 'Ben: the meeting has ended, are you a robot?';
+  assert.deepEqual(look(true), { phase: 'in' });
+  page.dialog = 'This meeting has reached the maximum number of attendees allowed.';
+  assert.deepEqual(look(true), { phase: 'refused', words: 'maximum number of attendees' });
+  Object.assign(page, { dialog: '', leave: false });
+  assert.equal(look(true).phase, 'ended');
 });
 
 /** Looks answer `looks` in turn, the last one for good; time passes only as fast as the seat looks. */
