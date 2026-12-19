@@ -1,22 +1,20 @@
 // A meeting's own settings (owner 18.12.2026: "Ich brauche Einstellungen direkt bei dem jeweiligen Raum"): its name,
-// image and notifications, its own Google Meet, Teams or Zoom link, who is in it – people and AI agents –, its guest link,
-// archive and delete. The gear on the meeting's card and in the meeting's header open it by its address (lib/router.ts `settings`), so one Back, Escape or ×
+// image and notifications, its own link on Google Meet, Teams or Zoom, who is in it – people and AI agents –, its guest
+// link, archive and delete. The gear on the meeting's card and in the meeting's header open it by its address (lib/router.ts `settings`), so one Back, Escape or ×
 // shows the list or the meeting again, and a page opened from here comes back here.
 // Owns: these rows. Never: stores anything itself (chat/chat-actions.ts, chat/details/Members.tsx, MeetingGuests.tsx), or the
 // person's own Teams, Zoom and Google Meet addresses (settings/MeetingsPage.tsx).
 
 import { useEffect } from 'preact/hooks';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
-import { joinLink, LINK_PROBLEM } from '../../shared/model/meeting-addresses.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { archive, changeImage, remove, rename, setLink, setMuted } from '../chat/chat-actions.ts';
+import { archive, changeImage, remove, rename, setMuted, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap, ensureConversation } from '../lib/store.ts';
-import { toastError } from '../lib/toasts.ts';
 import { ActionButton, Group, Row, Segmented, TextField, Toggle } from '../settings/controls.tsx';
 import { chooseGuests, guestAccess } from './guest-host.ts';
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
@@ -54,16 +52,9 @@ function gone(conversationId: string): void {
   else closeMeetingSettings();
 }
 
-/** Emptied, the meeting has no link; what opens no meeting service stays in the field and says so. */
-function commitLink(chat: ConversationSummary, typed: string): void {
-  const link = typed.trim() ? joinLink(typed) : null;
-  if (link === undefined) toastError(new Error(LINK_PROBLEM), 'Link not saved');
-  else void setLink(chat, link);
-}
-
 function Rows(props: { chat: ConversationSummary }) {
   const { chat } = props;
-  const { link } = chat.settings;
+  const { outsideLink } = chat.settings;
   const name = meetingName(chat);
   const editable = can('chats.update');
   const guests = guestAccess(chat.id);
@@ -80,10 +71,10 @@ function Rows(props: { chat: ConversationSummary }) {
             <Toggle label="Notifications" checked={chat.settings.notifications !== 'off'} onChange={(on) => void setMuted(chat, !on)} />
           </Row>
         )}
-        {(editable || link) && (
-          <Row label="Meeting link" hint="Google Meet, Teams or Zoom, for this meeting only">
-            {editable && <TextField label="Meeting link" placeholder="Paste a link" wide value={link ?? ''} onCommit={(typed) => commitLink(chat, typed)} />}
-            {link && <ActionButton label="Open" onClick={() => openExternal(link)} />}
+        {(editable || outsideLink) && (
+          <Row label="Google Meet, Teams or Zoom" hint="The link of this meeting only">
+            {editable && <TextField label="Meeting link" placeholder="Link, Meet code or Zoom number" wide value={outsideLink ?? ''} onCommit={(link) => void setOutsideLink(chat, link)} />}
+            {outsideLink && <ActionButton label="Open" onClick={() => openExternal(outsideLink)} />}
           </Row>
         )}
         {editable && (
@@ -99,11 +90,6 @@ function Rows(props: { chat: ConversationSummary }) {
       </Group>
       <Members chat={chat} rows={visibleMemberRows(chat)} heading="People and AI agents" />
       <Group>
-        {can('settings.update') && (
-          <Row label="Teams, Zoom and Google Meet" hint="Your own addresses, the same for every meeting">
-            <ActionButton label="Open" onClick={() => navigate({ view: 'settings', section: 'meetings' })} />
-          </Row>
-        )}
         {!kept && can('chats.archive') && <Row label="Archive meeting"><ActionButton label="Archive" onClick={() => void archive(chat, gone)} /></Row>}
         {!kept && can('chats.delete') && <Row label="Delete meeting"><ActionButton label="Delete" class="danger" onClick={() => void remove(chat, gone)} /></Row>}
       </Group>

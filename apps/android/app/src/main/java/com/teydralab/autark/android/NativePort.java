@@ -32,6 +32,10 @@
 // blocks, after 'mix.started' {id, phone, problem?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
+// 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
+// {id, problem}; each 'screen.next' {id} is answered by one 'screen.frame' {id, data} (a JPEG, base64) once the screen changed;
+// 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes or whose voice
+// ends stops it too; 'status' says screenShare:true.
 // task_zz5dc291 01.12.2026: the page's 'clip' {id} (a tap on "Paste picture from clipboard") – ClipPicture reads the
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
 // 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
@@ -75,6 +79,7 @@ import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.phoneuse.PhoneAudioText;
 import com.teydralab.autark.android.phoneuse.PlanHearing;
+import com.teydralab.autark.android.phoneuse.ScreenShare;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
@@ -144,6 +149,7 @@ final class NativePort {
     private MixedMic mix;
     private int mixRound;
     private String mixId;
+    private final ScreenShare screen;
     /** The bubble's state to the page ('bubble.state'). */
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
@@ -156,6 +162,7 @@ final class NativePort {
         this.listener = listener;
         this.speech = new PhoneSpeech(activity, (id) -> send(message("speechDone", "id", id)));
         this.downloads = new PhoneDownloads(activity, (name, file) -> send(message("saved", "name", name, "file", file)));
+        this.screen = new ScreenShare(activity, (type, id, key, value) -> send(key == null ? message(type, "id", id) : message(type, "id", id, key, value)));
     }
 
     /** A new main-frame document finished loading in view (PhoneNavigation: newDocument). Main thread. */
@@ -335,7 +342,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);
@@ -436,6 +443,7 @@ final class NativePort {
         if (voice) voice(false, null, false);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
+        screen.stop(null);
         mixStop(null);
         if (port != null) { try { port.close(); } catch (IllegalStateException ignored) { /* already closed */ } }
         port = null;
@@ -480,6 +488,9 @@ final class NativePort {
             case "hotword": if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break;
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
+            case "screen.start": screen.start(text(in, "id")); break;
+            case "screen.next": screen.next(text(in, "id")); break;
+            case "screen.stop": screen.stop(text(in, "id")); break;
             case "bubble.pull": { int[] at = onScreen(in); BubblePull.pull(activity, at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.park": BubblePull.park(); break;
             case "bubble.back": BubblePull.back(); break;
@@ -535,6 +546,7 @@ final class NativePort {
     }
     private void voice(boolean on, String kind, boolean connected) {
         voice = on;
+        if (!on) screen.stop(null); // the call is over, and in the background the page stands still now
         listener.voiceLive(on, kind, connected);
     }
 

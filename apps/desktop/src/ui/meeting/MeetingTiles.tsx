@@ -9,7 +9,7 @@ import { callShare } from '../chat/call/call-view.ts';
 import { Avatar, AgentAvatar } from '../lib/avatar.tsx';
 import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
-import { BigScreen, Video, type Look, type StageTile } from './stage.ts';
+import { BigScreen, type Look, type StageTile } from './stage.ts';
 
 function TileFace({ tile, size }: { tile: StageTile; size: number }) {
   return tile.kind === 'agent' ? <Face agentId={tile.id} name={tile.name} size={size} />
@@ -20,16 +20,17 @@ function TileFace({ tile, size }: { tile: StageTile; size: number }) {
 export const look: Look<IconName> = { icon: Icon, face: TileFace };
 
 /**
- * The shared screen on the stage. Our own is not shown back large: this device shares its screen, so the picture would
- * show this screen showing itself without end – a small preview with Stop instead (calls/ShareStrip.tsx).
+ * The shared screen on the stage. The one this device shares is not shown back large: the picture would show this screen
+ * showing itself without end – a small preview with Stop instead (calls/ShareStrip.tsx). The person's own other device
+ * (their phone, seen on their PC) is a screen like anybody's: large and whole.
  */
 export function ScreenTile(props: { tile: StageTile; conversationId: string }) {
   const { tile } = props;
-  if (!tile.self) return <BigScreen tile={tile} />;
+  if (!tile.stream || tile.stream !== callShare.value?.stream) return <BigScreen tile={tile} />;
   return (
     <div class="meeting-own-screen" data-tile={tile.key}>
       <p>You are showing your screen</p>
-      {callShare.value ? <ShareStrip conversationId={props.conversationId} /> : tile.stream && <Video stream={tile.stream} />}
+      <ShareStrip conversationId={props.conversationId} />
     </div>
   );
 }

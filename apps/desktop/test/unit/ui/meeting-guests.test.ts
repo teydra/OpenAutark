@@ -29,7 +29,7 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
     export const Segmented = (props) => h('segmented', { 'aria-label': props.label, onChoose: (event) => { if (event.value !== props.value) props.onChange(event.value); } }, props.value);
-    export const Group = (props) => props.children; export const ActionButton = () => null; export const TextField = () => null; export const Toggle = () => null;
+    export const Group = (props) => props.children; export const ActionButton = () => null; export const Toggle = () => null; export const TextField = () => null;
     export const Row = (props) => h('row', { 'aria-label': props.label }, props.hint && h('small', null, props.hint), props.children);`,
   'shell/notices.ts': 'export const NOTICE_PRIORITY = {};',
   'calls/CallSheet.tsx': 'export const SheetFrame = (props) => props.children;',
@@ -38,7 +38,7 @@ const STUBS: Record<string, string> = {
   'chat/call/people-call.ts': `export const onMemberLines = () => {}; export const peopleCalls = (calls) => calls;
     export const peopleCircle = () => ({ audio: { update() {}, receive() {} }, stop() {} });`,
   'chat/chat-actions.ts': `export const setGuests = async (chat, guests) => { lab.saved.push(guests); lab.chat.value = { ...chat, settings: { ...chat.settings, guests } }; };
-    export const archive = () => {}; export const changeImage = () => {}; export const remove = () => {}; export const rename = () => {}; export const setLink = () => {}; export const setMuted = () => {};`,
+    export const archive = () => {}; export const changeImage = () => {}; export const remove = () => {}; export const rename = () => {}; export const setMuted = () => {}; export const setOutsideLink = () => {};`,
   'chat/details/Members.tsx': 'export const Members = () => null; export const visibleMemberRows = () => [];',
   'meeting/open-meeting.ts': `export const meetingName = (chat) => chat.title; export const canInvite = () => true; export const inviteTo = () => {};
     export const joinMeeting = async () => undefined; export const openMeeting = () => {}; export const runningMeeting = () => undefined;`,

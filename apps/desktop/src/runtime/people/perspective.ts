@@ -49,7 +49,7 @@ function sharedSettings(self: string, settings: ConversationSettings): Conversat
   if (settings.hiddenFromList) out.hiddenFromList = true;
   if (settings.parentId) out.parentId = settings.parentId;
   if (settings.guests) out.guests = settings.guests;
-  if (settings.link) out.link = settings.link;
+  if (settings.outsideLink) out.outsideLink = settings.outsideLink;
   if (settings.direct) {
     out.direct = true;
     if (settings.directPair?.length === 2) {

@@ -53,8 +53,6 @@ export interface MeetingInput<S = unknown> {
   /** This device's own name: its tile before the roster names it, and how the roster's entry is told. */
   selfName: string;
   pictures: ReadonlyArray<Picture<S>>;
-  /** Whether camera pictures get tiles: a PC does, a phone does not (v2) – screens are shown either way. */
-  cameras: boolean;
   /** Keys of the shared screens in the order they appeared (trackShares). */
   shareOrder: readonly string[];
   speakingPeople: ReadonlySet<string>;
@@ -99,7 +97,7 @@ function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
   const add = (id: string, name: string, self: boolean, guest = false) => {
     if (tiles.has(id)) return;
     // this device's own camera wins over one of another device of the same person
-    const camera = input.cameras ? input.pictures.find((picture) => picture.personId === id && picture.kind === 'camera') : undefined;
+    const camera = input.pictures.find((picture) => picture.personId === id && picture.kind === 'camera');
     tiles.set(id, {
       key: `person:${id}`, kind: 'person', id, name: self ? 'You' : name, self,
       speaking: self ? input.selfSpeaking && !input.selfMuted : input.speakingPeople.has(id),

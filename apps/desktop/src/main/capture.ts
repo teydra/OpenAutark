@@ -142,7 +142,7 @@ function placed(display: DisplayLike, deps: CaptureDeps, mainScale: number): Scr
   return { x: Math.round(bounds.x * factor), y: Math.round(bounds.y * factor), width: Math.round(bounds.width * factor), height: Math.round(bounds.height * factor) };
 }
 
-type Placed = { display: DisplayLike; area: ScreenRect };
+export type Placed = { display: DisplayLike; area: ScreenRect };
 type Sources = Array<{ display_id: string; thumbnail: ImageLike }>;
 
 /**
@@ -196,7 +196,7 @@ export class Capture {
   }
 
   /** The displays in screen-number order with their places. */
-  private screens(): Placed[] {
+  screens(): Placed[] {
     const main = this.deps.screen.getPrimaryDisplay();
     return this.deps.screen.getAllDisplays()
       .map((display) => ({ display, area: placed(display, this.deps, main.scaleFactor) }))

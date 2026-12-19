@@ -142,7 +142,7 @@ const listChats = defineTool<{ search?: string }>({
       id: chat.id, title: viewTitle(ctx, chat, chat.members), lastSeq: chat.lastSeq, openTasks: chat.openTasks,
       // B-078: the chat tree I build with chat.update parentId.
       ...(chat.settings.parentId ? { parentId: chat.settings.parentId } : {}),
-      ...(chat.settings.link ? { link: chat.settings.link } : {}), // a meeting's own Meet, Teams or Zoom link
+      ...(chat.settings.outsideLink ? { outsideLink: chat.settings.outsideLink } : {}), // a meeting's own Meet, Teams or Zoom link
       // K1: "direct" only for the agent's own default 1:1 – one others' default it joined is not.
       ...(chat.archivedAt !== undefined ? { archived: true } : {}), ...(directPair(chat.settings, chat.members.filter((member) => !member.leftAt))?.includes(ctx.agent.id) ? { direct: true } : {}),
       members: chat.members.filter((member) => !member.leftAt).map((member) => (member.memberId === HUMAN_ID ? 'human' : `${authorName(ctx, member.memberId)} (${member.memberId})`)),

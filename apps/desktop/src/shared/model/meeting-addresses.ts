@@ -1,8 +1,9 @@
 // The person's own meeting addresses (owner 18.12.2026: "dass ich die IDs oder die Adressen von allen möglichen Plattformen
 // da anfügen kann, dass die KI damit …"): Teams, Zoom, Google Meet and any other by name, in settings.meetings.addresses.
-// Also the link of one meeting alone (CEO wish C35): which links open a meeting service, what is kept of what a person
-// pastes, and where an own calendar entry holds it – a line of its notes, as an agent's calendar.meeting writes it.
-// Owns: their shape, limits, the one way to change the list, the join link an ID stands for, and those rules.
+// One meeting's own link is that meeting's setting (owner 19.12.2026: only per meeting; chat.settings.outsideLink).
+// Also which links open a known meeting service, and where an own calendar entry holds its link – a line of its notes, as
+// an agent's calendar.meeting writes it (CEO wish C35).
+// Owns: their shape, limits, the one way to change the list, the join link an ID or a pasted text stands for, and those rules.
 // Never: joins a meeting, or holds a password (those live in Secrets).
 
 import { MEETING_LIMITS } from './calendar.ts';
@@ -56,6 +57,19 @@ export function meetingLink(entry: MeetingAddress): string | undefined {
   return undefined;
 }
 
+export const OUTSIDE_LINK_MAX = 2000;
+export const OUTSIDE_LINK_HELP = 'Paste the meeting link, a Google Meet code like abc-defg-hij, or a Zoom number.';
+
+/** A host name right after https:// – no login before it. */
+const WEB_LINK = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]\S*)?$/i;
+
+/** The https link of one meeting from what a person pastes – a link with or without https://, a Meet code or a Zoom number; undefined for anything else. */
+export function outsideLinkOf(pasted: string): string | undefined {
+  const address = pasted.trim();
+  const link = meetingLink({ name: 'Google Meet', address }) ?? meetingLink({ name: 'Zoom', address });
+  return link && link.length <= OUTSIDE_LINK_MAX && WEB_LINK.test(link) ? link.replace(/^https/i, 'https') : undefined;
+}
+
 interface LinkParts { protocol: string; username: string; password: string; hostname: string; pathname: string }
 declare const URL: new (input: string) => LinkParts; // the shared layer has no DOM types
 
@@ -90,7 +104,7 @@ export function firstMeetingUrl(text: string | undefined): string | undefined {
 
 export const LINK_PROBLEM = 'This is not a link to Google Meet, Teams, Zoom, Webex, Whereby or Jitsi';
 
-/** The link kept for what a person typed or pasted: a link with or without https, a whole invitation, a Meet code, a Zoom number; undefined when it opens no meeting service. */
+/** The link a calendar entry keeps for what a person typed or pasted: a link with or without https, a whole invitation, a Meet code, a Zoom number; undefined when it opens no meeting service. */
 export function joinLink(typed: string): string | undefined {
   const address = typed.trim();
   const found = firstMeetingUrl(typed) ?? MEETING_PLATFORMS.map((name) => meetingLink({ name, address })).find((link) => link !== undefined && isMeetingUrl(link));

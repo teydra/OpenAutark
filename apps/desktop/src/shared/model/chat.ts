@@ -30,8 +30,8 @@ export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
 export interface ConversationSettings {
   room?: true;
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
-  link?: string; // this meeting's own Google Meet, Teams or Zoom link (meeting-addresses.ts joinLink)
   defaultRoom?: true;
+  outsideLink?: string; // this meeting's own https link on Google Meet, Teams, Zoom … (shared/model/meeting-addresses.ts outsideLinkOf)
   notifications?: NotificationLevel;
   sound?: boolean;
   mode?: string; // active mode for this chat (status line on change)
