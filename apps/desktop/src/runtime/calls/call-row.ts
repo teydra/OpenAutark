@@ -5,7 +5,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { CALL_LINE_TEXT, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord } from '../../shared/model/call.ts';
+import { CALL_LINE_TEXT, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -21,13 +21,46 @@ export const quiet = <T>(read: () => T, fallback: T): T => { try { return read()
 export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
   isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
 
-/** The record without the devices `out` (callHolder form) among its joined ones; the same record when none of them is in. */
-export function withoutDevices(record: CallRecord, out: readonly string[]): CallRecord {
+/** The record without the devices `out` (callHolder form) among its joined ones, and without a recording of theirs; the same record when none of them is in. */
+export function withoutDevices(before: CallRecord, out: readonly string[]): CallRecord {
+  const record = before.recording && out.includes(before.recording.by) ? withoutRecording(before) : before;
   const joined = (record.joined ?? []).filter((device) => !out.includes(callHolder(device)));
   if (joined.length === (record.joined ?? []).length) return record;
   const next: CallRecord = { ...record, joined };
   if (!joined.length) delete next.joined;
   return next;
+}
+
+/** The record without its recording sign. */
+export function withoutRecording(record: CallRecord): CallRecord {
+  const next = { ...record };
+  delete next.recording;
+  return next;
+}
+
+/** What a device tells about its recording of the call: it starts at `startedAt`, or the one with this id is over. */
+export interface RecordingNote { id: string; startedAt?: number }
+
+/** A device's recording start or stop as a quiet note in the call's chat: the holder PC writes the sign into the row, and the call's lines say it. */
+export function recordingNote(conversationId: string, callId: string, device: CallJoin, recording: RecordingNote): Parameters<RuntimeServices['chats']['send']>[0] {
+  const note = deviceNote(conversationId, callId, device, false), who = device.person || device.name;
+  const text = recording.startedAt !== undefined ? `${who} is recording the meeting` : `${who} stopped recording`;
+  return { ...note, body: text, meta: { status: { type: 'note', text, details: { callId, device, recording } } } };
+}
+
+/** The recording part of a note's details (synced, so its shape is checked), else undefined. */
+export function notedRecording(value: unknown): RecordingNote | undefined {
+  const told = value as Partial<RecordingNote> | null | undefined;
+  if (!told || typeof told !== 'object' || typeof told.id !== 'string' || !told.id) return undefined;
+  return { id: told.id.slice(0, 80), ...(typeof told.startedAt === 'number' && Number.isFinite(told.startedAt) ? { startedAt: told.startedAt } : {}) };
+}
+
+/** The row with a device's recording start or stop: only a device in the call records, one at a time, and only the same recording ends it. */
+function recordingNoted(record: CallRecord, device: CallJoin, told: RecordingNote): CallRecord {
+  const by = callHolder(device);
+  if (told.startedAt === undefined) return record.recording?.id === told.id && record.recording.by === by ? withoutRecording(record) : record;
+  const recording: CallRecording = { id: told.id, by, name: device.person || device.name, startedAt: told.startedAt };
+  return record.recording || !callMember(record, by) ? record : { ...record, recording };
 }
 
 /**
@@ -60,20 +93,22 @@ export function deviceNote(conversationId: string, callId: string, device: CallJ
 }
 
 /** The join or leave a note tells (written here or synced, so its shape is checked), else undefined. */
-export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean; handoff?: AudioHandoff } | undefined {
+export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean; handoff?: AudioHandoff; recording?: RecordingNote } | undefined {
   const details = message.kind === 'status' ? message.meta.status?.details : undefined;
   const device = details?.device as Partial<CallJoin> | undefined;
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
   const asked = details.handoff as Partial<AudioHandoff> | null | undefined; // the sound is never read from a note's device: the row's holder writes it
   const from = typeof asked?.from === 'string' ? asked.from.slice(0, 200) : undefined;
-  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
+  const recording = notedRecording(details.recording);
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
 }
 
 /**
  * What a join or leave note does to the row this PC holds. A note never says who has a sound: this PC, the one writer, gives it
  * to a person's first leg or to the leg whose handoff saw the sound where it still is. The existing sound is pinned first, so a newcomer never takes it.
  */
-export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff }): CallRecord {
+export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }): CallRecord {
+  if (noted.recording) return recordingNoted(record, noted.device, noted.recording);
   const who = callHolder(noted.device), person = noted.device.personId;
   if (noted.left) return withoutDevices(record, [who]);
   const had = person ? soundLeg(record, person) : undefined;

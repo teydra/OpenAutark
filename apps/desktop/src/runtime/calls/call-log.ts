@@ -28,7 +28,7 @@ import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { applyNote, callRowId, deviceNote, followLines, handoffOf, lineOf, notedDevice, personHere, quiet, soundToHolder, takenRow, thisPc, withoutDevices, writeCallRow, type AudioHandoff } from './call-row.ts';
+import { applyNote, callRowId, deviceNote, followLines, handoffOf, lineOf, notedDevice, personHere, quiet, recordingNote, soundToHolder, takenRow, thisPc, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
 import { noteByPeer, otherPerson } from './call-peer.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -343,7 +343,13 @@ export class CallLog {
     try { if (!noteByPeer(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, device, left, hungUp, handoff)) this.s.chats.send(note); } catch (error) { this.s.log.warn('call join note not stored', { callId, error: String(error) }); }
   }
 
-  /** A join or leave note of a call this PC holds (written here or synced): the row's devices follow it. */
+  /** A device of this PC starts or stops recording its call (calls/recording.ts): the PC holding the call writes the sign into the row, which every screen reads. */
+  tellRecording(conversationId: string, callId: string, device: CallDevice, recording: RecordingNote): void {
+    const join = this.entry(device);
+    if (!noteByPeer(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, join, false, false, undefined, recording)) this.s.chats.send(recordingNote(conversationId, callId, join, recording));
+  }
+
+  /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
   private noted(message: Message): void {
     const noted = notedDevice(message);
     const call = noted ? this.calls.get(noted.callId) : undefined;

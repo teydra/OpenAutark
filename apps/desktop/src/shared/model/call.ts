@@ -90,9 +90,14 @@ export interface CallRecord extends CallLineMeta {
   audioSeq?: number;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
   summary?: CallSummary;
+  /** The recording that runs in this call (runtime/calls/recording.ts): every screen of the call shows it. One at a time; it goes with its device. */
+  recording?: CallRecording;
   /** Voices that failed in this call, newest last, with the raw reason – for debugging; the screen shows the plain line only (voice-line.ts). */
   voiceFailures?: CallVoiceFailure[];
 }
+
+/** Who records a running call and since when. `by`: the leg that records (callHolder form), `name`: its person, else its device. */
+export interface CallRecording { id: string; by: string; name: string; startedAt: number }
 
 /** One voice that did not connect or ended in a call. `act`: the reason is one the person can act on. */
 export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: string; act?: true }
@@ -253,6 +258,8 @@ export interface LiveCall {
   holder?: string;
   /** The call's newest line. */
   last?: { name: string; text: string };
+  /** Running: the call is being recorded – shown for as long as it is, on every device. */
+  recording?: CallRecording;
   /** Team-Call: another person's PC holds it – this device joins it beside them (no take-over of someone else's place). */
   others?: true;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring's loudness, the names of agents that joined the ring, and its opening line. */
