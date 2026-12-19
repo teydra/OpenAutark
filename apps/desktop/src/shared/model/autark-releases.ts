@@ -7,7 +7,7 @@ export const RELEASE_URL = `https://github.com/${RELEASE_REPOSITORY}/releases`;
 
 export const isBeta = (version: string | undefined): boolean => !!version?.includes('-');
 
-/** Apple devices get official versions only (owner 18.12.2026), so a Mac, an iPhone and an iPad have no beta switch. */
+/** Apple devices get official versions only (owner 19.12.2026), so a Mac, an iPhone and an iPad have no beta switch. */
 export const offersBetas = (platform: string): boolean => platform === 'win32' || platform === 'linux' || platform === 'android';
 
 /**

@@ -42,8 +42,7 @@ export interface DesktopUpdatesDeps extends TimerHooks {
   /** A Linux .deb install: updates go through the updater's authorizeInstall or are a download; no install from a file. Default: this install's own marker. */
   deb?: boolean;
   autoDownload(): boolean;
-  /** The person gets beta versions on this PC (preferences.betaVersions). */
-  beta(): boolean;
+  beta(): boolean; // preferences.betaVersions: the person gets beta versions on this PC
   renderer: { readonly rendererReady: boolean; prepareRestart(timeoutMs: number): Promise<boolean> };
   idleSeconds(): number;
   runtime: {
@@ -304,8 +303,7 @@ export class DesktopUpdates {
   state(): UpdateState { return this.way.state; }
   apply(): Promise<UpdateState> { return this.way.apply(); }
   check(): Promise<UpdateState> { return this.way.check(); }
-  /** The beta switch changed. */
-  channelChanged(): void { void this.way.channelChanged(); }
+  channelChanged(): void { void this.way.channelChanged(); } // the beta switch changed
   /**
    * 19.11.2026 (host op app.update): the Update button pressed from another own PC. Answers with the first state after a fresh
    * check that says what happens (at most ANSWER_WAIT_MS); after the check, and ANSWER_FIRST_MS later, it downloads and

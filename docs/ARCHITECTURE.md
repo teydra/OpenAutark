@@ -138,7 +138,13 @@ when it quits or dies the next one takes over with the finished or half download
 has no such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at
 most every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
 streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
-to 1 min. Before an install every company stops its work; when one cannot, all go on and the text names it; when the person quits one meanwhile, the others go on. One install
+to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
+prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
+their linked PCs; off, the updater asks for the official version only and refuses a beta already found, on, for the newest
+of both; an official version ranks above its betas, and switching off never goes back to an older version
+(`updates/release.ts`, `channelChanged`). macOS gets official versions only and shows no switch (`shared/model/autark-releases.ts`
+`offersBetas`); the Android app gets the value from the page over its port (`ui/lib/beta.ts`). Publishing one:
+`.github/release-ci/README.md`. Before an install every company stops its work; when one cannot, all go on and the text names it; when the person quits one meanwhile, the others go on. One install
 runs at a time per PC (`updates/install-helper.ts`:
 the lock folder `%TEMP%\autark-install.lock`; a company that asks while it is held installs nothing, waits and restarts
 with `--updated --company=<id>`; on macOS the swap script restarts the company with `open -n … --args`); after an update

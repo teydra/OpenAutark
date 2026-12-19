@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - name: Require this checkout and the release tag's commit to be on main
         run: |
-          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$') { throw 'Invalid release tag' }
           if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected checkout' }
           node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check | Tee-Object -Variable guard
           if ($LASTEXITCODE) { throw 'The release tag or this checkout is not on main' }
@@ -54,8 +54,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft | ConvertFrom-Json
+          $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease | ConvertFrom-Json
           if ($LASTEXITCODE -or -not $draft.isDraft) { throw 'Builds affect unpublished drafts only' }
+          if ($draft.isPrerelease -ne ($env:RELEASE_TAG -clike '*-beta.*')) { throw 'A beta is a prerelease, an official version is not: mark the draft accordingly' }
           $p = Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json
           if ($p.version -ne $env:RELEASE_TAG.Substring(1) -or $p.name -ne 'autark') { throw 'Checkout version mismatch' }
       - name: Install pinned dependencies

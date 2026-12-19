@@ -1,4 +1,4 @@
-// "Beta versions" (owner 18.12.2026: one switch for the whole account – every company, PC and phone): the value is
+// "Beta versions" (owner 19.12.2026: one switch for the whole account – every company, PC and phone): the value is
 // settings.preferences.betaVersions, the PC's updater follows it there (main/updates). The Android app updates itself, also
 // before a page has loaded, so it keeps a copy: page → app {t:'beta', on}, app → page {t:'beta', on} as the answer.
 // Where no beta is offered – a Mac, the iPhone app, a plain browser, an older Android app, which never answers – no switch shows.
