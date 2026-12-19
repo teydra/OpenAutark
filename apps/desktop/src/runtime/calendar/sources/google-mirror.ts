@@ -1,8 +1,11 @@
-// The calendar's own rows mirrored into Google (B-041 track G, contract §5.6 "Sources mirror via onLocalChange"): the
-// to-do blocks and events made in the app go into the person's "Workforce" calendar (created on first use). Every local change (CalendarService.onLocalChange) queues its row id; one worker
+// The calendar's own rows mirrored into Google (B-041 track G): the person's to-do blocks and events made in the app, and
+// the company calendar's entries (19.12.2026: every member sees those in the app; in Google they leave the time free, as in
+// CalendarService.busy), go into the person's "Workforce" calendar (created on first use). Every change of such a row, made
+// here or arrived from another PC ('calendar.upserted' / 'calendar.removed'), queues its row id; one worker
 // writes the row as it is then (gone or no longer a local row → its mirror is deleted), one call at a time. A sync
 // reconciles the window (−7 … +60 days): missing or changed mirrors are written, mirrors of to-do blocks whose task went are
-// deleted (an event made in the app is another PC's local row, never deleted by a sync) – so a write that failed offline is repaired at the next sync, never by a timer. Only the confirmed writer PC of
+// deleted, those of events only when the change list says the row was removed (a row that is merely not here may not have
+// arrived yet: its event stays) – so a write that failed offline is repaired at the next sync, never by a timer. Only the confirmed writer PC of
 // the account writes (calendar/writer.ts canWrite – any other PC reads only), and only with the app-calendar scope.
 // The calendar itself is made once: its create is journaled under the account's identity (never a source row id) before the
 // POST, and a lost answer is reconciled by listing the account's calendars before any new insert. A mirror's id belongs to
@@ -11,8 +14,9 @@
 // Owns: the write side of Google. Never: writes into the person's main calendar.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { CalendarEvent } from '../../../shared/model/calendar.ts';
+import { COMPANY_CALENDAR, type CalendarEvent } from '../../../shared/model/calendar.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { Feed } from '../../devices/sync/feed.ts';
 import { CalendarRepo } from '../repo.ts';
 import type { GoogleApi } from './google-api.ts';
 import { WriteRefused, type CalendarWriter } from '../writer.ts';
@@ -25,6 +29,9 @@ import type { SourceRecord, SourcesRepo } from './repo.ts';
 /** How long a create whose answer was lost may still show up late in Google's calendar list before the claim is let go. */
 export const CREATE_SETTLE_MS = 10 * 60_000;
 const UNSURE = 'Google calendar creation may have succeeded. Autark looks for the app calendar in Google Calendar again later and makes none before it is sure.';
+
+/** Whose rows go into the Google calendar of `ownerId`: their own and the company's – what they see in the app (CalendarService.list). */
+const ownersFor = (ownerId: string): readonly string[] => [ownerId, COMPANY_CALENDAR];
 
 export interface MirrorDeps {
   s: Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>;
@@ -39,6 +46,7 @@ export interface MirrorDeps {
 export class GoogleMirror {
   readonly d: MirrorDeps;
   private readonly calendar: CalendarRepo;
+  private readonly feed: Feed;
   private readonly queue = new Set<string>();
   private running = false;
   private stopped = false;
@@ -47,6 +55,7 @@ export class GoogleMirror {
   constructor(d: MirrorDeps) {
     this.d = d;
     this.calendar = new CalendarRepo(d.s.db, () => d.zone()); // a day-only to-do goes to Google as an all-day event
+    this.feed = new Feed(d.s.db, () => d.s.clock.now());
   }
 
   /** The owner's Google source this PC writes to (undefined: none, another PC writes or none is confirmed yet, or no app-calendar scope). */
@@ -59,12 +68,10 @@ export class GoogleMirror {
     return source.kind === 'google' && source.status !== 'reconnect' && Boolean(source.secretId) && this.d.google.canWriteScope(source) && this.d.writer.canWrite(source).ok;
   }
 
-  /** onLocalChange: queues the row (its mirror is written as the row is when its turn comes). */
-  changed(change: CalendarEvent | { removed: string }): void {
-    if (this.stopped) return;
-    if ('removed' in change) this.queue.add(change.removed);
-    else if (mirrored(change) && change.ownerId === HUMAN_ID) this.queue.add(change.id);
-    else return;
+  /** A row of the app changed or went: queues it (its mirror is written as the row is when its turn comes). */
+  changed(row: { id: string; ownerId: string }): void {
+    if (this.stopped || !ownersFor(HUMAN_ID).includes(row.ownerId)) return;
+    this.queue.add(row.id);
     if (!this.writer()) { this.queue.clear(); return; } // nothing to write to: the next connect reconciles
     void this.drain();
   }
@@ -88,7 +95,7 @@ export class GoogleMirror {
       const rowId = event.extendedProperties?.private?.eventId;
       if (rowId && isMirror(event) && event.status !== 'cancelled') byRow.set(rowId, [...(byRow.get(rowId) ?? []), event]);
     }
-    for (const row of this.calendar.inRange(source.ownerId, window.from, window.to)) {
+    for (const row of ownersFor(source.ownerId).flatMap((ownerId) => this.calendar.inRange(ownerId, window.from, window.to))) {
       if (!mirrored(row)) continue;
       const body = this.bodyOf(row);
       const id = mirrorId(row.id);
@@ -97,9 +104,22 @@ export class GoogleMirror {
       if (!events.some((event) => event.id === id && sameMirror(event, body))) await api.putEvent(calendarId, id, body);
       for (const event of events) if (event.id !== id) await api.deleteEvent(calendarId, event.id); // a copy of a former writer
     }
-    // Rows that went: only a to-do block (it carries taskId) – tasks sync, so its row is gone on every PC. An event made in the app is
-    // a local row of the PC that made it and is not synced: its absence here proves nothing, its own writer removes it (changed).
-    for (const events of byRow.values()) for (const event of events) if (event.extendedProperties?.private?.taskId) await api.deleteEvent(calendarId, event.id);
+    // Rows that went: a to-do block (it carries taskId) by its task. An event's row that is not here proves nothing – another PC may
+    // have made it and not sent it yet –, only its line in the change list does: a removal here or on another PC leaves it as gone.
+    for (const [rowId, events] of byRow) {
+      const row = this.rowOf(source, rowId); // moved out of the window while nothing could be written
+      const gone = this.feed.get('calendar_events', rowId)?.gone;
+      for (const event of events) {
+        if (row && event.id === mirrorId(rowId)) await api.putEvent(calendarId, event.id, this.bodyOf(row));
+        else if (row || gone || event.extendedProperties?.private?.taskId) await api.deleteEvent(calendarId, event.id);
+      }
+    }
+  }
+
+  /** The row as it is now when it belongs into the Google calendar of `source`. */
+  private rowOf(source: SourceRecord, rowId: string): CalendarEvent | undefined {
+    const row = this.calendar.get(rowId);
+    return row && mirrored(row) && ownersFor(source.ownerId).includes(row.ownerId) ? row : undefined;
   }
 
   private bodyOf(row: CalendarEvent): GoogleEventBody {
@@ -175,9 +195,9 @@ export class GoogleMirror {
   private async write(source: SourceRecord, rowId: string): Promise<void> {
     const api = this.d.google.api(source);
     const calendarId = await this.calendarOf(source, api);
-    const row = this.calendar.get(rowId);
+    const row = this.rowOf(source, rowId);
     const eventId = mirrorId(rowId);
-    if (!row || !mirrored(row) || row.ownerId !== source.ownerId) { await api.deleteEvent(calendarId, eventId); return; }
+    if (!row) { await api.deleteEvent(calendarId, eventId); return; }
     await api.putEvent(calendarId, eventId, this.bodyOf(row));
   }
 }

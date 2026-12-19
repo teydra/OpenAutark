@@ -4,12 +4,13 @@
 //  - "team" is stored as a 'team' row; the watcher places it (placeTask) by one router decision (pickOwner,
 //    resources/prompts/router.md) among active, unpaused agents and allowed colleagues. A sure pick carries its why into
 //    the handoff line and ledger.routed; "none" or a second missing answer → the space lead, else the personal manager.
-//    No model or under two agents → same rules, no line; no agent → the giver keeps it or the person's list gets it;
+//    No model or under two agents → same rules, no line; no agent → the giver keeps it or the person's list gets it.
+//    The person's line from the bubble may also be picked to be kept, as a note or a file (tasks/keep.ts);
 //  - giveTask: colleague rules, owner, "given by", the note as "From <name>: …", effort, a quiet line in its room, the
 //    receiver told at once (agent: a wake; person: a notification; colleague: a push). The givers chain (ledger.givers)
 //    each hear the end; a routed task given on is logged.
 // Owns: those steps.
-// Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
+// Never: gives finished work, gives to an archived or unknown agent, or leaves an open task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -33,6 +34,7 @@ import { readCompanyPicture } from '../router/picture.ts';
 import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
+import { keepLine, keepTarget, type Keep } from './keep.ts';
 import '../contracts/open-fs.ts';
 
 /**
@@ -58,6 +60,7 @@ const SELF = new Set(['me', 'self', 'myself']);
 /** One routing call: a few seconds; past this it counts as no answer. */
 const PICK_TIMEOUT_MS = 30_000;
 const PICK_QUESTION = 'Who gets this work? I pick the target that gets it done best and fastest.';
+const KEEP_QUESTION = 'Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything.';
 
 /** The receiver an id names ("me" is the giver; HUMAN_ID the person; per_… a colleague; else an agent). */
 export function receiverOf(id: string, by: string): Receiver {
@@ -140,8 +143,10 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  * manager too, said as such (`routed.failed`) – never a random agent. The task's own row (row first, owner after) is no "similar work" of itself (`task.id`).
  * `team` (the composer's team label) narrows it to that team's agents. Without a model or with fewer than two targets the
  * rules decide as before. Never undefined: the personal manager, else the giver (an agent), else the person.
+ * `keep` (tasks/keep.ts keepTarget) stands beside the owners as one more option; with a single owner only its own pick counts,
+ * any other answer leaves the rules.
  */
-export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files'>>, by: string, team?: string): Promise<Receiver> {
+export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
   const s = t.s;
   const manager = unsureDecider(t, by, task.spaceId); // unsure work with a space: its lead; else the personal manager
   const personal = task.spaceId ? unsureDecider(t, by) : manager;
@@ -155,14 +160,16 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   if (team && targets.length === 1) return receiverOf(targets[0].id, by);
   let ready = false;
   try { ready = Boolean(s.decisions?.available()); } catch { ready = false; }
-  if (!ready || targets.length < 2) return fallback();
+  const lone = targets.length < 2;
+  const offered = keep && targets.length ? [...targets, keep] : targets;
+  if (!ready || offered.length < 2) return fallback();
   const ask = async () => {
     const picture = await readCompanyPicture(s).catch(() => '');
     return s.decisions!.decide({
       purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
-      question: PICK_QUESTION, instructions: routerInstructions(s),
-      options: targets.map((target) => target.label),
-      context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, targets, picture),
+      question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
+      options: offered.map((target) => target.label),
+      context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
       ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     });
   };
@@ -173,10 +180,12 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   let failure: string | undefined;
   try {
     const result = await ask();
+    if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
     const pick = byLabel(result.choice);
     const second = byLabel(result.second?.choice);
     // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
     // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
+    if (lone && (pick || result.none)) return fallback();
     if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
     if (result.none) return fallback({
       why: result.reason?.trim() ?? '', by: result.by, unsure: true,
@@ -187,7 +196,7 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     failure = String(error);
   }
   s.log?.warn('router pick got no answer', { taskId: task.id, cause, ms: s.clock.now() - started, ...(failure ? { error: failure } : {}) });
-  return fallback({ why: cause, by: 'none', failed: true });
+  return lone ? fallback() : fallback({ why: cause, by: 'none', failed: true });
 }
 
 /** The rules' owner when the router does not place it: the personal manager, a colleague's agent, the giver, the person. */
@@ -316,15 +325,23 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
  * Places a 'team' row (row first, owner after): the router's pick for it (pickOwner, with the row's giver and team label),
  * given in the giver's name – the handoff line carries the why. A row that got an owner or ended meanwhile stays as it is;
  * a pick the rules then refuse leaves the work with its giver (an agent or colleague) or on the person's list, never ownerless.
+ * A line picked to be kept is written down and closed (tasks/keep.ts); when that fails it gets an owner like any other.
  */
 export async function placeTask(t: TaskServiceImpl, id: string): Promise<TaskView | undefined> {
   const row = t.repo.get(id);
   if (!row || row.assigneeKind !== 'team' || isFinished(row.status)) return undefined;
   const by = giverOf(row);
-  const to = await pickOwner(t, row, by, row.ledger.team);
+  let to = await pickOwner(t, row, by, row.ledger.team, keepTarget(t, row));
+  if (to.kind === 'keep') {
+    const kept = await keepLine(t, row, to.why);
+    if (kept) return kept;
+    const left = t.repo.get(id);
+    if (!left || left.assigneeKind !== 'team' || isFinished(left.status)) return undefined;
+    to = await pickOwner(t, left, by, left.ledger.team);
+  }
   const fresh = t.repo.get(id);
   if (!fresh || fresh.assigneeKind !== 'team' || isFinished(fresh.status)) return undefined; // placed or ended meanwhile
-  if (to.kind === 'team') throw new WorkforceError('internal', 'The router returned no owner.');
+  if (to.kind === 'team' || to.kind === 'keep') throw new WorkforceError('internal', 'The router returned no owner.');
   try {
     return giveTask(t, id, to, by);
   } catch (error) {
