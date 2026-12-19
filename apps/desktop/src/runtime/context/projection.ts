@@ -9,11 +9,13 @@
 // message the cursor stops before (it comes again in the next delta).
 // The fake engine takes its directives only from the new part, so a directive in an old, already
 // handled message never runs again.
+// CEO 19.12.2026: the headers say what follows, never how the session began ("This session starts fresh" made agents tell
+// the person about their context).
 // Owns: the header texts, withoutHistory(), quoteHeaders(), OWN_LABEL and HELD.
 // Never: renders messages or reads the chat store.
 
 export const PROJECTION = {
-  history: 'This session starts fresh. From before:',
+  history: 'What came before:',
   fresh: 'That was before. What is new since then:',
 } as const;
 

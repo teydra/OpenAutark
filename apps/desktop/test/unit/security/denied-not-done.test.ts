@@ -3,7 +3,8 @@
 // the model as unmistakably not executed, in every engine, and show in the chat as blocked:
 // - the gate's texts start with BLOCKED and say never to report it as done (security/service.ts);
 // - Claude Code: the deny message is that text (engines/claude/permissions.ts), also when the gate fails;
-// - Codex: its decline carries no words of ours, so the text is steered into the running turn (codex/turn.ts, approvals.ts);
+// - Codex: its decline carries no words of ours, so the text comes with the turn's next Autark tool result (codex/turn.ts,
+//   agents/app-notes.ts – CEO 19.12.2026: never as a line in the person's channel);
 // - ACP: the protocol's reject carries no text either – the chat line and the prompt's rule carry it (agreements.ts);
 // - a declined or closed step leaves a quiet "Blocked: …" line in the chat it was asked from.
 // Owns: these assertions only.
@@ -20,7 +21,8 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { hostRequests, secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
 import { GATE_FAILED } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { CodexGate } from '../../../src/runtime/engines/codex/approvals.ts';
-import { gateSteer } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { gateNote } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { acpAllowed } from '../../../src/runtime/engines/acp/turn.ts';
 import { permissionOutcome } from '../../../src/runtime/engines/acp/updates.ts';
@@ -117,15 +119,16 @@ test('codex: CodexGate.decide declines and returns the gate text for the model',
   isBlocked(unknown.steer!);
 });
 
-test('codex: in a running turn a declined command steers the BLOCKED text in before Codex hears "decline"', async () => {
+test('codex: in a running turn a declined command notes the BLOCKED text before Codex hears "decline" – an app note, no user line', async () => {
   const requests: any[] = [];
   const replies = new Map<number, any>();
   const order: string[] = [];
+  openAppNotes('run_1');
   const { spawn } = fakeSpawn(({ child }) => {
     child.onLine = (msg) => {
       if (msg.id !== undefined && !msg.method) {
         replies.set(msg.id, msg.result);
-        order.push(`reply:${msg.id}`);
+        order.push(...takeAppNotes('run_1').map((note) => `note:${note}`), `reply:${msg.id}`);
         child.send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'completed' } } });
         return;
       }
@@ -143,15 +146,14 @@ test('codex: in a running turn a declined command steers the BLOCKED text in bef
   const text = declinedText('Run: npm publish', 'Mia');
   const fake = fakeSecurity({ gate: () => ({ ok: false, text }) });
   const e = new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir, security: fake.lookup });
-  const result = await e.run(turnInput().input);
-  await e.dispose();
-  assert.equal(result.stop, 'done');
+  try {
+    const result = await e.run(turnInput().input);
+    await e.dispose();
+    assert.equal(result.stop, 'done');
+  } finally { closeAppNotes('run_1'); }
   assert.deepEqual(replies.get(902), { decision: 'decline' });
-  const steer = requests.find((r) => r.method === 'turn/steer');
-  assert.ok(steer, 'the refusal is steered into the turn');
-  assert.deepEqual(steer.params, { threadId: 'thr_1', expectedTurnId: 'turn_1', input: [{ type: 'text', text: gateSteer(text), text_elements: [] }] });
-  assert.match(steer.params.input[0].text, /not a message from the person/);
-  assert.deepEqual(order, ['steer', 'reply:902'], 'the model has the reason before Codex goes on');
+  assert.equal(requests.find((r) => r.method === 'turn/steer'), undefined, 'CEO 19.12.2026: never as a line in the person\'s channel');
+  assert.deepEqual(order, [`note:${gateNote(text)}`, 'reply:902'], 'the reason waits for the model before Codex goes on');
 });
 
 test('acp: a declined step is rejected (the protocol carries no text – the chat line and the prompt rule do)', async () => {

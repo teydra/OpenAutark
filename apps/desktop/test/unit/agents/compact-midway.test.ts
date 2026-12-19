@@ -148,7 +148,7 @@ async function run(lines: Lines) {
   const [before, since, ...more] = text.split(PROJECTION.fresh);
   assert.equal(more.length, 0);
   assert.ok(before.startsWith(PROJECTION.history), text);
-  assert.ok(before.includes(`My handover:\n${HANDOVER.trim()}`), 'the handover comes first');
+  assert.ok(before.includes(`Where I stand:\n${HANDOVER.trim()}`), 'the handover comes first');
   assert.equal(count(since, RESULT), 1, `the part's result waits after it, once: ${text}`);
   return { text, before, since, volatile: next.system.volatile, offered: offered.join('\n'), waiting };
 }

@@ -58,7 +58,7 @@ test('C: a fresh turn reads the handover and the internal answers written after 
   h.call('run_call', 'c1', 'checked');
   h.fold({ hideBefore: h.items().at(-1)!.id });
   const text = await input();
-  assert.match(text, /My handover:\nNext: check the latest build\.[\s\S]*My latest answers[\s\S]*Build cancelled/);
+  assert.match(text, /Where I stand:\nNext: check the latest build\.[\s\S]*My latest answers[\s\S]*Build cancelled/);
   assert.doesNotMatch(text, /Old build plan/);
 });
 

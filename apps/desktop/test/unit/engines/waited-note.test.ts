@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { gateSteer, WaitedSteps } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { gateNote, WaitedSteps } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { waitedText } from '../../../src/runtime/security/gate-words.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { OPTIONS, setup, until as acpUntil } from './acp-fixture.ts';
@@ -43,6 +44,7 @@ test('claude: a Bash step the person held up has the wait first in its result; a
     ],
   }, { security: fake.lookup });
   const t = turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), cwd: '/work', mcp: { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' } });
+  openAppNotes('run_1');
   const running = h.engine.run(t.input);
   await until(() => (h.cli.of('turn')[0]?.child.lines ?? []).filter((line: any) => line?.type === 'control_response').length >= 2);
   const call = h.cli.of('turn')[0];
@@ -54,9 +56,10 @@ test('claude: a Bash step the person held up has the wait first in its result; a
   assert.equal((await running).stop, 'done');
   assert.equal(ended(t.events, 'tu_1').output, `${NOTE}\nadded 3 packages`);
   assert.equal(ended(t.events, 'tu_2').output, 'a.txt', 'a step that did not wait is left as it was');
-  const steered = (call.child.lines as any[]).filter((line) => line?.type === 'user' && JSON.stringify(line.message).includes('security gate'));
-  assert.equal(steered.length, 1, 'the agent is told too: one mid-turn user line, only for the step that waited');
-  assert.equal(steered[0].message.content[0].text, gateSteer(NOTE));
+  const steered = (call.child.lines as any[]).filter((line) => line?.type === 'user' && /security gate/i.test(JSON.stringify(line.message)));
+  assert.deepEqual(steered, [], 'CEO 19.12.2026: no line in the person\'s channel');
+  assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE)], 'the agent is told too: one app note, only for the step that waited');
+  closeAppNotes('run_1');
   assert.ok(fake.gates.every((g) => g.runId === 'run_1'), 'the ask carries the run: the service finds its task (whereFrom)');
 });
 
@@ -92,12 +95,13 @@ test('codex: a command the person held up has the wait first in its result', asy
   const requests: any[] = [];
   const e = new CodexEngine({ supervisor: testSupervisor(appServer(requests).spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir, security: fake.lookup });
   const t = turnInput();
+  openAppNotes('run_1');
   assert.equal((await e.run(t.input)).stop, 'done');
   await e.dispose();
   assert.equal(ended(t.events, 'c1').output, `${NOTE}\nadded 3 packages`);
-  const steer = requests.find((request) => request.method === 'turn/steer');
-  assert.ok(steer, 'the agent is told too: the wait is steered into the turn');
-  assert.deepEqual(steer.params, { threadId: 'thr_1', expectedTurnId: 'turn_1', input: [{ type: 'text', text: gateSteer(NOTE), text_elements: [] }] });
+  assert.equal(requests.find((request) => request.method === 'turn/steer'), undefined, 'CEO 19.12.2026: no line in the person\'s channel');
+  assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE)], 'the agent is told too: an app note with its next Autark tool result');
+  closeAppNotes('run_1');
   assert.equal(fake.gates[0].runId, 'run_1', 'the ask carries the run: the service finds its task (whereFrom)');
 });
 

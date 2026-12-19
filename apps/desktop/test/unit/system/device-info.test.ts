@@ -14,6 +14,7 @@ import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { agent } from '../chat/harness.ts';
 import { flush, openWakes, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { recordingBus } from '../store/helpers.ts';
+import { addAppNote, closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 
 const GB = 1024 ** 3;
 
@@ -154,7 +155,7 @@ test('a turn held at the memory gate is not told: it has no prompt yet', (t) => 
   assert.deepEqual(f.pass().map((note) => note.runId), ['a']);
 });
 
-test('through the real dispatcher: the alert lands in the running turn – no second turn, nothing woken', async (t) => {
+test('through the real dispatcher: the alert is an app note for the running turn – never steered in as a person\'s line, no second turn, nothing woken', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const h = dispatcherSetup();
   Object.assign(h.services, { splits: { turnFor: () => ({ splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 1, title: 'Part', parentRunId: 'run_old', parentThread: 'ch_x', context: 'brief', firstTurn: true }), inputFor: () => [], get: () => undefined, onSplitRunEnd: () => {}, afterParentTurn: () => {}, stop: () => 0 } });
@@ -163,7 +164,7 @@ test('through the real dispatcher: the alert lands in the running turn – no se
   const info = new DeviceInfo({
     dir: 'C:\\data', platform: 'win32', bus: h.services.bus, onPower: () => () => undefined, log: { warn() {} }, now: () => 0,
     readings: { available: () => 6 * GB, commit: () => undefined, pressured: () => false }, disk: () => ({ free, total: 237 * GB }),
-    runs: () => h.dispatcher.activity(), tell: (agentId, runId, text) => h.dispatcher.tell(agentId, runId, text),
+    runs: () => h.dispatcher.activity(), tell: async (_agentId, runId, text) => addAppNote(runId, text), // as compose/services.ts
   });
   info.start();
   t.after(() => info.stop());
@@ -171,11 +172,15 @@ test('through the real dispatcher: the alert lands in the running turn – no se
   h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' });
   await flush();
   const steered: string[] = [];
+  const { runId } = h.executor.last().request;
   h.executor.last().request.control.engine = { id: 'claude', steer: async (_runId: string, text: string) => { steered.push(text); return true; } } as unknown as Engine;
+  openAppNotes(runId); // the attempt's queue (turn-attempt.ts)
+  t.after(() => closeAppNotes(runId));
   free = 1.9 * GB;
   t.mock.timers.tick(2 * CHECK_MS);
   await flush();
-  assert.deepEqual(steered, ["(Autark) This PC has only 1.9 GB free on C:. I make room from temp files, caches and build output, never from anyone's work or data."]);
+  assert.deepEqual(takeAppNotes(runId), ["(Autark) This PC has only 1.9 GB free on C:. I make room from temp files, caches and build output, never from anyone's work or data."]);
+  assert.deepEqual(steered, []);
   assert.equal(h.executor.calls.length, 1);
   assert.equal(openWakes(h.db).length, 0);
   h.executor.last().finish();

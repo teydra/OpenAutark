@@ -1,7 +1,8 @@
-// Keeping the context small (CEO 14.12.2026): the agent compacts itself. A system line asks it to when its history grows;
-// the `compact` tool tells it how and lists its context items (context/items.ts), and takes what it wants: a handover that
-// replaces everything before it, older items out (hideBefore + keep), single items or a range out, or a short text in an
-// item's place. The next turn starts fresh and reads the items as folded, each change with a marker naming the id to restore.
+// Keeping the context small (CEO 14.12.2026): the agent compacts itself. Its live prompt says how big its context is and,
+// once it has grown, that it compacts (contextText – never a request in the person's channel, CEO 19.12.2026); the `compact`
+// tool tells it how and lists its context items (context/items.ts), and takes what it wants: a handover that replaces
+// everything before it, older items out (hideBefore + keep), single items or a range out, or a short text in an item's
+// place. The next turn runs on a new session and reads the items as folded, each change with a marker naming the id to restore.
 // Originals are never touched. A hard limit stays as the safety net: past it the session starts fresh by itself.
 // Owns: the sizes, the stored fold (kv 'fold', one per agent and thread) and the words said about compacting.
 // Never: reads or writes engine sessions (session-choice.ts decides which one a turn runs on), changes a message or a run.
@@ -10,7 +11,7 @@ import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
 
-/** From here on each turn asks the agent to compact. */
+/** From here on the agent's live prompt says that it compacts. */
 export const NUDGE_TOKENS = 50_000;
 /** The most a session carries from one turn into the next. */
 export const HARD_TOKENS = 80_000;
@@ -39,11 +40,24 @@ export function tooBig(contextTokens: number | undefined, contextWindow: number 
  *  uncached, so it starts fresh. */
 export const idle = (quietMs: number, contextTokens: number | undefined): boolean => quietMs > 3_600_000 && (contextTokens ?? 0) > NUDGE_TOKENS;
 
-/** The system's request to compact, for a session that has grown; undefined while it is small. */
-export function compactNudge(contextTokens: number | undefined, contextWindow: number | undefined): string | undefined {
-  const tokens = contextTokens ?? 0;
-  if (tokens < Math.min(NUDGE_TOKENS, hardLimit(contextWindow) * 0.75)) return undefined;
-  return `(Autark) My context holds about ${Math.round(tokens / 1000)}k tokens. Please compact now, or at least after my next steps (tool compact).`;
+/** From this size on I compact (a small model's window: earlier). */
+export function compactDue(contextTokens: number | undefined, contextWindow: number | undefined): boolean {
+  return (contextTokens ?? 0) >= Math.min(NUDGE_TOKENS, hardLimit(contextWindow) * 0.75);
+}
+
+/** How big my context is, rounded to 5k – a plain fact of mine in the live prompt's Now section (context/prompt-volatile.ts);
+ *  past compactDue it says that I compact, also once inside a turn that grows past it (agents/turn-attempt.ts, app-notes.ts). */
+export const CONTEXT_PREFIX = 'My context holds about ';
+export function contextText(contextTokens: number, due: boolean): string {
+  const size = `${CONTEXT_PREFIX}${Math.round(contextTokens / 5_000) * 5}k tokens; each step of mine reads it again`;
+  return due ? `${size}, so I compact (\`compact\`) at the next good point.` : `${size}.`;
+}
+
+/** The live sections without the context line – for a turn on a new session, which the old session's size does not describe. */
+export function withoutContextLine<T extends { name: string; text: string }>(sections: T[]): T[] {
+  return sections.map((section) => section.name === 'now'
+    ? { ...section, text: section.text.split('\n').filter((line) => !line.startsWith(CONTEXT_PREFIX)).join('\n') }
+    : section);
 }
 
 /** What the tool answers when called without arguments; my context items follow. */
@@ -61,10 +75,7 @@ Then call compact again with what should change, any of:
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
 - done: ids of the person's lines that are finished – they leave "The person's words to me".
 - replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
-My next turn starts fresh with these changes. Nothing is lost: context.restore {id} reads any original, chat.search finds older lines.`;
-
-/** What the tool answers after it took a handover: a hint, no check (research 16.12.2026: rules and next steps get lost most). */
-export const HANDOVER_CHECK = 'Before I go on: does my handover name the next step and how I check it, any real blocker, and the rules I am under? If not, I compact again with a better one.';
+The changes apply from my next turn. Nothing is lost: context.restore {id} reads any original, chat.search finds older lines.`;
 
 export interface Fold {
   /** When it last changed; a turn starts fresh until a session has taken it (applied). */

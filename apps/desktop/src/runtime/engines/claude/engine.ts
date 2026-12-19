@@ -73,7 +73,8 @@ import { withOwnTemp } from '../temp-env.ts';
 import { ClaudeKept, KEPT_GONE } from './kept.ts';
 import { ClaudeTurns, type Attempt } from './turns.ts';
 import { secureTurn } from './permissions.ts';
-import { gateSteer, secureService, type SecurityLookup } from '../codex/native-gate.ts';
+import { gateNote, secureService, type SecurityLookup } from '../codex/native-gate.ts';
+import { addAppNote } from '../../agents/app-notes.ts';
 
 export { CLAUDE_MODELS } from './models.ts';
 
@@ -191,7 +192,8 @@ export class ClaudeEngine implements Engine {
     const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
-    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { void this.turns.steer(input.runId, gateSteer(note)).catch(() => undefined); }) : undefined; // 11.12.2026: the agent is told a step waited too
+    // 11.12.2026: the agent is told a step waited too – an app note with its next Autark tool result (CEO 19.12.2026: never as a person's line).
+    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { addAppNote(input.runId, gateNote(note)); }) : undefined;
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.

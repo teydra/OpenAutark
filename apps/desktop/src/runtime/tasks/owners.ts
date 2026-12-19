@@ -25,6 +25,7 @@ import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { nameOf } from './names.ts';
+import { addAppNote } from '../agents/app-notes.ts';
 
 
 type OrgView = Pick<OrgService, 'get' | 'list' | 'managers'>;
@@ -186,7 +187,6 @@ export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
 
 /** task_52zcqqxn: a colleague or Autark ended or moved the task – each turn of its former owner on it hears it now. */
 function tellRuns(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['dispatcher']>, task: Task, by: string): void {
-  if (typeof dispatcher.tell !== 'function') return;
   let running: Array<{ agentId: string; runId: string }>;
   try { running = dispatcher.activity().filter(run => run.taskId === task.id && run.agentId !== by); } catch { return; }
   let now: Task | undefined;
@@ -196,9 +196,7 @@ function tellRuns(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['d
     const taken: Taken | undefined = now ? takenFrom(now, run.agentId) : owned ? { by, how: 'removed', at: t.s.clock.now() } : undefined;
     if (!taken) continue; // not its own work, or it moved it itself
     const lost = () => t.s.log?.warn('the note that the task was taken did not reach the turn', { taskId: task.id, agentId: run.agentId, runId: run.runId });
-    dispatcher.tell(run.agentId, run.runId, takenLine(t.s, now ?? task, taken), lost).catch((error: unknown) => {
-      t.s.log?.warn('telling the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
-    });
+    if (!addAppNote(run.runId, takenLine(t.s, now ?? task, taken), lost)) lost(); // an app note, never a person's line (CEO 19.12.2026)
     cutAfterGrace(t, dispatcher, task.id, run.agentId, run.runId);
   }
 }

@@ -94,6 +94,7 @@ import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
+import { addAppNote } from '../agents/app-notes.ts'; // CEO 19.12.2026: app notices beside the person's channel
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
 import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
@@ -385,7 +386,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.dispatcher = dispatcher;
   s.deviceInfo = new DeviceInfo({
     dir: paths.data, readings, bus, log, onPower: (listener) => host.onPower(listener),
-    runs: () => dispatcher.activity(), tell: (agentId, runId, text) => dispatcher.tell(agentId, runId, text),
+    runs: () => dispatcher.activity(), tell: async (_agentId, runId, text) => addAppNote(runId, text), // an app note, never a person's line
   });
   s.deviceInfo.start();
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)

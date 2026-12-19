@@ -11,6 +11,7 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { MemoryReadings } from '../system/memory-reading.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { FIRST_FOLDER } from '../../shared/model/companies.ts';
+import { addAppNote } from '../agents/app-notes.ts';
 import { relieveMemory } from '../agents/memory-relief.ts';
 import { criticalMemory, RunawayGuard } from '../agents/runaway.ts';
 import { MEMORY_FOLDER, PcMemory } from '../system/pc-memory.ts';
@@ -27,7 +28,7 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
     leases: () => supervisor.leases(),
     shells: shellCommands,
     runs: () => s.dispatcher.activity(),
-    tell: async (agentId, runId, text) => s.dispatcher.tell?.(agentId, runId, text),
+    tell: async (_agentId, runId, text) => addAppNote(runId, text), // an app note, never a person's line (CEO 19.12.2026)
     list: () => memory.alone(() => listProcesses()),
     end: (processes) => supervisor.endListed(processes),
     warn: (message, data) => s.log.warn(message, data),

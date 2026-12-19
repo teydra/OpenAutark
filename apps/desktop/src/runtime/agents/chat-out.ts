@@ -29,9 +29,8 @@
 // 30.11.2026 (lost blocks in mid-turn text): words before a tool call that the model API returns only as a summary
 // ('narration', engines/claude/stream.ts and, 10.12.2026, engines/http/anthropic.ts) are never scanned or posted – the
 // summary is no text of mine. The running turn is told to write again what is missing (an aside: no call waits for it);
-// only when it cannot be told, the next turn is (untold). Neither counts as having addressed a chat, so the closing text
-// still answers the person. Each chat of a block on its own: one that fails never keeps the block from the others; a
-// failed block may be written again (release).
+// only when it cannot be told, the next turn is (untold). Neither counts as having addressed a chat. Each chat of a block
+// on its own: one that fails never keeps the block from the others; a failed block may be written again (release).
 // 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
@@ -42,10 +41,12 @@
 // seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
 // has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
 // once: the running turn is told those lines and writes a new block or lets it go. One hold per chat and run, so it cannot
-// loop; the held words written again in the stream go out. A turn that can no longer be told (its final text, an engine
-// without steering) gets a wake with the held block instead (`wakeOnHold`); without that, the block posts as before.
-// A confirmed pre-send hold blocks closing words from going there in its place. A refusal (authorization or an
-// imitated tool call) does too; an ordinary failed send does not. Which chats already got an answer belongs to the message store.
+// loop; the held words written again in the stream go out. The note comes as an app note (app-notes.ts, CEO 19.12.2026);
+// a turn that can no longer be told (its final text, or it ended before its next Autark tool result: `lost`) gets a wake
+// with the held block instead (`wakeOnHold`); without that, the block posts as before.
+// A confirmed pre-send hold keeps a written call's failed line (turn-finish.ts) from going there in its place. A refusal
+// (authorization or an imitated tool call) does too; an ordinary failed send does not. Which chats already got an answer
+// belongs to the message store.
 // 09.12.2026 (task 24.4.47, follow-up of #392): a `</chat>` inside inline code or a ``` fence is quoted text – the block closes
 // at the first real one (as an opener right after a backtick is prose); `</chat >` in any case closes a block too; chat.send
 // strips the idle mark from its text (stripIdle) – it never shows in a chat and does not make the turn idle.
@@ -190,8 +191,8 @@ export class ChatOutbox {
   private readonly runId: string;
   /** A call's chat: its blocks are spoken with the call's answer at the end, never posted on their own. */
   private readonly skip?: string;
-  /** Tells the running turn about a mid-turn block that was not posted (engine.steer; false: it takes no line); absent: the repair note only. */
-  private tell?: (line: string, aside?: boolean) => unknown;
+  /** Tells the running turn about a mid-turn block that was not posted (an app note, app-notes.ts; false: it takes none); absent: the repair note only. */
+  private tell?: (line: string, aside?: boolean, lost?: () => void) => unknown;
   /** Whether this attempt's turn was already told about a summary: once per attempt, the run log keeps each one. */
   private toldUnseen = false;
   /** 06.12.2026: chats a block of this run was held for (once each); a later block there posts without a look. */
@@ -216,13 +217,14 @@ export class ChatOutbox {
     this.started = services.clock.now();
   }
 
-  /** Closing words must not stand in for a held or deliberately refused block. */
+  /** A written call's failed line must not stand in for a held or deliberately refused block (turn-finish.ts). */
   blocksClosing(chatId: string): boolean {
     return this.holds.includes(chatId) || this.refused.has(chatId);
   }
 
-  /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
-  attach(tell?: (line: string, aside?: boolean) => unknown): void {
+  /** A new attempt (runAttempt): how it is told a note (agents/app-notes.ts – false: it can not be; `lost` runs when the turn
+   *  ended before it got the note), and a stream buffer without the last attempt's leftovers. */
+  attach(tell?: (line: string, aside?: boolean, lost?: () => void) => unknown): void {
     this.tell = tell;
     this.restart();
     this.toldUnseen = false;
@@ -287,7 +289,7 @@ export class ChatOutbox {
     this.record(UNSEEN_NOTE, 'mid-turn text arrived only as a summary');
     this.queue = this.queue.then(async () => {
       if (this.toldUnseen) return;
-      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`, true)) === false) later();
+      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`, true, later)) === false) later();
       else this.toldUnseen = true;
     }).catch(later);
   }
@@ -358,13 +360,20 @@ export class ChatOutbox {
   private async hold(block: ChatBlock, to: string, conversationId: string, news: NewLine[], key: string, source: 'stream' | number): Promise<boolean> {
     const line = heldNote(to, news);
     const tell = this.tell;
-    const told = tell ? await Promise.resolve().then(() => tell(`[chat delivery] ${line}`)).catch(() => false) : false;
+    // The turn ended before it read the note: the block goes on as if it could not be told (heldLost).
+    const lost = () => { this.queue = this.queue.then(() => this.heldLost(block, to, conversationId, key, line)).catch(() => { /* logged in post */ }); };
+    const told = tell ? await Promise.resolve().then(() => tell(`[chat delivery] ${line}`, false, lost)).catch(() => false) : false;
     if (told !== false) {
       this.holds.push(conversationId);
       this.heldKeys.set(key, source);
       this.record(line, 'chat block held');
       return true;
     }
+    return this.wakeHeld(block, to, conversationId, line);
+  }
+
+  /** A held block the turn can no longer be told about: a wake brings the lines and the block (`wakeOnHold`); false: none. */
+  private wakeHeld(block: ChatBlock, to: string, conversationId: string, line: string): boolean {
     if (!this.wakeOnHold) return false;
     try {
       this.services.wakes.wake({ agentId: this.agentId, reason: 'message', conversationId, note: heldWakeNote(to, block.body), coalesceKey: `held:${conversationId}` });
@@ -372,9 +381,16 @@ export class ChatOutbox {
       this.services.log.warn('the wake for a held block failed', { runId: this.runId, conversationId, error: String(error) });
       return false;
     }
-    this.holds.push(conversationId);
+    if (!this.holds.includes(conversationId)) this.holds.push(conversationId);
     this.record(`${line} (My turn had ended: a new turn brings it.)`, 'chat block held');
     return true;
+  }
+
+  /** The note of a held block never reached the turn: unless it was written again meanwhile, a wake brings it, else it posts as written. */
+  private async heldLost(block: ChatBlock, to: string, conversationId: string, key: string, line: string): Promise<void> {
+    if (!this.heldKeys.has(key)) return; // written again: it went its way
+    this.heldKeys.delete(key);
+    if (!this.wakeHeld(block, to, conversationId, line)) await this.post(block, false, key);
   }
 
   /** A refusal before delivery must also stop the fallback in the task part's room. */

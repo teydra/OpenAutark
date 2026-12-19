@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { applyFold, compactNudge, foldPending, HANDOVER_CHECK, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, idle, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { applyFold, compactDue, contextText, foldPending, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, idle, markApplied, MIN_HANDOVER_CHARS, NUDGE_TOKENS, readFold, tooBig, withoutContextLine } from '../../../src/runtime/agents/compact.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { finalizeOutput } from '../../../src/runtime/tools/outputs.ts';
@@ -58,8 +58,9 @@ test('a fresh session reads the items; hide, ranges and rewrite leave a marker, 
   assert.match(h.fresh(), /output of alpha[\s\S]*output of beta[\s\S]*output of gamma/);
   assert.deepEqual(h.fold({ rewrite: [{ id: a, text: 'alpha found nothing' }], hide: [`${b}..${c}`, 'nope'] }).unknown, ['nope']);
   const text = h.fresh();
-  assert.ok(text.includes(`${a} alpha found nothing [compacted – restore: ${a}]`), text);
-  assert.ok(text.includes(`[compacted – restore: ${b}]`) && text.includes(`[compacted – restore: ${c}]`), text);
+  assert.ok(text.includes(`${a} alpha found nothing [taken out – restore: ${a}]`), text);
+  assert.ok(text.includes(`[taken out – restore: ${b}]`) && text.includes(`[taken out – restore: ${c}]`), text);
+  assert.doesNotMatch(text, /compact/i, 'CEO 19.12.2026: what a fresh session reads never names the compaction behind it');
   assert.doesNotMatch(text, /output of/);
   assert.match(originalItem(h.services, AGENT, b) ?? '', /beta \{"q":"beta"\} → output of beta/);
   assert.equal(originalItem(h.services, AGENT, 'nope'), undefined);
@@ -70,13 +71,14 @@ test('hideBefore keeps what is named; a handover replaces everything before it',
   const [a, , c] = h.items().map((item) => item.id);
   h.fold({ hideBefore: c, keep: [a] });
   let text = h.fresh();
-  assert.match(text, /\[1 older items compacted/);
+  assert.match(text, /\[1 older items left out/);
   assert.ok(text.includes('output of alpha') && text.includes('output of gamma') && !text.includes('output of beta'), text);
   h.fold({ handover: HANDOVER });
   text = h.fresh();
-  assert.match(text, /^My handover:\nGoal: ship\. Next: the tests\./);
+  assert.match(text, /^Where I stand:\nGoal: ship\. Next: the tests\./);
   assert.doesNotMatch(text, /output of/);
-  assert.match(text, /\[3 older items compacted/);
+  assert.match(text, /\[3 older items left out/);
+  assert.doesNotMatch(text, /compact|handover/i, 'CEO 19.12.2026: no word of the compaction behind it');
 });
 
 test('hideBefore cuts inside one millisecond too; what is kept stays', () => {
@@ -93,7 +95,7 @@ test('hideBefore cuts inside one millisecond too; what is kept stays', () => {
   assert.match(originalItem(h.services, AGENT, h.items()[4].id) ?? '', /tied two/, 'the original stays readable');
 });
 
-test('a fold starts one session fresh; the nudge comes before the hard limit', () => {
+test('a fold starts one session fresh; compacting is due before the hard limit', () => {
   const h = setup();
   assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false);
   h.fold({ handover: HANDOVER });
@@ -102,10 +104,19 @@ test('a fold starts one session fresh; the nudge comes before the hard limit', (
   markApplied(h.db, AGENT, MAIN_THREAD, fold.at);
   assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false);
   assert.equal(readFold(h.db, AGENT, MAIN_THREAD)?.handover, HANDOVER.trim(), 'the fold stays part of the context');
-  assert.equal(compactNudge(10_000, undefined), undefined);
-  assert.match(compactNudge(60_000, undefined) ?? '', /compact now/);
+  assert.equal(compactDue(10_000, undefined), false);
+  assert.equal(compactDue(undefined, undefined), false);
+  assert.equal(compactDue(NUDGE_TOKENS, undefined), true);
+  assert.equal(compactDue(40_000, 50_000), true, 'a small window: three quarters of its hard limit');
+  // CEO 19.12.2026: the live prompt's own line, in my voice – never a request to me.
+  assert.equal(contextText(61_000, false), 'My context holds about 60k tokens; each step of mine reads it again.');
+  assert.equal(contextText(61_000, true), 'My context holds about 60k tokens; each step of mine reads it again, so I compact (`compact`) at the next good point.');
   assert.equal(hardLimit(undefined), HARD_TOKENS);
   assert.equal(tooBig(45_000, 50_000), true);
+  // A turn on a new session drops the old session's size, and only that line.
+  const now = { name: 'now', text: `Time: 9:00\n${contextText(61_000, true)}\nTasks: 2 open` };
+  const other = { name: 'team', text: contextText(61_000, false) };
+  assert.deepEqual(withoutContextLine([now, other]), [{ name: 'now', text: 'Time: 9:00\nTasks: 2 open' }, other]);
 });
 
 test('a near-empty handover is refused and the history stays; an empty one changes nothing', () => {
@@ -124,7 +135,7 @@ const compactTool = compactTools.find((tool) => tool.name === 'compact')!;
 const toolText = async (services: RuntimeServices, args: Record<string, unknown>) =>
   ((await compactTool.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext)).content[0] as { text: string }).text;
 
-test('a handover keeps what the next turn must do: the guidance asks for it and the answer says what to check', async () => {
+test('a handover keeps what the next turn must do: the guidance asks for it; the answer is a plain receipt', async () => {
   const h = setup();
   // Research 16.12.2026: compaction loses process rules and prohibitions most; the next action and its check must survive.
   for (const words of ['## Rules', 'must not do', 'the next step I can take now and how I check it', 'the real blocker and what wakes me']) {
@@ -132,8 +143,9 @@ test('a handover keeps what the next turn must do: the guidance asks for it and 
   }
   const handover = (compactTool.inputSchema as { properties: { handover: { description: string } } }).properties.handover.description;
   assert.match(handover, /next step and how I check it, real blockers and the rules I am under/);
-  assert.ok((await toolText(h.services, { handover: HANDOVER })).includes(HANDOVER_CHECK), 'a written handover gets the hint');
-  assert.ok(!(await toolText(h.services, { hide: [h.items()[0].id] })).includes(HANDOVER_CHECK), 'no handover, no hint');
+  // CEO 19.12.2026: no question about the handover, no word of a fresh start – agents answered both to the person.
+  assert.equal(await toolText(h.services, { handover: HANDOVER }), 'Done. The changes apply from my next turn.');
+  assert.equal(await toolText(h.services, { hide: [h.items()[0].id] }), 'Done. The changes apply from my next turn.');
 });
 
 test('the item list says when older items are not listed', async () => {
@@ -244,7 +256,7 @@ test('five compactions in a row: the person\'s latest lines stay word for word, 
     applyFold(h.db, 'ag_kon', MAIN_THREAD, { handover: `${HANDOVER} Round ${round}.` }, items(), h.clock.now());
     h.clock.advance(60_000);
     const text = fresh();
-    assert.ok(text.startsWith(`My handover:\n${HANDOVER} Round ${round}.`), text.slice(0, 200));
+    assert.ok(text.startsWith(`Where I stand:\n${HANDOVER} Round ${round}.`), text.slice(0, 200));
     for (const words of said) assert.ok(text.includes(words), `round ${round} keeps: ${words.slice(0, 30)}`);
     assert.doesNotMatch(text, /Konrad reply/, 'the agent\u2019s own lines go with the handover');
   }
@@ -331,7 +343,7 @@ test('a result id stays good: restore reads it, a stored fold naming it holds, t
   assert.ok(!list.includes('output A') && list.includes('B in short'), list);
   later(h, 'run_many', 305);
   assert.equal(h.items().filter((item) => item.call?.output === 'output C').length, 1, 'kept once, past the window');
-  assert.match(await toolText(h.services, { hide: [c.result] }), /^Done\. My next turn starts fresh/);
+  assert.match(await toolText(h.services, { hide: [c.result] }), /^Done\. The changes apply from my next turn\.$/);
   assert.doesNotMatch(h.fresh(), /output C/);
 });
 
@@ -341,14 +353,14 @@ test('a change that names nothing writes no fold and promises no fresh turn; the
   for (const change of [{ hideBefore: 'missing' }, { hide: ['nope', `${a}..nope`] }, { keep: ['nope'] }, { rewrite: [{ id: 'nope', text: 'x' }] }, { hide: [] }]) {
     const answer = await toolText(h.services, change);
     assert.match(answer, /Nothing new to fold\./, JSON.stringify(change));
-    assert.doesNotMatch(answer, /starts fresh/, JSON.stringify(change));
+    assert.doesNotMatch(answer, /apply from my next turn/, JSON.stringify(change));
     assert.equal(readFold(h.db, AGENT, MAIN_THREAD), undefined, JSON.stringify(change));
   }
-  assert.match(await toolText(h.services, { hide: ['nope', a] }), /starts fresh.*No item or line of the person of mine: nope\./);
+  assert.match(await toolText(h.services, { hide: ['nope', a] }), /apply from my next turn\. No item or line of the person of mine: nope\./);
   const fold = readFold(h.db, AGENT, MAIN_THREAD)!;
   markApplied(h.db, AGENT, MAIN_THREAD, fold.at);
   h.clock.advance(1_000);
-  assert.doesNotMatch(await toolText(h.services, { hideBefore: 'missing', hide: [a] }), /starts fresh/, 'already hidden: nothing new');
+  assert.doesNotMatch(await toolText(h.services, { hideBefore: 'missing', hide: [a] }), /apply from my next turn/, 'already hidden: nothing new');
   assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false, 'the session stays');
 });
 
