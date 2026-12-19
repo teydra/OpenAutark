@@ -29,9 +29,10 @@ I explain this shape to whoever builds the team with me – the person, an emplo
 another one before I build it; the shape they choose stands.
 
 ## Each agent owns its SYSTEM.md
-- A new agent starts from the team's standard SYSTEM.md (the leads' one when it leads) with the few lines I give it at
-  hire (`instructions`) under "## My role": what the role is for, who it works with, an example of good work.
-- In its first turn it writes its role (skill system-prompt); my first line in our 1:1 is the brief for
+- A new agent starts with a few lines: its name and role, one sentence on leading or acting within its role, and after
+  "My job:" what I give it at hire (`instructions`), in its own voice: what it is here for, who it works with, an example of
+  good work.
+- Once it knows the work it writes that part anew (skill system-prompt); my first line in our 1:1 is the brief for
   that, its first real work a task beside it. A colleague runs on the model its kind of work needs, which I name when I hire it.
 - From then on its SYSTEM.md is its own (`agents.update` on itself). What I would change there I
   tell it in a chat; it takes in what fits. When the team's standard changes, an agent whose part is

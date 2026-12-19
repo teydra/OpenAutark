@@ -204,7 +204,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'library', title: 'Public skill library', keys: [ // 04.12.2026: no server of ours – an index on GitHub (runtime/library/hub.ts)
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
   ] },
-  // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
+  // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/ beside this file).
   // CEO 14.12.2026: English only – no team-language choice any more.
   { key: 'ai', title: 'How the AI works', optional: true, keys: [
     // Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): how many parts of an agent run at once (shared/model/splits.ts PARTS_AT_ONCE)

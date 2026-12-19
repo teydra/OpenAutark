@@ -35,7 +35,7 @@ export const ORDERS_HELD: SentSections = { orders: { hash: '', title: 'orders' }
 const keyOf = (key: SentKey) => `${key.agentId}|${key.conversationId}|${key.engine}`;
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 24);
 
-/** "## Pinned" → "Pinned"; the section name when it has no header. */
+/** "# My notes" → "My notes"; the section name when it has no header. */
 export function sectionTitle(section: VolatileSection): string {
   const first = section.text.split('\n', 1)[0] ?? '';
   return first.replace(/^#+\s*/, '').replace(/\s*\(.*$/, '').trim().slice(0, 60) || section.name;

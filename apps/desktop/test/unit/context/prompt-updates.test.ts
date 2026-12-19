@@ -1,12 +1,12 @@
 // Owns: following each text's standard and one review per edited copy (context/prompt-updates.ts, KI-Texte 02.12.2026) –
-// untouched copies follow, an edited company copy goes to the reviewer once with the changed lines, an agent's own copy
+// untouched copies go, so the new standard stands, an edited company copy goes to the reviewer once with the changed lines, an agent's own copy
 // and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, and the first
 // look only records.
 // Never: calls live models or changes real user data.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -43,11 +43,14 @@ function setup() {
     log: { warn: (...args: unknown[]) => warnings.push(args) },
   } as unknown as Services;
   const file = (name: PromptName) => path.join(data, 'prompts', `${name}.md`);
-  const ship = (text: string, name: PromptName = 'standard') => writeFileSync(path.join(resources, 'prompts', `${name}.md`), text);
+  /** A company's copy of "# How I work" is standard.md; what the app ships for it is work.md and the area files joined. */
+  const shippedFile = (name: PromptName) => path.join(resources, 'prompts', `${name === 'standard' ? 'work' : name}.md`);
+  const ship = (text: string, name: PromptName = 'standard') => writeFileSync(shippedFile(name), text);
+  const unship = (name: PromptName) => rmSync(shippedFile(name));
   const own = (text: string, name: PromptName = 'standard') => writeFileSync(file(name), text);
   const templates = () => new PromptTemplates(() => path.join(resources, 'prompts'), () => undefined, { data: () => data });
   return {
-    s, get db() { return db; }, get queue() { return queue; }, warnings, file, ship, own, templates, texts, data,
+    s, get db() { return db; }, get queue() { return queue; }, warnings, file, ship, unship, own, templates, texts, data,
     agents: (next: Agent[]) => { agents = next; },
     restart: () => {
       db.close();
@@ -68,12 +71,13 @@ test('plain defaults use the newest standard without writing a copy or waking an
   assert.equal(f.queue.pending(), 0);
 });
 
-test('an unchanged copied default follows an update, including cleaned comments and CRLF', (t) => {
+test('an unchanged copied default goes with an update, so the new standard stands; cleaned comments and CRLF are no edit', (t) => {
   const f = setup(); t.after(f.done);
   f.ship(DEFAULT); f.own(`<!-- own copy -->\r\n${DEFAULT.replaceAll('\n', '\r\n')}\r\n`);
   reviewTexts(f.s);
   f.ship(NEXT); reviewTexts(f.s);
-  assert.equal(readFileSync(f.file('standard'), 'utf8'), `${NEXT}\n`);
+  assert.equal(existsSync(f.file('standard')), false);
+  assert.equal(f.templates().text('standard'), NEXT);
   assert.equal(f.queue.pending(), 0);
 });
 
@@ -162,15 +166,40 @@ test('a changed standard reaches each agent with its own "# How I work" once, wi
   assert.equal(existsSync(f.file('standard')), false, 'no copy is written');
 });
 
-test('an agent\'s own copy of a text (agents/<id>/prompts/language.md) hears a changed standard once', (t) => {
+test('an agent\'s own copy of a text (agents/<id>/prompts/identity.md) hears a changed standard once', (t) => {
   const f = setup(); t.after(f.done);
   f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }] as Agent[]);
-  f.ship('I speak with them in {{language}}.', 'language'); reviewTexts(f.s);
+  f.ship('I work in Autark.', 'identity'); reviewTexts(f.s);
   mkdirSync(path.join(f.data, 'agents', 'lena', 'prompts'), { recursive: true });
-  writeFileSync(path.join(f.data, 'agents', 'lena', 'prompts', 'language.md'), 'Maria reads German best.');
-  f.ship('I speak with them in {{language}}; the team too.', 'language'); reviewTexts(f.s); reviewTexts(f.s);
+  writeFileSync(path.join(f.data, 'agents', 'lena', 'prompts', 'identity.md'), 'I work in our studio.');
+  f.ship('I work in Autark, a system of its own kind.', 'identity'); reviewTexts(f.s); reviewTexts(f.s);
   assert.equal(f.queue.list('lena').length, 1);
   assert.equal(f.queue.list('manager').length, 0, 'no company copy, no reviewer');
+});
+
+test('a text Autark no longer ships: an untouched copy goes with it, an edited one stays and nobody is woken', (t) => {
+  const f = setup(); t.after(f.done);
+  const old = 'I speak with them in their language.';
+  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }, { id: 'ole' }] as Agent[]);
+  const agentFile = (id: string) => path.join(f.data, 'agents', id, 'prompts', 'language.md');
+  for (const [id, text] of [['lena', 'Maria reads German best.'], ['ole', old]] as const) {
+    mkdirSync(path.dirname(agentFile(id)), { recursive: true });
+    writeFileSync(agentFile(id), text);
+  }
+  f.ship(old, 'language'); f.own(old, 'language'); reviewTexts(f.s);
+  f.unship('language'); reviewTexts(f.s); reviewTexts(f.s);
+  assert.equal(existsSync(f.file('language')), false, 'the untouched company copy');
+  assert.equal(existsSync(agentFile('ole')), false, 'the untouched copy of an agent');
+  assert.equal(readFileSync(agentFile('lena'), 'utf8'), 'Maria reads German best.');
+  assert.equal(f.queue.pending(), 0);
+});
+
+test('a company copy someone wrote outlives the text it stood in for', (t) => {
+  const f = setup(); t.after(f.done);
+  f.ship('I speak with them in their language.', 'language'); f.own('We write Danish here.', 'language'); reviewTexts(f.s);
+  f.unship('language'); reviewTexts(f.s);
+  assert.equal(readFileSync(f.file('language'), 'utf8'), 'We write Danish here.');
+  assert.equal(f.templates().text('language'), 'We write Danish here.', 'and still reaches the agents');
 });
 
 test('every overridable prompt has its own reference and review source', (t) => {

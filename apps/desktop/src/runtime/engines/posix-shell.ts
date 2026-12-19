@@ -9,8 +9,7 @@
 // - else WSL's bash (`wsl.exe -d <distro> -e bash`) where `wsl.exe -l -q` names a Linux distribution (Docker's own
 //   distributions are no shell);
 // - else none: PowerShell stays the only shell.
-// The answer goes into the agents' shell line (context/environment.ts windowsShellLine) where Git Bash is blocked or fails,
-// and into SystemInfo.posixShell, from which Settings › General names a PC without any bash (ui/settings/bash-view.ts).
+// The answer goes into SystemInfo.posixShell, from which Settings › General names a PC without any bash (ui/settings/bash-view.ts).
 // Owns: the CodeIntegrity exit code, the Git Bash and WSL lookup, the one probe per process and its cached answer.
 // Never: changes a security setting, installs anything, or starts Git Bash more than once per process (the probe is
 // memoized; on teydra-server every Git Bash start costs a kernel token).

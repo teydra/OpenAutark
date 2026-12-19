@@ -13,7 +13,6 @@ import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { BASE_CORE, CALL_TOOL, FIND_TOOL, coreNames } from '../../../src/runtime/tools/core-sets.ts';
 import { MORE_TOOLS_HEADER, moreToolsSection, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
-import { environmentSection } from '../../../src/runtime/context/environment.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
@@ -107,9 +106,6 @@ test('the prompt names no reachable tool, only their kinds, in one line; none wi
   assert.ok(list.length < 800, `${list.length} characters`);
   assert.equal(moreToolsSection(usable, new Set(['chat.read'])), '', 'no list without tools.call');
   assert.equal(moreToolsSection(usable, direct, 'codex'), list, 'the same tools give the same text');
-  const section = environmentSection(services, { agent: tom, mode: general, route: { engine: 'codex' } as never }, offered, { platform: 'linux', version: '', release: '6.8', hostname: 'pc' });
-  assert.ok(!section.includes('web.search'), 'Codex searches with its own: no second search named');
-  assert.ok(!/\d+ tools/.test(section), 'no counts in the stable part');
 });
 test('B-050 K10: chat.read and chat.direct join the base core for less than 600 tokens of spec (chars / 4)', () => {
   const { registry } = rig();

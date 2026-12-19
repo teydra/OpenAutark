@@ -273,14 +273,16 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const closing = closingLine(services, plan, request, Math.max(delta.lastSeq, plan.memberCursor, hadTo(request.control, plan.conversationId, plan.conversationId)));
   // A turn without a session looks back first: the handover, the messages so far, my other work, a few older hits.
   const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
+  // Only a compaction not yet taken up is the reason for this fresh start; any other one says so (projection.ts).
+  const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
   const before = session || prefix ? [] : freshStart(services, {
-    agentId: plan.agent.id, thread: plan.thread, head: PROJECTION.history, focus: plan.focus, given: delta.shown, asText: !engine.caps.history,
+    agentId: plan.agent.id, thread: plan.thread, head, focus: plan.focus, given: delta.shown, asText: !engine.caps.history,
     ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
     // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
     answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   });
   const earlier = engine.caps.history && before.length ? before : undefined;
-  if (prefix) lines.unshift(PROJECTION.history, prefix, PROJECTION.fresh);
+  if (prefix) lines.unshift(head, prefix, PROJECTION.fresh);
   else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line

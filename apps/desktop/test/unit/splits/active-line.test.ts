@@ -8,7 +8,7 @@
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
-import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
+import { shippedHow } from '../context/standard-file.ts';
 import assert from 'node:assert/strict';
 import { TOLD_ORIGIN, splitThread } from '../../../src/shared/model/splits.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -151,10 +151,9 @@ test('the volatile prompt: "My parts" in the agent\'s own turn while groups work
 
 test('Ultra is my own call, never a rule: How I work names my parts once, a short note on an older hinted message', () => {
   // Owner 08.11.2026: "Die soll es einfach selbst erkennen" – the composer's Ultra cell goes; the agent sees it for itself.
-  const how = standardFile('agent');
-  const line = how.split('\n').find((text) => text.includes('parallel part (`agents.split`)'))!; // 15.12.2026: slim How I work – quick steps stay, independent work goes to parallel parts
-  assert.ok(line, 'one bullet in How I work, the same in every mode');
-  assert.match(line, /`notify: true` brings a key result back early/);
+  const line = shippedHow().split('\n').find((text) => text.includes('so I split often'))!;
+  assert.ok(line, 'one thought in How I work, the same in every mode');
+  assert.match(line, /quicker done than explained, stays with me/, 'and when not to');
   assert.equal(ultraNote({ authorKind: 'human', meta: { ultra: true } }), ` ${ULTRA_NOTE}`);
   assert.equal(ULTRA_NOTE, '(the person thought splitting could help)');
   assert.equal(ultraNote({ authorKind: 'human', meta: {} }), '');

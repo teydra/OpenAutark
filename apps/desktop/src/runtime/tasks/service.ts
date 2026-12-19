@@ -296,8 +296,8 @@ export class TaskServiceImpl implements TaskService {
   }
 
   /** The person's Stop: a wait on 'paused' (who stopped it) until they or its owner move it on. */
-  pause(id: string, by: string): TaskView {
-    const task = pauseTask(this, id, by);
+  pause(id: string, by: string, why?: string): TaskView {
+    const task = pauseTask(this, id, by, why);
     return task ? this.emit(task) : this.views([this.require(id)])[0];
   }
 

@@ -24,7 +24,7 @@ One project folder that should become one agent working in it (its code, CLAUDE.
 - **Role lists** (JSON or Markdown): each entry or heading is one agent; lines like "Role:", "Reports to:",
   "Mode:" say what they look like.
 - **An agent folder of this app** (`agents/<id>/` with `SYSTEM.md`, `agent.json`, `skills/`): the
-  `SYSTEM.md` part from "## My role" on (older files: "## Your role") is its own; its own skills I copy with `skills.save`.
+  `SYSTEM.md` from "# Me" on (older files: "## My role" or "## Your role") is its own; its own skills I copy with `skills.save`.
 
 ## Skills of other providers
 Folders such as `.agent`, `.agents`, `.claude`, `.codex` or a project's `skills/` often hold SKILL.md skills:

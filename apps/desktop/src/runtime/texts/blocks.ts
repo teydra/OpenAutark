@@ -1,11 +1,12 @@
 // The editable AI texts as one list (KI-Texte 02.12.2026, owner: "pro Agent … die Vorschau vom Systemprompt … öffnen …
-// da ist der volle Systemprompt … diese Zusatzfelder … pro Agent speziell einstellen"): for Settings › AI the company's texts
-// (the standard "How I work", the company's own lines that add to it and the language agreement), for an agent's page its whole system prompt part by part and
-// every text it can hold its own copy of – "How I work" (its own on top of SYSTEM.md), its SYSTEM.md (role and what it has),
-// the language agreement, the Trust AI agreements (only in Trust AI mode). Each with its
-// level (standard, company, agent), the text as stored (placeholders unfilled) and the standard a "back to the standard"
-// brings. Writes go to the same files the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md), so
-// a running agent gets the change as changed lines in its next turn (agents/volatile-delta.ts).
+// da ist der volle Systemprompt … diese Zusatzfelder … pro Agent speziell einstellen"): for Settings › AI the company page
+// and Autark's "How I work", for an agent's page its whole system prompt part by part, the company page and its SYSTEM.md.
+// Since 19.12.2026 Autark's own texts are read here, not copied: what a company wants differently stands on its page. A
+// copy written before – "How I work", the language agreement, a Trust AI agreement of one agent – still stands and shows
+// here while it exists, to change it or take it back. Each with its level (standard, company, agent), the text as stored
+// (placeholders unfilled) and the standard a "back to the standard" brings. Writes go to the same files
+// the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md); a changed text of the agent's own or the
+// company's starts its sessions fresh (agents/session-key.ts).
 // Owns: these lists and the writes behind them. Never: decides who may call (rpc/handlers/texts.ts) or renders the prompt.
 
 import { mkdirSync, rmSync } from 'node:fs';
@@ -38,7 +39,6 @@ function prompts(s: RuntimeServices) {
   return s.prompts;
 }
 
-
 function cleanText(text: string | null, label: string): string | null {
   if (text === null) return null;
   if (text.length > MAX_BLOCK_TEXT || CONTROL.test(text)) throw new WorkforceError('bad_request', `${label} is plain text of at most ${MAX_BLOCK_TEXT} characters.`);
@@ -61,10 +61,12 @@ function writeOrRemove(file: string, text: string | null): void {
 
 /** The company's texts by id, in the order Settings › AI shows them – one table, so a new one is one line here. */
 const COMPANY_TEXTS = {
-  how: { name: STANDARD, title: 'How I work – the team\'s standard' },
-  'company-how': { name: 'company-how', title: 'How we work here – your own lines' },
+  'company-how': { name: 'company-how', title: 'What we settled here' },
+  how: { name: STANDARD, title: 'How I work – Autark\'s text' },
   language: { name: 'language', title: 'Language' },
 } as const satisfies Record<string, { name: PromptName; title: string }>;
+/** Said when someone writes a copy of one of Autark's texts where none stands. */
+const SHIPPED = 'This text is Autark\'s own and comes with its updates. What your company wants differently goes into "What we settled here".';
 type CompanyTextId = keyof typeof COMPANY_TEXTS;
 const isCompanyText = (id: string): id is CompanyTextId => Object.hasOwn(COMPANY_TEXTS, id);
 
@@ -77,26 +79,24 @@ function companyBlock(s: RuntimeServices, id: CompanyTextId): TextBlock {
   return {
     id, title,
     level: own.level, text: own.text, standard, ...(own.level === 'company' && file ? { file } : {}),
-    levels: ['company'], ...standardInfo(s, `prompts/${name}.md`),
+    levels: id === 'company-how' || own.level === 'company' ? ['company'] : [], ...standardInfo(s, id === 'how' ? 'prompts/work.md' : `prompts/${name}.md`),
   };
 }
 
-/**
- * Settings › AI: the standard "How I work" (with its parts for those who lead and per mode as written), the company's own
- * lines that add to it (company-how, empty standard) and the language agreement.
- */
+/** Settings › AI: the company page (company-how, empty until someone settles something), "How I work" and an own language text from before. */
 export function companyBlocks(s: RuntimeServices): TextBlock[] {
-  return (Object.keys(COMPANY_TEXTS) as CompanyTextId[]).map((id) => companyBlock(s, id));
+  return (Object.keys(COMPANY_TEXTS) as CompanyTextId[]).map((id) => companyBlock(s, id)).filter((block) => block.id !== 'language' || block.text);
 }
 
-/** The company's own copy of 'how', 'company-how' or 'language' (null, or the standard's text: removed – the standard stands again). */
+/** The company page, or a copy of 'how' or 'language' from before (null, or the standard's text: removed – the standard stands again). */
 export function setCompanyText(s: RuntimeServices, id: string, text: string | null): TextBlock {
-  if (!isCompanyText(id)) throw new WorkforceError('bad_request', 'The company has its own copy of "how", "company-how" or "language"; the security texts are in Settings › Security.');
+  if (!isCompanyText(id)) throw new WorkforceError('bad_request', 'The company\'s texts are "company-how", and "how" or "language" where a copy stands; the security texts are in Settings › Security.');
   const set = prompts(s);
   const { name } = COMPANY_TEXTS[id];
   const clean = cleanText(text, 'A text');
   const file = set.companyFile(name);
   if (!file) throw new WorkforceError('unavailable', 'This runtime has no data folder.');
+  if (clean !== null && id !== 'company-how' && set.resolve(name).level !== 'company') throw new WorkforceError('bad_request', SHIPPED);
   writeOrRemove(file, clean === null || clean === set.standardText(name) ? null : clean);
   set.invalidate(`${name}.md`);
   return companyBlock(s, id);
@@ -136,16 +136,16 @@ function howBlock(s: RuntimeServices, agent: Agent): TextBlock {
   try { own = ownHowIWork(s.org.instructions(agent.id)).how; } catch { own = ''; }
   const level: TextLevel = own ? 'agent' : company.level;
   return {
-    id: 'how', title: 'How I work', level, text: own || standard, standard, levels: ['company', 'agent'],
+    id: 'how', title: 'How I work', level, text: own || standard, standard, levels: own ? ['agent'] : company.level === 'company' ? ['company'] : [],
     ...(own ? { file: path.join(agentFolder(s.paths.data, agent.id), 'SYSTEM.md') } : company.level === 'company' && set.companyFile(STANDARD) ? { file: set.companyFile(STANDARD)! } : {}),
-    ...standardInfo(s, 'prompts/standard.md'),
+    ...standardInfo(s, 'prompts/work.md'),
   };
 }
 
 function systemBlock(s: RuntimeServices, agent: Agent): TextBlock {
   let rest = '';
   try { rest = ownHowIWork(s.org.instructions(agent.id)).rest; } catch { rest = ''; }
-  return { id: 'system', title: 'My role and what I have here (SYSTEM.md)', level: 'agent', text: rest, standard: '', file: path.join(agentFolder(s.paths.data, agent.id), 'SYSTEM.md'), levels: ['agent'] };
+  return { id: 'system', title: 'Who I am (SYSTEM.md)', level: 'agent', text: rest, standard: '', file: path.join(agentFolder(s.paths.data, agent.id), 'SYSTEM.md'), levels: ['agent'] };
 }
 
 function languageBlock(s: RuntimeServices, agent: Agent): TextBlock {
@@ -153,7 +153,7 @@ function languageBlock(s: RuntimeServices, agent: Agent): TextBlock {
   const company = set.resolve('language');
   const mine = set.resolve('language', { agentId: agent.id });
   const file = mine.level === 'agent' ? set.agentFile('language', agent.id) : mine.level === 'company' ? set.companyFile('language') : undefined;
-  return { id: 'language', title: 'Language', level: mine.level, text: mine.text, standard: company.text, ...(file ? { file } : {}), levels: ['company', 'agent'], ...standardInfo(s, 'prompts/language.md') };
+  return { id: 'language', title: 'Language', level: mine.level, text: mine.text, standard: company.text, ...(file ? { file } : {}), levels: ['agent'] };
 }
 
 function securityBlock(s: RuntimeServices, agent: Agent, topic: SecurityTopic): TextBlock {
@@ -167,12 +167,10 @@ function securityBlock(s: RuntimeServices, agent: Agent, topic: SecurityTopic): 
   };
 }
 
-/** The agent's editable texts in the order they stand in its prompt: the standard, the company's lines on top of it (company-wide), then its own. */
+/** The agent's texts in the order they stand in its prompt: who it is, how it works, the company page, then its own copies from before. */
 function agentBlocks(s: RuntimeServices, agent: Agent): TextBlock[] {
-  const blocks = [howBlock(s, agent), companyBlock(s, 'company-how'), systemBlock(s, agent)];
-  if (trustHere(s)) for (const topic of TRUST_TOPICS) blocks.push(securityBlock(s, agent, topic));
-  blocks.push(languageBlock(s, agent));
-  return blocks;
+  const before = [...(trustHere(s) ? TRUST_TOPICS.map((topic) => securityBlock(s, agent, topic)) : []), languageBlock(s, agent)].filter((block) => block.level === 'agent');
+  return [systemBlock(s, agent), howBlock(s, agent), companyBlock(s, 'company-how'), ...before];
 }
 
 /** The agent's system prompt as it reads it now, part by part, with its editable texts and placeholders. */
@@ -192,6 +190,7 @@ export function setAgentText(s: RuntimeServices, agentId: string, id: string, te
   if (id === 'how' || id === 'system') {
     const now = ownHowIWork(s.org.instructions(agent.id));
     let how = id === 'how' ? clean ?? '' : now.how;
+    if (id === 'how' && how && !now.how) throw new WorkforceError('bad_request', SHIPPED);
     if (how && how.split('\n', 1)[0]?.trim() !== WORK_HEADING) how = `${WORK_HEADING}\n${how}`;
     if (id === 'how' && how && how === howBlock(s, agent).standard) how = ''; // the team's text itself is no copy of its own
     const rest = id === 'system' ? clean ?? '' : now.rest;

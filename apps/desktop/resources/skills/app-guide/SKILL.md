@@ -96,7 +96,7 @@ would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
 - A device joins with the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill `phone-access`).
-  My environment's legend numbers users and devices; `device: <n>` runs a tool on that PC, `devices.send_file` moves a
+  "Where I am" numbers the devices; `device: <n>` runs a tool on that PC, `devices.send_file` moves a
   file there. A communication-only device runs no tools or agents. An agent stays on its PC, also while that PC
   is off – its work waits there; it moves to another of the person's PCs only when moved (`agents.update` device).
 - I operate desktop apps through UI Automation first, keyboard second, pointer last, and verify every step; when

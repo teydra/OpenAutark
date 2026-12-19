@@ -1,8 +1,5 @@
-// The team's standard SYSTEM.md (org/standard.ts): SYSTEM.md holds only the agent's own text.
-// - one prompt file, standard.md (KI-Texte 02.12.2026): the kind picks its {{#leads}} / {{^leads}} parts; the mode stance stands once,
-//   in "What <name> and I agreed" (security/agreements.ts – owner 06.12.2026: each rule once), so both modes read the same text;
-// - standardHow is the rendered "# How I work" of a kind, read from the shipped standard (the person's own version wins);
-// - a hire's file has the role and what-I-have-here parts, no How I work and no comment;
+// "# How I work" (org/standard.ts): SYSTEM.md holds only the agent's own text, the shipped areas are read from their files.
+// - standardHow joins them, the same for every kind and mode; a company's own copy from before stays in force with its parts;
 // - the old "<!-- Autark standard: … -->" block of an older file is dropped by the next write of the text; a text of nothing
 //   but that block writes nothing, so it can never become the newer file on a linked PC and replace the real text;
 // - the prompt with and without an old block: context/prompt.test.ts.
@@ -12,38 +9,41 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
-import { systemMdValues } from '../../../src/runtime/org/hire.ts';
-import { STANDARD, standardHow, standardValues, withoutOldStandard, type StandardKind } from '../../../src/runtime/org/standard.ts';
-import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
+import { HOW_FILES, PromptTemplates, renderTemplate } from '../../../src/runtime/context/templates.ts';
+import { standardHow, standardValues, withoutOldStandard, type StandardKind } from '../../../src/runtime/org/standard.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 
-const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
 const OLD = '<!-- Autark standard: agent · 0123abcd\nThe team\'s standard SYSTEM.md for this kind of agent.\n\n# How I work\nA -- > B\n-->';
 
 function org() {
-  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind) => prompts.renderText(STANDARD, { ...systemMdValues(settings), ...values, ...standardValues(kind) });
-  return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd });
+  return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
 }
 
-test('one standard: the kind picks Leading or Doing my part, the mode changes nothing; standardHow is the rendered "# How I work"', () => {
+test('How I work is one text for everyone: the shipped areas in their order, the same for each kind and mode', () => {
+  const how = standardHow(prompts, 'worker', {});
+  assert.ok(how.startsWith('# How I work\n'), how.slice(0, 60));
+  assert.doesNotMatch(how, /\{\{|\n\n\n|<!--/, 'no placeholder, comment or empty line is left');
+  for (const kind of ['manager', 'assistant', 'worker'] as const) {
+    for (const mode of ['trust', 'secure'] as const) assert.equal(standardHow(prompts, kind, {}, mode), how);
+  }
+  const areas = HOW_FILES.map((name) => prompts.standardText(name));
+  let at = -1;
+  for (const area of areas) {
+    const next = how.indexOf(area.trim().split('\n').at(-1)!);
+    assert.ok(next > at, `each area once, in order: ${area.slice(0, 40)}`);
+    at = next;
+  }
+  assert.equal(standardHow({ renderText: () => '' }, 'worker', {}), '', 'none installed: nothing');
+  assert.equal(standardHow({ renderText: () => 'Not a standard.' }, 'worker', {}), '', 'a text that does not begin with How I work is none');
+});
+
+test('a company\'s own copy from before keeps its parts for one who leads and for each mode', () => {
   assert.deepEqual(['manager', 'assistant', 'worker'].map((kind) => standardValues(kind as StandardKind).leads), ['yes', '', '']);
-  const values = { user_name: 'Ada' };
-  const secure = standardHow(prompts, 'worker', values, 'secure');
-  assert.equal(secure, standardHow(prompts, 'worker', values, 'trust'), 'the mode stance stands once, in the agreements section – the standard reads the same in both modes');
-  assert.ok(!secure.includes('runs this PC in'), 'no second copy of the mode line');
-  assert.doesNotMatch(secure, /\{\{|\n\n\n/, 'no placeholder or empty line is left by a hidden part');
-  const worker = standardHow(prompts, 'worker', values);
-  const lead = standardHow(prompts, 'manager', values);
-  assert.match(worker, /^# How I work\nI work for Ada like a capable colleague/);
-  assert.ok(worker.includes('\n## Doing my part\n') && !worker.includes('## Leading'));
-  assert.ok(lead.includes('\n## Leading\n') && !lead.includes('## Doing my part') && !lead.includes('## My role'), 'the manager standard leads; its role part is not in it');
-  assert.equal(standardHow(prompts, 'assistant', values), worker, 'an assistant reads the agent standard');
-  assert.equal(standardHow({ renderText: () => '' }, 'worker', values), '', 'no standard installed: nothing');
-  assert.equal(standardHow({ renderText: () => 'Not a standard.' }, 'worker', values), '', 'a text that does not begin with How I work is no standard');
+  const own = { renderText: (_name: string, values: Readonly<Record<string, string>>) => renderTemplate('# How I work\nFor {{user_name}}.{{#leads}} I lead.{{/leads}}{{#secure}} Secure.{{/secure}}\n\n## My role\n{{role}}.', values) };
+  assert.equal(standardHow(own, 'manager', { user_name: 'Ada' }), '# How I work\nFor Ada. I lead.');
+  assert.equal(standardHow(own, 'worker', { user_name: 'Ada' }, 'secure'), '# How I work\nFor Ada. Secure.');
 });
 
 test('an old comment block goes with the next write; the rest of the text is untouched', () => {
@@ -52,17 +52,6 @@ test('an old comment block goes with the next write; the rest of the text is unt
   assert.equal(withoutOldStandard(`# Mine\n\n${OLD}\n\nMore of mine.\n\n${OLD}`), '# Mine\n\nMore of mine.', 'every copy, a "-- >" inside cannot end it early');
   assert.equal(withoutOldStandard('# Mine\n<!-- my own note -->\nText.'), '# Mine\n<!-- my own note -->\nText.', 'a comment of the agent\'s own stays');
   assert.equal(withoutOldStandard(OLD), '');
-});
-
-test('a hire\'s file: role and what it has here, no How I work, no comment; the leader\'s file is the same shape', () => {
-  const o = org();
-  const manager = o.ensureSeed()!;
-  const writer = o.create({ template: 'writer', name: 'Wes', createdBy: manager.id });
-  for (const agent of [manager, writer]) {
-    const text = o.instructions(agent.id);
-    assert.ok(text.startsWith('## My role\n') && text.includes('\n## What I have here\n'), text.slice(0, 80));
-    assert.doesNotMatch(text, /# How I work|<!--|\{\{/);
-  }
 });
 
 test('an edit of an older file drops its comment; an edit of nothing but the comment writes nothing', () => {

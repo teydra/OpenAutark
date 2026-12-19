@@ -123,14 +123,14 @@ test('turn path: new session full; resumed only what changed; a failed turn reco
   assert.equal((await h.turn()).status, 'done');
   const first = volatileOf(h.calls[0]);
   assert.equal(h.calls[0].session, undefined);
-  for (const header of ['## Now', '## My chats']) assert.ok(first.includes(header), `new session: ${header}`);
+  for (const header of ['Now: ', '## My chats']) assert.ok(first.includes(header), `new session: ${header}`);
 
   h.clock.advance(5 * 60_000);
   h.send('Next');
   await h.turn();
   const resumed = volatileOf(h.calls[1]);
   assert.equal(h.calls[1].session?.ref, 'codex-s1');
-  assert.ok(resumed.includes('## Now'), 'the time changed');
+  assert.ok(resumed.includes('Now: '), 'the time changed');
   assert.ok(!resumed.includes('## My chats'), 'stable chat lines: a new line in the waking chat is no news mark');
   assert.ok(resumed.length < first.length);
 
@@ -153,7 +153,7 @@ test('turn path: new session full; resumed only what changed; a failed turn reco
   await h.turn();
   const renewed = h.calls[5];
   assert.equal(renewed.session, undefined, 'a renewed (new) session');
-  for (const header of ['## Now', '## My chats', '## My quests']) assert.ok(volatileOf(renewed).includes(header), `renewed: ${header}`);
+  for (const header of ['Now: ', '## My chats', '## My quests']) assert.ok(volatileOf(renewed).includes(header), `renewed: ${header}`);
 });
 
 test('turn path: after the engine compacted the session (result.compacted) the next turn gets every section again', async () => {
@@ -173,7 +173,7 @@ test('turn path: after the engine compacted the session (result.compacted) the n
   await h.turn();
   const after = h.calls[3];
   assert.equal(after.session?.ref, 'codex-s1', 'the same session resumes');
-  for (const header of ['## Now', '## My chats']) assert.ok(volatileOf(after).includes(header), `after compaction: ${header}`);
+  for (const header of ['Now: ', '## My chats']) assert.ok(volatileOf(after).includes(header), `after compaction: ${header}`);
   h.send('Then');
   await h.turn();
   assert.ok(!volatileOf(h.calls[4]).includes('## My chats'), 'recorded again after a finished turn: deltas resume');

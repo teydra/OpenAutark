@@ -1,12 +1,12 @@
 // Device information for the agents (system/device-info.ts):
-// - the live line: RAM and disk in coarse steps, "(low)" below the limits, Windows' commit and the battery only when they matter;
+// - the words for the live block: free memory and disk in coarse steps, and a sentence only for what is low;
 // - the alert: once when a value turns low, into the turns at work only, again only after it was fine for RECOVER_MS;
 // - a changed number sends this one line again, no other section.
 // Owns: these assertions only. Never: this PC's real numbers in an asserted text.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK_MS, DISK_LIMITS, DeviceInfo, MEMORY_LIMITS, RECOVER_MS, deviceLine, diskSpace, gb } from '../../../src/runtime/system/device-info.ts';
+import { CHECK_MS, DISK_LIMITS, DeviceInfo, MEMORY_LIMITS, RECOVER_MS, deviceHint, deviceState, diskSpace, gb } from '../../../src/runtime/system/device-info.ts';
 import { CRITICAL_BYTES } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
@@ -53,16 +53,16 @@ function setup(t: TestContext, platform: NodeJS.Platform = 'win32') {
   };
 }
 
-test('the line: RAM and disk of this PC, a few tokens', () => {
+test('the words: memory and disk of this PC, and a sentence only for what is low', () => {
   const ram = { free: 3.7 * GB, total: 11.8 * GB };
   const disk = { name: 'C:', free: 123 * GB, total: 236.9 * GB };
-  assert.equal(deviceLine({ ram, disk }), 'Device: RAM 3.5 of 12 GB free · C: 120 of 237 GB free');
-  assert.equal(deviceLine({ ram }), 'Device: RAM 3.5 of 12 GB free', 'a disk that cannot be read is left out');
-  assert.equal(deviceLine({ ram, disk, commit: 4 * GB, battery: true }), 'Device: RAM 3.5 of 12 GB free · on battery · C: 120 of 237 GB free', 'commit only when low');
-  assert.equal(
-    deviceLine({ ram: { ...ram, free: 0.35 * GB }, commit: 0.8 * GB, disk: { ...disk, free: 0.17 * GB } }),
-    "Device: RAM 0.3 of 12 GB free (low) · RAM plus page file 0.8 GB left · C: 0.1 of 237 GB free (low) – I make room from temp files, caches and build output, never from anyone's work or data",
-  );
+  assert.equal(deviceState({ ram, disk }), '3.5 of 12 GB memory and 120 of 237 GB disk free');
+  assert.equal(deviceState({ ram }), '3.5 of 12 GB memory free', 'a disk that cannot be read is left out');
+  assert.equal(deviceHint({ ram, disk, commit: 4 * GB }), '', 'nothing is low');
+  assert.equal(deviceHint({ ram, disk, battery: true }), 'This PC runs on battery now.');
+  const low = deviceHint({ ram: { ...ram, free: 0.35 * GB }, disk: { ...disk, free: 0.17 * GB } });
+  assert.match(low, /^This PC has only 0\.3 GB of RAM free\. /);
+  assert.ok(low.endsWith("This PC has only 0.1 GB free on C:. I make room from temp files, caches and build output, never from anyone's work or data."), low);
 });
 
 test('the steps are coarse and rounded down', () => {
@@ -72,10 +72,10 @@ test('the steps are coarse and rounded down', () => {
 test('the limits: disk below 2 GB, memory below the turn gate\'s own limit', () => {
   assert.deepEqual(DISK_LIMITS, { low: 2 * GB, fine: 3 * GB });
   assert.deepEqual(MEMORY_LIMITS, { low: CRITICAL_BYTES, fine: 1.5 * GB });
-  const line = (free: number, disk: number) => deviceLine({ ram: { free, total: 12 * GB }, disk: { name: 'C:', free: disk, total: 237 * GB } });
-  assert.doesNotMatch(line(1 * GB, 2 * GB), /low/, 'on the limit: not low');
-  assert.match(line(1 * GB - 1, 2 * GB), /RAM 0\.9 of 12 GB free \(low\)/);
-  assert.match(line(1 * GB, 2 * GB - 1), /C: 1\.9 of 237 GB free \(low\)/);
+  const hint = (free: number, disk: number) => deviceHint({ ram: { free, total: 12 * GB }, disk: { name: 'C:', free: disk, total: 237 * GB } });
+  assert.equal(hint(1 * GB, 2 * GB), '', 'on the limit: not low');
+  assert.match(hint(1 * GB - 1, 2 * GB), /^This PC has only 0\.9 GB of RAM free\./);
+  assert.match(hint(1 * GB, 2 * GB - 1), /^This PC has only 1\.9 GB free on C:\./);
 });
 
 test('a disk that turns low is told once to every turn at work, and again only after it was fine for a while', (t) => {
@@ -139,7 +139,7 @@ test('nobody is woken and nothing is read while no turn runs; what is low at the
   assert.equal(f.reads(), 0, 'idle: no reading');
   f.work('a');
   assert.deepEqual(f.pass(RECOVER_MS), [], 'low since before the turn');
-  assert.match(f.info.line(), /C: 1\.0 of 237 GB free \(low\)/);
+  assert.match(deviceHint(f.info.read()), /only 1\.0 GB free on C:/);
   f.work();
   const before = f.reads();
   f.pass(RECOVER_MS);
@@ -198,9 +198,10 @@ test('a disk that cannot be read is neither low nor recovered; a failing reading
   assert.ok(here && here.total > 0 && here.free <= here.total);
 });
 
-test('a changed number sends this line again and no other section', () => {
-  const sections = (device: string) => [{ name: 'environment', text: '## My environment now\nSystem: all parts ok' }, { name: 'device', text: device }];
-  const first = volatileDelta(sections('Device: RAM 3.5 of 12 GB free'), undefined);
-  assert.equal(volatileDelta(sections('Device: RAM 3.5 of 12 GB free'), first.sections).text, '');
-  assert.equal(volatileDelta(sections('Device: RAM 3 of 12 GB free'), first.sections).text, 'Device: RAM 3 of 12 GB free');
+test('a changed number sends "# Where I am" again and no other section', () => {
+  const sections = (free: string) => [{ name: 'where', text: `# Where I am\nI am working on the PC Desk (Windows 11; ${free} of 12 GB memory free).` }, { name: 'around', text: 'PCs: Desk (device 1).' }];
+  const first = volatileDelta(sections('3.5'), undefined);
+  assert.equal(volatileDelta(sections('3.5'), first.sections).text, '');
+  const next = volatileDelta(sections('3'), first.sections).text;
+  assert.ok(next.includes('3 of 12 GB memory free') && !next.includes('PCs:'), next);
 });

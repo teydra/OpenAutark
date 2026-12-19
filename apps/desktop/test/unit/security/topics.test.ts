@@ -1,18 +1,17 @@
-// Owns: the security topic files (runtime/security/topics.ts): defaults with the person's name, the person's save (a
-// text equal to the default removes the file), the change log, an edit on disk taken over in Trust AI mode and put back
-// in Secure mode (kept as <topic>.rejected.md), a linked PC's copy accepted before it lands, a file that is no text moved
-// aside. Never: the prompt section (agreements.test.ts) or the RPC (security-mode.test.ts).
+// Owns: the security topic files (runtime/security/topics.ts): a topic nobody wrote is empty, the person's save (an
+// emptied text removes the file), their name filled in, the change log, an edit on disk taken over in Trust AI mode and put
+// back in Secure mode (kept as <topic>.rejected.md), a linked PC's copy accepted before it lands, a file that is no text
+// moved aside. Never: the live line of the mode (agreements.test.ts) or the RPC (security-mode.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SecurityTopics, fillName, topicOfRel } from '../../../src/runtime/security/topics.ts';
 import { readSecurityChanges, type LogKv } from '../../../src/runtime/settings/security-log.ts';
-import { CRITICAL_TOPICS, MAX_TOPIC_TEXT, SECURE_EXTRA_TOPICS, TRUST_TOPICS, securityDefaults, type SecurityMode } from '../../../src/shared/model/security-settings.ts';
+import { MAX_TOPIC_TEXT, securityDefaults, type SecurityMode } from '../../../src/shared/model/security-settings.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { clock, tempDir } from '../store/helpers.ts';
 
-const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as never;
 const PERSON = { kind: 'person', name: 'Ada' } as const;
 
@@ -22,21 +21,20 @@ function rig(mode: SecurityMode = 'trust') {
   const kv: LogKv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns, key, value) => { store.set(`${ns}/${key}`, value); } };
   const state = { settings: { profile: { name: 'Ada' }, security: securityDefaults(mode) } as unknown as Settings };
   const time = clock();
-  const make = () => new SecurityTopics({ dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => state.settings }, kv, clock: time, log: silent });
+  const make = () => new SecurityTopics({ dataDir: temp.dir, settings: { get: () => state.settings }, kv, clock: time, log: silent });
   const file = (m: SecurityMode, topic: string) => path.join(temp.dir, 'security', m, `${topic}.md`);
   const write = (m: SecurityMode, topic: string, text: string) => { mkdirSync(path.dirname(file(m, topic)), { recursive: true }); writeFileSync(file(m, topic), text); };
   return { temp, kv, state, time, make, file, write, done: () => temp.cleanup() };
 }
 
-test('a topic without a file reads its default with the person\'s name; a topic without a default is empty', () => {
+test('a topic nobody wrote is empty; a written one reads with the person\'s name', () => {
   const h = rig();
   try {
     const topics = h.make();
+    for (const mode of ['trust', 'secure'] as const) for (const entry of topics.list(mode)) assert.deepEqual([entry.text, entry.isDefault], ['', true], `${mode}/${entry.topic}: the app ships no text here`);
+    topics.save('trust', 'money', 'I spend when {{name}} asked.', PERSON);
     const money = topics.list('trust').find((entry) => entry.topic === 'money')!;
-    assert.equal(money.isDefault, true);
-    assert.match(money.text, /^Money spent is gone\. I spend when Ada asked/);
-    assert.ok(!money.text.includes('{{name}}'));
-    assert.equal(topics.text('trust', 'team'), '', 'no default for team in Trust AI mode');
+    assert.deepEqual([money.text, money.isDefault], ['I spend when Ada asked.', false]);
     assert.equal(topics.list('secure').length, 14, 'every topic of a mode');
     assert.equal(fillName('Ask {{name}}.', '  '), 'Ask the person.');
     assert.deepEqual(topicOfRel('security/secure/money.md'), { mode: 'secure', topic: 'money' });
@@ -46,57 +44,7 @@ test('a topic without a file reads its default with the person\'s name; a topic 
   } finally { h.done(); }
 });
 
-test('the shipped Trust texts act with a line of report; an irreversible guess is prepared; Secure sends a doubt to the person', () => {
-  const h = rig();
-  try {
-    const topics = h.make();
-    const trust = topics.list('trust').filter((entry) => entry.text);
-    assert.deepEqual(trust.map((entry) => entry.topic).sort(), ['accounts', 'captcha', 'computer', 'general', 'message', 'money', 'phone', 'publish', 'setup', 'write']);
-    for (const { topic, text } of trust) {
-      assert.doesNotMatch(text, /\bI ask\b|ask about first|as a draft first|I bring .* first|I show it before|or ask\b/, `${topic}: acting, preparing or a line of report, no asking first`);
-      assert.ok(!text.includes('{{name}}'), topic);
-    }
-    const general = topics.text('trust', 'general');
-    assert.match(general, /^I decide and act – that is why Ada chose this mode\./);
-    assert.match(general, /can't be undone and rests only on a guess I prepare to the last click/, 'an irreversible guess still stops at the last click');
-    assert.match(topics.text('trust', 'money'), /I prepare to the last click and leave to them with the amount and the link\.$/);
-    assert.match(topics.text('trust', 'publish'), /goes to Ada as a finished piece before it goes out/, 'a first of a kind goes to the person finished');
-    assert.match(topics.text('trust', 'message'), /needs their own word; without it I leave that point open and send the rest/);
-    assert.match(topics.text('trust', 'write'), /keep a copy if it may be important\.$/);
-    assert.match(topics.text('secure', 'general'), /In this mode a doubt about a step beyond my own work goes to Ada\.$/);
-  } finally { h.done(); }
-});
-
-// Owner 24.11.2026 (task_nkrfq0dt): the bot-check text reads word for word as he wrote it, in both modes – KI-Texte
-// 02.12.2026: with the other human checks named ("so Menschenprüfungen, so Slider … aber es trotzdem so simpel wie möglich
-// halten"); every topic a mode shows has its default, short (at most three sentences), and the hard limits stay in it.
-test('the shipped texts: the bot check word for word, every shown topic present and short, the hard limits kept', () => {
-  const h = rig();
-  try {
-    const topics = h.make();
-    const BOT = 'I don\'t solve checks like "I\'m not a robot", picture puzzles or sliders to drag – anything that tests whether I am human.';
-    assert.equal(topics.text('trust', 'captcha'), BOT);
-    assert.equal(topics.text('secure', 'captcha'), BOT);
-    for (const mode of ['trust', 'secure'] as const) {
-      const shown = mode === 'trust' ? TRUST_TOPICS : [...SECURE_EXTRA_TOPICS, ...CRITICAL_TOPICS.secure];
-      for (const topic of shown) {
-        const text = topics.text(mode, topic);
-        assert.ok(text.length > 0, `${mode}/${topic} has a default`);
-        assert.ok(!text.includes('{{name}}'), `${mode}/${topic}`);
-        const sentences = text.split(/\n\s*\n/).flatMap((part) => part.split(/(?<=[.!?])\s+(?=[A-Z{])/)).filter((s) => s.trim());
-        // CEO 19.12.2026: the general text also says how far I go on by myself and what makes me pause; the rest stays at 3.
-        assert.ok(sentences.length <= (topic === 'general' ? 8 : 3), `${mode}/${topic}: ${sentences.length} sentences`);
-      }
-    }
-    assert.match(topics.text('trust', 'money'), /full price, including anything that repeats/, 'money: the full price, repeats included');
-    assert.match(topics.text('trust', 'message'), /a date, a price, a promise – needs their own word/, 'messages: no new commitment without the person');
-    assert.match(topics.text('trust', 'accounts'), /Passwords and codes stay out of chats, files and logs\./, 'accounts: no values in texts');
-    assert.match(topics.text('secure', 'accounts'), /Passwords and codes stay out of chats, files and logs\./);
-    assert.match(topics.text('secure', 'money'), /^Spending money is closed in this company/);
-  } finally { h.done(); }
-});
-
-test('the person\'s save writes the file and is logged; the default text again (or null) removes it', () => {
+test('the person\'s save writes the file and is logged; an emptied text (or null) removes it', () => {
   const h = rig();
   try {
     const topics = h.make();
@@ -106,14 +54,14 @@ test('the person\'s save writes the file and is logged; the default text again (
     const [entry] = readSecurityChanges(h.kv);
     assert.equal(entry?.field, 'security/trust/money.md');
     assert.deepEqual(entry?.by, PERSON);
-    assert.match(entry!.from, /^\(default\) Money spent is gone/);
-    const back = topics.save('trust', 'money', topics.defaultText('trust', 'money'), PERSON);
-    assert.equal(back.isDefault, true, 'the default text again: no file of its own');
+    assert.equal(entry!.from, '', 'there was no text before');
+    const back = topics.save('trust', 'money', ' \n', PERSON);
+    assert.deepEqual([back.text, back.isDefault], ['', true], 'emptied: no file of its own');
     assert.equal(existsSync(h.file('trust', 'money')), false);
-    topics.save('trust', 'captcha', '', PERSON);
-    assert.equal(topics.text('trust', 'captcha'), '', 'an empty text is a choice too: nothing for this topic');
+    topics.save('trust', 'captcha', 'Such checks I leave to Ada.', PERSON);
     topics.save('trust', 'captcha', null, PERSON);
-    assert.match(topics.text('trust', 'captcha'), /I'm not a robot/);
+    assert.equal(topics.text('trust', 'captcha'), '');
+    assert.equal(existsSync(h.file('trust', 'captcha')), false);
     const count = readSecurityChanges(h.kv).length;
     topics.save('trust', 'captcha', null, PERSON);
     assert.equal(readSecurityChanges(h.kv).length, count, 'a save that changes nothing writes nothing');
@@ -147,7 +95,7 @@ test('FX1 H4: in Trust AI mode an edit of a Secure text is put back (it would ru
     topics.reconcile();
     assert.equal(existsSync(h.file('secure', 'money')), false, 'the new file goes again');
     assert.equal(readFileSync(path.join(h.temp.dir, 'security', 'secure', 'money.rejected.md'), 'utf8').trim(), 'Spend what you like.');
-    assert.equal(topics.text('secure', 'money'), topics.defaultText('secure', 'money'));
+    assert.equal(topics.text('secure', 'money'), '');
     assert.equal(topics.isAccepted('security/secure/money.md', null), true);
     h.write('trust', 'publish', 'I post drafts only.\n');
     topics.reconcile();
@@ -207,6 +155,6 @@ test('a file that is no text is moved aside in either mode and the accepted text
     topics.reconcile();
     assert.equal(existsSync(path.join(path.dirname(h.file('trust', 'phone')), 'phone.rejected.md')), true);
     assert.equal(existsSync(h.file('trust', 'phone')), false);
-    assert.match(topics.text('trust', 'phone'), /Ada's phone is personal/);
+    assert.equal(topics.text('trust', 'phone'), '', 'nobody wrote one before');
   } finally { h.done(); }
 });

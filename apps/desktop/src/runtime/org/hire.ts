@@ -4,15 +4,13 @@
 // secretary) is a step apart from the company: hired by an agent she still works for the person (role, mode and
 // instructions come from the template only). Placed in the template's area (areaKind/forKind in
 // org/spaces.ts), a same-kind manager's first.
-// Every new agent starts from the team's standard SYSTEM.md (org/standard.ts: resources/prompts/standard.md – its parts for one
-// who leads for a hire from a leading template – manager, head –, or the person's own version in <data>/prompts):
-// "## My role" with the template's or creator's text right below its lines, then "## What I have here" – and makes it its
-// own in its first turn (the standard's role part says so; skill system-prompt). The standard's "# How I work" is not
-// copied: the prompt reads it from the shipped standard (context/prompt-stable.ts). The creator's instructions are the new
-// agent's "who you are"; for a template hire by an agent they stand below the template's body (withTemplateBody). A text that begins with "## My role" is the whole own part; one that begins with "# How I work" is
-// a whole SYSTEM.md. A hire without a name gets a free human first name (org/first-names.ts); a taken name gets a number;
+// Every new agent starts with a small SYSTEM.md (org/me.ts: resources/prompts/system.md filled in): its name and role, one
+// line for who leads or does not, and its job – the template's or the creator's text, which the agent rewrites as it learns
+// the work. How it works is not copied: the prompt reads Autark's shipped text (context/prompt-stable.ts). For a template
+// hire by an agent the creator's text stands below the template's (withTemplateBody). A text with headings of its own stands
+// below the head; one that begins with "# Me" or "# How I work" is a whole SYSTEM.md. A hire without a name gets a free human first name (org/first-names.ts); a taken name gets a number;
 // the template's role stays its role. How far the team goes on this PC is no line of SYSTEM.md: the security mode stands
-// in the stable prompt (owner 19.11.2026, security/agreements.ts). A hire starts without a fixed effort (modelPolicy {}).
+// in the live block "Where I am" (security/agreements.ts). A hire starts without a fixed effort (modelPolicy {}).
 // Owns: these hiring rules and the new agent's fields. Never: saves it or emits events
 // (org/service.ts), or reads the database itself – the org facts come from the caller.
 
@@ -21,12 +19,11 @@ import { MAX_SYSTEM_MD } from '../../shared/model/agent-core.ts';
 import { newId } from '../../shared/ids.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import type { Agent, AgentTemplate, Space } from '../../shared/model/org.ts';
-import type { Settings } from '../../shared/model/system.ts';
 import type { OrgService } from '../contracts.ts';
 import { defaultAvatar } from './avatar.ts';
 import { freeFirstName } from './first-names.ts';
 import { areaKind } from './spaces.ts';
-import { HAVE_HEADING, isRoleHeading, ownHowIWork, WORK_HEADING } from './system-parts.ts';
+import { beginsWithMe, HAVE_HEADING, isRoleHeading, WORK_HEADING } from './system-parts.ts';
 import { cleanMode, cleanName, cleanSkills, cleanText } from './validate.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withoutOldStandard, type StandardKind } from './standard.ts';
@@ -47,18 +44,12 @@ export interface HireFacts {
   now(): number;
   /** identity-sync P4: the new agent's id (runtime/numbers syncedId – this device's next stamp); absent: an old-shape id. */
   newId?(): string;
-  /** The standard SYSTEM.md of `kind` rendered for the new agent (`values`: its role); absent or '' = none. */
-  systemMd?(values: Readonly<Record<string, string>>, kind: StandardKind): string | undefined;
+  /** The small SYSTEM.md of `kind` filled in for the new agent; absent or '' = none. */
+  systemMd?(facts: { name: string; role: string; job: string }, kind: StandardKind): string | undefined;
 }
 
 /** The longest instructions a hire takes (cleanText's limit below). */
 const MAX_INSTRUCTIONS = MAX_SYSTEM_MD; // one cap for SYSTEM.md (shared/model/agent-core.ts)
-
-/** The system-md prompt's values from the settings: the person's name (or "the person"). */
-export function systemMdValues(settings: Pick<Settings, 'profile'>): Record<string, string> {
-  const owner = settings.profile.name.trim() || 'the person';
-  return { owner, user_name: owner };
-}
 
 /** The line index of a real "## What I have here" heading – one inside a ``` or ~~~ fenced example is no section; -1 without. */
 function haveAt(lines: string[]): number {
@@ -81,18 +72,18 @@ export function splitAtHave(text: string): { head: string; tail: string } {
 const firstLine = (text: string): string => text.trim().split('\n', 1)[0]?.trim() ?? '';
 
 /**
- * The new agent's SYSTEM.md: `body` right under the standard's role line, the standard's "What I have here" below it
- * (unless `body` has its own). The standard's "# How I work" is left out (the prompt reads it from the shipped
- * standard). A body that begins with "## My role" replaces the standard's role heading and line; one that begins with
- * "# How I work" is taken whole. When both would not fit, the body alone.
+ * The new agent's SYSTEM.md: `body` as the job in the filled-in template (a role heading on top of it goes: the template
+ * says it). A body that begins with another heading stands below the head instead; a whole SYSTEM.md is taken as it is.
+ * When both would not fit, the body alone.
  */
-export function withSystemMd(body: string, template: string | undefined): string {
-  const standard = template?.trim();
-  const own = body.trim();
-  if (!standard || firstLine(own) === WORK_HEADING) return body;
-  const { head, tail } = splitAtHave(standard);
-  const above = isRoleHeading(firstLine(own)) ? '' : ownHowIWork(head).rest;
-  const text = [above, own, own && haveAt(own.split('\n')) >= 0 ? '' : tail].filter(Boolean).join('\n\n');
+export function withSystemMd(body: string, template: (job: string) => string | undefined): string {
+  const given = body.trim();
+  if (beginsWithMe(given) || firstLine(given) === WORK_HEADING) return body;
+  const own = isRoleHeading(firstLine(given)) ? given.split('\n').slice(1).join('\n').trim() : given;
+  const prose = !own.startsWith('#');
+  const head = template(prose ? own : '')?.trim();
+  if (!head) return body;
+  const text = prose ? head : `${head}\n\n${own}`;
   return text.length <= MAX_INSTRUCTIONS ? text : body;
 }
 
@@ -152,7 +143,8 @@ export function hiredAgent(input: CreateInput, org: HireFacts): { agent: Agent; 
     createdAt: now,
     updatedAt: now,
   };
-  const instructions = withoutOldStandard(withSystemMd(body, org.systemMd?.({ role }, kindOf(agent, []))));
+  const kind = kindOf(agent, []);
+  const instructions = withoutOldStandard(withSystemMd(body, (job) => org.systemMd?.({ name, role, job }, kind)));
   // After validation (no space left behind by a refused hire): the area, a same-kind manager's first.
   const area = areaKind(template);
   if (!agent.spaceId && area) agent.spaceId = org.spaceForKind(area, boss?.spaceId)?.id;

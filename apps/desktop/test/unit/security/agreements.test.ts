@@ -1,81 +1,73 @@
-// Owns: the stable prompt's "## What <name> and I agreed" (runtime/security/agreements.ts): Trust AI mode – the mode line
-// with the folder, a fact line only for a grave switch set to ask, the Trust texts under their headings; Secure mode – the
-// closed paragraph, one fact line per switch in order with its note below, money closed, Autark's window never, the
-// folder and app lists, the general and bot-check texts; deterministic.
-// Never: reading files (topics.test.ts).
+// Owns: the security mode's live line (runtime/security/agreements.ts): Trust AI names only what the app holds, with the
+// limit of what it sees; Full Autark adds its own line; Secure says what is open, what asks first and what is closed, from
+// the switches as stored; deterministic. Never: the gate itself (policy and service tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agreementsSection, type AgreementsInput } from '../../../src/runtime/security/agreements.ts';
+import { securityLine } from '../../../src/runtime/security/agreements.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 
-const texts: Record<string, string> = {
-  'trust/general': 'I check with Ada when I guess.',
-  'trust/money': 'Money spent is gone.',
-  'trust/captcha': 'No bot checks.',
-  'secure/read': 'Tax papers are private.\nThe rest is fine.',
-  'secure/money': 'Nothing is bought here.',
-  'secure/general': 'I picture Ada watching.',
-  'secure/captcha': 'No bot checks.',
-};
-const input = (security: SecuritySettings, name = 'Ada'): AgreementsInput => ({
-  security, name, folder: (mode) => `C:\\Data\\security\\${mode}`, text: (mode, topic) => texts[`${mode}/${topic}`] ?? '',
+const trust = (change: Partial<SecuritySettings> = {}): string => securityLine({ security: { ...securityDefaults('trust'), ...change } });
+const CODE = "A code sent to the CEO's phone or mail for a login I read there myself.";
+const secure = (change: Partial<SecuritySettings> = {}): string[] => securityLine({ security: { ...securityDefaults('secure'), ...change } }).split('\n');
+
+test('Trust AI, everything open: what I decide, what stays the CEO\'s, and that the app holds nothing', () => {
+  assert.equal(trust(), "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen). "
+    + "The CEO's alone: the security mode, its switches and the answers to the app's requests. The app holds none of my steps for an answer. " + CODE);
+  assert.equal(trust(), trust(), 'deterministic');
 });
 
-test('Trust AI mode: the mode line names the folder; a grave switch on ask is one fact line; the texts follow under their headings', () => {
-  const open = agreementsSection(input(securityDefaults('trust')));
-  assert.equal(open, [
-    '## What Ada and I agreed',
-    'Ada runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how Ada wants it done. They are files in C:\\Data\\security\\trust – I change one when Ada clearly wants it changed, in their own words, not because it would suit me. The PC\'s own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, Ada doesn\'t have to. In Autark itself I may change everything too – settings, profiles, companies, devices, agents –, with my tools or, where none fits, `wf call <method>` (`wf call rpc.methods` lists them); Ada\'s alone are the security mode and its switches and the answers to the app\'s security requests.',
-    '',
-    '### How I decide',
-    'I check with Ada when I guess.',
-    '',
-    '### Spending money',
-    'Money spent is gone.',
-    '',
-    '### Bot checks ("I\'m not a robot")',
-    'No bot checks.',
-  ].join('\n'));
-  const asks = agreementsSection(input({ ...securityDefaults('trust'), money: 'ask', publish: 'ask', commands: 'ask' }));
-  assert.match(asks, /\n- Spending money: the app asks Ada before each payment it can see \(stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself\) and holds it until they answer\.\n- Publishing: the app asks Ada before each post and holds it until they answer\.\n- A step the app blocked or Ada declined did not happen: I never report it, or the work that needed it, as done – my answer says plainly what was blocked and what is still missing\.\n\n### How I decide\n/);
-  assert.doesNotMatch(asks, /Running commands/, 'Trust AI mode reads only its three switches');
-  assert.equal(agreementsSection(input(securityDefaults('trust'))), open, 'deterministic');
+test('Trust AI with switches on ask: exactly those are named, with what the app cannot see', () => {
+  const held = trust({ money: 'ask', publish: 'ask', message: 'ask' });
+  assert.match(held, /The app holds what it sees of these until the CEO answers: a payment, a public post, a message to someone outside the company, a report to Autark's maker\. One it cannot see \(in another app, on a phone, behind a button it does not recognise\) I bring to the CEO myself\. A code sent /);
+  assert.ok(held.endsWith(CODE), held);
+  assert.match(trust({ money: 'ask' }), /until the CEO answers: a payment\. One it cannot see/);
+  assert.doesNotMatch(trust({ commands: 'ask', setup: 'ask' }), /until the CEO answers/, 'the other switches hold nothing in this mode');
 });
 
-test('Secure mode: one fact line per switch in order with its note below; money closed; lists named; the extra texts last', () => {
-  const security: SecuritySettings = { ...securityDefaults('secure'), readFolders: ['C:\\Users\\Ada\\Docs', 'D:\\Work'], computer: 'chosen', computerApps: ['excel', 'chrome'], web: 'yes' };
-  const text = agreementsSection(input(security));
-  const lines = text.split('\n');
-  assert.equal(lines[0], '## What Ada and I agreed');
-  assert.match(lines[1], /^Ada runs this PC in Secure mode\. Some things are closed: the app holds them closed and asks Ada when I need one – once, always for that setting, or always for that place\./);
-  assert.match(lines[1], /These agreements and the security settings are Ada's; the app keeps them closed to me\.$/);
-  const facts = lines.filter((line) => line.startsWith('- ')).map((line) => line.split(':')[0]);
-  assert.deepEqual(facts, ['- Reading files', '- Changing and deleting files', '- Running commands', '- The web', '- Operating apps on this PC', '- Operating Ada\'s phone', '- Messages to people outside the company', '- Publishing', '- Accounts, sign-ins and passwords', '- Autark\'s own setup', '- Hiring and changing agents', '- Spending money']);
-  assert.ok(text.includes('- Reading files: open in the team\'s own folders: the workspace and its projects, the company\'s data folder (not its keys, secrets, sign-ins or database), the app\'s resources and the company\'s own temp folder (my shells\' TEMP; not the PC\'s shared temp) and in C:\\Users\\Ada\\Docs, D:\\Work; elsewhere the app asks Ada first.\n  Tax papers are private.\n  The rest is fine.\n- Changing'), 'the note under its fact line');
-  assert.ok(text.includes('- Changing and deleting files: open in the team\'s own folders: the workspace and its projects (not its shared skills), my home and the memory in the company\'s data folder, and the company\'s own temp folder (my shells\' TEMP; not the PC\'s shared temp); elsewhere the app asks Ada first.'));
-  assert.ok(text.includes('- Running commands: the app asks Ada before each command.'));
-  assert.ok(text.includes('- The web: open.'));
-  assert.ok(text.includes('- Operating apps on this PC: open for excel, chrome; for any other app the app asks Ada first; Autark\'s own window is never mine to operate.'));
-  assert.ok(text.includes('- Hiring and changing agents: open.'));
-  assert.ok(text.includes('- Spending money: closed – the app refuses stored card data (and any secret filed under Payment) and the pay or order buttons it recognises in its browser, whatever a chat says; a payment the app can\'t see (in another app, on a phone, behind a button it doesn\'t recognise) is still mine not to make.\n  Nothing is bought here.'));
-  assert.ok(text.endsWith('\n\n### When I check with Ada\nI picture Ada watching.\n\n### Bot checks ("I\'m not a robot")\nNo bot checks.'));
-  const money = agreementsSection(input({ ...security, money: 'yes' }));
-  assert.ok(money.includes('- Spending money: closed'), 'closed whatever the switch says');
+test('Trust AI: a report to the maker is held, open or switched off as its own switch says', () => {
+  assert.match(trust({ feedback: 'ask' }), /until the CEO answers: a report to Autark's maker\. A code sent /, 'the app sees every one: no sentence about what it cannot see');
+  assert.match(trust({ feedback: 'no' }), /Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either\. A code sent /);
+  assert.doesNotMatch(trust({ message: 'ask', feedback: 'yes' }), /maker/);
 });
 
-test('25.11.2026: Secure mode – web chosen names its sites; a search is open, a new site asks once', () => {
-  const none = agreementsSection(input(securityDefaults('secure')));
-  assert.ok(none.includes('- The web: searching is open; before my first visit to any other site the app asks Ada – once, or always for that site.'));
-  const some = agreementsSection(input({ ...securityDefaults('secure'), webDomains: ['example.com', 'github.com'] }));
-  assert.ok(some.includes('- The web: searching is open, and so are example.com, github.com with their subdomains; before my first visit to any other site the app asks Ada – once, or always for that site.'));
-  assert.ok(agreementsSection(input({ ...securityDefaults('secure'), web: 'ask' })).includes('- The web: the app asks Ada before each search, page or download.'));
+test('Full Autark adds its line and takes nothing away', () => {
+  const security = { ...securityDefaults('trust'), money: 'ask' as const };
+  const [first, second, ...more] = securityLine({ security, full: true }).split('\n');
+  assert.equal(first, securityLine({ security }));
+  assert.match(second!, /^Full Autark is on for me, signed by the CEO: when a turn of mine ends, the next one begins by itself\./);
+  assert.match(second!, /my last line is then `<idle\/>`/);
+  assert.deepEqual(more, []);
+  assert.deepEqual(securityLine({ security: securityDefaults('secure'), full: true }).split('\n'), secure(), 'never in Secure mode');
 });
 
-test('Secure mode: computer all apps or ask, files everywhere; no name reads "the person"', () => {
-  const all = agreementsSection(input({ ...securityDefaults('secure'), computer: 'yes', read: 'all' }, 'the person'));
-  assert.match(all, /^## What the person and I agreed\nThe person runs this PC in Secure mode\./);
-  assert.ok(all.includes('- Operating apps on this PC: open for every app; Autark\'s own window is never mine to operate.'));
-  assert.ok(all.includes('- Reading files: open everywhere on this PC.'));
-  const ask = agreementsSection(input({ ...securityDefaults('secure'), computer: 'chosen', computerApps: [] }));
-  assert.ok(ask.includes('- Operating apps on this PC: the app asks Ada before each app I operate; Autark\'s own window is never mine to operate.'), 'chosen with no app: each app asks');
+test('Secure mode as it starts: own folders, web search and the team are open, the rest asks, money is closed', () => {
+  const [head, open, asks, closed, ...more] = secure();
+  assert.deepEqual(more, []);
+  assert.ok(!secure({ accounts: 'yes' }).join(' ').includes(CODE), 'a login code is read on one\'s own in Trust AI only');
+  assert.match(head!, /^Secure mode: some things here are closed\. .* look for no way around\. The CEO's alone: the security mode, its switches/);
+  assert.equal(open, "Open without asking: reading in the team's own folders (the workspace, the company's data without its keys, secrets, sign-ins and database, the app's resources, the company's temp folder); "
+    + "changing files in the workspace (not its shared skills), my own folder, the company's memory and its temp folder; searching the web; hiring, changing and archiving agents.");
+  assert.equal(asks, "The app asks first: reading elsewhere; changing files elsewhere; the first visit to any other site; each app I operate; each command; each use of a person's phone; "
+    + 'each message to someone outside the company; each public post; each sign-in, new account or use of a stored password; '
+    + "each change to Autark's settings, other agents' instructions, shared skills, modes, prompts or the theme.");
+  assert.match(closed!, /^Closed: spending money \(.*\), reports to Autark's maker, and operating Autark's own window\.$/);
+});
+
+test('Secure mode: the folders, sites and apps the CEO chose are named', () => {
+  const [, open, asks] = secure({ readFolders: ['C:\\Books', 'D:\\Scans'], writeFolders: ['C:\\Out'], webDomains: ['example.com'], computer: 'chosen', computerApps: ['excel', 'chrome'] });
+  assert.match(open!, /temp folder\) and in C:\\Books, D:\\Scans;/);
+  assert.match(open!, /its temp folder and in C:\\Out;/);
+  assert.match(open!, /searching the web and visiting example\.com with their subdomains; operating excel, chrome;/);
+  assert.match(asks!, /the first visit to any other site; any other app I operate;/);
+});
+
+test('Secure mode: an opened switch moves from asking to open; money stays closed whatever its switch says', () => {
+  const [, open, asks, closed] = secure({ read: 'all', write: 'all', web: 'yes', computer: 'yes', commands: 'yes', money: 'yes', team: 'ask' });
+  assert.match(open!, /^Open without asking: reading anywhere on this PC; changing files anywhere on this PC; the web; operating apps on this PC; commands\.$/);
+  assert.doesNotMatch(asks!, /elsewhere|any other|each command\b/);
+  assert.match(asks!, /each hire, change or archive of an agent\.$/);
+  assert.match(closed!, /spending money/);
+  assert.match(secure({ web: 'ask' })[2]!, /; each search, page or download;/);
+  const all = secure({ read: 'all', write: 'all', web: 'yes', computer: 'yes', commands: 'yes', phone: 'yes', message: 'yes', publish: 'yes', accounts: 'yes', setup: 'yes', team: 'yes' });
+  assert.deepEqual(all.map((line) => line.split(':')[0]), ['Secure mode', 'Open without asking', 'Closed'], 'nothing left to ask for: no empty line');
 });

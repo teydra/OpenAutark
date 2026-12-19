@@ -39,13 +39,13 @@ test('an own identity.md shapes the stable prompt and stays byte-identical until
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
   const input = { agent: f.vid, conversationId: chat.id, mode: VIDEO_MODE, route: route() };
   const shipped = context.prompt(input).stable;
-  assert.match(shipped, /^# Who I am/);
-  p.write('identity.md', '<!-- my own note -->\n# Who you are\nYou are {{agent_name}}, the crew\'s editor.\n');
+  assert.match(shipped, /^# Autark\n/);
+  p.write('identity.md', '<!-- ZZ maintainer line -->\n# Who you are\nYou are {{agent_name}}, the crew\'s editor.\n');
   assert.equal(context.prompt(input).stable, shipped, 'read once: nothing changes before the watcher reports it');
   p.changed('identity.md');
   const own = context.prompt(input).stable;
   assert.match(own, /^# Who you are\nYou are Vic, the crew's editor\./);
-  assert.doesNotMatch(own, /my own note/, 'HTML comments are stripped'); // B-075: the shipped rules say "mine" now
+  assert.doesNotMatch(own, /ZZ maintainer line/, 'HTML comments are stripped');
   assert.equal(context.prompt(input).stable, own, 'byte-identical while the file stays');
   p.changed('skills.md'); // another prompt's change keeps this one
   assert.equal(context.prompt(input).stable, own);
@@ -58,12 +58,12 @@ test('an own identity.md replaces the shipped one; an unusable own file falls ba
   const p = setup();
   t.after(p.done);
   const shipped = loadTemplates(path.join(RESOURCES, 'prompts'));
-  assert.match(shipped.identity, /^# Who I am\n/);
+  assert.match(shipped.identity, /^# Autark\n/);
   p.write('identity.md', '# Who we are here');
   p.write('skills.md', Buffer.from([0x23, 0x00, 0x41]));
   p.changed();
   assert.equal(p.templates.get('identity'), '# Who we are here');
-  assert.equal(p.templates.get('skills'), shipped.skills);
+  assert.equal(p.templates.text('skills'), '', 'a file that is no text counts as none');
   p.write('standard.md', '# How I work\nOur way.\n\n## My role\n{{role}}.\n');
   p.changed('standard.md');
   assert.equal(p.templates.renderText('standard', { role: 'Editor' }), '# How I work\nOur way.\n\n## My role\nEditor.');

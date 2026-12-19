@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
-import { deleteLine } from '../../../src/runtime/context/environment.ts';
 import { runDelete } from '../../../src/runtime/tools/builtin/files-delete.ts';
 import { deleteZones } from '../../../src/runtime/files/delete-zones.ts';
 import { planTree, removeTree } from '../../../src/runtime/files/delete-tree.ts';
@@ -134,13 +133,11 @@ test('files.delete: dryRun names what would go and deletes nothing', async (t) =
   assert.ok(existsSync(path.join(tree, 'sub', 'a.txt')));
 });
 
-test('files.delete reaches agents: a More tools line of at most 90 characters, a delete category, and the environment fact line', () => {
+test('files.delete reaches agents: a More tools line of at most 90 characters and a delete category', () => {
   const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
   const first = tool.description.split(/(?<=\.)\s/)[0];
   assert.ok(first.length <= 90, first);
   assert.equal(tool.category, 'delete');
-  assert.equal(deleteLine(new Set(['files.read'])), '', 'not offered: no line');
-  assert.match(deleteLine(new Set(['files.delete'])), /^Deleting: files\.delete .*splits an unquoted path at its spaces\.$/);
 });
 
 test('files.delete: a data copy inside a folder stops the whole folder; wildcards, missing paths and mixed calls', async (t) => {

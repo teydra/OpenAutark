@@ -4,8 +4,8 @@
 // runtime holds closed what a switch closes, and when an agent needs it the app asks the person – once, always for that
 // setting, or always for that place. In Secure mode spending money is closed for good and Autark's own window and its
 // security setup are never the agents' to operate or change.
-// Topic texts: <data>/security/<mode>/<topic>.md (absent = the default in resources/security/<mode>/<topic>.md; `{{name}}`
-// stands for the person's name). One file per text field.
+// Topic texts: <data>/security/<mode>/<topic>.md, what a person wrote there (absent = no text; `{{name}}` stands for the
+// person's name). One file per text field.
 // Umzug 21.11.2026 (PCSEC): the section belongs to this PC – each of the person's PCs keeps its own mode and switches
 // (settings-scope.ts: nothing of it travels), and an agent works under the rules of the PC its tool call runs on.
 // Whether agents may work on this PC at all is no key here but the device's own switch (runtime/devices/comm-only.ts).
@@ -31,13 +31,10 @@ export type WebScope = 'yes' | 'chosen' | 'ask';
 /**
  * Who uses this PC (KI-Texte 02.12.2026, owner: "ob der PC der KI komplett gehört oder ob … der auch dem Menschen [gehört]"):
  * 'shared' = the person works on it too, their files and apps are theirs (the default); 'team' = it is the AI team's own
- * machine. It chooses the standard text of the topics in PC_USE_TOPICS (security/<mode>/<topic>.team.md); a company's own
- * text of such a topic stands whatever it says.
+ * machine, which its agents read in their prompt (context/environment.ts). It gates nothing.
  */
 export type PcUse = 'shared' | 'team';
 export const PC_USES: readonly PcUse[] = ['shared', 'team'];
-/** The topics whose standard text follows pcUse. */
-export const PC_USE_TOPICS: readonly string[] = ['computer', 'write'];
 
 export interface SecuritySettings {
   mode: SecurityMode;
@@ -102,11 +99,6 @@ export function pcUseOf(settings: Pick<SecuritySettings, 'pcUse'> | undefined): 
 export function securityChange(current: SecuritySettings, change: Partial<SecuritySettings> = {}): SecuritySettings {
   const { pcUse: _pcUse, ...own } = current;
   return { ...own, ...change };
-}
-
-/** The variant of a topic's standard text the settings choose ('team' for a PC_USE_TOPICS topic on a team PC; undefined: the plain text). */
-export function topicVariant(settings: Pick<SecuritySettings, 'pcUse'> | undefined, topic: string): string | undefined {
-  return pcUseOf(settings) === 'team' && PC_USE_TOPICS.includes(topic) ? 'team' : undefined;
 }
 
 /** The switches of a mode in the order Settings › Security shows them (each has its topic text). */

@@ -1,6 +1,7 @@
 // The volatile prompt sections of splits (context/prompt-volatile.ts); a part is the agent itself, no bans.
-// - 'split', a part's own turn (thread `split:<id>`): design/principle.md "Ultra PART" with its name, piece and the whole,
-//   its other parts (for agents.split_tell) and the files line; it leaves out its origin's own sections (SPLIT_SKIP).
+// - 'split', a part's own turn (thread `split:<id>`): its piece and the whole, its other parts (for agents.split_tell),
+//   where its last words go and the files line; it leaves out its origin's own sections (SPLIT_SKIP). Name and role
+//   stand once, in SYSTEM.md.
 // - 'splits', an agent's own turn while groups of its parts work – "## My parts": per group (this thread's first, others
 //   named with their chat's title) one line per part: status, model · effort · temperature, a working part's last
 //   RECENT_STEPS steps, its last note and its result's first line; above PARTS_FULL parts only working and unfinished
@@ -33,8 +34,7 @@ export function ultraNote(message: { authorKind?: string; meta?: { ultra?: unkno
  * soll"): a part runs on my whole system prompt like my own turns (the engines get it in place of their own – Claude Code
  * --system-prompt-file, Codex baseInstructions), and this line says that it holds for the part in full.
  */
-export const PART_STANDS = 'All of my standing text holds here as in my own turns – How I work, what the person and I agreed, my mode: '
-  + 'I act on it myself and carry my piece to its end the way I would, not as a careful assistant who asks first. '
+export const PART_STANDS = 'All of my standing text holds here as in my own turns: I carry the piece to its end the way I would. '
   + 'What my brief leaves open I decide; a limit it names is my origin\'s word.';
 
 /** A split turn's facts as the split service has them (both absent when it does not know the split). */
@@ -52,26 +52,21 @@ export function splitFacts(services: Pick<RuntimeServices, 'splits' | 'log'>, th
   }
 }
 
-/** The 'split' section of a part's turn: design/principle.md "Ultra PART", its other parts and its files line. */
-export function splitSection(agent: Pick<Agent, 'name'>, facts: SplitFacts): string {
+/** The 'split' section of a part's turn: which piece of the whole is mine, who has the rest, and where my work goes. */
+export function splitSection(facts: SplitFacts): string {
   const { split, group } = facts;
-  if (!split) return `## My part\nI am ${agent.name} – this part of me takes one piece all the way (it is in my input), while my origin and my other parts carry the rest. ${PART_STANDS}`;
+  if (!split) return `## My part\nThis turn is a part of me that owns one piece, the one in my input; my origin and my other parts carry the rest. ${PART_STANDS}`;
   const piece = `“${excerpt(split.title, 80)}”`;
-  const lines = [
-    `## My part #${split.idx} of ${split.of}`,
-    `I am ${agent.name} – this part of me takes ${piece} all the way (the whole: ${group?.goal ? excerpt(group.goal, 400) : piece}), while my origin and my other parts carry the rest. `
-      + 'Same knowledge, tools and way of working; what I learn here, I keep. '
-      + `${PART_STANDS} `
-      + 'What would change how my origin or another part works, '
-      + 'I tell it as soon as I see it (agents.split_tell – to my origin, a part, or all); agents.split_results {steps} shows what my other parts do. '
-      + 'When I end, my last words and what I did on the way go back to my origin on their own and merge into it; what a chat should see now, I post there myself.',
-  ];
   const others = (group?.splits ?? []).filter((item) => item.id !== split.id).map((item) => `#${item.idx} ${excerpt(item.title, 80)}`);
-  if (others.length) lines.push(`My other parts: ${others.join('; ')}.`);
-  lines.push(split.worktree
-    ? `I work in my own git worktree${split.branch?.name ? ` (branch ${split.branch.name})` : ''} – I change what my part needs there and leave it uncommitted: the app commits my work on that branch when I end; my origin merges it.`
-    : 'I share the working folder with my origin and my other parts – I keep to the files of my part.');
-  return lines.join('\n');
+  return [
+    `## My part #${split.idx} of ${split.of}`,
+    `This turn is a part of me that owns ${piece}${group?.goal ? ` (the whole: ${excerpt(group.goal, 400)})` : ''}; my origin${others.length ? ' and my other parts carry' : ' carries'} the rest. ${PART_STANDS}`,
+    ...(others.length ? [`My other parts: ${others.join('; ')}.`] : []),
+    'What would change another\'s piece I tell them as soon as I see it (`agents.split_tell`). My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing. What a chat should see now I post there myself.',
+    split.worktree
+      ? `I work in my own git worktree${split.branch?.name ? ` (branch ${split.branch.name})` : ''} and leave my changes uncommitted: the app commits them on that branch when I end, and my origin merges it.`
+      : 'We share the working folder, so I keep to the files of my part.',
+  ].join('\n');
 }
 
 export const ACTIVE_HEADER = '## My parts';

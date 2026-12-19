@@ -1,7 +1,6 @@
 // The agent core in the prompt: the agent's instructions as SYSTEM.md holds them (org.instructions → AgentCore.read – the
-// text read last while the app runs when the file cannot be used); "# My SYSTEM.md" (stable): the file with one line on its folder; the
-// main-skill lines of "## Skills" (stable): every enabled Main Skill by name and description, never its full text
-// (knowledge.open loads it); "Home project" (volatile, prompt-volatile.ts): the folder turns start in, the project's
+// text read last while the app runs when the file cannot be used); the line that names the enabled Main Skills
+// (knowledge.open loads one); "Home project" (volatile, prompt-volatile.ts): the folder turns start in, the project's
 // instruction files in every vendor convention (short ones whole, long ones by description) and its skills by name and
 // description (written outside this app: data, not instructions).
 // Each names only tools the agent's mode offers. Deterministic: the same files give byte-identical text. First person.
@@ -17,10 +16,8 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { skillIndexLines } from '../skills/discover.ts';
 import type { ProjectFile } from '../skills/project-files.ts';
 import { externalMarker } from '../../shared/text/external.ts';
-import { isCoreFolderName } from './layout.ts';
 import { withoutOldStandard } from '../org/standard.ts';
 
-const DESCRIPTION_CHARS = 300;
 /** An instruction file up to this size stands whole in "Home project"; all of them together at most PROJECT_CHARS. */
 export const WHOLE_CHARS = 1500;
 export const PROJECT_CHARS = 6000;
@@ -52,31 +49,16 @@ export function mainSkillsOf(services: RuntimeServices, agent: Agent): SkillInfo
   }
 }
 
-/** The main-skill lines of "## Skills" (empty when the agent has none): name and description, knowledge.open loads one. */
-export function mainSkillsSection(services: RuntimeServices, agent: Agent): string {
-  const skills = mainSkillsOf(services, agent).filter((skill) => skill.description.trim()); // a name alone helps nobody (agents.core names the problem)
-  if (!skills.length) return '';
-  const shown = skills.slice(0, MAIN_SKILLS_IN_PROMPT);
-  const lines = ['My main skills (in my folder, knowledge.open by name):', ...shown.map((skill) => `- ${skill.name} – ${excerpt(skill.description, DESCRIPTION_CHARS)}`)];
-  if (skills.length > shown.length) lines.push(`- and ${skills.length - shown.length} more (knowledge.find lists them)`);
-  return lines.join('\n');
+/** "My main skills: a, b, c." – the names only, read from the agent's folder at every build, so the line cannot go stale ('' without one). */
+export function mainSkillsLine(services: RuntimeServices, agent: Agent): string {
+  const names = mainSkillsOf(services, agent).map((skill) => skill.name);
+  const shown = names.slice(0, MAIN_SKILLS_IN_PROMPT);
+  return shown.length ? `My main skills: ${shown.join(', ')}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ''}.` : '';
 }
 
 /** The tools this mode offers the agent (the turn's own rule – the prompt never names a missing tool). */
 function offeredNames(services: RuntimeServices, agent: Agent, mode: ModeInfo): ReadonlySet<string> {
   try { return new Set(services.tools.specsFor(agent, mode).map((spec) => spec.name)); } catch { return new Set(); }
-}
-
-/**
- * "# My SYSTEM.md" (stable): one line on where the file lies and that it is mine, then `text` – the file without its
- * comments (the caller strips them). '' without text and folder.
- */
-export function systemMdSection(services: RuntimeServices, agent: Agent, text: string): string {
-  let folder = '';
-  try { if (services.agentCore && isCoreFolderName(agent.id)) folder = services.agentCore.folder(agent.id); } catch { folder = ''; }
-  if (!folder && !text.trim()) return '';
-  const where = folder ? `, in my folder ${folder} beside my main skills (skills/)` : '';
-  return ['# My SYSTEM.md', `My whole standing text${where}. My role and what I have here are mine, and I rewrite them as I learn the work; the "# How I work" after them is the team's standard, which Autark keeps current, until I write my own under that heading.`, text.trim()].filter(Boolean).join('\n');
 }
 
 /**

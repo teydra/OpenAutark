@@ -9,8 +9,8 @@ export type TextLevel = 'standard' | 'company' | 'agent';
 /** One editable text as Settings › AI and an agent's prompt view show it. */
 export interface TextBlock {
   /**
-   * 'how' (the team's standard "How I work"), 'company-how' (the company's own lines that add to it), 'language', 'security/trust/<topic>' (a Trust AI agreement), 'system' (the
-   * agent's own SYSTEM.md: its role and what it has).
+   * 'company-how' (the company page "What we settled here"), 'how' (Autark's "How I work", or an own copy from before),
+   * 'system' (the agent's own SYSTEM.md: who it is); 'language' and 'security/trust/<topic>' only while a copy from before stands.
    */
   id: string;
   title: string;
@@ -22,7 +22,7 @@ export interface TextBlock {
   standard: string;
   /** Where the copy that stands lies on disk (absent: the standard). */
   file?: string;
-  /** The levels this text may have an own copy on, for this reader now (an agent's security copy only in Trust AI mode). */
+  /** Where this text can be edited for this reader now; empty: Autark's own text, only to read. */
   levels: TextLevel[];
   /** Where the standard comes from: the app's own text or a newer one from the feed, and its version. */
   from?: 'app' | 'feed';
