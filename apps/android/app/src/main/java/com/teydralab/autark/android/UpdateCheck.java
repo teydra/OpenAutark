@@ -94,7 +94,7 @@ final class UpdateCheck {
     }
 
     /** The beta this person's updates come from, or null for the official release (off the main thread). */
-    static String releaseTag(Context context) throws IOException { return UpdateRelease.tag(beta(context), UpdateCheck::fetch); }
+    static String releaseTag(Context context) { return UpdateRelease.tag(beta(context), UpdateCheck::fetch); }
 
     /** Floor hint 0.3.29: a PC said this app is too old for it – the feed is read now, not after its minute (start's rules otherwise). */
     static void now(Activity activity, UpdateBar bar) {

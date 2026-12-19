@@ -139,10 +139,8 @@ export class UpdateService {
   /** The system woke from sleep: the background check moves to WAKE_DELAY_MS from now (a check before it replaces it). */
   resumed(): void { if (this.active) this.armCheck(WAKE_DELAY_MS); }
 
-  /**
-   * F25 (16.11.2026): another of the person's PCs runs `version`. Newer than this app, it asks for one check now (within
-   * the check throttle) instead of at the next interval.
-   */
+  /** F25 (16.11.2026): another of the person's PCs runs `version`. Newer than this app, it asks for one check now (within
+   * the check throttle) instead of at the next interval. */
   siblingVersion(version: string): void {
     if (!this.active || this.hinted.has(version) || compareAppVersions(version, this.options.version) <= 0) return;
     this.hinted.add(version);
@@ -353,6 +351,8 @@ export class UpdateService {
   private onEvent(event: string, value: unknown): void {
     if (this.disposed) return;
     const info = (value ?? {}) as { version?: string; percent?: number };
+    // A beta published without the prerelease mark is in the official feed: with the switch off it is no update.
+    if (event === 'update-available' && isBeta(info.version) && !this.options.beta()) event = 'update-not-available';
     if (event === 'manual-only') this.emit({ automaticInstall: false });
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {

@@ -43,10 +43,10 @@ test('the draft guard accepts a beta only as a prerelease and an official versio
   try {
     const tool = (name: string, body: string): void => { writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
     tool('git', 'if [[ "$1" == rev-parse ]]; then echo abc; else printf \'abc\\t%s\\n\' "$4"; fi');
-    tool('gh', 'case "$*" in *"select(.isDraft and .isPrerelease == $MARKED) | .id"*) echo RE_1 ;; esac'); // gh prints nothing when the filter finds nothing
-    const guard = (tag: string, marked: boolean) => spawnSync('bash', [path.join(repo, '.github/release-ci/check-desktop-draft.sh')], {
+    tool('gh', 'case "$*" in *"select(.isDraft and .isPrerelease == $MARKED) | .id"*) echo RE_1 ;; "api --paginate "*) printf "%b" "$PUBLISHED" ;; esac'); // gh prints nothing when the filter finds nothing
+    const guard = (tag: string, marked: boolean, published = 'v0.3.69\\nlibrary-catalog\\n') => spawnSync('bash', [path.join(repo, '.github/release-ci/check-desktop-draft.sh')], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, MARKED: String(marked), RELEASE_TAG: tag, GITHUB_REF: `refs/tags/${tag}`, GITHUB_SHA: 'abc', GITHUB_REPOSITORY: 'o/r', EXPECTED_DRAFT_ID: '' },
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, MARKED: String(marked), PUBLISHED: published, RELEASE_TAG: tag, GITHUB_REF: `refs/tags/${tag}`, GITHUB_SHA: 'abc', GITHUB_REPOSITORY: 'o/r', EXPECTED_DRAFT_ID: '' },
     });
     for (const [tag, beta] of [['v0.3.70', false], ['v0.3.70-beta.1', true]] as const) {
       const ok = guard(tag, beta);
@@ -56,5 +56,14 @@ test('the draft guard accepts a beta only as a prerelease and an official versio
       assert.match(wrong.stderr, new RegExp(`marked as a prerelease: ${beta}`));
     }
     assert.notEqual(guard('v0.3.70-rc.1', true).status, 0);
+    // Below or equal to a published version it would never reach who has that one.
+    for (const [tag, published, ok] of [
+      ['v0.3.70', 'v0.3.70-beta.10', true], ['v0.3.70-beta.10', 'v0.3.70-beta.9', true], ['v0.3.10', 'v0.3.9', true], ['v0.3.70', '', true],
+      ['v0.3.71', 'v0.4.0-beta.1', false], ['v0.3.70-beta.9', 'v0.3.70-beta.10', false], ['v0.3.70-beta.1', 'v0.3.70', false], ['v0.3.70', 'v0.3.70', false],
+    ] as const) {
+      const said = guard(tag, tag.includes('-beta.'), `v0.3.1\\n${published}\\n`);
+      assert.equal(said.status === 0, ok, `${tag} over ${published}: ${said.stderr}`);
+      if (!ok) assert.ok(said.stderr.includes(`not above the published ${published};`), said.stderr);
+    }
   } finally { rmSync(bin, { recursive: true, force: true }); }
 });

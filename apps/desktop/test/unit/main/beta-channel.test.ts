@@ -174,6 +174,18 @@ test('switched off, a downloaded beta is let go and never installs by itself; th
   assert.equal(h.service.state.status, 'downloaded');
 });
 
+test('a beta that the official feed names by mistake is neither offered nor downloaded with the switch off', async () => {
+  const script = { version: '0.3.0-beta.1' };
+  const h = harness({ autoDownload: () => true, script });
+  await h.service.check();
+  await settle();
+  assert.deepEqual([h.service.state.status, h.service.state.availableVersion, h.calls.check, h.calls.download], ['current', undefined, 1, 0]);
+  script.version = '0.3.0';
+  await h.service.check();
+  await settle();
+  assert.deepEqual([h.service.state.status, h.service.state.availableVersion], ['downloaded', '0.3.0']);
+});
+
 test('switched off while the check runs, the beta it finds is not downloaded', async () => {
   let on = true;
   let release = () => {};

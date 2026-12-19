@@ -59,6 +59,11 @@ jobs:
           if ($draft.isPrerelease -ne ($env:RELEASE_TAG -clike '*-beta.*')) { throw 'A beta is a prerelease, an official version is not: mark the draft accordingly' }
           $p = Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json
           if ($p.version -ne $env:RELEASE_TAG.Substring(1) -or $p.name -ne 'autark') { throw 'Checkout version mismatch' }
+      - name: Require a version above every published one
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release-ci/check-above-published.sh
       - name: Install pinned dependencies
         working-directory: apps/desktop
         run: |

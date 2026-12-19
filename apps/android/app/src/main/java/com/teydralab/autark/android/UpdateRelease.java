@@ -65,13 +65,16 @@ final class UpdateRelease {
     interface Net<T> { T open(String url) throws IOException; }
 
     /** The tag this person's updates come from: the newest version that is out (its APK feed is there) when that is a beta,
-     * or null for the official release. With the switch off nothing is asked: an install without it never learns of a beta. */
-    static String tag(boolean betas, Net<String> net) throws IOException {
+     * or null for the official release – also while the list cannot be read, so official updates never wait for it. With
+     * the switch off nothing is asked: an install without it never learns of a beta. */
+    static String tag(boolean betas, Net<String> net) {
         if (!betas) return null;
-        for (String tag : versions(net.open(RELEASES))) {
-            try { net.open(file(tag, feed(false))); return tag.contains("-") ? tag : null; }
-            catch (FileNotFoundException unpublished) { /* a release in the making: the version below it */ }
-        }
+        try {
+            for (String tag : versions(net.open(RELEASES))) {
+                try { net.open(file(tag, feed(false))); return tag.contains("-") ? tag : null; }
+                catch (FileNotFoundException unpublished) { /* a release in the making: the version below it */ }
+            }
+        } catch (IOException unread) { /* the next look asks for betas again */ }
         return null;
     }
 

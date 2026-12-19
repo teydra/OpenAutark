@@ -45,10 +45,8 @@ final class PhoneUi {
         if (!ui.due(System.currentTimeMillis())) return;
         Context app = context.getApplicationContext();
         Thread look = new Thread(() -> {
-            try {
-                String tag = UpdateCheck.releaseTag(app); // once a look: its list and its files come from one release
-                ui.check(name -> UpdateRelease.read(tag, name, PhoneUi::open), System.currentTimeMillis());
-            } catch (IOException offline) { /* the next return looks again */ }
+            String tag = UpdateCheck.releaseTag(app); // once a look: its list and its files come from one release
+            ui.check(name -> UpdateRelease.read(tag, name, PhoneUi::open), System.currentTimeMillis());
         }, "autark-ui");
         look.setDaemon(true);
         look.start();

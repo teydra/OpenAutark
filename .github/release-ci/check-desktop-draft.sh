@@ -20,4 +20,5 @@ id=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,i
   echo 'The release draft has changed' >&2
   exit 1
 }
+bash "$(dirname "${BASH_SOURCE[0]}")/check-above-published.sh"
 printf '%s\n' "$id"

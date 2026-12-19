@@ -57,7 +57,9 @@ public final class UpdateReleaseTest {
         check(UpdateRelease.tag(true, github) == null);                                              // v0.3.69 is out
         drafts.add("v0.3.69");
         check(UpdateRelease.tag(true, github) == null);
-        try { UpdateRelease.tag(true, url -> { if (url.equals(UpdateRelease.RELEASES)) return releases[0]; throw new IOException("offline"); }); check(false); } catch (IOException offline) { check(offline.getMessage().equals("offline")); }
+        // A list or a beta that cannot be read (GitHub answers 503) holds back no official update.
+        check(UpdateRelease.tag(true, url -> { throw new IOException("HTTP 503"); }) == null);
+        check(UpdateRelease.tag(true, url -> { if (url.equals(UpdateRelease.RELEASES)) return atom("v0.3.70-beta.1", "v0.3.69"); throw new IOException("HTTP 503"); }) == null);
         check(versions("v0.3.70-beta.9", "v0.3.70-beta.10", "v0.3.69").equals(List.of("v0.3.70-beta.10", "v0.3.70-beta.9", "v0.3.69")));
         check(versions("v0.3.70", "v0.4.0-beta.1").equals(List.of("v0.4.0-beta.1", "v0.3.70")));          // the next version's beta
         check(versions("v0.3.9-beta.1", "v0.3.10").equals(List.of("v0.3.10", "v0.3.9-beta.1")));          // an older version's beta
