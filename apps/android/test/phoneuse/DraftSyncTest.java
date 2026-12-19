@@ -476,6 +476,26 @@ public final class DraftSyncTest {
         restarted.meet(a, A);
         check(a.text.isEmpty() && a.files.isEmpty() && restarted.text.isEmpty(), "cleared meanwhile: it leaves A's PC when A links again: " + a.text);
         check(voice.pc != null, "its recording had gone up");
+        firstCompany(true);
+        firstCompany(false);
+    }
+
+    /** A line that never met a PC, written while A is linked and cannot be reached, is still A's after a restart. */
+    private static void firstCompany(boolean words) throws Exception {
+        Pc a = new Pc(), b = new Pc();
+        a.up = false;
+        Phone phone = Phone.start();
+        TodoPost.Item voice = words ? null : phone.record(3);
+        if (words) phone.text = "for A, no link yet";
+        phone.keep(); // as it is typed, before the first round
+        check(phone.meet(a, A), "A cannot be reached: again later");
+        Phone restarted = voice == null ? Phone.start(phone.disk) : Phone.start(phone.disk, voice);
+        restarted.sync.back();
+        restarted.meet(b, B);
+        check(b.calls.isEmpty() && restarted.sync.isFor(A), (words ? "words" : "a recording") + " written for A never goes to B: " + b.calls);
+        a.up = true;
+        restarted.meet(a, A);
+        check(words ? a.text.equals("for A, no link yet") : a.files.size() == 1, "and stands on A's PC once it is back");
     }
 
     private static void forget() throws Exception {

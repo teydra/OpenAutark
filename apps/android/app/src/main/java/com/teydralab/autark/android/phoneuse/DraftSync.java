@@ -143,11 +143,12 @@ final class DraftSync {
             entry.put("sent", sent);
             known.put(one.getKey(), entry);
         }
+        boolean waits = !line.text().isEmpty(); // words or a recording the PC may not have yet: they keep their company
         for (TodoPost.Item item : line.files()) {
-            if (item.pc == null) continue;
+            if (item.pc == null) { waits |= TodoPost.Item.AUDIO.equals(item.kind) && item.here(); continue; }
             if (item.here()) up.put(new File(item.path).getName(), item.pc); else here.add(item.pc);
         }
-        if (known.isEmpty() && up.isEmpty() && here.isEmpty() && (place == null || line.text().isEmpty())) return null;
+        if (known.isEmpty() && up.isEmpty() && here.isEmpty() && (place == null || !waits)) return null;
         Map<String, Object> state = Json.map("sides", known, "up", up, "here", here);
         if (place != null) state.put("place", place);
         return state;
@@ -199,8 +200,10 @@ final class DraftSync {
             sides.remove(place); // it stands there and comes back from there: its absence here must not clear it
             line.show("", Collections.emptyList(), files);
         }
+        boolean first = place == null && (!line.text().isEmpty() || !files.isEmpty());
         place = at;
         stale = true;
+        if (first) line.keep(); // before the PC is asked: without an answer the line is still this company's after a restart
         return true;
     }
 
