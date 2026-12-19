@@ -14,7 +14,7 @@ import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { byItem, readFold, type Fold } from '../agents/compact.ts';
 import { renderContext } from './delta.ts';
-import { attachmentLines, bodyText, liveVoiceLine, renderMessages, stateNote, type RenderContext } from './render.ts';
+import { attachmentLines, bodyText, lineLabel, liveVoiceLine, renderMessages, stateNote, type RenderContext } from './render.ts';
 import { contextItems, itemText, type ContextItem } from './items.ts';
 import { openOrders, orderRefs, ORDERS_RULE, replacedLines, type OpenOrders } from './orders.ts';
 import { stampText } from './time.ts';
@@ -97,7 +97,7 @@ const isOwnText = (agentId: string, message: Message) =>
 function ownTurn(ctx: RenderContext, message: Message): EarlierTurn {
   const body = bodyText(message, Infinity);
   const notes = [stateNote(message), ...attachmentLines(ctx, message.attachments, undefined, false).lines, body.length > ITEM_CHARS && marker(message.id, 'shortened')];
-  return { role: 'assistant', text: [`<chat to="${message.conversationId}">${clip(body, ITEM_CHARS)}</chat>`, ...notes].filter(Boolean).join('\n') };
+  return { role: 'assistant', text: [`<chat to="${message.conversationId}">${clip(body, ITEM_CHARS)}</chat>`, ...notes].filter(Boolean).join('\n'), label: `${message.id} ${lineLabel(ctx, message)}` };
 }
 
 interface Earlier { turns: EarlierTurn[]; record: string; shown: Set<string> }

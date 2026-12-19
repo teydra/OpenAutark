@@ -19,7 +19,12 @@ export interface EngineCaps {
 }
 
 /** One turn from before a fresh start, with its role: what was said to the agent, or what it said itself. */
-export interface EarlierTurn { role: 'user' | 'assistant'; text: string }
+export interface EarlierTurn {
+  role: 'user' | 'assistant';
+  text: string;
+  /** Mine, for a reader without roles (earlierText): its id and line label, as a chat line has them (context/fresh-start.ts). */
+  label?: string;
+}
 
 // ---- B-057: native fork of a session (a split starts as its parent with the context it had) ----
 

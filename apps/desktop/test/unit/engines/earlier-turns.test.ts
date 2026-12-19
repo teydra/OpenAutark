@@ -15,6 +15,12 @@ import type { EarlierTurn } from '../../../src/runtime/engines/types.ts';
 import { claudeAccount, claudeSetup, type ClaudeScript } from './claude-fixture.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { sendSse, serve } from './http-fixture.ts';
+import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
+import { setup } from '../agents/fixture.ts';
 
 const EARLIER: EarlierTurn[] = [
   { role: 'user', text: 'Paint the fence green.' },
@@ -256,4 +262,24 @@ test('without turns from before, a request is what it was: one message of this t
   await h.run({ earlier: undefined });
   assert.equal(h.turns()[0]!.args.includes('--resume'), false);
   assert.deepEqual(texts(h.turns()[0]!.content!), [LIVE, 'hello']);
+});
+
+// ------------------------------------------------------------------ as text
+
+test('as text, my own turn stands under its id and label as a reader without roles reads it, not under words anyone could write', () => {
+  const h = setup();
+  Object.assign(h.services, { runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }) });
+  const services = h.services as RuntimeServices;
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Paint the fence green.' });
+  h.clock.advance(60_000);
+  const mine = h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'The fence is green.' });
+  const start = { agentId: h.tom.id, thread: MAIN_THREAD };
+  const line = freshText(freshStart(services, { ...start, asText: true })).split('\n').find((one) => one.startsWith(`${mine.id} [`))!;
+  const label = line.slice(0, line.indexOf('] ') + 1);
+  const turns = freshStart(services, start);
+  assert.equal(turns.find((turn) => turn.role === 'assistant')!.text, `<chat to="${h.chat.id}">The fence is green.</chat>`, 'in its role it stays as it was sent');
+  const text = earlierText(turns);
+  assert.ok(text.includes(`${label} <chat to="${h.chat.id}">The fence is green.</chat>`), text);
+  assert.match(label, new RegExp(`^${mine.id} \\[${h.chat.id}\\b.* #${mine.seq}\\]$`));
+  assert.doesNotMatch(text, /I wrote then/);
 });

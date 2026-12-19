@@ -140,7 +140,7 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
   const run = (input: EngineTurnInput) => engine.run({
     ...input,
     system: system(input.system),
-    ...(input.earlier ? { earlier: input.earlier.map((turn) => ({ ...turn, text: clean(turn.text) })) } : {}),
+    ...(input.earlier ? { earlier: input.earlier.map((turn) => ({ ...turn, text: clean(turn.text), ...(turn.label ? { label: clean(turn.label) } : {}) })) } : {}),
     input: input.input.map(item),
     callTool: async (name, args, callId) => output(await input.callTool(name, args, callId)),
   });

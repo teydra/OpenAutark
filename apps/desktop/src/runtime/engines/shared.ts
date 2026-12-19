@@ -139,8 +139,8 @@ export function contextText(volatile: string | undefined): string {
   return volatile?.trim() ? `<live>\n${volatile}\n</live>` : '';
 }
 
-/** Earlier turns as one text, for a session that could not take them as turns (EngineTurnInput.earlier): mine say that they are mine. */
-export const earlierText = (turns: readonly EarlierTurn[]): string => turns.map(({ role, text }) => (role === 'assistant' ? `I wrote then:\n${text}` : text)).join('\n\n');
+/** Earlier turns as one text, for a session that could not take them as turns (EngineTurnInput.earlier): mine under their label, as without roles. */
+export const earlierText = (turns: readonly EarlierTurn[]): string => turns.map(({ text, label }) => (label ? `${label} ${text}` : text)).join('\n\n');
 
 /** A file of the turn's input as the line Claude Code and Codex read. */
 export const fileLine = (file: { name: string; mime: string; path: string; text?: string }): string => `[file: ${file.name} (${file.mime}) at ${file.path}]${file.text ? `\n${file.text}` : ''}`;
