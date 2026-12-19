@@ -16,7 +16,7 @@ import { pushToast } from '../../lib/toasts.ts';
  * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
  * `failed` (a toast said why). `recording`: all of it as one chip, for the voice message it goes out as.
  */
-export interface DictationOutcome { text?: string; marks?: TextMarks; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number }
+export interface DictationOutcome { text?: string; marks?: TextMarks; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number; /** Nothing here can hear: `kept` is the whole take, and a toast said so. */ unheard?: true }
 
 /** The whole take as a chip held on this device (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
 export async function recordingChip(sound: TakeFile, owner: string): Promise<Attachment | undefined> {
@@ -64,7 +64,7 @@ export async function recordingOnly(cancelled: () => boolean): Promise<Dictation
   if (lost) sayLost(); else if (!kept.length) sayNothingHeard();
   if (!kept.length) return lost ? { lost } : {};
   pushToast({ title: 'Dictation attached as a recording', ...(hint ? { body: hint } : {}) }, 10_000);
-  return { kept, ...(lost ? { lost } : {}) };
+  return { kept, unheard: true, ...(lost ? { lost } : {}) };
 }
 
 /** Nothing can transcribe here and the field cannot attach: the take is dropped, with the reason as a hint. */

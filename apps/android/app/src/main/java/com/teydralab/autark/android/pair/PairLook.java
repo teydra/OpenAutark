@@ -1,6 +1,6 @@
 // Owns: the pairing screens' look – light and dark tones from the system's uiMode, the accent #2C665A, dp, rounded fills
 // with a touch ripple, and the few parts the levels share (page column, top row, app icon, centred text, the one big
-// primary action, a quiet link, the back mark, layout params). Never: arranges a level, holds state or runs an action.
+// primary action, a quiet link, the back mark, layout params); the native feedback form (feedback/FeedbackForm) wears it too. Never: arranges a level, holds state or runs an action.
 package com.teydralab.autark.android.pair;
 
 import android.app.Activity;
@@ -20,14 +20,14 @@ import android.widget.TextView;
 import com.teydralab.autark.android.R;
 import java.util.function.Consumer;
 
-final class PairLook {
+public final class PairLook {
     static final int ACCENT = 0xFF2C665A;
     static final int CAMERA = 0xFF000000;
     final Activity activity;
-    final boolean dark;
-    final int bg, ink, muted, card, line, link;
+    public final boolean dark;
+    public final int bg, ink, muted, card, line, link;
 
-    PairLook(Activity activity) {
+    public PairLook(Activity activity) {
         this.activity = activity;
         dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         bg = dark ? 0xFF111614 : 0xFFF6F8F7;
@@ -38,11 +38,11 @@ final class PairLook {
         link = dark ? 0xFF8CCBB8 : ACCENT;
     }
 
-    int dp(float value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
+    public int dp(float value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
 
     static String css(int color) { return String.format("#%06X", color & 0xFFFFFF); }
 
-    GradientDrawable round(int fill, float radiusDp, int stroke) {
+    public GradientDrawable round(int fill, float radiusDp, int stroke) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);
         shape.setCornerRadius(dp(radiusDp));
@@ -52,7 +52,7 @@ final class PairLook {
 
     Drawable touch(Drawable fill, int ripple) { return new RippleDrawable(ColorStateList.valueOf(ripple), fill, fill == null ? round(0xFFFFFFFF, 12, 0) : null); }
 
-    TextView text(String value, float sp, int color, boolean bold) {
+    public TextView text(String value, float sp, int color, boolean bold) {
         TextView view = new TextView(activity);
         view.setText(value);
         view.setTextSize(sp);
@@ -63,17 +63,17 @@ final class PairLook {
     }
 
     /** The one primary action of a level: full width, 56 dp, accent fill; disabled shows faded and does nothing. */
-    TextView primary(String label, Runnable action) {
+    public TextView primary(String label, Runnable action) {
         TextView view = text(label, 17, 0xFFFFFFFF, true);
         view.setBackground(touch(round(ACCENT, 16, 0), 0x40FFFFFF));
         view.setOnClickListener(clicked -> { if (clicked.isEnabled()) action.run(); });
         return view;
     }
 
-    static void enable(View view, boolean on) { view.setEnabled(on); view.setAlpha(on ? 1f : 0.4f); }
+    public static void enable(View view, boolean on) { view.setEnabled(on); view.setAlpha(on ? 1f : 0.4f); }
 
     /** A quiet text action with a 48 dp touch target. */
-    TextView quiet(String label, int color, Runnable action) {
+    public TextView quiet(String label, int color, Runnable action) {
         TextView view = text(label, 15, color, true);
         view.setMinHeight(dp(48));
         view.setPadding(dp(16), 0, dp(16), 0);
@@ -106,7 +106,7 @@ final class PairLook {
     }
 
     /** The back mark at a level's top left (48 x 48 dp). */
-    TextView back(int color, Runnable action) {
+    public TextView back(int color, Runnable action) {
         TextView view = quiet("←", color, action);
         view.setTextSize(22);
         view.setPadding(0, 0, 0, 0);
@@ -115,7 +115,7 @@ final class PairLook {
     }
 
     /** A level's page: a vertical column in the level's tone with the side gutters. */
-    LinearLayout column(int background) {
+    public LinearLayout column(int background) {
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(background);
@@ -123,10 +123,11 @@ final class PairLook {
         return page;
     }
 
-    /** The 48 dp top row; empty when there is no back mark, so every level starts at the same height. */
-    View topRow(View back) {
+    /** The 48 dp top row, back mark left and `end` right; empty when there is neither, so every level starts at the same height. */
+    public View topRow(View back, View end) {
         FrameLayout row = new FrameLayout(activity);
         if (back != null) row.addView(back, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.START));
+        if (end != null) row.addView(end, new FrameLayout.LayoutParams(-2, dp(48), Gravity.END));
         return row;
     }
 
@@ -146,12 +147,12 @@ final class PairLook {
     }
 
     /** Wrap height (or a fixed height when heightDp > 0) with a top margin. */
-    LinearLayout.LayoutParams spaced(int topDp, int heightDp) {
+    public LinearLayout.LayoutParams spaced(int topDp, int heightDp) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, heightDp > 0 ? dp(heightDp) : -2);
         params.topMargin = dp(topDp);
         return params;
     }
 
-    static LinearLayout.LayoutParams row(int height) { return new LinearLayout.LayoutParams(-1, height); }
-    static LinearLayout.LayoutParams fill() { return new LinearLayout.LayoutParams(-1, 0, 1); }
+    public static LinearLayout.LayoutParams row(int height) { return new LinearLayout.LayoutParams(-1, height); }
+    public static LinearLayout.LayoutParams fill() { return new LinearLayout.LayoutParams(-1, 0, 1); }
 }

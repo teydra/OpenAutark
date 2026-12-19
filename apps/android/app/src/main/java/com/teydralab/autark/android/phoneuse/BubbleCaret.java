@@ -27,6 +27,12 @@ final class BubbleCaret {
         return new Edit(text, at(start, text.length()), at(end, text.length()));
     }
 
+    /** The caret in `after` (the line with what the PC's side changed): where it stood while everything before it is the same, else the end. */
+    static int keep(String before, int caret, String after) {
+        int at = at(caret, before.length());
+        return at < before.length() && after.startsWith(before.substring(0, at)) ? at : after.length();
+    }
+
     /** Dictated words at the caret, replacing a selection, with one space where they meet a word on either side; the caret
      *  stands right after them, so the person goes on where they were (before 08.12.2026 the words went to the end). */
     static Edit insert(String text, int start, int end, String words) {

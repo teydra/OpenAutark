@@ -20,6 +20,7 @@ import { shownConversationId, conversationMap, tasks, todos, updateState } from 
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
+import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
 import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
@@ -28,6 +29,8 @@ import { watchBetaVersions } from '../lib/beta.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
 import { changeNotifier, isPhoneUpdateReady, isRestartReady } from './readiness.ts';
 import { panelOpen } from '../lib/panel.tsx';
+import { saveLineNow } from '../tasks/line-sync.ts';
+import { stopFieldTake } from '../tasks/use-dictation.ts';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 
 /**
@@ -54,12 +57,13 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
 }
 
 /**
- * Saves every pending draft and waits until the open chat's draft reached the runtime.
+ * Saves every pending draft and waits until the unsent task line is kept and the open chat's draft reached the runtime.
  * Rejects when that draft could not be saved (no connection, runtime error): the preload then
  * acks `ok: false` and main keeps the window instead of restarting over unsaved input.
  */
 export async function saveDraftsNow(): Promise<void> {
   flushAllDrafts();
+  await saveLineNow();
   const id = shownConversationId.value;
   if (!id) return;
   const draft = draftFor(id).value;
@@ -97,7 +101,10 @@ export function stopAllVoice(): void {
   callRequest.value = null;
   if (realtimeChat.peek()) stopRealtime();
   for (const chat of voiceSessions.peek()) void stopVoice(chat.conversationId);
-  if (dictating.peek()) void dictateIntoDraft();
+  const key = dictating.peek();
+  const line = keepOf(key ?? undefined);
+  if (key && line) void fieldTake(key, stopFieldTake(key, line.say), line.say); // the Tasks line's words go there
+  else if (key) void dictateIntoDraft();
   else if (dictationStarting.peek()) void cancelDictation();
   stopRecordings();
 }

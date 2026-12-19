@@ -64,6 +64,7 @@ test('pushed back onto the icon it clicks in: it sits exactly on the icon\'s mid
 test('the icon is as big as the bubble (TodoButton DOT_DP) so it does not grow when pulled out', () => {
   const dot = Number(/DOT_DP = (\d+);/.exec(readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java', import.meta.url), 'utf8'))?.[1]);
   assert.equal(ICON_SIZE, dot);
+  assert.equal(SNAP_RADIUS, dot * 3 / 4, 'the same reach as when the bubble itself is dragged back (TodoButton)');
   assert.match(source('src/ui/pwa/bubble-handle.tsx'), /width: `\$\{ICON_SIZE\}px`/);
 });
 test('wiring: the phone row without a lead gets the icon; the port replays the state; the app hands the steps on', () => {
