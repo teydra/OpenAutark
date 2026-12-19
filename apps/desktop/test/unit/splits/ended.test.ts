@@ -130,3 +130,25 @@ test('the chat of a group is deleted: its origin reads so outside that chat, wit
   assert.equal(wake.taskId, 'task_A');
   assert.ok(wake.note!.includes(CHAT_REMOVED));
 });
+
+test('its agent is paused or archived, all work is stopped, the turn that split is lost: the origin reads which it was', () => {
+  const ended = (end: (w: World) => void) => {
+    const w = world();
+    const groupId = splitAndEnd(w, [part('A')]);
+    end(w);
+    assert.equal(w.splits.list({ groupId })[0].splits[0].status, 'stopped');
+    const notes = wakes(w).map((wake) => wake.note!);
+    assert.equal(notes.length, 1, 'one wake: it waits in the queue while its agent is paused or all work is stopped, an archived agent\'s is dropped when due');
+    return notes[0];
+  };
+  const agentBecomes = (w: World, change: { status: 'paused' } | { archivedAt: number }) => w.bus.emit('agent.upserted', Object.assign(w.org.require('ag_ava'), change));
+  assert.match(ended((w) => agentBecomes(w, { status: 'paused' })), /Stopped: Ava was paused\./);
+  assert.match(ended((w) => agentBecomes(w, { archivedAt: 1 })), /Stopped: Ava was archived\./);
+  assert.match(ended((w) => w.bus.emit('work.state', { stopped: true } as never)), /Stopped: the person stopped all agent work\./);
+
+  const w = world();
+  w.db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, status, created_at) VALUES ('sgr_gone', 'ag_ava', 'run_gone', ?, 'Gone', 'pending', ?)`, [CHAT, w.clock.now()]);
+  w.db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, created_at) VALUES ('spl_gone', 'sgr_gone', 'ag_ava', 1, 'Y', 'Do y.', ?)`, [w.clock.now()]);
+  w.splits.reconcile();
+  assert.deepEqual(wakes(w).map((wake) => /the turn that split is gone/.test(wake.note!)), [true]);
+});
