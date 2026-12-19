@@ -4,7 +4,8 @@
 // - A folder is set up while all its devices can be reached: each checks and makes its own place, then the records are
 //   written at once. Later a root is never made again: one that is missing rests, it is not an empty folder.
 // - A place is refused where a delete must not reach either (files/delete-zones.ts: company data, logins, the app, browser
-//   profiles, a whole disk), over another synced folder, and for an agent where it may not write.
+//   profiles, a whole disk), over another synced folder, and for an agent where it may not write. A phone checks its own place
+//   (its app's FolderFiles.java), and the person allows synced folders there, once.
 // - Setting up again, or at another path, makes a new member: nothing known of the old one counts. Ending leaves all files.
 // Owns: this service, one per runtime. Never: compares versions (core.ts), reads or writes a synced file.
 
@@ -14,6 +15,7 @@ import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { FolderConflict, FolderView } from '../../../shared/model/folders.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import '../../contracts/phones.ts';
 import { realExisting, refusalOf, samePath, within } from '../../files/delete-zones.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { zonesFor } from '../../tools/builtin/files-delete.ts';
@@ -27,10 +29,15 @@ import type { Changed } from '../sync/kinds/kind.ts';
 import { heads, token } from './core.ts';
 import { diskSource } from './disk.ts';
 import { Engine, SAID } from './engine.ts';
+import { phoneSource, phoneStep, type PhoneStep } from './phone-source.ts';
 import { FolderStore, MEMBERS, type Member } from './store.ts';
 
 /** The folder is watched; this look finds what a watch missed. */
 const LOOK_MS = 5 * 60_000;
+/** A phone's cannot be watched. */
+const PHONE_LOOK_MS = 2 * 60_000;
+/** How a phone's paths compare: slashes, no difference between upper and lower case. */
+const PHONE_PATHS = 'darwin';
 const ASK_MS = 60_000;
 /** A decision may have to bring a big file first. */
 const DECIDE_MS = 10 * 60_000;
@@ -77,8 +84,11 @@ export class FolderSync {
     this.store.changed = changed;
     this.on = true;
     const off = this.s.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') void this.reconcile(); });
+    const offPhones = this.s.bus.on('phoneUse.attached', ({ deviceId }) => { // it came or went: no waiting for the next look
+      for (const [key, engine] of this.engines) if (this.store.member(...key.split('/') as [string, string])?.device === deviceId) engine.look();
+    });
     void this.reconcile();
-    return () => { off(); this.on = false; void this.reconcile(); };
+    return () => { off(); offPhones(); this.on = false; void this.reconcile(); };
   }
 
   /** Whether this device runs that member. */
@@ -163,7 +173,11 @@ export class FolderSync {
   async serve(ask: Record<string, unknown>, from: string): Promise<unknown> {
     const { op, folder, member, path: given } = ask;
     if (typeof folder !== 'string') throw bad('Unknown folder request.');
-    if (op === 'root' && typeof given === 'string') return { path: await this.root(given, folder, ask.make === true, typeof ask.agentId === 'string' ? ask.agentId : undefined) };
+    if (op === 'root' && typeof given === 'string') {
+      const { device, agentId } = ask;
+      const place = { device: typeof device === 'string' ? device : selfId(this.s.db), path: given };
+      return { path: await (place.device === selfId(this.s.db) ? this.root(place.path, folder, ask.make === true, typeof agentId === 'string' ? agentId : undefined) : this.phoneRoot(place, folder, ask.make === true, agentId !== undefined)) };
+    }
     if (![...this.store.members(folder).values()].some((one) => runnerOf(one) === from)) throw new WorkforceError('forbidden', 'That device has no part in this folder.');
     if (op === 'piece' && typeof member === 'string' && typeof ask.sha === 'string' && SHA256.test(ask.sha) && Number.isSafeInteger(ask.offset) && (ask.offset as number) >= 0) {
       const piece = await this.engines.get(`${folder}/${member}`)?.piece(ask.sha, ask.offset as number);
@@ -207,7 +221,7 @@ export class FolderSync {
   /** The place for a folder on this device: checked, and made with `make`. */
   private async root(given: string, folder: string, make: boolean, agentId?: string): Promise<string> {
     const root = path.resolve(given);
-    const why = localAbsolute(given) ? this.refusal(root, folder) : `${given} is no whole path of a folder on ${this.nameOf(selfId(this.s.db))}.`;
+    const why = localAbsolute(given) ? this.refusal({ device: selfId(this.s.db), path: root }, folder) : `${given} is no whole path of a folder on ${this.nameOf(selfId(this.s.db))}.`;
     if (why) throw bad(why);
     if (agentId) {
       let verdict = 'open';
@@ -221,17 +235,36 @@ export class FolderSync {
     return root;
   }
 
-  /** Why `root` cannot hold `folder` on this device. */
-  private refusal(root: string, folder: string): string | undefined {
-    const closed = refusalOf(root, zonesFor({ services: this.s }));
+  /** The same on a phone this PC reaches; its path starts in the shared storage, however it was named. */
+  private async phoneRoot({ device, path: given }: Place, folder: string, make: boolean, agent: boolean): Promise<string> {
+    if (agent && commOnlyDevice(this.s.db)) throw new WorkforceError('forbidden', `Agents may not work on ${this.nameOf(selfId(this.s.db))}, which holds that phone.`);
+    const root = given.normalize('NFC').replace(/^\/?(sdcard|storage\/emulated\/0)\//, '').replace(/\/+$/, '');
+    const why = this.refusal({ device, path: root }, folder);
+    if (why) throw bad(why);
+    await phoneStep(this.phone(device), root, 'root', { make });
+    return root;
+  }
+
+  private phone(device: string): PhoneStep {
+    return async (args, limitMs) => {
+      const { phones } = this.s;
+      if (!phones?.files || !phones.useOf(device)) throw new WorkforceError('unavailable', `${this.nameOf(device)} is not connected to ${this.nameOf(selfId(this.s.db))} through the Autark app now.`);
+      return phones.files(device, args, limitMs);
+    };
+  }
+
+  /** Why `root` cannot hold `folder` on that device: this one, or a phone it reaches. */
+  private refusal({ device, path: root }: Place, folder: string): string | undefined {
+    const here = device === selfId(this.s.db);
+    const closed = here ? refusalOf(root, zonesFor({ services: this.s })) : undefined;
     if (closed) return `${closed}: it cannot be synced.`;
-    const { platform } = process;
-    const me = selfId(this.s.db);
-    const real = realExisting(root);
+    const platform = here ? process.platform : PHONE_PATHS;
+    const realOf = (one: string): string => (here ? realExisting(one) : one);
+    const real = realOf(root);
     for (const [other, members] of this.store.folders()) {
       for (const member of members.values()) {
-        if (other === folder || member.device !== me) continue;
-        const there = realExisting(member.path);
+        if (other === folder || member.device !== device) continue;
+        const there = realOf(member.path);
         if (samePath(platform, real, there) || within(platform, real, there) || within(platform, there, real)) return `${root} overlaps with ${member.path}, which is synced already (${member.name}).`;
       }
     }
@@ -240,6 +273,7 @@ export class FolderSync {
 
   private async match(): Promise<void> {
     const want = this.on ? this.wanted() : new Map<string, Member>();
+    const me = selfId(this.s.db);
     const over = [...this.engines].filter(([key]) => !want.has(key));
     for (const [key] of over) this.engines.delete(key);
     await Promise.all(over.map(([, engine]) => engine.stop()));
@@ -247,13 +281,13 @@ export class FolderSync {
       if (this.engines.has(key)) continue;
       const [folder, id] = key.split('/');
       const store = this.store.of(folder, id);
-      const why = this.refusal(member.path, folder);
+      const why = this.refusal(member, folder);
       if (why) { store.say({ hold: why, problems: 0 }); continue; }
       this.engines.set(key, new Engine({
-        id: folder, store, source: diskSource(member.path),
+        id: folder, store, source: member.device === me ? diskSource(member.path) : phoneSource(member.path, this.phone(member.device)),
         fetch: (from, sha, offset) => this.piece(folder, from, sha, offset),
         nameOf: (one) => this.nameOf(this.store.member(folder, one)?.device ?? ''),
-        everyMs: this.options.everyMs ?? LOOK_MS,
+        everyMs: this.options.everyMs ?? (member.device === me ? LOOK_MS : PHONE_LOOK_MS),
         ...(this.options.settleMs !== undefined ? { settleMs: this.options.settleMs } : {}),
         log: (message, data) => this.s.log.warn(message, { ...data, folder }),
       }));

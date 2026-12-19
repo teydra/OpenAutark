@@ -7,25 +7,21 @@
 //   "docs" where "Docs" is meant (Windows and macOS would open it).
 // - list says what it could not read; two names that are one on another system are both left alone.
 // What was set aside lies in OWN on the same drive: replaced/ holds the one last copy of a file an update replaced, trash/
-// the deletions and the versions a decision dropped, the newest TRASH_DAYS of its day folders by their number – no clock
-// decides what goes.
+// the deletions and the versions a decision dropped (source.ts asidePath, overdue).
 // Owns: the files below one root. Never: decides which version is right or talks to another device.
 
-import { createHash } from 'node:crypto';
 import { realpath as realpathCb, watch as fsWatch } from 'node:fs';
 import { appendFile, chmod, copyFile, link, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, statfs, unlink, utimes } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { MAX_FILES, hashFile, portable, readPiece, writeWhole } from '../files/index.ts';
-import { OWN, WHY, staysHere, type Change, type Entry, type Listing, type Put, type Source } from './source.ts';
+import { MAX_REL, OWN, WHY, asidePath, overdue, sift, staysHere, type Change, type Entry, type Kind, type Listing, type Put, type Source } from './source.ts';
 
-const TRASH_DAYS = 30;
 /** Room that stays free on the disk. */
 const SPARE = 256 * 1024 * 1024;
 /** A file changed this shortly before its hash is hashed again: its time may not move with the next change. */
 const FRESH_MS = 3_000;
-const MAX_REL = 1_000;
 const IN_USE: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES', 'ETXTBSY']);
 const GONE: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
 
@@ -34,6 +30,7 @@ const realpath = promisify(realpathCb.native);
 const codeOf = (error: unknown): string => String((error as NodeJS.ErrnoException)?.code);
 const nfc = (text: string): string => text.normalize('NFC');
 const same = (a: Stats, b: Stats): boolean => a.size === b.size && a.mtimeMs === b.mtimeMs;
+const kindOf = (one: Pick<Stats, 'isDirectory' | 'isFile' | 'isSymbolicLink'>): Kind => (one.isSymbolicLink() ? 'link' : one.isDirectory() ? 'dir' : one.isFile() ? 'file' : 'other');
 const entryOf = (info: Stats): Entry => ({ size: info.size, at: info.mtimeMs, stamp: `${info.size}:${info.mtimeMs}:${info.ctimeMs}` });
 
 /** What is at `file` (never what a link points to); undefined: nothing. Throws when that cannot be told. */
@@ -153,31 +150,21 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
     },
     async list(): Promise<Listing> {
       const out: Listing = { files: new Map(), unread: [], problems: new Map() };
-      const leave = (rel: string, why?: string): void => { out.unread.push(rel); if (why) out.problems.set(rel, why); };
       const { dev } = await stat(root);
       const queue = [{ rel: '', dir: root }];
       for (const { rel: above, dir } of queue) {
         let entries;
-        try { entries = await readdir(dir, { withFileTypes: true }); } catch { leave(above); continue; }
-        const alike = new Map<string, number>();
-        const fold = (name: string): string => nfc(name).toLowerCase();
-        for (const { name } of entries) alike.set(fold(name), (alike.get(fold(name)) ?? 0) + 1);
-        await Promise.all(entries.map(async (entry) => {
-          const name = nfc(entry.name);
-          if (staysHere(name)) return;
-          const rel = above ? `${above}/${name}` : name;
-          const file = path.join(dir, entry.name);
-          if (entry.isSymbolicLink()) return leave(rel, WHY.link);
-          if (!entry.isDirectory() && !entry.isFile()) return leave(rel);
-          if (!portable(name)) return leave(rel, WHY.name);
-          if (rel.length > MAX_REL) return leave(rel, WHY.long);
-          if (alike.get(fold(entry.name))! > 1) return leave(rel, WHY.clash);
+        try { entries = await readdir(dir, { withFileTypes: true }); } catch { out.unread.push(above); continue; }
+        await Promise.all(sift(above, entries.map((entry) => ({ name: entry.name, kind: kindOf(entry) })), out).map(async ({ rel, name }) => {
+          const file = path.join(dir, name);
           try {
             const info = await at(file);
             if (!info) return; // gone since
-            if (info.isDirectory()) { if (info.dev === dev) queue.push({ rel, dir: file }); else leave(rel, WHY.volume); }
-            else if (info.isFile()) out.files.set(rel, entryOf(info)); else leave(rel);
-          } catch { leave(rel); }
+            if (info.isFile()) { out.files.set(rel, entryOf(info)); return; }
+            if (info.isDirectory() && info.dev === dev) { queue.push({ rel, dir: file }); return; }
+            if (info.isDirectory()) out.problems.set(rel, WHY.volume);
+          } catch { /* unread, like anything else here now */ }
+          out.unread.push(rel);
         }));
         if (out.files.size > MAX_FILES) throw new Error(`The folder holds more than ${MAX_FILES.toLocaleString('en')} files.`);
       }
@@ -199,20 +186,8 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       const file = await spot(rel);
       return typeof file === 'string' ? readPiece(file, offset) : undefined;
     },
-    async aside(rel, why, sha) {
-      const { dir, name, ext, base } = path.posix.parse(rel);
-      if (why === 'replaced') return `replaced/${createHash('sha256').update(rel).digest('hex').slice(0, 12)}/${base}`;
-      const file = why === 'lost' ? path.posix.join(dir, `${name} (${sha.slice(0, 8)})${ext}`) : rel;
-      const days = (await readdir(own('trash')).catch(() => [])).filter((day) => /^\d{6}-/.test(day)).sort();
-      const today = new Date().toISOString().slice(0, 10);
-      const last = days.at(-1);
-      const fits = async (day: string): Promise<boolean> => { // a file where a folder belongs, or the other way round
-        for (let up = path.posix.dirname(file); up !== '.'; up = path.posix.dirname(up)) if ((await at(own('trash', day, up)))?.isDirectory() === false) return false;
-        return !(await at(own('trash', day, file)))?.isDirectory();
-      };
-      if (last?.slice(7) === today && await fits(last)) return `trash/${last}/${file}`;
-      return `trash/${String(Number(last?.slice(0, 6) ?? 0) + 1).padStart(6, '0')}-${today}/${file}`;
-    },
+    aside: (rel, why, sha) => asidePath(rel, why, sha, () => readdir(own('trash')).catch(() => []),
+      (paths) => Promise.all(paths.map(async (one) => { const info = await at(own(one)); return info && kindOf(info); }))),
     async put(rel, change) {
       try {
         return await put(rel, change);
@@ -251,8 +226,7 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
     },
     async tidy(wanted) {
       for (const sha of await readdir(own('parts')).catch(() => [])) if (!wanted.has(sha)) await rm(own('parts', sha), { force: true });
-      const days = (await readdir(own('trash')).catch(() => [])).filter((day) => /^\d{6}-/.test(day)).sort();
-      for (const day of days.slice(0, -TRASH_DAYS)) await rm(own('trash', day), { recursive: true, force: true });
+      for (const day of overdue(await readdir(own('trash')).catch(() => []))) await rm(own('trash', day), { recursive: true, force: true });
     },
     watch(changed) {
       try {

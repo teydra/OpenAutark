@@ -2,9 +2,12 @@
 // a folder's source). A folder on this PC's disk is one (disk.ts), a folder of a linked phone the other (phone-source.ts).
 // A path is `rel`: forward slashes below the root, in Unicode's composed form (NFC), the same on every system.
 // Whatever cannot be read is said to be unread, never left out: a path that is merely not named is taken for deleted.
-// Owns: this interface and the words of its refusals. Never: rows, versions, members or the network.
+// Owns: this interface, the words of its refusals, and the rules all sources share: which names travel, where a file that makes
+// room goes. Never: rows, versions, members or the network.
 
-import { skipped, type Piece } from '../files/index.ts';
+import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
+import { portable, skipped, type Piece } from '../files/index.ts';
 
 /** The source's own folder in the root: its mark, parts and what was set aside. It never travels, with a home project's mirror neither (files/roots.ts). */
 export const OWN = '.autark-sync';
@@ -65,3 +68,50 @@ export const WHY = {
   blocked: 'A file, folder or link is where it belongs.',
   full: 'The disk is full.',
 } as const;
+
+export type Kind = 'dir' | 'file' | 'link' | 'other';
+export const MAX_REL = 1_000;
+
+/** Which of one folder's entries (`above`: the folder's rel) may travel, each with its rel; what may not is said in `out`. */
+export function sift<E extends { name: string; kind: Kind }>(above: string, entries: readonly E[], out: Listing): Array<E & { rel: string }> {
+  const fold = (name: string): string => name.normalize('NFC').toLowerCase();
+  const alike = new Map<string, number>();
+  for (const { name } of entries) alike.set(fold(name), (alike.get(fold(name)) ?? 0) + 1);
+  const go: Array<E & { rel: string }> = [];
+  for (const entry of entries) {
+    const name = entry.name.normalize('NFC');
+    if (staysHere(name)) continue;
+    const rel = above ? `${above}/${name}` : name;
+    const why = entry.kind === 'link' ? WHY.link : entry.kind === 'other' ? undefined : !portable(name) ? WHY.name : rel.length > MAX_REL ? WHY.long
+      : alike.get(fold(name))! > 1 ? WHY.clash : undefined;
+    if (why) out.problems.set(rel, why);
+    if (why || entry.kind === 'other') out.unread.push(rel); else go.push({ ...entry, rel });
+  }
+  return go;
+}
+
+const TRASH_DAYS = 30;
+/** The trash's day folders, the oldest first: by their number, no clock decides. */
+const days = (names: readonly string[]): string[] => names.filter((name) => /^\d{6}-/.test(name)).sort();
+/** The day folders of the trash that go for good. */
+export const overdue = (names: readonly string[]): string[] => days(names).slice(0, -TRASH_DAYS);
+
+/**
+ * Where `rel` goes when it makes room, below OWN: replaced = the one last copy, deleted and lost = today's folder of the trash,
+ * a new one where a file lies in the way of a folder or the other way round. `trash`: the names in the trash; `kinds`: what
+ * lies at paths below OWN.
+ */
+export async function asidePath(rel: string, why: 'replaced' | 'deleted' | 'lost', sha: string, trash: () => Promise<string[]>, kinds: (paths: string[]) => Promise<Array<Kind | undefined>>): Promise<string> {
+  const { dir, name, ext, base } = posix.parse(rel);
+  if (why === 'replaced') return `replaced/${createHash('sha256').update(rel).digest('hex').slice(0, 12)}/${base}`;
+  const file = why === 'lost' ? posix.join(dir, `${name} (${sha.slice(0, 8)})${ext}`) : rel;
+  const today = new Date().toISOString().slice(0, 10);
+  const last = days(await trash()).at(-1);
+  if (last?.slice(7) === today) {
+    const ask = [`trash/${last}/${file}`];
+    for (let up = posix.dirname(file); up !== '.'; up = posix.dirname(up)) ask.push(`trash/${last}/${up}`);
+    const [there, ...above] = await kinds(ask);
+    if (there !== 'dir' && above.every((kind) => kind === undefined || kind === 'dir')) return ask[0]!;
+  }
+  return `trash/${String(Number(last?.slice(0, 6) ?? 0) + 1).padStart(6, '0')}-${today}/${file}`;
+}

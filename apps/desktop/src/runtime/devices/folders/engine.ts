@@ -2,7 +2,7 @@
 // places the versions that won. It knows the rules (core.ts), a source (source.ts) and the records (store.ts) – no device, no
 // network, no folder of its own kind. Everything runs in one queue: a look, a placement and a decision never overlap.
 // - A change counts when two looks SETTLE_MS apart see the same; what cannot be read is never taken for gone; a root that is
-//   missing or lost its mark rests with a reason; one whose files are all gone is linked anew, so they come back.
+//   missing, lost its mark or got another folder's rests with a reason; one whose files are all gone is linked anew, so they come back.
 // - The mark in the root changes with every pass that wrote rows. One the records do not know – a restored backup of the
 //   folder or of the database – links anew as well: linking loses and deletes nothing.
 // - Before a file moves, a note says what is about to happen; the next look finishes or undoes what broke off.
@@ -22,6 +22,7 @@ const RETRY_MS = 30_000;
 
 export const SAID = {
   noMark: 'This is no longer the folder that was linked: its mark (.autark-sync) is missing. Set the folder up again to link it anew; nothing is deleted.',
+  other: 'Another synced folder was set up at this place later. End that one or set this folder up at another place; nothing is deleted.',
   unreadable: 'It cannot be read now.',
   busy: 'It is in use by another program.',
   away: 'No device that has this version can be reached now.',
@@ -83,8 +84,8 @@ export class Engine {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
-    this.unwatch?.();
     await this.queue;
+    this.unwatch?.(); // last: a pass that was under way may have begun to watch just now
   }
 
   /** Paths that do not travel or could not be placed, each with the reason. */
@@ -177,7 +178,7 @@ export class Engine {
   private async enter(): Promise<boolean> {
     const root = await this.o.source.mark();
     const link = this.o.store.link();
-    const why = 'missing' in root ? root.missing : link && root.text === undefined ? SAID.noMark : undefined;
+    const why = 'missing' in root ? root.missing : !link ? undefined : root.text === undefined ? SAID.noMark : root.text.startsWith(`${this.o.id} `) ? undefined : SAID.other;
     this.hold = why;
     if (why || 'missing' in root) {
       this.unwatch?.();

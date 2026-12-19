@@ -393,3 +393,20 @@ test('a member that left counts no more; renaming to other letters arrives as th
   assert.deepEqual([a.conflicts(), b.read('f'), c.read('f')], [[], 'A', 'C']);
   assert.deepEqual(readdirSync(b.root).filter((name) => /notes/i.test(name)), ['notes.md']);
 });
+
+test('stopped while it enters the folder: nothing goes on watching it', async (t) => {
+  const net = new Net(t, 'a', 'b');
+  const a = net.pcs.get('a')!;
+  const entered = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+  let watching = 0;
+  a.start({
+    ...a.source,
+    async mark() { entered.resolve(); await go.promise; return a.source.mark(); },
+    watch() { watching++; return () => { watching--; }; },
+  });
+  await entered.promise;
+  const stopped = a.engine.stop();
+  go.resolve();
+  await stopped;
+  assert.equal(watching, 0);
+});
